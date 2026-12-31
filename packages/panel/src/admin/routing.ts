@@ -7,7 +7,6 @@ import {
   ADMIN_RELIABILITY_WINDOWS,
   ADMIN_USERS_SEARCH_MAX_LENGTH,
   ADMIN_WORKSPACES_KIND,
-  type AdminBillingQuery,
   type AdminDayQuery,
   type AdminMetricsWindow,
   type AdminUserQuery,
@@ -50,7 +49,6 @@ export const ADMIN_PAGE = {
 export const ADMIN_SECTION_WORDS = {
   [ADMIN_TAB.DASHBOARD]: "Overview",
   [ADMIN_TAB.COST]: "Cost",
-  [ADMIN_TAB.BILLING]: "Billing",
   [ADMIN_TAB.RELIABILITY]: "Reliability",
   [ADMIN_TAB.AGENTS]: "Agents",
   [ADMIN_TAB.TOOLS]: "Tools",
@@ -70,10 +68,6 @@ export type AdminView =
   | { kind: typeof ADMIN_PAGE.ACCOUNT; id: string }
   | { kind: typeof ADMIN_PAGE.WORKSPACE; id: string }
   | { kind: typeof ADMIN_PAGE.DAY; day: string };
-
-export function adminSection(view: AdminView): boolean {
-  return Object.values(ADMIN_TAB).some((tab) => tab === view.kind);
-}
 
 export function adminSectionOf(view: AdminView): AdminTab {
   if (view.kind === ADMIN_PAGE.ACCOUNT) return ADMIN_TAB.USERS;
@@ -240,10 +234,6 @@ export function accountReadQuery(id: string, windowDays: AdminMetricsWindow): Ad
       ? undefined
       : { [ADMIN_QUERY.WINDOW]: String(windowDays) }),
   };
-}
-
-export function billingReadQuery(month: string | undefined): AdminBillingQuery {
-  return month === undefined ? {} : { [ADMIN_QUERY.MONTH]: month };
 }
 
 export function workspaceReadQuery(id: string): AdminWorkspaceQuery {

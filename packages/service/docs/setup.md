@@ -22,10 +22,11 @@ To rotate, put the new version first and keep the old one
 CRON_SECRET=<the deployment's own> scripts/rewrap-provider-keys.sh https://vespin.dev
 ```
 
-**Do not drop the old version afterwards.** The rewrap moves provider keys and
-GitHub personal tokens alone. Environment variables, custom MCP credentials,
-and every Slack token and secret stay sealed under the version they were saved
-with, and removing it makes them unopenable.
+Run it until it answers with nothing moved, changed, or unreadable. A row
+counted unreadable did not open under any listed version and has to be saved
+again. Two days later, drop the old version and redeploy: the rewrap leaves
+out the kinds marked `SHORT_LIVED` in `src/accounts/provider-key-rewrap.ts`,
+which are read for at most 26 hours.
 
 A Preview's database is a copy of production's, so production's keys read as
 unreadable there. Give each `PREVIEW_*_API_KEY` a key of its own with a low
@@ -77,6 +78,25 @@ public integration:
 - Issue & Event and Project read, nothing else
 
 Set `SENTRY_APP_SLUG`, `SENTRY_APP_CLIENT_ID`, and `SENTRY_APP_CLIENT_SECRET`.
+
+## Discord server
+
+Managers can read one Discord server. The bot's token stays in a Vercel Connect
+connector attached to the project, and two variables name what it reads. With
+either unset, no workspace has the tools.
+
+- `DISCORD_CONNECTOR_UID`: the connector's UID
+- `DISCORD_GUILD_ID`: the server's id
+
+The bot needs View Channels and Read Message History, and the Message Content
+intent on, or Discord answers its messages with no text. The tools show
+only channels `@everyone` can view, and their threads.
+
+The PostHog flag `discord-server-tools` opens the tools to a workspace. Make it
+a plain feature flag, never an early access feature, which any member can turn
+on. Match it on the `workspace` group's key and never on a person or a
+property: a member's client can write properties, and a person's flag follows
+them into every workspace they join.
 
 ## Integration connectors
 

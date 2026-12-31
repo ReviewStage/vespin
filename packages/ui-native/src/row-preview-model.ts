@@ -51,8 +51,6 @@ import {
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
@@ -227,6 +225,7 @@ export type PreviewAgent = {
   readonly name: string;
   readonly harness?: ModelProvider | undefined;
   readonly status: AgentStatus;
+  readonly held?: string | undefined;
 };
 
 type ThreadPreviewFacts = {
@@ -249,6 +248,7 @@ type AgentPreviewFacts = {
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFace | undefined;
   readonly status: AgentStatus;
+  readonly held?: string | undefined;
   readonly task?: PreviewTask | undefined;
   readonly model?: string | undefined;
   readonly runsOn: string;
@@ -262,6 +262,7 @@ type ManagerPreviewFacts = {
   readonly name: string;
   readonly face: ManagerFace;
   readonly status: AgentStatus;
+  readonly held?: string | undefined;
   readonly archived: boolean;
   readonly runStartedAt?: number | undefined;
   readonly movedAt: number;
@@ -517,12 +518,11 @@ export type PreviewNode =
       readonly kind: typeof PREVIEW_NODE.FACE;
       readonly size: number;
       readonly corner: number;
-      readonly hue: string;
+      readonly hue?: string | undefined;
       readonly letter: string;
       readonly letterSize: number;
       readonly letterInk: string;
       readonly picture?: string | undefined;
-      readonly edge?: string | undefined;
     }
   | { readonly kind: typeof PREVIEW_NODE.RULE; readonly ink: string };
 
@@ -827,11 +827,9 @@ function agentTile(
       kind: PREVIEW_NODE.FACE,
       size,
       corner: size / 2,
-      hue: managerFaceFill(face, look.dark),
       letter: face.emoji,
       letterSize: size * MANAGER_FACE_EMOJI_SCALE,
       letterInk: look.colors.TEXT,
-      edge: managerFaceEdge(look.dark),
     };
 
   if (face !== undefined)
@@ -880,7 +878,20 @@ function openerFace(opener: GitHubPerson, look: PreviewLook): PreviewNode {
   return face(githubLoginName(opener), opener.avatarUrl, size, look, corner);
 }
 
-function agentRowEnd(status: AgentStatus, look: PreviewLook): PreviewNode | undefined {
+function heldMark(look: PreviewLook): PreviewNode {
+  return detailGlyph(GLYPH.TIME, look.tone(STATUS_TONE.ATTENTION), look);
+}
+
+function heldCorner(held: string, look: PreviewLook): PreviewNode {
+  return row(GLYPH_GAP.COMPACT, [heldMark(look), cornerText(held, look)]);
+}
+
+function agentRowEnd(
+  { status, held }: Pick<PreviewAgent, "status" | "held">,
+  look: PreviewLook,
+): PreviewNode | undefined {
+  if (held !== undefined) return heldMark(look);
+
   const state = agentGlyphState(status);
 
   if (state === GLYPH_STATE.WORKING) return workingMark(look);
@@ -892,7 +903,12 @@ function agentRowEnd(status: AgentStatus, look: PreviewLook): PreviewNode | unde
   return words === undefined ? undefined : cornerText(words, look);
 }
 
-function agentHeadCorner(status: AgentStatus, look: PreviewLook): PreviewNode | undefined {
+function agentHeadCorner(
+  { status, held }: Pick<AgentPreviewFacts, "status" | "held">,
+  look: PreviewLook,
+): PreviewNode | undefined {
+  if (held !== undefined) return heldCorner(held, look);
+
   const state = agentGlyphState(status);
   const words = agentStateWords(status);
 
@@ -959,7 +975,7 @@ function agentNode(agent: PreviewAgent, look: PreviewLook): PreviewNode {
       look: HOVER_ROW_LOOK.LINE,
       glyph: agentTile(agent.harness, MARK_SIZE.WRITER, look),
       label: agent.name,
-      end: agentRowEnd(agent.status, look),
+      end: agentRowEnd(agent, look),
     },
     look,
   );
@@ -1040,7 +1056,7 @@ function agentNodes(
         mark: agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
         name: facts.name,
         sub: facts.model,
-        corner: agentHeadCorner(facts.status, look),
+        corner: agentHeadCorner(facts, look),
       },
       look,
     ),
@@ -1104,6 +1120,8 @@ function managerStanding(facts: ManagerPreviewFacts): readonly PreviewPiece[] {
 }
 
 function managerHeadCorner(facts: ManagerPreviewFacts, look: PreviewLook): PreviewNode {
+  if (!facts.archived && facts.held !== undefined) return heldCorner(facts.held, look);
+
   const standing = managerStanding(facts);
   const state = facts.archived ? undefined : agentGlyphState(facts.status);
 

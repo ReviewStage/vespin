@@ -18,7 +18,6 @@ import {
 import { lengthCountShown, lengthCountWords } from "@repo/features/length-count";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { type Experiment, isExperiment } from "@repo/settings";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   AttachRow,
@@ -38,12 +37,12 @@ import {
   useColors,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import {
   type AttachedPictures,
   type PictureBounds,
@@ -62,6 +61,7 @@ const FEEDBACK_PICTURES: PictureBounds = {
   totalBytes: FEEDBACK_LIMITS.MAX_IMAGES * FEEDBACK_LIMITS.IMAGE_MAX_BYTES,
   quality: 0.5,
   full: FEEDBACK_WORDS.FULL,
+  mediaTypes: ["images"],
 };
 
 function counted(message: string): string | undefined {
@@ -79,10 +79,10 @@ const NO_WORDS: Readonly<Record<FeedbackKind, string>> = {
 
 const NO_WORKSPACES: readonly never[] = [];
 
-function screenTitle(asked: FeedbackKind, about: Experiment | undefined): string | undefined {
+function screenTitle(asked: FeedbackKind, featureName: string | undefined): string | undefined {
   if (asked === FEEDBACK_KIND.CONNECTION) return CONNECTION_REQUEST_WORDS.TITLE;
 
-  return about === undefined ? undefined : feedbackTitle(about);
+  return featureName === undefined ? undefined : feedbackTitle(featureName);
 }
 
 function screenshotsOf(pictures: AttachedPictures): readonly FeedbackImage[] {
@@ -96,19 +96,22 @@ function screenshotsOf(pictures: AttachedPictures): readonly FeedbackImage[] {
 export default function FeedbackScreen() {
   const colors = useColors();
 
-  const { experiment, kind: askedKind } = useLocalSearchParams<{
+  const {
+    experiment,
+    experimentName,
+    kind: askedKind,
+  } = useLocalSearchParams<{
     experiment?: string;
+    experimentName?: string;
     kind?: string;
   }>();
-
-  const about = isExperiment(experiment) ? experiment : undefined;
 
   const asked =
     askedKind === FEEDBACK_KIND.CONNECTION ? FEEDBACK_KIND.CONNECTION : FEEDBACK_KIND.FEEDBACK;
 
-  const pinned = about !== undefined || asked === FEEDBACK_KIND.CONNECTION;
-  const title = screenTitle(asked, about);
-  const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const pinned = experiment !== undefined || asked === FEEDBACK_KIND.CONNECTION;
+  const title = screenTitle(asked, experimentName);
+  const listed = useAppState(selectWorkspaces);
   const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
 
   const [openedIn, setOpenedIn] = useState<FeedbackWorkspace | undefined>(() =>
@@ -122,7 +125,7 @@ export default function FeedbackScreen() {
   const requestWorkspace = asked === FEEDBACK_KIND.CONNECTION ? openedIn : undefined;
   const acts = useHostActs();
   const write = useWrite();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
 
   const signature = feedbackSignature(
     account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined,
@@ -182,7 +185,7 @@ export default function FeedbackScreen() {
       return;
     }
 
-    const draft = { message, images: screenshotsOf(pictures), signed };
+    const draft = { message, images: screenshotsOf(pictures) };
     const sent = new Set(pictures.attached.map((picture) => picture.id));
     const detach = pictures.detach;
     out.current = true;
@@ -192,8 +195,8 @@ export default function FeedbackScreen() {
     void write(
       () =>
         acts[ACT_KIND.FEEDBACK_SEND]({
-          submission: draftSubmission(kind, draft, signature, {
-            experiment: about,
+          submission: draftSubmission(kind, draft, signed ? signature : undefined, {
+            experiment,
             workspace: requestWorkspace,
           }),
         }),

@@ -15,20 +15,19 @@ import {
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import type { IntegrationStatusView } from "@repo/features/integration-view";
 import {
-  INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_LABEL_MAX,
   INTEGRATION_NAME,
-  INTEGRATION_PURPOSE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   type IntegrationStatus,
   integrationAccountLabel,
 } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { andList, readFailedWords } from "@repo/features/words";
+import { andList, readFailedWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   AccountWords,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
@@ -37,11 +36,9 @@ import {
   type InlineEditEnd,
   ProviderMark,
   RenamableName,
-  RetryButton,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_STATE,
   SettingsLinkRow,
-  SettingsRow,
   SettingsRowMark,
   type SettingsRowState,
   SettingsRowStateLine,
@@ -50,7 +47,7 @@ import {
   Stack,
   useConfirmDialog,
 } from "@repo/ui";
-import { GLYPH, PlusIcon, RefreshCwIcon } from "@repo/ui/icons";
+import { GLYPH, RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -60,7 +57,6 @@ import type { ActResult, ActVariables } from "./act.js";
 import { sendAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
 import { useConfirmAct } from "./confirm-act.js";
-import { useCurrentWorkspaceId } from "./current-workspace.js";
 import { confirmFailure, refusedShown } from "./failure-report.js";
 import { type GitHubConnectControl, useGitHubConnection } from "./github-connect.js";
 import {
@@ -78,13 +74,12 @@ const ROW_LINE = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   CHECKING: INTEGRATION_ROW_WORDS.CHECKING,
   TOOLS_NOT_READ: readFailedWords("the tools"),
+  CONNECTING: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.PENDING],
   NOT_OPENED: INTEGRATION_ROW_WORDS.NOT_OPENED,
-  GITHUB_SIGN_IN: INTEGRATION_ROW_WORDS.GITHUB_SIGN_IN,
 } as const;
 
 const ROW_ACT = {
   RECONNECT: INTEGRATION_ROW_WORDS.RECONNECT,
-  ADD_ACCOUNT: INTEGRATION_ROW_WORDS.ADD_ACCOUNT,
   RENAME: INTEGRATION_ROW_WORDS.RENAME,
 } as const;
 
@@ -169,11 +164,20 @@ function rowLine(
   }
 }
 
-function RowLineText({ line }: { line: RowLine }): React.JSX.Element {
+function RowLineText({
+  line,
+  owner,
+}: {
+  line: RowLine;
+  owner?: string | undefined;
+}): React.JSX.Element {
   const state = (
     <SettingsRowStateLine state={ROW_STATE[line.state]} block={line.said !== undefined}>
       {line.state === LINE_STATE.WAITING ? <SpinnerRing size={SPINNER_SIZE.SMALL} /> : null}
-      {line.text}
+      <span>
+        {owner === undefined ? null : <ReplayPrivate>{`${owner}: `}</ReplayPrivate>}
+        {line.text}
+      </span>
     </SettingsRowStateLine>
   );
 
@@ -300,7 +304,6 @@ function rowControl(
   { row, status, health, signIn }: RowStanding,
   grant: RowGrantControl,
   onRetryTools: () => void,
-  describedBy?: string,
 ): ReactNode {
   const { name } = row;
   const connected = status === INTEGRATION_STATUS.CONNECTED;
@@ -311,7 +314,8 @@ function rowControl(
     return (
       <>
         <Button
-          variant={BUTTON_VARIANT.QUIET}
+          variant={BUTTON_VARIANT.OUTLINE}
+          size={BUTTON_SIZE.COMPACT}
           busy={grant.stage === ROW_GRANT.CONNECTING}
           busyLabel="Reopening the sign-in"
           disabled={grant.stage === ROW_GRANT.CANCELING}
@@ -321,6 +325,7 @@ function rowControl(
         </Button>
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
+          size={BUTTON_SIZE.COMPACT}
           busy={grant.stage === ROW_GRANT.CANCELING}
           busyLabel="Canceling the sign-in"
           disabled={grant.stage === ROW_GRANT.CONNECTING}
@@ -333,7 +338,11 @@ function rowControl(
   }
 
   if (connected && health.kind === CONNECTION_HEALTH.FAILED) {
-    return <RetryButton onRetry={onRetryTools} />;
+    return (
+      <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.COMPACT} onClick={onRetryTools}>
+        {VERB.TRY_AGAIN}
+      </Button>
+    );
   }
 
   const granting = !(
@@ -347,8 +356,8 @@ function rowControl(
   return (
     <Button
       variant={BUTTON_VARIANT.OUTLINE}
+      size={BUTTON_SIZE.COMPACT}
       label={`${grantLabel(status, signIn)} ${name}`}
-      aria-describedby={describedBy}
       busy={grant.busy}
       busyLabel={`Connecting ${name}`}
       onClick={grant.connect}
@@ -393,37 +402,20 @@ function RowMark({ provider }: { provider: IntegrationProvider }): React.JSX.Ele
   );
 }
 
-export const INTEGRATION_ROW_NAMED = {
-  PROVIDER: "provider",
-  ACCOUNT: "account",
-} as const;
-
-export type IntegrationRowNamed =
-  (typeof INTEGRATION_ROW_NAMED)[keyof typeof INTEGRATION_ROW_NAMED];
-
 export function IntegrationRow({
   row,
-  named,
   health,
   statuses,
-  tokens = NO_TOKENS,
-  leaves = named === INTEGRATION_ROW_NAMED.PROVIDER,
-  refusal,
-  anchor = named === INTEGRATION_ROW_NAMED.PROVIDER ? row.connection : undefined,
   onRetryTools,
+  fixedLabel,
 }: {
   row: ServerRow;
-  named: IntegrationRowNamed;
   health: ConnectionHealth;
   statuses: IntegrationStatuses;
-  tokens?: readonly string[];
-  leaves?: boolean;
-  refusal?: string | undefined;
-  anchor?: string | undefined;
   onRetryTools: () => void;
+  fixedLabel?: string | undefined;
 }): React.JSX.Element {
   const { provider, connection, name, account, accountName } = row;
-  const byProvider = named === INTEGRATION_ROW_NAMED.PROVIDER;
   const status = statuses.statusOf(connection);
   const signIn = statuses.signInOf(connection);
   const renaming = useMutation(actMutation(ACT_KIND.INTEGRATIONS_RENAME));
@@ -439,28 +431,16 @@ export function IntegrationRow({
   const connected = status === INTEGRATION_STATUS.CONNECTED;
   const broken = connected && health.kind === CONNECTION_HEALTH.BROKEN && health.reconnect;
   const held = heldStatus(status);
-  const disconnect = useDisconnect(row, held && leaves, statuses.workspaceId);
+  const disconnect = useDisconnect(row, held, statuses.workspaceId);
 
   const line =
-    !byProvider && connected && health.kind === CONNECTION_HEALTH.WORKING
+    connected && health.kind === CONNECTION_HEALTH.WORKING
       ? undefined
       : rowLine(provider, status, health, signIn);
 
   const naming = several
     ? [{ label: ROW_ACT.RENAME, icon: <GLYPH.RENAME />, onSelect: rename.begin }]
     : [];
-
-  const adding =
-    byProvider && !bySignIn && statuses.canAdd(provider) && row.accounts < INTEGRATION_ACCOUNTS_MAX
-      ? [
-          {
-            label: ROW_ACT.ADD_ACCOUNT,
-            icon: <PlusIcon />,
-            disabled: grant.busy,
-            onSelect: grant.add,
-          },
-        ]
-      : [];
 
   const reconnect =
     connected && !broken
@@ -474,21 +454,18 @@ export function IntegrationRow({
         ]
       : [];
 
-  const leave =
-    leaves && held
-      ? [
-          {
-            label: INTEGRATION_ROW_WORDS.DISCONNECT,
-            icon: <GLYPH.DISCONNECT />,
-            danger: true,
-            onSelect: disconnect.ask,
-          },
-        ]
-      : [];
-
-  const actions = held
-    ? [[...naming, ...adding], reconnect, leave].filter((group) => group.length > 0)
+  const leave = held
+    ? [
+        {
+          label: INTEGRATION_ROW_WORDS.DISCONNECT,
+          icon: <GLYPH.DISCONNECT />,
+          danger: true,
+          onSelect: disconnect.ask,
+        },
+      ]
     : [];
+
+  const actions = held ? [naming, reconnect, leave].filter((group) => group.length > 0) : [];
 
   const renamed = ({ value: label }: InlineEditEnd) => {
     rename.end(label === account?.label ? undefined : label);
@@ -496,70 +473,40 @@ export function IntegrationRow({
 
   const words = accountName ?? INTEGRATION_NAME[provider];
 
-  const renamable = (children: ReactNode, value: string) => (
+  const label = (
     <RenamableName
-      value={value}
+      value={
+        account === undefined || accountName === undefined
+          ? words
+          : (rename.asked ?? integrationAccountLabel(account))
+      }
       label={`${name} account name`}
       editing={rename.editing}
-      onBegin={several && (byProvider || held) ? rename.begin : undefined}
+      onBegin={several && held ? rename.begin : undefined}
       maxLength={INTEGRATION_LABEL_MAX}
       onEnd={renamed}
     >
-      {children}
+      <ReplayPrivate>{words}</ReplayPrivate>
     </RenamableName>
   );
-
-  const title = byProvider
-    ? {
-        label: <Highlighted text={INTEGRATION_NAME[provider]} tokens={tokens} />,
-        adornment:
-          accountName === undefined
-            ? undefined
-            : renamable(
-                <AccountWords words={accountName}>
-                  <ReplayPrivate>
-                    <Highlighted text={accountName} tokens={tokens} />
-                  </ReplayPrivate>
-                </AccountWords>,
-                account === undefined
-                  ? accountName
-                  : (rename.asked ?? integrationAccountLabel(account)),
-              ),
-      }
-    : {
-        label: renamable(
-          <ReplayPrivate>{words}</ReplayPrivate>,
-          account === undefined || accountName === undefined
-            ? words
-            : (rename.asked ?? integrationAccountLabel(account)),
-        ),
-      };
-
-  const description =
-    line !== undefined ? (
-      <RowLineText line={line} />
-    ) : byProvider && !connected ? (
-      INTEGRATION_PURPOSE[provider]
-    ) : undefined;
 
   return (
     <Stack gap={GAP.NONE}>
       <MenuRow
         thing={name}
         actions={actions}
-        {...(anchor === undefined ? undefined : { anchor })}
-        {...(bySignIn ? { heading: ROW_LINE.GITHUB_SIGN_IN } : undefined)}
         row={{
-          controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
-          leading: <RowMark provider={provider} />,
-          ...title,
-          description,
+          controls: SETTINGS_ROW_CONTROLS.BESIDE,
+          label: fixedLabel ?? label,
+          adornment:
+            fixedLabel === undefined || accountName === undefined ? undefined : (
+              <AccountWords words={accountName}>
+                <ReplayPrivate>{accountName}</ReplayPrivate>
+              </AccountWords>
+            ),
+          description: line === undefined ? undefined : <RowLineText line={line} />,
           error: refusedShown(
-            [
-              rename.refused ? INTEGRATION_REFUSED.RENAME(name) : undefined,
-              grant.rejection,
-              refusal,
-            ]
+            [rename.refused ? INTEGRATION_REFUSED.RENAME(name) : undefined, grant.rejection]
               .filter((words) => words !== undefined)
               .join(" "),
             FAILURE_SURFACE.INTEGRATION_RENAME,
@@ -567,17 +514,15 @@ export function IntegrationRow({
           control: rowControl({ row, status, health, signIn }, grant, onRetryTools),
         }}
       />
-      {leaves ? (
-        <ConfirmDialog
-          open
-          confirm={disconnect}
-          question={{
-            ...disconnectQuestion(name, provider, { bySignIn, several }),
-            loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-            titleReplayMasked: true,
-          }}
-        />
-      ) : null}
+      <ConfirmDialog
+        open
+        confirm={disconnect}
+        question={{
+          ...disconnectQuestion(name, provider, { bySignIn, several }),
+          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
+          titleReplayMasked: true,
+        }}
+      />
     </Stack>
   );
 }
@@ -595,48 +540,59 @@ function standingOf(
   };
 }
 
-function neededLine({ row, status, health, signIn }: RowStanding): RowLine | undefined {
-  if (!heldStatus(status)) return undefined;
-  const line = rowLine(row.provider, status, health, signIn);
+function linkRowLines(standings: readonly RowStanding[]) {
+  const lines = standings.flatMap(({ row, status, health, signIn }) => {
+    const line = rowLine(row.provider, status, health, signIn);
 
-  return line?.state === LINE_STATE.ATTENTION || line?.state === LINE_STATE.WAITING
-    ? line
-    : undefined;
+    return line === undefined ? [] : [{ line, row, status }];
+  });
+
+  const warned = lines.find(({ line }) => line.state === LINE_STATE.ATTENTION);
+
+  const noted = lines.find(
+    ({ line, status }) =>
+      status !== INTEGRATION_STATUS.CONNECTED && line.state !== LINE_STATE.ATTENTION,
+  );
+
+  return {
+    warning: warned?.line.text,
+    note:
+      noted === undefined ? undefined : noted.line.state === LINE_STATE.WAITING ? (
+        ROW_LINE.CONNECTING
+      ) : (
+        <RowLineText
+          line={noted.line}
+          owner={standings.length > 1 ? noted.row.accountName : undefined}
+        />
+      ),
+  };
 }
 
 export function IntegrationLinkRow({
   provider,
   rows,
+  workspaceNames = [],
   statuses,
   healthOf,
   tokens = NO_TOKENS,
-  onRetryTools,
   onOpen,
 }: {
   provider: IntegrationProvider;
   rows: readonly ServerRow[];
+  workspaceNames?: readonly string[] | undefined;
   statuses: IntegrationStatuses;
   healthOf: (server: string) => ConnectionHealth;
   tokens?: readonly string[];
-  onRetryTools: (server: string) => void;
   onOpen: () => void;
 }): React.JSX.Element {
   const standings = rows.map((row) => standingOf(row, statuses, healthOf));
-  const held = standings.filter((standing) => heldStatus(standing.status));
-  const needing = held.find((standing) => neededLine(standing) !== undefined);
-  const subject = needing ?? held[0] ?? standings[0];
+  const { warning, note } = linkRowLines(standings);
 
-  const grant = useRowGrant(
-    statuses,
-    subject?.row ?? { provider, connection: provider, name: INTEGRATION_NAME[provider] },
+  const ownNames = standings.flatMap(({ row, status }) =>
+    heldStatus(status) && row.accountName !== undefined ? [row.accountName] : [],
   );
 
-  const names = held.flatMap((standing) =>
-    standing.row.accountName === undefined ? [] : [standing.row.accountName],
-  );
-
-  const needed = needing === undefined ? undefined : neededLine(needing);
-  const owner = held.length > 1 ? needing?.row.accountName : undefined;
+  const names = ownNames.length > 0 ? ownNames : workspaceNames;
 
   return (
     <SettingsLinkRow
@@ -651,72 +607,9 @@ export function IntegrationLinkRow({
           </AccountWords>
         )
       }
-      description={
-        needed === undefined ? (
-          INTEGRATION_PURPOSE[provider]
-        ) : (
-          <RowLineText
-            line={owner === undefined ? needed : { ...needed, text: `${owner}: ${needed.text}` }}
-          />
-        )
-      }
-      error={refusedShown(grant.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT)}
+      description={note}
+      warning={warning}
       onOpen={onOpen}
-      control={
-        needing === undefined
-          ? undefined
-          : (ids) =>
-              rowControl(
-                needing,
-                grant,
-                () => onRetryTools(needing.row.connection),
-                ids["aria-describedby"],
-              )
-      }
     />
-  );
-}
-
-export function IntegrationDisconnectRow({ row }: { row: ServerRow }): React.JSX.Element {
-  const { provider, name, account } = row;
-  const disconnect = useDisconnect(row, true, useCurrentWorkspaceId());
-  const several = row.accounts > 1 && account !== undefined;
-
-  const question = disconnectQuestion(name, provider, {
-    bySignIn: grantedBySignIn(provider),
-    several,
-  });
-
-  return (
-    <>
-      <SettingsRow
-        label={
-          <ReplayPrivate>{`${INTEGRATION_ROW_WORDS.DISCONNECT} ${several ? name : INTEGRATION_NAME[provider]}`}</ReplayPrivate>
-        }
-        description={question.body}
-      >
-        {(ids) => (
-          <Button
-            variant={BUTTON_VARIANT.DANGER_OUTLINE}
-            label={`${INTEGRATION_ROW_WORDS.DISCONNECT} ${name}`}
-            aria-describedby={ids["aria-describedby"]}
-            busy={disconnect.busy}
-            busyLabel={question.running}
-            onClick={disconnect.ask}
-          >
-            {INTEGRATION_ROW_WORDS.DISCONNECT}
-          </Button>
-        )}
-      </SettingsRow>
-      <ConfirmDialog
-        open
-        confirm={disconnect}
-        question={{
-          ...question,
-          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          titleReplayMasked: true,
-        }}
-      />
-    </>
   );
 }

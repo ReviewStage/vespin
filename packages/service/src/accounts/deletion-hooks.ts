@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { claimSoleWorkspace } from "@repo/database/models/workspace-store";
 import { Cause, type Context, Effect, Exit } from "effect";
-import { managersHandedOn } from "../agents/manager-members.js";
 import {
   type AccountDeletionPending,
+  accountAgentsLeft,
   afterAccountDeletion,
   beforeAccountDeletion,
+  sharedWorkspaceLeft,
 } from "./account-deletion.js";
 import {
   afterWorkspaceDeletion,
@@ -18,7 +19,8 @@ type ServicesOf<T> = T extends Effect.Effect<infer _A, infer _E, infer R> ? R : 
 export type DeletionServices =
   | ServicesOf<ReturnType<typeof beforeAccountDeletion>>
   | ServicesOf<ReturnType<typeof afterAccountDeletion>>
-  | ServicesOf<ReturnType<typeof managersHandedOn>>
+  | ServicesOf<ReturnType<typeof sharedWorkspaceLeft>>
+  | ServicesOf<ReturnType<typeof accountAgentsLeft>>
   | ServicesOf<ReturnType<typeof beforeWorkspaceDeletion>>
   | ServicesOf<ReturnType<typeof afterWorkspaceDeletion>>;
 
@@ -54,8 +56,9 @@ export const accountDeletionSteps = {
   before: (userId: string) => run(beforeAccountDeletion(userId)),
   claim: (userId: string, organizationId: string) =>
     run(claimSoleWorkspace(userId, organizationId)),
-  handOnManagers: (userId: string, organizationId: string) =>
-    run(managersHandedOn(userId, organizationId)),
+  leaveShared: (userId: string, organizationId: string) =>
+    run(sharedWorkspaceLeft(userId, organizationId)),
+  leaveAgents: (userId: string) => run(accountAgentsLeft(userId)),
   after: (userId: string, pending: AccountDeletionPending) =>
     settled(afterAccountDeletion(userId, pending)),
 };

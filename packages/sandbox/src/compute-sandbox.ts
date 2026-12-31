@@ -30,7 +30,6 @@ import {
   sandboxRefusal,
 } from "./refusal.js";
 import {
-  BeforeSandboxDelete,
   SANDBOX_LEASE_TTL,
   SANDBOX_PUT_AWAY_GRACE,
   SANDBOX_STOP_AFTER,
@@ -46,6 +45,7 @@ import {
   SANDBOX_SPAN_ATTRIBUTE,
   type SandboxLeg,
 } from "./sandbox-call.js";
+import { SANDBOX_TEMP } from "./sandbox-temp.js";
 import { redactedTail } from "./scrubbed-output.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
@@ -118,7 +118,7 @@ const BOUND_PASSED_SAID = "the command outlasted its bound";
 
 const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
-const SHELL_TIER_ENV_FOLDER = "/tmp/.sandbox-env";
+const SHELL_TIER_ENV_FOLDER = `${SANDBOX_TEMP.FOLDER}/${SANDBOX_TEMP.COMMAND_ENV}`;
 
 const STALE_FILES = {
   OLDER_THAN_MINUTES: 10,
@@ -327,6 +327,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
+  readonly pausedSavedAfter?: Duration.Duration | undefined;
   readonly commands?: NativeCommands | undefined;
   readonly portAuth?: SandboxPortAuth;
   readonly snapshotExpiry?: SandboxSnapshotExpiry | undefined;
@@ -669,8 +670,6 @@ export function computeSandbox(
   const deleted = (name: string) =>
     Effect.gen(function* () {
       forgetReached(name);
-      const before = yield* BeforeSandboxDelete;
-      yield* before({ name, provider: providerName });
       yield* called(SANDBOX_CALL.DELETE, () => provider.instances.destroy(name)).pipe(
         Effect.catchIf(isGone, () => Effect.void),
       );
@@ -1047,6 +1046,7 @@ export function computeSandbox(
           )
         : Effect.succeed(putAway),
     snapshotRetention: config.snapshotExpiry?.after,
+    pausedSavedAfter: config.pausedSavedAfter,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(

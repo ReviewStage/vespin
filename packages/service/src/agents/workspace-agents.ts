@@ -16,7 +16,8 @@ import {
   AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_STATUS,
-  type AgentStatus,
+  LISTED_AGENT_STATUS,
+  type ListedAgentStatus,
 } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/link-grammar";
 import { taskStatusSchema } from "@repo/features/task-wire";
@@ -26,7 +27,7 @@ import { describeWire } from "@repo/wire/effect";
 import { Clock, Data, Effect, Option, Result, Schema } from "effect";
 import { isRecord, TURN_STATUS, type UnparsedWireValue, wireUuidSchema } from "../core.js";
 import { answerableAgents, viewerOf } from "./answer-reach.js";
-import { statusOfStanding } from "./coder-host/status.js";
+import { listedStatusOf, statusOfStanding } from "./coder-host/status.js";
 import { standingsReached } from "./coder-host/stop.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "./task-assignee.js";
 import { TASK_REF_INPUT } from "./task-ref.js";
@@ -36,22 +37,37 @@ export const WORKSPACE_AGENTS_LIST_LIMIT = 50;
 export const COMPLETED_STATUS_WORDS =
   "completed means idle between turns, an agent never sent a message included";
 
+export const PAUSED_STATUS_WORDS =
+  "paused means its turn waits on a usage limit or an offline device, as waiting says";
+
 const STATUS_SCAN_ROWS = 200;
 
 const STATUS_SCAN_BATCHES = 10;
 
-const AGENT_STATUSES = Object.values(AGENT_STATUS);
+export const AGENT_LIST_INCLUDE = {
+  ACTIVITY: "activity",
+  FACE: "face",
+} as const;
+
+const AGENT_LIST_INCLUDES = Object.values(AGENT_LIST_INCLUDE);
+
+export const AGENT_LIST_INCLUDE_WORDS =
+  "include adds what is left out by default: activity, one line of what each agent last did; " +
+  "face, a manager's picture.";
+
+const AGENT_STATUSES = Object.values(LISTED_AGENT_STATUS);
 
 const NEWEST_TURN_OF_STATUS = {
   [AGENT_STATUS.STARTING]: { statuses: [], none: true },
   [AGENT_STATUS.RUNNING]: { statuses: TURN_UNFINISHED, none: false },
+  [LISTED_AGENT_STATUS.PAUSED]: { statuses: TURN_UNFINISHED, none: false },
   [AGENT_STATUS.COMPLETED]: { statuses: [TURN_STATUS.SETTLED], none: true },
   [AGENT_STATUS.FAILED]: { statuses: [TURN_STATUS.FAILED], none: true },
   [AGENT_STATUS.CANCELED]: {
     statuses: [TURN_STATUS.CANCELED, ...TURN_UNFINISHED],
     none: true,
   },
-} as const satisfies Record<AgentStatus, NewestTurnAsked>;
+} as const satisfies Record<ListedAgentStatus, NewestTurnAsked>;
 
 export const AGENT_LIST_FILTER_REFUSAL = {
   UNREADABLE:
@@ -59,7 +75,8 @@ export const AGENT_LIST_FILTER_REFUSAL = {
     `task's name, or its repository of at most ${AGENT_BOUNDS.MAX_SEARCH_CHARS} characters, by archived, ` +
     `startedBy, manager, automation, automationId, a status of ${AGENT_STATUSES.join(", ")} or a list of ` +
     "them, a task status, or a pullRequest (its repository as " +
-    "owner/name and its number), and page it by an offset of 0 or more.",
+    "owner/name and its number), page it by an offset of 0 or more, and add to it by an include " +
+    `list of ${AGENT_LIST_INCLUDES.join(" or ")}.`,
   THIS_TASK_KEY:
     "Not run: list_agents takes no thisTask; pass your own task's id, the taskId your " +
     "instructions name, as taskId.",
@@ -122,7 +139,7 @@ export const AGENT_LIST_INPUT = Schema.Struct({
         Schema.isMinLength(1),
         Schema.isMaxLength(AGENT_STATUSES.length),
       ),
-      `Only agents of these statuses; ${COMPLETED_STATUS_WORDS}.`,
+      `Only agents of these statuses; ${COMPLETED_STATUS_WORDS}, and ${PAUSED_STATUS_WORDS}.`,
     ),
   ),
   taskStatus: Schema.optionalKey(
@@ -141,6 +158,16 @@ export const AGENT_LIST_INPUT = Schema.Struct({
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
       "The nextOffset an earlier list answered, for its next page.",
+    ),
+  ),
+  include: Schema.optionalKey(
+    describeWire(
+      Schema.Array(Schema.Literals(AGENT_LIST_INCLUDES)).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(AGENT_LIST_INCLUDES.length),
+      ),
+      "What to add to each agent: activity for one line of what it last did, face for a " +
+        "manager's picture; leave it out for neither.",
     ),
   ),
 });
@@ -165,7 +192,7 @@ export interface AgentListFilter
   readonly offset: number;
 }
 
-const RETIRED_LIST_KEYS = [
+export const RETIRED_LIST_KEYS = [
   { key: "thisTask", refusal: AGENT_LIST_FILTER_REFUSAL.THIS_TASK_KEY },
   { key: "mine", refusal: AGENT_LIST_FILTER_REFUSAL.MINE_KEY },
 ] as const;
@@ -211,7 +238,7 @@ export function listedPage<A>(listed: readonly A[], offset: number, bound: numbe
   };
 }
 
-function newestTurnOf(statuses: readonly AgentStatus[]): NewestTurnAsked {
+function newestTurnOf(statuses: readonly ListedAgentStatus[]): NewestTurnAsked {
   const asked = statuses.map((status) => NEWEST_TURN_OF_STATUS[status]);
 
   return {
@@ -225,7 +252,7 @@ export class StatusScanSpent extends Data.TaggedError("StatusScanSpent") {}
 const standingIn = (
   caller: Agent | undefined,
   rows: readonly Agent[],
-  statuses: ReadonlySet<AgentStatus>,
+  statuses: ReadonlySet<ListedAgentStatus>,
 ) =>
   Effect.gen(function* () {
     const agents = yield* answerableAgents(viewerOf(caller), rows);
@@ -237,9 +264,11 @@ const standingIn = (
 
     const now = yield* Clock.currentTimeMillis;
 
-    return agents.filter((agent) =>
-      statuses.has(statusOfStanding(agent, standingOf(agent.conversationId), now)),
-    );
+    return agents.filter((agent) => {
+      const standing = standingOf(agent.conversationId);
+
+      return statuses.has(listedStatusOf(statusOfStanding(agent, standing, now), standing.turn));
+    });
   });
 
 const listedOf = (
@@ -248,7 +277,7 @@ const listedOf = (
   caller: Agent | undefined,
   filter: AgentListFilter,
 ): Effect.Effect<readonly Agent[], StoreFailure | StatusScanSpent, DatabaseServices> => {
-  const { taskId, archived, status, offset, ...narrowed } = filter;
+  const { taskId, archived, status, offset, include: _include, ...narrowed } = filter;
 
   const asked = {
     ...narrowed,

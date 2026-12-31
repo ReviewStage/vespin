@@ -33,6 +33,7 @@ export interface SandboxService {
   readonly defaultVcpus: SandboxVcpus;
   readonly untouchedLifetime: Duration.Duration | undefined;
   readonly snapshotRetention: Duration.Duration | undefined;
+  readonly pausedSavedAfter: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly portAuth: SandboxPortAuth;
   readonly gitCredential: SandboxGitCredential;
@@ -107,20 +108,11 @@ export interface TouchBound {
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}
 
-export interface SandboxDeleting {
-  readonly name: string;
-  readonly provider: string;
-}
+export const SANDBOX_LEASE_TTL = Duration.seconds(60);
 
-export const BeforeSandboxDelete = Context.Reference<
-  (deleting: SandboxDeleting) => Effect.Effect<void>
->("@repo/sandbox/BeforeSandboxDelete", { defaultValue: () => () => Effect.void });
+export const SANDBOX_STOP_AFTER = Duration.minutes(10);
 
-export const SANDBOX_LEASE_TTL = Duration.minutes(5);
-
-export const SANDBOX_PUT_AWAY_GRACE = Duration.minutes(5);
-
-export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AWAY_GRACE);
+export const SANDBOX_PUT_AWAY_GRACE = Duration.subtract(SANDBOX_STOP_AFTER, SANDBOX_LEASE_TTL);
 
 export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 

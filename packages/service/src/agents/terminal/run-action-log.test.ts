@@ -1,12 +1,15 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { CommandRun } from "@repo/sandbox";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { afterEach, assert, it, vi } from "vitest";
+import { withoutSudo } from "../../testing/without-sudo.js";
 import {
   claimedPendingOf,
   claimedRun,
   KEPT_RUN_ACTIONS,
   RUN_ACTION_LOG,
+  RUN_LOG_EXIT,
   runProcess,
 } from "./run-action-log.js";
 
@@ -36,11 +39,11 @@ afterEach(() => {
 });
 
 function alive(pid: number): boolean {
-  const stat = `/proc/${pid}/stat`;
-
-  if (!existsSync(stat)) return false;
-
-  return readFileSync(stat, "utf8").split(") ")[1]?.startsWith("Z") === false;
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.startsWith("Z") === false;
+  } catch {
+    return false;
+  }
 }
 
 function placedIn(root: string, args: readonly string[]): string[] {
@@ -49,6 +52,13 @@ function placedIn(root: string, args: readonly string[]): string[] {
       .replaceAll(RUN_ACTION_LOG.ROOT, `${root}/runs`)
       .replaceAll(KEPT_RUN_ACTIONS, `${root}/kept`),
   );
+}
+
+function claimedIn(root: string): CommandRun {
+  const [command, ...args] = withoutSudo(claimedRun(ACTION));
+  const ran = spawnSync(command, placedIn(root, args), { encoding: "utf8" });
+
+  return { exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr };
 }
 
 function childrenIn(log: string): number[] {
@@ -102,11 +112,17 @@ it("a run action whose start was cut off before its command was kept is claimed 
   writeFileSync(`${folder}/${RUN_ACTION_LOG.FILE.TITLE}`, "Dev server");
   writeFileSync(`${folder}/${RUN_ACTION_LOG.FILE.STARTED}`, "1");
 
-  const ask = claimedRun(ACTION);
-  const ran = spawnSync(ask.command, placedIn(root, ask.args), { encoding: "utf8" });
+  assert.deepEqual(claimedPendingOf(claimedIn(root)), { running: false });
+});
 
-  assert.deepEqual(
-    claimedPendingOf({ exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr }),
-    { running: false },
-  );
+it("a claim that cannot be made says why, and only a claim another start holds reads as claimed", async (t) => {
+  const root = await temporaryDirectory(t, "run-actions-");
+  writeFileSync(`${root}/runs`, "");
+  const refused = claimedIn(root);
+  assert.equal(refused.exitCode, 1);
+  assert.match(refused.stderr, /cannot create directory/u);
+
+  rmSync(`${root}/runs`);
+  assert.equal(claimedIn(root).exitCode, 0);
+  assert.equal(claimedIn(root).exitCode, RUN_LOG_EXIT.CLAIMED);
 });

@@ -205,7 +205,11 @@ export const credentialsOf = (workspaceId: string, repositories: readonly Connec
   });
 
 interface WorkspaceDriveBuildsService {
-  readonly started: (workspaceId: string, provider: SandboxProviderKey) => Effect.Effect<void>;
+  readonly started: (
+    workspaceId: string,
+    provider: SandboxProviderKey,
+    startsAfter: Duration.Duration,
+  ) => Effect.Effect<void>;
 }
 
 export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
@@ -225,7 +229,7 @@ export const workspaceDriveBuildStarted = (workspaceId: string) =>
     afterResponse(
       "a workspace's seed build",
       Effect.flatMap(workspaceSandboxProvider(workspaceId), (provider) =>
-        builds.started(workspaceId, provider),
+        builds.started(workspaceId, provider, Duration.zero),
       ).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(`a workspace's seed build was not asked for: ${failure.message}`),
@@ -271,7 +275,7 @@ const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (
     "a launch's workspace seed build",
     Effect.gen(function* () {
       if (!(yield* driveMissesAny(workspaceId))) return;
-      yield* (yield* WorkspaceDriveBuilds).started(workspaceId, provider);
+      yield* (yield* WorkspaceDriveBuilds).started(workspaceId, provider, Duration.zero);
     }).pipe(
       Effect.provideService(GitHubApp, app.value),
       (missed) => onProviderSandbox(provider, missed),

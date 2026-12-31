@@ -18,11 +18,20 @@ import { createAutomation, listAutomationRuns } from "@repo/database/models/auto
 import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import {
   claimedRedPullRequestNotice,
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
+import {
+  checkedAppRepositoryIds,
+  setAppRepositoriesChecked,
+} from "@repo/database/models/workspace-repositories";
+import {
+  addWorkspaceTokenRepositories,
+  listWorkspaceTokenRepositories,
+} from "@repo/database/models/workspace-token-repository-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -37,6 +46,7 @@ import {
   openHost,
   openManagerAgent,
   openRunningTurn,
+  openWorkspace,
   startTask,
   updateTask,
 } from "@repo/database/testing";
@@ -780,7 +790,74 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
 
-  it.effect("repositories granted on GitHub build the seed of the workspace's Mac", () =>
+  it.effect(
+    "a repository granted or created on GitHub is checked in the installation's workspace alone and leaves a member's token, one a member unchecked stays unchecked, and a late grant keeps a newer name",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(yield* openGithubUser());
+        const [installation, other] = [installationOfRelay(), installationOfRelay()];
+        yield* connectWorkspaceGitHub(workspace, { ...installation, repositories: [] });
+        yield* connectWorkspaceGitHub(elsewhere, { ...other, repositories: [] });
+        const [granted, created, hidden] = [8_810_001, 8_810_002, 8_810_003];
+        const nameOf = (id: number) => `acme/repository-${id}`;
+        const renamed = `${nameOf(granted)}-renamed`;
+        const owners = yield* memberDb(owner);
+        yield* noteGitHubRepository({ id: granted, fullName: renamed, updatedAt: new Date(1) });
+        yield* addWorkspaceTokenRepositories(owners, workspace, [renamed], new Date(1));
+
+        yield* setAppRepositoriesChecked(
+          owners,
+          workspace,
+          [{ id: hidden, fullName: `${nameOf(hidden)}-renamed`, updatedAt: new Date(1) }],
+          false,
+          new Date(2),
+        );
+        const github = githubReaching([installation]);
+
+        const added = yield* answer(
+          github,
+          SECRET,
+          delivery("installation_repositories", {
+            action: "added",
+            installation: { id: installation.id },
+            repositories_added: [granted, hidden].map((id) => ({ id, full_name: nameOf(id) })),
+          }),
+        );
+
+        const made = yield* answer(
+          github,
+          SECRET,
+          delivery("repository", {
+            action: "created",
+            installation: { id: installation.id },
+            repository: {
+              id: created,
+              name: `repository-${created}`,
+              full_name: nameOf(created),
+              owner: { login: "acme" },
+              updated_at: "2026-12-30T00:00:00Z",
+            },
+          }),
+        );
+
+        const [named] = yield* Database.use((db) =>
+          db
+            .select({ fullName: githubRepository.fullName })
+            .from(githubRepository)
+            .where(eq(githubRepository.id, granted)),
+        );
+
+        expect([added.status, made.status]).toEqual([200, 200]);
+        expect(yield* checkedAppRepositoryIds(workspace)).toEqual(new Set([granted, created]));
+        expect(yield* checkedAppRepositoryIds(elsewhere)).toEqual(new Set());
+        expect(yield* listWorkspaceTokenRepositories(owners, workspace)).toEqual([]);
+        expect(named?.fullName).toBe(renamed);
+      }),
+  );
+
+  it.effect("repositories granted or created on GitHub build the seed of the workspace's Mac", () =>
     Effect.gen(function* () {
       const owner = yield* openGithubUser();
       const mac = yield* openHost(owner);
@@ -793,16 +870,37 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       const installation = installationOfRelay();
       yield* connectWorkspaceGitHub(mac.organizationId, installation);
 
+      const github = githubReaching([installation]);
+
       const granted = yield* answer(
-        githubReaching([installation]),
+        github,
         SECRET,
         delivery("installation_repositories", {
           action: "added",
           installation: { id: installation.id },
+          repositories_added: [],
         }),
       );
 
       expect(granted.status).toBe(200);
+      expect(SEEDS_ASKED).toEqual([mac]);
+
+      SEEDS_ASKED.length = 0;
+      yield* answer(
+        github,
+        SECRET,
+        delivery("repository", {
+          action: "created",
+          installation: { id: installation.id },
+          repository: {
+            id: 8_810_004,
+            name: "seeded",
+            full_name: "acme/seeded",
+            owner: { login: "acme" },
+            updated_at: "2026-12-30T00:00:00Z",
+          },
+        }),
+      );
       expect(SEEDS_ASKED).toEqual([mac]);
     }),
   );
@@ -993,6 +1091,35 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
   it.effect(
+    "a member's mention hands the agent on its pull request no message it links to read",
+    () =>
+      Effect.gen(function* () {
+        const number = 41_091;
+        const pull = { state: "open", merged: false, conclusion: "success" } as const;
+        const { github, ref, agent, installation } = yield* openAgent({ ...pull }, number);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, number)),
+        );
+        yield* beginAgentBoot(agent.id, new Date(yield* Clock.currentTimeMillis), undefined);
+        const linked = `https://vespin.dev/acme/agent/${agent.id}/message/a1a1a1a1`;
+        const words = `@${GITHUB_FIXTURE.SLUG} please fix this: ${linked}`;
+
+        const comment = commentDelivery(
+          installation.id,
+          { number, pullRequest: true },
+          words,
+          MEMBER_WRITER,
+        );
+
+        yield* answer(github, SECRET, delivery("issue_comment", comment));
+        const [line] = (yield* agentQueueNow(agent.id)).messages;
+        expect(line?.text).toContain(linked);
+        expect(line?.line?.serverWords?.trim()).toBe(`@${GITHUB_FIXTURE.SLUG} please fix this:`);
+      }),
+  );
+  it.effect(
     "an agent's answer to a mention is posted on GitHub with every credential redacted and its links kept",
     () =>
       Effect.gen(function* () {
@@ -1011,7 +1138,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const jwt = `eyJ${"a".repeat(20)}.${"b".repeat(20)}.${"c".repeat(20)}`;
         const token = `ghp_${"f".repeat(36)}`;
         const link = `https://github.com/${RELAY_FULL_NAME}/blob/main/packages/invitations/src/expiry.ts`;
-        const pull = "https://github.com/ReviewStage/vespin/pull/15290";
+        const pull = "https://github.com/stageinc/vespin/pull/15290";
 
         const turnId = yield* endedAt(
           agent,
@@ -1232,6 +1359,25 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
         expect(yield* wakeCompleted("success")).toBe(1);
         expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Act on the review of #41 and its checks",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+
+        const notice =
+          "Your scheduled wakeup was canceled because checks finished. If you still wait on anything else, call `schedule_wakeup` again.";
+
+        const told = (yield* agentQueueNow(agent.id)).messages.map(({ text }) =>
+          text.includes(notice),
+        );
+
+        expect(told).toEqual([true, true, false]);
 
         pull.autoMerge = true;
         pull.conclusion = "failure";
@@ -1707,6 +1853,18 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           prompt: "Check CI on PR #41",
         });
 
+        expect(
+          yield* wakeAgents(routedSessions, mergedWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Check CI on PR #41",
+        });
+
         const closedWake = yield* endWake(false);
 
         if (closedWake === undefined) throw new Error("expected closed wake");
@@ -1716,6 +1874,63 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           ),
         ).toBe(1);
         expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        const reasons = (yield* agentQueueNow(agent.id)).messages.map(
+          ({ text }) => /Your scheduled wakeup was canceled because ([^.]+)\./u.exec(text)?.[1],
+        );
+
+        expect(reasons).toEqual([
+          "a check failed",
+          undefined,
+          undefined,
+          "the pull request merged",
+          "the pull request closed",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a failing suite tells an idle agent of its failure alone, even when it finishes the head, and a passing one that finishes the head still tells it",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "failure",
+          required: ["test"],
+          runs: [{ name: "test", status: "completed", conclusion: "failure" }],
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        yield* beginAgentBoot(agent.id, new Date(yield* Clock.currentTimeMillis), undefined);
+
+        const suite = (conclusion: string) =>
+          answer(
+            github,
+            SECRET,
+            delivery("check_suite", {
+              action: "completed",
+              repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+              check_suite: {
+                head_branch: ref,
+                head_sha: HEAD_SHA,
+                conclusion,
+                app: { slug: "github-actions", id: 15_368 },
+                pull_requests: [{ number: 41, head: { ref } }],
+              },
+            }),
+          );
+
+        const told = Effect.map(agentQueueNow(agent.id), ({ messages: lines }) =>
+          lines.map(({ text }) => text.split(/[`:]/u)[0]?.trim()),
+        );
+
+        yield* suite("failure");
+        expect(yield* told).toEqual(["A check failed on your branch"]);
+
+        pull.runs = [{ name: "test", status: "completed", conclusion: "success" }];
+        yield* suite("success");
+        expect(yield* told).toEqual(["A check failed on your branch", "Every check finished on"]);
       }),
   );
 
@@ -1725,11 +1940,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       Effect.gen(function* () {
         const now = Date.parse("2026-12-11T12:00:00Z");
 
-        const prComment = (login: string, body: string) =>
+        const prComment = (login: string, body: string, editedFrom?: string) =>
           agentWakeOf(
             "issue_comment",
             {
-              action: "created",
+              action: editedFrom === undefined ? "created" : "edited",
+              ...(editedFrom !== undefined && { changes: { body: { from: editedFrom } } }),
               repository,
               sender: { login },
               comment: {
@@ -1806,6 +2022,39 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n## Walkthrough",
           ),
         ).toBeDefined();
+
+        const qodo = "qodo-free-for-open-source-projects[bot]";
+        const placeholder = "<h3>Qodo is busy working</h3>\n\nCheck back in a few minutes.";
+        const summary = "<h3>PR Summary by Qodo</h3>\n\nfix: expire invitations later";
+        const findings = "<h3>Code Review by Qodo</h3>\n\n<code>🐞 Bugs (1)</code>";
+
+        const superseded =
+          '<h3>Code Review by Qodo</h3>\n\n<img src="line.svg" height="10%">\n\n<h3>New Review Started</h3>\nThis review has been superseded by a new analysis';
+
+        for (const noise of [placeholder, summary, superseded]) {
+          expect(yield* prComment(qodo, noise)).toBeUndefined();
+          expect(yield* prComment(qodo, noise, placeholder)).toBeUndefined();
+          expect(yield* prComment("dean", noise)).toBeDefined();
+        }
+
+        for (const result of [
+          findings,
+          `${summary}\n${findings}`,
+          `${findings}\nThe test quotes <h3>New Review Started</h3> and <h3>PR Summary by Qodo</h3>.`,
+          "<h3>Code Review by Qodo</h3>\n<h3>Great, no issues found!</h3>",
+          "[Code review](https://github.com) by qodo was updated up to the latest commit",
+        ]) {
+          expect(yield* prComment(qodo, result)).toBeDefined();
+        }
+
+        expect(yield* prComment(qodo, findings, placeholder)).toMatchObject({ words: findings });
+        expect(yield* prComment(qodo, findings, findings)).toBeUndefined();
+        expect(yield* prComment("dean", findings, placeholder)).toBeUndefined();
+
+        expect(yield* prComment("dean", "/qodo-review\n")).toBeUndefined();
+        expect(yield* prComment("dean", "/agentic_review")).toBeUndefined();
+        expect(yield* prComment("dean", "/qodo-review missed the null case")).toBeDefined();
+        expect(yield* prComment("dean", "/rebase")).toBeDefined();
 
         expect(
           yield* agentWakeOf(

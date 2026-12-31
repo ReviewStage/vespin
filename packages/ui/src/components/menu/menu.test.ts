@@ -15,7 +15,6 @@ import {
   MENU_DETAIL,
   MENU_HINT_SHOWN,
   MENU_ITEM_MARK,
-  MENU_KEEPS_CLEAR,
   Menu,
   type MenuEntry,
   MenuItem,
@@ -1532,29 +1531,6 @@ test("a menu with no room below the ⋯ it dropped from, and room above, stands 
   const [left = "", top = ""] = (await hungAt()) ?? [];
   expect(Number.parseFloat(top) + 300).toBeLessThanOrEqual(more.top);
   expect(Number.parseFloat(left) + 160).toBe(more.right);
-});
-
-test("a menu too tall for the room over a bar it keeps clear of stands above the bar", async () => {
-  desktopWindow();
-  menusMeasure(160, 300, (element) =>
-    element.hasAttribute("data-menu-keeps-clear") ? new DOMRect(0, 740, 1024, 60) : undefined,
-  );
-  mount(
-    createElement(
-      Fragment,
-      null,
-      createElement(Harness, { groups: taskGroups([]) }),
-      createElement("nav", MENU_KEEPS_CLEAR, "Places"),
-    ),
-  );
-  const row = document.querySelector("p") ?? expect.fail("the row is drawn");
-  act(() => {
-    row.dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 700 }),
-    );
-  });
-  const top = Number.parseFloat((await hungAt())?.[1] ?? "");
-  expect(top + 300).toBeLessThanOrEqual(740);
 });
 
 function inPhoneLayout(): void {

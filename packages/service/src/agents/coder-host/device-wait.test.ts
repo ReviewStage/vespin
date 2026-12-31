@@ -9,7 +9,13 @@ import { enrollOwnDevice } from "@repo/database/models/host-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { conversations } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccount } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  deviceDb,
+  getTestDB,
+  openAccount,
+  openRunningTurn,
+} from "@repo/database/testing";
 import { DEVICE_LEASE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -22,6 +28,7 @@ import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { TURN_FAILURE } from "../../core.js";
 import { DUE_CHECK_ACTED } from "../../due-checks/due-check-handler.js";
 import { HostedEnvironment } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
@@ -41,9 +48,10 @@ import { AgentImage } from "./agent-image.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
-import { turnDeadlineChecks } from "./reconcile.js";
+import { reconciledBeforeWrite, turnDeadlineChecks } from "./reconcile.js";
 import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, turnHandedOver } from "./runtime-sessions.js";
+import { hostAwayDetail } from "./status.js";
 import { STEER_OUTCOME, steerAgent } from "./steer.js";
 import { stoppedTurn } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -261,7 +269,10 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
       expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.PAUSED });
 
       expect(yield* removeAccountHost(yield* memberDb(userId), deviceId)).toBeDefined();
-      expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.FAILED });
+      expect(yield* turnOf(agent)).toMatchObject({
+        status: TURN_STATUS.FAILED,
+        failure: TURN_FAILURE.MACHINE_AWAY,
+      });
     }),
   );
 
@@ -357,6 +368,32 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
       yield* beats();
       expect(yield* wordsHanded(userId, deviceId)).toEqual([]);
     }),
+  );
+});
+
+it.layer(SUITE)("a turn running on a Mac that goes away", (it) => {
+  it.effect(
+    "fails as the machine's, not the model's, and is carried on when that Mac is back",
+    () =>
+      Effect.gen(function* () {
+        const { userId, deviceId, agent, beats } = yield* localAgent;
+        yield* openRunningTurn({ userId, conversationId: agent.conversationId }, []);
+        const running = yield* turnOf(agent);
+        yield* TestClock.adjust(Duration.hours(1));
+
+        expect(yield* reconciledBeforeWrite(agent)).toEqual([running?.id]);
+        expect(yield* turnOf(agent)).toMatchObject({
+          id: running?.id,
+          status: TURN_STATUS.FAILED,
+          failure: TURN_FAILURE.MACHINE_AWAY,
+          failureDetail: hostAwayDetail("Studio"),
+        });
+
+        yield* beats();
+        expect(yield* wordsHanded(userId, deviceId)).toEqual([
+          expect.stringContaining("your previous turn was interrupted before it ended"),
+        ]);
+      }),
   );
 });
 

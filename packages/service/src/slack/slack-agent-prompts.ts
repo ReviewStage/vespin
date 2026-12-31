@@ -6,7 +6,7 @@ import { MESSAGE_CHANNEL, SLACK_LINE_BOUNDS, type SlackLineMetadata } from "@rep
 import { Option } from "effect";
 import { fencedWithin } from "../agents/fenced-text.js";
 import { messageAt, type SlackAddressed } from "./slack-addressed.js";
-import type { SlackTeammate, SlackThreadMessage } from "./slack-bot.js";
+import type { SlackSpeaker, SlackThreadMessage } from "./slack-bot.js";
 
 const FILES_ALONE = "(The member sent the attached files without words.)";
 
@@ -19,15 +19,6 @@ const ROOT_SHARE = 4;
 const LEFT_OUT_MARK = "… (older replies left out to fit)";
 
 const CUT_MARK = "\n… (cut to fit; read the rest in Slack)";
-
-const SLACK_REPLY_GUIDE = [
-  "Your first act, before reading or running anything, is `react_slack` with `eyes` on that message, so the member sees you are on it.",
-  "Later, an acknowledgment with nothing new to add is a `+1` reaction, never a message, and `white_check_mark` on that message once its work is done or its pull request merged.",
-  "That thread sees only what you send there with `send_slack_message`; your final message is not posted.",
-  "Reply as `send_slack_message`'s description says: like a coworker, briefly, and only where you add something, one call per message.",
-  "Where the work opens a pull request, close with one message that holds the repository, the root cause, and the pull request's link, and names the owner of the changed code from the repository's CODEOWNERS for review: as `<@USER_ID>` where the thread shows their Slack user id, and otherwise by name in plain words.",
-  "Where the change is something a person can see, record it or take a screenshot and attach it as `files` on `send_slack_message`, which posts it with your closing message, rather than describing how you got there.",
-].join(" ");
 
 const SLACK_REPLY_REMINDER =
   "Your first act is `react_slack` with `eyes` on this message, or `+1` for an acknowledgment with nothing new to add, never a message. " +
@@ -47,7 +38,7 @@ const MANAGER_OTHER_BOTS =
   "Tell the person plainly, once, to ask it directly, rather than waiting on it or asking again; where they already asked it, that exchange is theirs.";
 
 function managerReplyPlace(chatRoot: string): string {
-  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
+  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
 }
 
 export function threadLine(message: SlackThreadMessage): string {
@@ -101,7 +92,7 @@ function boundedOf(value: string | undefined, chars: number): string | undefined
   return trimmed === undefined || trimmed === "" || trimmed.length > chars ? undefined : trimmed;
 }
 
-function teammateLine(addressed: SlackAddressed, teammate: SlackTeammate) {
+function teammateLine(addressed: SlackAddressed, teammate: SlackSpeaker) {
   const by = boundedOf(teammate.name, SLACK_LINE_BOUNDS.NAME_CHARS);
   const avatar = boundedOf(teammate.avatar, SLACK_LINE_BOUNDS.URL_CHARS);
   const user = boundedOf(addressed.slackUserId, SLACK_LINE_BOUNDS.ID_CHARS);
@@ -116,33 +107,11 @@ function teammateLine(addressed: SlackAddressed, teammate: SlackTeammate) {
   };
 }
 
-export function startPrompt(
-  addressed: SlackAddressed,
-  earlier: readonly string[],
-  permalink: Option.Option<string>,
-): string {
-  const words = addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2);
-
-  const where = Option.match(permalink, {
-    onNone: () => "in a Slack thread",
-    onSome: (link) => `in a Slack thread (${link})`,
-  });
-
-  return withThread(
-    [
-      words,
-      "---",
-      `A member wrote this to ${PRODUCT_NAME}'s Slack bot ${where}, ${messageAt(addressed)}. ${SLACK_REPLY_GUIDE}`,
-    ],
-    earlier,
-  );
-}
-
 export function slackLine(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   outside = false,
-  teammate?: SlackTeammate,
+  teammate?: SlackSpeaker,
 ): SlackLineMetadata {
   const words = addressed.text.slice(0, SLACK_LINE_BOUNDS.WORDS_CHARS);
 
@@ -164,28 +133,33 @@ export function followUpPrompt(
   permalink: Option.Option<string>,
 ): string {
   const where = Option.match(permalink, {
-    onNone: () => "the Slack thread",
-    onSome: (link) => `the Slack thread (${link})`,
+    onNone: () => "your Slack thread",
+    onSome: (link) => `your Slack thread (${link})`,
   });
 
   return [
     addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
     "---",
-    `A member wrote this in ${where} you were started from, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
+    `A member wrote this in ${where}, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
   ].join("\n\n");
 }
 
-function slackWriterOf(addressed: SlackAddressed, teammate: SlackTeammate | undefined): string {
-  return teammate === undefined
-    ? "A member"
-    : `${teammate.name} (Slack user \`${addressed.slackUserId}\`), a member of this Slack workspace with no ${PRODUCT_NAME} account, whose work runs as yours,`;
+function slackWriterOf(addressed: SlackAddressed, teammate: SlackSpeaker | undefined): string {
+  if (teammate === undefined) return "A member";
+
+  const who =
+    teammate.colleagueId === undefined
+      ? `a member of this Slack workspace with no ${PRODUCT_NAME} account`
+      : `a colleague of your owner in this ${PRODUCT_NAME} workspace, not your owner`;
+
+  return `${teammate.name} (Slack user \`${addressed.slackUserId}\`), ${who}, whose work runs as yours,`;
 }
 
 export function managerFollowUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   chatRoot: string,
-  teammate: SlackTeammate | undefined,
+  teammate: SlackSpeaker | undefined,
   earlier: readonly string[],
 ): string {
   const where = Option.match(permalink, {

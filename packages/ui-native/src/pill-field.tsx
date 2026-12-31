@@ -49,11 +49,12 @@ import {
   type NativeWord,
   type NativeWords,
 } from "./pill-field-native.js";
+import type { PillStill } from "./pill-look.js";
 import { useColors } from "./tokens/colors.js";
 
 const NO_FILES: ReadonlySet<string> = new Set();
 
-const NO_THUMBNAILS: ReadonlyMap<string, string> = new Map();
+const NO_STILLS: ReadonlyMap<string, string> = new Map();
 
 function toldMarkdown(runs: readonly NativeToldRun[]): string {
   return typedRunsMarkdown(
@@ -89,8 +90,18 @@ const EMPTIED = {
   selected: false,
 } as const;
 
-function thumbnailOf(pill: Pill, thumbnails: ReadonlyMap<string, string>): string | undefined {
-  return pill.kind === PILL_KIND.FILE ? thumbnails.get(pill.name) : undefined;
+function stillOf(
+  pill: Pill,
+  thumbnails: ReadonlyMap<string, string>,
+  videos: ReadonlyMap<string, string>,
+): PillStill | undefined {
+  if (pill.kind !== PILL_KIND.FILE) return undefined;
+  const thumbnail = thumbnails.get(pill.name);
+
+  if (thumbnail !== undefined) return { thumbnail };
+  const video = videos.get(pill.name);
+
+  return video === undefined ? undefined : { video };
 }
 
 export interface PillFieldHandle {
@@ -108,6 +119,7 @@ interface PillFieldProps {
   readonly onChange: (markdown: string) => void;
   readonly files?: ReadonlySet<string> | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
+  readonly videos?: ReadonlyMap<string, string> | undefined;
   readonly onPicturePress?: ((name: string) => void) | undefined;
   readonly onPastePictures?: ((pictures: Promise<DroppedPictures>) => void) | undefined;
   readonly repository?: string | null | undefined;
@@ -115,6 +127,7 @@ interface PillFieldProps {
   readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
+  readonly hidden?: boolean | undefined;
   readonly autoFocus?: boolean | undefined;
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onBareWord?: ((context: CaretBareContext | undefined) => void) | undefined;
@@ -131,7 +144,8 @@ export function PillField({
   value,
   onChange,
   files = NO_FILES,
-  thumbnails = NO_THUMBNAILS,
+  thumbnails = NO_STILLS,
+  videos = NO_STILLS,
   onPicturePress,
   onPastePictures,
   repository = null,
@@ -139,6 +153,7 @@ export function PillField({
   placeholderInReplay,
   maxLines,
   editable,
+  hidden = false,
   autoFocus,
   onAtWord,
   onBareWord,
@@ -196,9 +211,9 @@ export function PillField({
       typedPillRuns(markdown, files).map((run) =>
         run.kind === PILL_RUN.WORDS
           ? { text: run.text }
-          : { pill: drawnPill(run.pill, thumbnailOf(run.pill, thumbnails)) },
+          : { pill: drawnPill(run.pill, stillOf(run.pill, thumbnails, videos)) },
       ),
-    [files, thumbnails, drawnPill],
+    [files, thumbnails, videos, drawnPill],
   );
 
   const handedRunsOf = useRef(runsOf);
@@ -267,7 +282,7 @@ export function PillField({
       rewrite: (words) => void native.current?.rewriteWord(words, toldWord(atWord.current)),
       place: (pills) => {
         void native.current?.insertPills(
-          pills.map((pill) => drawnPill(pill, thumbnailOf(pill, thumbnails))),
+          pills.map((pill) => drawnPill(pill, stillOf(pill, thumbnails, videos))),
           undefined,
         );
       },
@@ -294,7 +309,7 @@ export function PillField({
       focus: () => void native.current?.focus(),
       blur: () => void native.current?.blur(),
     }),
-    [thumbnails, drawnPill, runsOf, heard],
+    [thumbnails, videos, drawnPill, runsOf, heard],
   );
 
   const onPillPress = ({ nativeEvent }: NativeSyntheticEvent<{ readonly markdown: string }>) => {
@@ -316,6 +331,7 @@ export function PillField({
       placeholderInReplay={placeholderInReplay}
       maxLines={maxLines}
       editable={editable}
+      accessibilityElementsHidden={hidden}
       pastesPictures={onPastePictures !== undefined}
       testID={testID}
       onWords={onWords}

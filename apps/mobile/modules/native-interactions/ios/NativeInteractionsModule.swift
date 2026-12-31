@@ -54,6 +54,7 @@ public final class NativeInteractionsModule: Module {
       InputWatch.start()
       SettledKeyboard.start()
       EditingField.start()
+      VespinFocusRemoval.start()
       ReplayChrome.start()
       ReplayPrivateFields.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
@@ -178,6 +179,18 @@ public final class NativeInteractionsModule: Module {
 
       Prop("buttonId") { (view: MenuButtonView, id: String?) in
         view.button.accessibilityIdentifier = id
+      }
+    }
+
+    View(RowDragDropView.self) {
+      Events("onTargeted", "onDropped")
+
+      Prop("link") { (view: RowDragDropView, link: String?) in
+        view.link = link.flatMap { URL(string: $0) }
+      }
+
+      Prop("takes") { (view: RowDragDropView, takes: RowDropTakes?) in
+        view.takes = takes
       }
     }
 
@@ -399,9 +412,6 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var titleMarkInk: String = ""
   @Field var titleMarkInkDark: String = ""
   @Field var titleEmoji: String = ""
-  @Field var titleEmojiFill: String = ""
-  @Field var titleEmojiFillDark: String = ""
-  @Field var titleEmojiEdge: String = ""
   @Field var runs: [SubtitleRun] = []
 
   func body(content: Content) -> some View {
@@ -414,9 +424,7 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
         titleMark: titleMark,
         titleGap: titleGap,
         titleInk: titleMarkInk.isEmpty ? nil : TitleMarkInk(light: titleMarkInk, dark: titleMarkInkDark),
-        emojiFace: titleEmoji.isEmpty
-          ? nil
-          : EmojiTitleFace(emoji: titleEmoji, fill: titleEmojiFill, fillDark: titleEmojiFillDark, edge: titleEmojiEdge)
+        titleEmoji: titleEmoji.isEmpty ? nil : titleEmoji
       )
     )
   }
@@ -454,31 +462,12 @@ private struct MarkedTitle: Equatable {
   let ink: TitleMarkInk?
 }
 
-private struct EmojiTitleFace: Equatable {
-  let emoji: String
-  let fill: String
-  let fillDark: String
-  let edge: String
-}
+private let emojiFaceScale: CGFloat = 0.84
 
-private let emojiFaceEdgeWidth: CGFloat = 0.5
-
-private let emojiFaceScale: CGFloat = 0.62
-
-private func emojiFaceImage(_ face: EmojiTitleFace, side: CGFloat, traits: UITraitCollection) -> UIImage {
-  let dark = traits.userInterfaceStyle == .dark
-  let fill = UIColor(vespinHex: dark ? face.fillDark : face.fill)
-  let words = NSAttributedString(string: face.emoji, attributes: [.font: UIFont.systemFont(ofSize: side * emojiFaceScale)])
+private func emojiFaceImage(_ emoji: String, side: CGFloat) -> UIImage {
+  let words = NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: side * emojiFaceScale)])
   let drawn = words.size()
   let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-    fill.setFill()
-    UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).fill()
-    if !dark, !face.edge.isEmpty {
-      UIColor(vespinHex: face.edge).setStroke()
-      let ring = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: emojiFaceEdgeWidth / 2, dy: emojiFaceEdgeWidth / 2))
-      ring.lineWidth = emojiFaceEdgeWidth
-      ring.stroke()
-    }
     words.draw(at: CGPoint(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2))
   }
   return image.withRenderingMode(.alwaysOriginal)
@@ -492,7 +481,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   let titleMark: String
   let titleGap: Double
   let titleInk: TitleMarkInk?
-  let emojiFace: EmojiTitleFace?
+  let titleEmoji: String?
 
   func makeUIView(context: Context) -> StackSubtitleView {
     StackSubtitleView()
@@ -500,7 +489,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
 
   func updateUIView(_ view: StackSubtitleView, context: Context) {
     view.leading = leading
-    view.emojiFace = emojiFace
+    view.titleEmoji = titleEmoji
     view.marked = titleMark.isEmpty || title.isEmpty ? nil : MarkedTitle(title: title, mark: titleMark, gap: titleGap, ink: titleInk)
     view.inked = inked
     view.subtitle = subtitle
@@ -538,9 +527,9 @@ private final class StackSubtitleView: UIView {
     }
   }
 
-  var emojiFace: EmojiTitleFace? {
+  var titleEmoji: String? {
     didSet {
-      if emojiFace != oldValue { write() }
+      if titleEmoji != oldValue { write() }
     }
   }
 
@@ -611,7 +600,7 @@ private final class StackSubtitleView: UIView {
   private func lead(_ held: UINavigationItem) {
     let font = UIFont.preferredFont(forTextStyle: .headline)
     let side = font.lineHeight
-    let drawnFace = emojiFace.map { emojiFaceImage($0, side: side, traits: traitCollection) }
+    let drawnFace = titleEmoji.map { emojiFaceImage($0, side: side) }
     guard let marked, let picture = drawnFace ?? inkedMark(marked) else {
       if let writtenTitle, held.attributedTitle == writtenTitle { held.attributedTitle = nil }
       writtenTitle = nil
@@ -1590,13 +1579,14 @@ internal struct DropLinkModifier: ViewModifier, Record {
   }
 }
 
-private let rowDropTypes: [UTType] = [.image, .url, .plainText, .data]
+let rowDropTypes: [UTType] = [.image, .url, .plainText, .data]
 
 private enum RowDropKind {
   case picture, link, text, file
 }
 
-private func rowDropKind(of provider: NSItemProvider) -> RowDropKind? {
+private func rowDropKind(of provider: NSItemProvider, taking takes: RowDropTakes) -> RowDropKind? {
+  if takes == .link { return provider.canLoadObject(ofClass: NSURL.self) ? .link : nil }
   if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) { return .picture }
   let fileLink = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
   if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier), !fileLink { return .link }
@@ -1759,8 +1749,12 @@ internal struct DropOnRowModifier: ViewModifier, Record {
   }
 }
 
-private func readRowDrops(_ providers: [NSItemProvider], then dispatch: @escaping ([String: Any]) -> Void) -> Bool {
-  let read = providers.compactMap { provider in rowDropKind(of: provider).map { (provider, $0) } }
+private func readRowDrops(
+  _ providers: [NSItemProvider],
+  taking takes: RowDropTakes,
+  then dispatch: @escaping ([String: Any]) -> Void
+) -> Bool {
+  let read = providers.compactMap { provider in rowDropKind(of: provider, taking: takes).map { (provider, $0) } }
   if read.isEmpty {
     return false
   }
@@ -1821,7 +1815,8 @@ private struct RowDropProbe: UIViewRepresentable {
   }
 }
 
-private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+  var takes = RowDropTakes.anything
   var onTargeted: ((Bool) -> Void)?
   var onDrop: (([String: Any]) -> Void)?
   private var targeted = false
@@ -1833,7 +1828,7 @@ private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-    session.hasItemsConforming(toTypeIdentifiers: rowDropTypes.map(\.identifier))
+    session.hasItemsConforming(toTypeIdentifiers: takes.types.map(\.identifier))
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -1852,7 +1847,7 @@ private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
   func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
     mark(false)
     let handler = onDrop
-    _ = readRowDrops(session.items.map(\.itemProvider)) { event in handler?(event) }
+    _ = readRowDrops(session.items.map(\.itemProvider), taking: takes) { event in handler?(event) }
   }
 }
 

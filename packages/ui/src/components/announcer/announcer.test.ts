@@ -48,4 +48,8 @@ test("a kept page says nothing while it is hidden and speaks again once it is sh
   draw(true, "The agent replied");
   draw(true, "The agent stopped");
   assert.equal(spoken(), "The agent stopped");
+  assert.equal(
+    document.querySelector('[role="status"] .ph-mask')?.textContent,
+    "The agent stopped",
+  );
 });

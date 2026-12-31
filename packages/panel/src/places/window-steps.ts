@@ -35,7 +35,6 @@ import {
   STEP_WITHIN,
   type StepShown,
   sameStepShown,
-  sameSubStep,
   stepWithin,
   stoodAlike,
   type TaskStep,
@@ -178,10 +177,6 @@ export function recentAfter(
   );
 
   return [place, ...rest].slice(0, RECENT_KEPT);
-}
-
-export function samePlaceSubStep(one: Place, other: Place): boolean {
-  return sameSubStep(shownOf(one), shownOf(other));
 }
 
 export function routedPlace(address: string): Place {

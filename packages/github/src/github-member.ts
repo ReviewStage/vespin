@@ -18,6 +18,8 @@ const MEMBER_REPOSITORIES_QUERY = {
   per_page: 100,
 } as const;
 
+const MEMBER_REPOSITORIES_MAX_PAGES = 5;
+
 const MemberRepositorySchema = Schema.Struct({
   id: Schema.Number,
   name: Schema.String,
@@ -257,7 +259,13 @@ export const memberRepositories = (member: string) =>
     if (Result.isFailure(held)) return Option.none<ReadonlyArray<MemberRepositoryRecord>>();
 
     return yield* readAnswer(
-      held.success.client.request("GET /user/repos", MEMBER_REPOSITORIES_QUERY),
+      Effect.map(
+        held.success.client.paginate("GET /user/repos", MEMBER_REPOSITORIES_QUERY, {
+          maxPages: MEMBER_REPOSITORIES_MAX_PAGES,
+          enough: (_items, pages) => pages >= MEMBER_REPOSITORIES_MAX_PAGES,
+        }),
+        (items) => ({ data: items }),
+      ),
       Schema.Array(MemberRepositorySchema),
     ).pipe(
       Effect.map((all) => Option.some(all.filter((one) => one.permissions?.push === true))),

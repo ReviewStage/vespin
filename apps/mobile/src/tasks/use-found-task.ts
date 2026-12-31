@@ -1,5 +1,4 @@
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -7,13 +6,13 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { HELD_STANDING, type HeldStanding, taskListStanding } from "@repo/host/held-read";
+import { heldTaskQuery, useHeldList, useReadAgain } from "@repo/host/react";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useMemo } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { useHeld } from "../host/use-held.js";
+import { useAppState } from "../host/use-app-state.js";
 import { logRefused } from "../log-refused.js";
 import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
@@ -49,6 +48,7 @@ function unlistedFound(
   taskId: string,
   own: HeldStanding | undefined,
   list: HeldStanding,
+  readTaskAgain: () => Promise<void>,
   acts: ActPortClient,
 ): FoundTask {
   if (own === HELD_STANDING.NEVER_FAILED) {
@@ -56,7 +56,7 @@ function unlistedFound(
       taskId,
       standing: HELD_STANDING.NEVER_FAILED,
       retry: () => {
-        acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId }).catch(logRefused("Reading the task again"));
+        readTaskAgain().catch(logRefused("Reading the task again"));
       },
     };
   }
@@ -112,11 +112,13 @@ export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskN
   return number === undefined ? heldById : data;
 }
 
+const selectListStanding = (state: AppStateSnapshot) => taskListStanding(state.tasks);
+
 export function useFoundTask(named: string | undefined, workspace: string | undefined): FoundTask {
   const acts = useHostActs();
   const held = useHeldTasksNamed(named);
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const workspaces = useAppState(selectWorkspaces);
+  const accountId = useAppState(selectAccountId);
 
   const number =
     named === undefined ? undefined : taskNumberOf({ kind: LINK_DESTINATION.TASK, taskId: named });
@@ -150,18 +152,11 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
 
   const unlisted = listed === undefined && taskId !== undefined && (number === undefined || finds);
 
-  const own = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        unlisted && taskId !== undefined ? state[LIVE_READ.HELD_TASK][taskId] : undefined,
-      [unlisted, taskId],
-    ),
-  );
+  const query = heldTaskQuery(unlisted ? taskId : undefined, { rests: true });
+  const [own] = useHeldList([query]);
+  const readAgain = useReadAgain();
 
-  const { data: list = HELD_STANDING.NEVER } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks),
-  });
+  const list = useAppState(selectListStanding) ?? HELD_STANDING.NEVER;
 
   if (named === undefined) return NOT_FOUND;
 
@@ -179,5 +174,11 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
 
   if (taskId === undefined) return NOT_FOUND;
 
-  return unlistedFound(taskId, unlisted ? own.standing : undefined, list, acts);
+  return unlistedFound(
+    taskId,
+    unlisted ? own?.standing : undefined,
+    list,
+    () => readAgain(query),
+    acts,
+  );
 }

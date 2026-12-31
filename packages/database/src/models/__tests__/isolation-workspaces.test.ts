@@ -46,6 +46,7 @@ import {
 import { automation } from "../../schemas/automation.js";
 import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
+import { workspaceTokenRepository } from "../../schemas/workspace-token-repository.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
@@ -82,7 +83,7 @@ import {
   takeOverAutomationCommitted,
   updateAutomationCommitted,
 } from "../automation-store.js";
-import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
+import { chiefsOfStaffServing, ensureChiefOfStaff, readChiefOfStaff } from "../chief-of-staff.js";
 import {
   clearGitHubApprovalRequest,
   recordGitHubApprovalRequest,
@@ -687,6 +688,45 @@ it.layer(getTestDB())(
               ),
               ["acme/site"],
             );
+          }),
+      );
+
+      it.effect(
+        "a repository outlives the account that added it, listed to no one until another member adds it again",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const [ada, grace] = [yield* openAccount, yield* openAccount];
+            const workspace = yield* openWorkspace(ada);
+            yield* joinWorkspace(workspace, grace);
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(grace),
+              workspace,
+              ["acme/relay"],
+              new Date(1),
+            );
+
+            yield* db.delete(user).where(eq(user.id, grace));
+
+            const kept = yield* db
+              .select({ addedBy: workspaceTokenRepository.addedByUserId })
+              .from(workspaceTokenRepository)
+              .where(eq(workspaceTokenRepository.organizationId, workspace));
+
+            expect(kept).toEqual([{ addedBy: null }]);
+            expect(yield* listWorkspaceTokenRepositories(yield* memberDb(ada), workspace)).toEqual(
+              [],
+            );
+
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(ada),
+              workspace,
+              ["acme/relay"],
+              new Date(2),
+            );
+            expect(yield* listWorkspaceTokenRepositories(yield* memberDb(ada), workspace)).toEqual([
+              { repository: "acme/relay", addedByUserId: ada, addedAt: 2 },
+            ]);
           }),
       );
     });
@@ -1378,6 +1418,19 @@ it.layer(getTestDB())(
             ]),
           );
           assert.deepEqual(yield* chiefsOfStaffServing(bob), new Map([[shared, bobShared]]));
+
+          const stranger = yield* openAccount;
+
+          const readBy = (userId: string, workspaceId: string) =>
+            Effect.map(
+              readChiefOfStaff({ userId, workspaceId }),
+              Option.map((chief) => chief.id),
+            );
+
+          assert.deepEqual(yield* readBy(ada, shared), Option.some(adaShared));
+          assert.deepEqual(yield* readBy(bob, shared), Option.some(bobShared));
+          assert.deepEqual(yield* readBy(bob, own), Option.none());
+          assert.deepEqual(yield* readBy(stranger, shared), Option.none());
         }),
       );
 

@@ -41,7 +41,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -70,6 +70,7 @@ import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
+import { descriptionEditsSeenBy } from "./description-edit-labels.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
@@ -583,14 +584,20 @@ function storedTaskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<StoredT
 
     yield* editsKept(row, described);
 
+    const seen = yield* descriptionEditsSeenBy(db, descriptionEditsOf(described));
+    const seenLabels = new Map(seen.agentEdits?.map(({ agentId, label }) => [agentId, label]));
+
     return {
-      task: described,
+      task: { ...described, ...seen },
       ownerId: row.userId,
       repository: row.repository,
       githubAccess: row.githubAccess,
       privateManagerId: row.privateManagerId,
       text: row.description,
-      agentEdits,
+      agentEdits: agentEdits.map((edit) => ({
+        ...edit,
+        label: seenLabels.get(edit.agentId) ?? edit.label,
+      })),
       saved: row.updatedAt.getTime() > row.createdAt.getTime(),
       sectionWriters,
       brief: row.brief ?? undefined,
@@ -912,6 +919,7 @@ const findTaskOutlines = findRows({
           repository: TASK_HOME_REPOSITORY,
           status: task.status,
           assigneeId: task.assigneeId,
+          parentTaskId: task.parentTaskId,
           managerAgentId: task.managerAgentId,
         },
         eq(task.organizationId, workspaceId),
@@ -1059,11 +1067,19 @@ const removeTask = SqlSchema.findOneOption({
 
 const findAgentConversations = SqlSchema.findAll({
   Request: TaskKeySchema,
-  Result: Schema.Struct({ id: Schema.String, conversationId: Schema.String }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    conversationId: Schema.String,
+    owned: Schema.Boolean,
+  }),
   execute: ({ db, taskId }) =>
     db
       .selectTasks(
-        { id: agentTable.id, conversationId: agentTable.conversationId },
+        {
+          id: agentTable.id,
+          conversationId: agentTable.conversationId,
+          owned: sql<boolean>`${isNotNull(agentTable.userId)}`,
+        },
         eq(task.id, taskId),
       )
       .innerJoin(agentTable, eq(agentTable.taskId, task.id)),
@@ -1440,6 +1456,7 @@ export interface TaskOutline {
   readonly repository: string | null;
   readonly status: TaskStatus;
   readonly assigneeId: string | null;
+  readonly parentTaskId: string | null;
   readonly seenManagerId: string | null;
 }
 
@@ -2221,7 +2238,10 @@ export function deleteTaskCommitted<R = never>(
       if (Option.isNone(locked)) return Option.none();
       const agents = yield* findAgentConversations({ db, taskId });
 
-      if (guard !== undefined && agents.some(({ id }) => !guard.stoppedAgentIds.has(id))) {
+      if (
+        guard !== undefined &&
+        agents.some(({ id, owned }) => owned && !guard.stoppedAgentIds.has(id))
+      ) {
         return yield* new TaskAgentUnstopped();
       }
 

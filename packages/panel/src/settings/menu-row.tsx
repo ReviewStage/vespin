@@ -4,6 +4,7 @@ import {
   MoreButton,
   moreLabel,
   opensMenu,
+  SETTINGS_ROW_REACH,
   SettingsFoldRow,
   SettingsRow,
   type SettingsRowAlign,
@@ -128,6 +129,7 @@ export function MenuRow({
             editing={row.editing}
             controls={row.controls}
             align={row.align}
+            reach={acting ? SETTINGS_ROW_REACH.MENU : SETTINGS_ROW_REACH.NONE}
             below={row.below === undefined || row.below === null ? undefined : () => row.below}
             end={() => (
               <>

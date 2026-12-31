@@ -1,0 +1,257 @@
+appId: dev.vespin.ios
+tags: [settings, account]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-agents"
+- tapOn:
+    id: "settings-agents"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-plans-and-keys"
+    centerElement: true
+- takeScreenshot: settings-provider-accounts
+- tapOn:
+    id: "settings-plans-and-keys"
+- waitForAnimationToEnd
+- assertVisible: "Claude"
+- assertVisible: "Claude plan 1"
+- assertVisible: "API key · …4d1a"
+- assertVisible: "Work plan"
+- assertVisible: "Token rejected"
+- assertVisible: "5-hour"
+- assertVisible: "Weekly"
+- assertVisible: "Updated \\d+m ago"
+- takeScreenshot: settings-provider-accounts-claude
+- longPressOn: "Claude plan 1"
+- waitForAnimationToEnd
+- tapOn: "Refresh usage"
+- waitForAnimationToEnd
+- assertVisible: "Updated just now"
+- tapOn:
+    text: "Usage cap"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: "Cap this plan"
+- assertVisible: "Stop at 80%"
+- takeScreenshot: settings-provider-accounts-usage-cap
+- tapOn:
+    id: "Increment"
+- assertVisible: "Stop at 85%"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "85%"
+- takeScreenshot: settings-provider-accounts-usage-capped
+- longPressOn: "Work plan"
+- waitForAnimationToEnd
+- assertVisible: "Rename"
+- assertVisible: "Move up"
+- assertNotVisible: "Move down"
+- takeScreenshot: settings-provider-accounts-claude-menu
+- tapOn: "Move up"
+- waitForAnimationToEnd
+- takeScreenshot: settings-provider-accounts-reordered
+- longPressOn: "Work plan"
+- waitForAnimationToEnd
+- assertVisible: "Move down"
+- tapOn: "Rename"
+- waitForAnimationToEnd
+- assertVisible: "Plan name"
+- takeScreenshot: settings-provider-accounts-rename
+- eraseText
+- inputText: "Team plan"
+- tapOn: "Rename"
+- waitForAnimationToEnd
+- assertVisible: "Team plan"
+- assertNotVisible: "Work plan"
+- takeScreenshot: settings-provider-accounts-renamed
+- tapOn: "Reconnect"
+- waitForAnimationToEnd
+- assertVisible: "Or paste a setup token"
+- takeScreenshot: settings-provider-accounts-reconnect
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- longPressOn: "API key · …4d1a"
+- waitForAnimationToEnd
+- tapOn: "Replace key"
+- waitForAnimationToEnd
+- assertVisible: "Anthropic API key"
+- assertVisible: "Custom base URL (optional)"
+- takeScreenshot: settings-provider-accounts-replace
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "dean@example.com"
+    centerElement: true
+- assertVisible: "From other workspaces"
+- assertVisible: "Research key"
+- takeScreenshot: settings-provider-accounts-other-workspaces
+- tapOn:
+    text: "Add"
+    below: "From other workspaces"
+    index: 0
+- waitForAnimationToEnd
+- assertNotVisible: "In Acme"
+- takeScreenshot: settings-provider-accounts-copied
+- scrollUntilVisible:
+    element:
+      id: "add-credential-anthropic"
+    direction: UP
+- tapOn:
+    id: "add-credential-anthropic"
+- waitForAnimationToEnd
+- tapOn: "Add custom endpoint"
+- waitForAnimationToEnd
+- assertVisible: "Custom endpoint"
+- takeScreenshot: settings-provider-accounts-endpoint
+- tapOn:
+    id: "agent-key-base-url"
+- inputText: "gateway"
+- tapOn:
+    id: "agent-key-field"
+- inputText: "fixture-gateway-token"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "Enter an http or https address."
+- takeScreenshot: settings-provider-accounts-endpoint-refused
+- tapOn:
+    id: "agent-key-base-url"
+- eraseText
+- inputText: "https://claude.example.com"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "claude.example.com"
+    direction: UP
+- takeScreenshot: settings-provider-accounts-endpoint-added
+- longPressOn: "claude.example.com"
+- waitForAnimationToEnd
+- tapOn: "Replace key"
+- waitForAnimationToEnd
+- assertVisible: "https://claude.example.com"
+- assertVisible: "Auth token"
+- takeScreenshot: settings-provider-accounts-endpoint-replace
+- tapOn:
+    id: "agent-key-base-url"
+    point: "90%, 50%"
+- eraseText: 60
+- assertVisible: "Paste the key"
+- takeScreenshot: settings-provider-accounts-endpoint-cleared
+- inputText: "https://gateway.example.com/v2"
+- assertVisible: "https://gateway.example.com/v2"
+- assertVisible: "Auth token"
+- tapOn:
+    id: "agent-key-field"
+- inputText: "fixture-gateway-token"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "gateway.example.com"
+- assertNotVisible: "claude.example.com"
+- takeScreenshot: settings-provider-accounts-endpoint-replaced
+- scrollUntilVisible:
+    element: "ChatGPT Pro"
+    centerElement: true
+- waitForAnimationToEnd
+- assertVisible: "Updated 2h ago"
+- assertNotVisible: "Usage cap"
+- takeScreenshot: settings-provider-accounts-codex
+- swipe:
+    start: "50%, 45%"
+    end: "50%, 65%"
+    duration: 1200
+- waitForAnimationToEnd
+- longPressOn: "ChatGPT Pro"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect"
+- assertVisible: "Usage cap"
+- takeScreenshot: settings-provider-accounts-menu
+- tapOn: "Usage cap"
+- waitForAnimationToEnd
+- assertVisible: "Cap this plan"
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- longPressOn: "ChatGPT Pro"
+- waitForAnimationToEnd
+- runFlow: subflows/dismiss.yaml
+- assertNotVisible: "Disconnect"
+- swipe:
+    from:
+      text: "ChatGPT Pro"
+    direction: LEFT
+- waitForAnimationToEnd
+- assertVisible: "Disconnect"
+- takeScreenshot: settings-provider-accounts-swipe
+- tapOn: "Disconnect"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect your Codex plan?"
+- takeScreenshot: settings-provider-accounts-disconnect
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Disconnect your Codex plan?"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Use 1 of 2 resets"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn: "Use 1 of 2 resets"
+- waitForAnimationToEnd
+- assertVisible: "Use 1 of 2 resets\\?"
+- takeScreenshot: settings-provider-accounts-reset-ask
+- tapOn: "Use reset"
+- waitForAnimationToEnd
+- assertVisible: "Use reset"
+- scrollUntilVisible:
+    element: "ChatGPT Pro"
+    direction: UP
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Updated just now"
+    below: "ChatGPT Pro"
+- takeScreenshot: settings-provider-accounts-reset
+- scrollUntilVisible:
+    element: "API key · …91ab"
+    centerElement: true
+- waitForAnimationToEnd
+- assertVisible: "OpenAI rejected this key."
+- assertVisible: "Replace key"
+- takeScreenshot: settings-provider-accounts-rejected-key
+- scrollUntilVisible:
+    element:
+      id: "add-credential-cursor"
+- waitForAnimationToEnd
+- assertVisible: "Gemini"
+- assertVisible: "Grok Build"
+- assertVisible: "Daily"
+- assertNotVisible:
+    text: "Usage cap"
+    below: "Daily"
+- takeScreenshot: settings-provider-accounts-gemini
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      setupOwed: "true"
+      providerAccounts: "true"
+- extendedWaitUntil:
+    visible: "You're joining Stage"
+    timeout: 30000
+- tapOn: "Continue"
+- waitForAnimationToEnd
+- tapOn: "Skip"
+- waitForAnimationToEnd
+- assertVisible: "Connect a provider"
+- assertVisible: "Connected"
+- assertVisible: "Not connected"
+- takeScreenshot: setup-provider-accounts

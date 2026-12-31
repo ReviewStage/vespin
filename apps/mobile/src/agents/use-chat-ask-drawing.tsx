@@ -382,6 +382,7 @@ export function useChatAskDrawing({
       composed?: boolean,
     ) => (
       <InPlaceThreadAsk
+        key={itemId}
         itemId={itemId}
         carried={carriedOf(itemId)}
         holder={holder}

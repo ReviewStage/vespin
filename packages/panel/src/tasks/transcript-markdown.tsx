@@ -1,9 +1,17 @@
 import { addedText, fenceRows, suggests } from "@repo/features/code-fence";
+import type { CodeLines } from "@repo/features/code-lines";
 import { draftKindOf } from "@repo/features/draft-text";
 import { fenceCloses, fenceOpened } from "@repo/features/markdown-fence";
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
-import type { CodeLines } from "@repo/features/tasks-view";
-import { CodeCard, InlineCode } from "@repo/ui";
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCode,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
+  InlineCode,
+} from "@repo/ui";
 import type { MarkdownComponents, MarkdownNodeProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
 import { type ComponentProps, createContext, type ReactNode, useContext, useMemo } from "react";
@@ -61,16 +69,24 @@ function CodeFence({ language, code }: { language: string; code: string }): Reac
   const heading = fenceHeading(language);
 
   return (
-    <CodeCard
-      glyph={heading.glyph}
-      title={heading.title}
-      titleIs={heading.titleIs}
-      code={rows === undefined ? code : rows.map((row) => row.text).join("\n")}
-      lines={lines}
-      rows={rows?.map((row) => row.kind)}
-      copied={suggesting ? addedText(rows ?? []) : code}
-      copy={copyThroughShell}
-    />
+    <CodeBlock>
+      <CodeBlockHeader>
+        <CodeBlockTitle icon={heading.icon} mono={heading.mono}>
+          {heading.title}
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton
+            value={suggesting ? addedText(rows ?? []) : code}
+            copy={copyThroughShell}
+          />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      <CodeBlockCode
+        code={rows === undefined ? code : rows.map((row) => row.text).join("\n")}
+        lines={lines}
+        rows={rows?.map((row) => row.kind)}
+      />
+    </CodeBlock>
   );
 }
 

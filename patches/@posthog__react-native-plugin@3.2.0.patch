@@ -1,0 +1,12 @@
+diff --git a/ios/PosthogReactNativePlugin.swift b/ios/PosthogReactNativePlugin.swift
+index 3a07c24a0cb55c21622d6d7444c727eef50d0a6d..e2da3f8d7e7d8d6ff43577d7f1a4d22134a91585 100644
+--- a/ios/PosthogReactNativePlugin.swift
++++ b/ios/PosthogReactNativePlugin.swift
+@@ -749,6 +749,7 @@ public class PosthogReactNativePlugin: RCTEventEmitter {
+             update(replayConfig, \.captureNetworkTelemetry, sdkReplayConfig["captureNetworkTelemetry"] as? Bool ?? true)
+             update(replayConfig, \.captureLogs, sdkReplayConfig["captureLog"] as? Bool ?? true)
+             update(replayConfig, \.sampleRate, sdkReplayConfig["sampleRate"] as? NSNumber)
++            update(replayConfig, \.screenshotScale, sdkReplayConfig["screenshotScale"] as? NSNumber)
+ 
+             // posthog-ios 4.0 removed background capture, so screenshotModeBackgroundCapture is ignored.
+             update(replayConfig, \.captureMethod, sdkReplayConfig["iOSCaptureMethod"] as? String == "gpu" ? .gpu : .standard)

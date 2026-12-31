@@ -19,7 +19,7 @@ import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
 
 const FOLD_TURN = { OPEN: 0, FOLDED: -90 } as const;
 
-const FOLD_HEARD = { OPEN: "Expanded", SHUT: "Collapsed" } as const;
+export const FOLD_HEARD = { OPEN: "Expanded", SHUT: "Collapsed" } as const;
 
 function useCaretLook(folded: boolean) {
   const colors = useColors();

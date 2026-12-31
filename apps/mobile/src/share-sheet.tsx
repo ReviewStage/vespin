@@ -19,15 +19,10 @@ import {
   snapshotDestinationsOf,
 } from "@repo/features/ios-share-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAccount,
-  selectManagerChat,
-  selectTranscript,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { selectAccount, selectHeldChat, selectTranscript } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -41,9 +36,9 @@ import {
 } from "./app-group.js";
 import { useAwayFromFront } from "./away-from-front.js";
 import { useChosenWorkspace } from "./chosen-workspace.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
+import { useAppState, useWorkspaces } from "./host/use-app-state.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
 import { useMemberPictureUrls } from "./member-pictures.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
@@ -56,7 +51,7 @@ const SHARE_SERVICE = {
 };
 
 function useShareReads() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const chosen = useChosenWorkspace(workspaces).chosen;
   const chosenId = chosen?.id;
   const { agent: chief, listed: chiefListed } = useChiefOfStaff(chosenId);
@@ -111,7 +106,7 @@ function useShareReads() {
 
 export function useShareDestinations(): ShareDestinations | undefined {
   const { chosenId, destinations } = useShareReads();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
 
   const kept = useKeptDestinations(
     signedInAccountId(account),
@@ -140,7 +135,7 @@ function useKeptDestinations(
 function heldChat(state: AppStateSnapshot, place: ShareDestination): ShareChat | undefined {
   const managerChat =
     place.kind === SHARE_DESTINATION_KIND.MANAGER
-      ? selectManagerChat(place.id)(state)?.rows
+      ? selectHeldChat(place.id)(state)?.rows
       : undefined;
 
   const chat: ShareChat | undefined =
@@ -192,7 +187,7 @@ function useKeptChats(accountId: string, places: ShareDestinations | undefined) 
     return (state: AppStateSnapshot) => keptShareChats(ids, heldChatsOf(state, places), before);
   }, [places, before]);
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useAppState(select);
 }
 
 export function useShareChats(
@@ -200,7 +195,7 @@ export function useShareChats(
 ): ReadonlyMap<string, ShareChat> | undefined {
   const select = useMemo(() => (state: AppStateSnapshot) => heldChatsOf(state, places), [places]);
 
-  return useQuery({ ...appStateQuery, select, structuralSharing: false }).data;
+  return useAppState(select);
 }
 
 function useSnapshotState(accountId: string) {
@@ -236,7 +231,7 @@ function SnapshotWriter({ accountId }: { readonly accountId: string }) {
 }
 
 export function ShareSheetSnapshot() {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = signedInAccountId(account);
   const away = useAwayFromFront();
 
@@ -250,7 +245,7 @@ function removeDraftPictures(kept: readonly ShareDraftPictureFile[] = []): void 
 }
 
 export function useOpenKeptShare(tabInFront: boolean): void {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = signedInAccountId(account);
   const router = useRouter();
   useEffect(() => {
@@ -299,7 +294,7 @@ export function useOpenKeptShare(tabInFront: boolean): void {
 }
 
 export function useShareSheetSignOut(): void {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = signedInAccountId(account);
   const signedInBefore = useRef<string | undefined>(undefined);
   useEffect(() => {

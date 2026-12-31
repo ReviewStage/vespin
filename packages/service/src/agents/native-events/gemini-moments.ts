@@ -1,12 +1,18 @@
 import { isGeminiWindow } from "@repo/agent-runner/agy-usage-windows";
 import {
   GEMINI_EVENT,
+  GEMINI_OFFLOADED_NOTES,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_LOST_DETAIL,
   RUNNER_END,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
 } from "@repo/agent-runner/protocol";
-import { GEMINI_TOOL, WORKSPACE_MCP_SERVER_NAMES } from "@repo/features/agent-tools";
+import {
+  GEMINI_TOOL,
+  isGeminiWebTool,
+  WORKSPACE_MCP_SERVER_NAMES,
+} from "@repo/features/agent-tools";
 import type { RunUsage } from "@repo/features/turn-run";
 import { isRecord, type WireValue, WireValueSchema } from "@repo/wire";
 import { DateTime, Duration, Option, Schema } from "effect";
@@ -55,6 +61,10 @@ const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: Key
     refusal: { status: PLAN_STATUS.INVALID },
   },
   {
+    said: /verification required|verify your account to continue/i,
+    refusal: { status: PLAN_STATUS.INVALID },
+  },
+  {
     said: /API_KEY_INVALID|API key not valid|API key expired/i,
     refusal: { status: PLAN_STATUS.INVALID },
   },
@@ -80,8 +90,6 @@ const CALL_MCP_TOOL = "call_mcp_tool";
 const TOOL_SUMMARY = "toolSummary";
 
 const UNANSWERED = "Gemini ended the turn before this call answered.";
-
-const OFFLOADED_NOTES = /(?:\n\[Resource offloaded to file:\/\/[^\n]*\])+$/;
 
 const readSessionOpened = Schema.decodeUnknownOption(
   Schema.Struct({ type: Schema.Literal(GEMINI_EVENT.SESSION), sessionId: Schema.String }),
@@ -200,6 +208,7 @@ function lazyMcpCall(call: AcpToolCall): AcpStoredCall | undefined {
 
 const AGY_DIALECT: AcpDialect = {
   tools: GEMINI_TOOL,
+  keepsName: isGeminiWebTool,
   mcpCall: (call) =>
     lazyMcpCall(call) ??
     storedMcpCall(call.toolCallId, call.name ?? call.title ?? "", mcpArguments(call.rawInput)),
@@ -211,7 +220,7 @@ const AGY_DIALECT: AcpDialect = {
         exitCode,
       })),
     ),
-  workspaceAnswer: (text) => text.replace(OFFLOADED_NOTES, ""),
+  workspaceAnswer: (text) => text.replace(GEMINI_OFFLOADED_NOTES, ""),
 };
 
 function usageOf(value: WireValue | undefined): RunUsage | undefined {
@@ -319,7 +328,7 @@ function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
   if (stated !== undefined) {
     return {
       status: PLAN_STATUS.LIMIT_REACHED,
-      keyResets: { kind: LIMIT_RESET.AFTER, after: stated },
+      keyResets: { kind: LIMIT_RESET.STATED, after: stated },
     };
   }
 
@@ -355,7 +364,7 @@ function withModelRefusal(moments: readonly NativeMoment[]): readonly NativeMome
 
   return moments.map((moment) =>
     moment.kind === NATIVE_MOMENT.ENDED && MODEL_REFUSED.test(moment.detail ?? "")
-      ? { ...moment, planExcludesModel: true }
+      ? { ...moment, launchFailure: RUNNER_FAILURE.REFUSED, planExcludesModel: true }
       : moment,
   );
 }

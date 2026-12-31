@@ -1,4 +1,4 @@
-import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
@@ -36,6 +36,7 @@ export function rootOfThreadRead(thread: ThreadRead | undefined): string | undef
   if (thread === undefined) return undefined;
 
   return (
+    thread.root?.threadRoot ??
     thread.root?.id ??
     thread.messages.find((message) => message.threadRoot !== null)?.threadRoot ??
     undefined
@@ -112,6 +113,23 @@ export function threadGapsOf(
   return [...gaps, { above: thread.before, below: rootSeq }];
 }
 
+export function threadOlderBefore(
+  thread: Pick<ThreadRead, "before" | "gaps"> | undefined,
+): number | undefined {
+  return thread?.gaps?.[0]?.above ?? thread?.before;
+}
+
+function rootCounts(reply: ManagerChatLiveMessage): boolean {
+  return !(reply.settlesAsk === true && reply.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+}
+
+export function rootMissesReplies(
+  root: Pick<ManagerChatLiveMessage, "thread">,
+  replies: readonly ManagerChatLiveMessage[],
+): boolean {
+  return (root.thread?.count ?? 0) > replies.filter(rootCounts).length;
+}
+
 export const HELD_GAP = Number.MAX_SAFE_INTEGER;
 
 export function heldThreadRead(
@@ -126,13 +144,16 @@ export function heldThreadRead(
 
   if (root === undefined) return undefined;
 
-  const messages = withThreadReplies(
+  const replies = withThreadReplies(
     listed?.replies,
-    chat?.filter((message) => message.threadRoot === rootId && message.settlesAsk !== true),
+    chat?.filter((message) => message.threadRoot === rootId),
   ).toSorted((one, other) => other.seq - one.seq);
 
-  const counts = [listed?.replyCount, root.thread?.count].filter((count) => count !== undefined);
-  const whole = counts.length > 0 && messages.length >= Math.max(...counts);
+  const messages = replies.filter((message) => message.settlesAsk !== true);
+  const counted = listed !== undefined || root.thread !== undefined;
+
+  const whole =
+    counted && messages.length >= (listed?.replyCount ?? 0) && !rootMissesReplies(root, replies);
 
   return whole ? { messages, root } : { messages, root, before: HELD_GAP };
 }
@@ -175,6 +196,22 @@ export function anchoredThreadRead(thread: ThreadRead, anchor: string): ThreadRe
     before: HELD_GAP,
     gaps: (thread.gaps ?? NO_GAPS).filter((gap) => gap.below >= at),
   };
+}
+
+export const THREAD_LANDING = { REVEAL: "reveal", SEEK: "seek" } as const;
+
+export type ThreadLanding =
+  | { readonly kind: typeof THREAD_LANDING.REVEAL }
+  | { readonly kind: typeof THREAD_LANDING.SEEK; readonly before: number };
+
+export function threadLandingOf(
+  drawn: boolean,
+  live: Pick<ThreadRead, "before" | "gaps"> | undefined,
+): ThreadLanding | undefined {
+  if (drawn) return { kind: THREAD_LANDING.REVEAL };
+  const before = live?.gaps?.[0]?.above ?? live?.before;
+
+  return before === undefined ? undefined : { kind: THREAD_LANDING.SEEK, before };
 }
 
 export function heldThreadRootOf(

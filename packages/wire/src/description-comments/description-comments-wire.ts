@@ -9,6 +9,10 @@ import {
   optionalReadingUnknown,
 } from "../lenient-read.js";
 import { memberRefSchema } from "../member-ref.js";
+import {
+  managerChatReactionKindSchema,
+  managerChatReactRequestSchema,
+} from "../messages/manager-chat-wire.js";
 import { pageVersionNumberSchema } from "../task-files/page-wire.js";
 import {
   DESCRIPTION_COMMENT_BOUNDS,
@@ -95,6 +99,14 @@ const descriptionCommentFileSchema = EffectSchema.Struct({
 
 export type DescriptionCommentFile = typeof descriptionCommentFileSchema.Type;
 
+export const descriptionCommentReactionSchema = EffectSchema.Struct({
+  kind: managerChatReactionKindSchema,
+  emoji: EffectSchema.String,
+  by: memberRefSchema,
+});
+
+export type DescriptionCommentReaction = typeof descriptionCommentReactionSchema.Type;
+
 const descriptionCommentFilesSchema = EffectSchema.optionalKey(agentAttachmentsSchema);
 
 const descriptionCommentEntrySchema = EffectSchema.Struct({
@@ -104,6 +116,7 @@ const descriptionCommentEntrySchema = EffectSchema.Struct({
   words: EffectSchema.optionalKey(EffectSchema.String),
   files: EffectSchema.optionalKey(EffectSchema.Array(descriptionCommentFileSchema)),
   asked: optionalReadingUnknown(descriptionCommentAskedSchema),
+  reactions: EffectSchema.optionalKey(arrayReadingKnown(descriptionCommentReactionSchema)),
   at: countedNumber,
   editedAt: EffectSchema.optionalKey(countedNumber),
 });
@@ -215,6 +228,8 @@ export type DescriptionCommentsAnswer = typeof descriptionCommentsAnswerSchema.T
 
 const ANCHOR_TEXT = EffectSchema.String.check(EffectSchema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS));
 
+const defaultRecipientSchema = EffectSchema.optionalKey(wireUuidSchema);
+
 const descriptionCommentDescriptionStartSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   clientKey: descriptionCommentClientKeySchema,
@@ -224,6 +239,7 @@ const descriptionCommentDescriptionStartSchema = EffectSchema.Struct({
   text: ANCHOR_TEXT,
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  to: defaultRecipientSchema,
 });
 
 const reviewAlongSchema = EffectSchema.optionalKey(
@@ -248,6 +264,7 @@ export const descriptionCommentPageStartSchema = EffectSchema.Struct({
   ),
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  to: defaultRecipientSchema,
   held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   along: reviewAlongSchema,
 });
@@ -261,6 +278,7 @@ export const descriptionCommentMediaStartSchema = EffectSchema.Struct({
   ),
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  to: defaultRecipientSchema,
   held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   along: reviewAlongSchema,
 });
@@ -286,6 +304,7 @@ export const DESCRIPTION_COMMENT_ACTION = {
   RESOLVE: "resolve",
   REOPEN: "reopen",
   DELETE_THREAD: "delete-thread",
+  REACT: "react",
   ASK: "ask",
 } as const;
 
@@ -295,6 +314,7 @@ export const descriptionCommentActionRequestSchema = EffectSchema.Union([
     clientKey: descriptionCommentClientKeySchema,
     words: descriptionCommentWordsSchema,
     attachments: descriptionCommentFilesSchema,
+    to: defaultRecipientSchema,
     held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
     along: reviewAlongSchema,
   }),
@@ -316,6 +336,11 @@ export const descriptionCommentActionRequestSchema = EffectSchema.Union([
   EffectSchema.Struct({ action: EffectSchema.Literal(DESCRIPTION_COMMENT_ACTION.RESOLVE) }),
   EffectSchema.Struct({ action: EffectSchema.Literal(DESCRIPTION_COMMENT_ACTION.REOPEN) }),
   EffectSchema.Struct({ action: EffectSchema.Literal(DESCRIPTION_COMMENT_ACTION.DELETE_THREAD) }),
+  EffectSchema.Struct({
+    action: EffectSchema.Literal(DESCRIPTION_COMMENT_ACTION.REACT),
+    entry: wireUuidSchema,
+    ...managerChatReactRequestSchema.fields,
+  }),
 ]);
 
 export type DescriptionCommentActionRequest = typeof descriptionCommentActionRequestSchema.Type;

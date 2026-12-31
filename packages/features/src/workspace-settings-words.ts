@@ -1,4 +1,13 @@
-import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
+import { dayText } from "./time-format.js";
+import { IRREVERSIBLE_WORDS } from "./words.js";
+import {
+  INVITATION_ROLE,
+  WORKSPACE_INVITE_REFUSAL,
+  type WorkspaceInvitation,
+  type WorkspaceInviteRefusal,
+  type WorkspaceInviteRefused,
+} from "./workspace-invitation-wire.js";
+import { WORKSPACE_ROLE_WORDS } from "./workspace-role.js";
 
 export const NEW_WORKSPACE_WORDS = {
   TITLE: "New workspace",
@@ -20,7 +29,6 @@ export const MEMBER_WORDS = {
 
 export const INVITATION_WORDS = {
   INVITE: NEW_WORKSPACE_WORDS.INVITE,
-  INVITE_AS: (role: string) => `Invite as ${role.toLowerCase()}`,
   INVITING: "Inviting",
   INVITE_TITLE: (workspace: string) => `Invite to ${workspace}`,
   EMAIL_PLACEHOLDER: "name@example.com",
@@ -30,7 +38,37 @@ export const INVITATION_WORDS = {
     `The link sent to ${email} stops working. Inviting the address again sends a new one.`,
   CANCEL_RUNNING: "Revoking",
   INVITED_AS: (role: string) => `Invited as ${role}`,
+  EMAILS: "Email addresses",
+  SEND: "Invite",
 } as const;
+
+export function invitationLine({ role, expiresAt }: WorkspaceInvitation): string {
+  return `${INVITATION_WORDS.INVITED_AS(WORKSPACE_ROLE_WORDS[role])}, expires ${dayText(Date.parse(expiresAt))}`;
+}
+
+export const ALREADY_INVITED_REFUSAL =
+  "That address is already in this workspace or invited." as const;
+
+export const WORKSPACE_INVITE_REFUSAL_WORDS = {
+  [WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED]: ALREADY_INVITED_REFUSAL,
+  [WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL]: "Not an email address",
+  [WORKSPACE_INVITE_REFUSAL.LIMIT_REACHED]:
+    "This workspace has reached its pending invitation limit.",
+  [WORKSPACE_INVITE_REFUSAL.NOT_PERMITTED]: "Could not invite that address.",
+} as const satisfies Record<WorkspaceInviteRefusal, string>;
+
+export function workspaceInviteBatchRefusalWords(
+  refused: readonly WorkspaceInviteRefused[],
+  askedCount: number,
+): string {
+  if (refused.length === 1 && askedCount === 1 && refused[0] !== undefined) {
+    return WORKSPACE_INVITE_REFUSAL_WORDS[refused[0].reason];
+  }
+
+  return refused
+    .map((one) => `${one.email}: ${WORKSPACE_INVITE_REFUSAL_WORDS[one.reason]}`)
+    .join(", ");
+}
 
 export const INVITATION_ROLES = [INVITATION_ROLE.MEMBER, INVITATION_ROLE.ADMIN] as const;
 
@@ -50,8 +88,8 @@ export const WORKSPACE_READ_FAILED = {
   CONNECTIONS: "Couldn't load the workspace's Slack and Sentry.",
   MEMBERS: "Couldn't load the members.",
   INVITATIONS: "Couldn't load the invitations.",
-  LINEAR: "Couldn't load the workspace's Linear.",
-  SENTRY: "Couldn't load the workspace's Sentry.",
+  LINEAR: "Couldn't load the Linear workspace.",
+  SENTRY: "Couldn't load the Sentry organization.",
   SLACK_BOT: "Couldn't load the workspace's Slack bot.",
 } as const;
 
@@ -75,8 +113,8 @@ export const LEAVE_WORDS = {
   OWNER: "You're its owner. Make an admin the owner first, then you can leave.",
   OWNER_NO_ADMIN:
     "You're its owner. Make a member an admin, then make them the owner, and you can leave.",
-  OWNER_ALONE_ELSEWHERE:
-    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it on the desktop or the web.",
+  OWNER_ALONE:
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete the workspace.",
   OWN: (name: string | undefined) =>
     name === undefined
       ? "Your own workspace isn't affected."
@@ -93,6 +131,29 @@ export const TRANSFER_WORDS = {
 export function transferQuestionTitle(workspace: string, heir: string | undefined): string {
   return `Transfer ownership of ${workspace}${heir === undefined ? "" : ` to ${heir}`}?`;
 }
+
+export const WORKSPACE_DELETE_WORDS = {
+  PRESS: "Delete",
+  VERB: "Delete workspace",
+  RUNNING: "Deleting",
+  QUESTION: (name: string) => `Delete ${name}?`,
+  DELETED: (name: string) => `${name} was deleted`,
+  LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
+  GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
+  AGENTS: "Agents still working in it stop.",
+  STAYS: "The GitHub App, the Slack bot, and the Sentry integration stay installed.",
+  INSTALLED:
+    "The GitHub App, the Slack bot, and the Sentry integration stay installed on GitHub, Slack, and Sentry. Remove them there if you no longer need them.",
+} as const;
+
+export const WORKSPACE_URL_WORDS = {
+  LABEL: "Workspace URL",
+  ROW: "URL",
+  FIELD: "URL path",
+  CHANGE: "Change URL",
+  SAVE: "Save",
+  SAVING: "Saving",
+} as const;
 
 export const WORKSPACE_PHOTO_EDGE = 256;
 

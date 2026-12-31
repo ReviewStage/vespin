@@ -106,6 +106,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
+import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import { chatOfLine } from "./manager-chat-line.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
@@ -134,6 +135,7 @@ export interface SteerLine {
   readonly handedFor?: string | undefined;
   readonly pressedBy?: string | undefined;
   readonly waitsOutLimit?: true | undefined;
+  readonly failsAtOpenLimit?: true | undefined;
   readonly gathers?: true | undefined;
 }
 
@@ -342,6 +344,7 @@ interface HandOverOutcome {
   kept: LineRefused | undefined;
   waitsOnDevice: boolean;
   waitsForReset: boolean;
+  limitOpen: boolean;
   gathers: boolean;
   ended: boolean;
 }
@@ -352,6 +355,7 @@ function nothingHandedOver(): HandOverOutcome {
     kept: undefined,
     waitsOnDevice: false,
     waitsForReset: false,
+    limitOpen: false,
     gathers: false,
     ended: false,
   };
@@ -364,8 +368,9 @@ function handOverFailed(
   outcome.refused = failedCallRefusal(failed);
   outcome.kept = refusedLineEnd(failed);
   outcome.waitsOnDevice = failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY;
-  outcome.waitsForReset =
-    failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && failed.planResetsAt !== undefined;
+  const limited = failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED;
+  outcome.waitsForReset = limited && failed.planResetsAt !== undefined;
+  outcome.limitOpen = limited && failed.planResetsAt === undefined;
 
   return false;
 }
@@ -400,6 +405,20 @@ const handedToHarness = (
 
     return taken;
   });
+
+function keptRefusal(
+  line: SteerLine,
+  outcome: HandOverOutcome,
+  watched: boolean,
+): LineRefused | false {
+  if (outcome.kept === undefined) return false;
+
+  if (watched) return outcome.kept;
+
+  return line.failsAtOpenLimit === true && outcome.limitOpen
+    ? { ...outcome.kept, unwatched: true }
+    : false;
+}
 
 const gathered = /* @__PURE__ */ Effect.fnUntraced(function* (
   target: ConversationTarget,
@@ -487,6 +506,9 @@ function queuedLineOf(line: SteerLine) {
       ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
       ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
       ...(line.waitsOutLimit === undefined ? undefined : { waitsOutLimit: line.waitsOutLimit }),
+      ...(line.failsAtOpenLimit === undefined
+        ? undefined
+        : { failsAtOpenLimit: line.failsAtOpenLimit }),
       ...(line.chat === undefined ? undefined : { chat: line.chat }),
     },
   };
@@ -620,6 +642,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
             task,
             workspaceId: agent.organizationId,
             viewer: { ...agentViewer(agent), userId },
+            senderWords:
+              line.sender.kind === MESSAGE_SENDER.SLACK ? "" : (line.serverWords ?? pointed),
           }),
         ),
   );
@@ -738,7 +762,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         (line.waitsOutLimit === true && outcome.waitsForReset) ||
         (outcome.waitsOnDevice && LINE_WAITS_ON_DEVICE) ||
         (outcome.gathers && LINE_GATHERS) ||
-        (keepsRefused ? (outcome.kept ?? false) : false),
+        keptRefusal(line, outcome, keepsRefused),
     ),
     Effect.provide(services),
   );
@@ -765,8 +789,14 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   if (outcome.ended && running !== undefined) yield* settledEnded(writer, agent, running);
 
-  if (Option.isNone(written.success))
-    return yield* Effect.fail(outcome.refused ?? HOSTED_REFUSAL.UNAVAILABLE);
+  const refused = outcome.refused ?? HOSTED_REFUSAL.UNAVAILABLE;
+
+  if (Option.isNone(written.success)) return yield* Effect.fail(refused);
+
+  if (written.success.value.keptRefused === true) {
+    return yield* Effect.fail({ ...refused, messageKept: true as const });
+  }
+
   const { txid, effect, id } = written.success.value;
 
   if (outcome.ended && running !== undefined) {
@@ -870,13 +900,50 @@ const refusedTurnSettled = (
       writer,
       turn.conversationId,
       yield* Clock.currentTimeMillis,
+      failure,
       failureDetail,
       new Set([turn.turnId]),
-      failure,
     );
   });
 
-export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
+const RETRY_DECLINED = {
+  NO_AGENT: "no_agent",
+  NO_RUNTIME: "no_runtime",
+  RUNTIME_NOT_HERE: "runtime_not_here",
+  NO_SESSION: "no_session",
+  REFUSED: "refused",
+  NOT_ACCEPTED: "not_accepted",
+} as const;
+
+interface RetryDeclined {
+  readonly reason: (typeof RETRY_DECLINED)[keyof typeof RETRY_DECLINED];
+  readonly detail?: string;
+}
+
+type LineSent = Effect.Success<ReturnType<AgentSessions["send"]>>;
+
+function declined(why: RetryDeclined): Result.Result<void, RetryDeclined> {
+  return Result.fail(why);
+}
+
+function sentDetail(sent: LineSent): string {
+  if (sent.outcome !== SESSION_SEND_OUTCOME.FAILED) return sent.outcome;
+
+  return (
+    sent.planRefusal ?? sent.keyRefusal ?? sent.runtimeRefusal ?? `${sent.outcome} ${sent.status}`
+  );
+}
+
+function linelessTurnMessage(conversationId: string, turnId: string): SessionMessage {
+  return {
+    conversationId,
+    message: `${PROMPT_LEAD} your turn was cut short before it ended, and goes on now. ${PICK_UP_WORDS}`,
+    lineId: sentLineId(JSON.stringify(["lineless-turn", turnId])),
+    turnId,
+  };
+}
+
+const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
   turn: {
     readonly userId: string;
     readonly conversationId: string;
@@ -887,27 +954,33 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   const target = { userId: turn.userId, conversationId: turn.conversationId };
   const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
-  if (Option.isNone(agent)) return false;
+  if (Option.isNone(agent)) return declined({ reason: RETRY_DECLINED.NO_AGENT });
   const routing = yield* readAgentRouting(turn.userId, agent.value.id);
   const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
 
-  if (runtime === undefined) return false;
+  if (runtime === undefined) return declined({ reason: RETRY_DECLINED.NO_RUNTIME });
   const native = yield* Effect.serviceOption(NativeAgentSessions);
 
   const reached = Option.flatMap(native, (service) =>
     service.sessions(runtime, agent.value.userId),
   );
 
-  if (Option.isNone(reached)) return false;
+  if (Option.isNone(reached)) return declined({ reason: RETRY_DECLINED.RUNTIME_NOT_HERE });
   const sessionId = yield* recordedRuntimeSession(target);
 
-  if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) return false;
+  if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) {
+    return declined({ reason: RETRY_DECLINED.NO_SESSION });
+  }
+
   const opening = yield* turnOpeningLine(target, turn.turnId);
   const waiting = yield* turnWaitingLines(target, turn.turnId);
   const [first, ...rest] = Option.isSome(opening) ? [opening.value, ...waiting] : waiting;
 
-  if (first === undefined) return false;
-  const message = yield* lostLineMessage(target, agent.value, first);
+  const message =
+    first === undefined
+      ? linelessTurnMessage(turn.conversationId, turn.turnId)
+      : yield* lostLineMessage(target, agent.value, first);
+
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);
 
@@ -916,30 +989,49 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
     (sent.planRefusal !== undefined || sent.keyRefusal !== undefined)
   ) {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+    if (sent.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && sent.planResetsAt !== undefined) {
+      const held = yield* writer.holdTurn(target, {
+        turnId: turn.turnId,
+        until: new Date(sent.planResetsAt),
+        onCap: sent.planCapped,
+      });
+
+      if (Result.isSuccess(held) && held.success) return Result.succeed(undefined);
+    }
+
     yield* refusedTurnSettled(writer, turn, refusedLineEnd(sent)?.refused);
 
-    return false;
+    return declined({ reason: RETRY_DECLINED.REFUSED, detail: sentDetail(sent) });
   }
 
-  if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return false;
+  if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+    return declined({ reason: RETRY_DECLINED.NOT_ACCEPTED, detail: sentDetail(sent) });
+  }
 
   for (const each of rest) {
     yield* sessions.send(sessionId, yield* lostLineMessage(target, agent.value, each));
   }
 
-  return true;
+  return Result.succeed(undefined);
 });
+
+export const turnRetryLogged = (what: string, ...retry: Parameters<typeof turnRetried>) =>
+  turnRetried(...retry).pipe(
+    Effect.flatMap((went) =>
+      Result.isSuccess(went)
+        ? Effect.void
+        : Effect.logWarning(`${what} was not retried: ${went.failure.reason}`).pipe(
+            Effect.annotateLogs({ ...went.failure }),
+          ),
+    ),
+    Effect.catch((failure) => Effect.logWarning(`${what} was not retried: ${failure._tag}`)),
+  );
 
 const waitedTurnResumed = (turn: WaitedTurn) =>
   turn.status === TURN_STATUS.QUEUED
     ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
-    : turnRetried(turn).pipe(
-        Effect.flatMap((went) =>
-          went ? Effect.void : Effect.logWarning("a released waiting turn was not retried"),
-        ),
-        Effect.catch((failure) =>
-          Effect.logWarning(`a released waiting turn was not retried: ${failure._tag}`),
-        ),
+    : turnRetryLogged("a released waiting turn", turn).pipe(
         Effect.annotateLogs({ conversationId: turn.conversationId, turnId: turn.turnId }),
       );
 

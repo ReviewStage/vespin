@@ -4,10 +4,12 @@ import { integrationInstallation } from "@repo/database/schemas/integration-inst
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
 import { TOPIC } from "@repo/database/sync/notification";
 import { integrationInstallationSync, slackInstallationSync } from "@repo/database/sync/tables";
+import { LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
+import { DiscordServer, discordGuildOfWorkspace } from "../../discord/discord-server.js";
 import { slackBotConfigured } from "../../slack/slack-bot.js";
 import { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
@@ -104,10 +106,17 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
       const sentry = yield* SentryApp;
       const linear = yield* LinearApp;
 
+      const discord = yield* discordGuildOfWorkspace(
+        yield* DiscordServer,
+        params[LIVE_USER_QUERY],
+        params.workspaceId,
+      );
+
       return {
         linearConfigured: yield* linear.configured(params.workspaceId),
         sentryConfigured: yield* sentry.configured(params.workspaceId),
         slackConfigured: yield* slackBotConfigured,
+        ...(Option.isSome(discord) ? { discordConnected: true } : undefined),
       };
     }),
 });

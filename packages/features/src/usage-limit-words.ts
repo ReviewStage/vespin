@@ -9,7 +9,7 @@ import {
   PROVIDER_KEY_KIND,
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
-import { dueText } from "./time-format.js";
+import { dateOfText, dueText } from "./time-format.js";
 
 const LIMITED_NAME = {
   [USAGE_LIMIT_AGENT.CLAUDE]: "Claude",
@@ -23,6 +23,7 @@ export const RESET_CREDIT_WORDS = {
   RUNNING: "Using reset",
   NOT_SPENT: "Couldn't use a reset. Try again.",
   NO_CREDIT: "That reset is no longer available.",
+  NO_EXPIRY: "Doesn't expire",
 } as const;
 
 export const PLAN_CAPS_WORDS = {
@@ -114,6 +115,12 @@ export function offersResetCredit(
 
 export function resetCreditPressWords(credits: number): string {
   return credits === 1 ? RESET_CREDIT_WORDS.VERB : `Use 1 of ${credits} resets`;
+}
+
+export function resetCreditExpiryWords(expiresAt: number | null, now: number): string {
+  return expiresAt === null
+    ? RESET_CREDIT_WORDS.NO_EXPIRY
+    : `Expires ${dateOfText(expiresAt, now)}`;
 }
 
 export function resetCreditQuestionBody(plan: SubscriptionKeySummary): string {

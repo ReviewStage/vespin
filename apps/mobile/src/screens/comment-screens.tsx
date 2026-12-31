@@ -42,19 +42,29 @@ import {
   TRY_AGAIN_WORDS,
   useColors,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
-import { type Href, Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { attachMenu } from "../attach-menu.js";
 import { copyWords } from "../copy-words.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { openingThread, sentBack, standingThread } from "../tasks/comment-refusals.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
+import { useAgentsOnTasks } from "../tasks/task-windows.js";
 import {
   type CommentReply,
   commentAgents,
@@ -64,6 +74,7 @@ import {
   threadOpen,
   useCommentActs,
   useCommentMedia,
+  useCommentReactions,
   useCommentReply,
   useCommentSettle,
   useCommentStart,
@@ -71,7 +82,8 @@ import {
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
 import { type PageSpot, usePageCommentStart } from "../tasks/use-page-comments.js";
-import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
+import { type CommentTask, useCommentTask } from "../tasks/use-tasks.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { useOnSignOut } from "../use-on-sign-out.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -240,7 +252,7 @@ function routedBlock(from: string, to: string, quote: string): StartSpan | undef
   return { from: start, to: end, quote };
 }
 
-function BlockState({ overview }: { readonly overview: TaskOverview | undefined }) {
+function BlockState({ overview }: { readonly overview: CommentTask | undefined }) {
   if (overview?.document !== undefined) {
     return <EmptyState title={COMMENT_NOTE.NO_WORDS} symbol={GLYPH.COMMENT} />;
   }
@@ -269,7 +281,7 @@ function ThreadMissing({
 }: {
   readonly taskId: string;
   readonly pageId: string | undefined;
-  readonly overview: TaskOverview | undefined;
+  readonly overview: CommentTask | undefined;
   readonly comments: HeldRead<readonly DescriptionCommentThread[]>;
 }) {
   const retry = useTaskCommentsRetry(taskId, pageId);
@@ -294,7 +306,9 @@ function ThreadMissing({
   return <EmptyState title={WORDS.NOT_FOUND} symbol={GLYPH.NOT_FOUND} />;
 }
 
-export function commentPath(overview: TaskOverview | undefined): readonly string[] {
+export function commentPath(
+  overview: Pick<CommentTask, "task" | "workspace"> | undefined,
+): readonly string[] {
   const task = overview?.task;
 
   const key =
@@ -339,7 +353,8 @@ function CommentThread({
   readonly pageId: string | undefined;
 }) {
   const half = useSheetAtHalf();
-  const overview = useTaskOverview(taskId);
+  const bar = useBarRoom();
+  const overview = useCommentTask(taskId);
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const comments = useTaskCommentsRead(overview?.task.id, pageId);
   const thread = heldValue(comments)?.find((each) => each.id === id);
@@ -347,8 +362,9 @@ function CommentThread({
   const media = useCommentMedia(overview?.task.id, thread);
   const settle = useCommentSettle(taskId);
   const pictureOf = useMemberPictures();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
+  const reacting = useCommentReactions(taskId, id, thread, readerId);
   const router = useRouter();
 
   const leave = useCallback(() => {
@@ -361,9 +377,9 @@ function CommentThread({
 
   useFocusEffect(useCallback(() => standingThread(id, (to) => router.replace(to)), [id, router]));
 
-  const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
-
   const task = overview?.task;
+  const listedAgents = useAgentsOnTasks(task === undefined ? [] : [task.id], true);
+  const agents = commentAgents(listedAgents.map((agent) => ({ agent })));
   const path = commentPath(overview);
 
   const replyDictated = useDictation(reply.words, reply.onWords);
@@ -434,7 +450,7 @@ function CommentThread({
             symbol: GLYPH.EDIT,
             tone: ROW_ACTION_TONE.NEUTRAL,
             onPress: () => {
-              if (replyDictated.dictation.phase === DICTATION_PHASE.RECORDING) {
+              if (replyDictated.dictation?.phase === DICTATION_PHASE.RECORDING) {
                 replyDictated.dictation.onFinish();
               }
 
@@ -461,7 +477,9 @@ function CommentThread({
   };
 
   const drawn =
-    thread === undefined ? undefined : threadMessages(thread, agents, pictureOf, media, menuOf);
+    thread === undefined
+      ? undefined
+      : threadMessages(thread, agents, pictureOf, media, menuOf, reacting.offersOf);
 
   const question =
     commentActsOf.deleting === undefined
@@ -477,8 +495,8 @@ function CommentThread({
       >
         <ThreadPage
           quoted
-          path={path}
-          status={task.status}
+          bar={bar}
+          clear={half}
           title={threadHeading(thread)}
           gone={goneOf(thread.quote, thread.anchor !== undefined || thread.page !== undefined)}
           opening={drawn.opening}
@@ -510,12 +528,11 @@ function CommentThread({
           <ThreadMissing taskId={taskId} pageId={pageId} overview={overview} comments={comments} />
         </Screen>
       ) : threadOpen(thread) || editing !== undefined ? (
-        <GlassDock bar={<Composer {...composer} />}>
-          <Screen clear={half}>{page}</Screen>
-        </GlassDock>
+        <GlassDock bar={<Composer {...composer} />}>{page}</GlassDock>
       ) : (
-        <Screen>{page}</Screen>
+        <GlassDock bar={null}>{page}</GlassDock>
       )}
+      {reacting.sheet}
       <ConfirmAsk
         title={question?.title}
         message={question?.message}
@@ -528,6 +545,8 @@ function CommentThread({
     </LinkWorkspace>
   );
 }
+
+const NO_MESSAGES: ComponentProps<typeof ThreadPage>["messages"] = [];
 
 type NewCommentParams = {
   task: string;
@@ -558,12 +577,13 @@ function NewCommentSheet({
   empty,
   start,
 }: {
-  readonly overview: TaskOverview | undefined;
+  readonly overview: CommentTask | undefined;
   readonly heading: string | undefined;
   readonly empty?: ReactNode;
   readonly start: NewCommentStart;
 }) {
   const half = useSheetAtHalf();
+  const bar = useBarRoom();
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const path = commentPath(overview);
   const dictated = useDictation(start.words, start.onWords);
@@ -589,17 +609,15 @@ function NewCommentSheet({
         <Screen clear={half}>{empty}</Screen>
       ) : (
         <GlassDock bar={<Composer {...composer} />}>
-          <Screen clear={half}>
-            <ThreadPage
-              quoted
-              path={path}
-              status={overview?.task.status}
-              title={heading}
-              messages={[]}
-              repository={overview?.task.repository}
-              onOpenLink={openLink}
-            />
-          </Screen>
+          <ThreadPage
+            quoted
+            bar={bar}
+            clear={half}
+            title={heading}
+            messages={NO_MESSAGES}
+            repository={overview?.task.repository}
+            onOpenLink={openLink}
+          />
         </GlassDock>
       )}
     </LinkWorkspace>
@@ -615,7 +633,7 @@ function NewPageComment({
 }) {
   const { task: taskId, version = "", title = "", path, quote = "", section = "" } = params;
   const router = useRouter();
-  const overview = useTaskOverview(taskId);
+  const overview = useCommentTask(taskId);
   const task = overview?.task.id ?? taskId;
 
   const spot = useMemo<PageSpot>(
@@ -663,7 +681,16 @@ function NewPageComment({
 function NewDescriptionComment({ params }: { readonly params: NewCommentParams }) {
   const { task: taskId, from = "", to = "", quote = "", again, held: selected } = params;
   const router = useRouter();
-  const overview = useTaskOverview(taskId);
+
+  const [held, setHeld] = useState<MeasuredBlock | undefined>(() =>
+    again !== undefined
+      ? refusedBlocks.get(again)
+      : selected === undefined
+        ? undefined
+        : selectedSpans.get(selected),
+  );
+
+  const overview = useCommentTask(taskId, held === undefined);
   const body = overview?.document?.description.body ?? "";
 
   const found = useMemo(
@@ -672,14 +699,6 @@ function NewDescriptionComment({ params }: { readonly params: NewCommentParams }
         (each) => `${each.from}` === from && `${each.to}` === to && each.quote === quote,
       ),
     [body, from, to, quote],
-  );
-
-  const [held, setHeld] = useState<MeasuredBlock | undefined>(() =>
-    again !== undefined
-      ? refusedBlocks.get(again)
-      : selected === undefined
-        ? undefined
-        : selectedSpans.get(selected),
   );
 
   const routed = useMemo(() => routedBlock(from, to, quote), [from, to, quote]);

@@ -80,7 +80,7 @@ const WORDS = {
   OPEN_AGAIN: "Open GitHub again",
 } as const;
 
-function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
+export function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
   return githubHeldElsewhere(useAppStateSlice(selectWorkspaces) ?? [], workspaceId);
 }
 
@@ -139,11 +139,7 @@ function HeldElsewhereNotice({
   );
 }
 
-export function HeldElsewhereNotices({
-  workspaceId,
-}: {
-  workspaceId: string;
-}): React.JSX.Element | null {
+function HeldElsewhereNotices({ workspaceId }: { workspaceId: string }): React.JSX.Element | null {
   const held = useHeldElsewhere(workspaceId);
 
   if (held.length === 0) return null;
@@ -223,7 +219,7 @@ function GitHubMoveCard({
           </Button>
         </Inline>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          Repositories and webhooks move to <ReplayPrivate>{destination}</ReplayPrivate>.
+          Repositories move to <ReplayPrivate>{destination}</ReplayPrivate>.
         </Text>
       </Stack>
     </Card>

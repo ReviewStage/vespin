@@ -1,5 +1,7 @@
 const REFUSED_TO_ITS_OWNER = {
   REFUSES_EVERY_CALLER: [
+    "account.finishClaudeLogin",
+    "account.startClaudeLogin",
     "agents.boot",
     "agents.pressButton",
     "agents.readButton",
@@ -21,8 +23,10 @@ const REFUSED_TO_ITS_OWNER = {
     "memberTools.install_skill",
     "memberTools.preview_skill_install",
     "memberTools.send_feedback",
+    "agentTools.list_discord_channels",
     "agentTools.list_slack_channels",
     "agentTools.react_slack",
+    "agentTools.read_discord",
     "agentTools.read_slack",
     "agentTools.send_feedback",
     "agentTools.send_slack_message",
@@ -54,7 +58,6 @@ const REFUSED_TO_ITS_OWNER = {
     "memberTools.list_repository_folder",
     "memberTools.read_repository_file",
     "agentTools.show_media",
-    "agentTools.start_agent",
   ],
   NEEDS_A_RUNNING_SANDBOX: [
     "agentBrowserTabs.agentOpen",
@@ -97,4 +100,4 @@ const REFUSED_TO_ITS_OWNER = {
 
 export const UNREACHED: ReadonlySet<string> = new Set(Object.values(REFUSED_TO_ITS_OWNER).flat());
 
-export const MOST_UNREACHED = 82;
+export const MOST_UNREACHED = 85;

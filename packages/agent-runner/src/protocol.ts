@@ -26,6 +26,7 @@ export const RUNNER_ENV = {
   GIT_CREDENTIAL_URL: "VESPIN_GIT_CREDENTIAL_URL",
   GIT_CREDENTIAL_TOKEN: "VESPIN_GIT_CREDENTIAL_TOKEN",
   SECRET_NAMES: "APP_RUNNER_SECRET_NAMES",
+  CREDENTIAL_HOME: "APP_RUNNER_CREDENTIAL_HOME",
 } as const;
 
 export const SECRET_NAMES_SEPARATOR = ",";
@@ -122,6 +123,74 @@ export const CLAUDE_CODE_UNRECORDED_TOOL = {
   TOOL_SEARCH: "ToolSearch",
 } as const;
 
+export const CODEX_TOOL = {
+  COMMAND_EXECUTION: "commandExecution",
+  FILE_CHANGE: "fileChange",
+  MCP_TOOL_CALL: "mcpToolCall",
+  WEB_SEARCH: "webSearch",
+  TODO_LIST: "todoList",
+  SUBAGENT: "collabAgentToolCall",
+  IMAGE_VIEW: "imageView",
+  SLEEP: "clockSleep",
+} as const;
+
+export const CURSOR_TOOL = {
+  SHELL: "cursorShell",
+  READ: "cursorRead",
+  WRITE: "cursorWrite",
+  EDIT: "cursorEdit",
+  DELETE: "cursorDelete",
+  LS: "cursorLs",
+  GLOB: "cursorGlob",
+  GREP: "cursorGrep",
+  SEM_SEARCH: "cursorSemSearch",
+  READ_LINTS: "cursorReadLints",
+  WEB_SEARCH: "cursorWebSearch",
+  WEB_FETCH: "cursorWebFetch",
+  UPDATE_TODOS: "cursorUpdateTodos",
+  CREATE_PLAN: "cursorCreatePlan",
+  TASK: "cursorTask",
+  MCP: "cursorMcp",
+} as const;
+
+export const GEMINI_OFFLOADED_NOTES = /(?:\n\[Resource offloaded to file:\/\/[^\n]*\])+$/;
+
+export const GEMINI_TOOL = {
+  COMMAND: "geminiCommand",
+  READ: "geminiRead",
+  EDIT: "geminiEdit",
+  DELETE: "geminiDelete",
+  MOVE: "geminiMove",
+  PLAN: "geminiPlan",
+  TOOL: "geminiTool",
+} as const;
+
+export const CURSOR_TASK_ANSWER_KEYS = [
+  "agentId",
+  "isBackground",
+  "durationMs",
+  "resultSuffix",
+  "backgroundReason",
+] as const;
+
+export const CURSOR_TOOL_OF: ReadonlyMap<string, string> = new Map([
+  ["shell", CURSOR_TOOL.SHELL],
+  ["read", CURSOR_TOOL.READ],
+  ["write", CURSOR_TOOL.WRITE],
+  ["edit", CURSOR_TOOL.EDIT],
+  ["delete", CURSOR_TOOL.DELETE],
+  ["ls", CURSOR_TOOL.LS],
+  ["glob", CURSOR_TOOL.GLOB],
+  ["grep", CURSOR_TOOL.GREP],
+  ["semSearch", CURSOR_TOOL.SEM_SEARCH],
+  ["readLints", CURSOR_TOOL.READ_LINTS],
+  ["webSearch", CURSOR_TOOL.WEB_SEARCH],
+  ["webFetch", CURSOR_TOOL.WEB_FETCH],
+  ["updateTodos", CURSOR_TOOL.UPDATE_TODOS],
+  ["createPlan", CURSOR_TOOL.CREATE_PLAN],
+  ["task", CURSOR_TOOL.TASK],
+]);
+
 const CLAUDE_CODE_DENIED_TOOL = {
   LIST_AGENTS: "ListAgents",
   CRON_CREATE: "CronCreate",
@@ -130,6 +199,8 @@ const CLAUDE_CODE_DENIED_TOOL = {
   REMOTE_TRIGGER: "RemoteTrigger",
   PUSH_NOTIFICATION: "PushNotification",
   ASK_USER_QUESTION: "AskUserQuestion",
+  REPORT_FINDINGS: "ReportFindings",
+  WORKFLOW: "Workflow",
 } as const;
 
 export const CLAUDE_CODE_TOOLS = {
@@ -149,8 +220,22 @@ export const CLAUDE_CODE_TOOLS = {
     CLAUDE_CODE_DENIED_TOOL.REMOTE_TRIGGER,
     CLAUDE_CODE_DENIED_TOOL.PUSH_NOTIFICATION,
     CLAUDE_CODE_DENIED_TOOL.ASK_USER_QUESTION,
+    CLAUDE_CODE_DENIED_TOOL.REPORT_FINDINGS,
     CLAUDE_CODE_TOOL.SCHEDULE_WAKEUP,
   ],
+  MANAGER_DENIED: [CLAUDE_CODE_DENIED_TOOL.WORKFLOW],
+} as const;
+
+export const CLAUDE_CODE_SKILL_OVERRIDES = {
+  ALL: {
+    loop: "off",
+    schedule: "off",
+    "update-config": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+  },
+  MANAGER: { "workflow-authoring": "off" },
 } as const;
 
 export const PERMISSION_MODE = {
@@ -432,6 +517,7 @@ export const ClaudeCodeConfigSchema = Schema.Struct({
   effort: Schema.optionalKey(EffortSchema),
   fast: Schema.optionalKey(Schema.Boolean),
   promptCacheHour: Schema.optionalKey(Schema.Boolean),
+  autoCompactWindow: Schema.optionalKey(Schema.Number),
   append: Schema.String,
   resume: Schema.optionalKey(Schema.String),
   rewindBefore: Schema.optionalKey(Schema.String),
@@ -701,6 +787,18 @@ export const RUNNER_END = {
 
 export type RunnerEnd = (typeof RUNNER_END)[keyof typeof RUNNER_END];
 
+export const RUNNER_FAILURE = {
+  REFUSED: "refused",
+  CRASHED: "crashed",
+} as const;
+
+export type RunnerFailure = (typeof RUNNER_FAILURE)[keyof typeof RUNNER_FAILURE];
+
+export interface LaunchFailure {
+  readonly failure: RunnerFailure;
+  readonly detail: string;
+}
+
 export const RUNNER_EXIT = {
   ENDED: 0,
   FAILED: 1,
@@ -804,6 +902,14 @@ const CURSOR_KEY_REFUSED_CODES: ReadonlySet<string> = new Set([
 
 const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";
 
+export const CURSOR_PLAN_REQUIRED = "plan_required";
+
+const CURSOR_REFUSED_ERRORS: ReadonlySet<string> = new Set([
+  "ConfigurationError",
+  "IntegrationNotConnectedError",
+  "FeatureUnavailableError",
+]);
+
 function cursorKeyRefused(cause: unknown): boolean {
   if (!Predicate.isObject(cause)) return false;
 
@@ -817,7 +923,24 @@ function cursorKeyRefused(cause: unknown): boolean {
   );
 }
 
-export function cursorFailureDetail(cause: unknown): string {
+function cursorPlanRequired(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "code") &&
+    cause.code === CURSOR_PLAN_REQUIRED
+  );
+}
+
+function cursorLaunchRefused(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "name") &&
+    Predicate.isString(cause.name) &&
+    CURSOR_REFUSED_ERRORS.has(cause.name)
+  );
+}
+
+export function cursorFailureOf(cause: unknown): LaunchFailure {
   const said =
     Predicate.isObject(cause) &&
     Predicate.hasProperty(cause, "message") &&
@@ -825,7 +948,23 @@ export function cursorFailureDetail(cause: unknown): string {
       ? cause.message
       : String(cause);
 
-  return cursorKeyRefused(cause) ? `${CURSOR_KEY_REFUSED} ${said}` : said;
+  if (cursorKeyRefused(cause)) {
+    return { failure: RUNNER_FAILURE.REFUSED, detail: `${CURSOR_KEY_REFUSED} ${said}` };
+  }
+
+  if (cursorPlanRequired(cause)) {
+    const lead = `[${CURSOR_PLAN_REQUIRED}] `;
+
+    return {
+      failure: RUNNER_FAILURE.REFUSED,
+      detail: said.startsWith(lead) ? said : `${lead}${said}`,
+    };
+  }
+
+  return {
+    failure: cursorLaunchRefused(cause) ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
+    detail: said,
+  };
 }
 
 export function connectionLostFailure(
@@ -841,6 +980,10 @@ export const RUNNER_CONTROL = {
 
 export const RUNNER_UNANSWERED = {
   SILENCE_MS: 5 * 60 * 1_000,
+} as const;
+
+export const RUNNER_BACKGROUND_WAIT = {
+  QUIET_MS: 60 * 60 * 1_000,
 } as const;
 
 export const CURSOR_SILENT_DETAIL = `Grok Build stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
@@ -862,6 +1005,7 @@ export const GEMINI_SESSION_LOST_DETAIL = "agy no longer holds the agent's sessi
 export interface RunnerEndEvent {
   readonly type: typeof RUNNER_EVENT.END;
   readonly reason: RunnerEnd;
+  readonly failure?: RunnerFailure;
   readonly detail?: string;
   readonly files?: TurnFilesSummary | undefined;
 }

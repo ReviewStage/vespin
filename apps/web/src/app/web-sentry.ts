@@ -5,7 +5,9 @@ import type { ShownFailureReporter } from "@repo/panel/failure-report";
 import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import type { SendTracer } from "@repo/panel/send-traces";
+import { IDLE_TIMEOUT_MS, whenIdle } from "@repo/panel/use-when-idle";
 import type { Layer } from "effect";
+import { webDeployment } from "../web-deployment";
 import { DEPLOYMENT_META } from "./deployment-meta";
 
 export interface WebSentryBuild {
@@ -23,7 +25,7 @@ export interface WebSentry {
   readonly recordSpan: PanelSpanRecorder;
 }
 
-export interface WebSentryReports extends Omit<WebSentry, "captureException" | "reportRefusal"> {
+export interface WebSentryReports extends Omit<WebSentry, "reportRefusal"> {
   readonly errorReporting: Layer.Layer<never>;
 }
 
@@ -35,7 +37,7 @@ const EXTENSION_SCHEME = {
   SAFARI: "safari-web-extension",
 } as const;
 
-const EXTENSION_SCHEMES: ReadonlySet<string> = new Set(Object.values(EXTENSION_SCHEME));
+export const EXTENSION_SCHEMES: ReadonlySet<string> = new Set(Object.values(EXTENSION_SCHEME));
 
 const REFUSAL_KEYWORD = {
   INLINE: "inline",
@@ -54,7 +56,6 @@ const UNREADABLE_ADDRESS = "an unreadable address";
 const UNNAMED_DEPLOYMENT = "development";
 
 declare const WEB_SENTRY_DSN: string | undefined;
-declare const WEB_DEPLOYMENT: string | undefined;
 
 function buildDefine(read: () => string | undefined, fallback: string): string {
   try {
@@ -62,10 +63,6 @@ function buildDefine(read: () => string | undefined, fallback: string): string {
   } catch {
     return fallback;
   }
-}
-
-export function webDeployment(): string {
-  return buildDefine(() => WEB_DEPLOYMENT, "");
 }
 
 export function webDeploymentCommit(): string {
@@ -85,7 +82,11 @@ export function webSentryBuild(): WebSentryBuild {
   };
 }
 
-async function loadedSentry(build: WebSentryBuild): Promise<WebSentry | undefined> {
+async function sentryLoadedWhenIdle(build: WebSentryBuild): Promise<WebSentry | undefined> {
+  await new Promise<void>((resolve) => {
+    whenIdle(() => resolve(), IDLE_TIMEOUT_MS.SENTRY);
+  });
+
   try {
     const { initWebSentry } = await import("./web-sentry-sdk");
 
@@ -136,9 +137,17 @@ function listenForRefusals(say: EarlyReports<WebSentry>["say"]): void {
   });
 }
 
+function watchPageGone(): () => boolean {
+  let gone = false;
+
+  window.addEventListener("pagehide", () => (gone = true), { capture: true });
+
+  return () => gone;
+}
+
 export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   let standing: WebSentry | undefined;
-  const started = build.dsn ? loadedSentry(build) : Promise.resolve(undefined);
+  const started = build.dsn ? sentryLoadedWhenIdle(build) : Promise.resolve(undefined);
 
   const { say } = reportsOnceStarted(
     started.then((sentry) => {
@@ -150,9 +159,18 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   );
 
   if (build.dsn) listenForRefusals(say);
+  const pageGone = watchPageGone();
+
+  const sayFailure: typeof say = (report) => !pageGone() && say(report);
+
+  const captureException: WebSentry["captureException"] = (error, hint) => {
+    sayFailure((sentry) => sentry.captureException(error, hint));
+
+    return "";
+  };
 
   return {
-    reportBlankTab: (error) => say((sentry) => sentry.reportBlankTab(error)),
+    reportBlankTab: (error) => sayFailure((sentry) => sentry.reportBlankTab(error)),
     traceSend: (name, send) =>
       standing === undefined ? send(undefined) : standing.traceSend(name, send),
     recordSpan: (span) => {
@@ -160,18 +178,13 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
     },
     reportShownFailure: (report) => {
       let sent: ShownFailureSent | undefined;
-      say((sentry) => {
+      sayFailure((sentry) => {
         sent = sentry.reportShownFailure(report);
       });
 
       return sent;
     },
-    errorReporting: sentryReporterLayer({
-      captureException: (error, hint) => {
-        say((sentry) => sentry.captureException(error, hint));
-
-        return "";
-      },
-    }),
+    captureException,
+    errorReporting: sentryReporterLayer({ captureException }),
   };
 }

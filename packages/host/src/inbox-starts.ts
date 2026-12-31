@@ -67,7 +67,6 @@ export interface InboxStartsDependencies {
   readonly held: (itemId: string) => Effect.Effect<void>;
   readonly tell: (starts: AppInboxStartsTold) => void;
   readonly now: () => number;
-  readonly on: () => boolean;
   readonly sender: () => MessageSender | undefined;
   readonly stood?: Effect.Effect<void>;
 }
@@ -217,7 +216,6 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
   };
 
   const written = (input: StartAsked) =>
-    dependencies.on() &&
     isChosenId(input.clientKey) &&
     (input.id === undefined || input.id === input.clientKey) &&
     ownKey(input.clientKey) &&

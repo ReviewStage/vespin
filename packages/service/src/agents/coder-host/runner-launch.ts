@@ -34,6 +34,7 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import type { SandboxFile } from "@repo/sandbox";
 import { Duration, Effect, Option, Redacted, Ref } from "effect";
@@ -255,7 +256,7 @@ export const prepared = <FE, FR>(
             eventsUrl: named(config.eventsUrl),
             picturesUrl: named(ctx.options.picturesUrl),
             ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
-            ...(resumed.fromDisk !== true && ctx.harness.sessionsInPlace !== true
+            ...(resumed.fromDisk !== true && !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace
               ? { transcriptsUrl: named(ctx.options.transcriptsUrl) }
               : undefined),
             ...(resumed.fork === true ? { fork: true } : undefined),

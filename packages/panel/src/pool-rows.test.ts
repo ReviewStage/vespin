@@ -144,3 +144,62 @@ test("a viewport's rows outside what a draw opens with still open the read, roun
     ],
   );
 });
+
+test("rows drawn for one account are never drawn for the next, while the same account's stand until its read lays them again", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  const dana = withMessages([ASKED]);
+  writeAppState(dana);
+
+  const drawn: ReadWindow<Message>[] = [];
+
+  function Drawing(): null {
+    drawn.push(usePoolRows(POOL_KIND.INBOX_MESSAGE, POOL_INDEX.THREAD, THREAD_ID));
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => root?.render(withQueryClient(createElement(Drawing))));
+
+  const drawnAfter = async (state: typeof document) => {
+    drawn.length = 0;
+    await act(async () => writeAppState(state));
+    await settleQueries();
+
+    return drawn.map((window) => (window.status === WINDOW_READ.ROWS ? window.rows : undefined));
+  };
+
+  const sam = signedInAs({ id: "user-sam", email: "sam@example.com", name: "Sam" });
+  const reread = await drawnAfter(document);
+  const switched = await drawnAfter({ ...dana, account: sam.account });
+  const emptied = await drawnAfter(sam);
+
+  assert.deepEqual(reread.at(-1), [ASKED]);
+  assert.ok(switched.length > 0, "the switch draws again");
+  assert.deepEqual([...new Set(emptied)], [undefined]);
+});
+
+test("one thread's rows are never drawn for the next while the next is read", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  writeAppState(withMessages([ASKED]));
+
+  const drawn: ReadWindow<Message>[] = [];
+
+  function Drawing({ threadId }: { readonly threadId: string }): null {
+    drawn.push(usePoolRows(POOL_KIND.INBOX_MESSAGE, POOL_INDEX.THREAD, threadId));
+
+    return null;
+  }
+
+  const draw = (threadId: string) =>
+    act(async () => root?.render(withQueryClient(createElement(Drawing, { threadId }))));
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await draw(THREAD_ID);
+  const first = drawn.at(-1)?.status;
+  drawn.length = 0;
+  await draw("7a2e3b21-3d2e-4d8b-8b66-6f4c8c1a6a4f");
+
+  assert.equal(first, WINDOW_READ.ROWS);
+  assert.deepEqual([...new Set(drawn.map(({ status }) => status))], [WINDOW_READ.READING]);
+});

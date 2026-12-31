@@ -209,7 +209,7 @@ export function useOpenWorkspaceGitHub(
       const workspaceId = workspaceOf(taskId);
 
       onOpenSettings({
-        page: SETTINGS_VIEW.WORKSPACE,
+        page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
         sub: INTEGRATION_PROVIDER.GITHUB,
         ...(workspaceId === undefined ? undefined : { workspaceId }),
       });

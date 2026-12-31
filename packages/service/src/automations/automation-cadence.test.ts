@@ -1,14 +1,14 @@
 import { it } from "@effect/vitest";
 import { getTestDB } from "@repo/database/testing";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
-import { Duration, Effect, Fiber } from "effect";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
-import {
-  AutomationCadence,
-  AutomationCadenceUnavailable,
-  automationCadenceFromEnvironment,
-} from "./automation-cadence.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
+import { githubReaching } from "../testing/github-app-fake.js";
+import { AutomationCadence, AutomationCadenceUnavailable } from "./automation-cadence.js";
+import { automationCadenceFromEnvironment } from "./automation-run-consumer.js";
 
 const UNEXPIRED_TOKEN = [
   "header",
@@ -21,7 +21,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.layer(getTestDB())("an automation's firing", (it) => {
+const SUITE = Layer.mergeAll(
+  getTestDB(),
+  memorySandbox().layer,
+  githubReaching([]).layer,
+  modelCatalogOf([]),
+);
+
+it.layer(SUITE)("an automation's firing", (it) => {
   it.effect("is given up as unavailable when Vercel does not answer its publish in 5 seconds", () =>
     Effect.gen(function* () {
       vi.stubEnv("VERCEL_ENV", "production");

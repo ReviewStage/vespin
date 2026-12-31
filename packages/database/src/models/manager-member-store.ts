@@ -1,5 +1,5 @@
 import { AGENT_KIND, AGENT_MACHINE, type AgentKind, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { and, asc, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNotNull, not, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -58,7 +58,7 @@ export const SHARED_MANAGER = and(
 
 const PUBLIC_MANAGER = and(SHARED_MANAGER, everyoneOpens(agentTable.id));
 
-const PRIVATE_MANAGER = and(SHARED_MANAGER, not(everyoneOpens(agentTable.id)));
+export const PRIVATE_MANAGER = and(SHARED_MANAGER, not(everyoneOpens(agentTable.id)));
 
 const lockReachedManager = SqlSchema.findOneOption({
   Request: MemberKeySchema,
@@ -81,6 +81,7 @@ const lockReachedManager = SqlSchema.findOneOption({
 
 const findPublicOwner = findRowOption({
   Request: Schema.String,
+  decode: { userId: Schema.String },
   execute: (managerId) =>
     Database.use((db) =>
       db
@@ -139,7 +140,7 @@ const findPublicManager = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({
     organizationId: Schema.String,
-    starterId: Schema.String,
+    starterId: Schema.NullOr(Schema.String),
   }),
   execute: (managerId) =>
     Database.use((db) =>
@@ -458,7 +459,7 @@ const findManagerServers = SqlSchema.findOneOption({
           ownerId: agentTable.userId,
         })
         .from(agentTable)
-        .where(and(eq(agentTable.id, managerId), SHARED_MANAGER)),
+        .where(and(eq(agentTable.id, managerId), SHARED_MANAGER, isNotNull(agentTable.userId))),
     ),
 });
 
@@ -474,7 +475,7 @@ const findTaskManagerServers = SqlSchema.findOneOption({
         })
         .from(task)
         .innerJoin(agentTable, eq(agentTable.id, task.managerAgentId))
-        .where(and(eq(task.id, taskId), SHARED_MANAGER)),
+        .where(and(eq(task.id, taskId), SHARED_MANAGER, isNotNull(agentTable.userId))),
     ),
 });
 
@@ -663,7 +664,7 @@ export function managerToMakePrivate(
     if (Option.isNone(found)) return yield* new ManagerNotMadePrivate();
     const { organizationId, starterId } = found.value;
 
-    if (!(yield* isWorkspaceMember(starterId, organizationId))) {
+    if (starterId === null || !(yield* isWorkspaceMember(starterId, organizationId))) {
       return yield* new ManagerNotMadePrivate();
     }
 

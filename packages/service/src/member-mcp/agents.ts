@@ -6,8 +6,8 @@ import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-w
 import {
   AGENT_BOUNDS,
   AGENT_KIND,
-  AGENT_STATUS,
   agentRewindRequestSchema,
+  LISTED_AGENT_STATUS,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import {
@@ -83,7 +83,12 @@ import { changedAgentQueue } from "../agents/coder-host/queue-change.js";
 import { STEER_OUTCOME, steerMemberWords } from "../agents/coder-host/steer.js";
 import { runListPortsShared, runMemberSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
 import { TASK_REF_INPUT } from "../agents/task-ref.js";
-import { COMPLETED_STATUS_WORDS, WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
+import {
+  AGENT_LIST_INCLUDE_WORDS,
+  COMPLETED_STATUS_WORDS,
+  PAUSED_STATUS_WORDS,
+  WORKSPACE_AGENTS_LIST_LIMIT,
+} from "../agents/workspace-agents.js";
 import {
   ACTION_RESULT_STATUS,
   HOSTED_API_ERROR,
@@ -93,6 +98,7 @@ import {
 import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
+import { steerChatWords } from "../inbox/member-answer.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
@@ -115,6 +121,7 @@ import {
   acrossWorkspacesWords,
   DESTRUCTIVE,
   IDEMPOTENT_CHANGE,
+  LIST_TASK_WORDS,
   listAsMember,
   listWriteAsMember,
   memberCaller,
@@ -155,12 +162,8 @@ const ListAgentsInputSchema = Schema.Struct({
   taskStatus: LIST_AGENTS_TOOL.inputSchema.fields.taskStatus,
   pullRequest: LIST_AGENTS_TOOL.inputSchema.fields.pullRequest,
   offset: LIST_AGENTS_TOOL.inputSchema.fields.offset,
+  include: LIST_AGENTS_TOOL.inputSchema.fields.include,
 });
-
-const LIST_AGENTS_TASK_WORDS = {
-  opening: "Not run",
-  noTask: `Not run: the member can open no task with that id or key; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
-} as const;
 
 export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
@@ -168,21 +171,22 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     `List the ${PRODUCT_NAME} agents (coding agents and Managers) of a workspace the member belongs to, on any task and ` +
     "started by any member: each with its id, its title (how the member sees it named), the " +
     "model and effort it runs on with the model's name to say it by, its status " +
-    `(${Object.values(AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}) and why where it ` +
+    `(${Object.values(LISTED_AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}, and ${PAUSED_STATUS_WORDS}) and why where it ` +
     "failed, its repository and the " +
-    "branch its sandbox is on if a turn has ended, one line of what it last did and when " +
+    "branch its sandbox is on if a turn has ended, when it was last active " +
     "(lastActivityAt), a Manager's owns (the first line of its instructions), its task (id " +
     "and name; null for one the member cannot open), and whether it is archived; the newest started " +
     "first, or with words the Managers first and then the newest started, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
     "reads the next page by. Pass words to search by words of an agent's title, its task's " +
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
-    "Managers alone, status for the agents at work now or idle, archived, startedBy, taskStatus, " +
+    "Managers alone, status for the agents at work now, paused, or idle, archived, startedBy, taskStatus, " +
     "or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ` +
     `${acrossWorkspacesWords("agents")} A taskId alone names its workspace. Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +
-    "last activity may have lost its session.",
+    "last activity may have lost its session. " +
+    AGENT_LIST_INCLUDE_WORDS,
   input: ListAgentsInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, ...asked }) => {
@@ -193,7 +197,7 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     if (asked.taskId !== undefined) {
       const { taskId } = asked;
 
-      return onMemberTask({ taskId }, LIST_AGENTS_TASK_WORDS, (call, held) =>
+      return onMemberTask({ taskId }, LIST_TASK_WORDS, (call, held) =>
         runListAgents(call, { ...asked, taskId: held }),
       );
     }
@@ -238,7 +242,7 @@ export const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     `and whether it went quiet; ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads what it said and ` +
     `did, ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat as the member sees it, and ` +
     `${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} a coding agent's branch and pull request. ` +
-    `A status of ${COMPLETED_STATUS_WORDS}. ` +
+    `A status of ${COMPLETED_STATUS_WORDS}, and ${PAUSED_STATUS_WORDS}. ` +
     shownPicturesWords("in its whole transcript") +
     "Pass includePictures: false to leave them out when you only need where it stands. " +
     "It only reads: the agent is not told.",
@@ -458,10 +462,10 @@ const CreateManagerInputSchema = Schema.Struct({
         "left out with effort, the member's default model and effort.",
     ),
   ),
-  privateTo: Schema.optionalKey(
+  sharedWith: Schema.optionalKey(
     describeWire(
       managerCreateRequestSchema.fields.privateTo.schema,
-      "Makes it private: the account ids of the workspace members who can open it beside the " +
+      "Limits its access: the account ids of the workspace members who can open it beside the " +
         `member, as ${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} answered them; empty for the member ` +
         "alone. Left out, everyone in the workspace can open it.",
     ),
@@ -494,7 +498,8 @@ export const LIST_MANAGER_MEMBERS_TOOL = memberMcpTool({
   description:
     "List a Manager's owner and the people added to it by name, as its Settings show them: each " +
     "by account id, and whether they own it. It runs on the owner's subscriptions and API keys. " +
-    "They alone can open a private Manager; everyone in the workspace can open a public one. " +
+    "They alone can open a Manager with limited access; everyone in the workspace can open any " +
+    "other. " +
     `${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} gives their names.`,
   input: ManagerInputSchema,
   annotations: READ_ONLY,
@@ -513,10 +518,11 @@ const AddManagerMemberInputSchema = Schema.Struct({
 export const ADD_MANAGER_MEMBER_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.ADD_MANAGER_MEMBER,
   description:
-    "Add someone in the workspace to a Manager the member can open. They can then open a private " +
-    "one's whole chat, its tasks, and their agents, what was said before they joined included, " +
-    "and keep access to a public one if it is made private. Anyone who can open it may add " +
-    "another. Add someone only when the member asks for it.",
+    "Add someone in the workspace to a Manager the member can open. They can then open the " +
+    "whole chat of one with limited access, its tasks, and their agents, what was said before " +
+    "they joined included, and keep access to one everyone can open if its access is limited " +
+    "later. Anyone who can open it may add another. Add someone only when the member asks for " +
+    "it.",
   input: AddManagerMemberInputSchema,
   annotations: { ...ADDITIVE, idempotentHint: true },
   run: ({ agentId, userId }) => addManagerMemberAsMember(agentId, userId),
@@ -534,33 +540,32 @@ const RemoveManagerMemberInputSchema = Schema.Struct({
 export const REMOVE_MANAGER_MEMBER_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.REMOVE_MANAGER_MEMBER,
   description:
-    "Remove someone added to a Manager the member can open, or leave it by naming the member's " +
-    "own account id. On a public one they no longer keep access if it is made private. On a " +
-    "private one the turns of the agents they started under it stop, and they can open neither " +
-    "it nor its tasks. Only a private one's owner removes the owner, by leaving: another member " +
-    "then owns it, and it runs on their subscriptions and API keys. Where none is left it is " +
-    "archived and nobody can open it again. Remove someone only when the member asks for it.",
+    "Remove someone added to a Manager the member can open, or leave it by naming the " +
+    "member's own account id. On one everyone can open, they no longer keep access if its " +
+    "access is limited later. On one with limited access, the turns of the agents they " +
+    "started under it stop, and they can open neither it nor its tasks. Nobody removes the " +
+    "owner, the owner included: they hand it over in its Sharing settings, then leave. Remove " +
+    "someone only when the member asks for it.",
   input: RemoveManagerMemberInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId, userId }) => removeManagerMemberAsMember(agentId, userId),
 });
 
-const MakeManagerPrivateInputSchema = Schema.Struct({
+const LimitManagerAccessInputSchema = Schema.Struct({
   agentId: describeWire(
     wireUuidSchema,
     `The Manager's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
   ),
 });
 
-export const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE,
+export const LIMIT_MANAGER_ACCESS_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS,
   description:
-    "Make a public Manager the member can open private. Then only its " +
-    "owner, the people added to it by name, whom " +
-    `${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} answers, and the member can open it and its tasks. ` +
-    "One whose owner left the workspace is refused. Its " +
-    "Settings in the app make it public again. Do it only when the member asks for it.",
-  input: MakeManagerPrivateInputSchema,
+    "Limit who can open a Manager that everyone in the workspace can open. Then only its " +
+    `owner, the people added to it by name, whom ${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} answers, and the member ` +
+    "can open it and its tasks. One whose owner left the workspace is refused. Its Settings " +
+    "in the app open it to everyone again. Do it only when the member asks for it.",
+  input: LimitManagerAccessInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId }) => managerMadePrivateAsMember(agentId),
 });
@@ -741,16 +746,21 @@ const memberMessage = (
       const line = { text, clientKey: call.clientKey };
 
       const sent = yield* Effect.result(
-        steerMemberWords(call.writer, userId, agent, chat === undefined ? line : { ...line, chat }),
+        chat === undefined
+          ? Effect.map(steerMemberWords(call.writer, userId, agent, line), (written) => ({
+              ...written,
+              answer: undefined,
+            }))
+          : steerChatWords(call.writer, yield* memberDb(userId), agent, { ...line, chat }),
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
-      const { outcome } = sent.success;
+      const { outcome, answer } = sent.success;
 
       if (chat !== undefined && root !== undefined && outcome === STEER_OUTCOME.SENT) {
         yield* afterResponse(
           "a chat reply's Slack post",
-          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id }),
+          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id, answer }),
         );
       }
 
@@ -991,7 +1001,7 @@ export const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
     "move it to another model " +
     `and effort, and context window, from its next step, as ${MEMBER_MCP_TOOL.LIST_MODELS} ` +
     "lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers " +
-    "switched off for it, or change a Manager's face or instructions (read its standing " +
+    "switched off for it, or change a Manager's personal name, face, or instructions (read its standing " +
     `instructions first with ${MEMBER_MCP_TOOL.READ_AGENT} and includeInstructions: true). ` +
     "Name at least one change, a model only with its effort and a " +
     "contextWindow only with them, required where the model's " +
@@ -1125,7 +1135,7 @@ export const DELETE_AGENT_TOOL = memberMcpTool({
     "it back. It stops nothing: an agent starting or running is refused, and " +
     `${MEMBER_MCP_TOOL.STOP_AGENT} stops it first. Its branch and pull request on ` +
     "GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, " +
-    "a private Manager's included. A member's Chief of Staff is never deleted. Any member who can see an agent " +
+    "even those of one with limited access. A member's Chief of Staff is never deleted. Any member who can see an agent " +
     "may delete it, as in the app. Delete only an " +
     "agent the member asked you to; to put one away and keep it, archive it with " +
     `${MEMBER_MCP_TOOL.UPDATE_AGENT}'s archived instead.`,

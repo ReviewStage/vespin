@@ -4,6 +4,7 @@ import { AGENT_KIND, AGENT_STATUS } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { isRecord, type UnparsedWireValue } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Fiber, Layer, Stdio, Stream } from "effect";
 import { CliConfig, Command } from "effect/cli";
@@ -48,6 +49,7 @@ const PAYROLL = {
   ...MANAGER,
   id: "6c8a2d3f-4b5e-4f70-8bac-1d2e3f4a5b6c",
   title: "Payroll",
+  personalName: "Grace",
   isPrivate: true,
 };
 
@@ -99,7 +101,7 @@ const PAYROLL_MEMBERS = {
   taskCount: 2,
 };
 
-function answerOf(path: string, workspaceId: string | null): Response {
+function answerOf(path: string, workspaceId: string | null, body: UnparsedWireValue): Response {
   switch (path) {
     case PAYROLL_PATH:
       return Response.json({
@@ -111,6 +113,10 @@ function answerOf(path: string, workspaceId: string | null): Response {
         },
       });
     case BILLING_PATH:
+      if (isRecord(body)) {
+        return Response.json({ agent: { ...MANAGER, personalName: body.personalName || null } });
+      }
+
       return Response.json({
         agent: {
           ...MANAGER,
@@ -142,7 +148,9 @@ function answerOf(path: string, workspaceId: string | null): Response {
     case "/api/auth/oauth2/userinfo":
       return Response.json({ sub: LIN.userId, email: LIN.email });
     case "/api/workspaces":
-      return Response.json({ workspaces: [WORKSPACE] });
+      return Response.json({
+        workspaces: [WORKSPACE, { ...WORKSPACE, id: PAYROLL_WORKSPACE_ID, name: "Ledger" }],
+      });
     case "/api/workspaces/members":
       return Response.json({
         members: [
@@ -187,16 +195,17 @@ const runVespin = (
     const service = fakeHttpClientLayer(async (url, init) => {
       const at = new URL(url);
       const text = init.body === undefined ? "" : await new Response(init.body).text();
+      const body = text === "" ? undefined : JSON.parse(text);
       sent.push({
         method: init.method ?? "GET",
         path: at.pathname,
         query: Object.fromEntries(at.searchParams),
-        body: text === "" ? undefined : JSON.parse(text),
+        body,
       });
 
       await untilAnswered(at.pathname);
 
-      return answerOf(at.pathname, at.searchParams.get("workspaceId"));
+      return answerOf(at.pathname, at.searchParams.get("workspaceId"), body);
     });
 
     const vespin = Command.make("vespin").pipe(
@@ -323,6 +332,46 @@ it.effect(
     }),
 );
 
+it.effect("manager create --personal-name sends the Manager's personal name", () =>
+  Effect.gen(function* () {
+    const { sent } = yield* runVespin(["manager", "create", "Billing", "--personal-name", "Ada"]);
+
+    expect(sent.at(-1)).toMatchObject({
+      path: "/api/managers",
+      body: { name: "Billing", personalName: "Ada" },
+    });
+  }),
+);
+
+it.effect.each([
+  { personalName: "Ada", said: `Manager ${MANAGER.id} has the personal name Ada.` },
+  { personalName: "", said: `Cleared the personal name of Manager ${MANAGER.id}.` },
+])(
+  "agent update --personal-name '$personalName' sets or clears a Manager's personal name",
+  ({ personalName, said }) =>
+    Effect.gen(function* () {
+      const { sent, printed } = yield* runVespin(
+        ["agent", "update", MANAGER.id, "--personal-name", personalName],
+        true,
+      );
+
+      expect(sent.at(-1)).toMatchObject({
+        method: "PATCH",
+        path: BILLING_PATH,
+        body: { personalName },
+      });
+      expect(printed).toContain(said);
+    }),
+);
+
+it.effect("agent view shows a Manager's personal name", () =>
+  Effect.gen(function* () {
+    const { printed } = yield* runVespin(["agent", "view", PAYROLL.id], true);
+
+    expect(printed).toMatch(/Personal name +Grace/u);
+  }),
+);
+
 it.effect("manager create refuses a model named without its effort", () =>
   Effect.gen(function* () {
     const refused = yield* Effect.flip(
@@ -334,16 +383,17 @@ it.effect("manager create refuses a model named without its effort", () =>
 );
 
 it.effect.each([
+  { flags: ["--limited"], privateTo: [] },
   { flags: ["--private"], privateTo: [] },
   {
-    flags: ["--private", "--member", "raj@example.test", "--member", "Raj Patel"],
+    flags: ["--limited", "--member", "raj@example.test", "--member", "Raj Patel"],
     privateTo: [RAJ.userId],
   },
   {
-    flags: ["--private", "--member", ADA.userId, "--member", RAJ.userId],
+    flags: ["--limited", "--member", ADA.userId, "--member", RAJ.userId],
     privateTo: [ADA.userId, RAJ.userId],
   },
-])("manager create $flags makes it private to $privateTo", ({ flags, privateTo }) =>
+])("manager create $flags limits access to $privateTo", ({ flags, privateTo }) =>
   Effect.gen(function* () {
     const { sent } = yield* runVespin(["manager", "create", "Payroll", ...flags]);
 
@@ -351,7 +401,7 @@ it.effect.each([
   }),
 );
 
-it.effect("manager create without --private names nobody it is private to", () =>
+it.effect("manager create without --limited leaves it open to everyone", () =>
   Effect.gen(function* () {
     const { sent } = yield* runVespin(["manager", "create", "Billing"]);
 
@@ -360,10 +410,10 @@ it.effect("manager create without --private names nobody it is private to", () =
 );
 
 it.effect.each([
-  { command: ["list"], shown: /Manager \(private\) +Payroll/u, open: /Manager +Billing/u },
-  { command: ["list", "--kind", "manager"], shown: /Manager \(private\) +Payroll/u },
-  { command: ["view", PAYROLL.id], shown: /Visibility +private/u },
-])("agent $command says a Manager is private", ({ command, shown, open }) =>
+  { command: ["list"], shown: /Manager \(limited access\) +Payroll/u, open: /Manager +Billing/u },
+  { command: ["list", "--kind", "manager"], shown: /Manager \(limited access\) +Payroll/u },
+  { command: ["view", PAYROLL.id], shown: /Access +limited access/u },
+])("agent $command says a Manager has limited access", ({ command, shown, open }) =>
   Effect.gen(function* () {
     const { printed } = yield* runVespin(["agent", ...command], true);
     expect(printed).toMatch(shown);
@@ -386,6 +436,11 @@ const PAYROLL_PEOPLE = {
 const ALLOWED = { agentId: PAYROLL.id, allowedServers: ["linear", "notion-2"] };
 
 it.effect.each([
+  {
+    args: ["limit-access", PAYROLL.id, "--yes"],
+    call: { method: "PUT", path: `${PAYROLL_PATH}/private`, body: undefined },
+    json: PAYROLL_PEOPLE,
+  },
   {
     args: ["make-private", PAYROLL.id, "--yes"],
     call: { method: "PUT", path: `${PAYROLL_PATH}/private`, body: undefined },
@@ -456,8 +511,8 @@ it.effect.each([
 
 it.effect.each([
   { args: ["create", "Payroll", "--member", RAJ.email] },
-  { args: ["create", "Payroll", "--private", "--member", "nobody@example.test"] },
-  { args: ["make-private", PAYROLL.id] },
+  { args: ["create", "Payroll", "--limited", "--member", "nobody@example.test"] },
+  { args: ["limit-access", PAYROLL.id] },
   { args: ["members", "remove", PAYROLL.id, LIN.email] },
   { args: ["servers", "set", PAYROLL.id, "Not A Server"] },
 ])("manager $args is refused as misused", ({ args }) =>
@@ -468,7 +523,7 @@ it.effect.each([
   }),
 );
 
-it.effect("deleting a private Manager says how many tasks open to everyone", () =>
+it.effect("deleting a Manager with limited access says how many tasks open to everyone", () =>
   Effect.gen(function* () {
     const refused = yield* Effect.flip(runVespin(["agent", "delete", PAYROLL.id]));
 
@@ -481,7 +536,7 @@ it.effect("deleting a private Manager says how many tasks open to everyone", () 
 it.effect("manager members lists everyone in the workspace on a Manager open to them", () =>
   Effect.gen(function* () {
     const shown = yield* runVespin(["manager", "members", MANAGER.id], true);
-    expect(shown.printed).toMatch(/everyone +member +Everyone in the workspace/u);
+    expect(shown.printed).toMatch(/everyone +member +Everyone in Ledger/u);
 
     const json = yield* runVespin(["manager", "members", MANAGER.id]);
     expect(json.printed).toContain('"everyone": true');
@@ -497,7 +552,7 @@ it.effect("manager members remove refuses another member's removal of the owner 
     expect(refused).toMatchObject({
       exit: CLI_EXIT.REFUSED,
       message:
-        "The Manager's owner can't be removed; they alone can leave, and only a private one.",
+        "The Manager's owner can't be removed; they can hand it over in its Sharing settings.",
     });
   }),
 );

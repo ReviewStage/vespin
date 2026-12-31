@@ -8,8 +8,11 @@ import {
   mcpClientRevokeRefused,
 } from "@repo/features/mcp-clients-words";
 import { agoText, provenanceText } from "@repo/features/time-format";
+import { CONNECT_AGENT, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { mcpClientsQuery, useHeld } from "@repo/host/react";
 import {
   ActionRow,
   ConfirmAsk,
@@ -20,11 +23,12 @@ import {
   useMinute,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
+import { useState } from "react";
+import { appTitle } from "../../../app-title.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
@@ -41,7 +45,7 @@ const NO_BAR_TITLE = "";
 
 export default function McpAppScreen() {
   const { client: clientId = "" } = useLocalSearchParams<{ client: string }>();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;
@@ -62,12 +66,7 @@ function McpAppPage({
   const [asking, setAsking] = useState(false);
   const now = useMinute();
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(selectMcpClients(accountId), [accountId]),
-  });
-
-  const clients = held?.rows?.clients;
+  const clients = heldValue(useHeld(mcpClientsQuery(accountId)))?.clients;
 
   const client =
     clients === undefined
@@ -103,7 +102,7 @@ function McpAppPage({
 
   return (
     <>
-      <Stack.Screen options={{ title: name }} />
+      <Stack.Screen options={appTitle(name, connectAgentOf(client.name) ?? CONNECT_AGENT.OTHER)} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <ListSection>

@@ -1,8 +1,5 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
 import {
   type AppSettingField,
   type SettingSection,
@@ -13,6 +10,7 @@ import {
 } from "@repo/settings";
 import {
   footerToneOf,
+  type Glyph,
   ListSection,
   LoadingRow,
   MenuPickRow,
@@ -24,10 +22,9 @@ import {
 } from "@repo/ui-native";
 import { actionRefused, type WireValue } from "@repo/wire";
 import { APP_SETTING_KIND, APP_TOGGLE_VALUE } from "@repo/wire/app-settings";
-import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { Fragment, type ReactNode, useState } from "react";
 import { useHostActs } from "./host/host-provider.js";
+import { useSettingsRowsInput } from "./settings-rows-input.js";
 import { useLatestWrites } from "./use-write.js";
 
 const NO_ROUNDS: ReadonlyMap<AppSettingField, number> = new Map();
@@ -47,9 +44,8 @@ export interface SchemaScreenSection {
   readonly title: string | undefined;
   readonly fields: readonly AppSettingField[];
   readonly look: SchemaSectionLook;
+  readonly symbol?: Glyph | undefined;
 }
-
-const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
 
 function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly SchemaRow[] {
   return settingRowsDrawnForPage(section.page, section.section, view).filter((row) =>
@@ -59,17 +55,19 @@ function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly
 
 export function SchemaSettingsScreen({
   sections,
+  top,
+  children,
 }: {
   sections: readonly SchemaScreenSection[];
+  top?: ReactNode;
+  children?: ReactNode;
 }): React.JSX.Element {
   const acts = useHostActs();
-  const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });
+  const view = useSettingsRowsInput();
   const setting = useLatestWrites<string, string>(rejectionWords);
   const [rounds, setRounds] = useState<ReadonlyMap<AppSettingField, number>>(NO_ROUNDS);
 
-  if (settings === undefined) {
+  if (view === undefined) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
@@ -80,12 +78,6 @@ export function SchemaSettingsScreen({
       </Screen>
     );
   }
-
-  const view: SettingsRowsInput = {
-    settings,
-    accountDrawn: account !== undefined && signedInAccountId(account) !== undefined,
-    capabilities,
-  };
 
   const store = (field: AppSettingField, token: string, value: WireValue | undefined) => {
     void setting
@@ -98,10 +90,12 @@ export function SchemaSettingsScreen({
   const refusalOf = (rows: readonly SchemaRow[]) =>
     rows.flatMap((row) => setting.refusals.get(row.field) ?? []).join(" ") || undefined;
 
-  const toggle = ({ field, entry }: SchemaRow) => (
+  const toggle = ({ field, entry }: SchemaRow, symbol: Glyph | undefined) => (
     <ToggleRow
       key={rounds.get(field) ?? 0}
       label={entry.label}
+      symbol={symbol}
+      testId={`setting-${field}`}
       on={entry.value === APP_TOGGLE_VALUE.ON}
       onChange={(on) => store(field, String(on), on)}
     />
@@ -122,9 +116,9 @@ export function SchemaSettingsScreen({
       />
     );
 
-  const control = (row: SchemaRow) => (
+  const control = (row: SchemaRow, symbol: Glyph | undefined) => (
     <Fragment key={row.entry.id}>
-      {row.entry.kind === APP_SETTING_KIND.TOGGLE ? toggle(row) : pick(row)}
+      {row.entry.kind === APP_SETTING_KIND.TOGGLE ? toggle(row, symbol) : pick(row)}
     </Fragment>
   );
 
@@ -138,7 +132,7 @@ export function SchemaSettingsScreen({
         footer={refusal}
         footerTone={footerToneOf(refusal)}
       >
-        {rows.map(control)}
+        {rows.map((row) => control(row, section.symbol))}
       </ListSection>
     );
   };
@@ -151,18 +145,20 @@ export function SchemaSettingsScreen({
         footer={refusalOf([row]) ?? row.entry.detail}
         footerTone={footerToneOf(refusalOf([row]))}
       >
-        {control(row)}
+        {control(row, section.symbol)}
       </ListSection>
     ));
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       <SettingsForm>
+        {top}
         {sections.map((section) =>
           section.look === SCHEMA_SECTION_LOOK.GROUPED
             ? grouped(section, rowsOf(section, view))
             : rowEach(section, rowsOf(section, view)),
         )}
+        {children}
       </SettingsForm>
     </Screen>
   );

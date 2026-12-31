@@ -2,6 +2,7 @@ import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
@@ -9,17 +10,20 @@ import {
   effortLabel,
   effortsOf,
   FAST_WORD,
+  longWindowNote,
   SPEED_LABEL,
   SPEED_WORD,
+  windowLabel,
   windowOf,
 } from "@repo/features/model-effort";
 import {
   choiceModelId,
-  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
+  MORE_MODELS_LABEL,
   type ModelChoiceRead,
   modelSearchRows,
+  moreModels,
   offeredModels,
   readModelChoice,
   speedsOf,
@@ -28,12 +32,14 @@ import {
   type CatalogModel,
   MODEL_SPEED,
   type ModelChoice,
+  type ModelProvider,
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
 import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
@@ -44,8 +50,11 @@ import {
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
-import { unreadShown } from "../failure-report.js";
+import { PlusIcon } from "@repo/ui/icons";
+import { useOfferedModelsQuery } from "../account-choices.js";
+import { readFailedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
+import { useLiveRead } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import {
   type AgentModeControl,
@@ -55,21 +64,20 @@ import {
   modeMenuRows,
 } from "./agent-approvals.js";
 import {
-  CONTEXT_WORD,
   type ConnectFailure,
   choiceWords,
-  longWindowNote,
   MODELS_READ_FAILED,
   modelConnectFailure,
   modelConnectWords,
   unrunnableChoice,
-  windowLabel,
 } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
 const MENU_NOTE = {
   NONE: "No models are offered right now.",
 } as const;
+
+const MORE_ROW_ID = "more-models";
 
 const FOOT_ROW = {
   EFFORT: "effort",
@@ -87,8 +95,9 @@ export function modelRows(
 ): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
 
-  return modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
+  const rows = modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
     id: model.id,
+    provider: model.provider,
     label,
     icon: <HarnessMark provider={model.provider} />,
     section: grouped ? harnessNameOf(model.provider) : undefined,
@@ -100,6 +109,55 @@ export function modelRows(
     searchOnly,
     end: modelConnectWords(model),
   }));
+
+  return [...rows, ...moreModelsRow(rows)];
+}
+
+function moreModelsRow(
+  rows: readonly (MenuRow & { readonly provider: ModelProvider })[],
+): readonly MenuRow[] {
+  const providers = moreModels(rows).map(({ provider, models }) => ({
+    id: `${MORE_ROW_ID}/${provider}`,
+    label: harnessNameOf(provider),
+    icon: <HarnessMark provider={provider} />,
+    end: String(models.length),
+    page: {
+      label: harnessNameOf(provider),
+      placeholder: MODELS_SEARCH_PROMPT,
+      rows: models.map((row) => ({ ...row, section: undefined, searchOnly: false })),
+    },
+  }));
+
+  const [first, ...others] = providers;
+
+  if (first === undefined) return [];
+
+  return [
+    {
+      id: MORE_ROW_ID,
+      label: MORE_MODELS_LABEL,
+      icon: <PlusIcon />,
+      ruled: true,
+      page: others.length === 0 ? first.page : { label: MORE_MODELS_LABEL, rows: providers },
+    },
+  ];
+}
+
+export function ModelsUnread({
+  children,
+  onRetry,
+}: {
+  children: React.ReactNode;
+  onRetry: (() => void) | undefined;
+}): React.JSX.Element {
+  const { held } = useLiveRead(useOfferedModelsQuery());
+  const cause = held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined;
+
+  return (
+    <ErrorState failure={readFailedShown(FAILURE_SURFACE.MODELS_READ, cause)} onRetry={onRetry}>
+      {children}
+    </ErrorState>
+  );
 }
 
 export function modelsNote(
@@ -109,9 +167,7 @@ export function modelsNote(
 ): React.ReactNode {
   if (models === undefined) {
     return failed ? (
-      <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={onRetry}>
-        {MODELS_READ_FAILED}
-      </ErrorState>
+      <ModelsUnread onRetry={onRetry}>{MODELS_READ_FAILED}</ModelsUnread>
     ) : (
       <Spinner delay label={loadingWords("models")} />
     );
@@ -242,9 +298,9 @@ export function ModelMenu(props: {
   };
 
   const speedRow = (read: ModelChoiceRead, chosen: ModelChoice): FootRow[] => {
-    if (props.offersFast === false || models === undefined) return [];
+    if (props.offersFast === false || offered === undefined) return [];
 
-    if (offered?.ultrafast !== undefined) {
+    if (offered.ultrafast !== undefined) {
       return [
         {
           id: FOOT_ROW.SPEED,
@@ -266,6 +322,7 @@ export function ModelMenu(props: {
       ];
     }
 
+    if (offered.fast === undefined) return [];
     const fast = read.speed === MODEL_SPEED.FAST;
 
     return [
@@ -277,7 +334,6 @@ export function ModelMenu(props: {
           onToggle: () =>
             chooseSpeed(fast ? MODEL_SPEED.STANDARD : MODEL_SPEED.FAST, chosen.effort),
         },
-        disabled: fastRestingNote(read.base, offered, models),
       },
     ];
   };

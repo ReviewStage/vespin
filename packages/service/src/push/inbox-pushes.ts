@@ -32,6 +32,7 @@ import {
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
+import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { latestTurnOf, turnSendersOf } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
@@ -52,7 +53,7 @@ import {
 } from "@repo/features/agent-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { inboxAgentsTurn, inboxRowOf } from "@repo/features/inbox-digest";
-import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
+import { PUSH_CATEGORY, PUSH_KIND, type PushChatPlace } from "@repo/features/inbox-push-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -64,6 +65,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
+import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { clippedWords, markdownPlainText } from "@repo/features/markdown-plain-text";
 import { agentName } from "@repo/features/model-label";
 import { PRESENCE } from "@repo/features/presence-wire";
@@ -138,6 +140,7 @@ const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.NOT_REACHED_HERE]: "Machine unreachable",
   [AGENT_FAILURE.MODES_UNSUPPORTED]: "Update machine",
   [AGENT_FAILURE.MODE_REFUSED]: "Permission mode refused",
+  [AGENT_FAILURE.HARNESS_MISSING]: "Model unavailable",
   [AGENT_FAILURE.DISK_FULL]: "Out of disk space",
   [AGENT_FAILURE.OTHER]: TURN_FAILED_SUBTITLE,
 } as const satisfies Record<AgentFailure, string>;
@@ -175,7 +178,7 @@ interface InboxPushIds {
 
 type ReminderPlace =
   | { readonly itemId: string; readonly messageId: string }
-  | { readonly agentId: string; readonly chatId: string };
+  | ({ readonly agentId: string } & PushChatPlace);
 
 type NotificationCompose = (badge: number, device: PushDevice) => MemberNotification;
 
@@ -275,6 +278,38 @@ function readContextSubtitle(
 
     return contextSubtitle(agentLabel, taskName);
   });
+}
+
+function readChatPlace(
+  userId: string,
+  agentId: string,
+  chatId: string,
+): Effect.Effect<Option.Option<PushChatPlace>, never, DatabaseServices> {
+  return Effect.flatMap(memberDb(userId), (db) => readManagerChatMessage(db, agentId, chatId)).pipe(
+    Effect.map(
+      Option.map(({ threadRoot }) => ({
+        chatId,
+        ...(threadRoot === null ? undefined : { threadRoot }),
+      })),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => Option.none()),
+  );
+}
+
+function readSaidPlace(userId: string, agentId: string, chatId: string) {
+  return Effect.map(
+    readChatPlace(userId, agentId, chatId),
+    Option.getOrElse((): PushChatPlace => ({ chatId })),
+  );
+}
+
+function readAskPlace(userId: string, item: InboxItem) {
+  const chatId = chatAskMessage(item);
+
+  return chatId === undefined
+    ? Effect.succeed(undefined)
+    : Effect.map(readChatPlace(userId, item.agentId, chatId), Option.getOrUndefined);
 }
 
 function sentenceOf(words: string): string {
@@ -498,6 +533,7 @@ function withMarkdown(payload: ApnsPayload, text: string, body: string | undefin
 
 function threadPostNotification(
   post: ThreadPushPost,
+  place: PushChatPlace | undefined,
   subtitle?: string,
 ): NotificationCompose | undefined {
   const { item, asked, taskId, workspaceId } = post;
@@ -538,6 +574,7 @@ function threadPostNotification(
       },
       kind,
       ...ids,
+      ...(kind === PUSH_KIND.ASK ? place : undefined),
       ...actions,
     };
 
@@ -585,18 +622,18 @@ function agentTurnNotification(agent: Agent, turnId: string, body: string, subti
 
 function managerNoticeNotification(
   manager: Agent,
-  messageId: string,
+  place: PushChatPlace,
   text: string,
 ): NotificationCompose {
-  const compose = agentTurnNotification(manager, messageId, bodyWords(text));
+  const compose = agentTurnNotification(manager, place.chatId, bodyWords(text));
 
   return (badge) => {
     const notification = compose(badge);
 
     return {
       ...notification,
-      collapseId: messageId,
-      payload: { ...notification.payload, chatId: messageId },
+      collapseId: place.chatId,
+      payload: { ...notification.payload, ...place },
     };
   };
 }
@@ -687,7 +724,8 @@ export function pushThreadPost(
 
   return Effect.gen(function* () {
     const subtitle = yield* readContextSubtitle(recipient, post.item.agentId, post.taskId);
-    const compose = threadPostNotification(post, subtitle);
+    const place = yield* readAskPlace(recipient, post.item);
+    const compose = threadPostNotification(post, place, subtitle);
 
     if (compose === undefined) return;
     yield* pushToMember(recipient, compose, { itemId: post.item.id });
@@ -714,7 +752,9 @@ export function noticeManagerSaid(
     };
 
     yield* stampManagerNotice(manager.id, notice);
-    yield* pushToMember(to, managerNoticeNotification(manager, messageId, text), {
+    const place = yield* readSaidPlace(to, manager.id, messageId);
+
+    yield* pushToMember(to, managerNoticeNotification(manager, place, text), {
       agentId: manager.id,
       turnId: messageId,
     });
@@ -816,7 +856,9 @@ function heldNotification(hold: TakenHold) {
         post.value.taskId,
       );
 
-      return Option.fromUndefinedOr(threadPostNotification(post.value, subtitle));
+      const place = yield* readAskPlace(userId, post.value.item);
+
+      return Option.fromUndefinedOr(threadPostNotification(post.value, place, subtitle));
     }
 
     if (laterItemId !== null) {
@@ -831,9 +873,10 @@ function heldNotification(hold: TakenHold) {
     const unread = yield* readUnreadManagerMessage(userId, agentId, turnId);
 
     if (Option.isSome(unread)) {
-      return Option.map(yield* readVisibleAgent(userId, agentId), (manager) =>
-        managerNoticeNotification(manager, turnId, unread.value),
-      );
+      const manager = yield* readVisibleAgent(userId, agentId);
+      const place = yield* readSaidPlace(userId, agentId, turnId);
+
+      return Option.map(manager, (each) => managerNoticeNotification(each, place, unread.value));
     }
 
     return yield* stillStandingTurn(userId, agentId, turnId);
@@ -971,7 +1014,9 @@ const messageReminder: ReminderOf = (userId, item) =>
       const taskName = yield* readTaskName(userId, agent.value.taskId);
       const subtitle = contextSubtitle(agentName(agent.value), taskName);
 
-      return Option.some(reminderNotification(id, text, thread, { agentId, chatId }, subtitle));
+      const place = yield* readSaidPlace(userId, agentId, chatId);
+
+      return Option.some(reminderNotification(id, text, thread, { agentId, ...place }, subtitle));
     }
 
     if (itemId === null) return Option.none();

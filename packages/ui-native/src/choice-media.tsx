@@ -5,11 +5,11 @@ import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
-import { PictureSetProvider } from "./held-menu.js";
-import { Picture } from "./markdown.js";
+import { PictureOriginProvider, usePictureOrigin } from "./held-menu.js";
 import { NativeText as Text } from "./native-text.js";
+import { Picture } from "./picture.js";
 import type { PictureRef } from "./picture-source.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -93,33 +93,35 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
 
   return (
     <View style={large || piece.kind === CHOICE_MEDIA.AUDIO ? styles.wholeTile : styles.tile}>
-      {piece.kind === CHOICE_MEDIA.PICTURE ? (
-        <Picture
-          source={piece.source}
-          alt={piece.title}
-          caption={piece.caption}
-          tileAspect={TILE_ASPECT}
-          onRetry={piece.onRetry}
-        />
-      ) : piece.kind === CHOICE_MEDIA.VIDEO ? (
-        <Video
-          source={piece.source}
-          label={piece.title}
-          caption={piece.caption}
-          marks={piece.marks}
-          onOpenElsewhere={piece.onOpen}
-          tileAspect={TILE_ASPECT}
-          onRetry={piece.onRetry}
-        />
-      ) : piece.kind === CHOICE_MEDIA.AUDIO ? (
-        <AudioClip
-          source={piece.source == null || Predicate.isString(piece.source) ? piece.source : null}
-          label={piece.title}
-          onRetry={piece.onRetry}
-        />
-      ) : (
-        <SymbolTile piece={piece} />
-      )}
+      <OwnPresses>
+        {piece.kind === CHOICE_MEDIA.PICTURE ? (
+          <Picture
+            source={piece.source}
+            alt={piece.title}
+            caption={piece.caption}
+            tileAspect={TILE_ASPECT}
+            onRetry={piece.onRetry}
+          />
+        ) : piece.kind === CHOICE_MEDIA.VIDEO ? (
+          <Video
+            source={piece.source}
+            label={piece.title}
+            caption={piece.caption}
+            marks={piece.marks}
+            onOpenElsewhere={piece.onOpen}
+            tileAspect={TILE_ASPECT}
+            onRetry={piece.onRetry}
+          />
+        ) : piece.kind === CHOICE_MEDIA.AUDIO ? (
+          <AudioClip
+            source={piece.source == null || Predicate.isString(piece.source) ? piece.source : null}
+            label={piece.title}
+            onRetry={piece.onRetry}
+          />
+        ) : (
+          <SymbolTile piece={piece} />
+        )}
+      </OwnPresses>
       <Text
         numberOfLines={large ? undefined : 1}
         style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
@@ -131,14 +133,22 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
   );
 }
 
-export function ChoiceMediaTiles({ media }: { readonly media: readonly ChoiceMedia[] }) {
+export function ChoiceMediaTiles({
+  option,
+  media,
+}: {
+  readonly option: string;
+  readonly media: readonly ChoiceMedia[];
+}) {
+  const outer = usePictureOrigin();
+
   return (
-    <PictureSetProvider apart>
-      <View style={styles.tiles}>
+    <PictureOriginProvider origin={{ ...outer, by: option }}>
+      <View style={styles.tiles} testID="choice-media">
         {media.map((piece, index) => (
           <ChoiceMediaTile key={index} piece={piece} />
         ))}
       </View>
-    </PictureSetProvider>
+    </PictureOriginProvider>
   );
 }

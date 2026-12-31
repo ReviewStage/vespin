@@ -116,16 +116,7 @@ export function LookIcon({
     case MENU_ICON.PHOTO:
       return <MenuPhoto photo={look.photo} corner={look.corner} />;
     case MENU_ICON.EMOJI:
-      return (
-        <Image
-          emoji={look.emoji}
-          emojiSize={MARK_SIZE.MENU_PHOTO}
-          {...(look.disc === undefined
-            ? {}
-            : { emojiDisc: dark ? look.disc.dark : look.disc.light })}
-          {...(look.disc?.edge === undefined || dark ? {} : { emojiDiscEdge: look.disc.edge })}
-        />
-      );
+      return <Image emoji={look.emoji} emojiSize={MARK_SIZE.MENU_PHOTO} />;
     case MENU_ICON.MARK:
       return look.sized ? (
         <Image assetName={look.asset} assetSize={MARK_SIZE.MENU_PHOTO} />

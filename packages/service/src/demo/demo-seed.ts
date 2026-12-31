@@ -33,7 +33,6 @@ import {
   type StoreWriter,
   storeWriter,
 } from "@repo/database/models/writer";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, type AgentMachineKind, MESSAGE_SENDER } from "@repo/features/agent-wire";
 import {
@@ -41,6 +40,7 @@ import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_SCOPE,
 } from "@repo/features/description-comment-wire";
+import { DEFAULT_HARNESS } from "@repo/features/harness-spec";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { INBOX_REPLY, openAskOf } from "@repo/features/inbox-wire";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
@@ -646,7 +646,7 @@ function seededRuntime(userId: string, workspaceId: string, model: string) {
   return Effect.catchTag(
     agentRuntimeChoice(userId, workspaceId, model),
     "AgentCredentialMissing",
-    () => Effect.succeed({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE, payer: undefined }),
+    () => Effect.succeed({ runtime: DEFAULT_HARNESS, payer: undefined }),
   );
 }
 

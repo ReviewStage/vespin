@@ -11,16 +11,12 @@ import type {
 import type { DayRange } from "@repo/features/day-range";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import type { LiveReadHeld } from "@repo/host/react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import {
-  automationRunsQuery,
-  automationWorkspaceRunsQuery,
-  type LiveReadHeld,
-  useLiveRead,
-} from "../live-reads.js";
+import { automationRunsQuery, automationWorkspaceRunsQuery, useLiveRead } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 
 export type RunsRead =

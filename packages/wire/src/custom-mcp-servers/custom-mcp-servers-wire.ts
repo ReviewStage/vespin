@@ -3,6 +3,11 @@ import { countedNumber } from "../counted-number.js";
 import { integrationConnectionOf } from "../integrations/integrations-wire.js";
 import { literalsReadingUnknown } from "../lenient-read.js";
 import { WORKSPACE_MCP_SERVER_NAMES } from "../mcp-server.js";
+import { workspaceIdSchema } from "../tasks/task-wire.js";
+
+const workspaceField = { workspaceId: EffectSchema.optionalKey(workspaceIdSchema) };
+
+export const customMcpListRequestSchema = EffectSchema.Struct(workspaceField);
 
 export const CUSTOM_MCP_BOUNDS = {
   MAX_NAME_CHARS: 32,
@@ -148,6 +153,7 @@ export const customMcpAddRequestSchema = EffectSchema.Union([
     name: customMcpNameSchema,
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.NONE),
+    ...workspaceField,
   }),
   EffectSchema.Struct({
     name: customMcpNameSchema,
@@ -155,12 +161,14 @@ export const customMcpAddRequestSchema = EffectSchema.Union([
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.HEADER),
     headerName: customMcpHeaderNameSchema,
     headerValue: headerValueSchema,
+    ...workspaceField,
   }),
   EffectSchema.Struct({
     name: customMcpNameSchema,
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.OAUTH),
     client: EffectSchema.optionalKey(customMcpClientSchema),
+    ...workspaceField,
   }),
 ]);
 
@@ -191,6 +199,7 @@ export const customMcpReconnectRequestSchema = EffectSchema.Union([
     name: customMcpNameSchema,
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.NONE),
+    ...workspaceField,
   }),
   EffectSchema.Struct({
     server: EffectSchema.String,
@@ -199,6 +208,7 @@ export const customMcpReconnectRequestSchema = EffectSchema.Union([
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.HEADER),
     headerName: customMcpHeaderNameSchema,
     headerValue: EffectSchema.optionalKey(headerValueSchema),
+    ...workspaceField,
   }),
   EffectSchema.Struct({
     server: EffectSchema.String,
@@ -206,6 +216,7 @@ export const customMcpReconnectRequestSchema = EffectSchema.Union([
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.OAUTH),
     client: EffectSchema.optionalKey(customMcpClientSchema),
+    ...workspaceField,
   }),
 ]);
 
@@ -213,7 +224,11 @@ export type CustomMcpReconnectRequest = typeof customMcpReconnectRequestSchema.T
 
 export const customMcpUpdateRequestSchema = EffectSchema.Union([
   ...customMcpReconnectRequestSchema.members,
-  EffectSchema.Struct({ server: EffectSchema.String, name: customMcpNameSchema }),
+  EffectSchema.Struct({
+    server: EffectSchema.String,
+    name: customMcpNameSchema,
+    ...workspaceField,
+  }),
 ]);
 
 export type CustomMcpUpdateRequest = typeof customMcpUpdateRequestSchema.Type;
@@ -232,9 +247,15 @@ export const customMcpUpdateAnswerSchema = EffectSchema.Union([
 
 export type CustomMcpUpdateAnswer = typeof customMcpUpdateAnswerSchema.Type;
 
-export const customMcpDeleteRequestSchema = EffectSchema.Struct({ name: EffectSchema.String });
+export const customMcpDeleteRequestSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  ...workspaceField,
+});
 
-export const customMcpSignInRequestSchema = EffectSchema.Struct({ name: EffectSchema.String });
+export const customMcpSignInRequestSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  ...workspaceField,
+});
 
 export const customMcpSignInAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ started: EffectSchema.Literal(true), signInUrl: EffectSchema.String }),

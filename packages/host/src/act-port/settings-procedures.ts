@@ -17,7 +17,7 @@ import { declaredAnswer } from "./declared-acts.js";
 
 export interface SettingsProceduresDependencies {
   host: Pick<HostOperator, "settingsSnapshot">;
-  acts: Pick<HostActTable, "SETTING_UPDATE" | "EXPERIMENT_SET">;
+  acts: Pick<HostActTable, "SETTING_UPDATE">;
   reporterOf: (actor: ActSender) => string | undefined;
   lastSettings: () => AppSettings | undefined;
   applyLoginItem: (openAtLogin: boolean) => void;
@@ -90,16 +90,6 @@ export function settingsProcedures(dependencies: SettingsProceduresDependencies)
             result.reason || input.field !== APP_SETTING_SCHEMA.openAtLogin.field
               ? Effect.void
               : Effect.sync(() => applyLoginItem(result.settings.stored.openAtLogin)),
-        );
-      },
-    ),
-    [SETTINGS_ACT_KIND.EXPERIMENT_SET]: actPort[SETTINGS_ACT_KIND.EXPERIMENT_SET].effect(
-      function* ({ input, context, errors }) {
-        const reporter = yield* reporterFor(context.actor, errors.REFUSED);
-
-        return yield* write(
-          errors.REFUSED,
-          asked(SETTINGS_ACTS.EXPERIMENT_SET, acts.EXPERIMENT_SET, input, reporter),
         );
       },
     ),

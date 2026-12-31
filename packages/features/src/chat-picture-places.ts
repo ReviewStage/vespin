@@ -1,3 +1,5 @@
+import type { ManagerChatAttachment } from "./manager-chat-live.js";
+
 export const CHAT_PIECE = { WORDS: "words", PICTURES: "pictures" } as const;
 
 export type ChatPiece<T> =
@@ -73,6 +75,17 @@ export interface MarkedPicture {
   readonly name: string;
   readonly caption: string;
   readonly at: number | undefined;
+}
+
+export function markedPictures(
+  pictures: readonly ManagerChatAttachment[],
+): readonly MarkedPicture[] {
+  return pictures.flatMap((picture) => {
+    if (!("id" in picture)) return [];
+    const caption = picture.caption ?? "";
+
+    return [{ key: picture.id, name: picture.name ?? caption, caption, at: picture.at }];
+  });
 }
 
 function pictureMarker(picture: MarkedPicture): string {

@@ -36,10 +36,6 @@ const FEEDBACK_DISPLAY = {
     "avatar-portrait",
     "avatar-row",
     "avatar-stack",
-    "badge-block",
-    "badge-glyph",
-    "badge-inline",
-    "badge-swatch",
     "banner-card",
     "banner-card-start",
     "banner-disc",
@@ -95,7 +91,6 @@ const FEEDBACK_DISPLAY = {
   radius: [
     "avatar-square",
     "avatar-tile",
-    "badge",
     "breadcrumb",
     "card",
     "card-raised",
@@ -210,14 +205,7 @@ const PANEL_INBOX = {
 const CHIPS_MEDIA = {
   text: ["label-inline"],
   spacing: [
-    "attachment-chip",
-    "attachment-chip-check",
-    "attachment-chip-lead",
-    "attachment-chip-max",
-    "attachment-chip-meter",
-    "attachment-chip-remove",
-    "attachment-chip-remove-out",
-    "attachment-chip-thumb",
+    "attachment-max",
     "icon-12",
     "icon-16",
     "page-thumb-row",
@@ -226,10 +214,10 @@ const CHIPS_MEDIA = {
     "provider-gate",
     "provider-gate-touch",
     "stage",
+    "upload-meter",
     "video-player",
   ],
-  radius: ["attachment-chip-face"],
-  shadow: ["attachment-chip-disc", "composer", "provider-gate"],
+  shadow: ["composer", "provider-gate"],
   aspect: ["picture"],
 } as const;
 
@@ -249,8 +237,8 @@ const TASK_SURFACES = {
     "file-tree",
     "crumb-tree",
     "popover-narrow",
+    "popover-regular",
     "popover-wide",
-    "resource-nest",
     "image-diff-side",
     "snippet-pending",
     "pull-request-page",
@@ -286,7 +274,6 @@ const TASK_SURFACES = {
     "picture-glyph",
     "comment-margin",
     "comment-card",
-    "comment-indent",
   ],
   shadow: ["floating-edge"],
 } as const;
@@ -477,7 +464,6 @@ const merge = extendTailwindMerge({
         ...CONTENT_TEXT.radius,
         ...ROWS_NAVIGATION.radius,
         ...PANEL_SHELL.radius,
-        ...CHIPS_MEDIA.radius,
       ],
       shadow: [
         "dialog",
@@ -498,6 +484,7 @@ const merge = extendTailwindMerge({
       container: [
         "dialog-confirm",
         "dialog-wide",
+        "dialog-message",
         "dialog-composer",
         "dialog-composer-reach",
         "dialog-sections",

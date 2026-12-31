@@ -11,7 +11,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
-import { APP_SETTING_SCHEMA, type Experiment, type HostCapability } from "@repo/settings";
+import { APP_SETTING_SCHEMA, type HostCapability } from "@repo/settings";
 import {
   agentKeyLink,
   SETTINGS_VIEW,
@@ -30,7 +30,6 @@ import {
 import { useLinkOpener } from "@repo/ui/held-link";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
-import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -55,7 +54,6 @@ import { useAppCommand, useAppKeymap, useMenuCommands, useMenuOffers } from "./a
 import { appPlatform } from "./app-platform.js";
 import { type SettingsDoors, useSettingsPanel, useShownUpdate } from "./app-settings.js";
 import { useAutomationsRoute } from "./automations-route.js";
-import { useBillingShown, useOpenTaskBilling } from "./billing.js";
 import { StandingCallProvider } from "./call/standing-call.js";
 import { playCompletionSound } from "./completion-sound.js";
 import { useDraftsOwner } from "./composer-drafts.js";
@@ -85,11 +83,14 @@ import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
 import { useOfflineRefusedToast } from "./offline-refused-toast.js";
-import { OpenConnectionRequestProvider, OpenFeedbackProvider } from "./open-feedback.js";
+import {
+  type FeedbackFeature,
+  OpenConnectionRequestProvider,
+  OpenFeedbackProvider,
+} from "./open-feedback.js";
 import { OpenSettingsProvider } from "./open-settings.js";
-import { OpenAiKeyProvider } from "./openai-key.js";
 import { OpenPersonProvider, PreloadPersonProvider } from "./person-door.js";
-import { forgetPictures } from "./picture-query.js";
+import { forgetHeldUploads } from "./picture-query.js";
 import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
@@ -99,26 +100,21 @@ import { useAdminDoor, useAutomationsDoor, usePersonDoor } from "./places/routed
 import { RoutedExitsProvider, useRoutedExits } from "./places/routed-exits.js";
 import { ROUTED_PLACE } from "./places/routed-places.js";
 import { forgetScreenSnapshots } from "./places/screen-snapshots.js";
-import {
-  useFollowedHistory,
-  useFollowedLinks,
-  WindowFollowers,
-} from "./places/window-followers.js";
+import { useFollowedHistory, WindowFollowers } from "./places/window-followers.js";
 import { type TaskVisits, useRoutedStanding } from "./places/window-history.js";
 import { ProposalEditProvider } from "./proposal-edit.js";
 import { forgetAccountReads } from "./query-keys.js";
 import { useOpenHostConnect } from "./settings/host-connect-dialog.js";
-import { settingsRowsInput, shownSettingsView, shownWorkspace } from "./settings/settings-rows.js";
+import { shownSettingsView } from "./settings/settings-rows.js";
 import { type SettingsRoute, useSettingsRoute } from "./settings-link.js";
 import { landOnSettingsRow } from "./settings-search.js";
 import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
-import { useSwitchHeldToast } from "./switch-held-toast.js";
-import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
 import { AgentHoverCard } from "./tasks/agent-ref.js";
+import { ForwardProvider } from "./tasks/forward-message.js";
 import { useHandedDropsOwner } from "./tasks/handed-drops.js";
 import { MediaCommentsProvider } from "./tasks/media-comments-context.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
@@ -152,7 +148,8 @@ import {
   selectRun,
   selectSessionReplay,
   selectSharesUsageData,
-  selectTasks,
+  selectTasksStanding,
+  type TasksStanding,
   useAppStateSlice,
 } from "./use-app-state.js";
 import { useWindowLooked } from "./use-page-visible.js";
@@ -168,15 +165,11 @@ import { useWindowZoom } from "./window-zoom.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "./workspace-routes.js";
 import { useWorkspacesRead, type WorkspacesRead } from "./workspaces-read.js";
 
-const NO_UNSEEN_AGENTS: readonly string[] = [];
-
 const NOTHING_MORE = (): void => undefined;
 
 const NO_CAPABILITIES: readonly HostCapability[] = [];
 
 const IDLE_RUN = { fixtureMode: false, profile: RUN_PROFILE.IDLE } as const;
-
-const selectUnseenAgents = (state: AppStateSnapshot): readonly string[] => state.agents.unseen;
 
 const selectFullScreen = (state: AppStateSnapshot): boolean => state.window.fullScreen;
 
@@ -206,32 +199,6 @@ function FollowedTabSwitcher(
   return <TabSwitcher {...props} steps={useFollowedHistory()} />;
 }
 
-function SettingsPalette({
-  doors,
-  ...palette
-}: Omit<ComponentProps<typeof CommandPalette>, "settings" | "links"> & {
-  doors: SettingsDoors;
-}): React.JSX.Element {
-  const settings = useSettingsPanel(doors);
-  const links = useFollowedLinks();
-
-  const billing = useBillingShown(
-    settings?.workspace ? shownWorkspace(settings.workspace) : undefined,
-  );
-
-  return (
-    <CommandPalette
-      {...palette}
-      links={links}
-      settings={{
-        rows: settings === undefined ? undefined : settingsRowsInput({ ...settings, billing }),
-        capabilities: settings?.capabilities ?? NO_CAPABILITIES,
-        onViewChange: doors.onViewChange,
-      }}
-    />
-  );
-}
-
 function UpdatedToast(): null {
   useUpdatedToast(useShownUpdate());
 
@@ -246,12 +213,6 @@ function ReadyToast(): null {
 
 function OfflineRefusedToast(): null {
   useOfflineRefusedToast();
-
-  return null;
-}
-
-function SwitchHeldToast(): null {
-  useSwitchHeldToast();
 
   return null;
 }
@@ -273,7 +234,6 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
       <UpdatedToast />
       <ReadyToast />
       <OfflineRefusedToast />
-      <SwitchHeldToast />
       <ExpiredServerToasts />
     </>
   );
@@ -321,16 +281,15 @@ function useCaptureOnBody(capture: boolean): void {
 interface DrawnTaskInput {
   account: AppStateSnapshot["account"] | undefined;
   run: AppStateSnapshot["run"] | undefined;
-  planning: AppStateSnapshot["tasks"] | undefined;
-  unseenAgents: readonly string[];
+  planning: TasksStanding | undefined;
   accountKey: ReturnType<typeof windowAccountOf>;
   settingsRoute: RefObject<SettingsRoute | undefined>;
   feedbackKind: FeedbackKind | undefined;
-  feedbackAbout: Experiment | undefined;
+  feedbackAbout: FeedbackFeature | undefined;
   feedbackWorkspace: FeedbackWorkspace | undefined;
   setFeedbackKind: ComponentProps<typeof FeedbackDialog>["onKind"];
   closeFeedback: () => void;
-  openFeedbackAbout: (about: Experiment) => void;
+  openFeedbackAbout: (about: FeedbackFeature) => void;
   openConnectionRequest: (workspace: FeedbackWorkspace | undefined) => void;
   placeLeave: PlaceLeave;
   goSettings: (link: SettingsLink, landed?: () => void) => void;
@@ -342,14 +301,12 @@ interface DrawnTaskInput {
   accountGated: boolean;
   signOut: SettingsDoors["onSignOut"];
   stage: StageRoom;
-  listedTasks: ComponentProps<typeof ListedPullRequests>["tasks"];
   adminOn: boolean;
   adminPending: boolean;
   sidebar: SidebarCollapse;
   requestMicrophone: SettingsDoors["onRequestMicrophone"];
   workspacesRead: WorkspacesRead;
   openWorkspaceGitHub: RepositoryRemedyDoors["openWorkspaceGitHub"];
-  openBilling: RepositoryRemedyDoors["openBilling"];
   gitHubConnect: GitHubConnectControl;
   gates: ComponentProps<typeof DesktopShell>["gates"];
 }
@@ -358,7 +315,6 @@ function DrawnTask({
   account,
   run,
   planning,
-  unseenAgents,
   accountKey,
   settingsRoute,
   feedbackKind,
@@ -378,14 +334,12 @@ function DrawnTask({
   accountGated,
   signOut,
   stage,
-  listedTasks,
   adminOn,
   adminPending,
   sidebar,
   requestMicrophone,
   workspacesRead,
   openWorkspaceGitHub,
-  openBilling,
   gitHubConnect,
   gates,
 }: DrawnTaskInput): React.JSX.Element {
@@ -444,7 +398,6 @@ function DrawnTask({
     account: account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined,
     accountId: account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined,
     shown: tab === APP_PANEL_TAB.TASKS,
-    unseenAgents,
     onOpenSettings: openSettings,
     onOpenIntegrations: openIntegrations,
     onOpenApiKeys: openApiKeys,
@@ -510,15 +463,7 @@ function DrawnTask({
     tellWorkspaceShown({ workspaceId: shownWorkspaceId });
   }, [windowLooked, tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
 
-  const billing = useBillingShown(
-    tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
-  );
-
-  const shownView = shownSettingsView(
-    settingsPlace.view,
-    run?.capabilities ?? NO_CAPABILITIES,
-    billing,
-  );
+  const shownView = shownSettingsView(settingsPlace.view, run?.capabilities ?? NO_CAPABILITIES);
 
   const chooseSettingsView = useSteadyDoor((view: SettingsView, sub?: SettingsSubPage) =>
     goSettings(sub === undefined ? { page: view } : { page: view, sub }),
@@ -656,9 +601,8 @@ function DrawnTask({
       openWorkspaceGitHub,
       openGitHub: openRepositoryOnGitHub,
       moveTask: tasks.onMoveTask,
-      openBilling,
     }),
-    [openWorkspaceGitHub, tasks.onMoveTask, openBilling],
+    [openWorkspaceGitHub, tasks.onMoveTask],
   );
 
   const messageReveal = useMemo(
@@ -723,45 +667,42 @@ function DrawnTask({
   return follow(
     <OpenSettingsProvider value={openSettings}>
       <PreferencesWorkspaceProvider value={shownWorkspaceId}>
-        <OpenAiKeyProvider account={accountKey}>
-          <NewTaskShownContext value={newTaskShown}>
-            <VoiceCallProvider>
-              <OpenLinkProvider value={openAppLink}>
-                <ListedPullRequests tasks={listedTasks} onOpen={openListedPullRequest}>
-                  <OpenPersonProvider value={openPerson}>
-                    <PreloadPersonProvider value={preloadPerson}>
-                      <OpenFeedbackProvider value={openFeedbackAbout}>
-                        <OpenConnectionRequestProvider value={openConnectionRequest}>
-                          <RepositoryRemedyProvider value={repositoryRemedies}>
-                            <GitHubConnectProvider value={gitHubConnect}>
-                              <ListedAutomations tasks={tasks}>
-                                <ProposalEditProvider
-                                  tasks={tasks}
-                                  openAutomations={openAutomations}
-                                >
-                                  <ViewingAs />
-                                  <DemoStrip />
-                                  <DemoInvite />
-                                  <IosAppBar />
-                                  <ServiceReachedByWindow>
-                                    <div
-                                      ref={stage.ref}
-                                      className="app-stage"
-                                      data-capture={String(run.captureMode)}
-                                      data-surface="desktop"
-                                      style={cssCustomProperties({
-                                        "--sidebar-width": `${sidebar.width}px`,
-                                      })}
-                                    >
-                                      <ShellRoomContext value={room}>
-                                        <div className="desktop-stage">
-                                          <MessageRevealProvider value={messageReveal}>
-                                            <ThreadRevealProvider value={threadReveal}>
-                                              <StandingCallProvider
-                                                onShowAgent={tasks.onShowAgent}
-                                                onOpenOwnAgent={tasks.agentView.onOpen}
-                                              >
-                                                <SidebarPinnedContext value={!sidebar.collapsed}>
+        <NewTaskShownContext value={newTaskShown}>
+          <VoiceCallProvider>
+            <OpenLinkProvider value={openAppLink}>
+              <ListedPullRequests onOpen={openListedPullRequest}>
+                <OpenPersonProvider value={openPerson}>
+                  <PreloadPersonProvider value={preloadPerson}>
+                    <OpenFeedbackProvider value={openFeedbackAbout}>
+                      <OpenConnectionRequestProvider value={openConnectionRequest}>
+                        <RepositoryRemedyProvider value={repositoryRemedies}>
+                          <GitHubConnectProvider value={gitHubConnect}>
+                            <ListedAutomations tasks={tasks}>
+                              <ProposalEditProvider tasks={tasks} openAutomations={openAutomations}>
+                                <ViewingAs />
+                                <DemoStrip />
+                                <DemoInvite />
+                                <IosAppBar />
+                                <ServiceReachedByWindow>
+                                  <div
+                                    ref={stage.ref}
+                                    className="app-stage"
+                                    data-capture={String(run.captureMode)}
+                                    data-surface="desktop"
+                                    style={cssCustomProperties({
+                                      "--sidebar-width": `${sidebar.width}px`,
+                                    })}
+                                  >
+                                    <ShellRoomContext value={room}>
+                                      <div className="desktop-stage">
+                                        <MessageRevealProvider value={messageReveal}>
+                                          <ThreadRevealProvider value={threadReveal}>
+                                            <StandingCallProvider
+                                              onShowAgent={tasks.onShowAgent}
+                                              onOpenOwnAgent={tasks.agentView.onOpen}
+                                            >
+                                              <SidebarPinnedContext value={!sidebar.collapsed}>
+                                                <ForwardProvider readerId={tasks.me}>
                                                   <SettingsShell
                                                     gates={gates}
                                                     tab={tab}
@@ -772,51 +713,51 @@ function DrawnTask({
                                                     settingsStep={settingsStep}
                                                     doors={settingsDoors}
                                                   />
-                                                </SidebarPinnedContext>
-                                              </StandingCallProvider>
-                                            </ThreadRevealProvider>
-                                          </MessageRevealProvider>
-                                        </div>
-                                      </ShellRoomContext>
-                                      <FeedbackDialog
-                                        kind={feedbackKind}
-                                        about={feedbackAbout}
-                                        workspace={feedbackWorkspace}
-                                        account={account}
-                                        onKind={setFeedbackKind}
-                                        onClose={closeFeedback}
+                                                </ForwardProvider>
+                                              </SidebarPinnedContext>
+                                            </StandingCallProvider>
+                                          </ThreadRevealProvider>
+                                        </MessageRevealProvider>
+                                      </div>
+                                    </ShellRoomContext>
+                                    <FeedbackDialog
+                                      kind={feedbackKind}
+                                      about={feedbackAbout}
+                                      workspace={feedbackWorkspace}
+                                      account={account}
+                                      onKind={setFeedbackKind}
+                                      onClose={closeFeedback}
+                                    />
+                                    <WindowNotices />
+                                    <ShellRoomContext value={room}>
+                                      <CommandPalette
+                                        available={!accountGated}
+                                        tab={tab}
+                                        onTabChange={changeTab}
+                                        tasks={tasks}
+                                        doors={settingsDoors}
                                       />
-                                      <WindowNotices />
-                                      <ShellRoomContext value={room}>
-                                        <SettingsPalette
-                                          available={!accountGated}
-                                          tab={tab}
-                                          onTabChange={changeTab}
-                                          tasks={tasks}
-                                          doors={settingsDoors}
-                                        />
-                                      </ShellRoomContext>
-                                      <ShellRoomContext value={room}>
-                                        <FollowedTabSwitcher
-                                          available={!accountGated}
-                                          tasks={tasks}
-                                        />
-                                      </ShellRoomContext>
-                                    </div>
-                                  </ServiceReachedByWindow>
-                                </ProposalEditProvider>
-                              </ListedAutomations>
-                            </GitHubConnectProvider>
-                          </RepositoryRemedyProvider>
-                        </OpenConnectionRequestProvider>
-                      </OpenFeedbackProvider>
-                    </PreloadPersonProvider>
-                  </OpenPersonProvider>
-                </ListedPullRequests>
-              </OpenLinkProvider>
-            </VoiceCallProvider>
-          </NewTaskShownContext>
-        </OpenAiKeyProvider>
+                                    </ShellRoomContext>
+                                    <ShellRoomContext value={room}>
+                                      <FollowedTabSwitcher
+                                        available={!accountGated}
+                                        tasks={tasks}
+                                      />
+                                    </ShellRoomContext>
+                                  </div>
+                                </ServiceReachedByWindow>
+                              </ProposalEditProvider>
+                            </ListedAutomations>
+                          </GitHubConnectProvider>
+                        </RepositoryRemedyProvider>
+                      </OpenConnectionRequestProvider>
+                    </OpenFeedbackProvider>
+                  </PreloadPersonProvider>
+                </OpenPersonProvider>
+              </ListedPullRequests>
+            </OpenLinkProvider>
+          </VoiceCallProvider>
+        </NewTaskShownContext>
       </PreferencesWorkspaceProvider>
     </OpenSettingsProvider>,
   );
@@ -832,15 +773,12 @@ function AppWindow(): React.JSX.Element {
 
   const account = useAppStateSlice(selectAccount);
   const run = useAppStateSlice(selectRun);
-  const planning = useAppStateSlice(selectTasks);
-  const taskListCollections = useTaskListCollections();
-
-  const unseenAgents = useAppStateSlice(selectUnseenAgents) ?? NO_UNSEEN_AGENTS;
+  const planning = useAppStateSlice(selectTasksStanding);
 
   const accountKey = windowAccountOf(account);
   const queryClient = useQueryClient();
   useEffect(() => {
-    void forgetPictures(queryClient);
+    forgetHeldUploads();
     void forgetAccountReads(queryClient);
     forgetUndo();
     forgetScreenSnapshots();
@@ -862,12 +800,12 @@ function AppWindow(): React.JSX.Element {
   useDescriptionWordsOwner();
   const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
-  const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
+  const [feedbackAbout, setFeedbackAbout] = useState<FeedbackFeature>();
   const [feedbackWorkspace, setFeedbackWorkspace] = useState<FeedbackWorkspace>();
 
   const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
 
-  const openFeedbackAbout = useCallback((about: Experiment) => {
+  const openFeedbackAbout = useCallback((about: FeedbackFeature) => {
     setFeedbackAbout(about);
     setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
   }, []);
@@ -959,17 +897,6 @@ function AppWindow(): React.JSX.Element {
 
   const stage = useStageRoom();
 
-  const { data: listedTasks } = useLiveQuery((q) =>
-    q
-      .from({ listed: taskListCollections.taskPullRequests })
-      .join(
-        { task: taskListCollections.tasks },
-        ({ listed, task }) => eq(listed.taskId, task.id),
-        "inner",
-      )
-      .select(({ listed }) => ({ taskId: listed.taskId, pullRequests: listed.pullRequests })),
-  );
-
   const adminOn = useAppStateSlice(selectAdminAccess) === true;
 
   const adminPending = useAppStateSlice(selectAdminAccessPending) ?? true;
@@ -1007,7 +934,6 @@ function AppWindow(): React.JSX.Element {
   const workspacesRead = useWorkspacesRead();
 
   const openWorkspaceGitHub = useOpenWorkspaceGitHub(openSettings);
-  const openBilling = useOpenTaskBilling(openSettings);
 
   const gitHubConnect = useAccountGitHub();
 
@@ -1037,7 +963,6 @@ function AppWindow(): React.JSX.Element {
       account={account}
       run={run}
       planning={planning}
-      unseenAgents={unseenAgents}
       accountKey={accountKey}
       settingsRoute={settingsRoute}
       feedbackKind={feedbackKind}
@@ -1057,14 +982,12 @@ function AppWindow(): React.JSX.Element {
       accountGated={accountGated}
       signOut={signOut}
       stage={stage}
-      listedTasks={listedTasks}
       adminOn={adminOn}
       adminPending={adminPending}
       sidebar={sidebar}
       requestMicrophone={requestMicrophone}
       workspacesRead={workspacesRead}
       openWorkspaceGitHub={openWorkspaceGitHub}
-      openBilling={openBilling}
       gitHubConnect={gitHubConnect}
       gates={gates}
     />

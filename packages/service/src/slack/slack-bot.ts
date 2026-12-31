@@ -17,11 +17,12 @@ import {
   type SlackBotService,
   type SlackFileTransfer,
   type SlackMemberCalls,
+  type SlackOwnFace,
   type SlackWebApi,
 } from "./slack-bot-contract.js";
 import { sendSlackFile, slackFileTransfer, slackWebApi } from "./slack-bot-transport.js";
 import { memberVoiceOf, voiceBorrowableOf } from "./slack-member-voice.js";
-import { managerFaceUrl } from "./slack-sender.js";
+import { managerSlackFace } from "./slack-sender.js";
 import { slackWorkspaceBotOver } from "./slack-workspace-bot.js";
 
 export const slackBotConfigured: Effect.Effect<boolean, never, SlackBot | SlackApp> = Effect.gen(
@@ -71,7 +72,11 @@ export const slackBotFromEnvironment: Layer.Layer<
     const client = yield* HttpClient.HttpClient;
     const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
-    const botOver = (organizationId: string, token: Redacted.Redacted<string>, ownFace?: string) =>
+    const botOver = (
+      organizationId: string,
+      token: Redacted.Redacted<string>,
+      ownFace?: SlackOwnFace,
+    ) =>
       slackWorkspaceBotOver(
         organizationId,
         slackWebApi(token, members, client),
@@ -121,7 +126,7 @@ export const slackBotFromEnvironment: Layer.Layer<
         return Option.match(installed, {
           onNone: () => slackWorkspaceBotOver(agent.organizationId, undefined),
           onSome: ({ token }) =>
-            botOver(agent.organizationId, token, managerFaceUrl(agent, origin)),
+            botOver(agent.organizationId, token, managerSlackFace(agent, origin)),
         });
       });
 
@@ -154,6 +159,7 @@ export {
   type SlackMessage,
   type SlackMessageContent,
   type SlackSendFailure,
+  type SlackSpeaker,
   type SlackTeammate,
   type SlackThreadMessage,
   type SlackUpload,

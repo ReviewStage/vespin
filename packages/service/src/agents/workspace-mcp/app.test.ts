@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
+import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  linkSlackInstallation,
+  saveSlackBotToken,
+} from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, openManagerAgent, startTask } from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -21,18 +28,20 @@ import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Viewer, type WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { Cause, Clock, Effect, ErrorReporter, Layer, Option, Redacted, Result } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
+import { DiscordServer, discordServerOver } from "../../discord/discord-server.js";
 import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackApp, slackAppService } from "../../slack/slack-app.js";
-import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import { noSandboxBrowserLayer } from "../../testing/agent-browser-fake.js";
+import { AGENT_KEY_RING } from "../../testing/agent-credentials.js";
 import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -75,6 +84,8 @@ const NO_INTEGRATIONS = integrationConnectOf(() => ({
   configured: false,
 }));
 
+const NO_SLACK = Layer.succeed(SlackBot, slackBotOver(undefined));
+
 const NO_PAGE_SANDBOX = Layer.succeed(PageLinks, { sandbox: undefined });
 
 const PAGE_SANDBOX = Layer.succeed(PageLinks, {
@@ -98,8 +109,8 @@ const doorServices = Effect.gen(function* () {
     Layer.succeed(HostedEnvironment, noHostedEnvironment),
     Layer.succeed(LinearApp, linearAppService(undefined, [])),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
-    Layer.succeed(SlackBot, slackBotOver(undefined)),
     Layer.succeed(SlackApp, slackAppService(undefined, [])),
+    Layer.succeed(DiscordServer, discordServerOver(undefined)),
     NO_PAGE_SANDBOX,
   );
 });
@@ -151,14 +162,15 @@ function desktopFake(recorder: DesktopRecorderFake = {}) {
 
 const standingOver = (
   sandbox: InboxSandboxDoor = NO_SANDBOX,
-  instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient>,
+  instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient> | Layer.Layer<never>,
   browser: WorkspaceMcpBrowser = noSandboxBrowserLayer,
   agentSandbox: WorkspaceMcpAgentSandbox = NO_AGENT_SANDBOX,
   pageLinks: Layer.Layer<PageLinks> = NO_PAGE_SANDBOX,
   desktop: WorkspaceMcpDesktop = NO_DESKTOP,
+  slackBot: Layer.Layer<SlackBot> = NO_SLACK,
 ) =>
   Effect.gen(function* () {
-    const base = Layer.merge(yield* doorServices, pageLinks);
+    const base = Layer.mergeAll(yield* doorServices, pageLinks, slackBot);
     const services = instead === undefined ? base : Layer.merge(base, instead);
 
     const web = HttpRouter.toWebHandler(
@@ -231,16 +243,9 @@ function connected(
   });
 }
 
-function cloudAgentWith(desktop: WorkspaceMcpDesktop) {
+function cloudAgentWith(desktop: WorkspaceMcpDesktop, instead?: Layer.Layer<never>) {
   return Effect.gen(function* () {
-    const fetch = yield* standingOver(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      desktop,
-    );
+    const fetch = yield* standingOver(undefined, instead, undefined, undefined, undefined, desktop);
 
     const agent = yield* agentWithBearer;
 
@@ -656,6 +661,37 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       }),
   );
 
+  it.effect("a tool that dies is answered as failed and its defect reported once", () =>
+    Effect.gen(function* () {
+      const defect = new TypeError("the desktop broke");
+      const reported: unknown[] = [];
+
+      const reporting = ErrorReporter.layer([
+        ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause))),
+      ]);
+
+      const client = yield* cloudAgentWith(
+        Layer.mock(SandboxDesktop)({
+          ensure: () => Effect.die(defect),
+          listWindows: () => Effect.die(defect),
+        }),
+        reporting,
+      );
+
+      const failed = yield* Effect.promise(() =>
+        client.callTool({
+          name: AGENT_TOOL.COMPUTER,
+          arguments: { action: COMPUTER_ACTION.CLICK, app: "hello", target: { x: 10, y: 20 } },
+        }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      expect(failed.isError).toBe(true);
+      expect(reported).toEqual([defect]);
+    }),
+  );
+
   it.effect("the sandbox's desktop refuses a point that rounds past the window's edge", () =>
     Effect.gen(function* () {
       const desktop = desktopFake();
@@ -729,6 +765,136 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       assert.equal(refused.isError, true);
       assert.match(firstJson(refused).reason, /x and y/u);
       assert.deepEqual([desktop.clicks, desktop.touched], [[], []]);
+    }),
+  );
+
+  it.effect(
+    "chat_send reads a lone thread_ts as thread and ignores an old replaces, and refuses thread_ts beside thread or another unknown key",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const { userId } = yield* agentWithBearer;
+        const manager = yield* openManagerAgent(userId);
+        const bearer = randomBytes(32).toString("base64url");
+        yield* recordAgentRunnerToken(userId, manager.id, runnerTokenDigest(bearer));
+        const client = yield* connected(fetch, bearer);
+
+        const send = (text: string, place: Readonly<Record<string, string>>) =>
+          Effect.promise(() =>
+            client.callTool({
+              name: AGENT_TOOL.SEND_TO_USER,
+              arguments: { text, intent: "quiet", ...place },
+            }),
+          );
+
+        const chat = Effect.flatMap(memberDb(userId), (db) =>
+          readManagerChatPage(db, manager.id, { limit: 10 }),
+        );
+
+        const topLevel = yield* send("On it.", { thread_ts: "new" });
+        assert.equal(topLevel.isError, false, JSON.stringify(topLevel));
+        const [root] = yield* chat;
+        assert.ok(root);
+        const reply = yield* send("Done.", { thread_ts: root.id, replaces: root.id });
+        assert.equal(reply.isError, false, JSON.stringify(reply));
+
+        const both = yield* send("Twice.", { thread: "new", thread_ts: root.id });
+        const unknown = yield* send("Odd.", { thread_ts: "new", channel: "C1" });
+        const { tools } = yield* Effect.promise(() => client.listTools());
+        const lines = yield* chat;
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(both.isError, true);
+        assert.match(firstJson(both).reason, /pass thread alone.*leave thread_ts out/u);
+        assert.equal(unknown.isError, true);
+        assert.match(firstJson(unknown).reason, /`chat_send` takes no `channel`/u);
+        assert.deepEqual(
+          new Map(lines.map((line) => [line.text, line.threadRoot])),
+          new Map([
+            ["On it.", null],
+            ["Done.", root.id],
+          ]),
+        );
+
+        const schema = tools.find((tool) => tool.name === AGENT_TOOL.SEND_TO_USER)?.inputSchema;
+        assert.ok(schema?.properties?.thread);
+        assert.equal(schema.properties.thread_ts, undefined);
+        assert.equal(schema.properties.replaces, undefined);
+      }),
+  );
+
+  it.effect("send_slack_message with thread_ts is refused by name and posts nothing to Slack", () =>
+    Effect.gen(function* () {
+      const posted: string[] = [];
+
+      const slack: SlackWebApi = (method) =>
+        Effect.sync(() => {
+          if (method === "chat.postMessage") posted.push(method);
+
+          return {
+            ok: true,
+            team_id: "T1",
+            team: "Team",
+            user_id: "UBOT",
+            channels: [{ id: "C1", name: "release", is_member: true }],
+            channel: "C1",
+            ts: "1700000000.000001",
+          };
+        });
+
+      const fetch = yield* standingOver(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        Layer.succeed(SlackBot, slackBotOver(slack)),
+      );
+
+      const agent = yield* agentWithBearer;
+      const { organizationId, userId } = agent;
+      const team = { organizationId, teamId: "T1" };
+
+      yield* linkSlackInstallation({
+        ...team,
+        teamName: "Team",
+        teamUrl: "https://team.slack.com/",
+        userId,
+      });
+      yield* saveSlackBotToken(Result.getOrThrow(parseKeyRing(AGENT_KEY_RING)), {
+        ...team,
+        token: Redacted.make("synthetic-bot-token"),
+        botUserId: "UBOT",
+        botId: "B1",
+        appId: "A1",
+        scopes: ["chat:write"],
+        enterpriseId: null,
+        isEnterpriseInstall: false,
+      });
+      const client = yield* connected(fetch, agent.bearer);
+
+      const send = (thread: Readonly<Record<string, string>>) =>
+        Effect.promise(() =>
+          client.callTool({
+            name: AGENT_TOOL.SEND_SLACK_MESSAGE,
+            arguments: { channel: "C1", text: "Shipped.", ...thread },
+          }),
+        );
+
+      const refused = yield* send({ thread_ts: "1700000000.000000" });
+      const postedByRefused = posted.length;
+      const sent = yield* send({ thread: "1700000000.000000" });
+      yield* Effect.promise(() => client.close());
+
+      assert.equal(refused.isError, true);
+      assert.match(
+        firstJson(refused).reason,
+        /`send_slack_message` takes no `thread_ts`; it takes `text`, `channel`, `member`, `thread`/u,
+      );
+      assert.equal(postedByRefused, 0);
+      assert.equal(sent.isError, false, JSON.stringify(sent));
+      assert.equal(posted.length, 1);
     }),
   );
 });

@@ -1,12 +1,13 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { AGENT_ENTER, EXPERIMENT } from "@repo/settings";
+import { AGENT_ENTER } from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, type RefObject } from "react";
 import type { Actor } from "../actor-model.js";
 import { agentSuggestionQuery } from "../live-reads.js";
-import { selectAppSettingsView, selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { usePhoneRoom } from "../stage-room.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import type { CallRoute } from "./agent-machines.js";
@@ -16,6 +17,7 @@ import {
   AgentPicturesProvider,
   ComputerAppsProvider,
 } from "./agent-pictures.js";
+import { agentCallable, type CallableAgents, ListedAgentCallButton } from "./agent-talk.js";
 import { ArchivedDock, type SharedUnarchive, useSharedUnarchive } from "./archived-dock.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -48,8 +50,6 @@ function unarchivingSend(
   };
 }
 
-const SELECT_SUGGESTED_REPLIES = selectExperiment(EXPERIMENT.SUGGESTED_REPLIES);
-
 function DrawnComposerDock({
   agent,
   box,
@@ -73,6 +73,7 @@ function DrawnComposerDock({
   takesDrops = false,
   suggestsIn,
   modelAsked,
+  calls,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -107,16 +108,13 @@ function DrawnComposerDock({
   takesDrops?: boolean | undefined;
   suggestsIn?: string | undefined;
   modelAsked?: number | undefined;
+  calls: CallableAgents | undefined;
 }): ReactNode {
+  const phone = usePhoneRoom();
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
-  const suggestsReplies = useAppStateSlice(SELECT_SUGGESTED_REPLIES) === true;
-
   const followsSuggestion =
-    suggestsReplies &&
-    suggestsIn !== undefined &&
-    onUnarchive === undefined &&
-    continuedNote === undefined;
+    suggestsIn !== undefined && onUnarchive === undefined && continuedNote === undefined;
 
   const suggestions = useQuery(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)).data;
 
@@ -139,6 +137,11 @@ function DrawnComposerDock({
           <AgentComposer
             {...box}
             modelAsked={modelAsked}
+            idle={
+              phone && calls !== undefined && agentCallable(agent, calls) ? (
+                <ListedAgentCallButton agent={agent} control={calls} inSendPlace />
+              ) : undefined
+            }
             uploadsMedia
             takesFocus={takesFocus}
             sendable={sendable}

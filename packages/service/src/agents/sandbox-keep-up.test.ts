@@ -24,7 +24,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
@@ -51,10 +51,29 @@ const agentConversation = Effect.gen(function* () {
   return { userId, agentId, conversationId: agent.conversationId };
 });
 
+const statementsRun = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const spans: Tracer.Span[] = [];
+
+    yield* Effect.withTracer(
+      effect,
+      Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+
+          return span;
+        },
+      }),
+    );
+
+    return spans.map((span) => String(span.attributes.get("db.query.text")));
+  });
+
 it.layer(getTestDB())("sandbox keep-up", (it) => {
   it.effect.each([
-    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 15 },
-    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 12 },
+    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 19 },
+    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 16 },
     { name: "the idle window, for another account", deadlineIn: 15, keptFor: 10, other: true },
   ])("a running turn's heartbeat keeps its sandbox up past $name, by the put-away grace", (row) =>
     Effect.gen(function* () {
@@ -117,6 +136,50 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
         [now + 4 * MINUTE, now + 10 * MINUTE],
       );
     }),
+  );
+
+  it.effect(
+    "the sweep reads every held sandbox's placement in one query, and one it cannot place stops no other",
+    () =>
+      Effect.gen(function* () {
+        const sandboxes = memorySandbox();
+        const now = yield* Clock.currentTimeMillis;
+        const use = { at: new Date(now), writtenBefore: new Date(now) };
+        const names = ["sandbox-first", "sandbox-device-removed", "sandbox-last"];
+
+        for (const name of names) {
+          const { agentId } = yield* agentConversation;
+          sandboxes.stand({ name, expiresAt: now + MINUTE });
+          yield* recordAgentSandboxOpen(agentId, { sandboxName: name, ...use });
+          yield* recordAgentSandboxBeat(
+            name,
+            { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: "relay" },
+            new Date(now),
+          );
+
+          if (name === "sandbox-device-removed") {
+            yield* Database.use((db) =>
+              db
+                .update(agentTable)
+                .set({ machine: AGENT_MACHINE.DEVICE })
+                .where(eq(agentTable.id, agentId)),
+            );
+          }
+        }
+
+        const statements = yield* statementsRun(
+          keepRunningSandboxesUp(now).pipe(Effect.provide(sandboxes.layer)),
+        );
+
+        assert.deepEqual(
+          names.map((name) => sandboxes.state.sandboxes.get(name)?.expiresAt),
+          [now + 10 * MINUTE, now + MINUTE, now + 10 * MINUTE],
+        );
+        assert.equal(
+          statements.filter((statement) => statement.includes("'snapshotProvider'")).length,
+          1,
+        );
+      }),
   );
 
   it.effect(

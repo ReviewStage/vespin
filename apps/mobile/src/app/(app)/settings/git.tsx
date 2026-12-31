@@ -1,5 +1,7 @@
 import { SETTING_SECTION, SETTINGS_PAGE } from "@repo/settings";
 import { TOUCH_GIT_FIELDS } from "@repo/settings/settings-views";
+
+import { GitHubWakesSection } from "../../../github-wakes-section.js";
 import {
   SCHEMA_SECTION_LOOK,
   type SchemaScreenSection,
@@ -19,5 +21,9 @@ const GIT_SECTIONS: readonly SchemaScreenSection[] = [
 ];
 
 export default function GitScreen() {
-  return <SchemaSettingsScreen sections={GIT_SECTIONS} />;
+  return (
+    <SchemaSettingsScreen sections={GIT_SECTIONS}>
+      <GitHubWakesSection />
+    </SchemaSettingsScreen>
+  );
 }

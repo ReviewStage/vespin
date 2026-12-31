@@ -10,6 +10,12 @@ export type QueueAnswer =
   | typeof QUEUE_ACKNOWLEDGED
   | { readonly acknowledged: false; readonly again: Duration.Duration };
 
+export type FailedAgain = Duration.Duration | ((deliveryCount: number) => Duration.Duration);
+
+export function failedAgainAfter(again: FailedAgain, deliveryCount: number): Duration.Duration {
+  return Duration.isDuration(again) ? again : again(deliveryCount);
+}
+
 class DeliveredAgain extends Data.TaggedError("DeliveredAgain")<{
   readonly afterSeconds: number;
 }> {}
@@ -25,12 +31,15 @@ export function queueConsumer<R>(
     message: WireValue,
     deliveryCount: number,
   ) => Effect.Effect<QueueAnswer, unknown, R | Database>,
-  failedAgain?: Duration.Duration,
+  failedAgain?: FailedAgain,
 ): (request: Request) => Promise<Response> {
   return handleCallback<WireValue>(
     async (message, metadata) => {
       const exit = await Effect.runPromiseExitWith(services)(
-        consume(message, metadata.deliveryCount).pipe(runAsSystem(job)),
+        consume(message, metadata.deliveryCount).pipe(
+          Effect.withErrorReporting({ defectsOnly: true }),
+          runAsSystem(job),
+        ),
       );
 
       if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
@@ -40,10 +49,12 @@ export function queueConsumer<R>(
       }
     },
     {
-      retry: (error) => {
+      retry: (error, { deliveryCount }) => {
         if (error instanceof DeliveredAgain) return { afterSeconds: error.afterSeconds };
 
-        return failedAgain === undefined ? undefined : { afterSeconds: secondsOf(failedAgain) };
+        return failedAgain === undefined
+          ? undefined
+          : { afterSeconds: secondsOf(failedAgainAfter(failedAgain, deliveryCount)) };
       },
     },
   );

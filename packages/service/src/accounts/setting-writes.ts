@@ -32,7 +32,6 @@ import {
   agentDefaultWrite,
   isAgentDefaultKey,
 } from "./agent-default-setting.js";
-import { experimentRead, experimentWrite } from "./experiment-setting.js";
 import { workspaceAs } from "./workspace-access.js";
 import { workspaceRename, workspaceSlugSet } from "./workspace-operations.js";
 
@@ -79,8 +78,6 @@ export function settingRead(reach: SettingReach, setting: TieredSetting) {
 
   if (field !== undefined) return preferenceRead(reach, field);
 
-  if (setting.experiment !== undefined) return experimentRead(reach, setting.experiment);
-
   if (isAgentDefaultKey(setting.key)) return agentDefaultRead(reach, setting.key);
 
   switch (setting.key) {
@@ -98,7 +95,6 @@ export function settingRead(reach: SettingReach, setting: TieredSetting) {
 export function settingWritable(setting: TieredSetting): boolean {
   return (
     preferenceField(setting) !== undefined ||
-    setting.experiment !== undefined ||
     isAgentDefaultKey(setting.key) ||
     setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_RENAME ||
     setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_SLUG ||
@@ -153,10 +149,6 @@ export function settingWrite(reach: SettingReach, setting: TieredSetting, value:
     return Effect.asVoid(
       writeOwnPreferences(accountProcedureSeams(), db, { workspaceId, [field]: value }),
     );
-  }
-
-  if (setting.experiment !== undefined) {
-    return experimentWrite(reach, setting.experiment, value === true);
   }
 
   if (isAgentDefaultKey(setting.key)) return agentDefaultWrite(reach, setting.key, value);

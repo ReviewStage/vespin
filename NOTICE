@@ -2,7 +2,7 @@ Vespin
 Copyright 2026 Stage Inc.
 
 This product includes software developed at Stage Inc.
-(https://github.com/ReviewStage/vespin).
+(https://github.com/stageinc/vespin).
 
 Vespin is licensed under the Apache License, Version 2.0 (see LICENSE).
 
@@ -14,8 +14,9 @@ Vespin includes or is derived from the following third-party material.
 shadcn/ui (packages/ui/src/chart/chart.tsx, packages/ui/src/shadcn/)
 ---------------------------------------------------------------------
 Vendored from https://ui.shadcn.com (the chart from registry
-new-york-v4/ui/chart, the components in packages/ui/src/shadcn/ from style
-base-nova) and modified. MIT License.
+new-york-v4/ui/chart, shimmer.css from the shadcn package's tailwind.css, the
+other files in packages/ui/src/shadcn/ from style base-nova) and modified. MIT
+License.
 
 Copyright (c) 2023 shadcn
 

@@ -24,7 +24,10 @@ import { noFocusedOrSkippedTestRule } from "./rules/no-focused-or-skipped-test.t
 import { noFollowOutsideHostReadRule } from "./rules/no-follow-outside-host-read.ts";
 import { noHandWrittenArrowKeysRule } from "./rules/no-hand-written-arrow-keys.ts";
 import { noHandWrittenLiveRegionRule } from "./rules/no-hand-written-live-region.ts";
+import { noHarnessNameRule } from "./rules/no-harness-name.ts";
+import { noInlineHostInListRule } from "./rules/no-inline-host-in-list.ts";
 import { noLucideOutsideDoorRule } from "./rules/no-lucide-outside-door.ts";
+import { noNativeListBridgeRule } from "./rules/no-native-list-bridge.ts";
 import { noNodeTestRule } from "./rules/no-node-test.ts";
 import { noObjectKeysCastRule } from "./rules/no-object-keys-cast.ts";
 import { noOpenPageFromButtonRule } from "./rules/no-open-page-from-button.ts";
@@ -40,7 +43,9 @@ import { noReducedMotionQueryRule } from "./rules/no-reduced-motion-query.ts";
 import { noShadcnFocusRingRule } from "./rules/no-shadcn-focus-ring.ts";
 import { noShortcutFlagRule } from "./rules/no-shortcut-flag.ts";
 import { noSourceReadInTestRule } from "./rules/no-source-read-in-test.ts";
+import { noUiOverlayOrDraftRule } from "./rules/no-ui-overlay-or-draft.ts";
 import { noUnseededDetailReadRule } from "./rules/no-unseeded-detail-read.ts";
+import { noWholeOnMoveRule } from "./rules/no-whole-on-move.ts";
 import { oneMessageBodyRule } from "./rules/one-message-body.ts";
 import { oneMessageBoxRule } from "./rules/one-message-box.ts";
 import { overlayThroughHelperRule } from "./rules/overlay-through-helper.ts";
@@ -55,6 +60,7 @@ import { settingsSectionDeclaredRule } from "./rules/settings-section-declared.t
 import { skeletonThroughComponentsRule } from "./rules/skeleton-through-components.ts";
 import { storeFailureLoggedRule } from "./rules/store-failure-logged.ts";
 import { subscriptionSaysStartRule } from "./rules/subscription-says-start.ts";
+import { uiDataThroughHostRule } from "./rules/ui-data-through-host.ts";
 import { writeThroughMutationRule } from "./rules/write-through-mutation.ts";
 
 const antiSlopPlugin = eslintCompatPlugin({
@@ -84,7 +90,10 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-follow-outside-host-read": noFollowOutsideHostReadRule,
     "no-hand-written-arrow-keys": noHandWrittenArrowKeysRule,
     "no-hand-written-live-region": noHandWrittenLiveRegionRule,
+    "no-harness-name": noHarnessNameRule,
+    "no-inline-host-in-list": noInlineHostInListRule,
     "no-lucide-outside-door": noLucideOutsideDoorRule,
+    "no-native-list-bridge": noNativeListBridgeRule,
     "no-node-test": noNodeTestRule,
     "no-object-keys-cast": noObjectKeysCastRule,
     "no-open-page-from-button": noOpenPageFromButtonRule,
@@ -99,7 +108,9 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-shadcn-focus-ring": noShadcnFocusRingRule,
     "no-shortcut-flag": noShortcutFlagRule,
     "no-source-read-in-test": noSourceReadInTestRule,
+    "no-ui-overlay-or-draft": noUiOverlayOrDraftRule,
     "no-unseeded-detail-read": noUnseededDetailReadRule,
+    "no-whole-on-move": noWholeOnMoveRule,
     "one-message-body": oneMessageBodyRule,
     "one-message-box": oneMessageBoxRule,
     retired: retiredRule,
@@ -115,6 +126,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "skeleton-through-components": skeletonThroughComponentsRule,
     "store-failure-logged": storeFailureLoggedRule,
     "subscription-says-start": subscriptionSaysStartRule,
+    "ui-data-through-host": uiDataThroughHostRule,
     "write-through-mutation": writeThroughMutationRule,
   },
 });

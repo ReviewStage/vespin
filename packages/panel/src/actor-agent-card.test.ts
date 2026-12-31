@@ -2,7 +2,6 @@
 
 import { MOTION_DELAY_MS } from "@repo/brand";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -16,6 +15,7 @@ import { drawAppWindow, letAppWindowGo, settleWindow } from "./testing/app-windo
 import { editorBundleLanded, installEditorLayout } from "./testing/composer.js";
 import { testQueryClientNow } from "./testing/copy-feedback.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
+import { stagedChatReads } from "./testing/staged-chats.js";
 
 const ACME = {
   id: "workspace-acme",
@@ -103,7 +103,9 @@ test("an agent named in the app window opens its hover card", async () => {
     {
       account,
       tasks: LISTED,
-      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: [MESSAGE] }, kept: true } },
+      ...stagedChatReads({
+        chats: { [MANAGER.id]: { rows: { messages: [MESSAGE] }, kept: true } },
+      }),
     },
   );
 

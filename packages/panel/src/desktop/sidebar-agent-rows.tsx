@@ -13,15 +13,15 @@ import { PendingManagerRow } from "../entities/pending-manager-row.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
-import type { MenuEntry } from "./action-menu.js";
 import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { ManagerRow } from "./manager-row.js";
 import { movedBeside, nestsOf } from "./nested-rows.js";
 import { RowPlaced, useRowMoveKeys, useRowPlaces } from "./row-moves.js";
 import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
 import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
-import { useRunRowDrag } from "./use-row-drag.js";
+import { type DropWrite, useRunRowDrag } from "./use-row-drag.js";
 
 const AGENTS_OF = "Agents of";
 
@@ -66,8 +66,6 @@ const NO_GROUPS: SidebarAgentGroups = {
 };
 
 export const SidebarAgentGroupsContext = createContext<SidebarAgentGroups>(NO_GROUPS);
-
-export const ChiefOfStaffWorkContext = createContext<readonly MenuEntry[] | undefined>(undefined);
 
 const SidebarAgentRowsContext = createContext<SidebarAgentRows>(NO_ROWS);
 
@@ -155,6 +153,7 @@ function SidebarManagerRow({
   nest?: ListRowNest | undefined;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const more = !useCoarsePointer();
   const groups = useContext(SidebarAgentGroupsContext);
   const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
@@ -164,8 +163,8 @@ function SidebarManagerRow({
   const folded = groups.folded(agent.id);
   const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
   const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
-  const chief = isChiefOfStaff(agent);
-  const chiefWork = useContext(ChiefOfStaffWorkContext);
+
+  const name = nameOf(agent, agents.models);
 
   const fold = useMemo(
     (): ListRowFold | undefined =>
@@ -176,10 +175,10 @@ function SidebarManagerRow({
               if (asked === folded) toggle();
             },
             onOpenAll: openAll,
-            label: `${AGENTS_OF} ${agent.title ?? agent.model}`,
+            label: `${AGENTS_OF} ${name}`,
           }
         : undefined,
-    [holds, folded, toggle, openAll, agent.title, agent.model],
+    [holds, folded, toggle, openAll, name],
   );
 
   return (
@@ -196,8 +195,7 @@ function SidebarManagerRow({
       depth={depth}
       fold={fold}
       look={AGENT_ROW_LOOK.SIDEBAR}
-      work={chief ? chiefWork : undefined}
-      shortcut={chief ? chiefOfStaffShortcut() : undefined}
+      shortcut={isChiefOfStaff(agent) ? chiefOfStaffShortcut() : undefined}
       onOpen={open}
     />
   );
@@ -370,8 +368,8 @@ export function AgentRun({
   shown: boolean;
   runs: SidebarRunsPlace;
   drops: boolean;
-  onMove: ((from: number, to: number) => void) | undefined;
-  onDropOut: ((agent: ListedAgent, zone: string, at: number) => void) | undefined;
+  onMove: ((from: number, to: number) => DropWrite) | undefined;
+  onDropOut: ((agent: ListedAgent, zone: string, at: number) => DropWrite) | undefined;
   onCarried?: ((carried: boolean) => void) | undefined;
   folded?: boolean | undefined;
 }): React.JSX.Element {
@@ -391,8 +389,9 @@ export function AgentRun({
     const fromTop = agentId === undefined ? undefined : topAt.get(agentId);
     const toTop = by === undefined ? undefined : topAt.get(by.agent.id);
 
-    if (onMove !== undefined && fromTop !== undefined && toTop !== undefined)
-      onMove(fromTop, toTop);
+    return onMove === undefined || fromTop === undefined || toTop === undefined
+      ? undefined
+      : onMove(fromTop, toTop);
   };
 
   const move =
@@ -409,9 +408,9 @@ export function AgentRun({
           : (from, zone, at) => {
               const entry = pressed.current[from];
 
-              if (entry !== undefined && !isPendingManager(entry.agent)) {
-                onDropOut(entry.agent, zone, at);
-              }
+              return entry === undefined || isPendingManager(entry.agent)
+                ? undefined
+                : onDropOut(entry.agent, zone, at);
             },
       onCarried,
     },

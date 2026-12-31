@@ -10,6 +10,7 @@ export const TYPE_ROLE = {
   TAG: "footnote",
   ROW_TAG: "subheadline",
   GROUP_HEADER: "footnote",
+  GROUP_FOOTER: "footnote",
   COUNT: "footnote",
   BADGE: "caption2",
   SECTION_HEAD: "body",
@@ -41,6 +42,7 @@ export const TEXT_SIZE = {
   SUBHEADLINE: 15,
   FOOTNOTE: 13,
   CAPTION: 12,
+  CAPTION_2: 11,
 } as const;
 
 export const PROSE_SIZE = TEXT_SIZE.BODY;
@@ -51,6 +53,7 @@ export const ROLE_SIZE = {
   ROW_LINE: TEXT_SIZE.SUBHEADLINE,
   TIME: TEXT_SIZE.FOOTNOTE,
   STAMP: TEXT_SIZE.CAPTION,
+  BADGE: TEXT_SIZE.CAPTION_2,
   MESSAGE: { SIZE: TEXT_SIZE.BODY, LINE_HEIGHT: 25 },
   INBOX_PREVIEW: { SIZE: TEXT_SIZE.SUBHEADLINE, LINE_HEIGHT: 20 },
 } as const;

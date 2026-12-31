@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
 
+import assert from "node:assert/strict";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { copyingInto, fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import {
   type MessageOffers,
   useChatMarkOffers,
   useMessageActions,
 } from "./chat-message-actions.js";
+import { ForwardProvider } from "./forward-message.js";
 
 const WORDS = "Ship main tonight.";
 
@@ -55,6 +60,7 @@ const CONTEXT_ONLY = {
 } as const;
 
 const PRINTED = {
+  Forward: "F",
   "Pin message": "P",
   Copy: "⌘C",
   "Copy link": "⇧⌘C",
@@ -77,14 +83,18 @@ let copied: string[] = [];
 
 let leave: () => void = () => undefined;
 
+let flagsOff: () => void = () => undefined;
+
 beforeEach(() => {
   copied = [];
   leave = fakeAppPlatform({ ...QUIET_PANEL, ...copyingInto(copied) });
+  flagsOff = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MESSAGE_FORWARDING]));
 });
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   leave();
+  flagsOff();
   document.body.innerHTML = "";
 });
 
@@ -142,7 +152,10 @@ function draw(doors: Doors, offers: MessageOffers = offersOf(doors)): void {
         createElement(
           LinkWorkspaceProvider,
           { value: "acme" },
-          createElement(Message, { offers, doors }),
+          createElement(ForwardProvider, {
+            readerId: undefined,
+            children: createElement(Message, { offers, doors }),
+          }),
         ),
       ),
     ),
@@ -209,6 +222,15 @@ test("the right-click menu prints each item's key and offers reactions through A
   expect(itemOf(menu, "Thumbs down")).toBeUndefined();
 });
 
+test.each(BOTH_MENUS)("without the message-forwarding flag, the %s menu has no Forward", (kind) => {
+  flagsOff();
+  draw(doorsOf());
+
+  const menu = openMenu(kind);
+  expect(itemOf(menu, "Copy")).toBeDefined();
+  expect(itemOf(menu, "Forward")).toBeUndefined();
+});
+
 test("the ⋯ menu prints the same keys and leaves Add reaction and Reply in thread to the bar beside it", () => {
   draw(doorsOf());
   const menu = openMenu(MENU.MORE);
@@ -216,6 +238,7 @@ test("the ⋯ menu prints the same keys and leaves Add reaction and Reply in thr
   expect(keysIn(menu, Object.keys(PRINTED))).toEqual(PRINTED);
   expect(itemOf(menu, "Add reaction")).toBeUndefined();
   expect(itemOf(menu, "Reply in thread")).toBeUndefined();
+  expect(document.querySelector('[data-bar] button[aria-label="Forward"]')).toBeNull();
 });
 
 test("in the open right-click menu, T replies in thread", () => {
@@ -341,4 +364,49 @@ test("a key the menu does not print does nothing to the message", () => {
   press(menu, KEY.THREAD);
 
   expect(document.querySelector("[role=menu]")).not.toBeNull();
+});
+
+function buttonIn(scope: string, label: string): HTMLButtonElement {
+  const found = document.querySelector<HTMLButtonElement>(`${scope} button[aria-label="${label}"]`);
+
+  assert.ok(found, `No ${label} button in ${scope}`);
+
+  return found;
+}
+
+async function pressIn(scope: string, label: string): Promise<void> {
+  act(() => buttonIn(scope, label).click());
+  await settle();
+}
+
+test("a skin tone picked for a reaction is sent, and the quick reaction then wears and sends it", async () => {
+  await Promise.all([
+    import("@repo/features/emoji-data"),
+    import("@repo/features/slack-emoji-names"),
+  ]);
+
+  const doors = doorsOf();
+  draw(doors);
+  await settle();
+  expect(buttonIn("[data-bar]", "Thumbs up").textContent).toBe("👍");
+
+  await pressIn("[data-bar]", "Add reaction");
+  await pressIn('[aria-label="Quick reactions"]', "thumbs up");
+  expect(doors.react).not.toHaveBeenCalled();
+
+  await pressIn("[role=toolbar]", "Medium skin tone");
+
+  const toned = {
+    messageId: MESSAGE.id,
+    kind: "thumbsup::skin-tone-4",
+    reacted: true,
+    emoji: "👍🏽",
+  };
+
+  await vi.waitFor(() => expect(doors.react).toHaveBeenCalledExactlyOnceWith(toned));
+  expect(buttonIn("[data-bar]", "Thumbs up").textContent).toBe("👍🏽");
+
+  await pressIn("[data-bar]", "Thumbs up");
+  expect(doors.react).toHaveBeenCalledTimes(2);
+  expect(doors.react).toHaveBeenLastCalledWith(toned);
 });

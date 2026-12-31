@@ -4,7 +4,7 @@ import type { WireValue } from "@repo/wire";
 import type { Effect } from "effect";
 import type { HomeFile, LaunchRefused, MachineLayout } from "../machine/agent-machine.js";
 import { claudeCodeMoments } from "../native-events/claude-code-moments.js";
-import { codexMoments } from "../native-events/codex-moments.js";
+import { codexIdleNotice, codexMoments } from "../native-events/codex-moments.js";
 import { cursorMoments } from "../native-events/cursor-moments.js";
 import { geminiMoments } from "../native-events/gemini-moments.js";
 import type { NativeHeld, NativeMoment } from "../native-events/native-moments.js";
@@ -27,9 +27,6 @@ type AdapterFailure = LaunchRefused | { readonly _tag: string };
 
 export interface LaunchAdapter {
   readonly harness: Harness;
-  readonly sessionsOnDisk: boolean;
-  readonly sessionsInPlace?: true;
-  readonly cutsSession?: false;
   readonly launch: (
     agent: Agent,
     layout: MachineLayout,
@@ -49,15 +46,21 @@ export interface LaunchAdapter {
   readonly heldAsWords?: (text: string) => boolean;
 }
 
+export interface HarnessReading {
+  readonly reader: NativeReader;
+  readonly idleNotice?: ((message: WireValue) => string | undefined) | undefined;
+}
+
 export const HARNESS_ADAPTERS = {
   [RUNNER_HARNESS.CLAUDE_CODE]: { adapter: claudeCodeAdapter, reader: claudeCodeMoments },
-  [RUNNER_HARNESS.CODEX]: { adapter: codexAdapter, reader: codexMoments },
+  [RUNNER_HARNESS.CODEX]: {
+    adapter: codexAdapter,
+    reader: codexMoments,
+    idleNotice: codexIdleNotice,
+  },
   [RUNNER_HARNESS.CURSOR]: { adapter: cursorAdapter, reader: cursorMoments },
   [RUNNER_HARNESS.GEMINI]: { adapter: geminiAdapter, reader: geminiMoments },
 } as const satisfies Record<
   Harness,
-  {
-    readonly adapter: (options: RunnerSessionsOptions) => LaunchAdapter;
-    readonly reader: NativeReader;
-  }
+  HarnessReading & { readonly adapter: (options: RunnerSessionsOptions) => LaunchAdapter }
 >;

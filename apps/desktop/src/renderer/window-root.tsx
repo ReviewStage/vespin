@@ -1,5 +1,7 @@
 import { SURFACE_PLATFORM } from "@repo/features/surface-open";
-import { ACT_PORT, type PreloadBridge } from "@repo/host/bridge";
+import { checkedBridge, type MainBridge } from "@repo/host/bridge";
+import { WINDOW_LINE } from "@repo/host/bridge-channels";
+import { portTable, told } from "@repo/host/port-table";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
@@ -19,7 +21,7 @@ import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
 import type { ReactNode } from "react";
-import type { RendererClient } from "../renderer-client";
+import type { WindowLineAnswers } from "../window-line";
 import { DESKTOP_PLATFORM } from "./desktop-platform";
 import { BLANK_WINDOW, startDesktopSentry } from "./desktop-sentry";
 import { createReportingRoot, reloadWindow, WINDOW_FAILED } from "./desktop-sentry-root";
@@ -35,19 +37,26 @@ export function mountWindow(
 ): void {
   if (timing.timesStart) markWindowStart();
 
-  const preloadWindow: Window & {
-    readonly appBridge?: PreloadBridge;
-    readonly rendererClient?: RendererClient;
-  } = window;
-
-  const { rendererClient } = preloadWindow;
+  const preloadWindow: Window & { readonly appBridge?: MainBridge } = window;
 
   if (preloadWindow.appBridge === undefined) throw new Error("The preload's bridge is missing");
   const actPortChannel = new MessageChannel();
-  window.postMessage(ACT_PORT.REQUEST, "*", [actPortChannel.port2]);
+  const lineChannel = new MessageChannel();
+  window.postMessage(WINDOW_LINE, "*", [lineChannel.port2, actPortChannel.port2]);
   installActPort(actPortChannel.port1);
   const pushes = openPushStream(actPort());
-  const bridge = { ...preloadWindow.appBridge, ...pushes.listeners };
+  const line = portTable<WindowLineAnswers>(lineChannel.port1);
+
+  const bridge = {
+    ...checkedBridge({
+      ...preloadWindow.appBridge,
+      requestAppState: () => line.requestAppState([]),
+      pageTaskList: (...args) => told(line.pageTaskList(args)),
+      wantTaskListRows: (...args) => told(line.wantTaskListRows(args)),
+    }),
+    ...pushes.listeners,
+  };
+
   installAppBridge(bridge);
   installAppPlatform(DESKTOP_PLATFORM);
 
@@ -76,17 +85,12 @@ export function mountWindow(
     try {
       await pushes.opened;
 
-      if (rendererClient !== undefined) {
-        const { openRendererClient } = await import("./renderer-client");
-        await openRendererClient(rendererClient, bridge);
-      }
-
       const following = followAppState(queryClient);
       stopFollowing = following.stop;
       taskList = following.taskList;
       await following.written;
 
-      if (rendererClient === undefined) forgetRendererClientSignedOut(queryClient);
+      forgetRendererClientSignedOut(queryClient);
     } catch (error) {
       stopFollowing();
       console.error("The window's state could not be read; its surface is not drawn.", error);

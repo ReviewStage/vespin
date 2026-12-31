@@ -2,14 +2,17 @@ import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
   effortLabel,
   effortsOf,
   FAST_WORD,
+  longWindowNote,
   SPEED_LABEL,
   SPEED_WORD,
+  windowLabel,
   windowOf,
   withoutPersistent,
 } from "@repo/features/model-effort";
@@ -45,18 +48,16 @@ import {
   WORKING_STYLE,
   type WorkingStyle,
 } from "@repo/settings";
-import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   AutonomousStyleIcon,
   BalancedStyleIcon,
-  CHOICE_BAR_LOOK,
   CheckWithMeIcon,
-  ChoiceBar,
-  SavedTick,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
+  SettingsGroup,
   SettingsLine,
-  SettingsRow,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsSection,
@@ -80,16 +81,15 @@ import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
   FAST_ACCESS_URL,
-  longWindowNote,
   modelConnectFailure,
   modelLabel,
   unrunnableChoice,
-  windowLabel,
 } from "../tasks/agent-model.js";
 import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection, WorkspaceApiKeysSection } from "./agent-auth-section.js";
+import { ChoiceRow } from "./choice-row.js";
 import { ReadFailed } from "./marks.js";
 import { PickerRow } from "./picker-row.js";
 import { type RowWrite, rowWrite } from "./row-write.js";
@@ -112,7 +112,7 @@ const DEFAULT_SKELETON: readonly SettingsRowSkeletonLayout[] = [
 
 const FAST_ACCESS_WORD = "Request access";
 
-const PROVIDERS_CAPTION = "Plans and API keys are used in the order listed.";
+const PROVIDERS_CAPTION = "Only your agents and managers use these, in the order listed.";
 
 function choiceRefused<Answer extends object>(answer: Answer): string | undefined {
   return "failure" in answer ? PAGE_LINE.WRITE_FAILED : undefined;
@@ -167,8 +167,7 @@ function DefaultRows({
   const read = readModelChoice(models ?? [], choice.model);
   const base = offeredModels(models ?? []).find((each) => each.model.id === read.base);
 
-  const fastNote =
-    base === undefined ? undefined : fastRestingNote(base.model.id, base, models ?? []);
+  const fastNote = fastRestingNote(base);
 
   const fastAskable = base?.model.fastNotEnabled === true && ownKeys.has(MODEL_PROVIDER.ANTHROPIC);
   const openLink = useOpenLink();
@@ -214,28 +213,21 @@ function DefaultRows({
         }}
       />
       {base?.ultrafast !== undefined ? (
-        <SettingsRow
+        <ChoiceRow
           label={SPEED_LABEL}
-          adornment={<SavedTick saves={speedWrite.savedAt} />}
+          saves={speedWrite.savedAt}
           error={refusalShown(speedWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
-        >
-          {() => (
-            <ChoiceBar
-              label={SPEED_LABEL}
-              items={speedsOf(base).map((speed) => ({ value: speed, label: SPEED_WORD[speed] }))}
-              value={read.speed}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              {...searchAnchorProps(SETTINGS_SEARCH_ROW.AGENT_FAST)}
-              onChange={(speed) => {
-                const missing = modelConnectFailure(base.model);
+          items={speedsOf(base).map((speed) => ({ value: speed, label: SPEED_WORD[speed] }))}
+          value={read.speed}
+          anchor={SETTINGS_SEARCH_ROW.AGENT_FAST}
+          onChange={(speed) => {
+            const missing = modelConnectFailure(base.model);
 
-                if (missing !== undefined) return remedy(missing)?.();
-                speedWrite.run(choiceAt(choiceModelId(base, speed)));
-              }}
-            />
-          )}
-        </SettingsRow>
-      ) : (
+            if (missing !== undefined) return remedy(missing)?.();
+            speedWrite.run(choiceAt(choiceModelId(base, speed)));
+          }}
+        />
+      ) : base?.fast === undefined && fastNote === undefined ? null : (
         <SwitchRow
           label={FAST_WORD}
           detail={
@@ -275,42 +267,28 @@ function DefaultRows({
           }}
         />
       )}
-      <SettingsRow
+      <ChoiceRow
         label="Effort"
-        adornment={<SavedTick saves={effortWrite.savedAt} />}
+        saves={effortWrite.savedAt}
         error={refusalShown(effortWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
-      >
-        {() => (
-          <ChoiceBar
-            label="Effort"
-            items={efforts.map((effort) => ({ value: effort, label: effortLabel(effort) }))}
-            value={choice.effort}
-            look={CHOICE_BAR_LOOK.SEGMENTED}
-            {...searchAnchorProps(SETTINGS_SEARCH_ROW.AGENT_EFFORT)}
-            onChange={(effort) => effortWrite.run({ ...choice, effort })}
-          />
-        )}
-      </SettingsRow>
+        items={efforts.map((effort) => ({ value: effort, label: effortLabel(effort) }))}
+        value={choice.effort}
+        anchor={SETTINGS_SEARCH_ROW.AGENT_EFFORT}
+        onChange={(effort) => effortWrite.run({ ...choice, effort })}
+      />
       {windows === undefined ? null : (
-        <SettingsRow
-          label="Context"
-          adornment={<SavedTick saves={contextWrite.savedAt} />}
-          description={longWindowNote(windows)}
+        <ChoiceRow
+          label={CONTEXT_WORD}
+          detail={longWindowNote(windows)}
+          saves={contextWrite.savedAt}
           error={refusalShown(contextWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
-        >
-          {() => (
-            <ChoiceBar
-              label="Context"
-              items={[
-                { value: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
-                { value: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
-              ]}
-              value={window}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              onChange={(each) => contextWrite.run(choiceOn(models ?? [], choice, each))}
-            />
-          )}
-        </SettingsRow>
+          items={[
+            { value: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
+            { value: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
+          ]}
+          value={window}
+          onChange={(each) => contextWrite.run(choiceOn(models ?? [], choice, each))}
+        />
       )}
     </>
   );
@@ -426,17 +404,19 @@ export function AgentsPage({
 
   return (
     <>
-      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
-      <SettingsSection
-        {...settingsSectionHead(SECTION.PROVIDERS)}
-        caption={PROVIDERS_CAPTION}
-        frame={SETTINGS_SECTION_FRAME.NONE}
-      >
-        <AgentAuthSection signedIn={signedIn} />
-      </SettingsSection>
+      <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
+        <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
+        <SettingsSection
+          {...settingsSectionHead(SECTION.PROVIDERS)}
+          caption={PROVIDERS_CAPTION}
+          frame={SETTINGS_SECTION_FRAME.NONE}
+        >
+          <AgentAuthSection signedIn={signedIn} />
+        </SettingsSection>
+        {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
+        {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
+      </SettingsGroup>
       <WorkspaceApiKeysSection signedIn={signedIn} />
-      {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
-      {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
     </>
   );
 }

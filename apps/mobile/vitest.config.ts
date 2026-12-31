@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  resolve: { dedupe: ["react", "@tanstack/react-query", "@tanstack/react-db"] },
   test: {
     name: "mobile",
     alias: [

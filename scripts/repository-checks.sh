@@ -88,6 +88,8 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ]; then
   git -C "$APP_REPO_ROOT" fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
   export FETCHED_READS_BASE="${FETCHED_READS_BASE:-$GITHUB_SHA^1}"
   export OVERLAY_BASELINE_BASE="${OVERLAY_BASELINE_BASE:-$GITHUB_SHA^1}"
+  export HOST_DATA_BASELINE_BASE="${HOST_DATA_BASELINE_BASE:-$GITHUB_SHA^1}"
+  export LINT_BASELINES_BASE="${LINT_BASELINES_BASE:-$GITHUB_SHA^1}"
   export HOOK_DEPS_BASELINE_BASE="${HOOK_DEPS_BASELINE_BASE:-$GITHUB_SHA^1}"
   export PACKAGE_LAYERS_BASELINE_BASE="${PACKAGE_LAYERS_BASELINE_BASE:-$GITHUB_SHA^1}"
   export CONTRACT_SHAPE_TAGS_BASE="${CONTRACT_SHAPE_TAGS_BASE:-$GITHUB_SHA^1}"
@@ -249,13 +251,13 @@ sandbox_sdk_names() {
 sandbox_sdk_escapes=$(
     sandbox_sdk_names '"@computesdk/' 'packages/sandbox/src/provider/'
     sandbox_sdk_names '"computesdk"' 'packages/sandbox/src/'
-    sandbox_sdk_names '"@vercel/oidc"' 'packages/sandbox/src/(provider|vercel-usage)/'
-    sandbox_sdk_names '"@vercel/sandbox"' '(tools/claude-code-probe/|packages/sandbox/src/(provider|vercel-usage)/)'
+    sandbox_sdk_names '"@vercel/oidc"' 'packages/sandbox/src/provider/'
+    sandbox_sdk_names '"@vercel/sandbox"' '(tools/claude-code-probe/|packages/sandbox/src/provider/)'
 )
 sandbox_repository_reaches=$(grep -rnoE --include='*.ts' '(from|import) "@repo/[a-z-]+' \
     "$APP_REPO_ROOT/packages/sandbox/src" | grep -v '"@repo/wire$' || true)
 if [[ -n "$sandbox_sdk_escapes" || -n "$sandbox_repository_reaches" ]]; then
-    printf 'error: only packages/sandbox/src/provider/ names a ComputeSDK provider, only packages/sandbox/src/ names computesdk, only its provider/ and vercel-usage/ name @vercel/oidc, only its provider/ and vercel-usage/ and tools/claude-code-probe/ name @vercel/sandbox, and @repo/sandbox reaches no workspace package but @repo/wire:\n%s%s\n' \
+    printf 'error: only packages/sandbox/src/provider/ names a ComputeSDK provider, only packages/sandbox/src/ names computesdk, only its provider/ names @vercel/oidc, only its provider/ and tools/claude-code-probe/ name @vercel/sandbox, and @repo/sandbox reaches no workspace package but @repo/wire:\n%s%s\n' \
         "${sandbox_sdk_escapes:+$sandbox_sdk_escapes$'\n'}" "$sandbox_repository_reaches" >&2
     exit 1
 fi
@@ -415,7 +417,7 @@ check node --input-type=module -e '
       ])
       .join("|"),
   );
-  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|documentPickerWasCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in|\bcancelled\(\)|\backnowledgement_delay_ms\b/g;
+  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|documentPickerWasCancelled|tasks\.colourCode|@img\/colour|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in|\bcancelled\(\)|\backnowledgement_delay_ms\b/g;
   const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/device\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");

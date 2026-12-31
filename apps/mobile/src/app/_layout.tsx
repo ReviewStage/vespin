@@ -4,18 +4,24 @@ import {
   type BrandColors,
   ChipMarkProvider,
   ChipNamesProvider,
+  EmojiTonesProvider,
   KeepingProvider,
   KeyHeardContext,
+  LinkedMessagesProvider,
   LinkStandingsProvider,
   RowPickContext,
   useColors,
+  WindowDimensionsProvider,
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
+import { useToneMemory } from "../agents/emoji-tones.js";
+import { AppTheme } from "../app-theme.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
+import { FocusRemoval } from "../focus-removal.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { InboxFeedProvider } from "../inbox/use-inbox-feed.js";
@@ -23,7 +29,7 @@ import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
-import { useListStandsAside } from "../place-standing.js";
+import { ListAsideKeeper, useListStandsAside } from "../place-standing.js";
 import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
@@ -35,17 +41,18 @@ import { useAppSidebar } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import {
   keepSplitHost,
+  PushedPageKeeper,
   SplitSidebarProvider,
   showPickedPage,
   useColumnWidths,
   usePlacesStanding,
   useSheetCovers,
-  useShowPushedPage,
   useSplitSidebar,
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
 import { useAppLinkStandings } from "../tasks/link-standings.js";
+import { useLinkedMessage } from "../tasks/linked-messages.js";
 import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { UnderOfflineStrip } from "../under-offline-strip.js";
@@ -115,7 +122,6 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   const sidebar = useSplitSidebar(listAside);
   const inspector = useInspectorProps();
   const widths = useColumnWidths(listAside);
-  useShowPushedPage();
 
   useEffect(() => {
     if (!placesStand) showPickedPage();
@@ -133,6 +139,8 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
 
   return (
     <SplitSidebarProvider sidebar={sidebar}>
+      <PushedPageKeeper />
+      <ListAsideKeeper />
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -178,6 +186,10 @@ function ChipMarks({ children }: { readonly children: ReactNode }) {
   return <ChipMarkProvider markOf={useChipMarks()}>{children}</ChipMarkProvider>;
 }
 
+function EmojiTones({ children }: { readonly children: ReactNode }) {
+  return <EmojiTonesProvider memory={useToneMemory()}>{children}</EmojiTonesProvider>;
+}
+
 function KeptScreens() {
   useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
   useEffect(timeFirstFrame, []);
@@ -187,17 +199,21 @@ function KeptScreens() {
       <ChipMarks>
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
-            <RowPickContext value={notePick}>
-              <KeyHeardContext value={noteKey}>
-                <MentionSourceProvider>
-                  <AgentListProvider>
-                    <InboxFeedProvider>
-                      <AppFrame />
-                    </InboxFeedProvider>
-                  </AgentListProvider>
-                </MentionSourceProvider>
-              </KeyHeardContext>
-            </RowPickContext>
+            <LinkedMessagesProvider useLinked={useLinkedMessage}>
+              <RowPickContext value={notePick}>
+                <KeyHeardContext value={noteKey}>
+                  <EmojiTones>
+                    <MentionSourceProvider>
+                      <AgentListProvider>
+                        <InboxFeedProvider>
+                          <AppFrame />
+                        </InboxFeedProvider>
+                      </AgentListProvider>
+                    </MentionSourceProvider>
+                  </EmojiTones>
+                </KeyHeardContext>
+              </RowPickContext>
+            </LinkedMessagesProvider>
           </ChipNamesProvider>
         </AppIconAskProvider>
       </ChipMarks>
@@ -213,19 +229,23 @@ function RootLayout() {
 
   return (
     <ThemeProvider value={theme}>
-      <HostProvider>
-        <LinkStandingsProvider useStandings={useAppLinkStandings}>
-          <InboxGroupsProvider>
-            <ServiceReachedByPhone>
-              <VoiceCallProvider>
-                <UnderOfflineStrip>
-                  <KeptScreens />
-                </UnderOfflineStrip>
-              </VoiceCallProvider>
-            </ServiceReachedByPhone>
-          </InboxGroupsProvider>
-        </LinkStandingsProvider>
-      </HostProvider>
+      <FocusRemoval />
+      <WindowDimensionsProvider>
+        <HostProvider>
+          <AppTheme />
+          <LinkStandingsProvider useStandings={useAppLinkStandings}>
+            <InboxGroupsProvider>
+              <ServiceReachedByPhone>
+                <VoiceCallProvider>
+                  <UnderOfflineStrip>
+                    <KeptScreens />
+                  </UnderOfflineStrip>
+                </VoiceCallProvider>
+              </ServiceReachedByPhone>
+            </InboxGroupsProvider>
+          </LinkStandingsProvider>
+        </HostProvider>
+      </WindowDimensionsProvider>
     </ThemeProvider>
   );
 }

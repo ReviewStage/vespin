@@ -1,4 +1,5 @@
-import { CATALOG_ID_SEPARATOR, modelLabel } from "./model-label.js";
+import { harnessNameOf } from "./agent-runtime-models.js";
+import { CATALOG_ID_SEPARATOR, modelLabel, providerOf } from "./model-label.js";
 import {
   type CatalogModel,
   MODEL_PROVIDER,
@@ -13,6 +14,8 @@ import { rankedBySearch } from "./search-score.js";
 export const MODELS_NO_MATCH = "No models match";
 
 export const MODELS_SEARCH_PROMPT = "Search models";
+
+export const MORE_MODELS_LABEL = "More models";
 
 const MODEL_VERSION = /\d+(?:\.\d+)*/u;
 
@@ -53,6 +56,7 @@ export interface ModelSearchRow {
 }
 
 export interface SearchableModel {
+  readonly id: string;
   readonly label: string;
   readonly provider: ModelProvider;
   readonly terms?: readonly string[] | undefined;
@@ -217,31 +221,20 @@ export function speedOffer(
 
 const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
 
-export function fastRestingNote(
-  baseId: string,
-  offered: OfferedModel | undefined,
-  models: readonly CatalogModel[],
-): string | undefined {
-  if (offered?.fast !== undefined) return undefined;
-
-  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
-
-  return `No fast version of ${modelLabel(baseId, models)}`;
+export function fastRestingNote(offered: OfferedModel | undefined): string | undefined {
+  return offered?.fast === undefined && offered?.model.fastNotEnabled === true
+    ? FAST_NOT_ENABLED_NOTE
+    : undefined;
 }
 
 type SpeedRead = SpeedOffer | { readonly resting: string };
 
 export function speedRead(models: readonly CatalogModel[], modelId: string): SpeedRead | undefined {
-  if (models.length === 0) return undefined;
   const offer = speedOffer(models, modelId);
 
   if (offer !== undefined) return offer;
 
-  const resting = fastRestingNote(
-    readModelChoice(models, modelId).base,
-    offeredModelOf(models, modelId),
-    models,
-  );
+  const resting = fastRestingNote(offeredModelOf(models, modelId));
 
   return resting === undefined ? undefined : { resting };
 }
@@ -251,23 +244,34 @@ export function unsearchedModels(
   chosen: string | undefined,
 ): ReadonlySet<string> {
   const offered = offeredModels(models).map((each) => each.model);
-  const cursor = offered.filter((model) => model.provider === MODEL_PROVIDER.CURSOR);
-  const others = offered.filter((model) => model.provider !== MODEL_PROVIDER.CURSOR);
-  const featured = others.filter((model) => model.featured === true);
+  const featured = offered.filter((model) => model.featured === true);
   const led = new Set(featured.map((model) => model.provider));
   const listed = [...featured];
 
-  for (const model of others) {
+  for (const model of offered) {
     if (led.has(model.provider)) continue;
     led.add(model.provider);
     listed.push(model);
   }
 
-  return new Set([
-    ...listed.map((model) => model.id),
-    ...cursor.map((model) => model.id),
-    ...(chosen === undefined ? [] : [chosen]),
-  ]);
+  return new Set([...listed.map((model) => model.id), ...(chosen === undefined ? [] : [chosen])]);
+}
+
+export interface UnlistedModel {
+  readonly id: string;
+  readonly label: string;
+  readonly provider: ModelProvider | undefined;
+}
+
+export function unlistedModel(
+  models: readonly CatalogModel[],
+  saved: string,
+): UnlistedModel | undefined {
+  const { base } = readModelChoice(models, saved);
+
+  return offeredModels(models).some(({ model }) => model.id === base)
+    ? undefined
+    : { id: base, label: modelLabel(base, models), provider: providerOf(base) };
 }
 
 export function modelSearchRows(
@@ -296,6 +300,32 @@ export function matchingModels<Model extends SearchableModel>(
 
   return rankedBySearch(rows, query, ({ model }) => ({
     label: model.label,
-    keywords: model.terms,
+    keywords: [harnessNameOf(model.provider), model.id, ...(model.terms ?? [])],
   })).map(({ model }) => model);
+}
+
+export interface ProviderModels<Row> {
+  readonly provider: ModelProvider;
+  readonly models: readonly Row[];
+}
+
+export function modelsByProvider<Row extends SearchableModel>(
+  models: readonly Row[],
+): readonly ProviderModels<Row>[] {
+  const groups = new Map<ModelProvider, Row[]>();
+
+  for (const model of models) {
+    const group = groups.get(model.provider);
+
+    if (group === undefined) groups.set(model.provider, [model]);
+    else group.push(model);
+  }
+
+  return [...groups].map(([provider, found]) => ({ provider, models: found }));
+}
+
+export function moreModels<Row extends SearchableModel>(
+  models: readonly Row[],
+): readonly ProviderModels<Row>[] {
+  return models.some((model) => model.searchOnly === true) ? modelsByProvider(models) : [];
 }

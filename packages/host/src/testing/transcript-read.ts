@@ -3,6 +3,7 @@ import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import type { AgentOlderAnswer } from "@repo/features/agent-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
+  heldReplyOf,
   keptWindowMessages,
   type TranscriptWindowPartRow,
   type TranscriptWindowRow,
@@ -49,11 +50,11 @@ export function windowRow(agentId: string, seq: number, partCount = 1): Transcri
   };
 }
 
-function partRow(messageId: string): TranscriptWindowPartRow {
+function partRow(messageId: string, text = messageId, index = 0): TranscriptWindowPartRow {
   return {
     messageId,
-    index: 0,
-    part: { type: "text", text: messageId },
+    index,
+    part: { type: "text", text },
     cutField: null,
     bytes: null,
     head: null,
@@ -65,20 +66,32 @@ function query(
   rows: readonly unknown[],
   digest: string,
   cursor: NonNullable<SealedLiveQueryWire["cursor"]>,
+  snapshot = "1:1:",
 ) {
   return {
     capability: LIVE_POLL_URL,
     queryFingerprint: LIVE_POLL_URL,
     expiresAt: 0,
     digest,
+    snapshot,
     rows,
     cursor,
   };
 }
 
+interface SaidPart {
+  readonly text: string;
+  readonly hidden: boolean;
+}
+
+interface WrittenPart extends SaidPart {
+  readonly writtenBy: number;
+}
+
 interface Served {
   readonly row: TranscriptWindowRow;
   readonly revision: number;
+  readonly parts?: readonly WrittenPart[];
 }
 
 export function transcriptRead() {
@@ -87,6 +100,9 @@ export function transcriptRead() {
   const refused = new Set<string>();
   const refusedCalls = new Set<string>();
   const asked: string[] = [];
+  const sent: string[][] = [];
+  let transactions = 1;
+  let readsHeld = true;
   const versions = new Map<string, number>();
   let moved = Deferred.makeUnsafe<void>();
   const versionOf = (agentId: string) => String(versions.get(agentId) ?? 0);
@@ -113,6 +129,7 @@ export function transcriptRead() {
     agentId: string,
     cursor: string,
     callId: string | undefined,
+    named: string,
   ): TurnsAnswer | LiveFailure => {
     if (refused.has(agentId) || (callId !== undefined && refusedCalls.has(callId))) {
       return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
@@ -124,13 +141,34 @@ export function transcriptRead() {
     const top = Math.max(0, ...rows.map(({ row }) => row.seq));
     const newest = Math.max(0, ...rows.map((each) => each.revision));
 
-    const window = rows
+    const answered = rows
       .filter((each) => whole || each.row.seq > seq || each.revision > revision)
-      .map(({ row }) => row)
-      .toSorted((one, other) => other.seq - one.seq)
+      .toSorted((one, other) => other.row.seq - one.row.seq)
       .slice(0, WINDOW);
 
-    const parts = window.map((row) => partRow(row.id));
+    const held = readsHeld && !whole ? heldReplyOf(named) : undefined;
+
+    const window = answered.map(({ row, parts }) => ({
+      ...row,
+      ...(readsHeld && { places: parts?.length ?? row.partCount }),
+    }));
+
+    const written = answered.flatMap(
+      ({ row, parts = [{ text: row.id, hidden: false, writtenBy: 0 }] }) =>
+        parts
+          .flatMap((part, place) => (part.hidden ? [] : [{ ...part, place }]))
+          .map((part, index) => ({ ...part, index, row }))
+          .filter(
+            ({ index, place, writtenBy }) =>
+              held?.messageId !== row.id || index !== place || writtenBy >= Number(held.lowestOpen),
+          ),
+    );
+
+    const parts = written.map(({ row, text, index }) => partRow(row.id, text, index));
+
+    if (answered.length > 0) sent.push(written.map(({ text }) => text));
+    transactions += 1;
+    const snapshot = `${transactions}:${transactions}:`;
     const at = { next: `${top}:${newest}`, ...(whole ? undefined : { past: cursor }) };
     const digest = versionOf(agentId);
     const head = heads.get(agentId);
@@ -141,7 +179,7 @@ export function transcriptRead() {
       queries: {
         messages: { capability: LIVE_POLL_URL, queryFingerprint: LIVE_POLL_URL, expiresAt: 0 },
         window: query(window, digest, at),
-        windowParts: query(parts, digest, at),
+        windowParts: query(parts, digest, at, snapshot),
         turns: query(turnsOf(agentId), digest, at),
         conversation: query([], digest, at),
         agent: query([], digest, at),
@@ -155,6 +193,7 @@ export function transcriptRead() {
     poll,
     after,
     cursor,
+    held: named,
   }: TurnsSeal): Effect.Effect<TurnsAnswer | LiveFailure> =>
     Effect.suspend(() => {
       if (!poll) asked.push(cursor);
@@ -164,10 +203,13 @@ export function transcriptRead() {
         after !== undefined &&
         after.split(",").every((each) => each === versionOf(key.agentId))
       ) {
-        return Effect.andThen(Deferred.await(moved), seal({ key, poll, after, cursor }));
+        return Effect.andThen(
+          Deferred.await(moved),
+          seal({ key, poll, after, cursor, held: named }),
+        );
       }
 
-      return Effect.succeed(answer(key.agentId, cursor, key.callId));
+      return Effect.succeed(answer(key.agentId, cursor, key.callId, named));
     });
 
   const pages: string[] = [];
@@ -217,6 +259,33 @@ export function transcriptRead() {
   return {
     asked,
     pages,
+    sent,
+    ignoreHeld: () => {
+      readsHeld = false;
+    },
+    say: (agentId: string, id: string, said: readonly SaidPart[]) => {
+      const revision = revised(agentId) + 1;
+
+      served.set(
+        agentId,
+        (served.get(agentId) ?? []).map((each) => {
+          if (each.row.id !== id) return each;
+
+          const parts = said.map((part, place) => {
+            const was = each.parts?.[place];
+
+            return was !== undefined && was.text === part.text && was.hidden === part.hidden
+              ? was
+              : { ...part, writtenBy: transactions };
+          });
+
+          const partCount = parts.filter(({ hidden }) => !hidden).length;
+
+          return { row: { ...each.row, partCount }, revision, parts };
+        }),
+      );
+      wake(agentId);
+    },
     serve: (agentId: string, rows: readonly TranscriptWindowRow[]) => {
       const held = new Map((served.get(agentId) ?? []).map((each) => [each.row.id, each]));
       let revision = revised(agentId);

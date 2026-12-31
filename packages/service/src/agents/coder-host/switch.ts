@@ -1,7 +1,8 @@
-import type { Harness } from "@repo/agent-runner/protocol";
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
+  nativeRouteOfReached,
   readAgent,
   readAgentRouting,
   readNativeHanded,
@@ -23,6 +24,7 @@ import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { turnOpeningLine, turnWaitingLines } from "@repo/database/models/writer";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_GOAL_STATE, readGoal } from "@repo/features/agent-goal-model";
+import { runtimeModels } from "@repo/features/agent-runtime-models";
 import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
   AGENT_BOUNDS,
@@ -47,7 +49,7 @@ import {
   localAgentRefused,
 } from "../../http/http-effect.js";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
-import { providerModelOf } from "../../providers/model-catalog.js";
+import { type OfferedModel, providerModelOf } from "../../providers/model-catalog.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
 import {
   AgentApiKeyUnreadable,
@@ -246,6 +248,85 @@ const switchCounted = (agent: Agent, from: Harness, pending: PendingSwitch) =>
     );
   });
 
+interface SwitchBlocked {
+  readonly reason: Refusal;
+  readonly refusal: HostedRefusal;
+}
+
+const GOAL_BLOCKED: SwitchBlocked = {
+  reason: SERVER_SWITCH_REFUSAL.GOAL_RUNNING,
+  refusal: HOSTED_REFUSAL.AGENT_NOT_READY,
+};
+
+const harnessBlocked = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  to: Harness,
+  model: string,
+): Effect.fn.Return<SwitchBlocked | undefined, StoreFailure, DatabaseServices> {
+  if (!runtimeTakesMode(to, permissionModeOf(agent))) {
+    return { reason: SERVER_SWITCH_REFUSAL.MODE, refusal: HOSTED_REFUSAL.PERMISSION_MODE_REFUSED };
+  }
+
+  if (!runsInSandbox(agent)) {
+    const lacks = yield* deviceHarnessRefusal(agent.userId, agent.deviceId ?? "", to);
+
+    return lacks === undefined
+      ? undefined
+      : { reason: SERVER_SWITCH_REFUSAL.MAC, refusal: localAgentRefused(lacks) };
+  }
+
+  const paid = yield* Effect.result(
+    placedRuntimeChoice(agent.userId, agent.organizationId, model, undefined, agent),
+  );
+
+  if (Result.isSuccess(paid)) return undefined;
+  const { failure } = paid;
+
+  if (failure instanceof AgentApiKeyUnreadable) {
+    return {
+      reason: SERVER_SWITCH_REFUSAL.NO_PAYER,
+      refusal: HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE,
+    };
+  }
+
+  if (failure instanceof AgentCredentialMissing) {
+    return {
+      reason: SERVER_SWITCH_REFUSAL.NO_PAYER,
+      refusal: credentialMissing(failure.provider),
+    };
+  }
+
+  return yield* Effect.fail(failure);
+});
+
+export const movableModels = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  offered: readonly OfferedModel[],
+): Effect.fn.Return<readonly OfferedModel[], StoreFailure, DatabaseServices> {
+  const route = Option.getOrUndefined(yield* nativeRouteOfReached(agent.conversationId));
+  const own = runtimeModels(offered, route?.runtime, route?.payer);
+  const from = harnessOf(route?.runtime);
+
+  if (from === undefined || agent.archivedAt !== null || (yield* goalRunning(agent, from))) {
+    return own;
+  }
+
+  const others = yield* Effect.forEach(
+    Object.values(RUNNER_HARNESS).filter((harness) => harness !== from),
+    (to) =>
+      Effect.gen(function* () {
+        const models = runtimeModels(offered, to);
+        const [first] = models;
+
+        if (first === undefined) return [];
+
+        return (yield* harnessBlocked(agent, to, first.id)) === undefined ? models : [];
+      }),
+  );
+
+  return [...own, ...others.flat()];
+});
+
 export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(function* <R>(
   account: string,
   agent: Agent,
@@ -270,7 +351,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     machine: agent.machine ?? AGENT_MACHINE.VERCEL,
   };
 
-  const refused = (reason: Refusal, refusal: HostedRefusal) =>
+  const refused = ({ reason, refusal }: SwitchBlocked) =>
     Effect.andThen(
       recordServerEvent(
         SERVER_EVENT.AGENT_HARNESS_SWITCH,
@@ -280,43 +361,11 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
       Effect.fail(refusal),
     );
 
-  if (!runtimeTakesMode(to, permissionModeOf(agent))) {
-    return yield* refused(SERVER_SWITCH_REFUSAL.MODE, HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
-  }
+  const blocked =
+    (yield* hostedStoreOrUnavailable(harnessBlocked(agent, to, choice.model))) ??
+    ((yield* hostedStoreOrUnavailable(goalRunning(agent, from))) ? GOAL_BLOCKED : undefined);
 
-  if (!runsInSandbox(agent)) {
-    const lacks = yield* hostedStoreOrUnavailable(
-      deviceHarnessRefusal(agent.userId, agent.deviceId ?? "", to),
-    );
-
-    if (lacks !== undefined)
-      return yield* refused(SERVER_SWITCH_REFUSAL.MAC, localAgentRefused(lacks));
-  } else {
-    const paid = yield* Effect.result(
-      placedRuntimeChoice(agent.userId, agent.organizationId, choice.model, undefined, agent),
-    );
-
-    if (Result.isFailure(paid)) {
-      const failure = paid.failure;
-
-      if (failure instanceof AgentApiKeyUnreadable) {
-        return yield* refused(
-          SERVER_SWITCH_REFUSAL.NO_PAYER,
-          HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE,
-        );
-      }
-
-      if (!(failure instanceof AgentCredentialMissing)) {
-        return yield* hostedStoreOrUnavailable(Effect.fail(failure));
-      }
-
-      return yield* refused(SERVER_SWITCH_REFUSAL.NO_PAYER, credentialMissing(failure.provider));
-    }
-  }
-
-  if (yield* hostedStoreOrUnavailable(goalRunning(agent, from))) {
-    return yield* refused(SERVER_SWITCH_REFUSAL.GOAL_RUNNING, HOSTED_REFUSAL.AGENT_NOT_READY);
-  }
+  if (blocked !== undefined) return yield* refused(blocked);
 
   const pending: PendingSwitch = { to, choice, account };
 

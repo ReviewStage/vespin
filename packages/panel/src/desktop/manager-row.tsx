@@ -4,8 +4,8 @@ import type { ListRowFold, ListRowNest, ListRowShortcut } from "@repo/ui";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
-import type { MenuEntry } from "./action-menu.js";
 import { AgentListRow, type AgentRowLook } from "./agent-list-row.js";
 import type { ChosenRows } from "./tasks-selection.js";
 
@@ -24,7 +24,6 @@ export const ManagerRow = memo(function ManagerRow({
   depth,
   fold,
   look,
-  work,
   shortcut,
   onOpen,
 }: {
@@ -40,17 +39,18 @@ export const ManagerRow = memo(function ManagerRow({
   depth?: number | undefined;
   fold?: ListRowFold | undefined;
   look: AgentRowLook;
-  work?: readonly MenuEntry[] | undefined;
   shortcut?: ListRowShortcut | undefined;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const at = agentLastMovedAt(agent);
 
-  const subject = listedRowSubject(agent, at, {
-    models: agents.models,
-    me,
-    pullRequests: NO_PULL_REQUESTS,
-  });
+  const subject = listedRowSubject(
+    agent,
+    at,
+    { models: agents.models, me, pullRequests: NO_PULL_REQUESTS },
+    nameOf,
+  );
 
   return (
     <AgentListRow
@@ -66,7 +66,6 @@ export const ManagerRow = memo(function ManagerRow({
       nest={nest}
       depth={depth}
       fold={fold}
-      work={work}
       more={more}
       current={current}
       runsOn={false}

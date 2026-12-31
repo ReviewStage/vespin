@@ -107,7 +107,7 @@ import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
 import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
-import { useNamesOf, useWordTargets } from "./use-known-names.js";
+import { useNamesOf, useWordTarget } from "./use-known-names.js";
 import {
   chipWhere,
   useLinkStanding,
@@ -509,8 +509,7 @@ function OpenMentionChip({
 
   const section = mention.kind === MENTION_KIND.SECTION ? mention : undefined;
   const heading = useSectionHeading(section?.taskId, section?.anchor ?? "");
-  const keys = useWordTargets();
-  const keyTarget = keys.get(written);
+  const keyTarget = useWordTarget(written);
 
   const keyNames =
     keyTarget === undefined ? undefined : decodeMention(keyTarget, doors.place.repository);
@@ -743,6 +742,7 @@ interface PlaceChipProps {
   doors: MentionDoors;
   read?: ((known: KnownNames) => KnownNames) | undefined;
   drawnLabel?: ReactNode;
+  drawnGlyph?: ReactNode;
   carded?: boolean;
 }
 
@@ -765,6 +765,7 @@ function OpenPlaceChip({
   doors,
   read,
   drawnLabel: written,
+  drawnGlyph,
   carded = true,
   reach,
 }: PlaceChipProps & { reach: ChipReach }): React.JSX.Element {
@@ -796,7 +797,7 @@ function OpenPlaceChip({
   return (
     <InlineRef
       look={INLINE_REF_LOOK.PILL}
-      glyph={glyph}
+      glyph={reach === CHIP_REACH.OPEN ? (drawnGlyph ?? glyph) : glyph}
       kind={entityWordHeard(entityOfDestination(place).kind, name)}
       label={name}
       drawnLabel={drawnLabel}
@@ -1060,6 +1061,26 @@ export function drawnLinkChip(
   );
 }
 
+export function glyphLinkChip(
+  href: string,
+  label: string,
+  drawnGlyph: ReactNode,
+  doors: MentionDoors,
+): React.JSX.Element | undefined {
+  const chip = chipOfLink(href, label, doors, {
+    at: undefined,
+    after: undefined,
+    drawnLabel: undefined,
+    drawnGlyph,
+  });
+
+  return chip === undefined ? undefined : (
+    <WrittenAs label={label} href={href}>
+      {chip}
+    </WrittenAs>
+  );
+}
+
 export function fileChip(written: string, doors: MentionDoors, state?: ReactNode): ReactNode {
   const repository = doors.place.repository;
   const path = checkoutRelativePath(written, repository);
@@ -1087,13 +1108,14 @@ interface ChipDrawing {
   readonly at: MarkdownSpan | undefined;
   readonly after: ReactNode;
   readonly drawnLabel: ReactNode;
+  readonly drawnGlyph?: ReactNode;
 }
 
 function chipOfLink(
   href: string,
   label: string,
   doors: MentionDoors,
-  { at, after, drawnLabel }: ChipDrawing,
+  { at, after, drawnLabel, drawnGlyph }: ChipDrawing,
 ): React.JSX.Element | undefined {
   const bare = isBareLink(label, href);
   const placed = pageDoors(doors, href);
@@ -1174,6 +1196,7 @@ function chipOfLink(
       label={chip.name}
       doors={placed}
       drawnLabel={drawnLabel}
+      drawnGlyph={drawnGlyph}
     />
   );
 }

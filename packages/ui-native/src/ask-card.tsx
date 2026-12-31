@@ -1,36 +1,4 @@
-import {
-  Divider,
-  HStack,
-  Image,
-  Spacer,
-  Button as SwiftUIButton,
-  TextField,
-  type TextFieldRef,
-  Toolbar,
-  ToolbarItem,
-  useNativeState,
-  VStack,
-  ZStack,
-} from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
-import {
-  accessibilityAddTraits,
-  accessibilityHidden,
-  accessibilityIdentifier,
-  accessibilityLabel,
-  accessibilityValue,
-  buttonStyle,
-  fixedSize,
-  foregroundStyle,
-  frame,
-  hidden,
-  keyboardType,
-  onGeometryChange,
-  padding,
-  textFieldStyle,
-} from "@expo/ui/swift-ui/modifiers";
-import { stepsDoneWords } from "@repo/features/inbox-ask-words";
-import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
+import { ALL_STEPS } from "@repo/features/inbox-draft";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import {
   answerOfBoolean,
@@ -38,41 +6,66 @@ import {
   INBOX_ASK,
   type InboxAsk,
 } from "@repo/features/inbox-wire";
-import { plainWords } from "@repo/features/plain-words";
-import { FIELD_WORDS, SELECTION_WORDS } from "@repo/features/words";
+import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
-import {
-  createContext,
-  Fragment,
-  type ReactNode,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Pressable } from "react-native";
-import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
-import { AskNote } from "./ask-note.js";
-import { RecommendedTag } from "./ask-recommended-tag.js";
-import { BUTTON_LOOK, Button } from "./button.js";
-import { Card, useCardLook } from "./card.js";
-import { font } from "./font.js";
-import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { BUZZ, buzz } from "./haptics.js";
-import { heldValue, useHeldValue } from "./held-value.js";
-import { HostedRoomInset, HostedViews } from "./hosted-views.js";
-import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
-import { PickedCheck } from "./picked-check.js";
-import { replayPrivate } from "./replay-private.js";
-import { useSteppedBack } from "./stepped-back.js";
-import { Text } from "./text.js";
+import { type ComponentRef, Fragment, type ReactNode, useContext, useRef, useState } from "react";
+import { PlatformColor, StyleSheet, TextInput, type TextStyle, View } from "react-native";
+import { useAccessibilitySize, useBoldText } from "./accessibility.js";
+import { ANSWER_FIELD, type AnswerFieldKind, fieldWords } from "./answer-field-model.js";
+import { NativeRecommendedTag } from "./ask-recommended-tag.js";
+import { RowDivider, TickMark } from "./ask-rows.js";
+import { BUTTON_LOOK } from "./button.js";
+import { NativeCard } from "./card.js";
+import { GLYPH, type Glyph } from "./glyph.js";
+import { NativeAskNote } from "./native-ask-note.js";
+import { NativeButton } from "./native-button.js";
+import { NativeGlyph } from "./native-glyph.js";
+import { NativeText as Text } from "./native-text.js";
+import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { ROLE_SIZE, TEXT_FONT, TEXT_SIZE, TYPE_ROLE } from "./tokens/type.js";
+import { TypedFieldContext } from "./typed-field.js";
 
-const ROW_SIDE = { BARE: 0, CARDED: CARD_SIZE.PADDING } as const;
+const LINE_HEIGHT = { HEAD: 22, LABEL: 20, OPTION: 22 } as const;
 
-const ROW_VERTICAL = ROW_INSET.VERTICAL;
+const INPUT_RAMP = { dynamicTypeRamp: TYPE_ROLE.ROW_TITLE } as const;
+
+const LINE_TALL = "\u200B";
+
+const styles = StyleSheet.create({
+  acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.S2 },
+  head: { flexDirection: "row", alignItems: "flex-start", gap: GLYPH_GAP.ROW },
+  onLine: { flexDirection: "row", alignItems: "center" },
+  headType: { fontSize: TEXT_SIZE.HEADLINE, lineHeight: LINE_HEIGHT.HEAD, fontWeight: "600" },
+  headWords: { flexGrow: 1, flexShrink: 1 },
+  fields: { gap: SPACE.S5, marginBottom: -ROW_INSET.VERTICAL },
+  typed: { gap: SPACE.S1, paddingVertical: ROW_INSET.VERTICAL },
+  input: { padding: 0, fontFamily: TEXT_FONT, fontSize: ROLE_SIZE.ROW_TITLE, fontWeight: "400" },
+  boldInput: { fontWeight: "500" },
+  label: { fontSize: ROLE_SIZE.ROW_LINE, lineHeight: LINE_HEIGHT.LABEL, fontWeight: "500" },
+  optional: { fontWeight: "400" },
+  optionsLabel: { paddingTop: ROW_INSET.VERTICAL },
+  option: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: GLYPH_GAP.ROW,
+    paddingVertical: ROW_INSET.VERTICAL,
+  },
+  optionBody: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: SPACE.S2,
+    rowGap: SPACE.S1,
+  },
+  stackedOption: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" },
+  optionMark: { width: MARK_SIZE.LEAD, alignItems: "center" },
+  optionType: { fontSize: ROLE_SIZE.ROW_TITLE, lineHeight: LINE_HEIGHT.OPTION },
+  optionWords: { flexGrow: 1, flexShrink: 1 },
+});
 
 const OPEN_ASK_CARD_ID = "open-ask-card";
 
@@ -85,68 +78,12 @@ export const ASK_GLYPH = {
   [INBOX_ASK.SETUP]: GLYPH.PLUG,
 } as const satisfies Record<InboxAsk["type"], Glyph>;
 
-export const ROW_MARK = {
-  BARE: "bare",
-  TAG: "tag",
-  CHECK: "check",
-  TAGGED_CHECK: "taggedCheck",
-  TICK: "tick",
-} as const;
-
-export type RowMark = (typeof ROW_MARK)[keyof typeof ROW_MARK];
-
-const rowMarkWidths = heldValue<Readonly<Partial<Record<RowMark, number>>>>({});
-
-const AskRowSide = createContext<number>(ROW_SIDE.BARE);
-
-export function useAskRowPadding() {
-  return { horizontal: useContext(AskRowSide), vertical: ROW_VERTICAL };
-}
-
-export function useRowMarkWidth(mark: RowMark, fallback: number) {
-  const width = useHeldValue(rowMarkWidths, (held) => held[mark]) ?? fallback;
-
-  const measure = useMemo(
-    () =>
-      onGeometryChange(({ width: drawn }) => {
-        const held = rowMarkWidths.read();
-
-        if (held[mark] !== drawn) rowMarkWidths.set({ ...held, [mark]: drawn });
-      }),
-    [mark],
-  );
-
-  return { width, measure };
-}
-
-function CardDivider({ inset }: { readonly inset: number }) {
-  return <Divider modifiers={[padding({ leading: inset })]} />;
-}
-
-const TICKED = "ticked";
-
-const ALL_STEPS_HEARD = {
-  [ALL_STEPS.NONE]: undefined,
-  [ALL_STEPS.SOME]: "mixed",
-  [ALL_STEPS.ALL]: TICKED,
-} as const satisfies Record<AllSteps, string | undefined>;
-
-const ALL_STEPS_GLYPH = {
-  [ALL_STEPS.NONE]: GLYPH.ROUND_BOX,
-  [ALL_STEPS.SOME]: GLYPH.ROUND_BOX_MIXED,
-  [ALL_STEPS.ALL]: GLYPH.ROUND_BOX_TICKED,
-} as const satisfies Record<AllSteps, Glyph>;
-
 const KEYBOARD_DONE = "Done";
 
-export const ANSWER_FIELD = {
-  TEXT: "text",
-  NUMBER: "number",
-  SELECT: "select",
-  BOOLEAN: "boolean",
+const DECIMAL_PAD = {
+  keyboardType: "decimal-pad",
+  inputAccessoryViewButtonLabel: KEYBOARD_DONE,
 } as const;
-
-export type AnswerFieldKind = (typeof ANSWER_FIELD)[keyof typeof ANSWER_FIELD];
 
 export type AnswerField = {
   readonly kind: AnswerFieldKind;
@@ -161,118 +98,35 @@ export type AnswerField = {
 export type AskAct = {
   readonly label: string;
   readonly symbol: Glyph;
-  readonly quiet?: boolean | undefined;
-  readonly pressed?: boolean | undefined;
-  readonly recommended?: boolean | undefined;
-  readonly onPress?: (() => void) | undefined;
+  readonly onPress: () => void;
 };
 
-export function AskRows({
-  marked,
-  carded,
-  header,
-  children,
-}: {
-  readonly marked: boolean;
-  readonly carded: boolean;
-  readonly header?: ReactNode;
-  readonly children: readonly ReactNode[];
-}) {
-  const look = useCardLook();
-  const side = carded ? ROW_SIDE.CARDED : ROW_SIDE.BARE;
-  const inset = marked ? side + MARK_SIZE.LEAD + GLYPH_GAP.ROW : side;
-
+export function AskActs({ acts }: { readonly acts: readonly AskAct[] }) {
   return (
-    <AskRowSide.Provider value={side}>
-      <VStack
-        alignment="leading"
-        spacing={0}
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          ...(carded ? look : [padding({ bottom: -ROW_VERTICAL })]),
-        ]}
-      >
-        {header === undefined ? null : (
-          <>
-            {header}
-            <CardDivider inset={side} />
-          </>
-        )}
-        {children.map((child, index) => (
-          <Fragment key={index}>
-            {index === 0 ? null : <CardDivider inset={inset} />}
-            {child}
-          </Fragment>
-        ))}
-      </VStack>
-    </AskRowSide.Provider>
+    <View style={styles.acts}>
+      {acts.map((act) => (
+        <NativeButton key={act.label} {...act} look={BUTTON_LOOK.OUTLINED} />
+      ))}
+    </View>
   );
 }
 
-export function AskActs({ acts }: { readonly acts: readonly AskAct[] }) {
-  const [line, setLine] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState<number | undefined>(undefined);
-  const layout = askActsLayout({ line, room });
-
-  const buttons = acts.map((act) => {
-    const look =
-      act.pressed === true
-        ? BUTTON_LOOK.PROMINENT
-        : act.quiet === true
-          ? BUTTON_LOOK.PLAIN
-          : BUTTON_LOOK.OUTLINED;
-
-    const button = (
-      <Button
-        key={act.label}
-        label={act.label}
-        symbol={act.symbol}
-        look={look}
-        selected={act.pressed === true}
-        disabled={act.onPress === undefined}
-        onPress={act.onPress}
-      />
-    );
-
-    return act.recommended === true ? (
-      <HStack key={act.label} spacing={SPACE.S2}>
-        {button}
-        <RecommendedTag />
-      </HStack>
-    ) : (
-      button
-    );
-  });
-
-  const shown =
-    layout === ASK_ACTS_LAYOUT.LINE ? (
-      <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
-        {buttons}
-      </HStack>
-    ) : (
-      <VStack alignment="leading" spacing={SPACE.S2}>
-        {buttons}
-      </VStack>
-    );
-
+function OnFirstLine({
+  ramp,
+  type,
+  children,
+}: {
+  readonly ramp: typeof TYPE_ROLE.ROW_LEAD | typeof TYPE_ROLE.ROW_TITLE;
+  readonly type: TextStyle;
+  readonly children: ReactNode;
+}) {
   return (
-    <ZStack
-      alignment="topLeading"
-      modifiers={[
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        onGeometryChange(({ width }) => setRoom(width)),
-      ]}
-    >
-      {shown}
-      <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
-        <HStack
-          spacing={SPACE.S2}
-          modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
-        >
-          {buttons}
-        </HStack>
-      </HStack>
-    </ZStack>
+    <View style={styles.onLine}>
+      <Text dynamicTypeRamp={ramp} style={type} accessible={false}>
+        {LINE_TALL}
+      </Text>
+      {children}
+    </View>
   );
 }
 
@@ -280,18 +134,18 @@ function AskHeadWords({ glyph, words }: { readonly glyph: Glyph; readonly words:
   const colors = useColors();
 
   return (
-    <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
-      <Image {...glyphImage(glyph)} size={MARK_SIZE.GLYPH} color={colors.ACCENT} />
+    <View style={styles.head}>
+      <OnFirstLine ramp={TYPE_ROLE.ROW_LEAD} type={styles.headType}>
+        <NativeGlyph glyph={glyph} size={MARK_SIZE.GLYPH} color={colors.ACCENT} />
+      </OnFirstLine>
       <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LEAD }),
-          foregroundStyle(colors.TEXT),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
+        dynamicTypeRamp={TYPE_ROLE.ROW_LEAD}
+        lineBreakStrategyIOS="standard"
+        style={[styles.headType, styles.headWords, { color: colors.TEXT }]}
       >
         {words}
       </Text>
-    </HStack>
+    </View>
   );
 }
 
@@ -311,22 +165,19 @@ export function OpenAskCard({
   readonly children: ReactNode;
 }) {
   return (
-    <Card modifiers={[accessibilityIdentifier(OPEN_ASK_CARD_ID)]}>
-      <SwiftUIButton
+    <NativeCard testID={OPEN_ASK_CARD_ID}>
+      <Press
         onPress={onOpen}
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(title),
-          accessibilityAddTraits(["isHeader"]),
-          SwiftModifiers.accessibilityHint(OPENS_THREAD_HINT),
-        ]}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityHint={OPENS_THREAD_HINT}
       >
         <AskHeadWords glyph={glyph} words={title} />
-      </SwiftUIButton>
+      </Press>
       {children}
-      {note === undefined ? null : <AskNote words={note} />}
+      {note === undefined ? null : <NativeAskNote words={note} />}
       {replies}
-    </Card>
+    </NativeCard>
   );
 }
 
@@ -334,37 +185,6 @@ export type AskHead = {
   readonly glyph: Glyph;
   readonly words: string;
 };
-
-export function GlyphPress({
-  glyph,
-  label,
-  testId,
-  onPress,
-}: {
-  readonly glyph: Glyph;
-  readonly label: string;
-  readonly testId: string;
-  readonly onPress: () => void;
-}) {
-  const colors = useColors();
-
-  return (
-    <SwiftUIButton
-      onPress={onPress}
-      modifiers={[buttonStyle("plain"), accessibilityLabel(label), accessibilityIdentifier(testId)]}
-    >
-      <Image
-        {...glyphImage(glyph)}
-        size={MARK_SIZE.GLYPH}
-        color={colors.TEXT_MUTED}
-        modifiers={[
-          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      />
-    </SwiftUIButton>
-  );
-}
 
 export function HeadedAsk({
   head,
@@ -374,221 +194,22 @@ export function HeadedAsk({
   readonly children: ReactNode;
 }) {
   return (
-    <VStack
-      alignment="leading"
-      spacing={0}
-      modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
-    >
-      <VStack
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          SwiftModifiers.accessibilityElement("combine"),
-          accessibilityLabel(head.words),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
+    <View>
+      <View accessible accessibilityRole="header" accessibilityLabel={head.words}>
         <AskHeadWords glyph={head.glyph} words={head.words} />
-      </VStack>
+      </View>
       {children}
-    </VStack>
+    </View>
   );
 }
 
-function TickMark({ all }: { readonly all: AllSteps }) {
+function FieldLabel({ label, optional }: { readonly label: string; readonly optional: boolean }) {
   const colors = useColors();
 
   return (
-    <Image
-      {...glyphImage(ALL_STEPS_GLYPH[all])}
-      size={MARK_SIZE.LEAD}
-      color={all === ALL_STEPS.NONE ? colors.TEXT_MUTED : colors.ACCENT}
-    />
-  );
-}
-
-function tickOf(ticked: boolean): AllSteps {
-  return ticked ? ALL_STEPS.ALL : ALL_STEPS.NONE;
-}
-
-function SelectAllHeader({
-  all,
-  done,
-  onPress,
-}: {
-  readonly all: AllSteps;
-  readonly done: string;
-  readonly onPress: (() => void) | undefined;
-}) {
-  const rowPadding = useAskRowPadding();
-  const colors = useColors();
-  const heard = ALL_STEPS_HEARD[all];
-  const words = all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL;
-
-  const row = (
-    <HStack
-      spacing={GLYPH_GAP.ROW}
-      alignment="center"
-      modifiers={[
-        padding(rowPadding),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      <TickMark all={all} />
-      <Text modifiers={[font({ textStyle: TYPE_ROLE.COUNT }), foregroundStyle(colors.TEXT_MUTED)]}>
-        {done}
-      </Text>
-    </HStack>
-  );
-
-  const heardAs = [
-    accessibilityLabel(words),
-    accessibilityValue(heard === undefined ? done : `${heard}, ${done}`),
-  ];
-
-  return onPress === undefined ? (
-    <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), ...heardAs]}>{row}</HStack>
-  ) : (
-    <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), ...heardAs]}>
-      {row}
-    </SwiftUIButton>
-  );
-}
-
-function StepRow({
-  step,
-  ticked,
-  onPress,
-  repository,
-  onOpenLink,
-}: {
-  readonly step: string;
-  readonly ticked: boolean;
-  readonly onPress: (() => void) | undefined;
-  readonly repository: string | null | undefined;
-  readonly onOpenLink: (address: string) => void;
-}) {
-  const rowPadding = useAskRowPadding();
-  const heard = plainWords(step);
-  const stepped = useSteppedBack();
-  const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
-  const tick = useRowMarkWidth(ROW_MARK.TICK, MARK_SIZE.LEAD);
-
-  return (
-    <HStack
-      spacing={GLYPH_GAP.ROW}
-      alignment="top"
-      modifiers={[
-        padding(rowPadding),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      {onPress === undefined ? (
-        <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), heardAs, tick.measure]}>
-          <TickMark all={tickOf(ticked)} />
-        </HStack>
-      ) : (
-        <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), heardAs, tick.measure]}>
-          <TickMark all={tickOf(ticked)} />
-        </SwiftUIButton>
-      )}
-      <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + tick.width}>
-        <HostedViews matchContents={{ vertical: true }}>
-          <Pressable accessible={false} onPress={onPress}>
-            <Markdown
-              words={step}
-              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-              repository={repository}
-              onOpenLink={onOpenLink}
-            />
-          </Pressable>
-        </HostedViews>
-      </HostedRoomInset>
-    </HStack>
-  );
-}
-
-export function StepList({
-  steps,
-  ticked,
-  all,
-  onToggle,
-  onAll,
-  selectAll = true,
-  repository,
-  onOpenLink,
-}: {
-  readonly steps: readonly string[];
-  readonly ticked: readonly number[];
-  readonly all: AllSteps;
-  readonly onToggle?: ((index: number) => void) | undefined;
-  readonly onAll?: (() => void) | undefined;
-  readonly selectAll?: boolean | undefined;
-  readonly repository: string | null | undefined;
-  readonly onOpenLink: (address: string) => void;
-}) {
-  const pressed = (press: (() => void) | undefined) =>
-    press === undefined
-      ? undefined
-      : () => {
-          buzz(BUZZ.SELECTION);
-          press();
-        };
-
-  return (
-    <VStack alignment="leading" spacing={CARD_SIZE.GAP}>
-      {steps.length === 0 ? null : (
-        <AskRows
-          marked
-          carded={onToggle === undefined}
-          header={
-            selectAll && steps.length > 1 ? (
-              <SelectAllHeader
-                all={all}
-                done={stepsDoneWords(ticked, steps.length)}
-                onPress={pressed(onToggle === undefined ? undefined : onAll)}
-              />
-            ) : undefined
-          }
-        >
-          {steps.map((step, index) => (
-            <StepRow
-              key={index}
-              step={step}
-              ticked={ticked.includes(index)}
-              onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
-              repository={repository}
-              onOpenLink={onOpenLink}
-            />
-          ))}
-        </AskRows>
-      )}
-    </VStack>
-  );
-}
-
-function FieldWords({
-  label,
-  optional,
-  textStyle,
-  ink,
-}: {
-  readonly label: string;
-  readonly optional: boolean;
-  readonly textStyle: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
-  readonly ink: string;
-}) {
-  const colors = useColors();
-
-  return (
-    <Text modifiers={[font({ textStyle, weight: "medium" }), foregroundStyle(ink)]}>
-      <Text>{label}</Text>
-      {optional ? (
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {`  ${FIELD_WORDS.OPTIONAL}`}
-        </Text>
-      ) : null}
+    <Text dynamicTypeRamp={TYPE_ROLE.ROW_LINE} style={[styles.label, { color: colors.TEXT_MUTED }]}>
+      {label}
+      {optional ? <Text style={styles.optional}>{`  ${FIELD_WORDS.OPTIONAL}`}</Text> : null}
     </Text>
   );
 }
@@ -596,57 +217,40 @@ function FieldWords({
 function TypedFieldRow({
   field,
   onChange,
-  onFocused,
 }: {
   readonly field: AnswerField;
   readonly onChange: (value: string) => void;
-  readonly onFocused: (field: TextFieldRef | null, focused: boolean) => void;
 }) {
-  const rowPadding = useAskRowPadding();
   const colors = useColors();
-  const text = useNativeState(Predicate.isString(field.value) ? field.value : "");
-  const fieldRef = useRef<TextFieldRef>(null);
-
-  const change = (typed: string) => {
-    const most = field.maxLength;
-
-    if (most === undefined || typed.length <= most) {
-      onChange(typed);
-
-      return;
-    }
-
-    const kept = typed.slice(0, most);
-    text.value = kept;
-    onChange(kept);
-  };
+  const bold = useBoldText();
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const holder = useContext(TypedFieldContext);
+  const drafted = Predicate.isString(field.value) ? field.value : "";
+  const [typed, setTyped] = useState(drafted);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S1} modifiers={[padding(rowPadding)]}>
-      <FieldWords
-        label={field.label}
-        optional={false}
-        textStyle={TYPE_ROLE.ROW_LINE}
-        ink={colors.TEXT_MUTED}
-      />
-      <TextField
-        ref={fieldRef}
-        text={text}
+    <View style={styles.typed}>
+      <FieldLabel label={field.label} optional={false} />
+      <TextInput
+        ref={input}
+        {...INPUT_RAMP}
+        onPressIn={holder?.onPressIn}
+        onFocus={() => holder?.onFocus(input.current)}
+        onBlur={holder?.onBlur}
+        value={fieldWords(field.kind, typed, drafted)}
         placeholder={field.required ? FIELD_WORDS.REQUIRED : FIELD_WORDS.OPTIONAL}
-        onTextChange={change}
-        onFocusChange={(focused) => onFocused(fieldRef.current, focused)}
-        modifiers={[
-          replayPrivate(),
-          textFieldStyle("plain"),
-          font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-          foregroundStyle(colors.TEXT),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          accessibilityLabel(field.label),
-          accessibilityIdentifier(`answer-field-${field.label}`),
-          ...(field.kind === ANSWER_FIELD.NUMBER ? [keyboardType("decimal-pad")] : []),
-        ]}
+        placeholderTextColor={PlatformColor("placeholderText")}
+        maxLength={field.maxLength}
+        onChangeText={(words) => {
+          setTyped(words);
+          onChange(words);
+        }}
+        accessibilityLabel={field.label}
+        testID={`answer-field-${field.label}`}
+        style={[styles.input, bold ? styles.boldInput : undefined, { color: colors.TEXT }]}
+        {...(field.kind === ANSWER_FIELD.NUMBER ? DECIMAL_PAD : undefined)}
       />
-    </VStack>
+    </View>
   );
 }
 
@@ -661,33 +265,32 @@ function SelectOptionRow({
   readonly picked: boolean;
   readonly onPress: () => void;
 }) {
-  const rowPadding = useAskRowPadding();
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   return (
-    <SwiftUIButton
+    <Press
       onPress={onPress}
-      modifiers={[
-        buttonStyle("plain"),
-        accessibilityLabel(recommended ? `${option}, ${RECOMMENDED}` : option),
-        ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
-      ]}
+      accessibilityRole="button"
+      accessibilityLabel={recommended ? `${option}, ${RECOMMENDED}` : option}
+      accessibilityState={{ selected: picked }}
+      style={styles.option}
     >
-      <HStack
-        spacing={SPACE.S2}
-        modifiers={[
-          padding(rowPadding),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      >
-        <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT)]}>
+      <OnFirstLine ramp={TYPE_ROLE.ROW_TITLE} type={styles.optionType}>
+        <View style={styles.optionMark}>
+          <TickMark all={picked ? ALL_STEPS.ALL : ALL_STEPS.NONE} />
+        </View>
+      </OnFirstLine>
+      <View style={[styles.optionBody, stacked ? styles.stackedOption : undefined]}>
+        <Text
+          dynamicTypeRamp={TYPE_ROLE.ROW_TITLE}
+          style={[styles.optionType, styles.optionWords, { color: colors.TEXT }]}
+        >
           {option}
         </Text>
-        {recommended ? <RecommendedTag /> : null}
-        <Spacer />
-        {picked ? <PickedCheck /> : null}
-      </HStack>
-    </SwiftUIButton>
+        {recommended ? <NativeRecommendedTag ramp={TYPE_ROLE.ROW_LINE} /> : null}
+      </View>
+    </Press>
   );
 }
 
@@ -702,23 +305,14 @@ function OptionRows({
   readonly picked: string | undefined;
   readonly onPick: (option: string | undefined) => void;
 }) {
-  const wordsInset = useContext(AskRowSide);
-  const rowPadding = useAskRowPadding();
-  const colors = useColors();
-
   return (
-    <VStack alignment="leading" spacing={0}>
-      <VStack alignment="leading" modifiers={[padding({ ...rowPadding, bottom: 0 })]}>
-        <FieldWords
-          label={field.label}
-          optional={!field.required}
-          textStyle={TYPE_ROLE.ROW_LINE}
-          ink={colors.TEXT_MUTED}
-        />
-      </VStack>
+    <View>
+      <View style={styles.optionsLabel}>
+        <FieldLabel label={field.label} optional={!field.required} />
+      </View>
       {options.map((option, index) => (
         <Fragment key={option}>
-          {index === 0 ? null : <CardDivider inset={wordsInset} />}
+          {index === 0 ? null : <RowDivider inset={LEAD_COLUMN.ROW.span} />}
           <SelectOptionRow
             option={option}
             recommended={option === field.recommended}
@@ -727,7 +321,7 @@ function OptionRows({
           />
         </Fragment>
       ))}
-    </VStack>
+    </View>
   );
 }
 
@@ -765,74 +359,15 @@ function BooleanRows({
   );
 }
 
-function HeldFieldRow({ field }: { readonly field: AnswerField }) {
-  const rowPadding = useAskRowPadding();
-  const colors = useColors();
-  const ink = useSteppedBack() ? colors.TEXT_MUTED : colors.TEXT;
-
-  const words = Predicate.isBoolean(field.value) ? answerOfBoolean(field.value) : field.value;
-
-  return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE.S1}
-      modifiers={[
-        padding(rowPadding),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        SwiftModifiers.accessibilityElement("combine"),
-      ]}
-    >
-      <FieldWords
-        label={field.label}
-        optional={false}
-        textStyle={TYPE_ROLE.ROW_LINE}
-        ink={colors.TEXT_MUTED}
-      />
-      {words === "" ? null : (
-        <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(ink)]}>
-          {words}
-        </Text>
-      )}
-    </VStack>
-  );
-}
-
 export function AnswerFields({
-  fields,
-  onChange,
-}: {
-  readonly fields: readonly AnswerField[];
-  readonly onChange?: ((label: string, value: string | boolean) => void) | undefined;
-}) {
-  if (onChange === undefined) {
-    return (
-      <AskRows marked={false} carded>
-        {fields.map((field) => (
-          <HeldFieldRow key={field.label} field={field} />
-        ))}
-      </AskRows>
-    );
-  }
-
-  return <OpenFields fields={fields} onChange={onChange} />;
-}
-
-function OpenFields({
   fields,
   onChange,
 }: {
   readonly fields: readonly AnswerField[];
   readonly onChange: (label: string, value: string | boolean) => void;
 }) {
-  const focused = useRef<TextFieldRef | null>(null);
-
-  const onFocused = (field: TextFieldRef | null, now: boolean) => {
-    if (now) focused.current = field;
-    else if (focused.current === field) focused.current = null;
-  };
-
-  const card = (
-    <AskRows marked={false} carded={false}>
+  return (
+    <View style={styles.fields}>
       {fields.map((field) => {
         const change = (value: string | boolean) => onChange(field.label, value);
 
@@ -844,23 +379,8 @@ function OpenFields({
           return <SelectRows key={field.label} field={field} onChange={change} />;
         }
 
-        return (
-          <TypedFieldRow key={field.label} field={field} onChange={change} onFocused={onFocused} />
-        );
+        return <TypedFieldRow key={field.label} field={field} onChange={change} />;
       })}
-    </AskRows>
-  );
-
-  return fields.some((field) => field.kind === ANSWER_FIELD.NUMBER) ? (
-    <Toolbar>
-      {card}
-      <Toolbar.Content>
-        <ToolbarItem placement="keyboard" spacerBefore>
-          <SwiftUIButton label={KEYBOARD_DONE} onPress={() => void focused.current?.blur()} />
-        </ToolbarItem>
-      </Toolbar.Content>
-    </Toolbar>
-  ) : (
-    card
+    </View>
   );
 }

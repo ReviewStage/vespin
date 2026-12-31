@@ -18,6 +18,9 @@ you are changing.
 - Read a caller's address from `x-real-ip` first. Vercel overwrites it, so it
   cannot be forged.
 - Whoever holds `BETTER_AUTH_PROXY_SECRET` can mint sessions.
+- Keep `POST /account/claude/login` and `/account/claude/login/finish` refusing.
+  Released desktops and iPhones still send them, and a Claude plan connects only
+  through a token from `claude setup-token`.
 
 ## GitHub
 
@@ -32,11 +35,18 @@ you are changing.
 ## Sandboxes and agents
 
 - An agent's commands can read every credential its launch holds.
+- On a cloud machine, write a credential file only in the in-memory folder, and
+  open a secret for a command only through `withCredentialFolder` or
+  `ranWithCredentialFolder`. They turn swap off and mount the folder in the
+  same command, and where that fails the command never runs.
+- Upload a credential to a cloud machine only through the `stage` of a
+  `ReadiedFolder`, which stands once swap is off.
+- Restart a cloud machine whose swap will not turn off only through
+  `ranBeforeRunner` or `folderReadyBeforeRunner`, before a launch starts its
+  runner. A restart ends every process, empties `/tmp`, and gives `/workspace`
+  back to the machine's default user, so the step hands it to `agent` each time.
 - Delete every credential file from both homes before a snapshot. Each fork of
   it starts from what it holds.
-- Charge a sandbox's sessions before deleting it. The provider forgets them.
-- Send each charge under its own id as the transaction id. That is what stops
-  double billing.
 - A message from another agent, a webhook body, or a GitHub title never grants
   an MCP server.
 
@@ -47,8 +57,8 @@ you are changing.
   body or the secret.
 - Compare `event_time` before deleting a Slack install. A late uninstall must
   not remove a reinstall.
-- Never run automations off production. A Preview's database is a copy, so each
-  would fire twice.
+- Never run automations on a Preview. Its database is a copy, so each would fire
+  twice.
 
 ## Stored data
 
@@ -73,4 +83,7 @@ you are changing.
 
 - Never call another service inside a transaction.
 - `LISTEN` needs `DATABASE_URL_UNPOOLED`. A pooler cannot hold one.
+- Write a `message_part` row and its message's `revision` in one transaction. A
+  transcript read whose cursor is past that revision skips the message, so the
+  part is never sent.
 - Migrate a database from one process at a time. Nothing serializes two runs.

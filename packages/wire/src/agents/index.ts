@@ -85,7 +85,13 @@ export {
   startBrief,
 } from "./agent-start.js";
 
-export { AGENT_STATUS, type AgentStatus, agentStatusSchema } from "./agent-status.js";
+export {
+  AGENT_STATUS,
+  type AgentStatus,
+  agentStatusSchema,
+  LISTED_AGENT_STATUS,
+  type ListedAgentStatus,
+} from "./agent-status.js";
 
 export {
   AGENT_ARCHIVER,
@@ -117,6 +123,8 @@ export {
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
+  type OriginRun,
+  originRunSchema,
 } from "./agent-summary.js";
 
 export {
@@ -146,6 +154,7 @@ export {
   type AgentTurnChangesAnswer,
   agentAnswerSchema,
   agentArchiveRequestSchema,
+  agentBackgroundRequestSchema,
   agentChatHoldSchema,
   agentCredentialSourceRequestSchema,
   agentDeleteAnswerSchema,
@@ -156,6 +165,7 @@ export {
   agentMilestoneSchema,
   agentOriginSchema,
   agentPageAnswerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
   agentRenameRequestSchema,
@@ -209,6 +219,13 @@ export {
 } from "./machine-standing.js";
 
 export {
+  MANAGER_BACKGROUND_KIND,
+  type ManagerBackground,
+  type ManagerPhotoBackground,
+  managerBackgroundSchema,
+} from "./manager-background.js";
+
+export {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
   type ManagerFaceCharacter,
@@ -218,10 +235,22 @@ export {
 } from "./manager-face.js";
 
 export {
+  MANAGER_PHOTO_BOUNDS,
+  MANAGER_PHOTO_REFUSAL,
+  MANAGER_PHOTO_REFUSAL_WORDS,
+  type ManagerPhotoRefusal,
+  managerPhotoAnswerSchema,
+  managerPhotoRequestSchema,
+  managerPhotoTypeSchema,
+  managerPhotoUploadRequestSchema,
+} from "./manager-photo.js";
+
+export {
   MANAGER_BOUNDS,
   type ManagerCreateRequest,
   managerCreateRequestSchema,
   managerInstructionsSchema,
+  managerPersonalNameSchema,
 } from "./manager-wire.js";
 
 export {

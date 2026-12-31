@@ -18,6 +18,7 @@ export interface ComposerThumbnailItem {
   readonly id: string;
   readonly name: string;
   readonly address?: string | undefined;
+  readonly video?: string | undefined;
 }
 
 export interface WrittenThumbnail {
@@ -100,6 +101,19 @@ export function composerThumbnails(input: {
   return thumbnails;
 }
 
+export function composerVideos(
+  attached: readonly ComposerThumbnailItem[],
+  written: ReadonlyMap<string, WrittenThumbnail>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    attached.flatMap(({ id, name, video }) => {
+      const held = written.get(id);
+
+      return video !== undefined && held?.address === video ? [[name, held.file] as const] : [];
+    }),
+  );
+}
+
 export interface ChipPictures {
   readonly attached: readonly PendingPicture[];
   readonly pending?: readonly PendingPicture[] | undefined;
@@ -110,6 +124,7 @@ export interface ChipsSeen {
   readonly placing: ReadonlySet<string>;
   readonly reading: ReadonlySet<string>;
   readonly letGo: ReadonlySet<string>;
+  readonly landing: ReadonlySet<string>;
 }
 
 export interface ChipMoves {
@@ -124,6 +139,7 @@ export const NO_CHIPS_SEEN: ChipsSeen = {
   placing: new Set(),
   reading: new Set(),
   letGo: new Set(),
+  landing: new Set(),
 };
 
 function opensGap(words: string, at: number): boolean {
@@ -150,11 +166,12 @@ export function reservedPictures(
   taken: Iterable<string>,
   ids: readonly string[],
   addresses?: readonly (string | undefined)[],
+  ownNames?: readonly (string | undefined)[],
 ): readonly PendingPicture[] {
   const names = [...taken];
 
   return ids.map((id, index) => {
-    const name = nextPictureName(names);
+    const name = ownNames?.[index] ?? nextPictureName(names);
     names.push(name);
     const address = addresses?.[index];
 
@@ -171,7 +188,8 @@ export function chipMoves(words: string, pictures: ChipPictures, seen: ChipsSeen
     seen.written.size === 0 &&
     seen.placing.size === 0 &&
     seen.reading.size === 0 &&
-    seen.letGo.size === 0
+    seen.letGo.size === 0 &&
+    seen.landing.size === 0
   ) {
     return { seen, detach: [], place: [], words: undefined };
   }
@@ -186,7 +204,13 @@ export function chipMoves(words: string, pictures: ChipPictures, seen: ChipsSeen
   );
 
   const letGo = new Set(
-    [...seen.reading, ...seen.letGo].filter((name) => !held.has(name) && inWords.has(name)),
+    [...seen.reading, ...seen.letGo, ...seen.landing].filter(
+      (name) => !held.has(name) && inWords.has(name),
+    ),
+  );
+
+  const landing = new Set(
+    [...seen.placing, ...seen.landing].filter((name) => !held.has(name) && !inWords.has(name)),
   );
 
   const stripped = letGo.size === 0 ? words : withoutMarkers(words, letGo);
@@ -205,7 +229,7 @@ export function chipMoves(words: string, pictures: ChipPictures, seen: ChipsSeen
   );
 
   return {
-    seen: { written, placing, reading, letGo },
+    seen: { written, placing, reading, letGo, landing },
     detach,
     place,
     words: stripped === words ? undefined : stripped,

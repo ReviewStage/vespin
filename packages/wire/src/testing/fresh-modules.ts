@@ -1,5 +1,6 @@
 import { afterAll, vi } from "vitest";
 
-afterAll(() => {
+afterAll(async () => {
+  await vi.dynamicImportSettled();
   vi.resetModules();
 });

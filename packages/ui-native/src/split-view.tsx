@@ -13,6 +13,7 @@ import {
   Toolbar,
   ToolbarItem,
   useNativeState,
+  VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -42,6 +43,7 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
+import type { ConnectAgent } from "@repo/features/write-via";
 import {
   createContext,
   Fragment,
@@ -61,11 +63,12 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
+import { TILE_MARK_SCALE } from "./mark-look.js";
 import {
   AgentTile,
+  ConnectAppMark,
   MANAGER_FACE_SEAT,
   ManagerFace,
-  PRIVATE_WORD,
   PrivateMark,
   TaskStatusMark,
 } from "./marks.js";
@@ -284,15 +287,16 @@ export const BarMenuButton = memo(function BarMenuButton({
   );
 });
 
-export function BarMenuItem({ menu }: { readonly menu: BarMenu }) {
+function BarMenuItem({ menu }: { readonly menu: BarMenu }) {
   return <BarMenuButton menu={menu} modifiers={BAR_ITEM_MENU} />;
 }
 
 export type StackTitleFace = {
   readonly face: ManagerFaceValue | undefined;
   readonly harness?: ModelProvider | undefined;
+  readonly app?: ConnectAgent | undefined;
   readonly working: boolean;
-  readonly isPrivate?: boolean | undefined;
+  readonly lock?: string | undefined;
 };
 
 function useTitleMenuHostStyle() {
@@ -322,13 +326,14 @@ export function StackTitleMenu({
   const hostStyle = useTitleMenuHostStyle();
 
   const lead =
-    face !== undefined && (face.face !== undefined || face.harness !== undefined) ? (
+    face?.app !== undefined ? (
+      <ConnectAppMark agent={face.app} size={tile * TILE_MARK_SCALE} />
+    ) : face !== undefined && (face.face !== undefined || face.harness !== undefined) ? (
       <AgentTile face={face.face} harness={face.harness} working={face.working} size={tile} />
     ) : null;
 
-  const isPrivate = face?.isPrivate === true;
-  const lock = isPrivate ? <PrivateMark /> : null;
-  const heard = isPrivate ? [accessibilityValue(PRIVATE_WORD)] : [];
+  const lock = face?.lock === undefined ? null : <PrivateMark />;
+  const heard = face?.lock === undefined ? [] : [accessibilityValue(face.lock)];
 
   const words = (
     <Text modifiers={[font({ textStyle: TYPE_ROLE.SCREEN_TITLE }), lineLimit(1), ...heard]}>
@@ -391,7 +396,7 @@ function BarActionButton({
   );
 }
 
-export function barActItems(acts: readonly BarFootItem[]): ReactElement[] {
+function barActItems(acts: readonly BarFootItem[]): ReactElement[] {
   return acts.map((act) => (
     <ToolbarItem key={act.label} placement="topBarTrailing">
       {isBarMenu(act) ? <BarMenuItem menu={act} /> : <BarActionButton action={act} />}
@@ -445,7 +450,7 @@ function barHolds(bar: ColumnBar): boolean {
   );
 }
 
-export function PathTitle({
+function PathTitle({
   path,
   status,
   manager,
@@ -663,12 +668,21 @@ export function ListColumn({
   );
 }
 
-export function SidebarColumn({ view }: { readonly view: ReactNode }) {
+export function SidebarColumn({
+  view,
+  foot,
+}: {
+  readonly view: ReactNode;
+  readonly foot: ReactNode;
+}) {
   const colors = useColors();
 
   return (
-    <Host style={{ flex: 1 }} modifiers={[tint(colors.TEXT)]}>
-      {view}
+    <Host style={{ flex: 1 }} ignoreSafeArea="keyboard" modifiers={[tint(colors.TEXT)]}>
+      <VStack spacing={0}>
+        {view}
+        {foot}
+      </VStack>
     </Host>
   );
 }

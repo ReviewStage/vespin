@@ -77,21 +77,23 @@ import {
   type Href,
   type NativeStackNavigationProp,
   Stack,
-  useFocusEffect,
   useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
   useSegments,
 } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
+  memo,
   type ReactNode,
   startTransition,
   useCallback,
   useContext,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -113,7 +115,12 @@ import {
   useSearchRecent,
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
-import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
+import {
+  SwitcherBarLead,
+  useAccountBarItem,
+  useOpenSettings,
+  useRailSwitcher,
+} from "../settings-button.js";
 import { phonePage, useFoundSettingsPages } from "../settings-pages.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
@@ -304,7 +311,7 @@ function useOpenPicked(
   const onTab = useOnTabHeld();
   const heldRoute = useHeldRoute();
 
-  return (id) => {
+  const open = (id: string) => {
     lowerKeyboard();
     const route = routes.get(id);
 
@@ -322,6 +329,13 @@ function useOpenPicked(
     leave();
     router.push(onTab(route));
   };
+
+  const opens = useRef(open);
+  useLayoutEffect(() => {
+    opens.current = open;
+  });
+
+  return useCallback((id) => opens.current(id), []);
 }
 
 function useGoTo(leave: (() => void) | undefined) {
@@ -426,14 +440,14 @@ function scopeUnread(
   }
 }
 
-function FoundAutomationRow({
+const FoundAutomationRow = memo(function FoundAutomationRow({
   automation,
   beside,
   onOpen,
 }: {
   readonly automation: AutomationSummary;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   const now = useMinute();
 
@@ -446,12 +460,16 @@ function FoundAutomationRow({
       standingWords={automationLastRunWords(automation)}
       {...firingLook(firingMark(automation.trigger))}
       faded={!automation.enabled}
-      onPress={onOpen}
+      onPress={() => onOpen(automation.id)}
     />
   );
-}
+});
 
-function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
+const FoundSettingsRow = memo(function FoundSettingsRow({
+  view,
+}: {
+  readonly view: DeviceSettingsRow;
+}) {
   const openSettings = useOpenSettings();
   const page = phonePage(view);
 
@@ -467,9 +485,9 @@ function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
       }}
     />
   );
-}
+});
 
-function FoundPersonRow({
+const FoundPersonRow = memo(function FoundPersonRow({
   member,
   readerId,
   beside,
@@ -478,7 +496,7 @@ function FoundPersonRow({
   readonly member: WorkspaceMember;
   readonly readerId: string | undefined;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   return (
     <MemberRow
@@ -486,10 +504,10 @@ function FoundPersonRow({
       name={member.name}
       line={member.userId === readerId ? MEMBER_WORDS.YOU : member.email}
       picture={member.pictureUrl}
-      onOpen={onOpen}
+      onOpen={() => onOpen(member.userId)}
     />
   );
-}
+});
 
 type FoundHere = SearchFound & {
   readonly settings: readonly DeviceSettingsRow[];
@@ -499,7 +517,7 @@ type FoundHere = SearchFound & {
 function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
   const tokens = searchTokens(found.answered);
   const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
-  const { groups, reading } = useFoundSettingsPages(tokens, active);
+  const { groups, reading } = useFoundSettingsPages(tokens);
   const settings = active ? groups.flatMap(({ rows }) => rows) : [];
 
   return { ...found, settings, settingsReading: active && reading };
@@ -657,7 +675,7 @@ function FoundList({
                 key={automation.id}
                 automation={automation}
                 beside={picked !== undefined}
-                onOpen={() => onOpen(automation.id)}
+                onOpen={onOpen}
               />
             ))}
           </ListSection>
@@ -685,7 +703,7 @@ function FoundList({
                 member={member}
                 readerId={found.readerId}
                 beside={picked !== undefined}
-                onOpen={() => onOpen(member.userId)}
+                onOpen={onOpen}
               />
             ))}
           </ListSection>
@@ -982,6 +1000,7 @@ function SearchStackScreen(words: SearchWords) {
   const field = useRefilledSearchField(query);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const rail = useSideRail();
   const router = useRouter();
@@ -1029,8 +1048,11 @@ function SearchStackScreen(words: SearchWords) {
           onCancelButtonPress={() => setQuery("")}
         />
       </Stack.Screen>
-      {pushed ? null : <SettingsBarButton switcher={switcher} />}
-      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
+      {pushed ? null : <SwitcherBarLead switcher={switcher} />}
+      <Stack.Toolbar placement="right">
+        {railSwitcher}
+        {pushed || appSidebar ? null : account}
+      </Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound
           {...words}

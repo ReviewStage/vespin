@@ -1,3 +1,4 @@
+import { TRACE_FOLD, TRACE_TRIGGER } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 
 const FIND_HIGHLIGHT = {
@@ -306,36 +307,39 @@ function scrollToRange(range: StaticRange, root: Element): void {
   }
 }
 
-const heldFolds = new WeakMap<HTMLDetailsElement, () => void>();
+const FOLD_LINE = `:scope > :is(summary, ${TRACE_TRIGGER})`;
 
-function letGo(folds: Set<HTMLDetailsElement>, fold: HTMLDetailsElement): void {
+const heldFolds = new WeakMap<HTMLElement, () => void>();
+
+function letGo(folds: Set<HTMLElement>, fold: HTMLElement): void {
   heldFolds.get(fold)?.();
   heldFolds.delete(fold);
   folds.delete(fold);
 }
 
-function holdFold(folds: Set<HTMLDetailsElement>, fold: HTMLDetailsElement): void {
-  const press = (event: Event) => {
-    const line = event.target instanceof Element ? event.target.closest("summary") : null;
+function holdFold(folds: Set<HTMLElement>, fold: HTMLElement): void {
+  const line = fold.querySelector(FOLD_LINE);
+  const press = () => letGo(folds, fold);
 
-    if (line?.parentElement === fold) letGo(folds, fold);
-  };
-
-  fold.addEventListener("click", press);
-  heldFolds.set(fold, () => fold.removeEventListener("click", press));
+  line?.addEventListener("click", press);
+  heldFolds.set(fold, () => line?.removeEventListener("click", press));
   folds.add(fold);
 }
 
-function closeFolds(folds: Set<HTMLDetailsElement>, around: ReadonlySet<Element>): void {
+function closeFold(fold: HTMLElement): void {
+  if (fold instanceof HTMLDetailsElement) fold.open = false;
+  else fold.querySelector<HTMLElement>(`${FOLD_LINE}[aria-expanded="true"]`)?.click();
+}
+
+function closeFolds(folds: Set<HTMLElement>, around: ReadonlySet<Element>): void {
   for (const fold of folds) {
     if (around.has(fold)) continue;
     letGo(folds, fold);
-
-    if (fold.isConnected && fold.open) fold.open = false;
+    closeFold(fold);
   }
 }
 
-export function releaseFolds(folds: Set<HTMLDetailsElement>): void {
+export function releaseFolds(folds: Set<HTMLElement>): void {
   closeFolds(folds, new Set());
 }
 
@@ -402,7 +406,7 @@ export function repaint(previous: FindPainting, next: FindPainting): void {
   if (now !== undefined) current.add(now);
 }
 
-export function reveal(range: StaticRange, root: Element, folds?: Set<HTMLDetailsElement>): void {
+export function reveal(range: StaticRange, root: Element, folds?: Set<HTMLElement>): void {
   const around = new Set<Element>();
 
   for (
@@ -423,6 +427,10 @@ export function reveal(range: StaticRange, root: Element, folds?: Set<HTMLDetail
     }
 
     if (hiddenUntilFound(element)) {
+      const fold = element.parentElement;
+
+      if (folds !== undefined && fold?.matches(TRACE_FOLD)) holdFold(folds, fold);
+
       element.dispatchEvent(new Event(BEFORE_MATCH, { bubbles: true }));
       element.removeAttribute("hidden");
     }

@@ -1,4 +1,5 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { TASK_PAGE_READ, type TaskListLiveRows } from "@repo/features/task-list-live";
 import { Effect, Schema, Semaphore } from "effect";
 import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
@@ -115,6 +116,13 @@ function homeIn(row: PlacedInboxItem, holders: Holders): string | undefined {
     row.taskId === null ? undefined : holders.tasks.find((each) => each.id === row.taskId);
 
   return task?.workspaceId ?? holders.agents.find((each) => each.id === row.agentId)?.workspaceId;
+}
+
+function onceLeftLive(row: PlacedInboxItem): readonly PlacedInboxItem[] {
+  if (row.status === INBOX_STATUS.OPEN) return [];
+  const { remindAt: _remindAt, remindMessageId: _remindMessageId, ...left } = row;
+
+  return [row.unread === true ? { ...left, unread: false } : left];
 }
 
 function movedAt(item: PlacedInboxItem): number {
@@ -469,7 +477,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
   };
 
   const demote: InboxOlderKeep["demote"] = (userId, rows) => {
-    const demoted = rows.filter(reached);
+    const demoted = rows.filter(reached).flatMap(onceLeftLive);
 
     if (demoted.length === 0) return;
 

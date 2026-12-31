@@ -1,7 +1,8 @@
-import type { CheckoutSnapshot, Harness } from "@repo/agent-runner/protocol";
+import { type CheckoutSnapshot, type Harness, RUNNER_FAILURE } from "@repo/agent-runner/protocol";
 import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
+import { type AgentPayer, agentPayerSchema } from "@repo/features/agent-wire";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
 import { failureKind } from "@repo/runtime/effect";
 import {
@@ -11,7 +12,7 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import type { UsageLimitMove } from "@repo/wire/ui-messages";
+import type { CanonicalPartField, CanonicalToolCall, UsageLimitMove } from "@repo/wire/ui-messages";
 import { Effect, Schema } from "effect";
 import {
   addModelUsage,
@@ -30,6 +31,7 @@ import {
 } from "../../core.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import {
+  LIMIT_RESET,
   limitResetAt,
   NATIVE_ENDING,
   NATIVE_MOMENT,
@@ -76,6 +78,12 @@ const UsageSchema = Schema.Struct({
   cacheWriteTokens: Schema.optionalKey(Schema.Number),
 });
 
+const SpentUsageSchema = Schema.Struct({
+  model: Schema.String,
+  payer: Schema.optionalKey(agentPayerSchema),
+  ...UsageSchema.fields,
+});
+
 const SubagentSchema = Schema.Struct({
   callId: Schema.String,
   input: Schema.optionalKey(WireValueSchema),
@@ -95,6 +103,7 @@ const TurnSchema = Schema.Struct({
   subagents: Schema.optionalKey(Schema.Record(Schema.String, SubagentSchema)),
   outOfMemory: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   usage: Schema.optionalKey(UsageSchema),
+  spent: Schema.optionalKey(Schema.Array(SpentUsageSchema)),
   failure: Schema.optionalKey(Schema.String),
   refusal: Schema.optionalKey(Schema.Boolean),
   refusing: Schema.optionalKey(Schema.String),
@@ -102,6 +111,7 @@ const TurnSchema = Schema.Struct({
   limited: Schema.optionalKey(Schema.Boolean),
   refused: Schema.optionalKey(Schema.Boolean),
   planExcludesModel: Schema.optionalKey(Schema.Boolean),
+  providerAnswered: Schema.optionalKey(Schema.Boolean),
   retrying: Schema.optionalKey(Schema.Boolean),
   sessionLost: Schema.optionalKey(Schema.Boolean),
   replayed: Schema.optionalKey(Schema.Boolean),
@@ -276,6 +286,7 @@ export type NativeWrite =
       readonly detail: string;
       readonly expected: boolean;
       readonly refused: boolean;
+      readonly providerAnswered?: true;
       readonly unopened?: true;
     }
   | { readonly kind: typeof NATIVE_WRITE.RETRY; readonly turnId: string; readonly replay?: true }
@@ -321,10 +332,12 @@ export interface NativeProjectionContext {
   readonly queuedTurnId: string | undefined;
   readonly model: string | undefined;
   readonly harness: Harness;
+  readonly payer: AgentPayer | undefined;
   readonly ownKey: boolean;
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
   readonly resetsBeside?: number | undefined;
+  readonly canonicalCalls: ReadonlyMap<string, CanonicalToolCall>;
   readonly registered: (name: string) => boolean;
   readonly report: (message: string) => void;
 }
@@ -565,6 +578,7 @@ class Fold {
       callId: moment.callId,
       name,
       input,
+      ...this.#canonical(moment.callId, moment.name),
     });
 
     const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
@@ -573,6 +587,13 @@ class Fold {
         ? held
         : { ...held, running: { ...told.running, [moment.callId]: this.#context.now } },
     );
+  }
+
+  #canonical(callId: string, name: string): CanonicalPartField {
+    const { canonicalCalls } = this.#context;
+    const canonical = canonicalCalls.get(callId) ?? canonicalCalls.get(name);
+
+    return canonical === undefined ? {} : { canonical };
   }
 
   #outOfMemory(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.OUT_OF_MEMORY }>): void {
@@ -604,6 +625,7 @@ class Fold {
         ...(moment.input !== undefined && name !== UNKNOWN_TOOL
           ? { input: moment.input }
           : undefined),
+        ...this.#canonical(moment.callId, name),
       }),
     );
   }
@@ -647,7 +669,7 @@ class Fold {
 
     if (held !== undefined) return { turn: held, openedForEnd: false };
 
-    if (moment.launchFailed !== true || this.#warmHere()) return undefined;
+    if (moment.launchFailure === undefined || this.#warmHere()) return undefined;
     const queued = this.#context.queuedTurnId;
 
     if (queued === undefined) {
@@ -658,11 +680,10 @@ class Fold {
 
     const { refused, sessionLost } = this.state;
 
-    if (refused !== true && sessionLost !== true && moment.planExcludesModel !== true) {
-      return { unopened: queued };
-    }
+    const crashed =
+      moment.launchFailure === RUNNER_FAILURE.CRASHED && refused !== true && sessionLost !== true;
 
-    return { turn: this.turn(), openedForEnd: true };
+    return crashed ? { unopened: queued } : { turn: this.turn(), openedForEnd: true };
   }
 
   #warmHere(): boolean {
@@ -729,13 +750,11 @@ class Fold {
     const planExcludesModel = turn.planExcludesModel === true || moment.planExcludesModel === true;
 
     const failure =
-      ended.openedForEnd && !refused && !planExcludesModel
-        ? TURN_FAILURE.RUNNER_LOST
-        : turn.limited === true
-          ? TURN_FAILURE.PLAN_LIMIT
-          : refusal
-            ? TURN_FAILURE.REFUSAL
-            : TURN_FAILURE.MODEL;
+      turn.limited === true
+        ? TURN_FAILURE.PLAN_LIMIT
+        : refusal
+          ? TURN_FAILURE.REFUSAL
+          : TURN_FAILURE.MODEL;
 
     const credentialRefused = !refused
       ? undefined
@@ -758,14 +777,19 @@ class Fold {
       .join("; ");
 
     const model = this.#context.model;
+    const spent = turn.spent ?? [];
+    const runs = turn.usage === undefined ? spent : [...spent, turn.usage];
+    const usage = runs.reduce<RunUsage | undefined>(addModelUsage, undefined);
     this.#tell(turn, {
       kind: RUN_EVENT.TURN_ENDED,
       status,
       ...(failed ? { failure } : undefined),
       ...(failed && detail.length > 0 ? { failureDetail: detail } : undefined),
-      ...(turn.usage !== undefined ? { usage: turn.usage } : undefined),
-      ...(turn.usage !== undefined && model !== undefined
-        ? { usageByModel: [{ model, ...turn.usage }] }
+      ...(usage !== undefined ? { usage } : undefined),
+      ...(usage !== undefined && model !== undefined
+        ? {
+            usageByModel: turn.usage === undefined ? spent : [...spent, { model, ...turn.usage }],
+          }
         : undefined),
       responseIds: [],
       ...(moment.files === undefined ? undefined : { files: moment.files }),
@@ -786,6 +810,7 @@ class Fold {
           planExcludesModel ||
           turn.reconnecting !== undefined,
         refused,
+        ...(turn.providerAnswered === true ? { providerAnswered: true } : undefined),
       });
     }
 
@@ -812,13 +837,18 @@ class Fold {
     if (turn.limited !== true || openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
     const moved = this.#context.movedAfterLimit;
     const resetsBeside = this.#context.ownKey ? undefined : this.#context.resetsBeside;
-    const resets = [resetsAt, resetsBeside].filter((at) => at !== undefined);
+    const { now } = this.#context;
+
+    const resets = [resetsAt, resetsBeside].flatMap((at) =>
+      at === undefined || at <= now ? [] : [at],
+    );
+
     const until = moved !== undefined || resets.length === 0 ? undefined : Math.min(...resets);
 
     if (moved === undefined && until === undefined) return false;
     turn = this.#limitNotice(turn, until ?? null, moved);
 
-    this.#setTurn(reopened(turn));
+    this.#setTurn(this.#spent(reopened(turn)));
     this.writes.push(
       until === undefined
         ? { kind: NATIVE_WRITE.RETRY, turnId: turn.id }
@@ -833,11 +863,26 @@ class Fold {
 
     if (ending === NATIVE_ENDING.STOPPED) return false;
 
-    const { sessionLost: _lost, ...kept } = reopened(turn);
+    const { sessionLost: _lost, ...kept } = this.#spent(reopened(turn));
     this.#setTurn({ ...kept, replayed: true });
     this.writes.push({ kind: NATIVE_WRITE.RETRY, turnId: turn.id, replay: true });
 
     return true;
+  }
+
+  #spent(turn: Turn): Turn {
+    const { model, payer } = this.#context;
+    const { usage, ...kept } = turn;
+
+    if (usage === undefined || model === undefined) return turn;
+
+    return {
+      ...kept,
+      spent: [
+        ...(turn.spent ?? []),
+        { model, ...(payer === undefined ? undefined : { payer }), ...usage },
+      ],
+    };
   }
 
   #usage(usage: RunUsage): void {
@@ -855,11 +900,12 @@ class Fold {
   }
 
   #result(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.RESULT }>): void {
-    const { failure, forbidden, planExcludesModel } = moment;
+    const { failure, forbidden, planExcludesModel, providerAnswered } = moment;
     this.#setTurn({
       ...settledModelTurn(this.#closed(this.turn()), failure),
       ...(forbidden === true && this.#context.ownKey ? { refused: true } : undefined),
       ...(planExcludesModel === true ? { planExcludesModel } : undefined),
+      ...(providerAnswered === true ? { providerAnswered } : undefined),
     });
   }
 
@@ -1072,6 +1118,14 @@ class Fold {
               })
             : undefined;
 
+        if (
+          !this.#context.ownKey &&
+          moment.keyResets?.kind === LIMIT_RESET.STATED &&
+          resetsAt !== undefined
+        ) {
+          this.state = { ...this.state, quotaResetsAt: resetsAt };
+        }
+
         const turnOpenedAt = this.state.turn?.openedAt;
         const turn = this.state.turn;
 
@@ -1199,8 +1253,8 @@ function statusOf(ending: NativeEnding, failure: string | undefined): RunStatus 
   }
 }
 
-export function turnProgressed(applied: number, state: NativeProjection): boolean {
-  if (applied > 0) return true;
+export function turnProgressed(worked: boolean, state: NativeProjection): boolean {
+  if (worked) return true;
   const turn = state.turn;
 
   if (turn === undefined) return false;

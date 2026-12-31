@@ -1,4 +1,7 @@
 {
+  "apps/desktop/src/renderer/call/call-window-card.tsx": 1,
+  "apps/desktop/src/renderer/desktop-platform.ts": 15,
+  "apps/desktop/src/renderer/share-picker/share-picker-host.tsx": 1,
   "packages/panel/src/admin/app-admin-doors.tsx": 1,
   "packages/panel/src/tasks/agent-forward.tsx": 5,
   "packages/panel/src/tasks/browser-live-port.ts": 2,
@@ -7,7 +10,6 @@
   "packages/panel/src/tasks/pull-request-source.ts": 2,
   "packages/panel/src/tasks/run-actions-button.tsx": 5,
   "packages/panel/src/tasks/task-delete.ts": 1,
-  "packages/panel/src/tasks/use-agent-transcript.ts": 1,
   "packages/panel/src/tasks/use-tasks-tab.ts": 1,
   "packages/panel/src/tasks/use-terminal-session.ts": 9,
   "packages/panel/src/tasks/use-warm-agent.ts": 2,

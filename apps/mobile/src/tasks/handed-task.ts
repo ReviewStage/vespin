@@ -1,10 +1,10 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+
+import { useCallback, useState } from "react";
 import { handedValue } from "../handed-value.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useTaskRow } from "./task-windows.js";
 import { taskListedOnce } from "./use-tasks.js";
 
@@ -16,11 +16,13 @@ export const useHandTask = handedTask.useHand;
 export function useHandedTask(taskId: string | undefined): TaskSummary | undefined {
   const row = useTaskRow(taskId);
 
-  const { data: ownRead } = useQuery({
-    ...appStateQuery,
-    select: (state: AppStateSnapshot) =>
-      taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows,
-  });
+  const ownRead = useAppState(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows,
+      [taskId],
+    ),
+  );
 
   const [listed, setListed] = useState(
     () => (taskId !== undefined && taskListedOnce(taskId)) || row !== undefined,

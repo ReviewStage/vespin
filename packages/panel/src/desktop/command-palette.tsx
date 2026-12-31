@@ -60,6 +60,7 @@ import {
 } from "@repo/features/tasks-model";
 import { loadingWords, noMatchWords, readFailedWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { taskManagerChoicesOf } from "@repo/features/workspace-managers-model";
 import type {
   Workspace,
   WorkspaceMember,
@@ -67,13 +68,14 @@ import type {
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
+import type { LiveReadHeld } from "@repo/host/react";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import type { SettingsSearchEntry } from "@repo/settings/settings-sections";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
   type SettingsView,
   settingsPageFormerTitles,
-  settingsSubNamed,
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
@@ -150,7 +152,7 @@ import {
   useOverlayHold,
 } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
-import { useBillingShown } from "../billing.js";
+import { type SettingsDoors, useSettingsPanel } from "../app-settings.js";
 import {
   COMMAND_PLACE,
   commandWords,
@@ -162,22 +164,19 @@ import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { MessageHitAuthorIcon, MessageHitTitle } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
+import { useEarlyAccessFeatures } from "../feature-flags.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
 import type { LinkAtHand } from "../links-at-hand-model.js";
-import {
-  type LiveReadHeld,
-  repositoryPathsQuery,
-  useLiveRead,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { repositoryPathsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { MemberDirectory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
 import { useAutomationsDoor, useInboxDoor, useSearchDoor } from "../places/routed-doors.js";
+import { useFollowedLinks } from "../places/window-followers.js";
 import { Highlighted } from "../search-field.js";
 import { settingsPageOf } from "../settings/pages.js";
-import { settingsPageShown } from "../settings/settings-rows.js";
+import { settingsPageShown, settingsRowsInput } from "../settings/settings-rows.js";
 import {
   landOnSettingsRow,
   resultPageWord,
@@ -239,11 +238,11 @@ import { useWindowAccount } from "../tasks/window-account.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { Time } from "../time.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
+import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
-import { MobileBar } from "./mobile-bar.js";
-import { PhoneHead } from "./phone-head.js";
+import { PhoneBack, PhoneHead } from "./phone-head.js";
 import { type SearchRecent, useSearchRecent } from "./search-recent.js";
 import { ADD_SECTION, changesOffers, panelOffers } from "./side-panel.js";
 import type { AddEntry } from "./strip-tabs.js";
@@ -1490,7 +1489,8 @@ function taskManagerRows(
   tasks: TasksControl,
   rows: TaskListRows,
   reads: ReadMarks,
-  managers: readonly ListedAgent[] | undefined,
+  choices: readonly ListedAgent[],
+  managerNow: (agentId: string) => ListedAgent | undefined,
   searched: boolean,
   setStanding: StandingDoor["set"],
   choose: (run: () => void) => void,
@@ -1500,7 +1500,12 @@ function taskManagerRows(
   if (task === undefined || !searched) return [];
   const current = task.manager?.agentId;
 
-  const offered = (managers ?? [])
+  const { managers, clearable } = taskManagerChoicesOf(
+    choices,
+    current === undefined ? undefined : managerNow(current),
+  );
+
+  const offered = managers
     .filter((agent) => agent.id !== current)
     .map((agent): PaletteRow => {
       const name = agent.title ?? MANAGER_WORD;
@@ -1515,7 +1520,7 @@ function taskManagerRows(
       };
     });
 
-  return current === undefined
+  return current === undefined || !clearable
     ? offered
     : [
         ...offered,
@@ -1547,27 +1552,24 @@ function useOpenThingKeys(
 
 function settingsPageRows(
   capabilities: readonly HostCapability[],
-  billing: boolean,
   open: (page: SettingsView) => void,
 ): readonly PaletteRow[] {
-  return SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, capabilities, billing)).map(
-    (page) => {
-      const { title, icon } = settingsPageOf(page);
+  return SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, capabilities)).map((page) => {
+    const { title, icon } = settingsPageOf(page);
 
-      return {
-        icon,
-        label: title,
-        terms: [title],
-        keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
-        onChoose: () => open(page),
-      };
-    },
-  );
+    return {
+      icon,
+      label: title,
+      terms: [title],
+      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
+      onChoose: () => open(page),
+    };
+  });
 }
 
 function settingRows(
   rows: SettingsSearchInput | undefined,
-  land: (page: SettingsView, id: string) => void,
+  land: (entry: SettingsSearchEntry) => void,
 ): readonly PaletteRow[] {
   if (rows === undefined) return [];
 
@@ -1578,7 +1580,7 @@ function settingRows(
     detailShown: true,
     terms: [entry.label],
     keywords: entry.haystack,
-    onChoose: () => land(entry.page, entry.id),
+    onChoose: () => land(entry),
   }));
 }
 
@@ -1771,7 +1773,7 @@ const PaletteDialog = memo(function PaletteDialog({
   filter: PaletteFilter;
   groups: readonly CommandGroup[];
   query: string;
-  page: { readonly head: ReactNode; readonly foot: ReactNode } | undefined;
+  page: { readonly head: ReactNode } | undefined;
 } & Pick<
   CommandDialogProps,
   | "open"
@@ -1782,6 +1784,7 @@ const PaletteDialog = memo(function PaletteDialog({
   | "band"
   | "onKeyDown"
   | "inputRef"
+  | "onExited"
 >): React.JSX.Element {
   const [selected, setSelected] = useState(FIRST_ROW);
   const [chosenUnder, setChosenUnder] = useState({ opening, filter });
@@ -1800,14 +1803,13 @@ const PaletteDialog = memo(function PaletteDialog({
     <CommandDialog
       {...dialog}
       label="Command palette"
-      keepMounted
       groups={groups}
       query={query}
       selected={selected}
       onSelectedChange={setSelected}
       presentation={page === undefined ? COMMAND_PRESENTATION.DIALOG : COMMAND_PRESENTATION.PAGE}
       head={page?.head}
-      foot={page === undefined ? <PaletteFooter typed={query !== ""} runs={runs} /> : page.foot}
+      foot={page === undefined ? <PaletteFooter typed={query !== ""} runs={runs} /> : undefined}
     />
   );
 });
@@ -1834,7 +1836,18 @@ interface PaletteDrawn {
   readonly recent: SearchRecent;
   readonly renameOffer: OpenTaskRename | undefined;
   readonly landing: RefObject<(() => void) | undefined>;
+  readonly standing: StandingWrites;
+  readonly standingDoor: StandingDoor;
 }
+
+interface PaletteStanding {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly opening: PaletteOpening;
+}
+
+const NO_CAPABILITIES: readonly HostCapability[] = [];
 
 const NOT_OPENED: PaletteOpening = { count: 0, fromPanel: false };
 
@@ -1851,6 +1864,7 @@ function typedAfresh(opening: PaletteOpening): PaletteTyped {
 const PaletteBody = memo(function PaletteBody({
   open,
   onOpenChange: setOpen,
+  onExited,
   opening,
   onTabChange,
   tasks,
@@ -1862,13 +1876,10 @@ const PaletteBody = memo(function PaletteBody({
   recent,
   renameOffer,
   landing,
-}: PaletteDrawn & {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly opening: PaletteOpening;
-}): React.JSX.Element {
+  standing,
+  standingDoor,
+}: PaletteDrawn & PaletteStanding): React.JSX.Element {
   const phone = usePhoneRoom();
-  const billing = useBillingShown(tasks.workspace);
   const inboxWaiting = useInboxWaitingTasks();
   const directory = useWorkspaceDirectory(tasks.workspace);
   const [kept, setTyped] = useState(() => typedAfresh(opening));
@@ -1888,8 +1899,9 @@ const PaletteBody = memo(function PaletteBody({
       setTyped((was) => ({
         ...(was.opening === opening ? was : typedAfresh(opening)),
         query: typed,
+        ...(phone && typed.trim() === "" ? { filter: PALETTE_FILTER.ALL } : undefined),
       })),
-    [opening],
+    [opening, phone],
   );
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
@@ -1944,9 +1956,9 @@ const PaletteBody = memo(function PaletteBody({
     [choose, onTabChange, placeLeave],
   );
 
-  const land = (page: SettingsView, id: string) =>
+  const land = ({ page, sub, id }: SettingsSearchEntry) =>
     choose(() => {
-      settings.onViewChange(page, settingsSubNamed(page, id));
+      settings.onViewChange(page, sub);
       landing.current?.();
       landing.current = landOnSettingsRow(id);
     });
@@ -2040,8 +2052,6 @@ const PaletteBody = memo(function PaletteBody({
   );
 
   const relationWrites = useTaskRelationWrites();
-  const standing = useStandingWrites(tasks.typedNamesNow);
-  const standingDoor = useStandingDoor(tasks);
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
   const openLocal = useOpenLocalTab(tasks.sidePanel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(tasks.activeTaskId ?? "");
@@ -2248,6 +2258,7 @@ const PaletteBody = memo(function PaletteBody({
           rows,
           reads,
           managerChoices,
+          (agentId) => collections.agents.get(agentId),
           tokens.length > 0,
           standingDoor.set,
           choose,
@@ -2259,7 +2270,7 @@ const PaletteBody = memo(function PaletteBody({
       ].map((row) => ({ ...row, loose: true })),
     ],
     [PALETTE_FILTER.SETTINGS]: () => [
-      settingsPageRows(settings.capabilities, billing, openPage),
+      settingsPageRows(settings.capabilities, openPage),
       settingRows(settings.rows, land),
     ],
   } as const satisfies Record<
@@ -2490,58 +2501,104 @@ const PaletteBody = memo(function PaletteBody({
 
   if (open) stood.current = sought === query ? rank() : stood.current;
 
+  const found = !pageEmpty && stood.current.some((group) => group.items.length > 0);
+  const filtersShown = !phone || filter !== PALETTE_FILTER.ALL || found;
+
   const band = useMemo(
     () => <PaletteFilters filters={filters} filter={filter} onFilter={setFilter} />,
     [filters, filter, setFilter],
   );
 
   return (
-    <>
-      <PaletteDialog
-        open={open}
-        page={
-          phone
-            ? {
-                head: <PhoneHead place="search" start={null} title={SEARCH_TITLE} end={null} />,
-                foot: <MobileBar tasks={tasks} leave={() => setOpen(false)} searching />,
-              }
-            : undefined
-        }
-        opening={openings}
-        onOpenChange={setOpen}
-        placeholder={filterPlaceholder(filter)}
-        groups={stood.current}
-        filter={filter}
-        query={query}
-        onQueryChange={setQuery}
-        empty={cut ? `${NOTHING_MATCHES}. ${TRUNCATED_LINE}` : NOTHING_MATCHES}
-        band={band}
-        onKeyDown={keyDown}
-        inputRef={keystrokes}
-      />
-      {standing.dialog}
-      {standingDoor.dialog}
-    </>
+    <PaletteDialog
+      open={open}
+      page={
+        phone
+          ? {
+              head: (
+                <PhoneHead
+                  place="search"
+                  start={<PhoneBack back={{ label: "Back", onPress: () => setOpen(false) }} />}
+                  title={SEARCH_TITLE}
+                  end={null}
+                />
+              ),
+            }
+          : undefined
+      }
+      opening={openings}
+      onOpenChange={setOpen}
+      onExited={onExited}
+      placeholder={filterPlaceholder(filter)}
+      groups={stood.current}
+      filter={filter}
+      query={query}
+      onQueryChange={setQuery}
+      empty={cut ? `${NOTHING_MATCHES}. ${TRUNCATED_LINE}` : NOTHING_MATCHES}
+      band={filtersShown ? band : undefined}
+      onKeyDown={keyDown}
+      inputRef={keystrokes}
+    />
   );
 });
+
+function OpenPalette({
+  open,
+  onOpenChange,
+  onExited,
+  opening,
+  doors,
+  ...standing
+}: Omit<PaletteDrawn, "links" | "settings" | "renameOffer"> &
+  PaletteStanding & { readonly doors: SettingsDoors }): React.JSX.Element {
+  const settings = useSettingsPanel(doors);
+  const links = useFollowedLinks();
+  const { data: features } = useEarlyAccessFeatures();
+
+  const drawn: PaletteDrawn = {
+    ...standing,
+    links,
+    settings: {
+      rows: settings === undefined ? undefined : settingsRowsInput({ ...settings, features }),
+      capabilities: settings?.capabilities ?? NO_CAPABILITIES,
+      onViewChange: doors.onViewChange,
+    },
+    renameOffer: useTaskRenameOffer(),
+  };
+
+  const held = useRef(drawn);
+
+  if (open) held.current = drawn;
+
+  return (
+    <MemberDirectory workspace={held.current.tasks.workspace} readerId={held.current.tasks.me}>
+      <PaletteBody
+        {...held.current}
+        open={open}
+        onOpenChange={onOpenChange}
+        onExited={onExited}
+        opening={opening}
+      />
+    </MemberDirectory>
+  );
+}
 
 export function CommandPalette({
   available,
   tab,
   onTabChange,
   tasks,
-  links,
-  settings,
+  doors,
 }: {
   readonly available: boolean;
   readonly tab: AppPanelTab;
   readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
-  readonly links: CopyLink;
-  readonly settings: PaletteSettings;
+  readonly doors: SettingsDoors;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [opening, setOpening] = useState(NOT_OPENED);
+  const { drawn, onExited } = useDrawnThroughExit(open);
 
   if (open && !available) setOpen(false);
   useOverlayHold(open);
@@ -2578,26 +2635,31 @@ export function CommandPalette({
   }, [tab]);
   useEffect(() => () => landing.current?.(), []);
 
-  const drawn: PaletteDrawn = {
-    onTabChange,
-    tasks,
-    links,
-    settings,
-    rows,
-    inboxStanding,
-    reads,
-    recent,
-    renameOffer: useTaskRenameOffer(),
-    landing,
-  };
-
-  const held = useRef(drawn);
-
-  if (open || held.current.tasks.workspace !== tasks.workspace) held.current = drawn;
+  const standing = useStandingWrites(tasks.typedNamesNow);
+  const standingDoor = useStandingDoor(tasks);
 
   return (
-    <MemberDirectory workspace={held.current.tasks.workspace} readerId={held.current.tasks.me}>
-      <PaletteBody {...held.current} open={open} onOpenChange={setOpen} opening={opening} />
-    </MemberDirectory>
+    <>
+      {drawn ? (
+        <OpenPalette
+          open={open}
+          onOpenChange={setOpen}
+          onExited={onExited}
+          opening={opening}
+          doors={doors}
+          onTabChange={onTabChange}
+          tasks={tasks}
+          rows={rows}
+          inboxStanding={inboxStanding}
+          reads={reads}
+          recent={recent}
+          landing={landing}
+          standing={standing}
+          standingDoor={standingDoor}
+        />
+      ) : null}
+      {standing.dialog}
+      {standingDoor.dialog}
+    </>
   );
 }

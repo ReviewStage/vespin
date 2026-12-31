@@ -112,6 +112,11 @@ const IssueCommentSchema = Schema.Struct({
       ),
     }),
   ),
+  changes: Schema.optionalKey(
+    Schema.Struct({
+      body: Schema.optionalKey(Schema.Struct({ from: Schema.String })),
+    }),
+  ),
 });
 
 const IssueSchema = Schema.Struct({
@@ -193,6 +198,11 @@ const InstallationSchema = Schema.Struct({
   installation: Schema.Struct({ id: Schema.Number }),
 });
 
+const InstallationRepositoriesSchema = Schema.Struct({
+  ...InstallationSchema.fields,
+  repositories_added: Schema.Array(Schema.Struct({ id: Schema.Number, full_name: Schema.String })),
+});
+
 const AuthorizationSchema = Schema.Struct({
   action: Schema.String,
   sender: Schema.Struct({ id: Schema.Number }),
@@ -202,6 +212,7 @@ const OwnerLoginSchema = Schema.Struct({ login: Schema.String });
 
 const RepositoryChangeSchema = Schema.Struct({
   action: Schema.String,
+  installation: Schema.optionalKey(Schema.Struct({ id: Schema.Number })),
   repository: Schema.Struct({ name: Schema.String, owner: OwnerLoginSchema }),
   changes: Schema.optionalKey(
     Schema.Struct({
@@ -222,7 +233,7 @@ const RepositoryChangeSchema = Schema.Struct({
 
 const DELIVERY_SCHEMA = {
   [GITHUB_WEBHOOK_EVENT.INSTALLATION]: InstallationSchema,
-  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES]: InstallationSchema,
+  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES]: InstallationRepositoriesSchema,
   [GITHUB_WEBHOOK_EVENT.APP_AUTHORIZATION]: AuthorizationSchema,
   [GITHUB_WEBHOOK_EVENT.REPOSITORY]: RepositoryChangeSchema,
   [GITHUB_WEBHOOK_EVENT.PULL_REQUEST]: PullRequestSchema,

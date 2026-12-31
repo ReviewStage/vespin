@@ -109,9 +109,10 @@ const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
     const manager = yield* readAgent(readerId, managerId);
 
     if (Option.isNone(manager)) return Option.none<string>();
-    const bot = yield* slackReaderOf(manager.value);
+    const { channelId, threadTs } = thread.value;
+    const bot = yield* slackReaderOf(manager.value, { channelId, ts: threadTs });
 
-    return yield* bot.permalink(thread.value.channelId, thread.value.threadTs);
+    return yield* bot.permalink(channelId, threadTs);
   });
 
 const chatLineOf = (
@@ -255,6 +256,10 @@ export function withFooter(body: string, footer: string | undefined, maxChars: n
   const footed = kept === "" ? footer : `${kept}\n\n${footer}`;
 
   return footed.length > maxChars ? body : footed;
+}
+
+export function footerNamesAgent(body: string, agentId: string): boolean {
+  return STANDING_FOOTER.exec(body)?.[0].includes(`/agent/${agentId})`) ?? false;
 }
 
 export function withoutFooter(body: string): string {

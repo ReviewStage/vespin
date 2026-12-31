@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { PUSH_NOTIFY_REFUSED } from "@repo/features/push-device-model";
 import {
   PUSH_ENVIRONMENT,
@@ -9,6 +8,8 @@ import {
   pushDeviceStatusAnswerSchema,
 } from "@repo/features/push-device-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Option, Predicate, Schema } from "effect";
@@ -20,8 +21,8 @@ import {
 } from "expo-notifications";
 import { useEffect, useState } from "react";
 import { Settings } from "react-native";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useAppState } from "./host/use-app-state.js";
 import {
   NOTIFICATION_STANDING,
   type NotificationStanding,
@@ -91,11 +92,10 @@ function readDeviceKey(fixture: boolean): Promise<PushDeviceKey | undefined> {
   return tokenRead;
 }
 
+const selectFixtureMode = (state: AppStateSnapshot) => state.run.fixtureMode;
+
 export function useFixtureRun(): boolean {
-  const { data: fixture = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.run.fixtureMode,
-  });
+  const fixture = useAppState(selectFixtureMode) ?? false;
 
   return fixture;
 }
@@ -248,10 +248,7 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
   const write = useWrite();
   const queries = useQueryClient();
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
   const queryKey = [PUSH_STANDING_QUERY, accountId, key?.token];
   const mutationKey = [PUSH_STANDING_QUERY, accountId];

@@ -1,10 +1,6 @@
 import { holderTask, openItems, waitsOnReaderNow } from "@repo/features/inbox-list-model";
-import {
-  iosAgentRoute,
-  iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
-} from "@repo/features/ios-app-links";
-import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
+import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   MANAGER_OVERVIEW_ROWS,
   MANAGER_OVERVIEW_SECTION,
@@ -15,7 +11,6 @@ import {
   managerOverview,
   managerOverviewStanding,
 } from "@repo/features/manager-overview-model";
-import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import {
   loadingWords,
@@ -40,17 +35,18 @@ import {
   useColors,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
 import { useShownAgentRead } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsIn, useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
-import { openInSafari } from "../open-link.js";
+import { useOpenPullRequest } from "../open-link.js";
 import { STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import {
@@ -128,7 +124,7 @@ function useManagerWaiting(managerId: string) {
   );
 
   const groups = useInboxGroupsIn(undefined, reach);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const now = useMinute();
 
   const waiting = useMemo(
@@ -151,6 +147,7 @@ function ManagerOverviewList({
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const now = useMinute();
   const { agent: manager, failed, retry } = useShownAgentRead(id);
   const listedAgents = useAgentsStartedBy(id);
@@ -239,22 +236,6 @@ function ManagerOverviewList({
     );
   };
 
-  const openPullRequest = ({ pullRequest, agent }: ManagerPullRequest) => {
-    const named = pullRequestAddressOf(pullRequest.url);
-
-    if (named === undefined) {
-      openInSafari(pullRequest.url);
-
-      return;
-    }
-
-    router.push(
-      onOwnTab(
-        iosRepositoryPullRequestRoute({ workspaceId: agent.workspaceId, ...named }, agent.id),
-      ),
-    );
-  };
-
   const agentRow = ({ agent, task }: PersonAgent) => (
     <TaskAgentRow
       key={agent.id}
@@ -325,7 +306,17 @@ function ManagerOverviewList({
               count={overview.pullRequests.length}
             >
               {pullRequestRows.shown.map((each) => (
-                <PullRequestRow key={each.pullRequest.url} each={each} onOpen={openPullRequest} />
+                <PullRequestRow
+                  key={each.pullRequest.url}
+                  each={each}
+                  onOpen={({ pullRequest, agent }) =>
+                    openPullRequest({
+                      url: pullRequest.url,
+                      workspaceId: agent.workspaceId,
+                      agentId: agent.id,
+                    })
+                  }
+                />
               ))}
               {pullRequestRows.foot}
             </ListSection>
@@ -360,6 +351,7 @@ function ManagerOverviewList({
 export function ManagerOverviewScreen() {
   const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const colors = useColors();
+  const managerNames = useManagerNames();
   const { agent: manager } = useShownAgentRead(id);
 
   return (
@@ -367,7 +359,9 @@ export function ManagerOverviewScreen() {
       <Stack.Screen
         options={{
           title: OVERVIEW_WORDS.TITLE,
-          ...(manager === undefined ? undefined : { headerBackTitle: agentName(manager) }),
+          ...(manager === undefined
+            ? undefined
+            : { headerBackTitle: managerNames.nameOf(manager) }),
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />

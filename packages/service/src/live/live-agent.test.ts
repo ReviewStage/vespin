@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { it, vi } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
@@ -15,6 +15,7 @@ import { postMachineAsk } from "@repo/database/models/machine-command-ask-store"
 import {
   claimMachineCommand,
   queueMachineCommand,
+  settleMachineCommand,
 } from "@repo/database/models/machine-command-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { storeWriter } from "@repo/database/models/writer";
@@ -66,13 +67,22 @@ import { MACHINE_COMMANDS_READ } from "@repo/features/machine-command-live";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
 import { AGENT_PAGES_READ } from "@repo/features/task-pages-live";
+import { HELD_REPLY } from "@repo/features/transcript-window";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, type WireBoundaryInput } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import {
+  CANONICAL_TOOL,
+  type CanonicalPartField,
+  type StoredToolPart,
+  TOOL_PART_STATE,
+  toolPartType,
+} from "@repo/wire/ui-messages";
+import { sql as drizzleSql, eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { TURN_FAILURE } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
@@ -99,6 +109,7 @@ const askTranscript = (options: {
   readonly after?: string;
   readonly sync?: string;
   readonly cursor?: string;
+  readonly held?: string;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -129,6 +140,8 @@ const askTranscript = (options: {
     if (options.after !== undefined) url.searchParams.set(LIVE_POLL.AFTER, options.after);
 
     if (options.cursor !== undefined) url.searchParams.set(LIVE_POLL.CURSOR, options.cursor);
+
+    if (options.held !== undefined) url.searchParams.set(HELD_REPLY.QUERY, options.held);
 
     const response = yield* hostedAnswer(
       { live: procedures },
@@ -374,6 +387,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           writer,
           agent.conversationId,
           yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MACHINE_AWAY,
           HOST_VM_AWAY_DETAIL,
         );
 
@@ -417,6 +431,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         writer,
         agent.conversationId,
         yield* Clock.currentTimeMillis,
+        TURN_FAILURE.MODEL,
         launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING, DEVICE_LAUNCH_UNSTARTED.GITHUB_SIGN_IN),
       );
 
@@ -535,6 +550,92 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       }),
   );
 
+  it.effect(
+    "polls held at once by two callers each build their own statements once however often they look, and whole ones once a rewind takes the cursor away",
+    () =>
+      Effect.gen(function* () {
+        const built = vi.spyOn(agentTranscriptRead, "statements");
+        yield* Effect.addFinalizer(() => Effect.sync(() => built.mockRestore()));
+
+        const opened = () =>
+          Effect.gen(function* () {
+            const owner = yield* openUser;
+            const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+            const { agent } = Option.getOrThrow(
+              yield* createAgent(owner, {
+                taskId: task.id,
+                idempotencyKey: randomUUID(),
+                model: "anthropic/claude-opus-5.5",
+                effort: "high",
+                repository: "acme/relay",
+                descriptionSnapshot: "# Teammate invitations\n",
+                prompt: null,
+                runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              }),
+            );
+
+            yield* (yield* Database)
+              .update(conversations)
+              .set({ journalRevision: 4 })
+              .where(eq(conversations.id, agent.conversationId));
+
+            const asked = { bearer: owner, agentId: agent.id, poll: true };
+
+            const read = (polled: ReturnType<typeof askTranscript>) =>
+              Effect.map(polled, ({ body }) =>
+                Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body),
+              );
+
+            const first = yield* read(askTranscript({ ...asked, cursor: AGENT_CURSOR_START }));
+            const after = liveDigestOf(first.queries);
+            const cursor = first.queries.window.cursor?.next;
+            assert.ok(after !== undefined && cursor !== undefined);
+
+            return { owner, agent, cursor, held: read(askTranscript({ ...asked, after, cursor })) };
+          });
+
+        const one = yield* opened();
+        const other = yield* opened();
+        built.mockClear();
+
+        const pastsOf = (caller: typeof one) =>
+          built.mock.calls.flatMap(([params, past]) =>
+            params.conversationId === caller.agent.conversationId && params.userId === caller.owner
+              ? [past]
+              : [],
+          );
+
+        const held = yield* Effect.forkChild(
+          Effect.all([one.held, other.held], { concurrency: "unbounded" }),
+        );
+
+        for (let look = 0; look < 4; look += 1) yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual([pastsOf(one), pastsOf(other)], [[one.cursor], [other.cursor]]);
+
+        for (const { agent } of [one, other]) {
+          yield* (yield* Database)
+            .update(conversations)
+            .set({ journalRevision: 5, rewoundRevision: 5 })
+            .where(eq(conversations.id, agent.conversationId));
+        }
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answers = yield* Fiber.join(held);
+
+        assert.deepEqual(
+          answers.map(({ queries }) => queries.window.cursor?.past),
+          [undefined, undefined],
+        );
+
+        assert.deepEqual(
+          [one, other].map((caller) => [...new Set(pastsOf(caller).slice(1))]),
+          [[undefined], [undefined]],
+        );
+      }),
+  );
+
   it.effect("a line from a Slack teammate with no account reads as Slack's", () =>
     Effect.gen(function* () {
       const owner = yield* openUser;
@@ -575,6 +676,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
             id: agent.id,
             call: "",
             head: "",
+            held: "",
             ownerId: owner,
             conversationId: agent.conversationId,
             parentConversationId: agent.conversationId,
@@ -595,6 +697,57 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       };
 
       assert.deepEqual(yield* senders(), [{ sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" }]);
+    }),
+  );
+
+  it.effect("a call whose output is cut leaves its canonical output out too", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Build log" });
+
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Build log\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        }),
+      );
+
+      const input = { command: "pnpm build" };
+      const output = "built one more file\n".repeat(1_000);
+      const canonical = { tool: CANONICAL_TOOL.BASH, input, traits: { name: "Bash" } };
+      const { OUTPUT_AVAILABLE: state } = TOOL_PART_STATE;
+      const call = { type: toolPartType("Bash"), toolCallId: "call-1", state, input };
+
+      const stored: StoredToolPart & CanonicalPartField = {
+        ...call,
+        output,
+        canonical: { ...canonical, output: { stdout: output } },
+      };
+
+      yield* (yield* Database).insert(messages).values({
+        userId: owner,
+        conversationId: agent.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [stored],
+        placedAt: new Date(0),
+      });
+
+      const { body } = yield* askTranscript({ bearer: owner, agentId: agent.id });
+      const answer = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body);
+
+      const parts = Schema.decodeUnknownSync(
+        Schema.Array(Schema.Struct({ part: Schema.Unknown, cutField: Schema.String })),
+      )(answer.queries.windowParts?.rows);
+
+      assert.deepEqual(parts, [{ part: { ...call, canonical }, cutField: "output" }]);
     }),
   );
 
@@ -630,6 +783,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               id: agent.id,
               call: "",
               head: "",
+              held: "",
               ownerId: owner,
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
@@ -668,6 +822,264 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 });
 
+const words = (text: string) => ({ type: "text" as const, text });
+
+const openReply = Effect.gen(function* () {
+  const owner = yield* openUser;
+  const task = yield* startTask(owner, { name: "Teammate invitations" });
+  const agentId = yield* openTaskAgent(owner, task.workspaceId, task.id);
+  const conversationId = yield* conversationOf(agentId);
+  const sql = yield* SqlClient.SqlClient;
+  const revised = drizzleSql`${conversations.journalRevision} + 1`;
+
+  const begin = (seq: number, parts: (typeof messages.$inferInsert)["parts"]) =>
+    Effect.gen(function* () {
+      const id = randomUUID();
+
+      yield* (yield* Database).insert(messages).values({
+        id,
+        userId: owner,
+        conversationId,
+        seq,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts,
+        placedAt: new Date(0),
+      });
+
+      return id;
+    });
+
+  const write = (id: string, change: Partial<typeof messages.$inferInsert>) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const db = yield* Database;
+
+        const [moved] = yield* db
+          .update(conversations)
+          .set({ journalRevision: revised })
+          .where(eq(conversations.id, conversationId))
+          .returning({ revision: conversations.journalRevision });
+
+        yield* db
+          .update(messages)
+          .set({ ...change, revision: moved?.revision ?? assert.fail("no conversation") })
+          .where(eq(messages.id, id));
+
+        const [written] = yield* sql<{ readonly id: string }>`
+          select pg_current_xact_id()::text as id
+        `;
+
+        return BigInt(written?.id ?? assert.fail("no transaction"));
+      }),
+    );
+
+  const rewind = Database.use((db) =>
+    db
+      .update(conversations)
+      .set({ journalRevision: revised, rewoundRevision: revised })
+      .where(eq(conversations.id, conversationId)),
+  );
+
+  const read = (asked: { readonly cursor?: string; readonly held?: string } = {}) =>
+    Effect.map(
+      askTranscript({ bearer: owner, agentId, poll: true, cursor: AGENT_CURSOR_START, ...asked }),
+      ({ body }) => {
+        const { window, windowParts } = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
+          body,
+        ).queries;
+
+        const rows = Schema.decodeUnknownSync(Schema.Array(AGENT_TRANSCRIPT_READ.parts.window.row))(
+          window.rows,
+        );
+
+        const parts = Schema.decodeUnknownSync(
+          Schema.Array(AGENT_TRANSCRIPT_READ.parts.windowParts.row),
+        )(windowParts.rows);
+
+        return {
+          rows,
+          parts,
+          cursor: window.cursor?.next ?? assert.fail("no cursor"),
+          snapshot: windowParts.snapshot ?? assert.fail("no snapshot"),
+          sent: parts.map(({ messageId, index }) => [messageId, index]),
+          counts: rows.map(({ partCount, places }) => [partCount, places]),
+        };
+      },
+    );
+
+  return { owner, agentId, begin, write, rewind, read };
+});
+
+it.layer(getTestDB())("a transcript read past a reply its reader holds", (it) => {
+  it.effect("answers a reader that names no held reply every part, and no count of places", () =>
+    Effect.gen(function* () {
+      const { begin, write, read } = yield* openReply;
+      const id = yield* begin(1, [words("One."), words("Two.")]);
+      const first = yield* read();
+      yield* write(id, { parts: [words("One."), words("Two."), words("Three.")] });
+
+      const unnamed = yield* read({ cursor: first.cursor });
+      const none = yield* read({ cursor: first.cursor, held: HELD_REPLY.NONE });
+
+      assert.deepEqual(unnamed.sent, [
+        [id, 0],
+        [id, 1],
+        [id, 2],
+      ]);
+      assert.ok([...first.rows, ...unnamed.rows].every((row) => !("places" in row)));
+      assert.deepEqual(none.parts, unnamed.parts);
+      assert.deepEqual(
+        none.rows,
+        unnamed.rows.map((row) => ({ ...row, places: 3 })),
+      );
+
+      for (const held of [
+        "",
+        id,
+        `${id}:1`,
+        `not-an-id:${first.snapshot}`,
+        `${id}:9${"9".repeat(18)}:1:`,
+      ]) {
+        assert.deepEqual((yield* read({ cursor: first.cursor, held })).parts, unnamed.parts);
+      }
+    }),
+  );
+
+  it.effect(
+    "answers only the held reply's parts written since the snapshot, and every other reply whole",
+    () =>
+      Effect.gen(function* () {
+        const { begin, write, rewind, read } = yield* openReply;
+        const opening = [words("One."), words("Two."), words("Three.")];
+        const id = yield* begin(1, opening);
+        const first = yield* read({ held: HELD_REPLY.NONE });
+        const held = `${id}:${first.snapshot}`;
+
+        yield* write(id, {
+          parts: [words("One."), words("Changed."), words("Three."), words("Four.")],
+        });
+        const grown = yield* read({ cursor: first.cursor, held });
+        assert.deepEqual(grown.sent, [
+          [id, 1],
+          [id, 3],
+        ]);
+
+        yield* write(id, { parts: opening.slice(0, 1) });
+        const cut = yield* read({ cursor: grown.cursor, held: `${id}:${grown.snapshot}` });
+        assert.deepEqual([cut.sent, cut.counts], [[], [[1, 1]]]);
+
+        const next = yield* begin(2, [words("Another."), words("Reply.")]);
+        const replaced = yield* read({ cursor: cut.cursor, held: `${id}:${cut.snapshot}` });
+        assert.deepEqual(replaced.sent, [
+          [next, 0],
+          [next, 1],
+        ]);
+
+        yield* rewind;
+        const named = { cursor: replaced.cursor, held: `${next}:${replaced.snapshot}` };
+        assert.deepEqual(
+          new Set((yield* read(named)).sent.map(String)),
+          new Set([`${id},0`, `${next},0`, `${next},1`]),
+        );
+      }),
+  );
+
+  it.effect("answers a part whose write was still open when the snapshot was taken", () =>
+    Effect.gen(function* () {
+      const { begin, write, read } = yield* openReply;
+      const id = yield* begin(1, [words("One."), words("Two.")]);
+      const first = yield* read();
+      const open = yield* write(id, { parts: [words("One."), words("Late.")] });
+      yield* write(id, { parts: [words("One."), words("Late."), words("Three.")] });
+
+      const taken = `${id}:${open}:${open + 1n}:${open}`;
+      assert.deepEqual((yield* read({ cursor: first.cursor, held: taken })).sent, [
+        [id, 1],
+        [id, 2],
+      ]);
+
+      const after = `${id}:${open + 1n}:${open + 1n}:`;
+      assert.deepEqual((yield* read({ cursor: first.cursor, held: after })).sent, [[id, 2]]);
+    }),
+  );
+
+  it.effect(
+    "answers the parts a retired tool's call moves, and the held reply whole once it finishes and where the snapshot is not of this database's past",
+    () =>
+      Effect.gen(function* () {
+        const { begin, write, read } = yield* openReply;
+        const [one, two] = [words("One."), words("Two.")];
+
+        const gone = {
+          type: "tool-gone_tool" as const,
+          toolCallId: "call-1",
+          state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+          input: {},
+          output: "",
+        };
+
+        const id = yield* begin(1, [one, two]);
+
+        const whole = [
+          [id, 0],
+          [id, 1],
+        ];
+
+        const first = yield* read();
+        const newest = yield* write(id, { parts: [one, two] });
+        const ahead = (by: bigint) => `${id}:${newest + by}:${newest + by}:`;
+
+        for (const by of [1_000_000n, 2n ** 32n, 2n ** 32n + 1_000_000n]) {
+          assert.deepEqual((yield* read({ cursor: first.cursor, held: ahead(by) })).sent, whole);
+        }
+
+        const past = yield* read({ cursor: first.cursor, held: `${id}:${first.snapshot}` });
+        assert.deepEqual(past.sent, []);
+
+        yield* write(id, { parts: [gone, two] });
+
+        const hidden = yield* read({
+          cursor: past.cursor,
+          held: `${id}:${past.snapshot}`,
+        });
+
+        assert.deepEqual([hidden.sent, hidden.counts], [[[id, 0]], [[1, 2]]]);
+
+        yield* write(id, { parts: [one, two] });
+        const settled = yield* read({ cursor: hidden.cursor });
+        yield* write(id, { finishedAt: new Date(0) });
+        const finished = yield* read({ cursor: settled.cursor, held: `${id}:${settled.snapshot}` });
+        assert.deepEqual(finished.sent, whole);
+      }),
+  );
+
+  it.effect("tells another account naming a held reply nothing of it", () =>
+    Effect.gen(function* () {
+      const theirs = yield* openReply;
+      const own = yield* openReply;
+      const secret = yield* theirs.begin(1, [words("Theirs.")]);
+      const mine = yield* own.begin(1, [words("Mine.")]);
+      const { snapshot } = yield* own.read();
+
+      assert.deepEqual(
+        yield* askTranscript({
+          bearer: own.owner,
+          agentId: theirs.agentId,
+          cursor: AGENT_CURSOR_START,
+          held: `${secret}:${snapshot}`,
+        }),
+        { status: HOSTED_HTTP_STATUS.NOT_FOUND, body: { error: HOSTED_API_ERROR.NOT_FOUND } },
+      );
+
+      const named = yield* own.read({ held: `${secret}:${snapshot}` });
+      const absent = yield* own.read({ held: `${randomUUID()}:${snapshot}` });
+      assert.deepEqual(named.sent, [[mine, 0]]);
+      assert.deepEqual([named.rows, named.parts], [absent.rows, absent.parts]);
+    }),
+  );
+});
+
 const sinceOf = (part: SealedLiveQueryWire | undefined) =>
   part?.sync?.next ?? assert.fail("no sync id");
 
@@ -687,7 +1099,7 @@ const openDevice = (userId: string) =>
 
 it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
   it.effect(
-    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as gone, and nothing of another device's or another account's",
+    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as standing, an answered one as gone, and nothing of another device's or another account's",
     () =>
       Effect.gen(function* () {
         const [dana, eli] = [yield* openUser, yield* openUser];
@@ -719,13 +1131,17 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* queueMachineCommand(eli, theirs, eliMac);
         yield* queueMachineCommand(dana, shell("ls"), danaPhone);
         const since = new Date(0);
-        yield* claimMachineCommand(
-          yield* memberDb(dana),
-          first.id,
-          since,
-          [MACHINE_COMMAND_KIND.SHELL],
-          danaMac,
-        );
+
+        for (const { id } of [first, second]) {
+          yield* claimMachineCommand(
+            yield* memberDb(dana),
+            id,
+            since,
+            [MACHINE_COMMAND_KIND.SHELL],
+            danaMac,
+          );
+        }
+
         yield* claimMachineCommand(
           yield* memberDb(eli),
           theirs.id,
@@ -746,6 +1162,7 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
 
         yield* ask(dana, first.id, danaMac);
         yield* ask(eli, theirs.id, eliMac);
+        yield* settleMachineCommand(yield* memberDb(dana), first.id, { refused: "Not run." });
 
         const commandsMoved = yield* askParts(
           MACHINE_COMMANDS_READ,

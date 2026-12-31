@@ -21,8 +21,7 @@ export type InboxRowsCollection =
 
 interface OutboxLandedDependencies {
   readonly pool: EntityPool;
-  readonly messages: Pick<MessagesPool, "lay" | "itemHeld" | "heldMoved">;
-  readonly on: () => boolean;
+  readonly messages: Pick<MessagesPool, "dropLocals" | "heldMoved">;
   readonly answeredInto: () => InboxRowsCollection | undefined;
   readonly moved: readonly Heard[];
 }
@@ -279,9 +278,9 @@ function landingOnce(
       );
 
       const pass = Effect.gen(function* () {
-        const delivered = dependencies.on()
-          ? deliveredOf(locals.toArray.map((row) => rowOf<PooledMessage, object>(row)))
-          : [];
+        const delivered = deliveredOf(
+          locals.toArray.map((row) => rowOf<PooledMessage, object>(row)),
+        );
 
         const ids = new Set(delivered.map(({ itemId }) => itemId));
         const standing = standingKinds(pool);
@@ -318,19 +317,11 @@ function landingOnce(
           told();
         }
 
-        const gone = delivered.flatMap(({ id, itemId, takenAt }) =>
-          !messages.itemHeld(itemId) && (takenAt === undefined || leaving.has(id)) ? [id] : [],
+        const gone = delivered.flatMap(({ id, takenAt }) =>
+          takenAt === undefined || leaving.has(id) ? [id] : [],
         );
 
-        if (gone.length > 0) {
-          yield* messages.lay({
-            messages: [],
-            files: [],
-            goneMessages: gone,
-            goneFiles: [],
-            at: undefined,
-          });
-        }
+        if (gone.length > 0) yield* messages.dropLocals(gone);
       });
 
       yield* pass;

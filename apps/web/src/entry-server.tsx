@@ -11,6 +11,7 @@ import {
 } from "./changelog-releases";
 import { GUIDES, GuidesPage } from "./GuidesPage";
 import { type GuideText, guideMarkdown, guideRoutes, LLMS_TEXT_FILE, llmsText } from "./guides";
+import { LlmInfoPage } from "./LlmInfoPage";
 import { NotFoundPage } from "./NotFoundPage";
 import { PrivacyPage } from "./PrivacyPage";
 import { SITE_PAGE } from "./SiteChrome";
@@ -18,6 +19,7 @@ import { SITE_PAGE } from "./SiteChrome";
 const PRERENDERED_PAGES = {
   "index.html": App,
   "about.html": AboutPage,
+  "llm-info.html": LlmInfoPage,
   "privacy.html": PrivacyPage,
   "404.html": NotFoundPage,
 } as const satisfies Readonly<Record<string, () => React.JSX.Element>>;

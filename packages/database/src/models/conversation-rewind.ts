@@ -32,6 +32,7 @@ import {
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchKeysAlone } from "./handed-switch.js";
 import { deleteRewoundManagerChat } from "./manager-chat-messages.js";
+import { ownedBy } from "./owned-by.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { settleKeptTurn } from "./turn-state.js";
 import type { ConversationTarget } from "./writer.js";
@@ -273,7 +274,7 @@ const findRewoundRevision = SqlSchema.findOneOption({
       db
         .select({ rewoundRevision: conversations.rewoundRevision })
         .from(conversations)
-        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))),
+        .where(and(eq(conversations.id, conversationId), ownedBy(conversations.userId, userId))),
     ),
 });
 

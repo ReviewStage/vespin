@@ -31,9 +31,13 @@ env:
           below:
             text: "Alerts manager"
       - assertVisible:
-          text: "Triage manager"
+          text: "Managers(, 1)?"
           below:
             text: "Chief of Staff"
+      - assertVisible:
+          text: "Triage manager"
+          below:
+            text: "Managers(, 1)?"
       - assertVisible: "Experiments(, 1)?"
       - assertVisible: "Ideas"
       - waitForAnimationToEnd
@@ -42,7 +46,7 @@ env:
           file: subflows/tree-row.yaml
           env:
             ROW: "Release manager"
-      - assertNotVisible: "Managers(, 1)?"
+      - assertVisible: "Managers(, 1)?"
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed
@@ -129,35 +133,35 @@ env:
           env:
             TAB: Agents
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-      - extendedWaitUntil:
-          visible: "New Manager"
-          timeout: 10000
-      - takeScreenshot: agents-menu
-      - tapOn: "New Manager"
-      - extendedWaitUntil:
-          visible: "Repositories"
-          timeout: 10000
-      - inputText: "Launch captain"
-      - tapOn:
-          id: "manager-face"
-      - extendedWaitUntil:
-          visible: "Speech bubble"
-          timeout: 10000
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - takeScreenshot: managers-new-face
-      - tapOn:
-          id: "manager-face-cancel"
-      - scrollUntilVisible:
-          element: "Machine"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - takeScreenshot: managers-new
-      - tapOn: "Cancel"
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "New Manager"
+      ROW_ID: "none"
+- waitForAnimationToEnd
+- takeScreenshot: managers-new-row
+- tapOn: "New Manager"
+- extendedWaitUntil:
+    visible: "Access"
+    timeout: 10000
+- inputText: "Launch captain"
+- assertNotVisible:
+    id: "manager-personal-name"
+- tapOn:
+    id: "manager-face"
+- extendedWaitUntil:
+    visible: "Smileys & People"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-new-face
+- tapOn:
+    id: "manager-face-cancel"
+- scrollUntilVisible:
+    element: "Machine"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-new
+- tapOn: "Cancel"
 - assertVisible: "Release manager"
 - tapOn: "Release manager"
 - extendedWaitUntil:
@@ -251,27 +255,87 @@ env:
 - assertNotVisible: "MCP servers"
 - assertNotVisible: "Copy transcript"
 - assertNotVisible: "Change face…"
+- assertVisible: "Usage & Cost"
 - takeScreenshot: managers-title-menu
-- tapOn: "Settings…"
+- tapOn: "Usage & Cost"
+- extendedWaitUntil:
+    visible: "Context 42% full.*"
+    timeout: 10000
+- assertVisible: "Estimated API cost.*"
+- assertVisible: "Opus 5\\.6.*"
+- assertVisible: "GPT 6\\.1 Sol.*"
+- assertNotVisible: "5-hour"
+- tapOn: "Context 42% full.*"
+- assertVisible: "System prompt.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-usage
+- tapOn: "Cancel"
 - extendedWaitUntil:
     visible:
-      id: "manager-instructions"
+      id: "agent-title-menu"
+    timeout: 10000
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Settings…"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Settings…"
+- extendedWaitUntil:
+    visible: "Your Claude plan \\(Team\\)"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
+- scrollUntilVisible:
+    element: "Permissions"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Full access"
+- extendedWaitUntil:
+    visible: "Approve for me"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: managers-settings-permissions-menu
+- tapOn: "Ask for approval"
+- extendedWaitUntil:
+    notVisible: "Full access"
+    timeout: 10000
+- assertVisible: "Ask for approval"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-permissions-picked
+- scrollUntilVisible:
+    element: "Counts against your plans and keys\\."
+    direction: DOWN
+- tapOn: "(Usage, )?You"
+- tapOn: "Workspace"
+- extendedWaitUntil:
+    visible: "Uses workspace API keys in Settings › Agents\\."
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-usage-workspace
+- scrollUntilVisible:
+    element:
+      id: "manager-face"
+    direction: UP
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
-    visible: "Speech bubble"
+    visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker
-- tapOn: "Cat"
+- assertNotVisible: "Characters"
 - tapOn: "Teal"
-- assertVisible: "Teal cat"
-- tapOn: "Done"
+- assertVisible: "Teal planet"
+- tapOn: "😀"
+- extendedWaitUntil:
+    notVisible: "Smileys & People"
+    timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
@@ -284,9 +348,9 @@ env:
 - tapOn:
     id: "manager-repositories"
 - extendedWaitUntil:
-    visible: "ReviewStage/ledger"
+    visible: "stageinc/ledger"
     timeout: 10000
-- assertVisible: "ReviewStage/vespin"
+- assertVisible: "stageinc/vespin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-repositories
@@ -341,7 +405,7 @@ env:
     timeout: 5000
 - takeScreenshot: managers-slack-app-renamed
 - scrollUntilVisible:
-    element: "Name"
+    element: "Title"
     direction: UP
     timeout: 15000
 - waitForAnimationToEnd:
@@ -351,14 +415,13 @@ env:
 - extendedWaitUntil:
     visible: "Recent"
     timeout: 10000
-- tapOn: "Emoji"
 - extendedWaitUntil:
     visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-emoji
-- tapOn: "Orange"
+- assertNotVisible: "Orange"
 - tapOn:
     id: "manager-face-search"
 - inputText: "cat"
@@ -368,12 +431,20 @@ env:
 - extendedWaitUntil:
     visible: "😺"
     timeout: 10000
-- assertVisible: "Characters"
-- assertVisible: "Icons"
 - assertVisible: "Emoji"
+- assertNotVisible: "Characters"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-search-unified
+- scrollUntilVisible:
+    element: "Icons"
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "manager-face-search-clear"
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: "manager-face-search-clear"
 - tapOn:
@@ -389,7 +460,6 @@ env:
     timeout: 10000
 - takeScreenshot: managers-face-search
 - tapOn: "🦊"
-- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji

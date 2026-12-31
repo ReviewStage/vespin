@@ -1,12 +1,7 @@
-import { heldValue } from "@repo/host/held-read";
+import { threadOlderBefore } from "@repo/features/manager-chat-thread-read";
+import { threadReadOf } from "@repo/host/message-chat";
 import { POOL_INDEX } from "@repo/host/pool-rows";
-import { managerChatQuery, managerChatThreadQuery, useLiveRead } from "../live-reads.js";
-import {
-  threadReadOf,
-  useMessagesFromDevice,
-  usePoolThread,
-  useThreadRows,
-} from "./thread-rows.js";
+import { usePoolThread, useThreadRows } from "./thread-rows.js";
 
 export type ChatOlderAsk = { readonly agentId: string; readonly before: number };
 
@@ -17,37 +12,26 @@ export type ThreadOlderAsk = {
 };
 
 export function useManagerChatReads(agentId: string, held: boolean, thread: string | undefined) {
-  const fromDevice = useMessagesFromDevice();
-  const onDevice = fromDevice && held;
-  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, onDevice ? agentId : undefined);
-  const threadOnDevice = onDevice && thread !== undefined;
-  const pooledThread = usePoolThread<ThreadOlderAsk>(agentId, threadOnDevice ? thread : undefined);
-
-  const { held: read, retry: retryChat } = useLiveRead(
-    managerChatQuery(held && !fromDevice ? agentId : undefined),
-  );
-
-  const { held: threadRead, retry: retryThread } = useLiveRead(
-    managerChatThreadQuery(agentId, fromDevice ? undefined : thread),
-  );
-
-  const chat = fromDevice ? pooled.chat : heldValue(read);
+  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, held ? agentId : undefined);
+  const pooledThread = usePoolThread<ThreadOlderAsk>(agentId, held ? thread : undefined);
 
   const threadPage =
-    threadOnDevice && thread !== undefined
-      ? threadReadOf(pooledThread.chat, thread)
-      : heldValue(threadRead);
+    thread === undefined || pooledThread.chat === undefined
+      ? undefined
+      : threadReadOf(pooledThread.chat, thread);
+
+  const before = threadOlderBefore(threadPage);
+
+  const threadOlderAsk: ThreadOlderAsk | undefined =
+    thread === undefined || before === undefined ? undefined : { agentId, root: thread, before };
 
   return {
-    fromDevice,
     pooled,
-    threadOnDevice,
     pooledThread,
-    read,
-    retryChat,
-    threadRead,
-    retryThread,
-    chat,
+    chat: pooled.chat,
     threadPage,
+    older: pooled.older,
+    threadOlder: pooledThread.older,
+    threadOlderAsk,
   };
 }

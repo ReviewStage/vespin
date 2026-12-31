@@ -1,7 +1,9 @@
 import { Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/sync-switches.js";
+import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/device-stored.js";
 import {
+  accountDatabaseChosen,
+  chooseAccountDatabase,
   earlyDisk,
   opfsDisk,
 } from "../../../../packages/host/src/web-store/web-kept-collections.js";
@@ -17,12 +19,15 @@ const asked = new URLSearchParams(location.search);
 
 const free = (accountId: string) => storeFreeFor(navigator.locks, accountId);
 
+chooseAccountDatabase(localStorage, asked.has("account"));
+
 const backend = () =>
   webLocalStore({
     databases: indexedDB,
     keyRange: IDBKeyRange,
     locks: navigator.locks,
     kept: DEVICE_KEPT_KINDS,
+    accountDatabase: accountDatabaseChosen(localStorage),
     disk: asked.has("untimed")
       ? opfsDisk(localStorage, free)
       : earlyDisk(TIMED_RAW, localStorage, { free, expire: () => undefined }),

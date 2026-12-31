@@ -1,23 +1,23 @@
-import { focusManager, onlineManager } from "@tanstack/react-query";
-import type { AppStateStatus, NativeEventSubscription } from "react-native";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
+import * as Predicate from "effect/Predicate";
 
-export function followQueryLifecycle(
-  appState: {
-    addEventListener: (
-      event: "change",
-      listener: (status: AppStateStatus) => void,
-    ) => NativeEventSubscription;
-  },
+const FRESH_FOR_MS = 30_000;
+
+export function appQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: ({ state }) => (Predicate.hasProperty(state.data, "failure") ? 0 : FRESH_FOR_MS),
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+}
+
+export function followOnline(
   onNetworkChanged: (listener: (online: boolean) => void) => () => void,
 ): () => void {
-  const subscription = appState.addEventListener("change", (status) => {
-    focusManager.setFocused(status === "active");
-  });
-
   onlineManager.setEventListener((setOnline) => onNetworkChanged(setOnline));
 
-  return () => {
-    subscription.remove();
-    onlineManager.setEventListener(() => () => {});
-  };
+  return () => onlineManager.setEventListener(() => () => {});
 }

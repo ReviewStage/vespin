@@ -26,7 +26,7 @@ import {
 } from "./agent-approval.js";
 import { AGENT_BOUNDS } from "./agent-bounds.js";
 import { agentStartRequestSchema, MAXIMUM_START_BODY_BYTES } from "./agent-start.js";
-import { AGENT_STATUS } from "./agent-status.js";
+import { LISTED_AGENT_STATUS } from "./agent-status.js";
 import {
   AGENT_LIST_KIND,
   AGENT_LIST_QUERY,
@@ -232,7 +232,7 @@ export const agentOperations = [
       agentTool: {
         name: "list_agents",
         description:
-          "List your workspace's agents, whoever started them, but you: each with its id, title, model, effort, status and why where it failed, branch, what it last did, its task, and whether it is archived or private (seen only by its private Manager's members). The agent that started you and those you started come first, then those on your task, then the rest, newest first, 50 a page. failed covers a session that ended for good, which no message reaches: start a new agent from it, or tell the developer. One still running long after its last activity may have lost its session; a message refused as ended for good settles it as failed.",
+          "List your workspace's agents, whoever started them, but you: each with its id, title, model, effort, status and why where it failed, branch, when it was last active, its task, and whether it is archived or has limited access (isPrivate: not everyone in the workspace can open it). The agent that started you and those you started come first, then those on your task, then the rest, newest first, 50 a page. paused means its turn waits on a usage limit or an offline device, as waiting says. failed covers a session that ended for good, which no message reaches: start a new agent from it, or tell the developer. One still running long after its last activity may have lost its session; a message refused as ended for good settles it as failed. include adds what is left out by default: activity, one line of what each agent last did; face, a manager's picture.",
       },
       cli: {
         command: ["agent", "list"],
@@ -265,7 +265,7 @@ export const agentOperations = [
       },
       memberTool: {
         name: "list_agents",
-        description: `List the Vespin agents (coding agents and Managers) of a workspace the member belongs to, on any task and started by any member: each with its id, its title (how the member sees it named), the model and effort it runs on with the model's name to say it by, its status (${Object.values(AGENT_STATUS).join(", ")}; completed means idle between turns, an agent never sent a message included) and why where it failed, its repository and the branch its sandbox is on if a turn has ended, one line of what it last did and when (lastActivityAt), a Manager's owns (the first line of its instructions), its task (id and name; null for one the member cannot open), and whether it is archived; the newest started first, or with words the Managers first and then the newest started, at most 50 a page, with nextOffset where more stand, which offset reads the next page by. Pass words to search by words of an agent's title, its task's name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the Managers alone, status for the agents at work now or idle, archived, startedBy, taskStatus, or pullRequest to narrow it further, or a taskId for one task's agents. Leave workspace out to list every workspace the member belongs to in one answer: workspaces, one group each in the order list_workspaces answers them, each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at most 20 agents a group, with nextOffset where more stand, which offset reads on by with that workspace named; once the answer passes about 60000 characters, each group left answers cut instead, to list by naming its workspace, and omittedWorkspaces counts those past even that, which list_workspaces names. A taskId alone names its workspace. Failed covers a session that ended for good, which no message reaches again; an agent still running long after its last activity may have lost its session.`,
+        description: `List the Vespin agents (coding agents and Managers) of a workspace the member belongs to, on any task and started by any member: each with its id, its title (how the member sees it named), the model and effort it runs on with the model's name to say it by, its status (${Object.values(LISTED_AGENT_STATUS).join(", ")}; completed means idle between turns, an agent never sent a message included, and paused means its turn waits on a usage limit or an offline device, as waiting says) and why where it failed, its repository and the branch its sandbox is on if a turn has ended, when it was last active (lastActivityAt), a Manager's owns (the first line of its instructions), its task (id and name; null for one the member cannot open), and whether it is archived; the newest started first, or with words the Managers first and then the newest started, at most 50 a page, with nextOffset where more stand, which offset reads the next page by. Pass words to search by words of an agent's title, its task's name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the Managers alone, status for the agents at work now, paused, or idle, archived, startedBy, taskStatus, or pullRequest to narrow it further, or a taskId for one task's agents. Leave workspace out to list every workspace the member belongs to in one answer: workspaces, one group each in the order list_workspaces answers them, each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at most 20 agents a group, with nextOffset where more stand, which offset reads on by with that workspace named; once the answer passes about 60000 characters, each group left answers cut instead, to list by naming its workspace, and omittedWorkspaces counts those past even that, which list_workspaces names. A taskId alone names its workspace. Failed covers a session that ended for good, which no message reaches again; an agent still running long after its last activity may have lost its session. include adds what is left out by default: activity, one line of what each agent last did; face, a manager's picture.`,
       },
     },
   }),
@@ -298,7 +298,7 @@ export const agentOperations = [
       agentTool: {
         name: "start_agent",
         description:
-          "Start a new agent on a task, on its description or on the prompt given in its place. The start leaves the task's assignee and status as they stand, and the agent's first turn moves the task to In progress. Start it on your own task for any part of that task's work, even one that runs apart from yours; name another task only for work unrelated to it, or where the developer asked for that, and make one with create_task first for work that should stand on its own. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. The agent sets to work at once on what this call carries, so message it after only with something new, and it messages you when it finishes or needs you. It carries the connected apps of the developer you work for, or on a teammate's Mac that teammate's. Use from to continue an agent that failed, ended, or ran out of context, or to fork one; that start may take a minute to answer.",
+          "Start a new agent on a task, on its description or on the prompt given in its place. The start leaves the task's assignee and status as they stand, and the agent's first turn moves the task to In progress. Start it on your own task for any part of that task's work, even one that runs apart from yours; name another task only for work unrelated to it, or where the developer asked for that, and make one with create_task first for work that should stand on its own. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. The agent starts at once on what this call carries, so message it after only with something new; it messages you when it finishes or needs you. It carries the connected apps of the developer you work for, or on a teammate's Mac that teammate's. Use from to continue an agent that failed, ended, or ran out of context, or to fork one; that start may take a minute to answer.",
       },
       cli: {
         command: ["agent", "start"],
@@ -343,7 +343,7 @@ export const agentOperations = [
       agentTool: {
         name: "create_manager",
         description:
-          "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. Pass privateTo for a private Manager, which only a member's Chief of Staff makes. To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. It introduces itself to the member when made; to hand it work, message it with message_agent after. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. It answers the new Manager's id and mention link.",
+          "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. Pass sharedWith for a Manager with limited access, which only a member's Chief of Staff makes. To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. It introduces itself to the member when made; to hand it work, message it with message_agent after. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. It answers the new Manager's id and mention link.",
       },
       cli: {
         command: ["manager", "create"],
@@ -351,6 +351,10 @@ export const agentOperations = [
           "Make a Vespin Manager in the workspace, owned by you, as the app's New Manager does; it introduces itself in its chat. Run `vespin manager list` first and reuse one that owns the area. Each call makes another",
         flagByInput: {
           name: { name: "name", description: "Its name, its title from the start" },
+          personalName: {
+            name: "personal-name",
+            description: "A personal name for it, such as Ada, beside its name",
+          },
           instructions: {
             name: "instructions",
             description:
@@ -361,7 +365,7 @@ export const agentOperations = [
           privateTo: {
             name: "member",
             description:
-              "Someone else who can open it, by email, name, or account id, which makes it private; again for each",
+              "Someone else who can open it, by email, name, or account id, which limits access; again for each",
           },
         },
       },
@@ -451,7 +455,7 @@ export const agentOperations = [
       memberTool: {
         name: "read_agent",
         description:
-          "Read one Vespin agent, a coding agent or Manager the member can see, by its id, on any task and started by any member, in whichever of the member's workspaces it stands: what list_agents says of it, and the messages waiting in its queue, each by its id, its words cut short, how many files go with it, and whether a member holds it, with why the queue stands paused where it does. Pass includeInstructions: true to also read a Manager's resolved standing instructions on agent.instructions (for example, before editing them with update_agent). Read one to learn where an agent stands and whether it went quiet; read_agent_transcript reads what it said and did, read_manager_chat a Manager's chat as the member sees it, and read_agent_changes a coding agent's branch and pull request. A status of completed means idle between turns, an agent never sent a message included. The pictures the agent showed in its whole transcript come back after the answer as image content, the newest 4 at most and 2 MB together, each listed on pictures by its id and mediaType. Pass includePictures: false to leave them out when you only need where it stands. It only reads: the agent is not told.",
+          "Read one Vespin agent, a coding agent or Manager the member can see, by its id, on any task and started by any member, in whichever of the member's workspaces it stands: what list_agents says of it, and the messages waiting in its queue, each by its id, its words cut short, how many files go with it, and whether a member holds it, with why the queue stands paused where it does. Pass includeInstructions: true to also read a Manager's resolved standing instructions on agent.instructions (for example, before editing them with update_agent). Read one to learn where an agent stands and whether it went quiet; read_agent_transcript reads what it said and did, read_manager_chat a Manager's chat as the member sees it, and read_agent_changes a coding agent's branch and pull request. A status of completed means idle between turns, an agent never sent a message included, and paused means its turn waits on a usage limit or an offline device, as waiting says. The pictures the agent showed in its whole transcript come back after the answer as image content, the newest 4 at most and 2 MB together, each listed on pictures by its id and mediaType. Pass includePictures: false to leave them out when you only need where it stands. It only reads: the agent is not told.",
       },
     },
   }),
@@ -470,17 +474,21 @@ export const agentOperations = [
       agentTool: {
         name: "update_agent",
         description:
-          "Change an agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step, the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's face or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
+          "Change yourself, with agentId left out, or another agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step (another provider's model from its next turn), the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's personal name, face, or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
       },
       cli: {
         command: ["agent", "update"],
         description:
-          "Change an agent, one change a call: rename it, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off",
+          "Change an agent, one change a call: rename it, set a Manager's personal name, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off",
         flagByInput: {
           "params.id": CLI_INPUT.AGENT,
           "body.title": {
             name: "title",
             description: "Rename it; empty clears the title, so the model's name shows",
+          },
+          "body.personalName": {
+            name: "personal-name",
+            description: "Set a Manager's personal name; empty clears it",
           },
           "body.model": {
             name: "model",
@@ -509,7 +517,7 @@ export const agentOperations = [
       memberTool: {
         name: "update_agent",
         description:
-          "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model chip, and composer would: rename it (empty clears the title), move it to another model and effort, and context window, from its next step, as list_models lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers switched off for it, or change a Manager's face or instructions (read its standing instructions first with read_agent and includeInstructions: true). Name at least one change, a model only with its effort and a contextWindow only with them, required where the model's list_models contextWindows are not empty; the changes land together or not at all. archived: true, with a reason and no other change, archives it as the member's Archive agent would: it is stopped first, as stop_agent would, its open asks are withdrawn, and it leaves every list but the archived ones and takes no message, its transcript, branch, and pull request kept; one on a member's device has its folder removed there, so what it never pushed is lost. One still starting is refused, and a Chief of Staff is never archived. archived: false, alone, brings it back: it starts no turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until change_agent_queue resumes it.",
+          "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model chip, and composer would: rename it (empty clears the title), move it to another model and effort, and context window, from its next step, as list_models lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers switched off for it, or change a Manager's personal name, face, or instructions (read its standing instructions first with read_agent and includeInstructions: true). Name at least one change, a model only with its effort and a contextWindow only with them, required where the model's list_models contextWindows are not empty; the changes land together or not at all. archived: true, with a reason and no other change, archives it as the member's Archive agent would: it is stopped first, as stop_agent would, its open asks are withdrawn, and it leaves every list but the archived ones and takes no message, its transcript, branch, and pull request kept; one on a member's device has its folder removed there, so what it never pushed is lost. One still starting is refused, and a Chief of Staff is never archived. archived: false, alone, brings it back: it starts no turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until change_agent_queue resumes it.",
       },
     },
   }),
@@ -570,7 +578,7 @@ export const agentOperations = [
       memberTool: {
         name: "delete_agent",
         description:
-          "Delete a coding agent or Manager the member can see, by its id, for good, as the member's own Delete agent would: its transcript is deleted and its session ended, and nothing brings it back. It stops nothing: an agent starting or running is refused, and stop_agent stops it first. Its branch and pull request on GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, a private Manager's included. A member's Chief of Staff is never deleted. Any member who can see an agent may delete it, as in the app. Delete only an agent the member asked you to; to put one away and keep it, archive it with update_agent's archived instead.",
+          "Delete a coding agent or Manager the member can see, by its id, for good, as the member's own Delete agent would: its transcript is deleted and its session ended, and nothing brings it back. It stops nothing: an agent starting or running is refused, and stop_agent stops it first. Its branch and pull request on GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, even those of one with limited access. A member's Chief of Staff is never deleted. Any member who can see an agent may delete it, as in the app. Delete only an agent the member asked you to; to put one away and keep it, archive it with update_agent's archived instead.",
       },
     },
   }),

@@ -7,10 +7,10 @@ import { useChipNames } from "./chip-names.js";
 import { keptItems, useKept } from "./kept.js";
 import { useLinkStandings } from "./link-standings.js";
 import type { NativePill } from "./pill-field-native.js";
-import { nativePillLook, pillGithubPages, pillMachine } from "./pill-look.js";
+import { nativePillLook, type PillStill, pillGithubPages, pillMachine } from "./pill-look.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 
-export type DrawnPillOf = (pill: Pill, thumbnail?: string | undefined) => NativePill;
+export type DrawnPillOf = (pill: Pill, still?: PillStill | undefined) => NativePill;
 
 function useMachineMarksRead(pills: readonly Pill[], repository: string | null): void {
   const machine = useMemo(
@@ -36,15 +36,21 @@ export function useDrawnPill(pills: readonly Pill[], repository: string | null):
   const linkStanding = useLinkStandings(useKept(pages, keptItems));
 
   return useCallback(
-    (pill, thumbnail) =>
+    (pill, still) =>
       nativePillLook(
         pill,
-        { repository, now: Date.now(), zone: readerZone() },
+        {
+          repository,
+          now: Date.now(),
+          get zone() {
+            return readerZone();
+          },
+        },
         (tone) => toneColor(colors, tone),
         dark,
         markOf,
         linkStanding,
-        thumbnail,
+        still,
       ),
     [repository, colors, dark, markOf, linkStanding],
   );

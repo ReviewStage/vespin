@@ -3,6 +3,9 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { CHIP_REACH } from "@repo/features/chip-reach";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { InboxRow } from "@repo/features/inbox-digest";
+import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
+import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import {
   INBOX_IMAGE_TYPE,
   INBOX_MESSAGE_AUTHOR,
@@ -22,13 +25,21 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { entityHasCard } from "../entities/entity-card.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import {
+  advanceFakeTimers,
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+} from "../testing/copy-feedback.js";
 import { cardMessageWords } from "./card-message-words.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { MessageChipCard, UnreadMessageCard } from "./chip-cards.js";
 import { ChipCards } from "./chip-cards-place.js";
 import { ClosedChipCard } from "./chip-reach.js";
 import { MessageWords } from "./inbox-message.js";
+import { FallbackQuoteHolder, QuoteHolder } from "./message-preview-read.js";
+import { SentMessageWords } from "./skill-chip.js";
+import { useFeedTitle } from "./stored-title.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
@@ -146,23 +157,114 @@ test("a Manager chat message linking to a Vespin message draws the link chip and
   ]);
 });
 
-test("a Manager chat message with a lone message link draws both the chip and quote card", async () => {
+function drawnIn(container: Element) {
+  return [...container.querySelectorAll("[data-message-quote], [data-mention-ref]")].flatMap(
+    (drawn) => {
+      if (drawn.parentElement?.closest("[data-message-quote]")) return [];
+
+      return [drawn.hasAttribute("data-message-quote") ? "card" : "chip"];
+    },
+  );
+}
+
+const DEAN_NOTE = `[@Dean's note](${MESSAGE_URL})`;
+
+test.each([
+  { where: "is the whole message", text: MESSAGE_URL, drawn: ["card"] },
+  { where: "is a lone mention", text: DEAN_NOTE, drawn: ["card"] },
+  { where: "follows a note", text: `Take this on.\n\n${DEAN_NOTE}`, drawn: ["card"] },
+  {
+    where: "is on its own line of a paragraph",
+    text: `Take this on.\n${DEAN_NOTE}\nThanks.`,
+    drawn: ["card"],
+  },
+  { where: "is a list item", text: `- ${DEAN_NOTE}`, drawn: ["card"] },
+  { where: "is in a sentence", text: `See ${DEAN_NOTE} first.`, drawn: ["chip", "card"] },
+])("a message link that $where draws $drawn", async ({ text, drawn }) => {
   handState({});
   fakeActPort({
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
   });
 
-  const container = await mount(
-    createElement(ChatMessageBody, {
-      agentId: MANAGER_ID,
-      message: managerMessage(MESSAGE_URL),
-      children: (body) => createElement("div", null, body.words),
-    }),
-  );
+  const opened: ReadLink[] = [];
 
-  const quote = container.querySelector('[data-message-quote="read"]');
-  expect(quote).not.toBeNull();
-  expect(quote?.textContent).toContain(PREVIEW.text);
+  for (const typed of [true, false]) {
+    const container = await mount(createElement(TranscriptWords, { text, typed }), (link) =>
+      opened.push(link),
+    );
+
+    expect(drawnIn(container)).toEqual(drawn);
+    expect(container.textContent).toContain(PREVIEW.text);
+
+    if (text.includes("Thanks.")) {
+      expect(container.textContent).toMatch(/^Take this on\..*Thanks\.$/su);
+    }
+
+    await act(async () => {
+      container.querySelector<HTMLElement>('button[aria-label="Open the message"]')?.click();
+    });
+  }
+
+  const place = { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: QUOTED_ID };
+  expect(opened).toEqual([
+    { workspace: "stage", place },
+    { workspace: "stage", place },
+  ]);
+});
+
+test("cards in one paragraph stand in the order their links were written", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ messageId }) =>
+      Promise.resolve({ preview: { ...PREVIEW, text: `Quoted ${messageId}` } }),
+  });
+
+  const [first, second] = ["00000001", "00000002"].map((id) => MESSAGE_URL.replace(QUOTED_ID, id));
+  const text = `See ${first} before this.\n${second}\nThanks.`;
+  const container = await mount(createElement(TranscriptWords, { text, typed: true }));
+
+  const quotes = [...container.querySelectorAll(".ui-message-quote-words")];
+
+  expect(drawnIn(container)).toEqual(["chip", "card", "card"]);
+  expect(quotes.map((quote) => quote.textContent)).toEqual(["Quoted 00000001", "Quoted 00000002"]);
+});
+
+test("a lone message link past the card limit keeps its chip", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+  });
+
+  const text = [1, 2, 3, 4].map((id) => `${MESSAGE_URL.slice(0, -1)}${id}`).join("\n");
+  const container = await mount(createElement(TranscriptWords, { text, typed: true }));
+
+  expect(drawnIn(container)).toEqual(["card", "card", "card", "chip"]);
+});
+
+test("a lone message link whose message can't be read falls back to its chip", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+  });
+
+  const container = await mount(createElement(TranscriptWords, { text: DEAN_NOTE, typed: true }));
+
+  expect(drawnIn(container)).toEqual(["chip"]);
+});
+
+test("a lone message link inside a quoted message draws its chip, never a card in a card", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({ preview: { ...PREVIEW, text: DEAN_NOTE } }),
+  });
+
+  const container = await mount(createElement(TranscriptWords, { text: DEAN_NOTE, typed: true }));
+  const words = container.querySelector(".ui-message-quote-words");
+
+  expect(container.querySelectorAll("[data-message-quote]")).toHaveLength(1);
+  expect(words?.querySelectorAll("[data-mention-ref]")).toHaveLength(1);
 });
 
 test("a quoted message's picture draws as an inline picture chip read from its own chat, never as its [Picture 1] marker", async () => {
@@ -463,4 +565,205 @@ test("no-op echo hover pills are suppressed when a chip has no extra metadata", 
   const chip = container.querySelector("[data-mention-ref]");
   expect(chip).not.toBeNull();
   expect(chip?.hasAttribute("data-carded")).toBe(false);
+});
+
+test("a line another agent sent draws its forwarded message live, and from its kept copy where the original is closed", async () => {
+  const holder = { agentId: MANAGER_ID, messageId: "line-1" };
+
+  for (const closed of [false, true]) {
+    handState({});
+    const asked: boolean[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: (params: { readonly holderMessageId?: string }) => {
+        const kept = params.holderMessageId === holder.messageId;
+        asked.push(kept);
+
+        return Promise.resolve(
+          closed && !kept ? { failure: AGENT_CALL_FAILURE.NOT_FOUND } : { preview: PREVIEW },
+        );
+      },
+    });
+
+    const container = await mount(
+      createElement(
+        FallbackQuoteHolder,
+        { value: holder },
+        createElement(TranscriptWords, { text: `${MESSAGE_URL}${closed ? "1" : "2"}` }),
+      ),
+    );
+
+    expect(drawnIn(container)).toEqual(["card"]);
+    expect(asked.includes(true)).toBe(closed);
+  }
+});
+
+test("the card of an Inbox thread's message opens that thread at the message", async () => {
+  handState({});
+  const messageId = "5d0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+  const itemId = "6d0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+  const opened: ReadLink[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({
+        preview: { ...PREVIEW, sourceKind: MESSAGE_PREVIEW_SOURCE.THREAD, itemId },
+      }),
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, {
+      text: `https://vespin.dev/stage/agent/${MANAGER_ID}/message/${messageId}`,
+    }),
+    (link) => opened.push(link),
+  );
+
+  await act(async () => {
+    container.querySelector<HTMLElement>('button[aria-label="Open the message"]')?.click();
+  });
+
+  expect(opened).toEqual([
+    {
+      workspace: "stage",
+      place: { kind: LINK_DESTINATION.INBOX_ITEM, agentId: MANAGER_ID, itemId, messageId },
+    },
+  ]);
+});
+
+test("a message chip keeps its author and quote card when a later read of the message goes unanswered", async () => {
+  handState({});
+  let answered = true;
+  let reads = 0;
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => {
+      reads += 1;
+
+      return Promise.resolve(
+        answered ? { preview: PREVIEW } : { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      );
+    },
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, { text: `[@Message from Product](${MESSAGE_URL}) look here` }),
+  );
+
+  expect(container.querySelector("[data-mention-ref]")?.textContent).toContain(
+    "Message from Dean Stratakos",
+  );
+
+  answered = false;
+  await act(() => testQueryClientNow().refetchQueries());
+  await settle();
+
+  expect(reads).toBeGreaterThan(1);
+  expect(container.querySelector("[data-mention-ref]")?.textContent).toContain(
+    "Message from Dean Stratakos",
+  );
+  expect(container.querySelector('[data-message-quote="read"]')).not.toBeNull();
+});
+
+test("an Inbox row and thread title name a linked message's author from the copy kept with the message that links it", async () => {
+  const root = {
+    ...managerMessage(`[@Message from Product](${MESSAGE_URL}) look here`),
+    agentId: MANAGER_ID,
+  };
+
+  const entry: FeedManagerThread<InboxAnyHolder, InboxRow> = {
+    kind: FEED_ENTRY.MANAGER_THREAD,
+    key: root.id,
+    activityAt: root.createdAt,
+    unread: false,
+    due: false,
+    thread: {
+      agentId: MANAGER_ID,
+      rootId: root.id,
+      rootSeq: root.seq,
+      latestSeq: root.seq,
+      replyCount: 0,
+      managerTitle: "Product",
+      managerFace: null,
+      lastActivityAt: root.createdAt,
+      doneThrough: null,
+      unread: false,
+      readThrough: null,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root,
+      replies: [],
+      askedEarlier: [],
+    },
+    asks: [],
+    dueAsks: [],
+  };
+
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: (params: { readonly holderMessageId?: string }) =>
+      Promise.resolve(
+        params.holderMessageId === root.id
+          ? { preview: PREVIEW }
+          : { failure: AGENT_CALL_FAILURE.NOT_FOUND },
+      ),
+  });
+
+  function Title(): ReactNode {
+    return useFeedTitle(entry)?.drawn;
+  }
+
+  const row = await mount(
+    createElement(SentMessageWords, {
+      agentId: MANAGER_ID,
+      messageId: root.id,
+      files: [],
+      words: root.text,
+      clip: 160,
+    }),
+  );
+
+  const title = await mount(createElement(Title));
+
+  for (const drawn of [row, title]) {
+    expect(drawn.querySelector("[data-mention-ref]")?.textContent).toContain(
+      "Message from Dean Stratakos",
+    );
+  }
+});
+
+test("rereads for a quote not kept yet stop when the service goes unanswered", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+
+  try {
+    handState({});
+    let heldReads = 0;
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: (params: { readonly holderMessageId?: string }) => {
+        if (params.holderMessageId !== undefined) heldReads += 1;
+
+        return Promise.resolve({
+          failure: heldReads > 1 ? AGENT_CALL_FAILURE.UNANSWERED : AGENT_CALL_FAILURE.NOT_FOUND,
+        });
+      },
+    });
+
+    await mount(
+      createElement(
+        QuoteHolder,
+        { value: { agentId: MANAGER_ID, messageId: "holder" } },
+        createElement(TranscriptWords, { text: `[@Message](${MESSAGE_URL}) look here` }),
+      ),
+    );
+
+    for (let step = 0; step < 10; step += 1) await advanceFakeTimers(2_000);
+    const settledReads = heldReads;
+    expect(settledReads).toBeGreaterThan(1);
+
+    for (let step = 0; step < 10; step += 1) await advanceFakeTimers(2_000);
+    expect(heldReads).toBe(settledReads);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -12,10 +12,12 @@ import {
   decodeMention,
   encodeMention,
   githubCommentLabel,
+  homeLinksIn,
   LINK_CHIP,
   linkChipOf,
   MENTION_KIND,
   mentionChipLabel,
+  mentionLinksIn,
   mentionMarkdown,
   mentionWrittenTitle,
   slackUsergroupMention,
@@ -193,4 +195,17 @@ test("a GitHub comment chip named after its pull request's title shows the numbe
     "Resend an expired invite",
   ]);
   expect(mentionWrittenTitle(mention, githubCommentLabel(url, "#42"))).toBeUndefined();
+});
+
+test("a long text of unfinished, nested, or many links is read in time that grows with its length", () => {
+  const repeated = ["[@", "[", "[a](", "[@a](b)\n", "`a``b"];
+  const started = performance.now();
+
+  for (const piece of repeated) {
+    const text = `${piece.repeat(100_000 / piece.length)}](b)`;
+    mentionLinksIn(text);
+    homeLinksIn(text);
+  }
+
+  expect(performance.now() - started).toBeLessThan(3_000);
 });

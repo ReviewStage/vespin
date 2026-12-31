@@ -14,7 +14,6 @@ import {
   type InboxGroup,
   type InboxListed,
   type InboxMessageMedia,
-  type InboxRun,
   type InboxShow,
   type InboxWhose,
   inboxAtNow,
@@ -22,7 +21,6 @@ import {
   inboxKeptSearchWordsOf,
   inboxList,
   inboxSearchWordsOf,
-  inboxShownItems,
   isUnread,
   MINE,
   settledOnRead,
@@ -38,14 +36,11 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   acknowledgedNote,
-  closedNote,
   markedNote,
   NOT_ACKNOWLEDGED,
-  NOT_RESOLVED,
   REMIND_REFUSED,
 } from "@repo/features/inbox-write-words";
 import type { InboxHeldFile } from "@repo/features/inbox-writes";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { formatBytes } from "@repo/features/number-format";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { unreadHolds } from "@repo/features/read-mark-stay";
@@ -67,7 +62,7 @@ import {
   selectInboxReader,
   selectTaskListStatus,
 } from "@repo/host/app-state-reads";
-import type { HeldStanding } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldStanding, heldValue as heldRows } from "@repo/host/held-read";
 import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import {
   HOME_READ,
@@ -76,16 +71,16 @@ import {
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
+import { holderInboxQuery, useHeld, useInboxItemsRetry, useReadAgain } from "@repo/host/react";
 import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { logRefused } from "../log-refused.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
@@ -100,11 +95,11 @@ import {
   useWholeGroupsOf,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
-import { refusedWords } from "./inbox-sends.js";
 import { useInboxStanding } from "./inbox-standing.js";
-import { useInboxRunFolds } from "./inbox-view-choices.js";
+import { refusedWords } from "./refused-words.js";
+import { resolveManyWrite, resolveWrite, type SettledThread } from "./resolve-write.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
-import { SETTLE, type SettledThread, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
+import { SETTLE, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
 
 const INBOX_MEDIA_PREFIX = "inbox";
 
@@ -114,15 +109,8 @@ const NOTHING_READ: ThreadMediaRead = {
   pictureSizes: new Map(),
 };
 
-const CLOSE_WENT = {
-  TAKEN: "taken",
-  UNTAKEN: "untaken",
-  UNREACHED: "unreached",
-} as const;
-
 export interface InboxListing {
   readonly listed: readonly InboxListed<InboxAnyHolder>[];
-  readonly shown: readonly InboxListed<InboxAnyHolder>[];
   readonly held: HeldStanding;
   readonly readerId: string | undefined;
   readonly wordsOf: (row: InboxRow) => readonly string[];
@@ -132,8 +120,6 @@ export interface InboxListing {
 function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
   return selectInboxHeldBeyondFeed(state) ?? selectInboxOlder(state);
 }
-
-const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
 export function useInboxListing(view: {
   readonly show: InboxShow;
@@ -154,12 +140,12 @@ export function useInboxListing(view: {
 
   const { listed: groups, whole, read } = useChosenInbox(reach, place);
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   const held = useInboxStanding(read);
   const { show, search, pinnedFirst = false, whose = MINE } = view;
   const tokens = useMemo(() => searchTokens(search), [search]);
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
   const stored = told?.stored === true;
   const searched = useSearchedWords(stored ? tokens : NO_TOKENS);
 
@@ -171,7 +157,7 @@ export function useInboxListing(view: {
     [place],
   );
 
-  const { data: beyond } = useQuery({ ...appStateQuery, select: beyondShown });
+  const beyond = useAppState(beyondShown);
 
   const wordsOf = useMemo(() => {
     const beyondItem = (itemId: string) => inboxOlderItem(beyond, itemId);
@@ -182,8 +168,6 @@ export function useInboxListing(view: {
     return inboxSearchWordsOf((itemId) => byId.get(itemId) ?? beyondItem(itemId));
   }, [stored, searched, whole, beyond]);
 
-  const folds = useInboxRunFolds();
-  const folded = pinnedFirst ? folds.folded : NO_FOLDS;
   const [keep] = useState(answerKeeper<InboxListing>);
 
   const list = useMemo(
@@ -195,16 +179,14 @@ export function useInboxListing(view: {
         whose,
         search: { tokens, wordsOf },
         pinnedFirst,
-        folded,
       }),
-    [groups, wordsOf, readerId, show, search, pinnedFirst, whose, folded],
+    [groups, wordsOf, readerId, show, search, pinnedFirst, whose],
   );
 
   return useMemo(
     () =>
       keep({
         listed: list.items,
-        shown: inboxShownItems(list, undefined),
         held,
         readerId,
         wordsOf,
@@ -277,6 +259,7 @@ type UseInboxThreadResult = {
 
 export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const acts = useHostActs();
+  const retryItems = useInboxItemsRetry();
 
   const reach = useMemo(
     (): InboxReach =>
@@ -284,8 +267,8 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     [id],
   );
 
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
-  const { data: older } = useQuery({ ...appStateQuery, select: selectInboxHeldPastFeed });
+  const told = useAppState(selectInboxHoldings);
+  const older = useAppState(selectInboxHeldPastFeed);
   const own = useInboxGroupsRead(undefined, reach);
   const keyed = useInboxThreadRowRead(id, reach);
 
@@ -337,20 +320,14 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     [sent, digest, id],
   );
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
-  const { data: answered = INBOX_FEED.READING } = useQuery({
-    ...appStateQuery,
-    select: selectInboxFeed,
-  });
+  const answered = useAppState(selectInboxFeed) ?? INBOX_FEED.READING;
 
   const holds = useCallback((state: AppStateSnapshot) => inboxFeedHolds(state, id), [id]);
-  const { data: held = false } = useQuery({ ...appStateQuery, select: holds });
+  const held = useAppState(holds) ?? false;
 
-  const { data: tasksRead = TASKS_READ.IDLE } = useQuery({
-    ...appStateQuery,
-    select: selectTaskListStatus,
-  });
+  const tasksRead = useAppState(selectTaskListStatus) ?? TASKS_READ.IDLE;
 
   const inFeed = useMemo(() => listedIn(groups, id), [groups, id]);
 
@@ -391,7 +368,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     else if (lookedFor && home === HOME_READ.FAILED) again();
     else if (lookedFor && homed.read === INBOX_FEED.FAILED) homed.again();
     else {
-      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again"));
+      retryItems().catch(logRefused("Reading the inbox again"));
       acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again"));
     }
   };
@@ -483,6 +460,7 @@ interface WaitRound {
 
 function useThreadWait(id: string | undefined, awaited: boolean): ThreadWait {
   const acts = useHostActs();
+  const retryItems = useInboxItemsRetry();
   const [round, setRound] = useState<WaitRound | undefined>();
   const [overdueRound, setOverdueRound] = useState<WaitRound | undefined>();
   const current = round?.id === id ? round : undefined;
@@ -494,12 +472,12 @@ function useThreadWait(id: string | undefined, awaited: boolean): ThreadWait {
 
   useEffect(() => {
     if (current === undefined) return;
-    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox for the thread"));
+    retryItems().catch(logRefused("Reading the inbox for the thread"));
     acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list for the thread"));
     const timer = setTimeout(() => setOverdueRound(current), THREAD_WAIT_MS);
 
     return () => clearTimeout(timer);
-  }, [acts, current]);
+  }, [acts, retryItems, current]);
 
   return {
     overdue: awaited && current !== undefined && overdueRound === current,
@@ -518,22 +496,14 @@ interface HomeGroups {
 const NO_HOME_GROUPS: readonly InboxGroup<InboxAnyHolder, InboxItem>[] = [];
 
 function useHomeGroups(taskId: string | undefined): HomeGroups {
-  const acts = useHostActs();
-  useLiveFollow(taskId, (id) =>
-    acts[ACT_KIND.AGENTS_INBOX_FOLLOW]({ kind: INBOX_SCOPE_KIND.TASK, id }),
+  const query = holderInboxQuery(
+    taskId === undefined ? undefined : { kind: INBOX_SCOPE_KIND.TASK, id: taskId },
   );
 
-  const heldRead = useCallback(
-    (state: AppStateSnapshot) =>
-      taskId === undefined
-        ? undefined
-        : state[LIVE_READ.HOLDER_INBOX][INBOX_SCOPE_KIND.TASK][taskId],
-    [taskId],
-  );
-
-  const { data: read } = useQuery({ ...appStateQuery, select: heldRead });
+  const held = useHeld(query);
+  const readAgain = useReadAgain();
   const task = useTaskRow(taskId);
-  const rows = read?.rows;
+  const rows = heldRows(held);
 
   const groups = useMemo(
     () =>
@@ -544,7 +514,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
   );
 
   const stands =
-    read?.failed === true
+    held.standing === HELD_STANDING.NEVER_FAILED
       ? INBOX_FEED.FAILED
       : rows === undefined
         ? INBOX_FEED.READING
@@ -554,10 +524,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
     groups,
     read: stands,
     again: () => {
-      if (taskId === undefined) return;
-      acts[ACT_KIND.AGENTS_INBOX_RETRY]({ kind: INBOX_SCOPE_KIND.TASK, id: taskId }).catch(
-        logRefused("Reading the thread's task inbox again"),
-      );
+      readAgain(query).catch(logRefused("Reading the thread's task inbox again"));
     },
   };
 }
@@ -591,9 +558,10 @@ export function useInboxActs(): {
   readonly refreshTasks: () => Promise<void>;
 } {
   const acts = useHostActs();
+  const retryItems = useInboxItemsRetry();
   const write = useWrite();
   const settled = useSettleUndo();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
 
   return useMemo(() => {
     const nodRead = (items: readonly InboxRow[]) => {
@@ -699,36 +667,24 @@ export function useInboxActs(): {
         );
       },
       resolve: (item) => {
-        const clientKey = randomUUID();
-        const undoable = !item.needsReply;
+        const close = resolveWrite(acts, { item, key: randomUUID() }, (threads) =>
+          settled(threads, SETTLE.RESOLVE),
+        );
 
-        const withdraw = undoable
-          ? settled([{ item, key: clientKey }], SETTLE.RESOLVE)
-          : () => undefined;
-
+        const withdraw = close.offerUndo();
         let sends = 0;
         void write(
           () => {
             sends += 1;
 
-            return acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
-              itemId: item.id,
-              revision: item.revision,
-              clientKey,
-            });
+            return close.request();
           },
           {
-            refused: (answer) =>
-              "failure" in answer
-                ? refusedWords(answer.failure)
-                : answer.taken
-                  ? undefined
-                  : NOT_RESOLVED[answer.item.status],
-            unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
+            ...close.saying,
             retry: (answer) => "failure" in answer,
             went: BUZZ.SUCCESS,
             done: () => {
-              if (sends > 1 && undoable) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+              if (sends > 1) close.offerUndo();
             },
           },
         ).then((went) => {
@@ -797,61 +753,20 @@ export function useInboxActs(): {
         const open = items.filter((item) => item.status === INBOX_STATUS.OPEN);
 
         if (open.length === 0) return;
-        const keyed: readonly SettledThread[] = open.map((item) => ({ item, key: randomUUID() }));
-        let pending = keyed;
-        let taken: readonly SettledThread[] = [];
-        write(
-          () =>
-            Promise.all(
-              pending.map(({ item, key }) =>
-                Promise.resolve(
-                  acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
-                    itemId: item.id,
-                    revision: item.revision,
-                    clientKey: key,
-                  }),
-                ).then(
-                  (answer) =>
-                    "failure" in answer
-                      ? CLOSE_WENT.UNREACHED
-                      : answer.taken
-                        ? CLOSE_WENT.TAKEN
-                        : CLOSE_WENT.UNTAKEN,
-                  () => CLOSE_WENT.UNREACHED,
-                ),
-              ),
-            ).then((went) => {
-              taken = [...taken, ...pending.filter((_, at) => went[at] === CLOSE_WENT.TAKEN)];
-              pending = pending.filter((_, at) => went[at] === CLOSE_WENT.UNREACHED);
 
-              return went;
-            }),
-          {
-            refused: () =>
-              pending.length > 0
-                ? closedNote(taken.length, keyed.length - taken.length)
-                : taken.length === 0
-                  ? closedNote(0, keyed.length)
-                  : taken.length < keyed.length && taken.every(({ item }) => item.needsReply)
-                    ? closedNote(taken.length, keyed.length - taken.length)
-                    : undefined,
-            retry: () => pending.length > 0,
-            went: BUZZ.SUCCESS,
-            done: () => {
-              const undoable = taken.filter(({ item }) => !item.needsReply);
-
-              if (undoable.length === 0) return;
-              settled(undoable, SETTLE.RESOLVE);
-            },
-          },
+        const close = resolveManyWrite(
+          acts,
+          open.map((item) => ({ item, key: randomUUID() })),
+          (threads) => settled(threads, SETTLE.RESOLVE),
         );
+
+        write(close.request, { ...close.saying, went: BUZZ.SUCCESS });
       },
-      refresh: () =>
-        acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again")),
+      refresh: () => retryItems().catch(logRefused("Reading the inbox again")),
       refreshTasks: () =>
         acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again")),
     };
-  }, [acts, write, settled, readerId]);
+  }, [acts, retryItems, write, settled, readerId]);
 }
 
 export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined): void {

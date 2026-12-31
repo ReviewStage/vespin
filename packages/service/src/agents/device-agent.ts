@@ -218,9 +218,8 @@ export function settledDeviceAgentLine(
       writer,
       agent.value.conversationId,
       yield* Clock.currentTimeMillis,
-      detail,
-      undefined,
       failure,
+      detail,
     );
 
     if (failure === TURN_FAILURE.RUNNER_LOST) {

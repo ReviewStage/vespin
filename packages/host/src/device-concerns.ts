@@ -73,6 +73,7 @@ export interface MachineCommandsDependencies {
 export interface MachineCommandsComposer extends Composer {
   readonly acts: HostActTable<typeof MACHINE_COMMAND_ACTS> &
     HostActTable<typeof MACHINE_COMMAND_FOLLOWS>;
+  readonly commandPids: () => readonly number[];
 }
 
 export interface ThisMacHostDependencies {

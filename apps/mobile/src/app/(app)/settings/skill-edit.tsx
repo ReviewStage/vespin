@@ -7,12 +7,8 @@ import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillDraftView,
 } from "@repo/features/installed-skill-view";
-import {
-  INSTALLED_SKILL_SCOPE,
-  type InstalledSkillScope,
-} from "@repo/features/installed-skill-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
-import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills-model";
+import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
+import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { readFailed } from "@repo/features/read-failed";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
@@ -29,14 +25,15 @@ import {
   leftOutLine,
   nameProblem,
   sentForm,
+  startingScope,
 } from "@repo/features/skill-form-model";
 import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldRead } from "@repo/host/held-read";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
+import { installedSkillsQuery, useLiveRead } from "@repo/host/react";
 import {
   ActionRow,
   BUZZ,
@@ -55,20 +52,13 @@ import {
   WordsField,
 } from "@repo/ui-native";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import {
-  skillAsked,
-  skillLeftIn,
-  skillLeftTaken,
-  skillLetGo,
-  skillMade,
-} from "../../../pending-skills.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
+import { skillLeftBehind, skillLeftIn, skillLeftTaken } from "../../../skills-left.js";
 import { DISCARD_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -102,17 +92,9 @@ function draftView(
   return drafted.data;
 }
 
-function heldSkill(workspaceId: string, skillId: string) {
-  return (state: AppStateSnapshot) => {
-    const read = state[LIVE_READ.INSTALLED_SKILLS][workspaceId];
-
-    return read?.kept === true ? undefined : read?.rows?.find((each) => each.id === skillId);
-  };
-}
-
 export default function SkillEditScreen() {
   const { skill } = useLocalSearchParams<{ skill?: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -133,19 +115,12 @@ function EditSkill({
 }) {
   const acts = useHostActs();
 
-  const { data: summary } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
-  });
+  const { held: skills, retry } = useLiveRead(installedSkillsQuery(workspace.id));
 
-  const { data: skillsStanding } = useQuery({
-    ...appStateQuery,
-    select: useCallback(
-      (state: AppStateSnapshot) =>
-        heldRead(state[LIVE_READ.INSTALLED_SKILLS][workspace.id]).standing,
-      [workspace.id],
-    ),
-  });
+  const summary =
+    skills.standing === HELD_STANDING.LIVE
+      ? skills.value.find((each) => each.id === skillId)
+      : undefined;
 
   const read = useQuery({
     queryKey: [SKILL_READ_QUERY, skillId],
@@ -173,7 +148,7 @@ function EditSkill({
 
   const failed = readFailed(read);
 
-  if (summary === undefined && skillsStanding === HELD_STANDING.LIVE) {
+  if (summary === undefined && skills.standing === HELD_STANDING.LIVE) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <EmptyState title={SKILLS_LINE.GONE} symbol={GLYPH.SKILL} />
@@ -181,7 +156,7 @@ function EditSkill({
     );
   }
 
-  if (!failed && summary === undefined && skillsStanding === HELD_STANDING.KEPT) {
+  if (!failed && summary === undefined && skills.standing === HELD_STANDING.KEPT) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <EmptyState
@@ -189,10 +164,7 @@ function EditSkill({
           symbol={GLYPH.SKILL}
           action={{
             label: TRY_AGAIN_WORDS,
-            onPress: () =>
-              void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId: workspace.id }).catch(
-                (cause: unknown) => console.error("Failed to refetch skills.", cause),
-              ),
+            onPress: () => void retry(),
           }}
         />
       </Screen>
@@ -233,7 +205,7 @@ function SkillForms({
   const acts = useHostActs();
   const write = useWrite();
 
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
 
   const [leftOver] = useState(() =>
@@ -253,7 +225,7 @@ function SkillForms({
   );
 
   const [scope, setScope] = useState<InstalledSkillScope>(
-    leftOver?.scope ?? INSTALLED_SKILL_SCOPE.PERSONAL,
+    leftOver?.scope ?? startingScope(workspace),
   );
 
   const [source, setSource] = useState("");
@@ -321,18 +293,7 @@ function SkillForms({
   };
 
   const createAtOnce = (accountId: string, sent: SkillForm) => {
-    const key = randomUUID();
-    const { name, description } = skillListFields(sent);
     const refused = { accountId, workspaceId: workspace.id, scope, form };
-    skillAsked({
-      key,
-      accountId,
-      workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
-      scope,
-      name,
-      description,
-      at: Date.now(),
-    });
     kept.release();
     close();
 
@@ -344,13 +305,12 @@ function SkillForms({
           form: sent,
         }).then(
           (answer) => {
-            if ("failure" in answer) skillLetGo(key, refused);
-            else skillMade(key, answer.skill.id);
+            if ("failure" in answer) skillLeftBehind(refused);
 
             return answer;
           },
           (cause: unknown) => {
-            skillLetGo(key, refused);
+            skillLeftBehind(refused);
 
             throw cause;
           },

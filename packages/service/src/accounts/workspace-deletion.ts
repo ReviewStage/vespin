@@ -84,7 +84,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
         ],
       },
       devices: agents.flatMap(({ userId, agentId, deviceId }) =>
-        deviceId === null ? [] : [{ userId, agentId, deviceId }],
+        deviceId === null || userId === null ? [] : [{ userId, agentId, deviceId }],
       ),
       schedules,
     } satisfies WorkspaceDeletionPending;

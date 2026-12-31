@@ -1,3 +1,5 @@
+@import "../shadcn/shimmer.css";
+
 @theme inline {
   --spacing: var(--ui-space-4);
   --font-mono: var(--ui-font-mono);
@@ -331,6 +333,7 @@
   --spacing-repository-lines: calc(6.5 * var(--ui-space-24));
   --container-dialog-confirm: min(var(--ui-dialog-confirm-width), 100%);
   --container-dialog-wide: min(var(--ui-dialog-wide-width), 100%);
+  --container-dialog-message: min(var(--ui-dialog-message-width), 100%);
   --container-dialog-composer: min(var(--ui-dialog-composer-width), 100%);
   --container-dialog-composer-reach: calc(100% + 2 * var(--ui-space-12));
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
@@ -513,10 +516,6 @@
   --color-banner-strip: color-mix(in srgb, var(--ui-tone-ink) 9%, var(--ui-color-ground));
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
-  --color-tone-wash: light-dark(
-    color-mix(in srgb, var(--ui-tone-ink) 7%, transparent),
-    var(--ui-tone-tint)
-  );
   --spacing-banner-strip-block: var(--ui-space-2);
   --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
   --spacing-button-prominent-inset: var(--ui-space-16);
@@ -544,6 +543,8 @@
   --spacing-progress-mark: var(--ui-space-8);
   --spacing-progress-mark-width: var(--ui-space-2);
   --container-progress: 160px;
+  --container-profile-name: 280px;
+  --spacing-portrait-mark: 28px;
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
   --spacing-toast-gap: var(--ui-space-8);
@@ -569,9 +570,6 @@
   --color-ink: var(--ui-color-ink);
   --color-ink-foreground: var(--ui-color-ink-inverse);
   --color-merged: var(--ui-color-merged);
-  --color-badge-fill: light-dark(var(--ui-badge-fill-light), var(--ui-badge-fill-dark));
-  --color-badge-fill-edge: light-dark(var(--ui-badge-edge-light), var(--ui-badge-edge-dark));
-  --color-badge-fill-words: light-dark(var(--ui-badge-words-light), var(--ui-badge-words-dark));
   --spacing-chip-inset: var(--ui-chip-inset);
   --spacing-chip-lead: calc(var(--ui-chip-inset) + 1px);
   --spacing-chip-inset-wide: var(--ui-space-12);
@@ -585,12 +583,7 @@
   --spacing-chip-field: var(--ui-select-field-width);
   --spacing-chip-field-half: calc(var(--ui-select-field-width) / 2);
   --spacing-chip-min-field: min(var(--ui-select-field-width), 100%);
-  --spacing-badge-block: var(--ui-space-2);
-  --spacing-badge-inline: var(--ui-badge-inline);
-  --spacing-badge-glyph: var(--ui-type-caption-size);
-  --spacing-badge-swatch: var(--ui-space-8);
   --spacing-status-dot: 7px;
-  --radius-badge: calc(var(--ui-type-caption-leading) / 2 + var(--ui-space-2));
 
   --spacing-avatar-mark: 14px;
   --spacing-avatar-inline: var(--ui-space-16);
@@ -750,6 +743,9 @@
   --spacing-section-leading: var(--ui-type-section-leading);
   --spacing-bar-count-reach: calc(100% - var(--ui-space-8));
   --shadow-bar-count-ring: 0 0 0 var(--ui-space-2) var(--ui-color-ground);
+  --spacing-count-tile: 120px;
+  --color-count-tile-accent: color-mix(in srgb, var(--ui-color-accent) 10%, transparent);
+  --color-count-tile-accent-edge: color-mix(in srgb, var(--ui-color-accent) 25%, transparent);
   --spacing-bar-action: calc(var(--ui-space-48) + 2 * var(--ui-space-4));
   --spacing-pane-bar: var(--ui-pane-bar-height);
   --spacing-workspace-tile: calc(var(--ui-space-32) + var(--ui-space-4));
@@ -768,7 +764,7 @@
   --leading-label: var(--ui-type-label-leading);
   --grid-template-columns-list-row: [leading-start] auto [leading-end text-start] minmax(0, 1fr)
     [text-end end-start] minmax(0, auto) [end-end acts-start] auto [acts-end more-start] auto
-    [more-end];
+    [more-end fold-start] auto [fold-end];
   --text-tag-size: var(--ui-type-tag-size);
   --radius-inherit: inherit;
   --spacing-item-gap: var(--ui-item-gap);
@@ -789,22 +785,12 @@
   --aspect-picture: var(--ui-picture-ratio);
   --spacing-picture-row: calc(var(--ui-picture-ratio) * var(--ui-picture-row));
   --spacing-picture-thumb: calc(var(--ui-picture-ratio) * var(--ui-picture-thumb));
-  --spacing-attachment-chip: 48px;
-  --spacing-attachment-chip-thumb: 64px;
-  --spacing-attachment-chip-picture-min: 32px;
-  --spacing-attachment-chip-picture-max: 96px;
-  --spacing-attachment-chip-max: min(220px, 100%);
-  --spacing-attachment-chip-lead: 10px;
-  --spacing-attachment-chip-remove: 24px;
-  --spacing-attachment-chip-remove-out: 9px;
-  --spacing-attachment-chip-check: 10px;
-  --spacing-attachment-chip-meter: 2px;
+  --spacing-attachment-max: min(240px, 100%);
+  --spacing-upload-meter: 2px;
   --spacing-attachment-ref-thumb: 1.25em;
   --spacing-attachment-ref-play: 0.75em;
   --spacing-attachment-ref-play-glyph: 0.5em;
   --spacing-attachment-ref-preview: 240px;
-  --radius-attachment-chip-face: calc(var(--ui-radius-8) - 1px);
-  --shadow-attachment-chip-disc: inset 0 0 0 1px var(--ui-color-border-strong);
   --spacing-video-player: 520px;
   --spacing-audio-player: 480px;
   --spacing-audio-player-viewer: 160px;
@@ -931,8 +917,8 @@
     var(--ui-popover-room, 100vh)
   );
   --spacing-popover-narrow: var(--ui-popover-width-narrow);
+  --spacing-popover-regular: var(--ui-popover-width-regular);
   --spacing-popover-wide: var(--ui-popover-width-wide);
-  --spacing-resource-nest: calc(var(--resource-depth, 0) * var(--ui-space-12));
   --spacing-image-diff-side: 200px;
   --spacing-snippet-pending: calc(var(--snippet-rows) * var(--snippet-row));
   --spacing-picture-held: var(--picture-held-height);
@@ -987,6 +973,7 @@
   --spacing-manager-face-row: var(--spacing-avatar-row);
   --spacing-manager-face-message: var(--spacing-avatar-card);
   --spacing-manager-face-header: calc(var(--ui-space-48) + var(--ui-space-8));
+  --spacing-manager-face-profile: calc(var(--ui-space-48) * 2);
   --color-manager-face-yellow: var(--ui-color-manager-face-yellow);
   --color-manager-face-green: var(--ui-color-manager-face-green);
   --color-manager-face-blue: var(--ui-color-manager-face-blue);
@@ -1024,7 +1011,6 @@
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);
-  --spacing-comment-indent: calc(16px + 5px);
   --color-comment-mark-edge: var(--comment-mark-edge);
   --color-quote-strike: color-mix(in srgb, currentColor 45%, transparent);
 }

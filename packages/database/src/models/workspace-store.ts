@@ -27,6 +27,7 @@ import {
   ne,
   not,
   notExists,
+  or,
   type SQL,
   type SQLWrapper,
   sql,
@@ -42,7 +43,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
-import type { ScopedDatabase } from "../core/scoped-db.js";
+import type { ScopedDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -281,7 +282,7 @@ const findWorkspacesWithTasks = SqlSchema.findAll({
 
 const WorkspaceAgentConversationSchema = Schema.Struct({
   agentId: Schema.String,
-  userId: Schema.String,
+  userId: Schema.NullOr(Schema.String),
   conversationId: Schema.String,
   sessionId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
@@ -357,7 +358,11 @@ const findOrganizationAccounts = SqlSchema.findAll({
     ),
 });
 
-const WorkspaceFaceSchema = Schema.Struct({ name: Schema.String, createdAt: Schema.Date });
+const WorkspaceFaceSchema = Schema.Struct({
+  name: Schema.String,
+  slug: Schema.String,
+  createdAt: Schema.Date,
+});
 
 const findWorkspaceFace = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -365,7 +370,11 @@ const findWorkspaceFace = SqlSchema.findOneOption({
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .select({ name: WORKSPACE_NAME, createdAt: organization.createdAt })
+        .select({
+          name: WORKSPACE_NAME,
+          slug: organization.slug,
+          createdAt: organization.createdAt,
+        })
         .from(organization)
         .where(eq(organization.id, organizationId))
         .limit(1),
@@ -806,6 +815,10 @@ export function agentReadableBy(
   return sql`(${ownReadable} and (${agent.taskId} is null or ${taskReadable}))`;
 }
 
+export function agentWithheldFrom(viewer: WorkspaceDatabase): SQL<boolean> {
+  return sql<boolean>`(${agentTable.id} is not null and not coalesce(${agentReadableBy(viewer.userId)}, false))`;
+}
+
 function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${agentReadableBy(userId, agent)})`;
 }
@@ -827,6 +840,45 @@ function agentTaskReachedBy(userId: string): SQL {
   );
 
   return sql`(${isNull(agentTable.taskId)} or ${taskReached})`;
+}
+
+const AGENT_TASK_IS_GITHUB_SCOPED = exists(
+  queryBuilder
+    .select({ one: task.id })
+    .from(task)
+    .where(and(eq(task.id, agentTable.taskId), ne(task.githubAccess, GITHUB_ACCESS.APP))),
+);
+
+const WORKSPACE_HOLDS_TOKEN_REPOSITORY = exists(
+  queryBuilder
+    .select({ one: workspaceTokenRepository.id })
+    .from(workspaceTokenRepository)
+    .where(eq(workspaceTokenRepository.organizationId, agentTable.organizationId)),
+);
+
+const CODER_OPEN_TO_WORKSPACE = and(
+  ne(agentTable.kind, AGENT_KIND.MANAGER),
+  not(AGENT_IS_PRIVATE),
+  eq(agentTable.githubAccess, GITHUB_ACCESS.APP),
+  not(AGENT_TASK_IS_GITHUB_SCOPED),
+  or(isNotNull(primaryRepositoryOf(agentTable)), not(WORKSPACE_HOLDS_TOKEN_REPOSITORY)),
+);
+
+export function coderOpenToWorkspace(
+  db: ScopedDatabase,
+  coder: { readonly id: string; readonly organizationId: string },
+): WorkspaceStoreEffect<boolean> {
+  return Effect.map(
+    db.selectAgents(
+      { id: agentTable.id },
+      and(
+        eq(agentTable.id, coder.id),
+        eq(agentTable.organizationId, coder.organizationId),
+        CODER_OPEN_TO_WORKSPACE,
+      ),
+    ),
+    (rows) => rows.length > 0,
+  );
 }
 
 function taskSeenBy(userId: string): SQL {

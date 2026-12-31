@@ -14,21 +14,10 @@ import {
 } from "./live-follow.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
 
-function pushedFailure(failed: LiveReadUnanswered, stands: boolean): LiveFailure {
-  const { failure, cause } = failed;
-  const signedOut = failure === LIVE_SIGNED_OUT.failure;
-
-  if (signedOut && stands) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
-  const gone = signedOut || failure === AGENT_CALL_FAILURE.NOT_FOUND;
+function pushedFailure({ failure, cause }: LiveReadUnanswered): LiveFailure {
+  const gone = failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
   return cause === undefined ? { failure, gone } : { failure, cause, gone };
-}
-
-export function sealedOrGone<Part extends string>(
-  sealed: SealedRead<Part> | LiveReadUnanswered,
-  stands: boolean,
-): SealedRead<Part> | LiveFailure {
-  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
 interface LiveAccount {
@@ -36,7 +25,7 @@ interface LiveAccount {
   readonly gate: () => boolean;
 }
 
-export const signedOutGone = (): Effect.Effect<LiveFailure> =>
+const signedOutGone = (): Effect.Effect<LiveFailure> =>
   Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
 
 function unanswered<Answer extends object>(
@@ -47,34 +36,28 @@ function unanswered<Answer extends object>(
 
 export function accountSeal<Answer extends object>(
   account: LiveAccount,
-  seal: (userId: string, poll: boolean, after?: string) => Effect.Effect<Answer>,
-): (poll: boolean, after?: string) => Effect.Effect<Answer | LiveFailure> {
+  seal: (userId: string, poll: boolean, after?: string, sync?: string) => Effect.Effect<Answer>,
+): (poll: boolean, after?: string, sync?: string) => Effect.Effect<Answer | LiveFailure> {
   const userId = account.accountId();
-  const stands = () => account.gate() && account.accountId() === userId;
 
-  return (poll, after) =>
-    account.gate() && userId !== undefined
-      ? Effect.map(seal(userId, poll, after), (sealed) =>
-          unanswered(sealed) ? pushedFailure(sealed, stands()) : sealed,
+  return (poll, after, sync) =>
+    account.gate() && userId !== undefined && account.accountId() === userId
+      ? Effect.map(seal(userId, poll, after, sync), (sealed) =>
+          unanswered(sealed) ? pushedFailure(sealed) : sealed,
         )
       : signedOutGone();
 }
 
-export function olderRefused(failure: string) {
-  return {
-    failure:
-      failure === AGENT_CALL_FAILURE.NOT_FOUND
-        ? AGENT_CALL_FAILURE.NOT_FOUND
-        : AGENT_CALL_FAILURE.UNANSWERED,
-  };
-}
-
 export interface LivePushDependencies<Part extends string, Value> {
-  readonly seal: (poll: boolean, after?: string) => Effect.Effect<SealedRead<Part> | LiveFailure>;
+  readonly seal: (
+    poll: boolean,
+    after?: string,
+    sync?: string,
+  ) => Effect.Effect<SealedRead<Part> | LiveFailure>;
   readonly rows: Schema.Decoder<unknown>;
   readonly decode: (
     rows: Readonly<Record<Part, readonly unknown[]>>,
-    delta: boolean,
+    moved: { readonly gone: readonly string[] } | undefined,
   ) => Option.Option<Value>;
   readonly publish: (value: Value | undefined, cause?: FailureFacts) => Effect.Effect<void>;
 }
@@ -100,12 +83,15 @@ export function pushLive<Part extends string, Value>(
 
     let published = false;
 
-    const rows = liveAnswers({ poll: (after) => dependencies.seal(true, after) }, sealed);
+    const rows = liveAnswers(
+      { poll: (after, _cursor, sync) => dependencies.seal(true, after, sync) },
+      sealed,
+    );
 
     yield* Stream.runForEach(rows, (read) =>
       Effect.andThen(
         reportRows(read.rows),
-        Option.match(dependencies.decode(read.rows, read.delta), {
+        Option.match(dependencies.decode(read.rows, read.delta ? { gone: read.gone } : undefined), {
           onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
           onSome: (value) => {
             published = true;

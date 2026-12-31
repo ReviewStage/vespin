@@ -12,9 +12,9 @@ import {
 } from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRow } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { inboxItemsQuery, retryLiveRead, useHeld } from "../live-reads.js";
+import { inboxItemsQuery, poolRowsQuery, retryLiveRead, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import { appStateIn, useAppStateSlice } from "../use-app-state.js";
 
@@ -65,11 +65,11 @@ export interface KeptInboxItem {
   readonly taskId: string | null;
 }
 
-export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxItem | undefined {
-  const state = appStateIn(client);
-
-  if (state === undefined) return undefined;
-
+export function inboxItemHeldAt(
+  state: AppState,
+  client: QueryClient,
+  itemId: string,
+): KeptInboxItem | undefined {
   const found = followedRows(client, state)
     .map((rows) => rows.find((row) => row.id === itemId))
     .find((row) => row !== undefined);
@@ -81,6 +81,12 @@ export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxI
   return { item: inboxItemOfPlaced(placed), taskId: placed.taskId };
 }
 
+export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxItem | undefined {
+  const state = appStateIn(client);
+
+  return state === undefined ? undefined : inboxItemHeldAt(state, client, itemId);
+}
+
 export function selectInboxStored(state: AppState): boolean {
   return state[LIVE_READ.INBOX_ITEMS].stored === true;
 }
@@ -89,8 +95,10 @@ export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<Ap
   const stored = useAppStateSlice(selectInboxStored);
   const readerId = useAppStateSlice(selectInboxReader);
   const lean = stored === true;
-  const fed = useHeld(inboxItemsQuery());
-  const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, lean && asked ? readerId : undefined);
+  const fed = useHeld(inboxItemsQuery(!lean));
+  const keptFor = lean && asked ? readerId : undefined;
+  const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, keptFor);
+  useQuery({ ...poolRowsQuery(POOL_KIND.INBOX_THREAD, reach, keptFor), notifyOnChangeProps: [] });
   const kept = useMemo(() => heldOfWindow(window), [window]);
 
   return lean ? kept : fed;

@@ -65,7 +65,7 @@ import type {
   AppInboxTaskHolding,
   AppTranscript,
 } from "@repo/host/app-state";
-import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { LIVED_IN_PLAYING, SCRIPTED_AGENT } from "./lived-in-script.js";
 import { LIVED_IN_VARIANT, seededShuffle } from "./lived-in-variant.js";
 
@@ -445,7 +445,6 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
       startedBy: refOf(agent.startedBy),
       runtime: AGENT_RUNTIME.CLAUDE_CODE,
       repository: story.task.repository ?? LIVED_IN_REPOSITORY.VESPIN,
-      messagedAt: saidAt,
       saidAt,
       readThrough: saidAt,
       ...(manager === undefined ? undefined : { startedByAgentId: livedInManagerId(manager) }),
@@ -731,6 +730,7 @@ function asked(
   return {
     id,
     role: MESSAGE_ROLE.USER,
+    metadata: { channel: MESSAGE_CHANNEL.TYPED },
     parts: [{ type: "text", text }],
     sentAt: at,
     sentBy: { kind: AGENT_SENDER.MEMBER, userId: sender.userId, name: sender.name },

@@ -1,17 +1,14 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { CHAPTERS_FAILURE_WORDS } from "@repo/features/pull-request-chapters-shown";
 import type { PullRequestChaptersAnswerView } from "@repo/features/pull-request-chapters-view";
 import { PULL_REQUEST_CHAPTERS_FAILURE_KIND } from "@repo/features/pull-request-chapters-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pullRequestChaptersQuery, useFollowHold, useLiveRead } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
-import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useHostActs, useHostFollow } from "../host/host-provider.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useWrite } from "../use-write.js";
 import type { PullRequestKey } from "./use-pull-request.js";
 
@@ -26,31 +23,19 @@ export interface PullRequestChapters {
 
 export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters {
   const acts = useHostActs();
-  const follow = useHostFollow();
+  const hold = useFollowHold();
   const { workspaceId, repository, number } = key;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
-      () =>
-        follow(
-          () => acts[ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW]({ workspaceId, repository, number }),
-          () => undefined,
-        ),
-      [acts, follow, workspaceId, repository, number],
+      () => hold(pullRequestChaptersQuery({ workspaceId, repository, number })),
+      [hold, workspaceId, repository, number],
     ),
   );
 
-  const read = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS][workspaceId]?.[repository]?.[
-          String(number)
-        ],
-      [workspaceId, repository, number],
-    ),
-  );
+  const { held, retry: readAgain } = useLiveRead(pullRequestChaptersQuery(key, { rests: true }));
 
   const readAnswer: PullRequestChaptersAnswerView | undefined =
-    heldValue(read) ?? (read.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
+    heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
   const [generated, setGenerated] = useState<
     | {
@@ -99,10 +84,8 @@ export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters
   const retry = useCallback(() => {
     setGenerated(undefined);
 
-    return acts[ACT_KIND.CHAPTERS_REPOSITORY_RETRY]({ workspaceId, repository, number }).catch(
-      logRefused("A read of the chapters"),
-    );
-  }, [acts, workspaceId, repository, number]);
+    return readAgain();
+  }, [readAgain]);
 
   const answer =
     generated !== undefined && generated.of === readAnswer ? generated.answer : readAnswer;

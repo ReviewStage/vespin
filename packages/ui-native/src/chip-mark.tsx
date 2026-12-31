@@ -1,9 +1,10 @@
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import { Image as Photo } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
-import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";
+import { PixelRatio, Text, useColorScheme, View } from "react-native";
 import { BRAND_MARK_ASSET } from "./brand-mark.js";
 import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
 import { firingLook } from "./firing-look.js";
@@ -15,17 +16,14 @@ import {
   LINK_SITE_MARK_ASSET,
 } from "./integration-marks.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
-  MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
 import { TILE_ROUNDING } from "./mark-look.js";
 import { useFacesShowWork } from "./marks.js";
+import { NativeManagerFace } from "./message-row.js";
 import { NativeMachineMark, NativeWorkingMark } from "./native-marks.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
@@ -93,7 +91,6 @@ function PictureOverLetters({
   ink,
   letters,
   letterScale,
-  edge,
 }: {
   readonly address: string | undefined;
   readonly size: number;
@@ -102,7 +99,6 @@ function PictureOverLetters({
   readonly ink: string;
   readonly letters: string;
   readonly letterScale: number;
-  readonly edge?: string | undefined;
 }) {
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const shown = address !== undefined && address !== failed;
@@ -116,15 +112,7 @@ function PictureOverLetters({
     >
       {shown ? null : (
         <>
-          <View
-            style={[
-              box,
-              { position: "absolute", backgroundColor: ground },
-              edge === undefined
-                ? undefined
-                : { borderWidth: MANAGER_FACE_EDGE_WIDTH, borderColor: edge },
-            ]}
-          />
+          <View style={[box, { position: "absolute", backgroundColor: ground }]} />
           <Text
             allowFontScaling={false}
             style={{ fontSize: size * letterScale, fontWeight: "600", color: ink }}
@@ -136,6 +124,10 @@ function PictureOverLetters({
       {shown ? (
         <Photo
           source={{ uri: address }}
+          cachePolicy="memory-disk"
+          recyclingKey={address}
+          contentFit="cover"
+          accessible={false}
           onError={() => setFailed(address)}
           style={[box, { position: "absolute" }]}
         />
@@ -160,8 +152,11 @@ export function MarkImage({
   return (
     <Photo
       source={{ uri: asset }}
-      style={{ width: size, height: size, tintColor: template ? colors.TEXT_MUTED : undefined }}
-      resizeMode="contain"
+      recyclingKey={asset}
+      style={{ width: size, height: size }}
+      {...(template ? { tintColor: colors.TEXT_MUTED } : {})}
+      contentFit="contain"
+      accessible={false}
       accessibilityElementsHidden
     />
   );
@@ -236,19 +231,7 @@ export function ChipMarkView({
           />
         );
 
-      if (mark.face.emoji !== undefined)
-        return (
-          <PictureOverLetters
-            address={undefined}
-            size={size}
-            corner={size / 2}
-            ground={managerFaceFill(mark.face, dark)}
-            ink={colors.TEXT}
-            letters={mark.face.emoji}
-            letterScale={MANAGER_FACE_EMOJI_SCALE}
-            edge={managerFaceEdge(dark)}
-          />
-        );
+      if (mark.face.emoji !== undefined) return <NativeManagerFace face={mark.face} size={size} />;
 
       return (
         <MarkImage

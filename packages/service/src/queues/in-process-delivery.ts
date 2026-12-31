@@ -2,6 +2,7 @@ import { runAsSystem } from "@repo/database/core/scoped-db";
 import { causeKind } from "@repo/runtime/effect";
 import { Cause, Clock, Context, type Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { type FailedAgain, failedAgainAfter } from "./queue-consumer.js";
 
 export const outsideTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -18,7 +19,7 @@ interface InProcessDelivery<R> {
   readonly consume: (deliveryCount: number) => Effect.Effect<unknown, unknown, R>;
   readonly delay: Duration.Duration;
   readonly until: number;
-  readonly again: Duration.Duration;
+  readonly again: FailedAgain;
   readonly label: string;
 }
 
@@ -47,7 +48,7 @@ export const deliveredInProcess = <R>({
       );
 
       if (!failed) return;
-      yield* Effect.sleep(again);
+      yield* Effect.sleep(failedAgainAfter(again, deliveryCount));
 
       if ((yield* Clock.currentTimeMillis) >= until) return;
     }

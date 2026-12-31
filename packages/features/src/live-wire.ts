@@ -12,6 +12,8 @@ export const LIVE_POLL = {
   CURSOR: "cursor",
   SYNC: "sync",
   PAGE: "page",
+  HOLD: "hold",
+  UNHELD: "false",
 } as const;
 
 export const LIVE_FIRST_PAGE = "";
@@ -123,6 +125,7 @@ export const LIVE_READ = {
   AGENT_ORIGINS: "agentOrigins",
   AGENT_FOLLOWERS: "agentFollowers",
   AGENT_SUGGESTION: "agentSuggestion",
+  MESSAGE_QUOTES: "messageQuotes",
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
   TASK_PAGE: "taskPage",
@@ -158,10 +161,6 @@ export const LIVE_READ = {
   REPOSITORY_REVIEW_OPTIONS: "repositoryReviewOptions",
   DESCRIPTION_COMMENTS: "taskComments",
   HISTORY: "taskHistory",
-  MANAGER_CHAT: "managerChat",
-  MANAGER_CHAT_THREAD: "managerChatThread",
-  MANAGER_CHAT_PINS: "managerChatPins",
-  MANAGER_THREADS: "managerThreads",
   BROWSER_TABS: "browserTabs",
   REPOSITORY_LISTS: "repositoryLists",
   REPOSITORY_FILE: "repositoryFile",

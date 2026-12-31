@@ -1,5 +1,4 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { firstNameOf } from "@repo/features/agent-starter";
 import {
   AGENT_BOUNDS,
   AGENT_CREDENTIAL_SOURCE,
@@ -10,13 +9,16 @@ import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automa
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
+import { MANAGER_USAGE_WORDS, managerUsage } from "@repo/features/manager-usage-view";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
-import { managesWorkspace } from "@repo/features/workspace-role";
+import { ACT_KIND } from "@repo/host/acts";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
+  ANNOUNCE,
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
@@ -25,27 +27,34 @@ import {
   ChoiceBar,
   EditActions,
   EmptyState,
+  ErrorLine,
   ErrorState,
   GAP,
   Inline,
   JUSTIFY,
   RenamableName,
   SavedTick,
-  SETTINGS_ROW_LEAD,
   SETTINGS_SECTION_FRAME,
   SettingsRow,
   SettingsSection,
   Spinner,
   Stack,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
+  TextField,
 } from "@repo/ui";
-import { PlusIcon } from "@repo/ui/icons";
+import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import type { ActVariables, AgentActAnswer } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { renameWrite } from "../rename-write.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
@@ -69,13 +78,17 @@ import type {
   ManagerSettingsDoors,
   ManagerSettingsSubject,
 } from "./manager-settings-dialog.js";
-import { MANAGER_SETTINGS_SECTION, MANAGER_SETTINGS_UNNAMED } from "./manager-settings-section.js";
+import { MANAGER_SETTINGS, MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { ManagerSharingSection } from "./manager-sharing-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
 const WORDS = {
-  NAME: "Manager name",
+  MANAGER_NAME: "Manager name",
+  TITLE: "Title",
+  NAME: "Name",
+  ADD_NAME: "Add name",
+  NAME_FAILED: "The name was not saved.",
   MACHINE: "Machine",
   MODEL: "Model",
   INSTRUCTIONS: "Instructions",
@@ -99,16 +112,6 @@ const WORDS = {
   NO_AUTOMATIONS: "No automations send it work yet.",
   AUTOMATIONS_UNREAD: "Couldn't load the automations.",
   MANAGER_UNREAD: "Couldn't load this Manager.",
-  USAGE: "Usage",
-  USAGE_YOU: "You",
-  USAGE_OWNER: "Owner",
-  USAGE_WORKSPACE: "Workspace",
-  USAGE_YOU_LINE: "Counts against your plans and keys.",
-  USAGE_OWNER_LINE: "Counts against the owner's plans and keys.",
-  USAGE_PREFIX: "Counts against ",
-  USAGE_SUFFIX: "'s plans and keys.",
-  USAGE_WORKSPACE_LINE: "Uses workspace API keys in Settings › Agents.",
-  USAGE_FAILED: "The usage setting was not saved.",
 } as const;
 
 type SettingsManager = ManagerSettingsSubject & {
@@ -130,16 +133,49 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
   return name === undefined || name === "" || name === standing ? undefined : name;
 }
 
-function IdentityRow({
+type ManagerChange = ActVariables<typeof ACT_KIND.AGENTS_MANAGER_CHANGE>;
+
+const PERSONAL_NAME_TERMS = {
+  ask: (agentId: string, name: string): ManagerChange => ({
+    agentId,
+    personalName: name === "" ? null : name,
+  }),
+  asked: (change: ManagerChange) => ({
+    subjectId: change.agentId,
+    name: "personalName" in change ? (change.personalName ?? "") : "",
+  }),
+  refused: (answer: AgentActAnswer) => "failure" in answer,
+};
+
+const PROFILE_NAME = "flex w-full justify-center px-ui-32";
+
+const PROFILE_REST = "flex min-w-0 max-w-full border border-solid border-transparent py-ui-4";
+
+const PROFILE_FIELD =
+  "w-full max-w-profile-name rounded-control border border-solid border-border-selected px-ui-12 py-ui-4 [&_input]:text-center";
+
+const PROFILE_PENCIL =
+  "absolute start-full top-1/2 ms-ui-8 flex -translate-y-1/2 text-muted-foreground [&_svg]:size-control-icon";
+
+function ManagerProfile({
   agent,
   agents,
+  personalNames,
 }: {
   agent: SettingsManager;
   agents: Pick<AgentsControl, "rename" | "onFace">;
+  personalNames: boolean;
 }): React.JSX.Element {
-  const name = agent.title ?? "";
-  const renaming = useMutation(agents.rename.options);
-  const rename = useInlineRename(agent.id, renameWrite(renaming, agents.rename));
+  const name = (personalNames ? agent.personalName : agent.title) ?? "";
+  const titling = useMutation(agents.rename.options);
+  const naming = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHANGE));
+
+  const rename = useInlineRename(
+    agent.id,
+    personalNames ? renameWrite(naming, PERSONAL_NAME_TERMS) : renameWrite(titling, agents.rename),
+  );
+
+  const shown = rename.asked ?? name;
   const [picking, setPicking] = useState(false);
   const [faceRefused, setFaceRefused] = useState(false);
 
@@ -148,59 +184,128 @@ function IdentityRow({
     void agents.onFace(agent.id, face).then((answer) => setFaceRefused("failure" in answer));
   };
 
-  const refusal = rename.refused ? RENAME_FAILED : faceRefused ? MANAGER_FACE_FAILED : undefined;
+  const renameFailed = personalNames ? WORDS.NAME_FAILED : RENAME_FAILED;
+  const refusal = rename.refused ? renameFailed : faceRefused ? MANAGER_FACE_FAILED : undefined;
 
   return (
-    <SettingsRow
-      lead={SETTINGS_ROW_LEAD.FACE}
-      leading={
-        <RecentManagerFaceWell
-          face={agent.face}
-          open={picking}
-          onOpenChange={setPicking}
-          onChange={pick}
-        />
-      }
-      label={
+    <div className="flex flex-col items-center gap-ui-8">
+      <RecentManagerFaceWell
+        face={agent.face}
+        open={picking}
+        onOpenChange={setPicking}
+        onChange={pick}
+      />
+      <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV} className={PROFILE_NAME}>
         <ReplayPrivate>
-          <RenamableName
-            value={rename.asked ?? name}
-            label={WORDS.NAME}
-            editing={rename.editing}
-            onBegin={rename.begin}
-            onEnd={({ value }) => rename.end(renamedTo(value, name))}
-          />
+          <div className={rename.editing ? PROFILE_FIELD : PROFILE_REST}>
+            <RenamableName
+              value={shown}
+              label={personalNames ? WORDS.NAME : WORDS.MANAGER_NAME}
+              clearable={personalNames}
+              editing={rename.editing}
+              maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+              onBegin={rename.begin}
+              onEnd={({ value }) => rename.end(personalNames ? value : renamedTo(value, name))}
+            >
+              <span className="relative min-w-0 break-words text-center">
+                {personalNames && shown === "" ? (
+                  <span className="text-muted-foreground">{WORDS.ADD_NAME}</span>
+                ) : (
+                  shown
+                )}
+                <span className={PROFILE_PENCIL} aria-hidden="true">
+                  <GLYPH.RENAME />
+                </span>
+              </span>
+            </RenamableName>
+          </div>
         </ReplayPrivate>
-      }
-      editing={rename.editing}
-      error={replayMaskedError(
-        refusedShown(refusal, FAILURE_SURFACE.MANAGER_SETTINGS, { agentId: agent.id }),
-      )}
-    />
+      </Text>
+      <ErrorLine
+        level={ANNOUNCE.ALERT}
+        error={replayMaskedError(
+          refusedShown(refusal, FAILURE_SURFACE.MANAGER_SETTINGS, { agentId: agent.id }),
+        )}
+      />
+    </div>
   );
 }
 
-function UsageLine({
-  source,
-  yours,
-  owner,
+function TitleRow({
+  agent,
+  agents,
 }: {
-  source: AgentCredentialSource;
-  yours: boolean;
-  owner: string | undefined;
+  agent: SettingsManager;
+  agents: Pick<AgentsControl, "rename">;
 }): React.JSX.Element {
-  if (source === AGENT_CREDENTIAL_SOURCE.WORKSPACE) return <>{WORDS.USAGE_WORKSPACE_LINE}</>;
+  const standing = agent.title ?? "";
+  const { mutate } = useMutation(agents.rename.options);
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const [saves, setSaves] = useState(0);
+  const [refused, setRefused] = useState(false);
+  const sending = useRef<string | undefined>(undefined);
 
-  if (yours) return <>{WORDS.USAGE_YOU_LINE}</>;
+  const type = (next: string | undefined) => {
+    setTyped(next);
+    setRefused(false);
+  };
 
-  if (owner === undefined) return <>{WORDS.USAGE_OWNER_LINE}</>;
+  const save = () => {
+    if (typed === undefined) return;
+    const next = renamedTo(typed, standing);
+
+    if (next === undefined) {
+      type(undefined);
+
+      return;
+    }
+
+    if (next === sending.current) return;
+
+    sending.current = next;
+    setRefused(false);
+    mutate(agents.rename.ask(agent.id, next), {
+      onSettled: (answer, error) => {
+        sending.current = undefined;
+
+        if (answer === undefined || agents.rename.refused(answer)) {
+          setRefused(true);
+          agents.rename.onRefused?.(answer, error, { subjectId: agent.id, name: next });
+
+          return;
+        }
+
+        setTyped((current) => (current?.trim() === next ? undefined : current));
+        setSaves((count) => count + 1);
+      },
+    });
+  };
 
   return (
-    <>
-      {WORDS.USAGE_PREFIX}
-      <ReplayPrivate>{owner}</ReplayPrivate>
-      {WORDS.USAGE_SUFFIX}
-    </>
+    <SettingsRow
+      label={WORDS.TITLE}
+      adornment={<SavedTick saves={saves} />}
+      error={refusedShown(refused ? RENAME_FAILED : undefined, FAILURE_SURFACE.MANAGER_SETTINGS, {
+        agentId: agent.id,
+      })}
+    >
+      {(control) => (
+        <ReplayPrivate>
+          <TextField
+            label={WORDS.TITLE}
+            describedBy={control["aria-describedby"]}
+            invalid={control["aria-invalid"]}
+            spellCheck={false}
+            maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+            value={typed ?? standing}
+            onChange={type}
+            onEnter={save}
+            onBlur={save}
+            onEscape={typed === undefined ? undefined : () => type(undefined)}
+          />
+        </ReplayPrivate>
+      )}
+    </SettingsRow>
   );
 }
 
@@ -218,13 +323,10 @@ function UsageRow({
   const [saves, setSaves] = useState(0);
   const [refused, setRefused] = useState(false);
 
-  const value = agent.credentialSource ?? AGENT_CREDENTIAL_SOURCE.OWNER;
-  const yours = agent.startedBy === undefined || agent.startedBy.userId === me;
-  const owner = yours ? undefined : firstNameOf(agent.startedBy?.name);
-  const canChange = yours || (workspace !== undefined && managesWorkspace(workspace));
+  const { source, ownerLabel, ownerName, line, canChange } = managerUsage(agent, me, workspace);
 
   const choose = (next: AgentCredentialSource) => {
-    if (!canChange || next === value) return;
+    if (!canChange || next === source) return;
     setRefused(false);
     void agents.onCredentialSource(agent.id, next).then((answer) => {
       if ("failure" in answer) setRefused(true);
@@ -234,27 +336,33 @@ function UsageRow({
 
   return (
     <SettingsRow
-      label={WORDS.USAGE}
+      label={MANAGER_USAGE_WORDS.LABEL}
       adornment={<SavedTick saves={saves} />}
-      description={<UsageLine source={value} yours={yours} owner={owner} />}
+      description={
+        <>
+          {line.before}
+          {line.ownerName === undefined ? null : <ReplayPrivate>{line.ownerName}</ReplayPrivate>}
+          {line.after}
+        </>
+      }
       error={refusedShown(
-        refused ? WORDS.USAGE_FAILED : undefined,
+        refused ? MANAGER_USAGE_WORDS.FAILED : undefined,
         FAILURE_SURFACE.MANAGER_SETTINGS,
         { agentId: agent.id },
       )}
     >
       {() => (
         <ChoiceBar
-          label={WORDS.USAGE}
+          label={MANAGER_USAGE_WORDS.LABEL}
           items={[
             {
               value: AGENT_CREDENTIAL_SOURCE.OWNER,
-              label: yours ? WORDS.USAGE_YOU : (owner ?? WORDS.USAGE_OWNER),
-              replayMasked: owner !== undefined,
+              label: ownerLabel,
+              replayMasked: ownerName !== undefined,
             },
-            { value: AGENT_CREDENTIAL_SOURCE.WORKSPACE, label: WORDS.USAGE_WORKSPACE },
+            { value: AGENT_CREDENTIAL_SOURCE.WORKSPACE, label: MANAGER_USAGE_WORDS.WORKSPACE },
           ]}
-          value={value}
+          value={source}
           look={CHOICE_BAR_LOOK.SEGMENTED}
           disabled={!canChange}
           onChange={choose}
@@ -471,11 +579,13 @@ function GeneralSection({
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
   const { archive, deletion } = acts;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
 
   return (
     <>
+      <ManagerProfile agent={agent} agents={agents} personalNames={personalNames} />
       <SettingsSection>
-        <IdentityRow agent={agent} agents={agents} />
+        {personalNames ? <TitleRow agent={agent} agents={agents} /> : null}
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />
@@ -664,7 +774,7 @@ export function ManagerSettingsBody({
       {section === MANAGER_SETTINGS_SECTION.SHARING && !unread ? (
         <ManagerSharingSection
           agent={manager}
-          title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
+          title={agent.title ?? MANAGER_SETTINGS}
           onReread={page.retry}
           onLeft={onClose}
         />

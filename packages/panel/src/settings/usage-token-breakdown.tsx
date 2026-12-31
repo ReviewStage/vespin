@@ -3,6 +3,7 @@ import {
   type BillingActivityAnswer,
   type BillingTokenSource,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import { type DayRange, sameRange } from "@repo/features/day-range";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -20,7 +21,6 @@ import {
   ChoiceBar,
   GAP,
   type RepositoryPictures,
-  RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -35,6 +35,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -46,6 +47,7 @@ import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
+import { ChoiceRow } from "./choice-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import {
   formatEstimatedUsd,
@@ -53,6 +55,7 @@ import {
   SOURCE_LABEL,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
+import { UsageRepositoryMark } from "./usage-repository-mark.js";
 
 const BREAKDOWN = {
   MODEL: "model",
@@ -80,6 +83,7 @@ const SOURCE_NOUN = {
 
 const WORDS = {
   SWITCH: "Break tokens down by",
+  GROUP_BY: "Group by",
   UNKNOWN_MODEL: "Unknown model",
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
@@ -249,8 +253,8 @@ function repositoryLines(
     )
     .map((row) => ({
       key: row.repository ?? WORDS.NO_REPOSITORY,
-      mark: <RepositoryRowMark repository={row.repository} pictures={pictures} />,
-      label: row.repository ?? WORDS.NO_REPOSITORY,
+      mark: <UsageRepositoryMark row={row} pictures={pictures} />,
+      label: row.privateWork === true ? PRIVATE_WORK : (row.repository ?? WORDS.NO_REPOSITORY),
       detail: detailOf([...activityWords(counts.get(row.repository)), cachedWords(row)]),
       tokens: tokensOf(row),
     }));
@@ -283,15 +287,18 @@ function agentLines(
   return agents.map((row) => ({
     key: row.agentId,
     mark: undefined,
-    label: (
-      <MentionName
-        mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
-        name={row.title ?? WORDS.UNTITLED}
-        workspaceStep={named.workspaceStep}
-      />
-    ),
+    label:
+      row.privateWork === true ? (
+        PRIVATE_WORK
+      ) : (
+        <MentionName
+          mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
+          name={row.title ?? WORDS.UNTITLED}
+          workspaceStep={named.workspaceStep}
+        />
+      ),
     detail: detailOf([
-      row.repository ?? WORDS.NO_REPOSITORY,
+      row.privateWork === true ? undefined : (row.repository ?? WORDS.NO_REPOSITORY),
       member === undefined ? named.nameOf?.(row.userId) : undefined,
       cachedWords(row),
     ]),
@@ -464,6 +471,7 @@ export function UsageTokenBreakdown({
   nameOf: ((userId: string) => string) | undefined;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
+  const phone = usePhoneSettingsRows();
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const pictures = useRepositoryPictures();
@@ -504,20 +512,32 @@ export function UsageTokenBreakdown({
       ? lines.reduce((sum, line) => sum + line.tokens, 0)
       : rows.reduce((sum, row) => sum + tokensOf(row), 0);
 
+  const breakdowns = offered.map((each) => ({ value: each, label: BREAKDOWN_LABEL[each] }));
+
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_BREAKDOWN)}
       action={
-        <ChoiceBar
-          label={WORDS.SWITCH}
-          items={offered.map((each) => ({ value: each, label: BREAKDOWN_LABEL[each] }))}
-          value={breakdown}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          size={CHOICE_BAR_SIZE.COMPACT}
-          onChange={setChosen}
-        />
+        phone ? undefined : (
+          <ChoiceBar
+            label={WORDS.SWITCH}
+            items={breakdowns}
+            value={breakdown}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            size={CHOICE_BAR_SIZE.COMPACT}
+            onChange={setChosen}
+          />
+        )
       }
     >
+      {phone ? (
+        <ChoiceRow
+          label={WORDS.GROUP_BY}
+          items={breakdowns}
+          value={breakdown}
+          onChange={setChosen}
+        />
+      ) : null}
       {lines.length === 0 ? (
         <NoTokensRow
           memberName={memberName}

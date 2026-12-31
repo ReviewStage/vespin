@@ -56,7 +56,8 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
-import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
+import { choiceContent, type MenuChoice } from "./list-row.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import {
   Avatar,
   type Face,
@@ -120,7 +121,7 @@ const HAIRLINE = 0.5;
 
 const CAPSULE_PADDING = { horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 } as const;
 
-type ButtonAccent = {
+export type ButtonAccent = {
   readonly fill: string;
   readonly ink: string;
 };
@@ -135,6 +136,7 @@ type ButtonProps = {
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly accent?: ButtonAccent | undefined;
+  readonly testId?: string | undefined;
   readonly onPress?: (() => void) | undefined;
 };
 
@@ -168,6 +170,10 @@ function lookModifiers(
 ) {
   if (look === BUTTON_LOOK.OUTLINED) return outlinedModifiers(colors, accent);
 
+  if (look === BUTTON_LOOK.BORDERED && !accent) {
+    return [buttonStyle(look), tint(colors.DANGER_TEXT)];
+  }
+
   return [
     buttonStyle(look),
     ...(accent ? [tint(filled ? (custom?.fill ?? colors.ACCENT) : colors.TEXT)] : []),
@@ -199,6 +205,7 @@ export function Button(props: ButtonProps) {
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),
         disabledModifier(props.disabled === true),
         ...(props.selected === true ? [accessibilityAddTraits(["isSelected"])] : []),
+        ...(props.testId === undefined ? [] : [accessibilityIdentifier(props.testId)]),
       ]}
     />
   );

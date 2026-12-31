@@ -137,6 +137,11 @@ function listedChoiceTask(
   return tasks.rows.task(chosen.taskId)?.workspaceId === listedId ? chosen.taskId : undefined;
 }
 
+export const AUTOMATION_ROUTE = "/places/$workspace/automation-pages/automation/$automationId/";
+
+export const AUTOMATION_EDIT_ROUTE =
+  "/places/$workspace/automation-pages/automation/$automationId/edit";
+
 function automationsDetail(place: AutomationsPlace, views: RoutedViews): string | undefined {
   switch (place.kind) {
     case AUTOMATIONS_PAGE.RUNS:
@@ -601,6 +606,10 @@ export function routedPlaceOf(
   return undefined;
 }
 
+function atRoute(matches: readonly RouteMatchSeen[], routeId: string): boolean {
+  return matches.some((match) => match.routeId === routeId);
+}
+
 function workspaceAt(step: string | undefined, access: RouteAccess): string | undefined {
   return step === undefined ? undefined : (workspaceOfSlug(access.workspaces, step)?.id ?? step);
 }
@@ -613,6 +622,8 @@ export function sameDraftAt(
   const place = routedPlaceOf(from, access);
 
   if (place === undefined || routedPlaceOf(to, access) !== place) return false;
+
+  if (atRoute(from, AUTOMATION_EDIT_ROUTE) && atRoute(to, AUTOMATION_ROUTE)) return false;
   const was = placeParamsOf(from);
   const goes = placeParamsOf(to);
 

@@ -1,12 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import * as schemas from "@repo/database/schemas";
+import { getTestDB } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
 import { LIVE_PARAM } from "@repo/features/live-read";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import type { LiveReadName, SyncMoved } from "../sync/live-query.js";
 import { boundLiveReads } from "../testing/bound-live-reads.js";
 import type { BoundLiveRead } from "./live-read-binding.js";
@@ -26,6 +28,10 @@ interface Unwatched {
 }
 
 const UNWATCHED: readonly Unwatched[] = [
+  {
+    tables: ["message_part"],
+    because: "a part is written in the transaction that moves its message's revision",
+  },
   {
     tables: ["origin"],
     because: "an origin is written once, before the origin_link that brings it into a read",
@@ -96,12 +102,8 @@ const UNWATCHED: readonly Unwatched[] = [
   {
     tables: ["agent"],
     reads: ["taskPages", "taskRecord"],
-    because: "an agent decides a page's reach only where the page is on no task",
-  },
-  {
-    tables: ["agent", "inbox_message", "task", "user"],
-    reads: ["later"],
-    because: "an item's words are read as the list moves, not on every write in the workspace",
+    because:
+      "an agent decides a page's reach only where the page is on no task, and the name on an edit waits for the task's next change",
   },
 ];
 
@@ -180,3 +182,20 @@ it.each(READS.map((read) => [read.name, read] as const))(
     expect([...missing].sort()).toEqual([]);
   },
 );
+
+const prepared = (statement: LiveStatement) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql.unsafe(`prepare live_read as ${statement.sql}`);
+    yield* sql.unsafe("deallocate live_read");
+  });
+
+it.layer(getTestDB())("on Postgres", (it) => {
+  it.effect.each(READS.map((read) => [read.name, read] as const))(
+    "%s builds only statements whose types Postgres resolves",
+    ([, read]) =>
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        sql.withTransaction(Effect.forEach(statementsOf(read), prepared, { discard: true })),
+      ),
+  );
+});

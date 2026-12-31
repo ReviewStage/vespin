@@ -1,5 +1,5 @@
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
-import { agentKeyLink, SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { agentKeyLink, GITHUB_TOKEN_LINK } from "@repo/settings/settings-views";
 import { createContext, useContext } from "react";
 import { useOpenSettings } from "../open-settings.js";
 
@@ -7,14 +7,12 @@ export interface RepositoryRemedyDoors {
   readonly openWorkspaceGitHub: (taskId: string) => void;
   readonly openGitHub: (url: string) => void;
   readonly moveTask: (taskId: string, workspaceId: string) => Promise<boolean>;
-  readonly openBilling: (taskId: string, manage: boolean) => void;
 }
 
 const NO_DOORS: RepositoryRemedyDoors = {
   openWorkspaceGitHub: () => undefined,
   openGitHub: () => undefined,
   moveTask: () => Promise.resolve(false),
-  openBilling: () => undefined,
 };
 
 const RepositoryRemedyContext = createContext<RepositoryRemedyDoors>(NO_DOORS);
@@ -40,15 +38,11 @@ export function useRepositoryRemedy(): (
       case FAILURE_REASON.ADD_REPOSITORY:
         return () => doors.openGitHub(failure.settingsUrl);
       case FAILURE_REASON.GITHUB_TOKEN:
-        return () => openSettings({ page: SETTINGS_VIEW.ACCOUNT });
+        return () => openSettings(GITHUB_TOKEN_LINK);
       case FAILURE_REASON.AUTHORIZE_TOKEN:
         return () => doors.openGitHub(failure.authorizeUrl);
       case FAILURE_REASON.CONNECT_AGENTS:
         return () => openSettings(agentKeyLink(failure.provider));
-      case FAILURE_REASON.SET_UP_BILLING:
-        return () => doors.openBilling(failure.taskId, false);
-      case FAILURE_REASON.MANAGE_BILLING:
-        return () => doors.openBilling(failure.taskId, true);
       case FAILURE_REASON.MOVE_TASK:
         return () => {
           void doors.moveTask(failure.taskId, failure.workspace.id).then((moved) => {
@@ -57,6 +51,8 @@ export function useRepositoryRemedy(): (
         };
 
       case FAILURE_REASON.API_KEY:
+      case FAILURE_REASON.SET_UP_BILLING:
+      case FAILURE_REASON.MANAGE_BILLING:
       case FAILURE_REASON.OTHER:
         return undefined;
     }

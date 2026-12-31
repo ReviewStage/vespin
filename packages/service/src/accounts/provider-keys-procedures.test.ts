@@ -2142,4 +2142,27 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.ok(logged.every((line) => !line.includes(KEY.ANTHROPIC)));
       }),
   );
+
+  it.effect.each([
+    { path: "/api/account/claude/login" },
+    {
+      path: "/api/account/claude/login/finish",
+      body: { add: true, challengeToken: "sealed", code: "code#state" },
+    },
+  ])("a released client's Claude sign-in at $path is refused and saves nothing", (sent) =>
+    Effect.gen(function* () {
+      const { owner, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
+      yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
+      const saved = keysOf(yield* ask(request(owner))).subscriptions;
+      const asked = checks.length;
+
+      const refused = yield* ask(request(owner, { method: "POST", ...sent }));
+
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
+      assert.deepEqual(JSON.parse(refused.text), { error: HOSTED_API_ERROR.NOT_PERMITTED });
+      assert.equal(checks.length, asked);
+      assert.equal(saved?.length, 1);
+      assert.deepEqual(keysOf(yield* ask(request(owner))).subscriptions, saved);
+    }),
+  );
 });

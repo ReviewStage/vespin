@@ -16,7 +16,7 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import {
   createContext,
   useContext,
@@ -27,16 +27,14 @@ import {
   useState,
 } from "react";
 import { useDeviceFold } from "../device-folds.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
-import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import { useAgentWindowRead, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useListRead } from "../tasks/use-list-read.js";
-import { useDrawnAgentPins } from "./agent-pins-drawn.js";
+import { useAgentPins } from "./agent-pins.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
-import { useWithPendingManagers } from "./pending-managers.js";
 import { useChiefOfStaff, useWorkspaceManagersRead } from "./use-managers.js";
 
 const NO_GROUPS: readonly (string | null)[] = [];
@@ -67,10 +65,8 @@ export interface DmsShown {
   readonly list: SidebarAgentList;
   readonly drawn: readonly ListedAgent[];
   readonly needsYou: (agentId: string) => number;
-  readonly unread: (agent: ListedAgent) => boolean;
-  readonly unreadCount: number;
+  readonly unreadBeside: (shown: string | undefined) => (agent: ListedAgent) => boolean;
   readonly folds: AgentListFolds;
-  readonly shown: string | undefined;
   readonly workspaceId: string | undefined;
   readonly sorting: ManagerSortControl;
   readonly read: ListRead;
@@ -139,23 +135,32 @@ function useSteadySorting(workspaceId: string | undefined): ManagerSortControl {
   return useMemo(() => ({ sort, onSort: (next) => choose.current(next) }), [sort]);
 }
 
+const shownBeside = heldValue<string | undefined>(undefined);
+
+export function useHoldShownBeside(shown: string | undefined): void {
+  useLayoutEffect(() => {
+    shownBeside.set(shown);
+
+    return () => shownBeside.set(undefined);
+  }, [shown]);
+}
+
+export function useShownBeside(): string | undefined {
+  return useHeldValue(shownBeside);
+}
+
 export const AgentListContext = createContext<HeldValue<DmsShown> | undefined>(undefined);
 
-function useAgentListRead(shown: string | undefined): DmsShown {
+function useAgentListRead(): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
   const listed = useWorkspaceManagersRead(workspaceId);
-  const managers = useWithPendingManagers(workspaceId, listed.managers);
+  const { managers } = listed;
   const chief = useChiefOfStaff(workspaceId);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
 
-  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
-    ...appStateQuery,
-    select: selectSections,
-  });
+  const sections = useAppState(selectSections) ?? NO_TASK_SECTIONS;
 
   const listRead = useListRead();
-
-  const sections = useDrawnSections(readSections);
 
   const agentsRead = useAgentWindowRead(
     workspaceId === undefined
@@ -171,7 +176,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
   );
 
   const tasks = useTaskRowsOf(taskIds);
-  const pins = useDrawnAgentPins();
+  const pins = useAgentPins();
   const { byAgent } = useInboxWaiting(workspaceId);
   const sorting = useSteadySorting(workspaceId);
   const folds = useAgentListFolds();
@@ -179,21 +184,20 @@ function useAgentListRead(shown: string | undefined): DmsShown {
 
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
 
-  const watched = useMemo(
-    () => agents.find((agent) => agent.id === shown)?.taskId ?? undefined,
-    [agents, shown],
-  );
-
   const rowUnread = useMemo(
-    () => (agent: ListedAgent) => {
-      const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
+    () => (shown: string | undefined) => {
+      const watched = agents.find((agent) => agent.id === shown)?.taskId ?? undefined;
 
-      return agentRowUnread(agent, task === undefined ? undefined : unreadTaskOf(task), {
-        watched,
-        staged: false,
-      });
+      return (agent: ListedAgent) => {
+        const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
+
+        return agentRowUnread(agent, task === undefined ? undefined : unreadTaskOf(task), {
+          watched,
+          staged: false,
+        });
+      };
     },
-    [taskById, watched],
+    [taskById, agents],
   );
 
   const list = useMemo(() => {
@@ -220,28 +224,29 @@ function useAgentListRead(shown: string | undefined): DmsShown {
         : LIST_READ.READING;
 
   return useMemo(() => {
-    const drawn = sidebarAgentsDrawn(list);
     const needsYou = (agentId: string) => byAgent.get(agentId) ?? 0;
 
-    const unread = (agent: ListedAgent) => needsYou(agent.id) > 0 || rowUnread(agent);
+    const unreadBeside = (shown: string | undefined) => {
+      const unread = rowUnread(shown);
+
+      return (agent: ListedAgent) => needsYou(agent.id) > 0 || unread(agent);
+    };
 
     return {
       list,
-      drawn,
+      drawn: sidebarAgentsDrawn(list),
       needsYou,
-      unread,
-      unreadCount: drawn.filter(unread).length,
+      unreadBeside,
       folds,
-      shown,
       workspaceId,
       sorting,
       read,
     };
-  }, [list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
+  }, [list, byAgent, rowUnread, folds, workspaceId, sorting, read]);
 }
 
-export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {
-  const dms = useAgentListRead(shown);
+export function useAgentListHeld(): HeldValue<DmsShown> {
+  const dms = useAgentListRead();
   const [held] = useState(() => heldValue(dms));
 
   useLayoutEffect(() => held.set(dms), [held, dms]);

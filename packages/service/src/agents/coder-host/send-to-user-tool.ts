@@ -26,13 +26,13 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
-  INBOX_PICTURE_IN_WORDS,
-  inboxPictureDestination,
   inboxSandboxPicturePaths,
   type PicturesCut,
+  pictureCaptions,
   trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
 import {
+  INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_TOOL,
   type InboxAskPosted,
@@ -45,7 +45,6 @@ import {
   managerChatIntentSchema,
 } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
-import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { isLowercaseUuid, type WireRecord } from "@repo/wire";
@@ -81,17 +80,21 @@ import {
   agentToolRejected,
   callerAgent,
   FROM_MESSAGE_INPUT,
+  NEW_THREAD,
 } from "../agent-tools.js";
+import { agentViewer } from "../answer-reach.js";
+import { keepForwardedCopies, keepLinkedCopies } from "../message-quotes.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
-import { causeOfChatAsk } from "./from-message.js";
+import { FORWARD_INPUT, forwardAsked, readForwards, withForwards } from "./forwarded-messages.js";
+import { causeOfCall } from "./from-message.js";
 import {
   askWords,
   bodyFiles,
-  chatAddressee,
   type EmbedTerms,
   openAskStanding,
   pictureWords,
   placeChatAsk,
+  placeChatNotice,
   postChatAsk,
   readiedPost,
   type ThreadPoster,
@@ -106,7 +109,7 @@ const SEND_TO_USER_CHARS = 8_000;
 
 const SEND_TO_USER_ID_CHARS = 200;
 
-const NEW_THREAD = "new";
+export const RETIRED_SEND_KEYS = ["thread_ts"] as const;
 
 const UNASKED_INTENTS: readonly ManagerChatIntent[] = [
   MANAGER_CHAT_INTENT.ANSWER,
@@ -119,8 +122,12 @@ const SEND_TO_USER_REFUSAL = {
   UNREADABLE: "Not sent: pass text, the message's words in Markdown; nothing else is read.",
   TOO_LONG: (length: number) =>
     `Not sent: text is ${length} characters, over the ${SEND_TO_USER_CHARS} one message may spell; say it shorter, or in two messages.`,
-  NO_PLACE: `thread_ts is required: pass "<parent_message_id>" to reply in that message's thread, or "${NEW_THREAD}" to start a new topic at the top of your chat.`,
+  TWO_PLACES: `thread_ts is the old name of thread: pass thread alone, a parent message's id or "${NEW_THREAD}", and leave thread_ts out.`,
+  NO_PLACE: `thread is required: pass "<parent_message_id>" to reply in that message's thread, or "${NEW_THREAD}" to start a new topic at the top of your chat.`,
   NO_INTENT: `intent is required without an ask: pass one of ${UNASKED_INTENTS.map((intent) => `"${intent}"`).join(", ")}.`,
+  NO_ADDRESSEE: `to is required unless intent is "${MANAGER_CHAT_INTENT.QUIET}": pass the member the message is for by their mention link, [@Name](link), as the line they sent you, your instructions, or ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} writes it.`,
+  QUIET_ADDRESSEE: `a "${MANAGER_CHAT_INTENT.QUIET}" message takes no to, since it reaches no one's Inbox: leave to out, or pass the intent the message has for them.`,
+  UNASKED_TITLE: "title names an ask's thread: add the ask, or leave title out.",
   NOT_MANAGER: "Not sent: only a Manager sends to its chat.",
   SPOKEN:
     "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
@@ -129,8 +136,8 @@ const SEND_TO_USER_REFUSAL = {
     "Not sent: file storage is not configured on this server, so no message can carry a picture, a recording, or a sound clip. Do not retry with one; send the words as plain text.",
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
-  UNASKED: "Not sent: to and title name an ask's; add the ask, or leave them out.",
   ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
+  ADDRESSEE_REFUSED: (reason: string) => `Not sent: its to was refused. ${reason}`,
 } as const;
 
 const SEND_TO_USER_INPUT = Schema.Struct({
@@ -138,23 +145,23 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_CHARS)),
     "One message in Markdown: a line or two making one point, with mention links for what they can open.",
   ),
-  thread_ts: describeWire(
+  thread: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_ID_CHARS)),
     `The parent message's id, to reply in its thread, or "${NEW_THREAD}", only for a new topic.`,
   ),
+  forward: FORWARD_INPUT,
   intent: describeWire(
     managerChatIntentSchema,
-    "What the message is for:\n" +
-      `- \`${MANAGER_CHAT_INTENT.ASK}\`: always with an ask, and never without one.\n` +
-      `- \`${MANAGER_CHAT_INTENT.ANSWER}\`: answers what a person asked.\n` +
-      `- \`${MANAGER_CHAT_INTENT.RESULT}\`: finished work a person can use.\n` +
-      `- \`${MANAGER_CHAT_INTENT.ALERT}\`: something went wrong or changed, with nothing to answer.\n` +
-      `- \`${MANAGER_CHAT_INTENT.QUIET}\`: an "On it" line, a handoff, or a note that something small is done; it leaves no Inbox card.`,
+    `What the message is for, as your instructions say: \`${MANAGER_CHAT_INTENT.QUIET}\` while work is queued, waiting, or under way, \`${MANAGER_CHAT_INTENT.ANSWER}\` or \`${MANAGER_CHAT_INTENT.RESULT}\` only once you have it to give; \`${MANAGER_CHAT_INTENT.ASK}\` always with an ask, and never without one.`,
   ),
   ask: inboxThreadPostInputSchema.fields.ask,
-  to: inboxThreadPostInputSchema.fields.to,
+  to: Schema.optionalKey(
+    describeWire(
+      inboxThreadPostInputSchema.fields.to.schema,
+      `The member the message is for, by their [@Name](link). Required unless intent is \`${MANAGER_CHAT_INTENT.QUIET}\`, which takes none.`,
+    ),
+  ),
   title: inboxThreadPostInputSchema.fields.title,
-  replaces: inboxThreadPostInputSchema.fields.replaces,
   fromMessage: FROM_MESSAGE_INPUT,
 });
 
@@ -169,7 +176,7 @@ const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 const CHAT_EMBEDS: EmbedTerms = { lead: "Not sent:", pdf: false };
 
 const CHAT_THREAD_WORDS =
-  "Follow up on a message in its thread: thread_ts is the top-level message's id, or the id of the thread it is in.";
+  "Follow up on a message in its thread: thread is the top-level message's id, or the id of the thread it is in.";
 
 const SLACK_THREAD_WORDS =
   " A thread that mirrors a Slack thread carries messages both ways, " +
@@ -183,40 +190,67 @@ const SEND_TO_USER_WORDS =
   `for an acknowledgment with nothing new, react 👍 with ${AGENT_TOOL.REACT_CHAT} instead. ` +
   "Write like a coworker on Slack: one short point a message, no greeting, filler, or recap, and no headers or long lists unless needed. " +
   pictureWords({ pdf: false }) +
-  "Embed any picture you refer to. " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
+const CHAT_TO_WORDS =
+  `Name the member each message is for in to, save a ${MANAGER_CHAT_INTENT.QUIET} one: ` +
+  "their [@Name](link), as the line they sent you, your instructions, " +
+  `or ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} writes it.`;
+
 const CHAT_ASK_WORDS =
   "Whenever you need someone to decide, answer, approve, or do something, even a small question, attach an ask rather than asking in prose: " +
-  "it shows in chat and their Inbox, and their reply arrives with the message id as thread_ts. " +
-  `to is their [@Name](link) from ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} (default: whoever triggered the turn), and ` +
-  "title its name in the Inbox (default: the first line of text). " +
+  "it shows in chat and their Inbox, and their reply arrives in that message's thread. " +
+  "title is its name in the Inbox (default: the first line of text). " +
   askWords("text") +
+  "and a new ask replaces it: put every question still needed in the new one. " +
   `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW} (key = message id).`;
 
 export const SEND_TO_USER_TOOL = {
   name: AGENT_TOOL.SEND_TO_USER,
-  description: `${SEND_TO_USER_WORDS} ${CHAT_ASK_WORDS}`,
+  description: `${SEND_TO_USER_WORDS} ${CHAT_TO_WORDS} ${CHAT_ASK_WORDS}`,
   inputSchema: SEND_TO_USER_INPUT,
 } as const;
 
-function missingFrom(input: WireRecord): readonly string[] {
-  const { thread_ts: threadTs, intent, ask } = input;
-  const placed = Predicate.isString(threadTs) && threadTs.trim() !== "";
+function isFilled(value: WireRecord[string] | undefined): boolean {
+  return Predicate.isString(value) && value.trim() !== "";
+}
+
+export function withOldKeysRead(input: UnparsedWireValue): UnparsedWireValue {
+  if (!isRecord(input)) return input;
+  const { replaces: _replaces, ...sent } = input;
+
+  if (sent.thread !== undefined || sent.thread_ts === undefined) return sent;
+  const { thread_ts: thread, ...rest } = sent;
+
+  return { ...rest, thread };
+}
+
+function misfitsOf(input: WireRecord): readonly string[] {
+  const { thread, intent, ask, to, title } = input;
+  const quiet = ask === undefined && intent === MANAGER_CHAT_INTENT.QUIET;
   const meant = ask !== undefined || UNASKED_INTENTS.some((each) => each === intent);
 
+  const placedTwice = RETIRED_SEND_KEYS.some((key) => input[key] !== undefined);
+  const unplaced = isFilled(thread) ? [] : [SEND_TO_USER_REFUSAL.NO_PLACE];
+
   return [
-    ...(placed ? [] : [SEND_TO_USER_REFUSAL.NO_PLACE]),
+    ...(placedTwice ? [SEND_TO_USER_REFUSAL.TWO_PLACES] : unplaced),
     ...(meant ? [] : [SEND_TO_USER_REFUSAL.NO_INTENT]),
+    ...(quiet || isFilled(to) ? [] : [SEND_TO_USER_REFUSAL.NO_ADDRESSEE]),
+    ...(quiet && to !== undefined ? [SEND_TO_USER_REFUSAL.QUIET_ADDRESSEE] : []),
+    ...(ask === undefined && title !== undefined ? [SEND_TO_USER_REFUSAL.UNASKED_TITLE] : []),
   ];
 }
 
 function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_INPUT.Type, string> {
   if (!isRecord(input)) return Result.fail(SEND_TO_USER_REFUSAL.UNREADABLE);
-  const missing = missingFrom(input);
+  const misfits = misfitsOf(input);
 
-  if (missing.length > 0) return Result.fail(`Not sent: ${missing.join(" ")}`);
+  if (misfits.length > 0) return Result.fail(`Not sent: ${misfits.join(" ")}`);
+  const forward = forwardAsked(input.forward);
+
+  if (Result.isFailure(forward)) return Result.fail(forward.failure);
 
   const read = readInput(
     input.ask === undefined ? input : { ...input, intent: MANAGER_CHAT_INTENT.ASK },
@@ -250,19 +284,6 @@ function placedAttachment(picture: ChatPicture, places: PicturesCut["places"]) {
   return at === undefined || !("id" in picture.attachment)
     ? picture.attachment
     : { ...picture.attachment, at };
-}
-
-function altsOf(text: string): ReadonlyMap<string, string> {
-  const alts = new Map<string, string>();
-
-  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
-    const destination = inboxPictureDestination(match[2] ?? "");
-
-    if (insideCode(text, match.index) || alts.has(destination)) continue;
-    alts.set(destination, (match[1] ?? "").replace(/\\(.)/gu, "$1").trim());
-  }
-
-  return alts;
 }
 
 function phoneBytesOf(file: {
@@ -358,7 +379,7 @@ function chatAttachmentsOf(
     }
 
     if (drawn.length === 0) return Option.some([]);
-    const alts = altsOf(text);
+    const captions = pictureCaptions(text);
     const befores = drawn.flatMap((each) => (each.pair === undefined ? [] : [each.pair.before]));
 
     const kept = yield* keepConversationPictures(target, [
@@ -373,7 +394,7 @@ function chatAttachmentsOf(
       return pictures.slice(0, drawn.length).map((each, index): ChatPicture => {
         const one = drawn[index];
         const path = one?.path ?? "";
-        const caption = alts.get(path) ?? "";
+        const caption = captions.get(path) ?? "";
         const before = one?.pair === undefined ? undefined : keptBefores[beforeAt++];
         const marks = one?.picture.marks;
 
@@ -571,8 +592,8 @@ export function runSendToUser(
   return sentToUser(call, read.success, input, sandbox);
 }
 
-export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask" | "thread_ts"> & {
-  readonly thread_ts?: string | undefined;
+export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask" | "thread"> & {
+  readonly thread?: string | undefined;
   readonly ask?: InboxAskPosted | undefined;
 };
 
@@ -602,18 +623,14 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { ask, intent, to, title, replaces, fromMessage } = send;
-  const threadTs = send.thread_ts === NEW_THREAD ? undefined : send.thread_ts;
-
-  if (ask === undefined && (to !== undefined || title !== undefined)) {
-    return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
-  }
+  const { ask, intent, to, title, fromMessage } = send;
+  const threadTs = send.thread === NEW_THREAD ? undefined : send.thread;
 
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
     const placed =
-      send.thread_ts === undefined
+      send.thread === undefined
         ? yield* callThreadOf(manager, poster, ask !== undefined)
         : threadTs;
 
@@ -623,7 +640,11 @@ export function sentToUser(
       intent,
     };
 
-    const text = yield* managerWordsNamed(manager, send.text);
+    const forwards = yield* readForwards(manager, send.forward ?? []);
+
+    if (Result.isFailure(forwards)) return agentToolRejected(forwards.failure);
+    const own = yield* managerWordsNamed(manager, send.text);
+    const text = yield* withForwards(manager, own, forwards.success);
     const handed = yield* readNativeTurnHanded(target);
 
     if (handed.spoken === true && ask === undefined) {
@@ -640,36 +661,30 @@ export function sentToUser(
       ? Option.isSome(yield* agentInboxItemOfKey(poster, sentBefore.value.id))
       : false;
 
-    const standing =
-      ask === undefined || threadTs === undefined || askedBefore
-        ? undefined
-        : yield* openAskStanding(poster, threadTs, replaces);
-
-    if (standing !== undefined) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
-    }
-
-    const noticed = NOTICED_INTENTS.has(intent) && Option.isNone(sentBefore);
-
-    const resolved =
-      (ask !== undefined && !askedBefore) || noticed
-        ? yield* causeOfChatAsk(manager, { threadTs, fromMessage })
+    const noticed =
+      to !== undefined && NOTICED_INTENTS.has(intent) && Option.isNone(sentBefore)
+        ? yield* placeChatNotice(poster, to)
         : undefined;
 
-    if (ask !== undefined && resolved !== undefined && Result.isFailure(resolved)) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(resolved.failure));
+    if (noticed !== undefined && Result.isFailure(noticed)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ADDRESSEE_REFUSED(noticed.failure));
     }
 
-    const cause = resolved === undefined ? undefined : Result.getOrUndefined(resolved);
+    const resolved =
+      ask === undefined || askedBefore ? undefined : yield* causeOfCall(manager, fromMessage);
+
+    if (ask?.type !== INBOX_ASK.SETUP && resolved !== undefined && Result.isFailure(resolved)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(resolved.failure));
+    }
 
     const post =
       ask === undefined
         ? undefined
         : {
-            title: title ?? titleOf(text),
+            title: title ?? titleOf(own),
             body: text,
             ask,
-            cause,
+            cause: resolved === undefined ? undefined : Result.getOrUndefined(resolved),
             ...(to === undefined ? undefined : { to }),
           };
 
@@ -716,8 +731,6 @@ export function sentToUser(
     const attachments = pictures.map((each) => placedAttachment(each, cut.places));
     const words = cut.text;
 
-    const noticeTo = noticed ? yield* chatAddressee(poster, cause) : undefined;
-
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
     if (written.kind === MANAGER_SAID.NO_THREAD) {
@@ -726,12 +739,18 @@ export function sentToUser(
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
-    if (noticeTo !== undefined && !written.repeated) {
+    yield* keepForwardedCopies(agentViewer(manager), manager, written.id, forwards.success);
+
+    if (!written.repeated) {
+      yield* keepLinkedCopies(manager, written.id, words, forwards.success);
+    }
+
+    if (noticed !== undefined && !written.repeated) {
       yield* afterResponse(
         "a Manager's message notice",
         noticeManagerSaid(manager, {
           messageId: written.id,
-          to: noticeTo,
+          to: noticed.success.addresseeId,
           text: words,
           needsYou: intent === MANAGER_CHAT_INTENT.ALERT,
         }),
@@ -741,7 +760,7 @@ export function sentToUser(
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
       message_id: written.id,
-      thread_ts: written.threadRoot,
+      thread: written.threadRoot,
     };
 
     const posted =

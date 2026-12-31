@@ -6,7 +6,9 @@ import {
   managerOverviewHolds,
   managerViewOnInbox,
   managerViewsShown,
+  shownManagerView,
 } from "./manager-overview-model.js";
+import { standsLive, TASK_LIVE_WINDOW_MILLIS } from "./task-list-live.js";
 import { TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 
 describe("managerViewsShown", () => {
@@ -52,6 +54,14 @@ describe("managerViewsShown", () => {
       );
     },
   );
+});
+
+describe("shownManagerView", () => {
+  it("falls back from Transcript to Messages once Developer mode is off", () => {
+    expect(shownManagerView(MANAGER_VIEW.TRANSCRIPT, true)).toBe(MANAGER_VIEW.TRANSCRIPT);
+    expect(shownManagerView(MANAGER_VIEW.TRANSCRIPT, false)).toBe(MANAGER_VIEW.MESSAGES);
+    expect(shownManagerView(MANAGER_VIEW.OVERVIEW, false)).toBe(MANAGER_VIEW.OVERVIEW);
+  });
 });
 
 describe("managerViewOnInbox", () => {
@@ -109,6 +119,16 @@ describe("managerOverviewHolds", () => {
 
   it("holds nothing once its only task is canceled", () => {
     expect(managerOverviewHolds(overviewOf([task(TASK_STATUS.CANCELED)]), 0)).toBe(false);
+  });
+
+  it("lists as done this week only tasks the live list still holds", () => {
+    const week = 7 * 24 * 60 * 60 * 1000;
+    const updatedAt = NOW - week;
+    const oldest = { ...task(TASK_STATUS.DONE), updatedAt, completedAt: updatedAt };
+    const plan = { status: TASK_STATUS.DONE, updatedAt, pinnedAt: null };
+
+    expect(overviewOf([oldest]).doneThisWeek).toHaveLength(1);
+    expect(standsLive(plan, false, NOW - TASK_LIVE_WINDOW_MILLIS)).toBe(true);
   });
 
   it("holds an ask waiting on the reader", () => {

@@ -33,6 +33,7 @@ import {
 } from "@repo/features/automation-live";
 import { AUTOMATION_BOUNDS, type AutomationRunStatus } from "@repo/features/automation-wire";
 import { hostedOperations } from "@repo/features/contract";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { MESSAGE_CHANNEL, TURN_UNFINISHED } from "@repo/wire";
 import { HOST_MINTED_ID_NAMESPACE, SENT_KIND } from "@repo/wire/host-ids";
 import {
@@ -218,6 +219,7 @@ export const automationsServed = serve(
     const own = {
       columns: {
         ...columns,
+        userId: sql<string>`coalesce(${automation.userId}, ${NO_OWNER})`,
         organizationId: sql<string | null>`${automation.organizationId}`,
         taskId: LIVE_NO_TASK,
         taskName: LIVE_NO_TASK,

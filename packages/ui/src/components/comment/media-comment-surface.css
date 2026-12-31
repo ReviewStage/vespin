@@ -5,6 +5,11 @@
   z-index: 2;
 }
 
+[data-region-picking="true"],
+[data-region-picking="true"] [data-dialog-veil] {
+  touch-action: none;
+}
+
 .ui-media-comment-capture {
   position: absolute;
   margin: 0;

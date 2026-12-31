@@ -1,6 +1,12 @@
 import { requireNativeView } from "expo";
 import type { ComponentType, ReactNode } from "react";
-import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
+import type {
+  LayoutChangeEvent,
+  NativeSyntheticEvent,
+  StyleProp,
+  ViewProps,
+  ViewStyle,
+} from "react-native";
 
 interface KeyboardOverlap {
   readonly overlap: number;
@@ -14,6 +20,10 @@ interface KeyboardDeckOverlap extends KeyboardOverlap {
 interface KeyboardDockAreaProps {
   readonly bottomEdge?: boolean | undefined;
   readonly dismissPadding?: number | undefined;
+  readonly rise?: number | undefined;
+  readonly riseDuration?: number | undefined;
+  readonly riseBounce?: number | undefined;
+  readonly pointerEvents?: ViewProps["pointerEvents"];
   readonly style?: StyleProp<ViewStyle>;
   readonly onOverlap: (event: NativeSyntheticEvent<KeyboardOverlap>) => void;
   readonly children: ReactNode;
@@ -21,6 +31,7 @@ interface KeyboardDockAreaProps {
 
 interface KeyboardDeckAreaProps {
   readonly active?: boolean | undefined;
+  readonly dismissPadding?: number | undefined;
   readonly restingTop: number;
   readonly raisedTop: number;
   readonly sideInset: number;
@@ -38,8 +49,16 @@ interface KeyboardDockScrollProps {
   readonly children: ReactNode;
 }
 
+interface KeyboardDockHeadProps {
+  readonly stands: boolean;
+  readonly style?: StyleProp<ViewStyle>;
+  readonly onLayout?: ((event: LayoutChangeEvent) => void) | undefined;
+  readonly children: ReactNode;
+}
+
 const MODULE = "KeyboardDock";
 const DECK_VIEW = "KeyboardDeckView";
+const HEAD_VIEW = "KeyboardDockHeadView";
 const SCROLL_VIEW = "KeyboardDockScrollView";
 
 export const KeyboardDockArea: ComponentType<KeyboardDockAreaProps> =
@@ -47,6 +66,9 @@ export const KeyboardDockArea: ComponentType<KeyboardDockAreaProps> =
 
 export const KeyboardDeckArea: ComponentType<KeyboardDeckAreaProps> =
   requireNativeView<KeyboardDeckAreaProps>(MODULE, DECK_VIEW);
+
+export const KeyboardDockHead: ComponentType<KeyboardDockHeadProps> =
+  requireNativeView<KeyboardDockHeadProps>(MODULE, HEAD_VIEW);
 
 export const KeyboardDockScroll: ComponentType<KeyboardDockScrollProps> =
   requireNativeView<KeyboardDockScrollProps>(MODULE, SCROLL_VIEW);

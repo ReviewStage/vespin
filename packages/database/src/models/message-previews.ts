@@ -1,6 +1,6 @@
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
@@ -12,6 +12,7 @@ import { inboxMessage, SHOWN_AUTHOR_USER_ID, SLACK_AUTHOR_NAME } from "../schema
 import { messages, standingLine } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
+import { textOf } from "./message-parts.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 const LinkedMessageSchema = Schema.Struct({
@@ -114,6 +115,20 @@ const LinkedAgentLineKeySchema = Schema.Struct({
   messageId: Schema.String,
 });
 
+export function agentLineNamed({
+  agentId,
+  messageId,
+}: Pick<LinkedMessageRead, "agentId" | "messageId">): SQL | undefined {
+  return and(
+    eq(agentTable.id, agentId),
+    eq(messages.clientId, messageId),
+    eq(messages.role, MESSAGE_ROLE.USER),
+    isNotNull(messages.senderAgentId),
+    sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
+    standingLine(messages),
+  );
+}
+
 const findLinkedAgentLine = SqlSchema.findOneOption({
   Request: LinkedAgentLineKeySchema,
   Result: LinkedAgentLineSchema,
@@ -123,22 +138,12 @@ const findLinkedAgentLine = SqlSchema.findOneOption({
         .select({
           senderAgentId: messages.senderAgentId,
           senderName: messages.senderName,
-          text: sql<string>`coalesce((select string_agg(part ->> 'text', E'\n') from jsonb_array_elements(${messages.parts}) as part where part ->> 'type' = 'text'), '')`,
+          text: textOf(messages),
           placedAt: messages.placedAt,
         })
         .from(messages)
         .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
-        .where(
-          and(
-            eq(agentTable.id, agentId),
-            eq(messages.clientId, messageId),
-            eq(messages.role, MESSAGE_ROLE.USER),
-            isNotNull(messages.senderAgentId),
-            sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
-            standingLine(messages),
-            agentVisibleTo(userId),
-          ),
-        )
+        .where(and(agentLineNamed({ agentId, messageId }), agentVisibleTo(userId)))
         .limit(1),
     ),
 });

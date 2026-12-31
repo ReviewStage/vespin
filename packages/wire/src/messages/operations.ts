@@ -14,6 +14,7 @@ import {
   OPERATION_STRUCTURE,
   query,
 } from "../operation/operation.js";
+import { creatingCallAnswerSchema } from "./creating-call-wire.js";
 import {
   managerChatReadingAnswerSchema,
   managerChatReadingQuerySchema,
@@ -196,7 +197,7 @@ export const messageOperations = [
       agentTool: {
         name: "chat_read_messages",
         description:
-          "Read your chat's messages, newest first. Detailed format includes thread info (reply count, latest reply). Use chat_read_thread with message_id to read thread replies. Use chat_search to search.",
+          "Read your chat's messages, newest first. Detailed format includes thread info (reply count, latest reply). Use chat_read_thread with thread to read thread replies. Use chat_search to search.",
       },
       cli: {
         command: ["agent", "chat"],
@@ -279,7 +280,7 @@ export const messageOperations = [
       agentTool: {
         name: "chat_edit",
         description:
-          'Correct a message you sent with chat_send or send_slack_message by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in Vespin or Slack. Never edit an acknowledgment into an outcome: a status outcome or result goes in a new chat_send message, with an ask where they must act. An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask with `replaces`. You edit only your own messages, and never a line spoken on a voice call.',
+          'Correct a message you sent with chat_send or send_slack_message by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in Vespin or Slack. Never edit an acknowledgment into an outcome: a status outcome or result goes in a new chat_send message, with an ask where they must act. An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask in its thread. You edit only your own messages, and never a line spoken on a voice call.',
       },
     },
   }),
@@ -301,6 +302,16 @@ export const messageOperations = [
     path: `${CHAT_MESSAGE_PATH}/sent`,
     input: EffectSchema.Struct(byChatMessage),
     output: sentTurnAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.chatCreatingCall",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${CHAT_MESSAGE_PATH}/creating-call`,
+    input: EffectSchema.Struct(byChatMessage),
+    output: creatingCallAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
   }),
   mutation({

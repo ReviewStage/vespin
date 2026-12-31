@@ -567,6 +567,10 @@ function httpStatusOf(value: UnparsedWireValue): number | undefined {
     : undefined;
 }
 
+function providerStatusOf(info: WireValue | undefined): number | undefined {
+  return Predicate.isObject(info) ? httpStatusOf(Object.values(info)[0]) : undefined;
+}
+
 function planStatusOfInfo(info: WireValue | undefined): PlanStatus | undefined {
   const kind = codexErrorKind(info);
 
@@ -579,9 +583,7 @@ function planStatusOfInfo(info: WireValue | undefined): PlanStatus | undefined {
       return PLAN_STATUS.INVALID;
     case CODEX_ERROR_INFO.HTTP_CONNECTION_FAILED:
     case CODEX_ERROR_INFO.RESPONSE_STREAM_CONNECTION_FAILED:
-      return Predicate.isObject(info) && httpStatusOf(Object.values(info)[0]) === HTTP_UNAUTHORIZED
-        ? PLAN_STATUS.INVALID
-        : undefined;
+      return providerStatusOf(info) === HTTP_UNAUTHORIZED ? PLAN_STATUS.INVALID : undefined;
     case CODEX_ERROR_INFO.CONTEXT_WINDOW_EXCEEDED:
     case CODEX_ERROR_INFO.SESSION_BUDGET_EXCEEDED:
     case CODEX_ERROR_INFO.RATE_LIMIT_EXCEEDED:
@@ -651,6 +653,8 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
   const planExcludesModel =
     kind === CODEX_ERROR_INFO.MODEL_NOT_FOUND && said.includes(MODEL_NOT_IN_PLAN);
 
+  const providerAnswered = providerStatusOf(error?.codexErrorInfo) !== undefined;
+
   const ended: readonly NativeMoment[] = SAFEGUARD_REFUSALS.has(kind)
     ? [{ kind: NATIVE_MOMENT.REFUSED, detail: kept }, { kind: NATIVE_MOMENT.RESULT }]
     : [
@@ -658,6 +662,7 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
           kind: NATIVE_MOMENT.RESULT,
           failure: kept,
           ...(planExcludesModel ? { planExcludesModel } : undefined),
+          ...(providerAnswered ? { providerAnswered } : undefined),
         },
       ];
 
@@ -734,6 +739,17 @@ function threadStartedMoments(params: WireValue): readonly NativeMoment[] {
       thread.parentThreadId === null ? [{ kind: NATIVE_MOMENT.SESSION, sessionId: thread.id }] : [],
     onNone: () => [],
   });
+}
+
+const TURN_WORK = /^(?:turn|item)\//;
+
+export function codexIdleNotice(message: WireValue): string | undefined {
+  const envelope = readEnvelope(message);
+
+  if (Option.isNone(envelope)) return undefined;
+  const { method } = envelope.value;
+
+  return TURN_WORK.test(method) || method === NOTIFICATION.TOKEN_USAGE ? undefined : method;
 }
 
 export function codexMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {

@@ -29,8 +29,11 @@ import {
 } from "@repo/features/host-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  ActionRow,
+  BUTTON_LOOK,
+  BUTTON_SIZE,
   BUZZ,
+  Button,
+  ButtonsRow,
   buzz,
   CodeRow,
   EmptyState,
@@ -148,7 +151,7 @@ function Pairing({ code }: { readonly code: string }) {
 
         setAfterPress({ kind: PAIRING_STANDING.CONNECTED, box });
 
-        if (standing.current && navigation.isFocused()) router.replace(SETTINGS_ROUTE.MACHINES);
+        if (standing.current && navigation.isFocused()) router.dismissTo(SETTINGS_ROUTE.MACHINES);
       });
   };
 
@@ -251,24 +254,32 @@ function Ask({
               sending === PAIRING_SENDING.UNANSWERED ? HOST_CONNECT_WORDS.UNANSWERED : undefined
             }
           >
-            <ActionRow
-              label={
-                sending === PAIRING_SENDING.CONNECT
-                  ? HOST_CONNECT_WORDS.CONNECTING
-                  : HOST_CONNECT_WORDS.CONNECT
-              }
-              disabled={settled}
-              onPress={() => onAnswer(PAIRING_ANSWER.CONNECT)}
-            />
-            <ActionRow
-              label={
-                sending === PAIRING_SENDING.DENY
-                  ? HOST_CONNECT_WORDS.DENYING
-                  : HOST_CONNECT_WORDS.DENY
-              }
-              disabled={settled}
-              onPress={() => onAnswer(PAIRING_ANSWER.DENY)}
-            />
+            <ButtonsRow>
+              <Button
+                label={
+                  sending === PAIRING_SENDING.CONNECT
+                    ? HOST_CONNECT_WORDS.CONNECTING
+                    : HOST_CONNECT_WORDS.CONNECT
+                }
+                size={BUTTON_SIZE.LARGE}
+                wide
+                disabled={settled}
+                onPress={() => onAnswer(PAIRING_ANSWER.CONNECT)}
+              />
+              <Button
+                label={
+                  sending === PAIRING_SENDING.DENY
+                    ? HOST_CONNECT_WORDS.DENYING
+                    : HOST_CONNECT_WORDS.DENY
+                }
+                look={BUTTON_LOOK.BORDERED}
+                size={BUTTON_SIZE.LARGE}
+                destructive
+                wide
+                disabled={settled}
+                onPress={() => onAnswer(PAIRING_ANSWER.DENY)}
+              />
+            </ButtonsRow>
           </ListSection>
         </SettingsForm>
       </Screen>

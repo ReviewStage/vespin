@@ -246,36 +246,39 @@ env:
     id: "agent-model-chip"
 - tapOn:
     id: "agent-model-chip"
-- assertVisible: "Effort"
+- assertVisible: "Search models"
 - assertVisible: ".*Opus 5\\.6.*"
-- assertVisible: "Fast"
-- runFlow:
-    when:
-      notVisible: "Done"
-    commands:
-      - assertVisible: "Ask for approval"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Fast"
+- assertVisible: "Effort"
 - tapOn:
     id: "options-fast"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options-fast
 - runFlow:
-    when:
-      notVisible: ".*Sonnet 5.5"
-    commands:
-      - runFlow:
-          file: subflows/scroll-to.yaml
-          env:
-            ELEMENT: ".*Sonnet 5.5"
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: ".*Sonnet 5.5"
+      DIRECTION: "UP"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-model-menu
 - tapOn: ".*Sonnet 5.5"
-- assertVisible: "Effort.*"
-- assertVisible: "No fast version of Sonnet 5.5"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Effort"
+- assertNotVisible: "Fast"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-model-picked
@@ -291,12 +294,9 @@ env:
 - runFlow:
     when:
       notVisible: "Done"
-    commands:
-      - swipe:
-          from:
-            text: "Ask for approval"
-          direction: UP
-      - waitForAnimationToEnd
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Approve for me.*"
 - tapOn: "Approve for me.*"
 - runFlow:
     when:

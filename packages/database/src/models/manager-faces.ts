@@ -15,14 +15,54 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 
-const CHARACTERS = Object.values(MANAGER_FACE_CHARACTER);
+const EMOJI = [
+  "🦊",
+  "🐼",
+  "🐨",
+  "🐯",
+  "🦁",
+  "🐸",
+  "🐙",
+  "🦉",
+  "🐧",
+  "🐢",
+  "🐳",
+  "🐬",
+  "🦋",
+  "🐝",
+  "🦄",
+  "🦖",
+  "🌵",
+  "🌻",
+  "🍀",
+  "🍄",
+  "🌈",
+  "🌊",
+  "🍋",
+  "🍉",
+  "🍒",
+  "🥑",
+  "🥨",
+  "🍩",
+  "🚀",
+  "⛵",
+  "🎈",
+  "🎸",
+  "🎲",
+  "🧩",
+  "🧭",
+  "🔭",
+  "💎",
+  "🪁",
+] as const;
 
 const COLORS = MANAGER_FACE_PICK_COLORS;
 
 const FACES: readonly ManagerFace[] = COLORS.flatMap((_, diagonal) =>
-  CHARACTERS.map((character, step) => ({
-    character,
+  EMOJI.map((emoji, step) => ({
+    character: MANAGER_FACE_CHARACTER.GHOST,
     color: COLORS[(step + diagonal) % COLORS.length] ?? MANAGER_FACE_COLOR.YELLOW,
+    emoji,
   })),
 );
 
@@ -41,13 +81,13 @@ function drawnColor(color: ManagerFaceColor): ManagerFaceColor {
 function faceFor(agentId: string, worn: readonly ManagerFace[]): ManagerFace {
   const seed = seedOf(agentId);
 
-  const free = (face: ManagerFace) =>
-    !worn.some(
-      (other) => other.character === face.character && drawnColor(other.color) === face.color,
-    );
+  const unwornEmoji = (face: ManagerFace) => !worn.some((other) => other.emoji === face.emoji);
+
+  const unwornPair = (face: ManagerFace) =>
+    !worn.some((other) => other.emoji === face.emoji && drawnColor(other.color) === face.color);
 
   const walk = [...FACES.slice(seed), ...FACES.slice(0, seed)];
-  const picked = walk.find(free) ?? walk[0];
+  const picked = walk.find(unwornEmoji) ?? walk.find(unwornPair) ?? walk[0];
 
   if (picked === undefined) throw new Error("the faces are empty");
 

@@ -1,8 +1,10 @@
 import { expect, it } from "@effect/vitest";
+import { HOSTED_API_ERROR } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { askPlanTokens } from "./codex-token.js";
+import { RUNNER_FAILURE } from "./protocol.js";
 
 const TOKENS = { accessToken: "plan-token", chatgptAccountId: "workspace" };
 
@@ -38,15 +40,40 @@ it.effect("answers the plan tokens after the service first answered 503", () =>
 );
 
 it.effect.each([
-  { status: 401, tries: 1 },
-  { status: 503, tries: 5 },
-])("fails once the service has answered $status $tries times", ({ status, tries }) =>
+  {
+    said: "the refusal's code",
+    status: 409,
+    body: { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT },
+    tries: 1,
+    failure: RUNNER_FAILURE.REFUSED,
+    names: "agent-plan-signed-out",
+  },
+  {
+    said: "the status of a body that is no refusal",
+    status: 401,
+    body: { error: "sk-not-a-code" },
+    tries: 1,
+    failure: RUNNER_FAILURE.REFUSED,
+    names: "401",
+  },
+  {
+    said: "the code of an outage",
+    status: 503,
+    body: { error: HOSTED_API_ERROR.AGENT_PLAN_UNREACHABLE },
+    tries: 5,
+    failure: RUNNER_FAILURE.CRASHED,
+    names: "agent-plan-unreachable",
+  },
+])("fails $failure on a $status after $tries tries, naming $said", (scenario) =>
   Effect.gen(function* () {
-    const failed = yield* asked(() => new Response(null, { status }));
+    const { status, body, tries, failure, names } = scenario;
+    const failed = yield* asked(() => Response.json(body, { status }));
 
     expect(failed).toMatchObject({
       tries,
-      result: { failure: { detail: `The service refused the token: ${status}` } },
+      result: {
+        failure: { failure, detail: `The service refused the plan's sign-in: ${names}` },
+      },
     });
   }),
 );

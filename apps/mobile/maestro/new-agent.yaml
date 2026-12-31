@@ -17,6 +17,7 @@ tags: [agents]
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN
+- waitForAnimationToEnd
 - tapOn: "New agent"
 - assertVisible: "Teammate invitations › New agent"
 - assertNotVisible: "Start"
@@ -33,35 +34,36 @@ tags: [agents]
     duration: 400
 - waitForAnimationToEnd
 - tapOn: "Opus 5\\.6.*"
-- assertVisible: "Effort"
-- assertVisible: ".*Sonnet 5.5"
+- assertVisible: "Claude, At cap.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
 - runFlow:
     when:
       visible: "Done"
-    commands:
-      - runFlow:
-          file: subflows/full-sheet.yaml
-      - scrollUntilVisible:
-          element: ".*GPT-6.1 Sol"
-          direction: DOWN
+    file: subflows/raise-sheet.yaml
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: ".*GPT-6.1 Sol"
 - tapOn: ".*GPT-6.1 Sol"
 - runFlow:
-    when:
-      notVisible: "Speed"
-    commands:
-      - runFlow:
-          file: subflows/scroll-to.yaml
-          env:
-            ELEMENT: "Speed"
-            DIRECTION: UP
-- assertVisible: "Speed"
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Speed"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-speed
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Claude, At cap.*"
+      DIRECTION: "UP"
 - tapOn: ".*Sonnet 5.5"
-- assertVisible: "No fast version of Sonnet 5.5"
-- waitForAnimationToEnd
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Effort"
+- assertNotVisible: "Speed"
+- assertNotVisible: "Fast"
 - runFlow:
     when:
       notVisible: "Done"
@@ -73,7 +75,7 @@ tags: [agents]
       visible: "Done"
     commands:
       - tapOn: "Done"
-- assertNotVisible: "Effort"
+- assertNotVisible: "Search models"
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked

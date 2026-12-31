@@ -17,7 +17,6 @@ import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_FAILURE, AGENT_KIND, DEVICE_LEASE } from "@repo/features/agent-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { CARRY_ON_REASON, type CarryOnLineMetadata, type CarryOnReason } from "@repo/wire";
@@ -30,6 +29,7 @@ import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
+import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import type { QueueSessions } from "./runtime-sessions.js";
 import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
 import { handDeviceTurnsOn, resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
@@ -93,8 +93,6 @@ interface CarryOnInput {
   readonly now: number;
 }
 
-const PROMPT_LEAD = `From ${PRODUCT_NAME}:`;
-
 const CUT_OFF_WORDS = {
   [CARRY_ON_REASON.HOST_RESTART]:
     "the host on the Mac it ran on stopped before the turn ended, and is back now",
@@ -121,9 +119,7 @@ function carryOnPrompt(reason: CarryOnReason, sentMeanwhile: boolean): string {
     (sentMeanwhile
       ? "Messages sent to you during it never reached you, and follow this one: read and answer each. "
       : "Nothing was sent to you meanwhile. ") +
-    "Whatever that turn had under way may be half done: " +
-    "check the state of your work first, your files, your branch, and any command or background task it had running, " +
-    "then carry on from where it stopped. If it had finished, say so and end your turn."
+    PICK_UP_WORDS
   );
 }
 

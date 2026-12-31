@@ -21,14 +21,13 @@ import { GlyphImage } from "./glyph-label.js";
 import {
   type LongPressGroup,
   ROW_ACTION_TONE,
-  ROW_TEST_ID,
   type RowAction,
   RowFrame,
-  type RowHeard,
   RowTime,
 } from "./list-row.js";
 import { AgentTile } from "./marks.js";
 import { useMinute } from "./minute.js";
+import { ROW_TEST_ID, type RowHeard } from "./row-look.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -423,7 +422,9 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
           compact
           end={<RowTime at={props.at} />}
           foot={
-            failed ? <UndeliveredStatusLabel newThread={props.newThread === true} /> : undefined
+            failed ? (
+              <UndeliveredStatusLabel newThread={props.newThread === true} status={props.status} />
+            ) : undefined
           }
         />
       }

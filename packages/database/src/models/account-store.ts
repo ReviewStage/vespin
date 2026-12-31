@@ -12,7 +12,6 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { ModelApiProvider } from "@repo/features/provider-key-wire";
 import { type LiveVoice, LiveVoiceSchema } from "@repo/features/voices";
 import {
-  type AccountExperiment,
   type AccountPreferences,
   AGENT_ENTER_LIST,
   type AgentEnter,
@@ -23,7 +22,6 @@ import {
   type DiffDisplayField,
   type ExperimentChoices,
   experimentChoicesFrom,
-  experimentOn,
   NO_EXPERIMENTS,
   PERMISSION_MODE_LIST,
   PULL_REQUEST_OPEN_LIST,
@@ -100,6 +98,7 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   newAgentServersOff?: string;
   workspaceOrder?: string;
   inbox?: boolean;
+  developerMode?: boolean;
   agent?: ModelChoice;
   chaptersModel?: ChaptersPick;
   experiments?: ExperimentChoices;
@@ -142,6 +141,7 @@ const PREFERENCE_COLUMNS = {
   newAgentServersOff: accountPreference.newAgentServersOff,
   workspaceOrder: accountPreference.workspaceOrder,
   inbox: accountPreference.inbox,
+  developerMode: accountPreference.developerMode,
   agentModel: accountPreference.agentModel,
   agentEffort: accountPreference.agentEffort,
   agentContextWindow: accountPreference.agentContextWindow,
@@ -196,6 +196,7 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
         ...(row.newAgentServersOff ? { newAgentServersOff: row.newAgentServersOff } : undefined),
         ...(row.workspaceOrder ? { workspaceOrder: row.workspaceOrder } : undefined),
         ...(row.inbox === null ? undefined : { inbox: row.inbox }),
+        ...(row.developerMode === null ? undefined : { developerMode: row.developerMode }),
         ...diffDisplayOf(row),
       }) ?? {},
     agent: storedAgentChoice(row),
@@ -291,16 +292,6 @@ export function readMemberPreferences(
             ...Option.getOrElse(account, () => EMPTY_PREFERENCE_ROW),
             ...Option.getOrElse(member, () => NO_MEMBER_PREFERENCE),
           }),
-  );
-}
-
-export function accountExperimentOn(
-  db: MemberDatabase,
-  experiment: AccountExperiment,
-): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(
-    readAccountPreferences(db),
-    (row) => row !== undefined && experimentOn(row.experiments, experiment),
   );
 }
 
@@ -405,6 +396,7 @@ const PreferenceWriteSchema = Schema.Struct({
   newAgentServersOff: Schema.optionalKey(Schema.String),
   workspaceOrder: Schema.optionalKey(Schema.String),
   inbox: Schema.optionalKey(Schema.Boolean),
+  developerMode: Schema.optionalKey(Schema.Boolean),
   lineNumbers: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   diffLayout: Schema.optionalKey(Schema.String),

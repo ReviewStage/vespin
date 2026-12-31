@@ -95,7 +95,7 @@ export function ManagerConnectionsScreen() {
         {servers?.length === 0 ? (
           <EmptyState title={WORDS.NONE} symbol={GLYPH.PLUG} />
         ) : (
-          <SettingsForm privateContent>
+          <SettingsForm>
             <ListSection
               title={read.failed ? undefined : titleOf(read.owner)}
               owner={read.failed ? undefined : personOf(read.owner)}

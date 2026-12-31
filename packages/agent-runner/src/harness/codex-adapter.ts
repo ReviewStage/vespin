@@ -58,7 +58,7 @@ import { askPlanTokens, type CodexTokenFailed } from "../codex-token.js";
 import type { EventSink } from "../events.js";
 import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "../json-rpc.js";
 import { installedSkillsPath, type LaunchOutcome, runsOnHost, toolEnvOf } from "../launch.js";
-import { controlLoop, ended, resolveContentBlocks } from "../launch-loop.js";
+import { controlLoop, crashed, ended, failed, resolveContentBlocks } from "../launch-loop.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "../mcp-servers.js";
 import { codexMemoryWatch } from "../out-of-memory.js";
 import {
@@ -80,12 +80,14 @@ import {
   GATEWAY_ENV,
   type INPUT_LINE,
   INSTALLED_SKILLS,
+  type LaunchFailure,
   PERMISSION_MODE,
   type PermissionMode,
   type ResolvedContentBlock,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   type RunnerMessage,
   type TurnFilesSummary,
 } from "../protocol.js";
@@ -108,6 +110,7 @@ import {
   settleAsk,
   takeApproval,
 } from "./approvals.js";
+import { codexCanonicalizer } from "./canonical-calls.js";
 import { handedValue, handsGateway, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,
@@ -148,6 +151,8 @@ const METHOD = {
   INITIALIZE: "initialize",
   INITIALIZED: "initialized",
   ACCOUNT_LOGIN_START: "account/login/start",
+  RATE_LIMITS_READ: "account/rateLimits/read",
+  RATE_LIMITS_UPDATED: "account/rateLimits/updated",
   CHATGPT_AUTH_TOKENS_REFRESH: "account/chatgptAuthTokens/refresh",
   SKILLS_EXTRA_ROOTS_SET: "skills/extraRoots/set",
   THREAD_START: "thread/start",
@@ -204,7 +209,7 @@ type Signal =
     }
   | { readonly kind: typeof SIGNAL.PROBED; readonly answered: boolean }
   | { readonly kind: typeof SIGNAL.EXITED; readonly stderrTail: string }
-  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: string }
+  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: LaunchFailure }
   | { readonly kind: typeof SIGNAL.GOAL_UPDATED; readonly goal: ThreadGoal }
   | { readonly kind: typeof SIGNAL.GOAL_CLEARED }
   | { readonly kind: typeof SIGNAL.GOAL_STALLED; readonly wait: number };
@@ -538,6 +543,10 @@ function steerWaits(error: JsonRpcError): boolean {
   );
 }
 
+function requestFailed({ method, failure, detail }: JsonRpcError): LaunchOutcome {
+  return failed({ failure, detail: `${method}: ${detail}` });
+}
+
 function providerMismatch(error: JsonRpcError): boolean {
   return PROVIDER_MISMATCH.test(`${error.detail} ${JSON.stringify(error.data ?? null)}`);
 }
@@ -632,6 +641,17 @@ const decodeApprovalAsk = Schema.decodeUnknownOption(ApprovalAskSchema);
 
 const decodeResolved = Schema.decodeUnknownOption(
   Schema.Struct({ requestId: Schema.Union([Schema.Number, Schema.String]) }),
+);
+
+type RateLimits = Extract<
+  CodexNotification,
+  { method: typeof METHOD.RATE_LIMITS_UPDATED }
+>["params"]["rateLimits"];
+
+const decodeRateLimits = Schema.decodeUnknownOption(
+  Schema.Struct({
+    rateLimits: Schema.declare((value): value is RateLimits => Predicate.isObject(value)),
+  }),
 );
 
 const APPROVAL_ASK = {
@@ -908,7 +928,11 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       const signedIn = yield* tokens.pipe(
         Effect.mapError(
           (failure) =>
-            new JsonRpcError({ method: METHOD.ACCOUNT_LOGIN_START, detail: failure.detail }),
+            new JsonRpcError({
+              method: METHOD.ACCOUNT_LOGIN_START,
+              failure: failure.failure,
+              detail: failure.detail,
+            }),
         ),
       );
 
@@ -966,6 +990,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
     if (Option.isNone(opened)) {
       return yield* new JsonRpcError({
         method: METHOD.THREAD_START,
+        failure: RUNNER_FAILURE.CRASHED,
         detail: "no thread in the answer",
       });
     }
@@ -1083,6 +1108,7 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   if (Option.isNone(answer)) {
     return yield* new JsonRpcError({
       method: METHOD.TURN_START,
+      failure: RUNNER_FAILURE.CRASHED,
       detail: "no turn in the answer",
     });
   }
@@ -1224,6 +1250,30 @@ function mirrored(launch: Pick<CodexLaunch, "mirror">) {
   );
 }
 
+const sayPlanLimits = Effect.fn("agent-runner/codex/sayPlanLimits")(function* (
+  launch: CodexLaunch,
+) {
+  if (launch.auth.kind === CODEX_AUTH.API_KEY) return;
+
+  const read = yield* launch.server
+    .request(METHOD.RATE_LIMITS_READ, { excludeResetCreditDetails: true })
+    .pipe(
+      Effect.map(decodeRateLimits),
+      Effect.catch(() => Effect.succeedNone),
+    );
+
+  if (Option.isNone(read)) {
+    yield* Effect.logWarning("agent-runner: Codex did not say when its plan's limit resets");
+
+    return;
+  }
+
+  yield* launch.context.sink.emit({
+    method: METHOD.RATE_LIMITS_UPDATED,
+    params: { rateLimits: read.value.rateLimits },
+  });
+});
+
 const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(function* (
   launch: CodexLaunch,
   signal: Extract<Signal, { kind: typeof SIGNAL.TURN_COMPLETED }>,
@@ -1248,11 +1298,16 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
     return yield* connectionLost(launch);
   }
 
-  if (signal.status === "failed")
-    return ended(RUNNER_END.FAILED, signal.error ?? "the turn failed");
+  if (signal.status === "failed") {
+    if (codexErrorKind(signal.errorInfo) === CODEX_ERROR_INFO.USAGE_LIMIT_EXCEEDED) {
+      yield* sayPlanLimits(launch);
+    }
+
+    return crashed(signal.error ?? "the turn failed");
+  }
 
   if (signal.status === "interrupted") {
-    return ended(RUNNER_END.FAILED, signal.error ?? "the turn was interrupted");
+    return crashed(signal.error ?? "the turn was interrupted");
   }
 
   const unanswered = [...launch.sent.values(), ...launch.queue.takeAll()];
@@ -1473,10 +1528,7 @@ const connectionLost = Effect.fn("agent-runner/codex/connectionLost")(function* 
       "agent-runner: the connection was lost again before the model answered",
     );
 
-    return ended(
-      RUNNER_END.FAILED,
-      connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.LOST_AGAIN),
-    );
+    return crashed(connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.LOST_AGAIN));
   }
 
   yield* Effect.logWarning(`agent-runner: lost the connection to ${launch.providerHost}`);
@@ -1503,10 +1555,7 @@ const connectionProbed = Effect.fn("agent-runner/codex/connectionProbed")(functi
   if (!answered) {
     yield* Effect.logWarning(`agent-runner: ${launch.providerHost} did not answer within the wait`);
 
-    return ended(
-      RUNNER_END.FAILED,
-      connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.GAVE_UP),
-    );
+    return crashed(connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.GAVE_UP));
   }
 
   launch.carriedOnAt = launch.heard.count;
@@ -1572,11 +1621,9 @@ function takeSignal(
     case SIGNAL.PROBED:
       return connectionProbed(launch, signal.answered);
     case SIGNAL.EXITED:
-      return Effect.succeed(
-        ended(RUNNER_END.FAILED, `app-server exited: ${signal.stderrTail.trim()}`.trim()),
-      );
+      return Effect.succeed(crashed(`app-server exited: ${signal.stderrTail.trim()}`.trim()));
     case SIGNAL.CUT_OFF:
-      return Effect.succeed(ended(RUNNER_END.FAILED, signal.why));
+      return Effect.succeed(failed(signal.why));
   }
 }
 
@@ -1669,12 +1716,9 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
   if (Result.isFailure(opened)) {
     const failure = opened.failure;
 
-    return ended(
-      RUNNER_END.FAILED,
-      Predicate.isTagged(failure, "RolloutUnread")
-        ? ROLLOUT_UNREAD
-        : `${failure.method}: ${failure.detail}`,
-    );
+    return Predicate.isTagged(failure, "RolloutUnread")
+      ? crashed(ROLLOUT_UNREAD)
+      : requestFailed(failure);
   }
 
   const { path, forked, ...server } = opened.success;
@@ -1764,11 +1808,7 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     config,
     warm: () => isWarm(launch),
     take: (signal: Signal) => takeSignal(launch, signal),
-  }).pipe(
-    Effect.catch((error: JsonRpcError) =>
-      Effect.succeed(ended(RUNNER_END.FAILED, `${error.method}: ${error.detail}`)),
-    ),
-  );
+  }).pipe(Effect.catch((error: JsonRpcError) => Effect.succeed(requestFailed(error))));
 
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
   yield* Scope.close(launch.serverScope, Exit.void);
@@ -1784,8 +1824,10 @@ const launchCodex = Effect.fn("agent-runner/launchCodex")(function* (
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
   const signals = yield* Queue.unbounded<Signal>();
 
+  const canonicalized = codexCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
   const running = yield* runCodex({ ...launch, sink }, signals).pipe(

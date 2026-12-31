@@ -9,6 +9,7 @@ import {
   agentToolRejected,
   callerUserId,
   LIST_TASKS_TOOL,
+  NO_PARENT_TASK,
   runListTasks,
   runUpdateTask,
   TASKS_LIST_LIMIT,
@@ -37,7 +38,6 @@ import { listWorkspaces } from "../live/reads/workspaces.js";
 import { deleteTaskOfStoppedAgents } from "../tasks/task-delete.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember } from "./admission.js";
-import { withTaskPages } from "./shown-results.js";
 import {
   ACROSS_WORKSPACES_INPUT,
   ACROSS_WORKSPACES_REFUSAL,
@@ -45,6 +45,7 @@ import {
   acrossWorkspacesWords,
   DESTRUCTIVE,
   IDEMPOTENT_CHANGE,
+  LIST_TASK_WORDS,
   listAsMember,
   listWriteAsMember,
   memberCaller,
@@ -70,16 +71,19 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     `stands (its status: ${Object.values(TASK_STATUS).join(", ")}) and how much it matters (its ` +
     "priority), who it is assigned to (its assignee's mention link, null for no one), the " +
     "Manager it is under (its agent mention link, null for none), the " +
-    "repository its agents work in (null for none yet), who started it, its followers (each " +
-    "with their name and id, whether they are its assignee, and whether its " +
-    "agents may use their machines; absent where the workspace keeps none), the sectionId of the " +
-    "sidebar section the member keeps it in (null for none), the newest first and at most " +
+    "repository its agents work in (null for none yet), who started it, how many of its " +
+    "agents' pull requests are open, drafts among them (openPrCount), and how many of its agents " +
+    "are at work now (activeAgentCount), the newest first and at most " +
     `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, how many match ` +
-    "in all; and beside them every " +
-    "section the member keeps in that workspace's sidebar, each with its id and title. Narrow " +
+    "in all. include adds what is left out by default: followers, each task's followers (each " +
+    "with their name and id, whether they are its assignee, and whether its agents may use " +
+    "their machines); sections, every section the member keeps in that workspace's sidebar, " +
+    "each with its id and title, and the sectionId of the one each task is in (null for none). Narrow " +
     "it by words of a task's name or repository with nameContains, by its repository, by the " +
-    "Manager it is under with manager, by where it stands with status, and by " +
-    `who it is assigned to with assignee. ${acrossWorkspacesWords("tasks")} Call it to find a ` +
+    "Manager it is under with manager, by where it stands with status, by " +
+    "who it is assigned to with assignee, and by the task it is a sub-task of with " +
+    `parentTaskId. ${acrossWorkspacesWords("tasks")} A task named in parentTaskId alone names ` +
+    "its workspace. Call it to find a " +
     `task to read with ${MEMBER_MCP_TOOL.READ_TASK}, or to narrow ` +
     `${MEMBER_MCP_TOOL.LIST_AGENTS} to one.`,
   input: ListTasksInputSchema,
@@ -87,6 +91,12 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
   run: ({ workspace, ...asked }) => {
     if (workspace !== undefined) {
       return listAsMember(workspace, (call) => runListTasks(call, asked));
+    }
+
+    if (asked.parentTaskId !== undefined && asked.parentTaskId !== NO_PARENT_TASK) {
+      return onMemberTask({ taskId: asked.parentTaskId }, LIST_TASK_WORDS, (call, held) =>
+        runListTasks(call, { ...asked, parentTaskId: held }),
+      );
     }
 
     if (asked.offset !== undefined) {
@@ -141,18 +151,13 @@ export const MEMBER_READ_TASK_TOOL = memberMcpTool({
       if (ref === undefined) return agentToolRejected(READ_TASK_REFUSAL.UNREADABLE);
 
       if (workspace !== undefined) {
-        return yield* listAsMember(workspace, (call) =>
-          Effect.flatMap(runReadTask(call, asked), (answer) => withTaskPages(call, answer)),
-        );
+        return yield* listAsMember(workspace, (call) => runReadTask(call, asked));
       }
 
       return yield* onMemberTask(
         { taskId },
         { opening: "Not read", noTask: READ_TASK_REFUSAL.NO_TASK },
-        (call, held) =>
-          Effect.flatMap(runReadTask(call, { ...asked, taskId: held }), (answer) =>
-            withTaskPages(call, answer),
-          ),
+        (call, held) => runReadTask(call, { ...asked, taskId: held }),
       );
     }),
 });
@@ -206,7 +211,7 @@ const MEMBER_UPDATE_SECTION = Schema.optionalKey(
   describeWire(
     Schema.NullOr(wireUuidSchema),
     "The sidebar section the member keeps it in, by the id " +
-      `${MEMBER_MCP_TOOL.LIST_TASKS} or ${MEMBER_MCP_TOOL.CREATE_SECTION} answered; it leaves ` +
+      `${MEMBER_MCP_TOOL.LIST_TASKS} with include sections or ${MEMBER_MCP_TOOL.CREATE_SECTION} answered; it leaves ` +
       "the section it stood in and lands at the top of this one. null takes it out of its " +
       "section, back under Tasks.",
   ),

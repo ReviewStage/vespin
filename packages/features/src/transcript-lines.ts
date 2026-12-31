@@ -25,21 +25,32 @@ import { Option, Schema } from "effect";
 import { AGENT_PART, type AgentPart, agentParts, messageWords } from "./agent-parts.js";
 import { AGENT_TOOL, CLAUDE_CODE_TOOL } from "./agent-tools.js";
 import {
+  AGENT_SENDER,
+  type AgentSender,
   type AgentTranscriptMessage,
+  agentMessageWords,
   CHECK_STATE,
   type CheckState,
   REVIEW_STATE,
   type ReviewState,
 } from "./agent-wire.js";
+import { MEDIA_EXTENSION } from "./conversation-picture-wire.js";
+import type { DescriptionCommentThread } from "./description-comment-wire.js";
+import { threadLineWords } from "./inbox-wire.js";
 import {
   GITHUB_PAGE,
   gitHubPageLink,
   LINK_DESTINATION,
+  markdownLink,
   readLink,
   readMarkdownLink,
 } from "./link-grammar.js";
+import { messageFileChips } from "./message-files.js";
+import { previewPicturesOf } from "./message-preview-wire.js";
+import { suggestionWords } from "./reply-button-wire.js";
 import { MESSAGE_BLOCK, messageText } from "./reply-quote.js";
 import { workingTime } from "./time-format.js";
+import { isVoiceLine } from "./voice-call-lines.js";
 import { countWords, TERM } from "./words.js";
 
 const readUserMetadata = Schema.decodeUnknownOption(USER_MESSAGE_METADATA);
@@ -174,8 +185,21 @@ export function commentLineOf(message: AgentTranscriptMessage): CommentLineMetad
 }
 
 export interface MediaCommentReplyLine {
-  readonly line: CommentLineMetadata;
+  readonly line: CommentLineMetadata & { readonly media_id: string };
+  readonly name: string;
   readonly words: string;
+}
+
+export function mediaCommentReplyText({
+  href,
+  quote,
+  words,
+}: {
+  readonly href: string;
+  readonly quote: string;
+  readonly words: string;
+}): string {
+  return `${markdownLink(commentedMediaName({ quote }) ?? PICTURE_WORDS, href)}\n\n${words}`;
 }
 
 export function mediaCommentReplyOf(text: string): MediaCommentReplyLine | undefined {
@@ -201,6 +225,7 @@ export function mediaCommentReplyOf(text: string): MediaCommentReplyLine | undef
       ...("agentId" in place ? { agent_id: place.agentId } : undefined),
       words,
     },
+    name: lead.label,
     words,
   };
 }
@@ -234,6 +259,64 @@ export function suggestionStartOf(message: AgentTranscriptMessage): SuggestedBy 
   const read = userMetadataOf(message);
 
   return read?.channel === MESSAGE_CHANNEL.START ? read.suggested_by : undefined;
+}
+
+export function shownLineWords(message: AgentTranscriptMessage): string {
+  const words = messageWords(message);
+
+  if (message.role !== MESSAGE_ROLE.USER) return words;
+
+  if (agentMessageOf(message) !== undefined) return agentMessageWords(words) ?? words;
+  const comment = commentLineOf(message);
+
+  if (comment !== undefined) return commentLineWords(comment);
+  const slack = slackLineOf(message);
+
+  if (slack !== undefined) return slack.words;
+
+  if (suggestedByOf(message) !== undefined) return suggestionWords(words);
+  const thread = threadLineOf(message);
+
+  return thread === undefined ? words : threadLineWords(words, thread.event);
+}
+
+const FORWARDED_SENDERS: ReadonlySet<AgentSender["kind"]> = new Set([
+  undefined,
+  AGENT_SENDER.MEMBER,
+  AGENT_SENDER.FORMER,
+  AGENT_SENDER.SLACK,
+]);
+
+export function mayForwardLine(message: AgentTranscriptMessage): boolean {
+  if (isVoiceLine(message)) return false;
+
+  if (message.role !== MESSAGE_ROLE.USER) {
+    return message.role === MESSAGE_ROLE.ASSISTANT && shownLineWords(message) !== "";
+  }
+
+  const metadata = userMetadataOf(message);
+
+  if (metadata === undefined || message.sentBy === undefined) return false;
+
+  const said = metadata.channel === MESSAGE_CHANNEL.AGENT_MESSAGE || isPersonChatMetadata(metadata);
+
+  return (
+    said &&
+    FORWARDED_SENDERS.has(message.sentBy.kind) &&
+    (shownLineWords(message) !== "" || linePicturesOf(message).length > 0)
+  );
+}
+
+export function linePicturesOf(
+  message: AgentTranscriptMessage,
+): ReturnType<typeof previewPicturesOf> {
+  return previewPicturesOf(
+    messageFileChips(message).map(({ mediaId, name, mediaType }) => ({
+      ...(mediaId === undefined ? undefined : { id: mediaId }),
+      name,
+      mediaType,
+    })),
+  );
 }
 
 export function githubLineOf(message: AgentTranscriptMessage): GitHubLineMetadata | undefined {
@@ -548,6 +631,22 @@ export function commentLineSubject(line: CommentLineMetadata): string {
   if (line.page_title !== undefined) return line.page_title;
 
   return line.media_id === undefined ? DESCRIPTION_WORDS : PICTURE_WORDS;
+}
+
+const MEDIA_FILE_ENDING = new RegExp(
+  `\\.(?:${[
+    ...Object.values(MEDIA_EXTENSION),
+    ...Object.keys(MEDIA_EXTENSION).map((type) => type.slice(type.indexOf("/") + 1)),
+  ].join("|")})$`,
+  "iu",
+);
+
+export function commentedMediaName(
+  thread: Pick<DescriptionCommentThread, "quote">,
+): string | undefined {
+  const name = thread.quote.replace(MEDIA_FILE_ENDING, "").trim();
+
+  return name === "" ? undefined : name;
 }
 
 export const SLACK_LINE_LEAD = {

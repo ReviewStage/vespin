@@ -1,5 +1,30 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  addRefusal,
+  CUSTOM_MCP_AUTH_OPTIONS,
+  CUSTOM_MCP_FIELD,
+  CUSTOM_MCP_WORDS,
+  type CustomMcpField,
+  type CustomMcpForm,
+  type CustomMcpServer,
+  clientSecretSaved,
+  customMcpAddRequest,
+  customMcpUpdateRequest,
+  draftedForm,
+  editedForm,
+  editTitle,
+  formHeld,
+  headerNameProblem,
+  headerValueProblem,
+  headerValueSaved,
+  nameProblem,
+  removeQuestion,
+  removeRefused,
+  serverState,
+  signInRefusal,
+  urlProblem,
+} from "@repo/features/custom-mcp-form";
+import {
   CUSTOM_MCP_CALL_FAILURE,
   type CustomMcpFailedView,
   type CustomMcpServersView,
@@ -18,6 +43,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHIP_WIDTH,
@@ -32,6 +58,7 @@ import {
   DisclosureSummary,
   FormField,
   GAP,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
@@ -63,31 +90,6 @@ import { confirmFailure, failureShown, refusedShown } from "../failure-report.js
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import {
-  addRefusal,
-  CUSTOM_MCP_AUTH_OPTIONS,
-  CUSTOM_MCP_FIELD,
-  CUSTOM_MCP_WORDS,
-  type CustomMcpField,
-  type CustomMcpForm,
-  type CustomMcpServer,
-  clientSecretSaved,
-  customMcpAddRequest,
-  customMcpUpdateRequest,
-  draftedForm,
-  editedForm,
-  editTitle,
-  formHeld,
-  headerNameProblem,
-  headerValueProblem,
-  headerValueSaved,
-  nameProblem,
-  removeQuestion,
-  removeRefused,
-  signInRefusal,
-  toolCount,
-  urlProblem,
-} from "./custom-mcp-form.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { FIELD_WIDTH } from "./picker-row.js";
@@ -151,7 +153,15 @@ interface Saving {
   readonly save: Save | undefined;
 }
 
-function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Saving {
+function inWorkspace(workspaceId: string | undefined) {
+  return workspaceId === undefined ? {} : { workspaceId };
+}
+
+function useSave(
+  form: CustomMcpForm,
+  edited: CustomMcpServer | undefined,
+  workspaceId: string | undefined,
+): Saving {
   const adding = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_ADD));
   const updating = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE));
   const busy = adding.isPending || updating.isPending;
@@ -161,7 +171,10 @@ function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Savi
 
     return {
       busy,
-      save: request && { auth: request.auth, send: () => adding.mutateAsync(request) },
+      save: request && {
+        auth: request.auth,
+        send: () => adding.mutateAsync({ ...request, ...inWorkspace(workspaceId) }),
+      },
     };
   }
 
@@ -169,11 +182,15 @@ function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Savi
 
   return {
     busy,
-    save: request && { auth: form.auth, send: () => updating.mutateAsync(request) },
+    save: request && {
+      auth: form.auth,
+      send: () => updating.mutateAsync({ ...request, ...inWorkspace(workspaceId) }),
+    },
   };
 }
 
 function McpServerDialog({
+  workspaceId,
   open,
   drafted,
   edited,
@@ -182,6 +199,7 @@ function McpServerDialog({
   onClose,
   onExited,
 }: {
+  workspaceId: string | undefined;
   open: boolean;
   drafted: CustomMcpServer | undefined;
   edited: CustomMcpServer | undefined;
@@ -201,7 +219,7 @@ function McpServerDialog({
 
   const nameField = useRef<HTMLInputElement | null>(null);
   const sending = useRef(false);
-  const { busy, save: ready } = useSave(form, edited);
+  const { busy, save: ready } = useSave(form, edited, workspaceId);
 
   const failure =
     edited === undefined
@@ -428,25 +446,12 @@ function McpServerDialog({
   );
 }
 
-function serverState(server: CustomMcpServer): string {
-  switch (server.status) {
-    case CUSTOM_MCP_STATUS.CONNECTED:
-      return toolCount(server.tools);
-    case CUSTOM_MCP_STATUS.SIGN_IN:
-      return CUSTOM_MCP_WORDS.WAITING_SIGN_IN;
-    case CUSTOM_MCP_STATUS.EXPIRED:
-      return CUSTOM_MCP_WORDS.EXPIRED;
-    case CUSTOM_MCP_STATUS.DRAFT:
-      return CUSTOM_MCP_WORDS.DRAFTED;
-  }
-}
-
 interface SignIn {
   readonly control: React.ReactNode;
   readonly error: ShownError | undefined;
 }
 
-function useSignIn(server: CustomMcpServer): SignIn {
+function useSignIn(server: CustomMcpServer, workspaceId: string | undefined): SignIn {
   const signing = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN));
   const [error, setError] = useState<ShownError | undefined>(undefined);
 
@@ -458,7 +463,7 @@ function useSignIn(server: CustomMcpServer): SignIn {
 
   const signIn = () => {
     setError(undefined);
-    signing.mutateAsync({ name: server.name }).then(
+    signing.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then(
       (answer) => {
         if (!("failure" in answer) && answer.started) return;
 
@@ -485,6 +490,7 @@ function useSignIn(server: CustomMcpServer): SignIn {
     control: (
       <Button
         variant={BUTTON_VARIANT.OUTLINE}
+        size={BUTTON_SIZE.COMPACT}
         busy={signing.isPending}
         busyLabel={CUSTOM_MCP_WORDS.SIGN_IN}
         onClick={signIn}
@@ -507,7 +513,7 @@ function rowControl(
     case CUSTOM_MCP_STATUS.DRAFT:
       return {
         control: (
-          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onSetUp}>
+          <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.COMPACT} onClick={onSetUp}>
             {CUSTOM_MCP_WORDS.SET_UP}
           </Button>
         ),
@@ -520,18 +526,20 @@ function rowControl(
 }
 
 function ServerRow({
+  workspaceId,
   server,
   onSetUp,
   onEdit,
   onRemoved,
 }: {
+  workspaceId: string | undefined;
   server: CustomMcpServer;
   onSetUp: (server: CustomMcpServer) => void;
   onEdit: (server: CustomMcpServer) => void;
   onRemoved: (servers: CustomMcpServersAnswer) => void;
 }): React.JSX.Element {
   const removal = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE));
-  const signIn = useSignIn(server);
+  const signIn = useSignIn(server, workspaceId);
   const control = rowControl(server, signIn, () => onSetUp(server));
 
   const refused: ActionResult = {
@@ -541,7 +549,7 @@ function ServerRow({
 
   const confirmAct = useConfirmAct(removal, {
     send: () =>
-      removal.mutateAsync({ name: server.name }).then((answer) => {
+      removal.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then((answer) => {
         if (!("failure" in answer)) onRemoved(answer);
       }),
     answered: (answer: CustomMcpServersView): ActionResult =>
@@ -589,6 +597,7 @@ function ServerRow({
             </>
           ),
           control: control.control,
+          controls: SETTINGS_ROW_CONTROLS.BESIDE,
           error: control.error,
         }}
       />
@@ -610,9 +619,13 @@ interface Opening {
   readonly edited?: CustomMcpServer;
 }
 
-export function CustomMcpServersSection(): React.JSX.Element {
+export function CustomMcpServersSection({
+  workspaceId,
+}: {
+  workspaceId: string | undefined;
+}): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const query = customMcpServersQuery(accountId);
+  const query = customMcpServersQuery(accountId, workspaceId);
   const read = useQuery(query);
   const client = useQueryClient();
   const [shown, setShown] = useState(false);
@@ -666,6 +679,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
         servers.map((server) => (
           <ServerRow
             key={server.name}
+            workspaceId={workspaceId}
             server={server}
             onSetUp={(drafted) => open({ drafted })}
             onEdit={(edited) => open({ edited })}
@@ -675,6 +689,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
       )}
       {drawn ? (
         <McpServerDialog
+          workspaceId={workspaceId}
           key={(opening.edited ?? opening.drafted)?.name ?? ""}
           open={shown}
           drafted={opening.drafted}

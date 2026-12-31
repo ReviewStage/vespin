@@ -25,7 +25,7 @@ concurrency:
 jobs:
   publish:
     name: Publish the TestFlight update
-    if: ${{ github.repository == 'ReviewStage/vespin' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.repository == 'stageinc/vespin' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

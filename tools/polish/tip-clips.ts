@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -20,7 +28,7 @@ import {
   waitForAppReady,
 } from "./driver.ts";
 import { loadPlaywright } from "./playwright.ts";
-import { CLIENT } from "./scenes.ts";
+import { CLIENT, STEP, type Step } from "./scenes.ts";
 import { profileNamed, REPOSITORY_ROOT, WEB_ROOT, webFixtureUrl } from "./see-fixture.ts";
 import { parseStep } from "./see-steps.ts";
 import {
@@ -31,12 +39,23 @@ import {
   tipClipFile,
   tipClipProblems,
 } from "./tip-clip-budget.ts";
-import { recipesNamed, TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
+import { KEYCAP_LIT_MS, keycapScript, keycapsScript } from "./tip-keycaps.ts";
+import {
+  MOTION_FRAME,
+  type MotionTip,
+  type RecordedTip,
+  recipesNamed,
+  TIP_RECIPES,
+  type TipFocus,
+  type TipRecipe,
+} from "./tip-recipes.ts";
 import { uploadTipClips } from "./upload-tip-clips.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 
 const LEAD_MS = 900;
 const TAIL_MS = 1_200;
+const POSTER_HOLD_MS = 400;
+const HYPERFRAMES = "hyperframes@0.10.81";
 const FADE_SECONDS = 0.6;
 const TYPE_DELAY_MS = 90;
 const ASPECT = TIP_CLIP.WIDTH / TIP_CLIP.HEIGHT;
@@ -45,7 +64,8 @@ const WEBP_QUALITY_STEPS = [80, 70, 60, 50, 40, 30] as const;
 
 const USAGE = `usage: pnpm tips:clips [--upload] [tip-id ...]
 
-Records each tip's clip from the web fixture in light and dark, and writes
+Records each tip's clip from the web fixture in light and dark, or renders its
+motion graphic with HyperFrames, and writes
 ${path.relative(REPOSITORY_ROOT, TIP_CLIPS_DIR)}/<id>.<theme>.mp4 and .webp.
 Pass --upload with PUBLIC_ASSETS_READ_WRITE_TOKEN set (from
 \`vercel env pull --environment=development\`) to upload to vespin-public-assets
@@ -143,10 +163,27 @@ async function launchBrowser(): Promise<PlaywrightBrowser> {
   }
 }
 
+async function runRecordedStep(
+  page: PlaywrightPage,
+  step: Step,
+  keycaps: readonly string[],
+): Promise<string | undefined> {
+  if (step.kind !== STEP.PRESS || !keycaps.includes(step.keys)) {
+    return runStep(page, CLIENT.WEB, step, TYPE_DELAY_MS);
+  }
+
+  await page.evaluate(keycapScript(step.keys, true));
+  const problem = await runStep(page, CLIENT.WEB, step);
+  await page.waitForTimeout(KEYCAP_LIT_MS);
+  await page.evaluate(keycapScript(step.keys, false));
+
+  return problem;
+}
+
 async function record(
   browser: PlaywrightBrowser,
   base: string,
-  recipe: TipRecipe,
+  recipe: RecordedTip,
   theme: Theme,
   videoDir: string,
 ): Promise<Take> {
@@ -179,6 +216,14 @@ async function record(
 
     if (first !== undefined) boxes.push(first);
 
+    if (recipe.keycaps !== undefined) {
+      if (first === undefined) {
+        throw new Error(`${recipe.id} (${theme}): keycaps need "${recipe.crop}" from the start`);
+      }
+
+      await page.evaluate(keycapsScript(recipe.keycaps, cropFor(first, frame, recipe.focus)));
+    }
+
     const opened = performance.now();
     let startSeconds = 0;
     let posterSeconds = 0;
@@ -191,8 +236,12 @@ async function record(
       posterSeconds = stepsAt;
 
       for (const [index, step] of steps.entries()) {
-        if (index === steps.length - 1) posterSeconds = since();
-        const problem = await runStep(page, CLIENT.WEB, step, TYPE_DELAY_MS);
+        if (index === steps.length - 1) {
+          await page.waitForTimeout(POSTER_HOLD_MS);
+          posterSeconds = since() - POSTER_HOLD_MS / 2000;
+        }
+
+        const problem = await runRecordedStep(page, step, recipe.keycaps ?? []);
 
         if (problem !== undefined) throw new Error(`${recipe.id} (${theme}): ${problem}`);
         const box = await boxOf(page, recipe.crop);
@@ -217,6 +266,77 @@ async function record(
   } finally {
     await context.close();
   }
+}
+
+async function appStyles(base: string): Promise<string> {
+  const answer = await fetch(new URL("src/app/app.css?direct", base), {
+    headers: { accept: "text/css" },
+  });
+
+  if (!answer.ok) throw new Error(`The web client's stylesheet answered ${answer.status}`);
+  const styles = await answer.text();
+
+  return styles.replace(/url\(["']?\/@fs(\/[^"')]+)["']?\)/gu, (_, file: string) => {
+    const type = path.extname(file) === ".woff2" ? "font/woff2" : "image/png";
+
+    return `url("data:${type};base64,${readFileSync(file, "base64")}")`;
+  });
+}
+
+async function renderMotion(
+  recipe: MotionTip,
+  base: string,
+  theme: Theme,
+  workDir: string,
+): Promise<Take> {
+  const project = path.join(workDir, `${recipe.id}.${theme}`);
+  const video = path.join(workDir, `${recipe.id}.${theme}.motion.mp4`);
+  mkdirSync(project);
+
+  writeFileSync(
+    path.join(project, "index.html"),
+    await recipe.compose(theme, recipe.seconds, await appStyles(base)),
+  );
+
+  const run = spawnSync(
+    "pnpm",
+    [
+      "dlx",
+      HYPERFRAMES,
+      "render",
+      project,
+      "--quiet",
+      "--quality",
+      "high",
+      "--fps",
+      String(TIP_CLIP.FPS),
+      "--output",
+      video,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        DO_NOT_TRACK: "1",
+        HYPERFRAMES_BROWSER_PATH: loadPlaywright<Playwright>().chromium.executablePath(),
+        HYPERFRAMES_CACHE_DIR: path.join(workDir, "hyperframes"),
+      },
+    },
+  );
+
+  if (run.status !== 0) {
+    throw new Error(
+      `${recipe.id} (${theme}): ${run.error?.message ?? `${run.stdout}${run.stderr}`.trim()}`,
+    );
+  }
+
+  return {
+    video,
+    startSeconds: 0,
+    posterSeconds: recipe.posterSeconds,
+    crop: { x: 0, y: 0, width: MOTION_FRAME.WIDTH, height: MOTION_FRAME.HEIGHT },
+  };
 }
 
 function cropFilter(crop: Box): string {
@@ -353,7 +473,11 @@ async function main(): Promise<void> {
 
     for (const recipe of recipes) {
       for (const theme of THEMES) {
-        const take = await record(browser, web.base, recipe, theme, workDir);
+        const take =
+          "compose" in recipe
+            ? await renderMotion(recipe, web.base, theme, workDir)
+            : await record(browser, web.base, recipe, theme, workDir);
+
         written.push(...cut(take, recipe, theme, workDir));
       }
     }

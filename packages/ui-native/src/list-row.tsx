@@ -47,19 +47,13 @@ import {
   tint,
   zIndex,
 } from "@expo/ui/swift-ui/modifiers";
-import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import type { ModelProvider } from "@repo/features/models-wire";
+import type { InboxLineKind } from "@repo/features/inbox-list-model";
 import type { MatchRange } from "@repo/features/search-tokens";
-import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
-import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
+import { TASK_AGENTS_STATUS } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
+import { sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
-import { Predicate } from "effect";
-import { createContext, Fragment, type ReactElement, type ReactNode, useContext } from "react";
+import { Fragment, type ReactElement, type ReactNode, useContext, useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import {
   useAccessibilitySize,
@@ -67,8 +61,9 @@ import {
   useSizeScale,
   useVoiceOver,
 } from "./accessibility.js";
-import type { RowLineage } from "./agent-tree-model.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
+import { FabricListRow } from "./fabric-list-row.js";
+import { FabricTaskRow } from "./fabric-task-row.js";
 import { FoldCaretButton } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -89,18 +84,17 @@ import {
   rowTime,
   sparedMarks,
 } from "./interactions.js";
-import { KIND_BADGE, KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+import { keptDrawing, useKept } from "./kept.js";
+import { KIND_BADGE, KindBadge } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
+import { menuInks } from "./long-press-menu.js";
 import {
   AgentTile,
   Avatar,
-  type Face,
   FailedMark,
   ManagerFace,
-  PRIVATE_WORD,
   PrivateMark,
   SubTaskProgress,
-  subTasksHeard,
   TaskStatusMark,
   ToneGlyph,
   UnassignedMark,
@@ -112,12 +106,25 @@ import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { LineagedRow } from "./row-lineage.js";
 import {
+  type FoldWords,
+  foldActions,
+  heardValue,
+  ROW_HEAD_LOOK,
+  ROW_TEST_ID,
+  type RowActs,
+  type RowFold,
+  type RowHeadLook,
+  SWIPE_FILL,
+  TaskRowLookContext,
+  useNestColumn,
+  useRowLines,
+} from "./row-look.js";
+import {
   choiceLook,
   filledGroups,
   type LongPressGroup,
   MENU_ICON,
   type MenuChoice,
-  type MenuInks,
   type MenuLead,
   menuPressAt,
   menuTree,
@@ -131,6 +138,7 @@ import {
   swipeTree,
 } from "./row-menu-model.js";
 import {
+  InRowListContext,
   RowApartContext,
   RowChoosingContext,
   RowGroupedContext,
@@ -142,19 +150,32 @@ import {
   RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
-import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
+import { previewTree } from "./row-preview-model.js";
 import { markedWordsMarkdown, searchedTitleMarkdown } from "./searched-title-model.js";
-import { sectionInk } from "./section-ink.js";
 import {
-  pullRequestRowMark,
-  type TaskRowPullRequest,
-  taskRowAgentsHeard,
-} from "./task-row-model.js";
+  AGENTS_FOLD,
+  AGENTS_OF,
+  SPARED_DROPS,
+  SPARED_PIECE,
+  type SparedPieceKind,
+  SUB_TASK_FOLD,
+  SUB_TASKS_OF,
+  type TaskRowProps,
+  taskHeard,
+} from "./task-row-look.js";
+import { pullRequestRowMark, type TaskRowPullRequest } from "./task-row-model.js";
 import { Text } from "./text.js";
+import {
+  type ListRowProps,
+  type RowHolder,
+  type RowLead,
+  THREAD_ROW_LOOK,
+  threadHeard,
+  titleInk,
+} from "./thread-row-look.js";
 import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
-  LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
   LINEAGE_SIZE,
@@ -167,8 +188,9 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
-import { SYSTEM_COLOR, type SystemColor, useSystemColors } from "./tokens/swipe-colors.js";
+import { useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { UsageHoldMark } from "./usage-hold-mark.js";
 
 export {
   type LongPressGroup,
@@ -180,237 +202,14 @@ export {
   type RowSwipe,
 };
 
-const ROW_LINES = {
-  STANDARD: { title: 1, line: 1, wrapped: 2 },
-  ACCESSIBILITY: { title: 3, line: 2, wrapped: 4 },
-} as const;
-
-export function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
-  return useAccessibilitySize() ? ROW_LINES.ACCESSIBILITY : ROW_LINES.STANDARD;
-}
-
-export const ROW_HEAD_LOOK = {
-  LIST: {
-    column: LEAD_COLUMN.ROW,
-    mark: MARK_SIZE.GLYPH,
-    vertical: ROW_INSET.VERTICAL,
-    gap: SPACE_OFF_GRID.S2_5,
-    nest: undefined,
-    rule: true,
-    sidebarVertical: undefined,
-  },
-  HOME: {
-    column: LEAD_COLUMN.TASK,
-    mark: MARK_SIZE.ROW_MARK,
-    vertical: ROW_INSET.MARKED_VERTICAL,
-    gap: SPACE_OFF_GRID.S2_5,
-    nest: undefined,
-    rule: true,
-    sidebarVertical: undefined,
-  },
-  AGENTS: {
-    column: LEAD_COLUMN.TASK,
-    mark: MARK_SIZE.ROW_MARK,
-    vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
-    gap: LAYOUT_SIZE.HOME_ROW.GAP,
-    nest: LAYOUT_SIZE.HOME_ROW.NEST,
-    rule: false,
-    sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
-  },
-  RECIPIENT: {
-    column: LEAD_COLUMN.RECIPIENT,
-    mark: MARK_SIZE.MESSAGE_FACE,
-    vertical: 0,
-    gap: SPACE_OFF_GRID.S2_5,
-    nest: undefined,
-    rule: true,
-    sidebarVertical: undefined,
-  },
-} as const satisfies Record<
-  string,
-  {
-    readonly column: LeadColumn;
-    readonly mark: number;
-    readonly vertical: number;
-    readonly gap: number;
-    readonly nest: number | undefined;
-    readonly rule: boolean;
-    readonly sidebarVertical: number | undefined;
-  }
->;
-
-export type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
-
-export const TaskRowLookContext = createContext<RowHeadLook>(ROW_HEAD_LOOK.HOME);
-
-export function useOnHomeColumn(): boolean {
-  const look = useContext(TaskRowLookContext);
-  const grouped = useContext(RowGroupedContext);
-  const system = useContext(RowSystemLookContext);
-
-  return look === ROW_HEAD_LOOK.AGENTS && !grouped && !system;
-}
-
 const TITLE_LOOK = {
   PLAIN: "plain",
   MARKED: "marked",
 } as const;
 
-export const ROW_TEST_ID = {
-  THREAD: "inbox-row",
-  TASK: "task-row",
-  PLACE: "place-row",
-  LATER: "later-row",
-  DRAFT: "draft-row",
-  UNSENT: "unsent-row",
-  SENT: "sent-row",
-} as const;
-
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
 
-const HEARD_PART = ", ";
-
-export type RowHeard = {
-  readonly label: string;
-  readonly value: readonly (string | undefined | false)[];
-};
-
-function heardValue(value: RowHeard["value"]): string {
-  return value
-    .filter((part): part is string => Predicate.isString(part) && part !== "")
-    .join(HEARD_PART);
-}
-
-const UNREAD_WORDS = "Unread";
-const AGENTS_SHOWN = "Agents shown";
-const AGENTS_HIDDEN = "Agents hidden";
-const SUB_TASKS_SHOWN = "Sub-tasks shown";
-const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
-
-const SWIPE_FILL = {
-  [ROW_ACTION_TONE.NEUTRAL]: SYSTEM_COLOR.GRAY,
-  [ROW_ACTION_TONE.DESTRUCTIVE]: SYSTEM_COLOR.RED,
-  [ROW_ACTION_TONE.READ]: SYSTEM_COLOR.BLUE,
-  [ROW_ACTION_TONE.REMIND]: SYSTEM_COLOR.PURPLE,
-  [ROW_ACTION_TONE.DONE]: SYSTEM_COLOR.GREEN,
-  [ROW_ACTION_TONE.PIN]: SYSTEM_COLOR.ORANGE,
-  [ROW_ACTION_TONE.ARCHIVE]: SYSTEM_COLOR.PURPLE,
-} as const satisfies Record<RowActionTone, SystemColor>;
-
 const EMPTY_TREE = JSON.stringify({ groups: [] });
-
-export type RowActs = {
-  readonly heard?: RowHeard | undefined;
-  readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly leadingActions?: readonly RowSwipe[] | undefined;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly preview?: RowPreview | undefined;
-  readonly link?: string | undefined;
-  readonly question?: RowQuestion | undefined;
-  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
-};
-
-type RowHolder = { readonly name: string } & (
-  | {
-      readonly status?: TaskStatus | undefined;
-      readonly manager?: undefined;
-      readonly writer?: undefined;
-    }
-  | {
-      readonly status?: undefined;
-      readonly manager: { readonly face: ManagerFaceValue; readonly working: boolean };
-      readonly writer?: undefined;
-    }
-  | {
-      readonly status?: undefined;
-      readonly manager?: undefined;
-      readonly writer: Face & {
-        readonly agent: boolean;
-        readonly harness?: ModelProvider | undefined;
-      };
-    }
-);
-
-type RowLead =
-  | {
-      readonly agent: {
-        readonly face?: ManagerFaceValue | undefined;
-        readonly harness?: ModelProvider | undefined;
-      };
-      readonly status?: undefined;
-      readonly person?: undefined;
-    }
-  | { readonly agent?: undefined; readonly status: TaskStatus; readonly person?: undefined }
-  | { readonly agent?: undefined; readonly status?: undefined; readonly person: Face };
-
-export const THREAD_ROW_LOOK = {
-  INBOX: "inbox",
-  PLACE: "place",
-} as const;
-
-type ThreadRowLook = (typeof THREAD_ROW_LOOK)[keyof typeof THREAD_ROW_LOOK];
-
-type ListRowProps = RowActs & {
-  readonly id: string;
-  readonly title: string;
-  readonly look?: ThreadRowLook | undefined;
-  readonly task?: RowHolder | undefined;
-  readonly line?: InboxLineKind | undefined;
-  readonly summary?: string | undefined;
-  readonly summaryMarks?: readonly MatchRange[] | undefined;
-  readonly summaryWraps?: boolean | undefined;
-  readonly glyph?: Glyph | undefined;
-  readonly lead?: RowLead | undefined;
-  readonly detail?: string | undefined;
-  readonly unread?: boolean | undefined;
-  readonly done?: boolean | undefined;
-  readonly face?: Face | undefined;
-  readonly at?: number | undefined;
-  readonly due?: number | undefined;
-};
-
-export type RowFold = { readonly open: boolean; readonly onToggle: () => void };
-
-export type FoldWords = { readonly show: string; readonly hide: string };
-
-type TaskRowLead =
-  | {
-      readonly status: TaskStatus;
-      readonly statusMenu?: RowSubmenu | undefined;
-      readonly agent?: undefined;
-    }
-  | {
-      readonly status?: undefined;
-      readonly statusMenu?: undefined;
-      readonly agent: {
-        readonly kind: KindBadgeKind;
-        readonly badged?: boolean | undefined;
-        readonly face?: ManagerFaceValue | undefined;
-        readonly harness?: ModelProvider | undefined;
-        readonly working: boolean;
-        readonly isPrivate?: boolean | undefined;
-      };
-    };
-
-type TaskRowProps = RowActs &
-  TaskRowLead & {
-    readonly id: string;
-    readonly name: string;
-    readonly unread?: boolean | undefined;
-    readonly finished?: boolean | undefined;
-    readonly agents?: TaskAgentsStatus | undefined;
-    readonly pullRequest?: TaskRowPullRequest | undefined;
-    readonly blocked?: boolean | undefined;
-    readonly subTasks?: { readonly finished: number; readonly total: number } | undefined;
-    readonly assignee?: Face | undefined;
-    readonly unassigned?: boolean | undefined;
-    readonly at?: number | undefined;
-    readonly taskKey?: string | undefined;
-    readonly fold?: RowFold | undefined;
-    readonly agentsFold?: RowFold | undefined;
-    readonly depth?: number | undefined;
-    readonly lineage?: RowLineage | undefined;
-  };
 
 export function actionButton(
   action: RowAction,
@@ -674,78 +473,20 @@ export function useKeptInsetSelection(id: string | undefined) {
   };
 }
 
-function menuInks(colors: BrandColors, dark: boolean): MenuInks {
-  return {
-    act: colors.TEXT_MUTED,
-    tone: (tone) => toneColor(colors, tone),
-    section: (color) => sectionInk(color, dark),
-  };
-}
-
-export function longPressTree(
-  groups: readonly LongPressGroup[],
-  title: string | undefined,
-  colors: BrandColors,
-  dark: boolean,
-  preview?: PreviewTree | undefined,
-): string {
-  return JSON.stringify({
-    title,
-    groups: menuTree(groups, menuInks(colors, dark)),
-    preview,
-  });
-}
-
-export function LongPressMenu({
-  groups,
-  title,
-  ground,
-  children,
-}: {
-  readonly groups: readonly LongPressGroup[];
-  readonly title?: string | undefined;
-  readonly ground?: readonly string[] | undefined;
-  readonly children: ReactElement;
-}) {
-  const colors = useColors();
-  const dark = useColorScheme() === "dark";
-
-  if (filledGroups(groups).length === 0) return children;
-
-  const tree = longPressTree(groups, title, colors, dark);
-  const card = SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L });
-
-  return (
-    <HStack
-      modifiers={[
-        ...(ground === undefined
-          ? []
-          : [...ground].reverse().map((color) => background(color, card))),
-        rowMenu(
-          tree,
-          false,
-          (path) => menuPressAt(groups, path)?.(),
-          ground === undefined ? 0 : RADIUS.L,
-        ),
-      ]}
-    >
-      <HeldForMenu>{children}</HeldForMenu>
-    </HStack>
-  );
-}
-
 function asking(content: ReactElement, question: RowQuestion | undefined): ReactElement {
   return question === undefined ? content : <RowAsking question={question}>{content}</RowAsking>;
 }
 
 const NO_ACTS: LongPressGroup = [];
 
+const NO_SWIPES: readonly RowSwipe[] = [];
+
 export function RowFrame({
   id,
   row,
   heard,
-  trailingActions = [],
-  leadingActions = [],
+  trailingActions = NO_SWIPES,
+  leadingActions = NO_SWIPES,
   menu: given,
   preview,
   link,
@@ -775,7 +516,6 @@ export function RowFrame({
 }) {
   const colors = useColors();
   const inset = useRowInset();
-  const fills = useSystemColors();
   const open = useContext(RowOpenContext);
   const picked = useContext(RowPickContext);
   const selected = useContext(RowSelectedContext) === id;
@@ -807,23 +547,23 @@ export function RowFrame({
 
   const plain = choosing || (filledGroups(groups).length === 0 && preview === undefined);
 
-  const inks = menuInks(colors, dark);
+  const pixelRatio = PixelRatio.get();
+  const drawing = useKept(drawn, keptDrawing);
+  const previewDrawing = useKept(preview, keptDrawing);
 
-  const tree = plain
-    ? EMPTY_TREE
-    : JSON.stringify({
-        groups: menuTree(drawn, inks),
-        preview:
-          preview === undefined
-            ? undefined
-            : previewTree(preview, {
-                colors,
-                tone: inks.tone,
-                scale,
-                dark,
-                pixelRatio: PixelRatio.get(),
-              }),
-      });
+  const tree = useMemo(() => {
+    if (plain) return EMPTY_TREE;
+
+    const inks = menuInks(colors, dark);
+
+    return JSON.stringify({
+      groups: menuTree(drawing, inks),
+      preview:
+        previewDrawing === undefined
+          ? undefined
+          : previewTree(previewDrawing, { colors, tone: inks.tone, scale, dark, pixelRatio }),
+    });
+  }, [plain, drawing, previewDrawing, colors, dark, scale, pixelRatio]);
 
   const pressMenu = (path: readonly number[]) => menuPressAt(drawn, path)?.();
 
@@ -831,11 +571,26 @@ export function RowFrame({
 
   const hearsMore = !plain && heardActs.length > 0;
 
-  const heardTree = !hearsMore ? tree : JSON.stringify({ groups: menuTree(heardGroups, inks) });
+  const heardDrawing = useKept(heardActs, keptDrawing);
+
+  const heardTree = useMemo(
+    () =>
+      hearsMore
+        ? JSON.stringify({ groups: menuTree([heardDrawing, ...drawing], menuInks(colors, dark)) })
+        : tree,
+    [hearsMore, heardDrawing, drawing, colors, dark, tree],
+  );
 
   const pressHeard = !hearsMore
     ? pressMenu
     : (path: readonly number[]) => menuPressAt(heardGroups, path)?.();
+
+  const swipeless = plain || (voiceOver && heard !== undefined);
+
+  const swipes = useRowSwipes(
+    swipeless ? NO_SWIPES : trailingActions,
+    swipeless ? NO_SWIPES : leadingActions,
+  );
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
@@ -911,31 +666,14 @@ export function RowFrame({
     question,
   );
 
-  if (swiped.length === 0 || (voiceOver && heard !== undefined)) {
+  if (swipes === undefined) {
     return <HStack modifiers={frameModifiers}>{menu}</HStack>;
   }
 
-  return (
-    <HStack modifiers={[swipesOf(trailingActions, leadingActions, fills, inks), ...frameModifiers]}>
-      {menu}
-    </HStack>
-  );
+  return <HStack modifiers={[swipes, ...frameModifiers]}>{menu}</HStack>;
 }
 
-function swipesOf(
-  trailing: readonly RowSwipe[],
-  leading: readonly RowSwipe[],
-  fills: ReturnType<typeof useSystemColors>,
-  inks: MenuInks,
-): ModifierConfig {
-  const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
-  const edges = [trailing, leading] as const;
-  const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
-
-  return rowSwipes(swipes, (path) => pressAt(edges, path)?.());
-}
-
-export function useRowSwipes(
+function useRowSwipes(
   trailing: readonly RowSwipe[],
   leading: readonly RowSwipe[],
 ): ModifierConfig | undefined {
@@ -943,11 +681,20 @@ export function useRowSwipes(
   const fills = useSystemColors();
   const dark = useColorScheme() === "dark";
 
-  if (trailing.length + leading.length === 0) return undefined;
+  const edges = [trailing, leading] as const;
+  const empty = trailing.length + leading.length === 0;
+  const drawing = useKept(edges, keptDrawing);
 
-  const inks = menuInks(colors, dark);
+  const swipes = useMemo(() => {
+    if (empty) return undefined;
 
-  return swipesOf(trailing, leading, fills, inks);
+    const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
+    const inks = menuInks(colors, dark);
+
+    return JSON.stringify(drawing.map((edge) => swipeTree(edge, fill, inks)));
+  }, [empty, drawing, fills, colors, dark]);
+
+  return swipes === undefined ? undefined : rowSwipes(swipes, (path) => pressAt(edges, path)?.());
 }
 
 export function TitleWords({
@@ -1184,12 +931,6 @@ export function RowHead({
   );
 }
 
-function titleInk(colors: BrandColors, unread: boolean, done: boolean): string {
-  if (done) return colors.TEXT_MUTED;
-
-  return unread ? colors.TEXT : colors.TEXT_BODY;
-}
-
 function LineGlyph({ line }: { readonly line: InboxLineKind | undefined }) {
   const look = line === undefined ? undefined : INBOX_LINE_LOOK[line];
 
@@ -1400,6 +1141,10 @@ function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
 }
 
 export function ListRow(props: ListRowProps) {
+  return useContext(InRowListContext) ? <FabricListRow {...props} /> : <SwiftListRow {...props} />;
+}
+
+function SwiftListRow(props: ListRowProps) {
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
   const grouped = useContext(RowGroupedContext);
@@ -1538,93 +1283,6 @@ export function ListRow(props: ListRowProps) {
   );
 }
 
-function threadHeard(props: ListRowProps, moment: number): RowHeard {
-  const { title, task, line, summary, unread = false, face, at, due } = props;
-  const asks = line !== undefined && INBOX_LINE_LOOK[line]?.tone === STATUS_TONE.ATTENTION;
-
-  return {
-    label: title,
-    value: [
-      unread && UNREAD_WORDS,
-      asks && NEEDS_YOU.LABEL,
-      props.detail,
-      summary?.trim(),
-      task?.name,
-      task?.status === undefined ? undefined : TASK_STATUS_WORDS[task.status],
-      props.lead?.status === undefined ? undefined : TASK_STATUS_WORDS[props.lead.status],
-      face?.name,
-      due !== undefined
-        ? `${REMIND_WORDS.DUE} ${dueText(due, moment)}`
-        : at === undefined
-          ? undefined
-          : sinceHeard(at, moment),
-    ],
-  };
-}
-
-function taskHeard(props: TaskRowProps, moment: number): RowHeard {
-  const {
-    name,
-    status,
-    agent,
-    agentsFold,
-    unread = false,
-    blocked = false,
-    agents,
-    pullRequest,
-    taskKey,
-    fold,
-    subTasks,
-    assignee,
-    unassigned = false,
-    at,
-  } = props;
-
-  return {
-    label: name,
-    value: [
-      agent === undefined ? undefined : KIND_BADGE_HEARD[agent.kind],
-      agent?.isPrivate === true && PRIVATE_WORD,
-      unread && UNREAD_WORDS,
-      status === undefined ? undefined : TASK_STATUS_WORDS[status],
-      agent?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
-      blocked && BLOCKED_WORDS,
-      subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
-      ...taskRowAgentsHeard(agents, pullRequest),
-      assignee?.name,
-      unassigned && NO_ASSIGNEE_HEARD,
-      at === undefined ? undefined : sinceHeard(at, moment),
-      taskKey,
-      fold !== undefined && (fold.open ? SUB_TASKS_SHOWN : SUB_TASKS_HIDDEN),
-      agentsFold !== undefined && (agentsFold.open ? AGENTS_SHOWN : AGENTS_HIDDEN),
-    ],
-  };
-}
-
-const NO_ASSIGNEE_HEARD = "No assignee";
-
-const BLOCKED_WORDS = "Blocked";
-
-const SPARED_PIECE = {
-  PRIVATE: "private",
-  BADGE: "badge",
-  BLOCKED: "blocked",
-  SUB_TASKS: "sub-tasks",
-  PULL_REQUEST: "pull-request",
-  AGENTS: "agents",
-} as const;
-
-type SparedPiece = (typeof SPARED_PIECE)[keyof typeof SPARED_PIECE];
-
-const SPARED_DROPS: Readonly<Record<SparedPiece, number | undefined>> = {
-  [SPARED_PIECE.PRIVATE]: undefined,
-  [SPARED_PIECE.BADGE]: 1,
-  [SPARED_PIECE.BLOCKED]: undefined,
-  [SPARED_PIECE.SUB_TASKS]: undefined,
-  [SPARED_PIECE.PULL_REQUEST]: 2,
-  [SPARED_PIECE.AGENTS]: 3,
-};
-
 const END_GAP = SPACE_OFF_GRID.S1_5;
 
 function PullRequestStateMark({ pullRequest }: { readonly pullRequest: TaskRowPullRequest }) {
@@ -1653,14 +1311,6 @@ function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
     }
   }
 }
-
-const SUB_TASK_FOLD: FoldWords = { show: "Show sub-tasks", hide: "Hide sub-tasks" };
-
-const SUB_TASKS_OF = "Sub-tasks of";
-
-const AGENTS_FOLD: FoldWords = { show: "Show agents", hide: "Hide agents" };
-
-const AGENTS_OF = "Agents of";
 
 const FOLD_TARGET = PRESS_SIZE;
 
@@ -1769,27 +1419,11 @@ export function StatusRing({
   );
 }
 
-export function foldActions(fold: RowFold | undefined, words: FoldWords): readonly RowAction[] {
-  if (fold === undefined) return [];
-
-  return [
-    {
-      label: fold.open ? words.hide : words.show,
-      symbol: fold.open ? GLYPH.UNFOLDED : GLYPH.FOLDED,
-      tone: ROW_ACTION_TONE.NEUTRAL,
-      onPress: fold.onToggle,
-    },
-  ];
-}
-
-export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
-  const column = useScaledSize(look.column.width) + look.gap;
-  const nest = useScaledSize(look.nest ?? 0);
-
-  return look.nest === undefined ? column : nest;
-}
-
 export function TaskRow(props: TaskRowProps) {
+  return useContext(InRowListContext) ? <FabricTaskRow {...props} /> : <SwiftTaskRow {...props} />;
+}
+
+function SwiftTaskRow(props: TaskRowProps) {
   const {
     id,
     name,
@@ -1856,12 +1490,12 @@ export function TaskRow(props: TaskRowProps) {
   const kept =
     props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
 
-  const pieceOf = (key: SparedPiece, mark: ReactNode): readonly RowSparedMark[] =>
+  const pieceOf = (key: SparedPieceKind, mark: ReactNode): readonly RowSparedMark[] =>
     mark === null || mark === undefined ? [] : [{ key, mark, drops: SPARED_DROPS[key] }];
 
   const spared: RowSpared = {
     after: [
-      ...pieceOf(SPARED_PIECE.PRIVATE, props.agent?.isPrivate === true ? <PrivateMark /> : null),
+      ...pieceOf(SPARED_PIECE.PRIVATE, props.agent?.lock === undefined ? null : <PrivateMark />),
       ...pieceOf(
         SPARED_PIECE.BADGE,
         props.agent === undefined || !badged ? null : <KindBadge kind={props.agent.kind} />,
@@ -1933,7 +1567,11 @@ export function TaskRow(props: TaskRowProps) {
                 />
               )}
               {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-              {timed ? <RowTime at={props.at} /> : null}
+              {props.usageHold !== undefined ? (
+                <UsageHoldMark hold={props.usageHold} />
+              ) : timed ? (
+                <RowTime at={props.at} />
+              ) : null}
               {taskKey === undefined ? null : (
                 <Text
                   modifiers={[

@@ -4,11 +4,10 @@ import {
   linkStandingOf,
   standingsWorkspaceId,
 } from "@repo/features/link-standing-model";
-import { LIVE_READ } from "@repo/features/live-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { linkStandingQuery, useHeldList } from "@repo/host/react";
 import {
   type ChipMarkOf,
   ChipMarkProvider,
@@ -16,16 +15,12 @@ import {
   machineChipMark,
   useChipMarkOf,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, useCallback, useContext, useMemo } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollows } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeldMachineStandings } from "../member-machines.js";
 import { LinkWorkspaceContext } from "./link-workspace.js";
-
-const NO_PAGES: readonly string[] = [];
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
@@ -75,10 +70,7 @@ function selectNoWorkspaces(): readonly Workspace[] {
 function useConnectedWorkspaceId(asks: boolean): string | undefined {
   const around = useContext(LinkWorkspaceContext);
 
-  const { data: workspaces = NO_WORKSPACES } = useQuery({
-    ...appStateQuery,
-    select: asks ? selectWorkspaces : selectNoWorkspaces,
-  });
+  const workspaces = useAppState(asks ? selectWorkspaces : selectNoWorkspaces) ?? NO_WORKSPACES;
 
   const { chosen } = useChosenWorkspace(workspaces);
 
@@ -86,36 +78,17 @@ function useConnectedWorkspaceId(asks: boolean): string | undefined {
 }
 
 export function useAppLinkStandings(pages: readonly string[]): LinkStandingOf {
-  const acts = useHostActs();
   const workspaceId = useConnectedWorkspaceId(pages.length > 0);
-
-  useLiveFollows(
-    workspaceId === undefined ? NO_PAGES : pages,
-    (address) =>
-      acts[ACT_KIND.TASKS_LINK_STANDING_FOLLOW]({ workspaceId: workspaceId ?? "", address }),
-    workspaceId,
-  );
-
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(
-      (state: AppStateSnapshot) => {
-        const rows =
-          workspaceId === undefined ? undefined : state[LIVE_READ.LINK_STANDINGS][workspaceId];
-
-        return Object.fromEntries(pages.map((page) => [page, rows?.[page]?.rows]));
-      },
-      [workspaceId, pages],
-    ),
-  });
+  const helds = useHeldList(pages.map((page) => linkStandingQuery(workspaceId, page)));
 
   return useCallback(
     (page: string) => {
       const asked = githubPageAsked(page);
-      const rows = held?.[page];
+      const held = helds[pages.indexOf(page)];
+      const rows = held === undefined ? undefined : heldValue(held);
 
       return asked === undefined || rows === undefined ? undefined : linkStandingOf(asked, rows);
     },
-    [held],
+    [helds, pages],
   );
 }

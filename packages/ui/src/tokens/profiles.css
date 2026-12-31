@@ -55,7 +55,6 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
@@ -124,6 +123,7 @@
   --ui-dialog-confirm-width: 400px;
   --ui-dialog-wide-width: 520px;
   --ui-dialog-composer-width: 720px;
+  --ui-dialog-message-width: var(--ui-wide-measure);
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
     var(--ui-dialog-sections-list-width) +
@@ -277,7 +277,6 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
@@ -346,6 +345,7 @@
   --ui-dialog-confirm-width: 400px;
   --ui-dialog-wide-width: 520px;
   --ui-dialog-composer-width: 720px;
+  --ui-dialog-message-width: var(--ui-wide-measure);
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
     var(--ui-dialog-sections-list-width) +

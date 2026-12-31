@@ -1,6 +1,7 @@
 import { type Agent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { Effect, Option } from "effect";
+import { SandboxUnavailable } from "@repo/sandbox";
+import { Duration, Effect, Option } from "effect";
 import {
   type FoundPlace,
   type MachineLifecycle,
@@ -9,6 +10,7 @@ import {
   type RunnerHandle,
   type RunnerMark,
 } from "../machine/agent-machine.js";
+import { CODER } from "./bounds.js";
 import { permissionModeOf } from "./permission-mode.js";
 import type { RunnerContext } from "./runner-context.js";
 
@@ -25,11 +27,22 @@ export function placeOfHandle(handle: RunnerHandle): MachinePlace {
   };
 }
 
+export const wokenInTime = Effect.timeoutOrElse({
+  duration: CODER.WAKE_REACH,
+  orElse: () =>
+    Effect.fail(
+      new SandboxUnavailable({
+        retryable: true,
+        detail: `waking a sandbox outlasted ${Duration.format(CODER.WAKE_REACH)}`,
+      }),
+    ),
+});
+
 export const foundAwake = (machine: MachineLifecycle, userId: string, sessionId: string) =>
   Effect.gen(function* () {
     const found = yield* machine.findPlace(userId, sessionId);
 
-    if (Option.isNone(found) || found.value.frozen !== true) return found;
+    if (Option.isNone(found) || found.value.frozen === undefined) return found;
     yield* machine.wake(found.value);
 
     return yield* machine.findPlace(userId, sessionId);

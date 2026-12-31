@@ -1,6 +1,6 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
-import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxAskingThread, inboxRowOf, inboxRowThread } from "@repo/features/inbox-digest";
 import {
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
@@ -9,7 +9,7 @@ import {
 } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
 import { readersItem } from "@repo/features/inbox-list-model";
-import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_ASK_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
@@ -29,7 +29,7 @@ import {
 } from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
-import { heldValue } from "@repo/host/held-read";
+import { selectHeldChatThread } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -52,9 +52,10 @@ import {
 import { createPortal } from "react-dom";
 import { useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import type { AgentUsageRead } from "./agent-context.js";
+import { useCatchUpPicks } from "./catch-up-picks.js";
 import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { useDeckSent } from "./deck-sent.js";
 import { HeldReplies } from "./held-reply.js";
@@ -68,8 +69,9 @@ import {
   useOptionNumbers,
   WaitingMarker,
 } from "./inbox-ask-controls.js";
-import { type InboxResolver, resolveAction } from "./inbox-close.js";
+import { type InboxResolver, resolveAction, useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { UnheardWords } from "./use-agent-composer.js";
@@ -109,20 +111,75 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
-export function asksWithRead(
-  held: ReadonlyMap<string, InboxItem>,
+function askWithRead(
+  listed: InboxItem | undefined,
+  read: InboxItem,
+  sentOn: TaskInboxControl["sentOn"],
+): InboxItem | undefined {
+  if (listed === undefined || listed.revision < read.revision) return sentOn(read);
+
+  if (listed.thread !== undefined || read.thread === undefined) return undefined;
+  const { digest } = inboxRowOf(listed);
+  const openIds = new Set(digest.openAsks.map(({ id }) => id));
+  const thread = inboxRowThread(digest, read.thread);
+
+  const outdated = thread.some(
+    ({ id, ask }) => ask?.status === INBOX_ASK_STATUS.OPEN && !openIds.has(id),
+  );
+
+  return outdated ? undefined : { ...listed, thread };
+}
+
+function asksWithRead(
+  listed: ReadonlyMap<string, InboxItem>,
   read: ReadonlyMap<string, InboxItem> | undefined,
   sentOn: TaskInboxControl["sentOn"],
 ): ReadonlyMap<string, InboxItem> {
-  const newer = [...(read ?? [])].filter(([message, item]) => {
-    const standing = held.get(message);
+  const taken = [...(read ?? [])].flatMap(([message, item]) => {
+    const drawn = askWithRead(listed.get(message), item, sentOn);
 
-    return standing === undefined || standing.revision < item.revision;
+    return drawn === undefined ? [] : [[message, drawn] as const];
   });
 
-  return newer.length === 0
-    ? held
-    : new Map([...held, ...newer.map(([message, item]) => [message, sentOn(item)] as const)]);
+  return taken.length === 0 ? listed : new Map([...listed, ...taken]);
+}
+
+export function useManagerAsks({
+  managerId,
+  workspaceId,
+  inbox,
+  agents,
+  readerId,
+}: {
+  managerId: string;
+  workspaceId: string | undefined;
+  inbox: TaskInboxControl;
+  agents: AgentsControl;
+  readerId: string | undefined;
+}): ManagerAsks | undefined {
+  const { open, settled } = inbox.board;
+  const onResolve = useInboxResolver();
+  const selectAsks = useMemo(() => selectManagerChatAsks(managerId), [managerId]);
+  const chatAsks = useAppStateSlice(selectAsks);
+
+  return useMemo(
+    () =>
+      workspaceId === undefined
+        ? undefined
+        : {
+            byMessage: asksWithRead(
+              chatAsksByMessage([...open, ...settled], managerId),
+              chatAsks,
+              inbox.sentOn,
+            ),
+            inbox,
+            agents,
+            readerId,
+            workspaceId,
+            onResolve,
+          },
+    [workspaceId, open, settled, managerId, chatAsks, inbox, agents, readerId, onResolve],
+  );
 }
 
 export function withThreadAsks(
@@ -178,6 +235,30 @@ function readerAskOf(
   return undefined;
 }
 
+function asksReader(asks: ManagerAsks | undefined, messages: readonly string[]): boolean {
+  return messages.some((id) => {
+    const item = asks?.byMessage.get(id);
+
+    return item !== undefined && chatAskOf(item, asks?.readerId)?.kind === CHAT_ASK.READER;
+  });
+}
+
+export function useThreadWaits(
+  agentId: string,
+  root: string,
+  messages: readonly string[] = NO_IDS,
+): boolean {
+  const select = useMemo(() => selectHeldChatThread(agentId, root), [agentId, root]);
+  const thread = useAppStateSlice(select)?.rows;
+
+  return asksReader(withThreadAsks(useChatAsks(), thread?.asks, agentId), [
+    root,
+    ...(thread?.root?.thread?.asked ?? []),
+    ...(thread?.messages ?? []).map((message) => message.id),
+    ...messages,
+  ]);
+}
+
 function picksAnswer(asks: ManagerAsks, item: InboxItem): boolean {
   if (asks.inbox.sending.has(item.id)) return false;
   const draft: InboxDraft = { ...asks.inbox.draftOf(item), note: "", attachments: [] };
@@ -200,9 +281,7 @@ export function useThreadMark(
   const now = useMinute();
   const root = messages[0];
 
-  const thread = heldValue(useHeld(managerThreadsQuery(asks?.readerId)))?.threads.find(
-    (each) => each.agentId === agentId && each.rootId === root,
-  );
+  const thread = threadIn(useReaderThreadsPage(asks?.readerId), agentId, root);
 
   if (asks === undefined) return undefined;
 
@@ -228,6 +307,12 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
   const ask = item === undefined ? undefined : chatAskOf(item, asks?.readerId);
 
   return asks === undefined || ask === undefined ? undefined : { asks, ask };
+}
+
+export function useMessageAsks(messageId: string): boolean {
+  const found = useChatAsk(messageId);
+
+  return found !== undefined && setupItemAsked(found.ask.item) === undefined;
 }
 
 function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
@@ -325,7 +410,7 @@ function ReaderChatAsk({
 }
 
 export function ItemReplyBox({
-  inbox,
+  inbox: held,
   agents,
   readerId,
   item,
@@ -349,6 +434,7 @@ export function ItemReplyBox({
   takesFocus?: boolean | undefined;
   read?: AgentUsageRead | undefined;
 }): React.JSX.Element {
+  const inbox = useCatchUpPicks(held, item, ask);
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);

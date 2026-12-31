@@ -72,9 +72,18 @@ function drainInto<E>(stream: Stream.Stream<Uint8Array, E>, into: Ref.Ref<Captur
 function runned(
   command: MacShellCommand,
   shell: MacShell,
+  running: Set<number>,
 ): Effect.Effect<MacShellResult, PlatformError, ChildProcessSpawner.ChildProcessSpawner> {
   return Effect.scoped(
     Effect.gen(function* () {
+      let pid: number | undefined;
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (pid !== undefined) running.delete(pid);
+        }),
+      );
+
       const handle = yield* ChildProcess.make(shell.path, ["-l", "-c", command.command], {
         cwd: shell.home,
         env: COMMAND_ENVIRONMENT,
@@ -82,6 +91,9 @@ function runned(
         stdin: "ignore",
         forceKillAfter: MACHINE_COMMAND_RUN.KILL_GRACE,
       });
+
+      pid = handle.pid;
+      running.add(pid);
 
       const stdout = yield* Ref.make(NOTHING_CAPTURED);
       const stderr = yield* Ref.make(NOTHING_CAPTURED);
@@ -117,8 +129,9 @@ function runned(
 export function runMachineCommand(
   command: MacShellCommand,
   shell: MacShell,
+  running: Set<number>,
 ): Effect.Effect<MacShellResult, never, ChildProcessSpawner.ChildProcessSpawner> {
-  return Effect.catch(runned(command, shell), (error) =>
+  return Effect.catch(runned(command, shell, running), (error) =>
     Effect.succeed({
       exitCode: null,
       stdout: "",

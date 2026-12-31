@@ -1,9 +1,9 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldRead, taskListStanding } from "@repo/host/held-read";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useTaskRow } from "./task-windows.js";
 
 function listLive(state: AppStateSnapshot): boolean {
@@ -25,5 +25,5 @@ export function useTaskLive(taskId: string | undefined): boolean {
     [taskId, listed],
   );
 
-  return useQuery({ ...appStateQuery, select }).data === true;
+  return useAppState(select) === true;
 }

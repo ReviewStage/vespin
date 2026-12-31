@@ -1,6 +1,8 @@
 import type { ComputerApp, ComputerApps } from "@repo/features/agent-parts";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { describe, expect, it } from "vitest";
-import { keptComputerApps } from "./chip-mark-model.js";
+import { CHIP_MARK, chipMarkOf, keptComputerApps } from "./chip-mark-model.js";
+import { GLYPH } from "./glyph.js";
 
 function appsWith(app: ComputerApp): ComputerApps {
   return {
@@ -44,5 +46,27 @@ describe("keptComputerApps", () => {
     const built = appsWith(safari("Laptop"));
 
     expect(keptComputerApps(appsWith(safari()), built)).toBe(built);
+  });
+});
+
+describe("chipMarkOf", () => {
+  const held = {
+    taskStatus: () => undefined,
+    agentModel: () => undefined,
+    managerFace: () => undefined,
+    member: () => undefined,
+    workspace: () => undefined,
+    machine: () => undefined,
+    macAppIcon: () => undefined,
+  };
+
+  const comment = { kind: ENTITY_KIND.COMMENT, agentId: "agent-1", threadId: "thread-1" } as const;
+
+  it("marks a comment on a picture by the picture, and one on a page by the comment", () => {
+    expect(chipMarkOf({ ...comment, mediaId: "media-1" }, held)).toMatchObject({
+      kind: CHIP_MARK.GLYPH,
+      glyph: GLYPH.IMAGE,
+    });
+    expect(chipMarkOf({ ...comment, pageId: "page-1" }, held)).toBeUndefined();
   });
 });

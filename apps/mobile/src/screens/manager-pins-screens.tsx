@@ -13,16 +13,15 @@ import {
   FacesAtRest,
   FEED_CARD_LOOK,
   GLYPH,
-  Screen,
   TRY_AGAIN_WORDS,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo } from "react";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useManagerPins } from "../agents/use-manager-pins.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useInboxStanding } from "../inbox/inbox-standing.js";
 import { useEntriesKept, useInboxItemsRetry } from "../inbox/use-inbox-feed.js";
@@ -105,7 +104,7 @@ export function ManagerPinsList({
   readonly views?: ManagerViews | undefined;
 }) {
   const { threads = NO_THREADS, standing, retry } = useManagerPins(id);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const { entries, inboxRead } = usePinnedEntries(id, threads, readerId);
   const inbox = useInboxStanding(inboxRead);
   const retryInbox = useInboxItemsRetry();
@@ -121,28 +120,26 @@ export function ManagerPinsList({
   return (
     <FacesAtRest>
       <AgentFeedBar agentId={id} words={PINS_TITLE} views={views} />
-      <Screen>
-        <InboxFeedList
-          sections={sections}
-          readerId={readerId}
-          workspaceId={workspaceId}
-          onOpenItem={opensNoItem}
-          onRefresh={refresh}
-          empty={
-            entries.length > 0 ? undefined : (
-              <PinsEmpty standing={standing} retry={() => void retry()} />
-            )
-          }
-          later={later}
-          removeDue={removeDue}
-          failure={
-            inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
-              ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
-              : undefined
-          }
-          look={FEED_CARD_LOOK.THREAD}
-        />
-      </Screen>
+      <InboxFeedList
+        sections={sections}
+        readerId={readerId}
+        workspaceId={workspaceId}
+        onOpenItem={opensNoItem}
+        onRefresh={refresh}
+        empty={
+          entries.length > 0 ? undefined : (
+            <PinsEmpty standing={standing} retry={() => void retry()} />
+          )
+        }
+        later={later}
+        removeDue={removeDue}
+        failure={
+          inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
+            ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
+            : undefined
+        }
+        look={FEED_CARD_LOOK.THREAD}
+      />
       {later.sheet}
     </FacesAtRest>
   );

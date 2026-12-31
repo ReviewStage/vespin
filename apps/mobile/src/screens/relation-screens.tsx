@@ -18,7 +18,6 @@ import {
 } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
   BUTTON_LOOK,
@@ -36,10 +35,10 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { SPLIT_TAB, usePickInPlace } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
@@ -137,7 +136,7 @@ export function TaskRelationScreen({
   const task = overview?.task ?? handed;
   const drawn = useWorkspaceTasksRead(task?.workspaceId);
   const writes = useTaskRelationWrites();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const [search, setSearch] = useState("");
   const closeSheet = () => router.back();
 

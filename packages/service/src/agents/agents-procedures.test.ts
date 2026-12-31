@@ -16,11 +16,12 @@ import {
   joinWorkspace,
   openAgentOnOwnTask,
   openManagerAgent,
+  openPrivateManager,
   openWorkspace,
   startTask,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
-import { AGENT_CREDENTIAL_SOURCE, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, AGENT_CREDENTIAL_SOURCE, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -28,6 +29,7 @@ import {
 } from "@repo/features/terminal-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Result } from "effect";
@@ -420,6 +422,122 @@ it.layer(SUITE)("the workspace agents list", (it) => {
           status: 404,
           ids: { error: "not-found" },
         });
+      }),
+  );
+});
+
+it.layer(SUITE)("a Manager's personal name", (it) => {
+  it.effect(
+    "is set, changed, and cleared by whoever reaches the Manager, at most 80 characters, and no stranger reads or changes it, nor does a coding agent take one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const member = yield* openGithubUser();
+        const stranger = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+
+        const call = yield* standing(
+          new Map([
+            ["Bearer owner", owner],
+            ["Bearer member", member],
+            ["Bearer stranger", stranger],
+          ]),
+          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
+        );
+
+        const named = (agentId: string, bearer: string, personalName: string | null) =>
+          Effect.map(
+            call(`/api/agents/${agentId}`, bearer, { method: "PATCH", body: { personalName } }),
+            ({ status, body }) => [status, body.agent?.personalName],
+          );
+
+        const read = (bearer: string) =>
+          Effect.map(call(`/api/agents/${manager.id}`, bearer), ({ status, body }) => [
+            status,
+            body.agent?.personalName,
+          ]);
+
+        const longest = "a".repeat(AGENT_BOUNDS.MAX_TITLE_CHARS);
+
+        expect(yield* read("Bearer owner")).toEqual([200, undefined]);
+        expect(yield* named(manager.id, "Bearer owner", "  Ada ")).toEqual([200, "Ada"]);
+        expect(yield* named(manager.id, "Bearer stranger", "Taken")).toEqual([404, undefined]);
+        expect(yield* named(manager.id, "Bearer stranger", null)).toEqual([404, undefined]);
+        expect(yield* read("Bearer stranger")).toEqual([404, undefined]);
+        expect(yield* named(manager.id, "Bearer owner", `${longest}a`)).toEqual([400, undefined]);
+        expect(yield* read("Bearer member")).toEqual([200, "Ada"]);
+        expect(yield* named(manager.id, "Bearer member", longest)).toEqual([200, longest]);
+        expect(yield* named(manager.id, "Bearer owner", null)).toEqual([200, undefined]);
+        expect(yield* named(manager.id, "Bearer owner", "Grace")).toEqual([200, "Grace"]);
+        expect(yield* named(manager.id, "Bearer owner", "   ")).toEqual([200, undefined]);
+        expect(yield* read("Bearer owner")).toEqual([200, undefined]);
+        expect(yield* named(coder, "Bearer owner", "Ada")).toEqual([400, undefined]);
+      }),
+  );
+});
+
+it.layer(SUITE)("a manager's background", (it) => {
+  it.effect(
+    "is set, changed, and cleared by whoever reaches the manager, is one of the known kinds, and no stranger reads or changes it, nor a teammate a private manager's, nor does a coding agent take one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const member = yield* openGithubUser();
+        const stranger = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
+        yield* openWorkspace(stranger);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const closed = yield* openPrivateManager(owner, workspaceId);
+        const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+
+        const call = yield* standing(
+          new Map([
+            ["Bearer owner", owner],
+            ["Bearer member", member],
+            ["Bearer stranger", stranger],
+          ]),
+          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
+        );
+
+        const drawn = (agentId: string, bearer: string, background: { kind: string } | null) =>
+          Effect.map(
+            call(`/api/agents/${agentId}`, bearer, { method: "PATCH", body: { background } }),
+            ({ status, body }) => [status, body.agent?.background],
+          );
+
+        const read = (agentId: string, bearer: string) =>
+          Effect.map(call(`/api/agents/${agentId}`, bearer), ({ status, body }) => [
+            status,
+            body.agent?.background,
+          ]);
+
+        const wash = { kind: MANAGER_BACKGROUND_KIND.WASH };
+        const aurora = { kind: MANAGER_BACKGROUND_KIND.AURORA };
+
+        expect(yield* read(manager.id, "Bearer owner")).toEqual([200, undefined]);
+        expect(yield* drawn(manager.id, "Bearer owner", wash)).toEqual([200, wash]);
+        expect(yield* drawn(manager.id, "Bearer stranger", aurora)).toEqual([404, undefined]);
+        expect(yield* drawn(manager.id, "Bearer stranger", null)).toEqual([404, undefined]);
+        expect(yield* read(manager.id, "Bearer stranger")).toEqual([404, undefined]);
+        expect(yield* drawn(manager.id, "Bearer owner", { kind: "later" })).toEqual([
+          400,
+          undefined,
+        ]);
+        expect(yield* read(manager.id, "Bearer member")).toEqual([200, wash]);
+        expect(yield* drawn(manager.id, "Bearer member", aurora)).toEqual([200, aurora]);
+        expect(yield* drawn(manager.id, "Bearer owner", null)).toEqual([200, undefined]);
+        expect(yield* read(manager.id, "Bearer owner")).toEqual([200, undefined]);
+
+        expect(yield* drawn(closed.id, "Bearer owner", wash)).toEqual([200, wash]);
+        expect(yield* drawn(closed.id, "Bearer member", aurora)).toEqual([404, undefined]);
+        expect(yield* read(closed.id, "Bearer member")).toEqual([404, undefined]);
+        expect(yield* read(closed.id, "Bearer owner")).toEqual([200, wash]);
+
+        expect(yield* drawn(coder, "Bearer owner", wash)).toEqual([400, undefined]);
       }),
   );
 });

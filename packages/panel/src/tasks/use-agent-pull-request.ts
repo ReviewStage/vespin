@@ -7,6 +7,7 @@ import { useCallback, useMemo } from "react";
 import { useShownWhileKept } from "../kept-pool.js";
 import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { type DockedPullRequest, dockedPullRequests } from "./agent-model.js";
 
 export interface AgentPublished {
   readonly published: AgentPullRequestAnswer | undefined;
@@ -35,6 +36,25 @@ export function useAgentPullRequest(input: {
   const held = useQuery(pullRequestPublishedQuery(reads ? agentId : undefined)).data;
 
   return useMemo(() => ({ published: publishedOf(held, known) }), [held, known]);
+}
+
+const NONE_DOCKED: readonly DockedPullRequest[] = [];
+
+export function useDockedPullRequests(
+  published: AgentPullRequestAnswer | undefined,
+  agentId: string,
+  taskId: string | null,
+): readonly DockedPullRequest[] {
+  const listed = useTaskListRow(useTaskListCollections().taskPullRequests, taskId ?? undefined);
+
+  const docked = useMemo(
+    () => dockedPullRequests(published, listed?.pullRequests ?? [], agentId),
+    [published, listed, agentId],
+  );
+
+  const drawn = docked.length > 1 || (published !== undefined && published.pullRequest !== null);
+
+  return drawn ? docked : NONE_DOCKED;
 }
 
 const NO_PULL_REQUESTS: ReadonlyMap<string, AgentPullRequest> = new Map();

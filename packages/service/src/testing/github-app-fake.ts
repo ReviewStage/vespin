@@ -5,6 +5,7 @@ import { noteGitHubRepositories } from "@repo/database/models/github-repositorie
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
 import { account } from "@repo/database/schemas/auth";
+import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { workspaceRepository } from "@repo/database/schemas/workspace-repository";
 import { openAccount } from "@repo/database/testing";
 import { GITHUB_REPOSITORY_SELECTION } from "@repo/features/github-repositories-wire";
@@ -13,6 +14,7 @@ import { type GitHubHold, GitHubHoldStore, type GitHubRateScope } from "@repo/gi
 import { fakeHttpClient, fakeHttpClientLayer } from "@repo/wire/testing";
 import { symmetricEncrypt } from "better-auth/crypto";
 import Bottleneck from "bottleneck";
+import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Redacted, Result } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
@@ -587,6 +589,13 @@ export const connectWorkspaceGitHub = (organizationId: string, installation: Ins
           target: [workspaceRepository.organizationId, workspaceRepository.githubRepositoryId],
           set: { appCheckedAt: new Date(0) },
         }),
+    );
+
+    yield* Database.use((db) =>
+      db
+        .update(githubInstallation)
+        .set({ appChecksCarriedAt: new Date(0) })
+        .where(eq(githubInstallation.installationId, installation.id)),
     );
 
     return linked;

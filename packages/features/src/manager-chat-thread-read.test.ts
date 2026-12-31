@@ -6,7 +6,9 @@ import {
   heldThreadRead,
   openedEarlierOf,
   THREAD_ASK_SEAT,
+  THREAD_LANDING,
   threadAskSeat,
+  threadLandingOf,
   threadLineMessage,
 } from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
@@ -121,6 +123,18 @@ describe("heldThreadRead", () => {
     expect(heldThreadRead(MANAGER, ROOT.id, [settling], [listed])?.before).toBe(HELD_GAP);
   });
 
+  it("holds a thread whole beside a withdraw note its root counts, and short beside an answer its root leaves out", () => {
+    const withdrawn = said(5, { threadRoot: ROOT.id, settlesAsk: true });
+    const answer = { ...withdrawn, authorKind: MANAGER_CHAT_AUTHOR.PERSON };
+
+    const beside = (settling: ManagerChatLiveMessage) =>
+      heldThreadRead(MANAGER, ROOT.id, [settling, REPLY, counted(2)], undefined);
+
+    expect(beside(withdrawn)?.before).toBeUndefined();
+    expect(beside(withdrawn)?.messages).toEqual([REPLY]);
+    expect(beside(answer)?.before).toBe(HELD_GAP);
+  });
+
   it("holds nothing of a thread neither read names, or of another Manager's", () => {
     expect(heldThreadRead("manager-2", ROOT.id, [], [CARD])).toBeUndefined();
   });
@@ -177,5 +191,19 @@ describe("openedEarlierOf", () => {
       [REPLY.id, MANAGER],
       [later.id, MANAGER],
     ]);
+  });
+});
+
+describe("threadLandingOf", () => {
+  it("reveals a message as soon as it is drawn, before the thread's read lands", () => {
+    expect(threadLandingOf(true, undefined)).toEqual({ kind: THREAD_LANDING.REVEAL });
+  });
+
+  it("seeks a message in older replies only once the thread's read is live", () => {
+    expect(threadLandingOf(false, undefined)).toBeUndefined();
+    expect(threadLandingOf(false, { before: 12 })).toEqual({
+      kind: THREAD_LANDING.SEEK,
+      before: 12,
+    });
   });
 });

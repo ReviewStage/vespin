@@ -172,7 +172,7 @@ function ManagerMark({ manager }: { manager: ListedAgent }): React.JSX.Element {
 
 type UseRunNowResult = { readonly running: boolean; readonly run: () => void };
 
-function useRunNow(automationId: string): UseRunNowResult {
+export function useRunNow(automationId: string): UseRunNowResult {
   const runAutomation = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
 
   const run = () => {
@@ -194,7 +194,7 @@ function useRunNow(automationId: string): UseRunNowResult {
   return { running: runAutomation.isPending, run };
 }
 
-function useTakeOver(
+export function useTakeOver(
   automation: AutomationSummary,
   workspace: Workspace | undefined,
   onTakeOver: () => Promise<AutomationWriteAnswer>,

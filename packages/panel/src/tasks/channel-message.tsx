@@ -9,7 +9,6 @@ import { TIME_LOOK } from "@repo/features/time-look";
 import {
   ChevronRightIcon,
   type ContextMenuProps,
-  MessageActions,
   MessageFrame,
   MetaReason,
   type MetaReasonValue,
@@ -22,6 +21,7 @@ import {
 import { GLYPH, PencilLineIcon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { MessageActions } from "../ai-elements/message.js";
 import { Time } from "../time.js";
 import { EditedMark, type EditHistory } from "./edit-history.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
@@ -80,6 +80,7 @@ export function ChannelMessage({
   mark,
   continues = false,
   open = false,
+  asks = false,
   actions,
   contextMenu,
   held = false,
@@ -103,6 +104,7 @@ export function ChannelMessage({
   mark?: ReactNode;
   continues?: boolean | undefined;
   open?: boolean | undefined;
+  asks?: boolean | undefined;
   actions?: ReactNode;
   contextMenu?: ContextMenuProps | undefined;
   held?: boolean | undefined;
@@ -130,6 +132,7 @@ export function ChannelMessage({
       data-reminded={later?.standing === LATER_MARK.DUE ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
+      data-asks={asks ? "" : undefined}
       data-pinned={pinned === undefined ? undefined : ""}
       data-message-id={messageId}
     >

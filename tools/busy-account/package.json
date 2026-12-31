@@ -8,6 +8,8 @@
     "seed": "tsx seed.ts",
     "serve": "tsx serve.ts",
     "budgets": "tsx budgets.ts",
+    "opens": "tsx opens.ts",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

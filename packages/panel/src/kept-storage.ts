@@ -30,16 +30,6 @@ export function writeKept<A>(key: string, schema: Schema.Codec<A, string>, value
   }
 }
 
-export function writeKeptText(key: string, text: string): boolean {
-  try {
-    window.localStorage.setItem(key, text);
-
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function forgetKept(key: string): void {
   try {
     window.localStorage.removeItem(key);

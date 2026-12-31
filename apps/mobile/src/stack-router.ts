@@ -1,8 +1,10 @@
-import { Array as Arr, Option, Predicate, Schema } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import type { NativeStackNavigatorProps, NavigationAction, NavigationState } from "expo-router";
 
 const PUSH_ACTION = "PUSH";
 const INTERNAL_PARAM_PREFIX = "__internal_";
+const THREAD_ROUTE = "agents/[id]/thread/[root]";
+export const LANDING_PARAM = "landing";
 
 type ParamMap = { readonly [key: string]: ParamValue };
 
@@ -10,7 +12,7 @@ type ParamValue = string | number | boolean | null | undefined | readonly ParamV
 
 type ShallowState = {
   readonly index?: number | undefined;
-  readonly routes: readonly unknown[];
+  readonly routes: readonly ShallowRoute[];
 };
 
 type ShallowRoute = {
@@ -21,32 +23,12 @@ type ShallowRoute = {
 
 type StackRouterOverride = NonNullable<NativeStackNavigatorProps["UNSTABLE_router"]>;
 
-const paramValueSchema: Schema.Codec<ParamValue> = Schema.suspend(() =>
-  Schema.Union([
-    Schema.String,
-    Schema.Number,
-    Schema.Boolean,
-    Schema.Null,
-    Schema.Undefined,
-    Schema.Array(paramValueSchema),
-    Schema.Record(Schema.String, paramValueSchema),
-  ]),
-);
-
-const paramMapSchema: Schema.Codec<ParamMap> = Schema.Record(Schema.String, paramValueSchema);
-
-const shallowStateSchema: Schema.Codec<ShallowState> = Schema.Struct({
-  index: Schema.optional(Schema.Number),
-  routes: Schema.Array(Schema.Unknown),
-});
-
-const shallowRouteSchema: Schema.Codec<ShallowRoute> = Schema.Struct({
-  name: Schema.String,
-  params: Schema.optional(paramMapSchema),
-  state: Schema.optional(shallowStateSchema),
-});
-
-const decodeShallowRoute = Schema.decodeUnknownOption(shallowRouteSchema);
+function shallowRouteOf(
+  route: NavigationState["routes"][number] | NavigationAction["payload"],
+): ShallowRoute | undefined {
+  // SAFETY: a named route is the router's own, in its state or its PUSH payload, whose params come from a URL or `router.push`.
+  return route !== undefined && "name" in route ? (route as ShallowRoute) : undefined;
+}
 
 function isParamList(value: ParamValue): value is readonly ParamValue[] {
   return Arr.isArray(value);
@@ -92,9 +74,7 @@ function paramMapsEqual(left: ParamMap | undefined, right: ParamMap | undefined)
 function focusedChild(state: ShallowState | undefined): ShallowRoute | undefined {
   if (state === undefined || state.routes.length === 0) return undefined;
 
-  return Option.getOrUndefined(
-    decodeShallowRoute(state.routes[state.index ?? state.routes.length - 1]),
-  );
+  return state.routes[state.index ?? state.routes.length - 1];
 }
 
 function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
@@ -114,26 +94,57 @@ function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
   return sameRouteTarget(currentChild, targetChild);
 }
 
-export function isDuplicatePush(state: NavigationState, action: NavigationAction): boolean {
-  if (action.type !== PUSH_ACTION) return false;
+type StandingPush = { readonly current: ShallowRoute; readonly target: ShallowRoute };
 
-  if (action.target !== undefined && action.target !== state.key) return false;
+function standingPushOf(
+  state: NavigationState,
+  action: NavigationAction,
+): StandingPush | undefined {
+  if (action.type !== PUSH_ACTION) return undefined;
+
+  if (action.target !== undefined && action.target !== state.key) return undefined;
 
   const top = state.routes[state.index];
 
-  if (top === undefined) return false;
+  if (top === undefined) return undefined;
 
-  const current = Option.getOrUndefined(decodeShallowRoute(top));
-  const target = Option.getOrUndefined(decodeShallowRoute(action.payload));
+  const current = shallowRouteOf(top);
+  const target = shallowRouteOf(action.payload);
 
-  if (current === undefined || target === undefined) return false;
+  return current === undefined || target === undefined ? undefined : { current, target };
+}
 
-  return sameRouteTarget(current, target);
+export function isDuplicatePush(state: NavigationState, action: NavigationAction): boolean {
+  const push = standingPushOf(state, action);
+
+  return push !== undefined && sameRouteTarget(push.current, push.target);
+}
+
+function openThreadParams(state: NavigationState, action: NavigationAction): ParamMap | undefined {
+  const push = standingPushOf(state, action);
+
+  if (push === undefined) return undefined;
+  const { current, target } = push;
+
+  return current.name === THREAD_ROUTE &&
+    target.name === THREAD_ROUTE &&
+    current.params?.["id"] === target.params?.["id"] &&
+    current.params?.["root"] === target.params?.["root"]
+    ? { ...target.params, [LANDING_PARAM]: `${Number(current.params?.[LANDING_PARAM] ?? 0) + 1}` }
+    : undefined;
 }
 
 export const deduplicatePushRouter: StackRouterOverride = (original) => ({
   getStateForAction(state, action, options) {
     const top = state.routes[state.index];
+
+    const params = openThreadParams(state, action);
+
+    if (top !== undefined && params !== undefined) {
+      const routes = state.routes.map((route) => (route === top ? { ...top, params } : route));
+
+      return { state: { ...state, routes }, affectedRouteKey: top.key };
+    }
 
     if (top !== undefined && isDuplicatePush(state, action)) {
       return { state, affectedRouteKey: top.key };

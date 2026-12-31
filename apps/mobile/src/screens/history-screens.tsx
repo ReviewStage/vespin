@@ -20,7 +20,6 @@ import {
 import { dayAndTimeText } from "@repo/features/time-format";
 import { loadingWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -29,7 +28,6 @@ import {
   GLYPH,
   LIST_LOOK,
   ListSection,
-  LOADING_ROW_LOOK,
   LoadingRow,
   type LongPressGroup,
   ROW_ACTION_TONE,
@@ -43,11 +41,11 @@ import {
   type VersionWriter,
   WordsRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -166,7 +164,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
   const keeping = useKeeping();
   const restoreVersion = useRestoreVersion(id);
   const task = useTaskOverview(id)?.task;
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const linkStep = task === undefined ? undefined : linkWorkspaceStep(task.workspaceId, workspaces);
 
   const versionMenu = (seq: number, current: boolean): readonly LongPressGroup[] => {
@@ -258,7 +256,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
             )}
           </RowForEach>
           {earlier !== undefined && history.older === HISTORY_READ.READING ? (
-            <LoadingRow words={loadingWords("older versions")} look={LOADING_ROW_LOOK.LIST_END} />
+            <LoadingRow words={loadingWords("older versions")} />
           ) : null}
         </ListSection>
       </RowList>

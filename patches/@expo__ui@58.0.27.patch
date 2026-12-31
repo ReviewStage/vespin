@@ -515,6 +515,78 @@ index 96ca69155a7770d5e8f9096b1ce27e8e294f8dda..359e37f7c1eef95d8eec3a58bd464ca8
  export * from './List';
  export * from './Menu';
  export * from './NavigationDestination';
+diff --git a/build/swift-ui/modifiers/searchable.d.ts b/build/swift-ui/modifiers/searchable.d.ts
+index 48c28f0beabf7d2591f26a594b2db49211c64da0..2c77f24f5614ac258eb883663970efaa2680fcc7 100644
+--- a/build/swift-ui/modifiers/searchable.d.ts
++++ b/build/swift-ui/modifiers/searchable.d.ts
+@@ -10,6 +10,14 @@ import { type ObservableState } from '../../State';
+  *   `automatic` on macOS and tvOS.
+  */
+ export type SearchFieldPlacement = 'automatic' | 'toolbar' | 'sidebar' | 'navigationBarDrawer';
++/**
++ * The display mode of a search field placed in the navigation bar drawer.
++ *
++ * - `automatic`: The search field hides when the user scrolls the content, and appears when the
++ *   user pulls the content down.
++ * - `always`: The search field is always visible.
++ */
++export type NavigationBarDrawerDisplayMode = 'automatic' | 'always';
+ /**
+  * Marks this view as searchable, which configures the display of a search field.
+  *
+@@ -17,8 +25,13 @@ export type SearchFieldPlacement = 'automatic' | 'toolbar' | 'sidebar' | 'naviga
+  *   created with `useNativeState`.
+  * @param options.placement - The preferred placement of the search field within the containing
+  *   view hierarchy. Defaults to `automatic`.
++ * @param options.displayMode - The display mode of the search field when `placement` is
++ *   `navigationBarDrawer`. Use `always` to keep the search field visible under a large navigation
++ *   title. Has no effect for other placements. Defaults to `automatic`.
+  * @param options.prompt - The prompt of the search field, which provides users with guidance on
+  *   what to search for.
++ * @param options.isPresented - Whether the search is open. An `ObservableState<boolean>` created with
++ *   `useNativeState`, which also follows the user opening and closing it. Requires iOS 17.0.
+  * @param options.onChange - Fires on the JS thread when the user edits or clears the search field.
+  *   It does not fire for values written from JavaScript.
+  *
+@@ -51,7 +64,9 @@ export type SearchFieldPlacement = 'automatic' | 'toolbar' | 'sidebar' | 'naviga
+  */
+ export declare const searchable: (text: ObservableState<string>, options?: {
+     placement?: SearchFieldPlacement;
++    displayMode?: NavigationBarDrawerDisplayMode;
+     prompt?: string;
++    isPresented?: ObservableState<boolean>;
+     onChange?: (text: string) => void;
+ }) => import("./createModifier").ModifierConfig;
+ /**
+diff --git a/build/swift-ui/modifiers/searchable.js b/build/swift-ui/modifiers/searchable.js
+index dcb40142ca261dac3de87de3d0aafa7183c7dc87..b6e177e606a0b87982076e79dfa34fa785fdacbc 100644
+--- a/build/swift-ui/modifiers/searchable.js
++++ b/build/swift-ui/modifiers/searchable.js
+@@ -7,8 +7,13 @@ import { createModifier, createModifierWithEventListener } from './createModifie
+  *   created with `useNativeState`.
+  * @param options.placement - The preferred placement of the search field within the containing
+  *   view hierarchy. Defaults to `automatic`.
++ * @param options.displayMode - The display mode of the search field when `placement` is
++ *   `navigationBarDrawer`. Use `always` to keep the search field visible under a large navigation
++ *   title. Has no effect for other placements. Defaults to `automatic`.
+  * @param options.prompt - The prompt of the search field, which provides users with guidance on
+  *   what to search for.
++ * @param options.isPresented - Whether the search is open. An `ObservableState<boolean>` created with
++ *   `useNativeState`, which also follows the user opening and closing it. Requires iOS 17.0.
+  * @param options.onChange - Fires on the JS thread when the user edits or clears the search field.
+  *   It does not fire for values written from JavaScript.
+  *
+@@ -42,7 +47,9 @@ import { createModifier, createModifierWithEventListener } from './createModifie
+     const params = {
+         text: getStateId(text),
+         placement: options?.placement,
+-        prompt: options?.prompt
++        displayMode: options?.displayMode,
++        prompt: options?.prompt,
++        isPresented: getStateId(options?.isPresented)
+     };
+     const onChange = options?.onChange;
+     if (onChange) {
 diff --git a/ios/ContentUnavailableView.swift b/ios/ContentUnavailableView.swift
 index 56dc559f87456e0b6b86f1b91529d9395d4c6a61..495964269db54444a1344d045cb893a4d2acfa67 100644
 --- a/ios/ContentUnavailableView.swift
@@ -1034,6 +1106,130 @@ index 46d8585e2886489f2af7d7c8b523769d691e126c..b22aa5687fbbbfe29bab822b92f21265
      )
    }
  }
+diff --git a/ios/Modifiers/SearchableModifier.swift b/ios/Modifiers/SearchableModifier.swift
+index eda660277e99392dc5af60110d5148c10ffe058d..42328a43f67368fde27c525b3c9147baac4f5f37 100644
+--- a/ios/Modifiers/SearchableModifier.swift
++++ b/ios/Modifiers/SearchableModifier.swift
+@@ -9,7 +9,7 @@ internal enum SearchFieldPlacementType: String, Enumerable {
+   case sidebar
+   case navigationBarDrawer
+ 
+-  var toSearchFieldPlacement: SearchFieldPlacement {
++  func toSearchFieldPlacement(displayMode: NavigationBarDrawerDisplayModeType) -> SearchFieldPlacement {
+     switch self {
+     case .automatic:
+       return .automatic
+@@ -27,7 +27,7 @@ internal enum SearchFieldPlacementType: String, Enumerable {
+ #endif
+     case .navigationBarDrawer:
+ #if os(iOS)
+-      return .navigationBarDrawer
++      return .navigationBarDrawer(displayMode: displayMode.toNavigationBarDrawerDisplayMode)
+ #else
+       return .automatic
+ #endif
+@@ -35,10 +35,28 @@ internal enum SearchFieldPlacementType: String, Enumerable {
+   }
+ }
+ 
++internal enum NavigationBarDrawerDisplayModeType: String, Enumerable {
++  case automatic
++  case always
++
++#if os(iOS)
++  var toNavigationBarDrawerDisplayMode: SearchFieldPlacement.NavigationBarDrawerDisplayMode {
++    switch self {
++    case .automatic:
++      return .automatic
++    case .always:
++      return .always
++    }
++  }
++#endif
++}
++
+ internal struct SearchableModifier: ViewModifier, Record {
+   @Field var text: ObservableState?
+   @Field var placement: SearchFieldPlacementType = .automatic
++  @Field var displayMode: NavigationBarDrawerDisplayModeType = .automatic
+   @Field var prompt: String?
++  @Field var isPresented: ObservableState?
+   var eventDispatcher: EventDispatcher?
+ 
+   init() {}
+@@ -54,7 +72,9 @@ internal struct SearchableModifier: ViewModifier, Record {
+       SearchableWrapper(
+         state: text,
+         placement: placement,
++        displayMode: displayMode,
+         prompt: prompt,
++        isPresented: isPresented,
+         eventDispatcher: eventDispatcher
+       ) {
+         content
+@@ -68,7 +88,9 @@ internal struct SearchableModifier: ViewModifier, Record {
+ private struct SearchableWrapper<C: View>: View {
+   @ObservedObject var state: ObservableState
+   let placement: SearchFieldPlacementType
++  let displayMode: NavigationBarDrawerDisplayModeType
+   let prompt: String?
++  let isPresented: ObservableState?
+   let eventDispatcher: EventDispatcher?
+   @ViewBuilder let content: () -> C
+ 
+@@ -85,10 +107,50 @@ private struct SearchableWrapper<C: View>: View {
+         eventDispatcher?(["searchable": ["text": newValue]])
+       }
+     )
++    let searchFieldPlacement = placement.toSearchFieldPlacement(displayMode: displayMode)
++#if os(iOS)
++    if #available(iOS 17.0, *), let isPresented {
++      PresentedSearch(
++        isPresented: isPresented,
++        text: query,
++        placement: searchFieldPlacement,
++        prompt: prompt,
++        content: content
++      )
++    } else {
++      search(query, placement: searchFieldPlacement)
++    }
++#else
++    search(query, placement: searchFieldPlacement)
++#endif
++  }
++
++  @ViewBuilder
++  private func search(_ query: Binding<String>, placement searchFieldPlacement: SearchFieldPlacement) -> some View {
+     if let prompt {
+-      content().searchable(text: query, placement: placement.toSearchFieldPlacement, prompt: prompt)
++      content().searchable(text: query, placement: searchFieldPlacement, prompt: prompt)
+     } else {
+-      content().searchable(text: query, placement: placement.toSearchFieldPlacement)
++      content().searchable(text: query, placement: searchFieldPlacement)
+     }
+   }
+ }
++
++#if os(iOS)
++@available(iOS 17.0, *)
++private struct PresentedSearch<C: View>: View {
++  @ObservedObject var isPresented: ObservableState
++  let text: Binding<String>
++  let placement: SearchFieldPlacement
++  let prompt: String?
++  @ViewBuilder let content: () -> C
++
++  var body: some View {
++    content().searchable(
++      text: text,
++      isPresented: isPresented.binding(false),
++      placement: placement,
++      prompt: prompt.map { Text(verbatim: $0) }
++    )
++  }
++}
++#endif
 diff --git a/ios/Modifiers/View+ModifierArray.swift b/ios/Modifiers/View+ModifierArray.swift
 index c88003a444c8f5bd75b505cedf1d9abdb4c927e7..36f294f1ddc05b21b8c69665d23c5a00da083df6 100644
 --- a/ios/Modifiers/View+ModifierArray.swift
@@ -1133,6 +1329,146 @@ index 07a856574df36a69b802bd483caf4e33ae05a976..8954a4e52da3a47852d08bb9942c702e
      case "foregroundColor":
        guard let modifier = try? ForegroundColorModifier(from: params, appContext: appContext),
              let color = modifier.color else { return text }
+diff --git a/ios/RNHostView.swift b/ios/RNHostView.swift
+index f2d5a184732bc9027e801f76d97654d4b83501af..a108f3d7d5c762e25a4340fa8e44f7bf78cd0632 100644
+--- a/ios/RNHostView.swift
++++ b/ios/RNHostView.swift
+@@ -80,7 +80,7 @@ struct RNHostView: ExpoSwiftUI.View {
+         vertical: props.matchContentsVertical,
+         shadowNodeProxy: props.shadowNodeProxy
+       ) {
+-        Children()
++        HostedChildren()
+       }
+     } else if matchesContents {
+       // No hosted UIView (a pure SwiftUI child, e.g. Text/Image). Render it at its
+@@ -93,12 +93,32 @@ struct RNHostView: ExpoSwiftUI.View {
+       // surrounding SwiftUI container - e.g. a spurious empty row in a `Form`'s `Section`.
+       EmptyView()
+     } else {
+-      Children()
++      HostedChildren()
+         .frame(maxWidth: .infinity, maxHeight: .infinity)
+         .modifier(ReportSizeToYogaNodeModifier(shadowNodeProxy: props.shadowNodeProxy))
+     }
+   }
+ 
++  // Draws hosted views through `HostedReactView` (patched), not the core's `UIViewHost`.
++  @ViewBuilder
++  private func HostedChildren() -> some View { // swiftlint:disable:this identifier_name
++    #if os(macOS)
++    Children()
++    #else
++    ForEach(props.children ?? [], id: \.childIdentity) { child in
++      if let view = child.uiView {
++        let identity = child.childIdentity
++        HostedReactView(view: view, isMounted: { [weak props = self.props] in
++          props?.children?.contains { $0.childIdentity == identity } ?? false
++        })
++      } else {
++        let view: any View = child.childView
++        AnyView(view)
++      }
++    }
++    #endif
++  }
++
+   private var matchesContents: Bool {
+     props.matchContentsHorizontal || props.matchContentsVertical
+   }
+@@ -108,6 +128,92 @@ struct RNHostView: ExpoSwiftUI.View {
+   }
+ }
+ 
++#if !os(macOS)
++// SwiftUI can make several containers for one child, such as one it only measures. The view can be
++// in only one, so the container that appears in a window takes it (patched). This is expo/expo#52910,
++// which `expo-modules-core` has from 58.1.0: remove it, and draw `Children()` again, on that version.
++private struct HostedReactView: SwiftUI.View {
++  let view: UIView
++  let isMounted: () -> Bool
++  @State private var appearance = HostedAppearance()
++
++  var body: some SwiftUI.View {
++    HostedReactViewRepresentable(view: view, isMounted: isMounted, appearance: appearance)
++      .onAppear { appearance.isAppeared = true }
++      .onDisappear { appearance.isAppeared = false }
++  }
++}
++
++@MainActor
++private final class HostedAppearance {
++  weak var container: HostedReactViewContainer?
++  var isAppeared = false {
++    didSet { container?.takeViewIfShown() }
++  }
++}
++
++private struct HostedReactViewRepresentable: UIViewRepresentable {
++  let view: UIView
++  let isMounted: () -> Bool
++  let appearance: HostedAppearance
++
++  func makeUIView(context: Context) -> HostedReactViewContainer {
++    let container = HostedReactViewContainer(hostedView: view, isMounted: isMounted, appearance: appearance)
++    appearance.container = container
++    if view.superview == nil {
++      container.addSubview(view)
++    }
++    return container
++  }
++
++  func updateUIView(_ container: HostedReactViewContainer, context: Context) {}
++}
++
++// SwiftUI changes the view it is handed, even after teardown, so it gets this one, not React's.
++private final class HostedReactViewContainer: UIView {
++  private weak var hostedView: UIView?
++  private let isMounted: () -> Bool
++  private let appearance: HostedAppearance
++
++  init(hostedView: UIView, isMounted: @escaping () -> Bool, appearance: HostedAppearance) {
++    self.hostedView = hostedView
++    self.isMounted = isMounted
++    self.appearance = appearance
++    super.init(frame: .zero)
++  }
++
++  @available(*, unavailable)
++  required init?(coder: NSCoder) {
++    fatalError("init(coder:) has not been implemented")
++  }
++
++  override func didMoveToWindow() {
++    super.didMoveToWindow()
++    takeViewIfShown()
++  }
++
++  func takeViewIfShown() {
++    guard let hostedView, window != nil, hostedView.superview !== self,
++      appearance.isAppeared || hostedView.superview == nil, isMounted() else {
++      return
++    }
++    addSubview(hostedView)
++    if !bounds.isEmpty {
++      hostedView.frame = bounds
++    }
++  }
++
++  override func layoutSubviews() {
++    super.layoutSubviews()
++    // Zero bounds are passing, at the first layout and at teardown, so React's view never takes them.
++    guard let hostedView, hostedView.superview === self, !bounds.isEmpty, hostedView.frame != bounds else {
++      return
++    }
++    hostedView.frame = bounds
++  }
++}
++#endif
++
+ // Publishes where SwiftUI placed this view inside its `Host`, so `measure()` reports the position
+ // the hosted content actually occupies.
+ private struct PublishContentOriginModifier: ViewModifier {
 diff --git a/ios/TextView.swift b/ios/TextView.swift
 index 7dfe0a9dc9fafb625067dbb29f80d82f767d63e1..9eb20278d5d7a09e450879a3044bbe8d76a0b4b2 100644
 --- a/ios/TextView.swift

@@ -40,7 +40,9 @@ function boundParts<Read extends AnyLiveRead>(
   const client = presentedClient(request.headers)?.platform ?? UNNAMED_CLIENT;
 
   if (read.delta !== undefined && (sync !== undefined || page !== undefined)) {
-    return liveDeltaParts(read, bound, { sync, page }, client);
+    const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
+
+    return liveDeltaParts(read, bound, { sync, page, unheld }, client);
   }
 
   if (read.cursor !== undefined) {

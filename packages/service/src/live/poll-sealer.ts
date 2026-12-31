@@ -44,8 +44,17 @@ function sealedSql(statement: LiveStatement): string {
 
 const PRESENT_COLUMN = "_live_present";
 
-function rowsSql(statement: LiveStatement): string {
+export function rowsSql(statement: LiveStatement): string {
   return `select case when row_number() over () = 1 then ${SNAPSHOT} end as "${SNAPSHOT_COLUMN}", live_rows.* from (select 1) as live_seal left join (select true as "${PRESENT_COLUMN}", live_statement.* from ${subqueryOf(statement)} as live_statement) as live_rows on true`;
+}
+
+export function sealedAt<Read extends object>(now: number, read: Read) {
+  return {
+    capability: LIVE_POLL_URL,
+    queryFingerprint: LIVE_POLL_URL,
+    expiresAt: now,
+    ...read,
+  };
 }
 
 export function pollSealer(sql: SqlClient.SqlClient): LiveSealer {
@@ -65,14 +74,7 @@ export function pollSealer(sql: SqlClient.SqlClient): LiveSealer {
       Effect.flatMap(({ rows, now }) => {
         const read = readOf(rows);
 
-        return read === undefined
-          ? Effect.fail(refused())
-          : Effect.succeed({
-              capability: LIVE_POLL_URL,
-              queryFingerprint: LIVE_POLL_URL,
-              expiresAt: now,
-              ...read,
-            });
+        return read === undefined ? Effect.fail(refused()) : Effect.succeed(sealedAt(now, read));
       }),
     );
 

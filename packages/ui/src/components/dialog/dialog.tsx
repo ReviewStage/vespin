@@ -52,6 +52,7 @@ export type DialogRole = (typeof DIALOG_ROLE)[keyof typeof DIALOG_ROLE];
 export const DIALOG_SIZE = {
   CONFIRM: "confirm",
   WIDE: "wide",
+  MESSAGE: "message",
   COMPOSER: "composer",
   MEDIA: "media",
   WINDOW: "window",
@@ -95,6 +96,7 @@ const DISMISSAL: ReadonlySet<DialogRoot.ChangeEventReason> = new Set([
 const CARD_LOOK = [
   "ui-dialog focus:outline-none",
   "data-[size=wide]:w-dialog-wide data-[size=wide]:gap-block-gap",
+  "data-[size=message]:w-dialog-message data-[size=message]:gap-block-gap",
   "data-[size=composer]:w-dialog-composer data-[size=composer]:gap-3",
   "room-narrow:data-[size=composer]:-ml-dialog-reach room-narrow:data-[size=composer]:-mr-dialog-reach room-narrow:data-[size=composer]:w-dialog-composer-reach room-narrow:data-[size=composer]:pt-card-inset-snug room-narrow:data-[size=composer]:pr-card-inset-snug room-narrow:data-[size=composer]:pb-card-inset-snug room-narrow:data-[size=composer]:pl-card-inset-snug",
   "data-[size=media]:w-auto data-[size=media]:min-w-dialog-media-min data-[size=media]:max-w-dialog-media-max data-[size=media]:gap-0 data-[size=media]:overflow-hidden data-[size=media]:p-0",
@@ -122,6 +124,19 @@ const COLUMN =
 const VEIL_ATTRIBUTE = "data-dialog-veil";
 
 export const DIALOG_VEIL = { [VEIL_ATTRIBUTE]: "" } as const;
+
+const DIALOG_ROOM = '[data-slot="dialog-viewport"]';
+
+export function dialogRoomOf(within: Element | null): HTMLElement | null {
+  return within?.closest<HTMLElement>(DIALOG_ROOM) ?? null;
+}
+
+export function isDialogVeil(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    (target.hasAttribute(VEIL_ATTRIBUTE) || target.matches(DIALOG_ROOM))
+  );
+}
 
 export function DialogCard({
   hug = false,
@@ -592,6 +607,7 @@ export function Dialog({
         className={CARD_LOOK}
         data-size={size}
         data-dropping={dropping}
+        data-leaving={!open}
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy ?? titleId}

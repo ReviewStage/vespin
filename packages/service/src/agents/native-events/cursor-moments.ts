@@ -1,6 +1,9 @@
 import {
   CURSOR_KEY_REFUSED,
   CURSOR_MODEL_CALL,
+  CURSOR_PLAN_REQUIRED,
+  CURSOR_TASK_ANSWER_KEYS,
+  CURSOR_TOOL_OF,
   parseMcpToolName,
   RUNNER_END,
 } from "@repo/agent-runner/protocol";
@@ -13,7 +16,6 @@ import type { ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
-import { CURSOR_PLAN_REQUIRED } from "../../providers/cursor-models.js";
 import {
   NATIVE_MOMENT,
   type NativeHeld,
@@ -64,32 +66,6 @@ const RESULT_ERROR = "error";
 const MCP_CALL = "mcp";
 
 const CUSTOM_TOOLS_SERVER = "custom-user-tools";
-
-const TASK_ANSWER_KEYS = [
-  "agentId",
-  "isBackground",
-  "durationMs",
-  "resultSuffix",
-  "backgroundReason",
-] as const;
-
-const CURSOR_TOOL_OF: ReadonlyMap<string, string> = new Map([
-  ["shell", CURSOR_TOOL.SHELL],
-  ["read", CURSOR_TOOL.READ],
-  ["write", CURSOR_TOOL.WRITE],
-  ["edit", CURSOR_TOOL.EDIT],
-  ["delete", CURSOR_TOOL.DELETE],
-  ["ls", CURSOR_TOOL.LS],
-  ["glob", CURSOR_TOOL.GLOB],
-  ["grep", CURSOR_TOOL.GREP],
-  ["semSearch", CURSOR_TOOL.SEM_SEARCH],
-  ["readLints", CURSOR_TOOL.READ_LINTS],
-  ["webSearch", CURSOR_TOOL.WEB_SEARCH],
-  ["webFetch", CURSOR_TOOL.WEB_FETCH],
-  ["updateTodos", CURSOR_TOOL.UPDATE_TODOS],
-  ["createPlan", CURSOR_TOOL.CREATE_PLAN],
-  ["task", CURSOR_TOOL.TASK],
-]);
 
 const UNANSWERED = "Grok Build ended the turn before this call answered.";
 
@@ -220,7 +196,7 @@ function taskAnswer(value: WireValue | undefined): WireValue | undefined {
   if (value === undefined || !isRecord(value)) return value;
 
   return Object.fromEntries(
-    TASK_ANSWER_KEYS.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])),
+    CURSOR_TASK_ANSWER_KEYS.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])),
   );
 }
 

@@ -102,8 +102,6 @@ export const PAGE_COMMENT_WORDS = {
 
 const PIN_ROOM = 48;
 
-export const COMMENT_CARD_LEAST = 240;
-
 function activeOf(focused: Focused): string | undefined {
   if (focused.kind === FOCUS_KIND.THREAD) return focused.id;
 
@@ -245,6 +243,25 @@ export function CommentsToggle({
       </Tooltip>
     </span>
   );
+}
+
+export const COMMENT_MARK_CLASS = "description-comment-mark";
+
+export const KEEPS_THREAD_OPEN = [
+  ".comment-card",
+  `.${COMMENT_MARK_CLASS}`,
+  ".comment-count",
+  ".comment-bubble",
+  ".comment-block-button",
+  '[role="menu"]',
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+].join(", ");
+
+const KEEPS_PAGE_CARD_OPEN = `${KEEPS_THREAD_OPEN}, .page-comment-pin`;
+
+export function keepsPageCardOpen(target: Node): boolean {
+  return target instanceof Element && target.closest(KEEPS_PAGE_CARD_OPEN) !== null;
 }
 
 export function holdsFiles(starting: RefObject<HTMLElement | null>): boolean {

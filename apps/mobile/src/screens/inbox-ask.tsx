@@ -63,15 +63,12 @@ import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
-  type AnswerFieldKind,
   AnswerFields,
   ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
   AskActs,
   archivedChip,
-  type BarAction,
   type BarMenu,
-  Card,
   CHOICE_LIST_LOOK,
   ChoiceList,
   type ChoiceListLook,
@@ -89,7 +86,10 @@ import {
   GLYPH,
   HeadedAsk,
   HeldAsk,
+  HostedCard,
   type MessageParts,
+  NativeCard,
+  NativeUndeliveredReply,
   OpenAskCard,
   type OptionMediaDoors,
   SettledAskCard,
@@ -97,10 +97,9 @@ import {
   SteppedBack,
   type ThreadAsking,
   type ThreadMessage,
-  UndeliveredReply as UndeliveredAnswer,
+  typedValue,
   type UndeliveredLine,
 } from "@repo/ui-native";
-import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -128,20 +127,6 @@ import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
-
-function typedValue(
-  kind: AnswerFieldKind,
-  typed: string | boolean,
-): string | number | boolean | undefined {
-  if (Predicate.isBoolean(typed)) return typed;
-
-  if (typed.trim() === "") return undefined;
-
-  if (kind !== ANSWER_FIELD.NUMBER) return typed;
-  const number = Number(typed.trim().replace(",", "."));
-
-  return Number.isFinite(number) ? number : typed;
-}
 
 function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
@@ -285,9 +270,9 @@ export function ThreadAskInChat({
   if (!controlsStand(listed.item)) return null;
 
   return (
-    <Card>
+    <NativeCard>
       <ThreadAskCard item={listed.item} answer={answer} doors={doors} seen={undefined} />
-    </Card>
+    </NativeCard>
   );
 }
 
@@ -406,7 +391,11 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
 }
 
 export function answerEditHead(answering: AnswerEditing | undefined): ReactNode | undefined {
-  return answering === undefined ? undefined : <AnswerEditControls answering={answering} />;
+  return answering === undefined ? undefined : (
+    <HostedCard>
+      <AnswerEditControls answering={answering} />
+    </HostedCard>
+  );
 }
 
 interface AnsweredParts {
@@ -507,6 +496,7 @@ export function rowMessageParts(
         typed: true,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
+        quoteHolder: { agentId: item.agentId, messageId: message.id },
         ...answeredParts({ stamp, values: message.values }, shownAnswer, card),
       },
     };
@@ -629,7 +619,7 @@ export function InPlaceAsk({
         const { onEdit } = acts;
 
         return (
-          <UndeliveredAnswer
+          <NativeUndeliveredReply
             key={line.key}
             words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
             line={{
@@ -816,7 +806,7 @@ export function ThreadComposer({
   }
 
   const dictated = useDictation(note, onNote);
-  const dictating = dictated.dictation.phase !== DICTATION_PHASE.IDLE;
+  const dictating = (dictated.dictation?.phase ?? DICTATION_PHASE.IDLE) !== DICTATION_PHASE.IDLE;
 
   useEffect(() => {
     onDictatingChange?.(dictating);
@@ -844,7 +834,9 @@ export function ThreadComposer({
   const head = composerHead({
     lead: replies,
     controls: asks ? (
-      <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      <HostedCard>
+        <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      </HostedCard>
     ) : undefined,
     note: said,
   });
@@ -937,12 +929,6 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
     ],
     submenus: [doors.later],
   };
-}
-
-export function threadActs(item: InboxItem, answer: ThreadAnswer): readonly BarAction[] {
-  return item.status === INBOX_STATUS.OPEN
-    ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
-    : [];
 }
 
 export function undeliveredLineOf(

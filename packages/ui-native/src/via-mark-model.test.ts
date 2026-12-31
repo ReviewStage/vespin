@@ -31,6 +31,12 @@ test("a write an outside app made names that app with the mark Settings draws fo
     });
   }
 
+  expect(viaLookOf({ clientId: "client-vs-code", name: "Visual Studio Code" }).mark).toEqual({
+    kind: VIA_MARK.ASSET,
+    asset: "FileTypeIcons/vscode",
+    inked: false,
+  });
+
   expect(viaLookOf({ clientId: "vespin-cli", name: "Vespin CLI" })).toEqual({
     app: "CLI",
     mark: { kind: VIA_MARK.GLYPH, glyph: GLYPH.TERMINAL },
