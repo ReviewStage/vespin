@@ -27,8 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion, useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
 import {
-  FEED_ROW,
-  feedCardHeld,
+  feedPlaceHeld,
   feedReturn,
   feedRowsDrawn,
   offsetClearOfKeyboard,
@@ -125,6 +124,11 @@ export interface FeedListSection<Entry> {
   readonly quiet?: string | undefined;
   readonly fold?: SectionFold | undefined;
 }
+
+const FEED_ROW = {
+  HEAD: "head",
+  ENTRY: "entry",
+} as const;
 
 type FeedRowOf<Entry> =
   | {
@@ -401,7 +405,6 @@ export function FeedList<Entry>({
   const holds = holding !== undefined && drawnRows.some((row) => row.key === holding.key);
   const shown = empty === undefined || empty === null || holds;
   const rows = useMemo(() => (shown ? drawnRows : []), [shown, drawnRows]);
-  const place = useMemo(() => feedCardHeld(away || holds, top), [away, holds, top]);
   const rowKeys = useMemo(() => rows.map(feedRowKey), [rows]);
 
   useEffect(() => {
@@ -640,7 +643,7 @@ export function FeedList<Entry>({
                     paddingBottom: SPACE.S5 + dock,
                   }}
                   contentInsetAdjustmentBehavior="automatic"
-                  {...place}
+                  {...feedPlaceHeld(away || holds)}
                   scrollToOverflowEnabled
                   automaticallyAdjustKeyboardInsets
                   contentInset={roomHeld}

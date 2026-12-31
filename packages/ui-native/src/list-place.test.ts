@@ -6,23 +6,17 @@ import { act, createElement, createRef } from "react";
 import { ScrollView } from "react-native";
 import { create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FEED_ROW, feedCardHeld } from "./feed-card-model.js";
+import { feedPlaceHeld } from "./feed-card-model.js";
 
 const WINDOW = { width: 400, height: 800 };
 
-const BAR = 116;
+const ROWS = ["landed", "landed too", "read"] as const;
 
-const SCROLLED = 40;
+const READ_HEIGHT = 900;
 
-const HEAD = { TALL: 100, SHORT: 60 };
+const LANDED_HEIGHT = { FIRST: 600, NEXT: 700, LAST: 740 };
 
-const CARD_HEIGHT = 600;
-
-const ROWS = [
-  { key: "needs", kind: FEED_ROW.HEAD },
-  { key: "first", kind: FEED_ROW.ENTRY },
-  { key: "second", kind: FEED_ROW.ENTRY },
-];
+const INTO_READ = 20;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -34,27 +28,27 @@ afterEach(() => {
   PlatformConfig.supportsOffsetCorrection = false;
 });
 
-function rowSizes(head: number) {
-  return ROWS.map(({ kind }, index) => ({
+function rowSizes(landed: number) {
+  return ROWS.map((row, index) => ({
     index,
-    dimensions: { width: WINDOW.width, height: kind === FEED_ROW.HEAD ? head : CARD_HEIGHT },
+    dimensions: { width: WINDOW.width, height: row === "read" ? READ_HEIGHT : landed },
   }));
 }
 
-it("keeps the first card in place when a section head under the bar gets shorter", () => {
+it("keeps the row being read in place as rows above it grow twice before a scroll is reported", () => {
   const scrollBy = vi.fn();
   let correct = () => {};
 
   const manager = new RecyclerViewManager({
     data: ROWS,
     renderItem: () => null,
-    keyExtractor: ({ key }) => key,
-    ...feedCardHeld(true, BAR),
+    keyExtractor: (row) => row,
+    ...feedPlaceHeld(true),
   });
 
   manager.updateLayoutParams(WINDOW, 0);
-  manager.modifyChildrenLayout(rowSizes(HEAD.TALL), ROWS.length);
-  manager.updateScrollOffset(SCROLLED);
+  manager.modifyChildrenLayout(rowSizes(LANDED_HEIGHT.FIRST), ROWS.length);
+  manager.updateScrollOffset(2 * LANDED_HEIGHT.FIRST + INTO_READ);
 
   function List() {
     const { applyOffsetCorrection } = useRecyclerViewController(
@@ -76,7 +70,11 @@ it("keeps the first card in place when a section head under the bar gets shorter
   act(() => correct());
   expect(scrollBy).not.toHaveBeenCalled();
 
-  manager.modifyChildrenLayout(rowSizes(HEAD.SHORT), ROWS.length);
+  manager.modifyChildrenLayout(rowSizes(LANDED_HEIGHT.NEXT), ROWS.length);
   act(() => correct());
-  expect(scrollBy).toHaveBeenCalledExactlyOnceWith(HEAD.SHORT - HEAD.TALL);
+  expect(scrollBy).toHaveBeenLastCalledWith(2 * (LANDED_HEIGHT.NEXT - LANDED_HEIGHT.FIRST));
+
+  manager.modifyChildrenLayout(rowSizes(LANDED_HEIGHT.LAST), ROWS.length);
+  act(() => correct());
+  expect(scrollBy).toHaveBeenLastCalledWith(2 * (LANDED_HEIGHT.LAST - LANDED_HEIGHT.NEXT));
 });

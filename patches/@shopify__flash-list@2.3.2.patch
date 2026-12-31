@@ -1,19 +1,3 @@
-diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
-index 5e90a5c153033480bdc422de8cef017bb42f89b7..9e066d88a13ac1174c095533b8d4a9a5db3ed5d9 100644
---- a/dist/FlashListProps.d.ts
-+++ b/dist/FlashListProps.d.ts
-@@ -311,6 +311,11 @@ export interface FlashListProps<TItem> extends Omit<ScrollViewProps, "maintainVi
-          * If true, initial render will start from the bottom of the list, useful for chat-like interfaces when there are only few messages
-          */
-         startRenderingFromBottom?: boolean;
-+        /**
-+         * Whether an item may be the one held in place, given how far its end stands past the window's start.
-+         * The first visible item it takes is held, or the first visible one where it takes none.
-+         */
-+        holds?: (item: TItem, shown: number) => boolean;
-     };
-     /**
-      * New arch only
 diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.js
 index 6799c8a61bff4607633196097da35c7a6975f0b6..cb15c9c7af87853817a9a307700df76d12678fb8 100644
 --- a/dist/recyclerview/RecyclerView.js
@@ -276,10 +260,10 @@ index 034920b1fad30e165fe8db688cf1bc195d99bd91..1b4b8d67629f1312724b8895851cb2e1
              pendingAutoscrollToBottom.current = false;
              requestAnimationFrame(() => {
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
-index 08724d1f33824ef563948cff17904d7f497739d4..de9f133a89e66f882da801d5a763dd9e7c87c16c 100644
+index 08724d1f33824ef563948cff17904d7f497739d4..1eca8c96eb1e2fb7560e60fd6f998d45ce2b3d48 100644
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
-@@ -62,7 +62,31 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -62,7 +62,16 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
              recyclerViewManager.getDataLength() > 0 &&
              recyclerViewManager.shouldMaintainVisibleContentPosition()) {
              // Update the tracked first visible item
@@ -287,32 +271,17 @@ index 08724d1f33824ef563948cff17904d7f497739d4..de9f133a89e66f882da801d5a763dd9e
 +            const visibleIndices = recyclerViewManager.computeVisibleIndices();
 +            let firstVisibleIndex = Math.max(0, visibleIndices.startIndex);
 +            // Note that the item held is the first visible one already measured, so an item still at its estimated size, which grows as it is measured, never holds still while the items the reader stands on are pushed away below it.
-+            // Note that where `holds` is given, the first of those items it takes is held instead, or the first one where it takes none: the window's top may stand under a bar, and an item hidden there, or a head that changes its own height, would hold still while the items the reader sees move.
-+            const { horizontal, data, maintainVisibleContentPosition } = recyclerViewManager.props;
-+            const holds = maintainVisibleContentPosition === null || maintainVisibleContentPosition === void 0 ? void 0 : maintainVisibleContentPosition.holds;
-+            const windowStart = recyclerViewManager.getLastScrollOffset();
-+            let firstMeasuredIndex;
 +            for (let index = firstVisibleIndex; index <= visibleIndices.endIndex; index++) {
 +                const layout = recyclerViewManager.getLayout(index);
-+                if (!(horizontal ? layout.isWidthMeasured : layout.isHeightMeasured)) {
-+                    continue;
-+                }
-+                if (firstMeasuredIndex === undefined) {
-+                    firstMeasuredIndex = index;
-+                }
-+                const end = horizontal ? layout.x + layout.width : layout.y + layout.height;
-+                if (holds === undefined || holds(data[index], end - windowStart)) {
-+                    firstMeasuredIndex = index;
++                if (recyclerViewManager.props.horizontal ? layout.isWidthMeasured : layout.isHeightMeasured) {
++                    firstVisibleIndex = index;
 +                    break;
 +                }
-+            }
-+            if (firstMeasuredIndex !== undefined) {
-+                firstVisibleIndex = firstMeasuredIndex;
 +            }
              if (firstVisibleIndex !== undefined && firstVisibleIndex >= 0) {
                  firstVisibleItemKey.current =
                      recyclerViewManager.getDataKey(firstVisibleIndex);
-@@ -106,10 +130,10 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -106,10 +115,10 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
                  const currentIndexOfFirstVisibleItem = (_a = recyclerViewManager
                      .getEngagedIndices()
                      .findValue((index) => recyclerViewManager.getDataKey(index) ===
@@ -327,8 +296,14 @@ index 08724d1f33824ef563948cff17904d7f497739d4..de9f133a89e66f882da801d5a763dd9e
                  if (currentIndexOfFirstVisibleItem !== undefined &&
                      currentIndexOfFirstVisibleItem >= 0) {
                      // Calculate the difference in position and apply the offset
-@@ -145,7 +169,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
-                             updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
+@@ -141,11 +150,12 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+                                 };
+                             (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
+                         }
++                        // Note that every correction moves the last known offset, not only one made as the data changed, since the item held next is picked at that offset before the corrected scroll is reported: left where it was, it fell on an item above the reader's, and as that item grew again the reader was pushed down by its growth.
++                        updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
+                         if (hasDataChanged) {
+-                            updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
                              recyclerViewManager.ignoreScrollEvents = true;
                              setTimeout(() => {
 -                                recyclerViewManager.ignoreScrollEvents = false;
