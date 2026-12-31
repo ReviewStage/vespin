@@ -3,6 +3,7 @@ import {
   DECK_START,
   type DeckPlace,
   type DeckTrail,
+  deckCardAsk,
   deckPassAgain,
   deckSkipped,
   deckTrailBack,
@@ -16,6 +17,7 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { dismissedWords } from "@repo/features/inbox-write-words";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS, commandKeys } from "@repo/settings/shortcuts";
 import {
@@ -26,7 +28,7 @@ import {
   type CardStackPlace,
   EmptyState,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { GLYPH, MailOpenIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
@@ -57,14 +59,16 @@ const FOCUS_WORDS = {
   STACK: "Inbox cards",
   PREVIOUS: "Previous card",
   NEXT: "Skip to the next card",
-  DONE: "Done",
+  DISMISS_ASK: "Dismiss ask",
+  MARK_READ: "Mark read",
+  LATER: "Later",
   SKIP: "Skip",
   FAILED_TITLE: "Couldn't load your Inbox",
   RETRY: "Try again",
   KEYS_GROUP: "Focus",
   KEY_SKIP: "Skip to the next card",
   KEY_PREVIOUS: "Previous card",
-  KEY_DONE: "Done and go to the next card",
+  KEY_MARK_READ: "Mark read and go to the next card",
   KEY_REPLY: "Reply in the card",
   KEY_SHOW: "Show shortcuts",
 } as const;
@@ -78,7 +82,8 @@ const FOCUS_KEYS: readonly SheetGroup[] = [
         label: FOCUS_WORDS.KEY_PREVIOUS,
         chord: APP_SHORTCUTS[APP_COMMAND.PREVIOUS_INBOX_ITEM].chord,
       },
-      { label: FOCUS_WORDS.KEY_DONE, chord: APP_SHORTCUTS[APP_COMMAND.RESOLVE].chord },
+      { label: FOCUS_WORDS.DISMISS_ASK, chord: APP_SHORTCUTS[APP_COMMAND.RESOLVE].chord },
+      { label: FOCUS_WORDS.KEY_MARK_READ, chord: APP_SHORTCUTS[APP_COMMAND.RESOLVE].chord },
       {
         label: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].label,
         chord: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].chord,
@@ -101,10 +106,17 @@ function stackShown(frame: HTMLElement | null): boolean {
   return frame !== null && frame.closest("[hidden]") === null;
 }
 
+export interface FocusFinish {
+  readonly label: string;
+  readonly icon: React.JSX.Element;
+  readonly asks: boolean;
+  readonly onAct: () => void;
+}
+
 export interface FocusStanding {
   readonly left: number;
   readonly back?: (() => void) | undefined;
-  readonly finish?: (() => void) | undefined;
+  readonly finish?: FocusFinish | undefined;
 }
 
 function takesReply(card: InboxDeckCard, whole: ReadonlyMap<string, InboxItem>): boolean {
@@ -160,6 +172,7 @@ function FocusDeck({
     deck,
     setDeck,
     finishCard,
+    readCard,
     sendCard,
     holds,
     keyed,
@@ -205,10 +218,26 @@ function FocusDeck({
     setPlace(DECK_START);
   };
 
-  const done = (card: InboxDeckCard) => {
-    setLetGo(card.key);
-    finishCard(card);
-  };
+  const finishOf = (card: InboxDeckCard): FocusFinish =>
+    deckCardAsk(card) === undefined
+      ? {
+          label: FOCUS_WORDS.MARK_READ,
+          icon: <MailOpenIcon />,
+          asks: false,
+          onAct: () => {
+            setLetGo(card.key);
+            readCard(card);
+          },
+        }
+      : {
+          label: FOCUS_WORDS.DISMISS_ASK,
+          icon: <GLYPH.CLOSE />,
+          asks: true,
+          onAct: () => {
+            setLetGo(card.key);
+            finishCard(card, dismissedWords);
+          },
+        };
 
   const acting = earlier ?? current;
 
@@ -253,7 +282,7 @@ function FocusDeck({
           }
         : undefined;
 
-  const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
+  const finish = acting === undefined || !unhandled ? undefined : finishOf(acting);
 
   const look = phone ? CARD_STACK_LOOK.PHONE : CARD_STACK_LOOK.PAGE;
   const left = remaining.length - pass.skipped;
@@ -272,7 +301,7 @@ function FocusDeck({
 
   useReadWhileShown(acting, shown, doors.acts);
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
-  useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+  useAppCommand(APP_COMMAND.RESOLVE, keyed(finish?.onAct), holds);
   useAppCommand(APP_COMMAND.REMIND_ME, keyed(putLater), holds);
   useAppCommand(
     APP_COMMAND.TOGGLE_READ,
@@ -342,6 +371,33 @@ function FocusDeck({
 
   const shownAt = remaining.findIndex((card) => card.key === acting.key);
 
+  const finishActs: readonly CardStackAct[] =
+    finish === undefined
+      ? []
+      : [
+          {
+            label: finish.label,
+            icon: phone ? undefined : finish.icon,
+            keys: commandKeys(APP_COMMAND.RESOLVE),
+            primary: !finish.asks,
+            fling: CARD_FLING.ON,
+            onAct: finish.onAct,
+          },
+        ];
+
+  const laterActs: readonly CardStackAct[] =
+    phone || putLater === undefined
+      ? []
+      : [
+          {
+            label: FOCUS_WORDS.LATER,
+            icon: <GLYPH.TIME />,
+            keys: commandKeys(APP_COMMAND.REMIND_ME),
+            fling: CARD_FLING.ON,
+            onAct: putLater,
+          },
+        ];
+
   const stackActs: readonly CardStackAct[] = [
     {
       label: FOCUS_WORDS.SKIP,
@@ -358,18 +414,9 @@ function FocusDeck({
             onAct: () => sendReplyIn(frame.current),
           },
         ]
-      : finish === undefined
-        ? []
-        : [
-            {
-              label: FOCUS_WORDS.DONE,
-              icon: phone ? undefined : <GLYPH.DONE />,
-              keys: commandKeys(APP_COMMAND.RESOLVE),
-              primary: true,
-              fling: CARD_FLING.ON,
-              onAct: finish,
-            },
-          ]),
+      : finish?.asks === true
+        ? [...laterActs, ...finishActs]
+        : [...finishActs, ...laterActs]),
   ];
 
   return (
