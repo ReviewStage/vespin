@@ -130,7 +130,10 @@ export type EntityWriteBatch<Rows extends EntityRows> = {
   [Kind in EntityKind]: KindWriteBatch<Rows, Kind>;
 }[EntityKind];
 
-interface ScopeReplacement<Rows extends EntityRows, Kind extends EntityKind> extends TakenRows {
+type LastingScopeKind = typeof ENTITY_KIND.TURN | typeof ENTITY_KIND.MESSAGE;
+
+interface ScopeReplacement<Rows extends EntityRows, Kind extends LastingScopeKind>
+  extends TakenRows {
   readonly scope: ViewportScope<Kind>;
   readonly rows: readonly Rows[Kind][];
 }
@@ -141,7 +144,7 @@ export interface RowStore<Rows extends EntityRows, Failure> {
     keys: readonly string[],
   ) => Effect.Effect<ReadonlyMap<string, Rows[Kind]>, Failure>;
   readonly commit: (batches: readonly EntityWriteBatch<Rows>[]) => Effect.Effect<void, Failure>;
-  readonly replaceScope: <Kind extends EntityKind>(
+  readonly replaceScope: <Kind extends LastingScopeKind>(
     replacement: ScopeReplacement<Rows, Kind>,
   ) => Effect.Effect<void, Failure>;
   readonly getCursor: (name: SyncCursorName) => Effect.Effect<string | undefined, Failure>;
