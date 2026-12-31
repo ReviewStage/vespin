@@ -9,7 +9,7 @@ import { SandboxRegistry } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
-import { discardedWithWorkspace } from "../agents/device-discard.js";
+import { discardedWithWorkspace, workspaceHostVmsDeleted } from "../agents/device-discard.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import {
   deletedWithWorkspace,
@@ -35,6 +35,7 @@ export interface WorkspaceDeletionPending {
 
 export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWorkspaceDeletion")(
   function* (organizationId: string) {
+    yield* workspaceHostVmsDeleted(organizationId);
     const agents = yield* workspaceAgentConversations(organizationId);
     const schedules = yield* workspaceScheduledAutomations(organizationId);
     const { namespace } = yield* SandboxRegistry;

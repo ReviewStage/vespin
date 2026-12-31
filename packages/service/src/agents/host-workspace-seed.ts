@@ -694,14 +694,9 @@ const launchKeyOf = (agent: LaunchingAgent) =>
     const app = yield* Effect.serviceOption(GitHubApp);
     const owner = yield* hostAgentOf(agent.id);
 
-    if (Option.isNone(app) || Option.isNone(owner) || owner.value.organizationId === null) {
-      return undefined;
-    }
+    if (Option.isNone(app) || Option.isNone(owner)) return undefined;
 
-    return {
-      app: app.value,
-      key: { ...owner.value, organizationId: owner.value.organizationId },
-    };
+    return { app: app.value, key: owner.value };
   });
 
 export const launchSeedLost = Effect.fn("web/launchSeedLost")(function* (

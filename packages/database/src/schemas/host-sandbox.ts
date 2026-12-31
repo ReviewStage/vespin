@@ -30,9 +30,9 @@ export const hostSandboxTable = pgTable(
     deviceId: uuid("device_id")
       .notNull()
       .references(() => device.id, { onDelete: "cascade" }),
-    organizationId: text("organization_id").references(() => organization.id, {
-      onDelete: "set null",
-    }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     kind: text("kind").$type<HostSandboxKind>().notNull(),
     tags: jsonb("tags").$type<Readonly<Record<string, string>>>().notNull().default({}),
     imageDigest: text("image_digest").notNull(),
