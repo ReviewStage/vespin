@@ -8,10 +8,12 @@ import { invalidationBus } from "@repo/sync";
 import {
   AGENT_VIEWPORT,
   ENTITY_KIND,
-  type EntityKind,
+  MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
+  type MessageColumns,
   PLAN_VIEWPORT,
   TURN_VIEWPORT,
+  type ViewportKind,
   type ViewportScope,
 } from "@repo/sync/store-contract";
 import { Effect } from "effect";
@@ -344,21 +346,6 @@ const QUERIES = {
       "SELECT payload FROM messages WHERE agent_id = ? AND chat_id = ? AND (seq, id) < (?, ?) ORDER BY seq DESC, id DESC LIMIT 50",
     itemAgent: "SELECT payload FROM messages WHERE item_agent_id = ? ORDER BY item_id",
     unsequenced: `SELECT payload FROM messages WHERE seq = ${UNSEQUENCED} ORDER BY item_id`,
-    clientKey: "SELECT payload FROM messages WHERE client_key IN (?, ?)",
-    replaced: `DELETE FROM messages WHERE seq = ${UNSEQUENCED} AND client_key IN (?, ?)`,
-  },
-  managerThreads: {
-    latest:
-      "SELECT payload FROM manager_threads WHERE latest_seq <= ? AND (latest_seq < ? OR root_message_id > ?) ORDER BY latest_seq DESC, root_message_id LIMIT 50",
-    agent:
-      "SELECT payload FROM manager_threads WHERE agent_id = ? AND latest_seq <= ? AND (latest_seq < ? OR root_message_id > ?) ORDER BY latest_seq DESC, root_message_id LIMIT 50",
-  },
-  managerPins: {
-    agent:
-      "SELECT payload FROM manager_pins WHERE agent_id = ? ORDER BY pinned_at DESC, root_seq DESC",
-  },
-  turns: {
-    head: "SELECT payload FROM transcript_heads WHERE agent_id = ?",
   },
   comments: {
     task: "SELECT payload FROM comment_threads WHERE task_id = ? AND page_id IS NULL",
@@ -378,9 +365,12 @@ const QUERIES = {
 } as const;
 
 type EveryViewport = {
-  readonly [Kind in EntityKind]: Readonly<
-    Record<ViewportScope<Kind>["where"]["by"], ViewportScope<Kind>["where"]>
-  >;
+  readonly [Kind in ViewportKind]: {
+    readonly [By in ViewportScope<Kind>["where"]["by"]]: Extract<
+      ViewportScope<Kind>["where"],
+      { readonly by: By }
+    >;
+  };
 };
 
 const VIEWPORTS: EveryViewport = {
@@ -389,6 +379,7 @@ const VIEWPORTS: EveryViewport = {
     chat: { by: MESSAGE_VIEWPORT.CHAT, agentId: "a1" },
     thread: { by: MESSAGE_VIEWPORT.THREAD, agentId: "a1", root: "r1" },
     item: { by: MESSAGE_VIEWPORT.ITEM, itemId: "i1" },
+    pinned: { by: MESSAGE_VIEWPORT.PINNED, agentId: "a1" },
   },
   plan: {
     open: { by: PLAN_VIEWPORT.OPEN, workspaceId: "w1" },
@@ -399,6 +390,21 @@ const VIEWPORTS: EveryViewport = {
     workspace: { by: AGENT_VIEWPORT.WORKSPACE, workspaceId: "w1" },
     task: { by: AGENT_VIEWPORT.TASK, taskId: "p1" },
   },
+  manager_thread: {
+    whole: { by: MANAGER_THREAD_VIEWPORT.WHOLE },
+    agent: { by: MANAGER_THREAD_VIEWPORT.AGENT, agentId: "a1" },
+  },
+};
+
+const SENT: MessageColumns = {
+  id: "m1",
+  agentId: "a1",
+  itemId: null,
+  threadRoot: null,
+  topLevel: true,
+  seq: 1,
+  clientKey: "k1",
+  pinnedAt: null,
 };
 
 const storeQueries = Effect.gen(function* () {
@@ -427,26 +433,47 @@ const storeQueries = Effect.gen(function* () {
   const store = sqliteRowStore({
     database,
     bus: invalidationBus(),
-    kinds: { turn: {}, message: {}, plan: {}, agent: {} },
+    kinds: { turn: {}, message: {}, plan: {}, agent: {}, manager_thread: {}, transcript_head: {} },
     hostColumns: {
       turn: () => ({}),
       message: () => ({}),
       plan: ({ createdAt }) => ({ updated_at: createdAt }),
       agent: () => ({ kind: "coder" }),
+      manager_thread: () => ({}),
+      transcript_head: () => ({}),
     },
   });
 
-  for (const kind of Object.values(ENTITY_KIND)) {
+  const kinds = Object.values(ENTITY_KIND);
+
+  for (const kind of kinds) {
+    if (kind === ENTITY_KIND.TRANSCRIPT_HEAD) continue;
+
     for (const [by, where] of Object.entries(VIEWPORTS[kind])) {
       name = `${kind}.${by}`;
       yield* engine.viewport({ kind, where, limit: 50 });
       yield* engine.viewport({ kind, where, limit: 50, after: { at: 1, id: "a" } });
-
-      if (kind === ENTITY_KIND.TURN || kind === ENTITY_KIND.MESSAGE) {
-        yield* store.replaceScope({ scope: { kind, where }, rows: [], takenAt: 1n });
-      }
     }
+  }
 
+  const { turn, message: said } = VIEWPORTS;
+  name = "turn.replaced";
+  yield* store.replaceScope({
+    scope: { kind: ENTITY_KIND.TURN, where: turn.transcript },
+    rows: [],
+    takenAt: 1n,
+  });
+
+  for (const where of [said.chat, said.thread, said.item]) {
+    name = `message.${where.by}.replaced`;
+    yield* store.replaceScope({
+      scope: { kind: ENTITY_KIND.MESSAGE, where },
+      rows: [SENT],
+      takenAt: 1n,
+    });
+  }
+
+  for (const kind of kinds) {
     name = `${kind}.keys`;
     yield* store.getByKeys(kind, ["a", "b"]);
     yield* store.commit([{ kind, upserts: [], deletes: ["a", "b"], takenAt: 1n }]);

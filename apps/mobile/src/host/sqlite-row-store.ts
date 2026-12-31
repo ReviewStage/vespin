@@ -12,6 +12,7 @@ import {
   type EntityKind,
   type EntityRows,
   type KindWriteBatch,
+  MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
   PLAN_VIEWPORT,
   type QueryEngine,
@@ -19,6 +20,8 @@ import {
   type SyncCursor,
   type SyncCursorName,
   scopeIdsOf,
+  UNSEQUENCED,
+  type ViewportKind,
   type ViewportQuery,
   type ViewportResult,
   type ViewportScope,
@@ -40,6 +43,9 @@ interface Condition {
 interface KindTable<Kind extends EntityKind> {
   readonly name: AccountTable;
   readonly columns: Readonly<Record<keyof EntityRows[Kind] & string, string>>;
+}
+
+interface ViewportTable<Kind extends ViewportKind> {
   readonly placedAt: string;
   readonly newestFirst: boolean;
   readonly matching: (where: ViewportScope<Kind>["where"]) => Condition;
@@ -47,16 +53,12 @@ interface KindTable<Kind extends EntityKind> {
 
 type KindTables = { readonly [Kind in EntityKind]: KindTable<Kind> };
 
+type ViewportTables = { readonly [Kind in ViewportKind]: ViewportTable<Kind> };
+
 const TABLE: KindTables = {
   turn: {
     name: "turns",
     columns: { id: "id", agentId: "agent_id", call: "call", seq: "seq" },
-    placedAt: "seq",
-    newestFirst: true,
-    matching: ({ agentId, call }) => ({
-      sql: "agent_id = ? AND call = ?",
-      params: [agentId, call],
-    }),
   },
   message: {
     name: "messages",
@@ -67,18 +69,8 @@ const TABLE: KindTables = {
       threadRoot: "thread_root",
       topLevel: "top_level",
       seq: "seq",
-    },
-    placedAt: "seq",
-    newestFirst: true,
-    matching: (where) => {
-      switch (where.by) {
-        case MESSAGE_VIEWPORT.CHAT:
-          return { sql: "agent_id = ? AND top_level = 1", params: [where.agentId] };
-        case MESSAGE_VIEWPORT.THREAD:
-          return { sql: "agent_id = ? AND thread_root = ?", params: [where.agentId, where.root] };
-        case MESSAGE_VIEWPORT.ITEM:
-          return { sql: "item_id = ?", params: [where.itemId] };
-      }
+      clientKey: "client_key",
+      pinnedAt: "pinned_at",
     },
   },
   plan: {
@@ -91,6 +83,50 @@ const TABLE: KindTables = {
       pinnedAt: "pinned_at",
       createdAt: "created_at",
     },
+  },
+  agent: {
+    name: "agents",
+    columns: {
+      id: "id",
+      workspaceId: "workspace_id",
+      taskId: "task_id",
+      archivedAt: "archived_at",
+      createdAt: "created_at",
+    },
+  },
+  manager_thread: {
+    name: "manager_threads",
+    columns: { id: "id", agentId: "agent_id", latestSeq: "latest_seq" },
+  },
+  transcript_head: { name: "transcript_heads", columns: { id: "id" } },
+};
+
+const VIEWED: ViewportTables = {
+  turn: {
+    placedAt: "seq",
+    newestFirst: true,
+    matching: ({ agentId, call }) => ({
+      sql: "agent_id = ? AND call = ?",
+      params: [agentId, call],
+    }),
+  },
+  message: {
+    placedAt: "seq",
+    newestFirst: true,
+    matching: (where) => {
+      switch (where.by) {
+        case MESSAGE_VIEWPORT.CHAT:
+          return { sql: "agent_id = ? AND top_level = 1", params: [where.agentId] };
+        case MESSAGE_VIEWPORT.THREAD:
+          return { sql: "agent_id = ? AND thread_root = ?", params: [where.agentId, where.root] };
+        case MESSAGE_VIEWPORT.ITEM:
+          return { sql: "item_id = ?", params: [where.itemId] };
+        case MESSAGE_VIEWPORT.PINNED:
+          return { sql: "agent_id = ? AND pinned_at IS NOT NULL", params: [where.agentId] };
+      }
+    },
+  },
+  plan: {
     placedAt: "created_at",
     newestFirst: true,
     matching: (where) => {
@@ -105,14 +141,6 @@ const TABLE: KindTables = {
     },
   },
   agent: {
-    name: "agents",
-    columns: {
-      id: "id",
-      workspaceId: "workspace_id",
-      taskId: "task_id",
-      archivedAt: "archived_at",
-      createdAt: "created_at",
-    },
     placedAt: "created_at",
     newestFirst: false,
     matching: (where) => {
@@ -121,6 +149,18 @@ const TABLE: KindTables = {
           return { sql: "workspace_id = ? AND archived_at IS NULL", params: [where.workspaceId] };
         case AGENT_VIEWPORT.TASK:
           return { sql: "task_id = ?", params: [where.taskId] };
+      }
+    },
+  },
+  manager_thread: {
+    placedAt: "latest_seq",
+    newestFirst: true,
+    matching: (where) => {
+      switch (where.by) {
+        case MANAGER_THREAD_VIEWPORT.WHOLE:
+          return { sql: "latest_seq >= 0", params: [] };
+        case MANAGER_THREAD_VIEWPORT.AGENT:
+          return { sql: "agent_id = ?", params: [where.agentId] };
       }
     },
   },
@@ -145,6 +185,8 @@ interface NeededColumns {
   readonly message: SqliteRow;
   readonly plan: SqliteRow & { readonly updated_at: number };
   readonly agent: SqliteRow & { readonly kind: string };
+  readonly manager_thread: SqliteRow;
+  readonly transcript_head: SqliteRow;
 }
 
 type HostColumns<Rows extends EntityRows> = {
@@ -246,6 +288,43 @@ function heldByKeys(kind: EntityKind, keys: readonly string[]): readonly HeldRea
   return keys.length === 0 ? [] : [heldRead(kind, keyed(keys))];
 }
 
+function clientKeysOf(
+  kind: EntityKind,
+  rows: readonly EntityRows[EntityKind][],
+): readonly string[] {
+  return kind === ENTITY_KIND.MESSAGE
+    ? rows.flatMap((row) => ("clientKey" in row && row.clientKey !== null ? [row.clientKey] : []))
+    : [];
+}
+
+function sentUnder(clientKeys: readonly string[]): Condition {
+  return {
+    sql: `seq = ${UNSEQUENCED} AND client_key IN ${listed(clientKeys)}`,
+    params: clientKeys,
+  };
+}
+
+function heldSent(clientKeys: readonly string[]): readonly HeldRead[] {
+  return clientKeys.length === 0 ? [] : [heldRead(ENTITY_KIND.MESSAGE, sentUnder(clientKeys))];
+}
+
+function replacedDropped(clientKeys: readonly string[]): readonly SqlStatement[] {
+  if (clientKeys.length === 0) return [];
+  const { sql, params } = sentUnder(clientKeys);
+
+  return [
+    {
+      sql: `DELETE FROM messages WHERE ${sql} AND EXISTS (
+  SELECT 1 FROM messages AS landed
+  WHERE landed.client_key = messages.client_key AND landed.seq <> ${UNSEQUENCED}
+    AND landed.agent_id IS messages.agent_id
+    AND (messages.item_id IS NULL OR landed.item_id = messages.item_id)
+)`,
+      params,
+    },
+  ];
+}
+
 function noted<Kind extends EntityKind>(
   invalidated: Invalidated,
   kind: Kind,
@@ -290,6 +369,7 @@ export function sqliteRowStore<Rows extends EntityRows>({
   }: KindWriteBatch<Rows, Kind>): readonly SqlStatement[] => [
     ...upserts.map((row) => upserted(kind, row, takenAt)),
     ...(deletes.length === 0 ? [] : [deleted(kind, keyed(deletes), takenAt)]),
+    ...replacedDropped(clientKeysOf(kind, upserts)),
     ...cursorMoved(kind, cursor),
   ];
 
@@ -349,9 +429,10 @@ export function sqliteRowStore<Rows extends EntityRows>({
         for (const { kind, upserts } of batches) noted(invalidated, kind, upserts);
 
         return committed(
-          batches.flatMap(({ kind, upserts, deletes }) =>
-            heldByKeys(kind, [...upserts.map((row) => row.id), ...deletes]),
-          ),
+          batches.flatMap(({ kind, upserts, deletes }) => [
+            ...heldByKeys(kind, [...upserts.map((row) => row.id), ...deletes]),
+            ...heldSent(clientKeysOf(kind, upserts)),
+          ]),
           batches.flatMap((batch) => written(batch)),
           invalidated,
         );
@@ -361,7 +442,8 @@ export function sqliteRowStore<Rows extends EntityRows>({
         const { kind } = scope;
         const invalidated: Invalidated = new Map();
         const answered = rows.map((row) => row.id);
-        const within = TABLE[kind].matching(scope.where);
+        const matching = VIEWED[kind].matching(scope.where);
+        const within = { ...matching, sql: `${matching.sql} AND seq <> ${UNSEQUENCED}` };
         noted(invalidated, kind, rows);
 
         const gone = {
@@ -370,7 +452,11 @@ export function sqliteRowStore<Rows extends EntityRows>({
         };
 
         return committed(
-          [heldRead(kind, within), ...heldByKeys(kind, answered)],
+          [
+            heldRead(kind, within),
+            ...heldByKeys(kind, answered),
+            ...heldSent(clientKeysOf(kind, rows)),
+          ],
           [
             deleted(kind, gone, takenAt),
             ...written({ kind, upserts: rows, deletes: [], takenAt, cursor }),
@@ -401,13 +487,13 @@ export function sqliteRowStore<Rows extends EntityRows>({
   };
 }
 
-function viewportRead<Kind extends EntityKind>({
+function viewportRead<Kind extends ViewportKind>({
   kind,
   where,
   limit,
   after,
 }: ViewportQuery<Kind>): Condition {
-  const { name, matching, placedAt, newestFirst } = TABLE[kind];
+  const { matching, placedAt, newestFirst } = VIEWED[kind];
   const { sql, params } = matching(where);
 
   const past =
@@ -416,7 +502,7 @@ function viewportRead<Kind extends EntityKind>({
   const order = newestFirst ? "DESC" : "ASC";
 
   return {
-    sql: `SELECT payload FROM ${name} WHERE ${sql}${past} ORDER BY ${placedAt} ${order}, id ${order} LIMIT ?`,
+    sql: `SELECT payload FROM ${TABLE[kind].name} WHERE ${sql}${past} ORDER BY ${placedAt} ${order}, id ${order} LIMIT ?`,
     params: [...params, ...(after === undefined ? [] : [after.at, after.id]), limit + 1],
   };
 }
@@ -425,7 +511,7 @@ export function sqliteQueryEngine<Rows extends EntityRows>(
   database: Pick<AccountSqlite, "read">,
 ): SqliteQueryEngine<Rows> {
   return {
-    viewport: <Kind extends EntityKind>(query: ViewportQuery<Kind>) =>
+    viewport: <Kind extends ViewportKind>(query: ViewportQuery<Kind>) =>
       Effect.map(
         attempted(() => {
           const { sql, params } = viewportRead(query);

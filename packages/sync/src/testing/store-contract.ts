@@ -6,9 +6,9 @@ import {
   AGENT_VIEWPORT,
   type AgentColumns,
   ENTITY_KIND,
-  type EntityKind,
   type EntityRows,
   type EntityWriteBatch,
+  MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
   type MessageColumns,
   PLAN_VIEWPORT,
@@ -17,7 +17,9 @@ import {
   type RowStore,
   TURN_VIEWPORT,
   type TurnColumns,
+  UNSEQUENCED,
   type ViewportCursor,
+  type ViewportKind,
   type ViewportQuery,
   type ViewportResult,
   viewportPredicate,
@@ -56,6 +58,8 @@ function message(id: string, change: Partial<MessageColumns>): MessageColumns {
     threadRoot: null,
     topLevel: true,
     seq: 1,
+    clientKey: null,
+    pinnedAt: null,
     ...change,
   };
 }
@@ -87,7 +91,7 @@ const deleted = (deletes: readonly string[], takenAt?: bigint): EntityWriteBatch
   takenAt,
 });
 
-const pagesOf = <Kind extends EntityKind>(
+const pagesOf = <Kind extends ViewportKind>(
   engine: StoreSubject["engine"],
   query: ViewportQuery<Kind>,
 ) =>
@@ -220,6 +224,84 @@ export function storeContract<SubjectFailure>(
       }),
     );
 
+    verify("drops a sent message once the message it lands as is held, and no other", (kept) =>
+      Effect.gen(function* () {
+        const { store } = kept;
+        const kind = ENTITY_KIND.MESSAGE;
+
+        const sent = (id: string, change: Partial<MessageColumns> = {}) =>
+          message(id, { seq: UNSEQUENCED, clientKey: id, threadRoot: "r1", ...change });
+
+        const landed = (clientKey: string, change: Partial<MessageColumns> = {}) =>
+          message(`${clientKey}-landed`, { seq: 5, clientKey, threadRoot: "r1", ...change });
+
+        const wrote = (...upserts: readonly MessageColumns[]) =>
+          store.commit([{ kind, upserts, deletes: [] }]);
+
+        const heldOf = (...keys: readonly string[]) =>
+          Effect.map(store.getByKeys(kind, keys), (rows) => [...rows.keys()].sort());
+
+        yield* wrote(sent("reply"), sent("in-item", { itemId: "i1" }), sent("other-agent"));
+        yield* wrote(sent("unkeyed", { clientKey: null }), sent("waiting"));
+        yield* wrote(
+          landed("reply", { itemId: "i1" }),
+          landed("in-item", { itemId: "i2" }),
+          landed("other-agent", { agentId: "a2" }),
+          landed("unkeyed", { clientKey: null }),
+        );
+
+        expect(yield* heldOf("reply", "in-item", "other-agent", "unkeyed", "waiting")).toEqual([
+          "in-item",
+          "other-agent",
+          "unkeyed",
+          "waiting",
+        ]);
+
+        yield* wrote(landed("in-item", { itemId: "i1" }));
+        expect(yield* heldOf("in-item", "in-item-landed")).toEqual(["in-item-landed"]);
+
+        yield* wrote(sent("reply"));
+        expect(yield* heldOf("reply", "reply-landed")).toEqual(["reply-landed"]);
+
+        yield* wrote(sent("same-id"));
+        yield* wrote({ ...sent("same-id"), seq: 6 });
+        expect(yield* heldOf("same-id")).toEqual(["same-id"]);
+      }),
+    );
+
+    verify("replaces a scope's messages, leaving the sent ones that have not landed", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.MESSAGE;
+        const scope = { kind, where: { by: MESSAGE_VIEWPORT.CHAT, agentId: "a1" } } as const;
+        const sent = (id: string) => message(id, { seq: UNSEQUENCED, clientKey: id });
+        yield* store.commit([
+          { kind, upserts: [message("gone", {}), sent("landing"), sent("waiting")], deletes: [] },
+        ]);
+        yield* store.replaceScope({
+          scope,
+          rows: [message("landed", { seq: 2, clientKey: "landing" })],
+        });
+
+        expect(idsOf((yield* engine.viewport({ ...scope, limit: 5 })).rows)).toEqual([
+          "waiting",
+          "landed",
+        ]);
+      }),
+    );
+
+    verify("keeps a transcript's head by its agent", (kept) =>
+      Effect.gen(function* () {
+        const kind = ENTITY_KIND.TRANSCRIPT_HEAD;
+        yield* kept.store.commit([{ kind, upserts: [{ id: "a1" }, { id: "a2" }], deletes: [] }]);
+        yield* kept.store.commit([{ kind, upserts: [], deletes: ["a2"] }]);
+
+        expect(yield* kept.store.getByKeys(kind, ["a1", "a2"])).toEqual(
+          new Map([["a1", { id: "a1" }]]),
+        );
+      }),
+    );
+
     verify("empties a scope whose whole answer holds no row", (kept) =>
       Effect.gen(function* () {
         yield* kept.store.commit([upserted([turn(1)], 5n)]);
@@ -311,6 +393,57 @@ export function storeContract<SubjectFailure>(
           ["broadcast", "reply"],
         ]);
         expect(yield* pages({ by: MESSAGE_VIEWPORT.ITEM, itemId: "i1" })).toEqual([["item"]]);
+      }),
+    );
+
+    verify("draws an agent's pinned messages, replies too, newest first", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.MESSAGE;
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              message("pinned", { seq: 1, pinnedAt: 9 }),
+              message("reply", { seq: 2, pinnedAt: 8, threadRoot: "r1", topLevel: false }),
+              message("unpinned", { seq: 3 }),
+              message("elsewhere", { seq: 4, pinnedAt: 7, agentId: "a2" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const where = { by: MESSAGE_VIEWPORT.PINNED, agentId: "a1" } as const;
+        expect(yield* pagesOf(engine, { kind, where, limit: 1 })).toEqual([["reply"], ["pinned"]]);
+      }),
+    );
+
+    verify("draws every manager thread and one agent's, the latest written first", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.MANAGER_THREAD;
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              { id: "old", agentId: "a1", latestSeq: 1 },
+              { id: "new", agentId: "a1", latestSeq: 3 },
+              { id: "elsewhere", agentId: "a2", latestSeq: 2 },
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const pages = (where: ViewportQuery<typeof kind>["where"]) =>
+          pagesOf(engine, { kind, where, limit: 2 });
+
+        expect(yield* pages({ by: MANAGER_THREAD_VIEWPORT.WHOLE })).toEqual([
+          ["new", "elsewhere"],
+          ["old"],
+        ]);
+        expect(yield* pages({ by: MANAGER_THREAD_VIEWPORT.AGENT, agentId: "a1" })).toEqual([
+          ["new", "old"],
+        ]);
       }),
     );
 

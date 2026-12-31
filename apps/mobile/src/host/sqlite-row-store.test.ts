@@ -10,6 +10,7 @@ import {
   PLAN_VIEWPORT,
   rowScopeId,
   TURN_VIEWPORT,
+  UNSEQUENCED,
   viewportScopeId,
 } from "@repo/sync/store-contract";
 import { type ContractRows, storeContract } from "@repo/sync/testing/store-contract";
@@ -25,6 +26,8 @@ const KINDS: Readonly<Record<EntityKind, { readonly name: string }>> = {
   message: { name: "message" },
   plan: { name: "plan" },
   agent: { name: "agent" },
+  manager_thread: { name: "manager_thread" },
+  transcript_head: { name: "transcript_head" },
 };
 
 const opened = Effect.gen(function* () {
@@ -55,6 +58,8 @@ const opened = Effect.gen(function* () {
       message: () => ({}),
       plan: ({ createdAt }) => ({ updated_at: createdAt }),
       agent: () => ({ kind: "coder" }),
+      manager_thread: () => ({}),
+      transcript_head: () => ({}),
     },
   });
 
@@ -72,6 +77,8 @@ const message = (id: string, change: Partial<MessageColumns> = {}): MessageColum
   threadRoot: null,
   topLevel: true,
   seq: 1,
+  clientKey: null,
+  pinnedAt: null,
   ...change,
 });
 
@@ -110,6 +117,32 @@ it.effect("a write wakes the scopes its rows stood in and the ones they stand in
     );
     expect(yield* wrote([], ["m1", "m9"])).toEqual(woken(["m1"], thread("r1")));
     expect(yield* wrote([], ["m9"])).toEqual([]);
+  }),
+);
+
+it.effect("a sent reply that lands as an ask's answer wakes the thread it was sent in", () =>
+  Effect.gen(function* () {
+    const { heard, store } = yield* opened;
+    const kind = ENTITY_KIND.MESSAGE;
+    const reply = { clientKey: "k1", threadRoot: "r1", topLevel: false };
+    yield* store.commit([
+      { kind, upserts: [message("k1", { ...reply, seq: UNSEQUENCED })], deletes: [] },
+    ]);
+    heard.length = 0;
+    yield* store.commit([
+      { kind, upserts: [message("m1", { ...reply, itemId: "i1" })], deletes: [] },
+    ]);
+
+    const item = viewportScopeId({ kind, where: { by: MESSAGE_VIEWPORT.ITEM, itemId: "i1" } });
+
+    expect(heard).toEqual([
+      {
+        kind: KINDS.message,
+        scopes: new Set([rowScopeId("k1"), rowScopeId("m1"), thread("r1"), item]),
+        keys: expect.arrayContaining(["k1", "m1"]),
+        source: INVALIDATION_SOURCE.SYNC,
+      },
+    ]);
   }),
 );
 
