@@ -137,6 +137,7 @@ const DECLARED_TABLES = [
   "organization",
   "origin",
   "origin_link",
+  "page",
   "personal_workspace",
   "description_comment",
   "description_comment_thread",

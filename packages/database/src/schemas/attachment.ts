@@ -43,6 +43,7 @@ import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
 import { inboxMessage } from "./inbox-message.js";
+import { page } from "./page.js";
 import { conversations } from "./storage.js";
 import { task } from "./task.js";
 
@@ -204,7 +205,7 @@ export const descriptionCommentThread = pgTable(
     anchorFrom: integer("anchor_from"),
     anchorTo: integer("anchor_to"),
     section: text("section").notNull(),
-    pageId: uuid("page_id"),
+    pageId: uuid("page_id").references(() => page.id, { onDelete: "cascade" }),
     pageVersion: integer("page_version"),
     pageElement: text("page_element"),
     mediaId: text("media_id"),
