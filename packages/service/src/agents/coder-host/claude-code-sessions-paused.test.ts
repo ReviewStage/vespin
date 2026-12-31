@@ -1384,6 +1384,43 @@ it.layer(SUITE)("a coding agent's paused sandbox on Claude Code", (it) => {
       }),
   );
 
+  it.effect("a frozen runner refused by a one-second start limit wakes in its own sandbox", () =>
+    Effect.gen(function* () {
+      const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+      const sessions = yield* sessionsOver((api) => api);
+      placed.failResume.remaining = 1;
+
+      yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+
+      const clockMoving = TestClock.withLive(Effect.sleep(Duration.millis(20))).pipe(
+        Effect.andThen(
+          Effect.suspend(() =>
+            placed.failResume.remaining === 0
+              ? TestClock.adjust(Duration.millis(500))
+              : Effect.void,
+          ),
+        ),
+        Effect.forever,
+      );
+
+      const handover = yield* Effect.raceFirst(
+        sessions.deliverTurn(sessionId, agent.conversationId),
+        clockMoving,
+      );
+
+      const launched = yield* sandboxLaunch(userId, frozen);
+
+      assert.equal(placed.failResume.remaining, 0);
+      assert.equal(handover, TURN_HANDOVER.AWAITED);
+      assert.equal(placed.sandboxes.length, 1);
+      assert.deepEqual(
+        placed.commands.map((command) => command.exitCode),
+        [null],
+      );
+      assert.ok(launched.texts.some((text) => text.includes("Now the emails.")));
+    }),
+  );
+
   it.effect.each([
     { name: "a send that finds the runner lease free", busy: false },
     { name: "a send that finds the runner lease held", busy: true },
