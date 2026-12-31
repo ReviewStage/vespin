@@ -51,6 +51,7 @@ import { accountPreference, workspaceMemberPreference } from "../schemas/prefere
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
+import { shortlistItem, shortlistItemLink, shortlistItemManager } from "../schemas/shortlist.js";
 import {
   slackAgentThread,
   slackChannelRepository,
@@ -539,6 +540,35 @@ export const taskSectionEntrySync = defineSyncTable(taskSectionEntry, {
 
 export const agentSectionEntrySync = defineSyncTable(agentSectionEntry, {
   topics: [{ kind: TOPIC.ACCOUNT, column: agentSectionEntry.userId }],
+  log: LOG.EVERY,
+});
+
+const shortlistItemSync = defineSyncTable(shortlistItem, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: shortlistItem.organizationId }],
+  log: LOG.EVERY,
+});
+
+const shortlistItemManagerSync = defineSyncTable(shortlistItemManager, {
+  topics: [
+    {
+      through: shortlistItem,
+      key: shortlistItem.id,
+      by: shortlistItemManager.shortlistItemId,
+      topics: [{ kind: TOPIC.WORKSPACE, column: shortlistItem.organizationId }],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
+const shortlistItemLinkSync = defineSyncTable(shortlistItemLink, {
+  topics: [
+    {
+      through: shortlistItem,
+      key: shortlistItem.id,
+      by: shortlistItemLink.shortlistItemId,
+      topics: [{ kind: TOPIC.WORKSPACE, column: shortlistItem.organizationId }],
+    },
+  ],
   log: LOG.EVERY,
 });
 
@@ -1103,6 +1133,9 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   taskSectionSync,
   taskSectionEntrySync,
   agentSectionEntrySync,
+  shortlistItemSync,
+  shortlistItemManagerSync,
+  shortlistItemLinkSync,
   repositoryPinSync,
   taskPinSync,
   agentPinSync,

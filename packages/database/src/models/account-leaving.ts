@@ -1,5 +1,5 @@
 import { TURN_UNFINISHED } from "@repo/wire";
-import { and, eq, inArray, ne, notExists, or } from "drizzle-orm";
+import { and, eq, exists, inArray, ne, notExists, notInArray, or, type SQL } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -7,6 +7,7 @@ import type { AccountDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { managerMember } from "../schemas/manager-member.js";
+import { shortlistItem, shortlistItemManager } from "../schemas/shortlist.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
@@ -108,6 +109,29 @@ const deleteTasks = SqlSchema.void({
   execute: (taskIds) => Database.use((db) => db.delete(task).where(inArray(task.id, taskIds))),
 });
 
+const deleteShortlistItemsOf = SqlSchema.void({
+  Request: Schema.Array(Schema.String),
+  execute: (managerIds) =>
+    Database.use((db) => {
+      const { managerAgentId, shortlistItemId } = shortlistItemManager;
+
+      const tags = (manager: SQL) =>
+        db
+          .select({ managerId: managerAgentId })
+          .from(shortlistItemManager)
+          .where(and(eq(shortlistItemId, shortlistItem.id), manager));
+
+      return db
+        .delete(shortlistItem)
+        .where(
+          and(
+            exists(tags(inArray(managerAgentId, managerIds))),
+            notExists(tags(notInArray(managerAgentId, [...managerIds]))),
+          ),
+        );
+    }),
+});
+
 const idsOf = (rows: readonly { readonly id: string }[]) => rows.map(({ id }) => id);
 
 export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect<void> {
@@ -116,6 +140,7 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
       const managerIds = idsOf(yield* findPersonalManagers(userId));
       const taskIds = idsOf(yield* findPrivateTasks(managerIds));
       const conversationIds = idsOf(yield* findConversations({ userId, managerIds, taskIds }));
+      yield* deleteShortlistItemsOf(managerIds);
       yield* deleteTasks(taskIds);
       yield* deleteConversations(conversationIds);
     }),
