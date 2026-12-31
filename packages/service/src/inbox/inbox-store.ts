@@ -1373,6 +1373,11 @@ const findAskRepliedTo = SqlSchema.findOneOption({
   execute: ({ userId, agentId, threadRoot, clientKey }) => {
     const answeredByIt = sql`${inboxItem.answerKey} is not distinct from ${clientKey}`;
 
+    const sentBefore = queryBuilder
+      .select({ id: CHAT_SIBLING.id })
+      .from(CHAT_SIBLING_TABLE)
+      .where(and(eq(CHAT_SIBLING.agentId, agentId), eq(CHAT_SIBLING_TABLE.clientKey, clientKey)));
+
     return Database.use((db) =>
       db
         .select({ id: inboxItem.id })
@@ -1384,7 +1389,11 @@ const findAskRepliedTo = SqlSchema.findOneOption({
             inArray(inboxItem.key, chatThreadIds(agentId, threadRoot)),
             or(
               answeredByIt,
-              and(eq(inboxItem.status, INBOX_STATUS.OPEN), isNotNull(inboxItem.openAskMessageId)),
+              and(
+                eq(inboxItem.status, INBOX_STATUS.OPEN),
+                isNotNull(inboxItem.openAskMessageId),
+                notExists(sentBefore),
+              ),
             ),
           ),
         )

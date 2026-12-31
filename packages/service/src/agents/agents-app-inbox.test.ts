@@ -1693,7 +1693,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
         const asked = yield* askedOnManagerChat(agentSessions);
-        const { owner, other, task, agent, ask, askId, item, read } = asked;
+        const { owner, other, task, agent, ask, askId, item, post, read } = asked;
 
         const send = (userId: string, text: string, clientKey: string = randomUUID()) =>
           ask(
@@ -1755,6 +1755,13 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
         assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\"'), heard);
+
+        const later = randomUUID();
+        yield* reply(owner, "Thanks.", later);
+        yield* TestClock.adjust("1 second");
+        assert.ok(Result.isSuccess(yield* post(APP_ICON_ASK)));
+        yield* reply(owner, "Thanks.", later);
+        assert.equal((yield* standing)?.status, INBOX_STATUS.OPEN, "words sent before the ask");
       }),
   );
 

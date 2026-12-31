@@ -496,6 +496,11 @@ export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const wroteNow = outcome === INBOX_ASK_ANSWER.TAKEN;
 
+  const settled = Effect.andThen(
+    wroteNow ? answerCounted(db, agent.id, attachments) : Effect.void,
+    settledForAgent(agent.id, item.id),
+  );
+
   const heard = chatAnswerMessage(
     item,
     inboxAnswersReply(answers, text),
@@ -514,18 +519,19 @@ export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
     },
     retry,
   ).pipe(
-    Effect.onError((cause) =>
-      wroteNow && !keptThough(cause)
+    Effect.onError((cause) => {
+      if (keptThough(cause)) return settled;
+
+      return wroteNow
         ? undeliveredUndone(
             item.id,
             withdrawInboxAnswer(db, item.id, clientKey, writeReceiptUndone),
           )
-        : Effect.void,
-    ),
+        : Effect.void;
+    }),
   );
 
-  if (wroteNow) yield* answerCounted(db, agent.id, attachments);
-  yield* settledForAgent(agent.id, item.id);
+  yield* settled;
 
   if (written.outcome === STEER_OUTCOME.QUEUED) {
     yield* answerOnSlack(item.id);
