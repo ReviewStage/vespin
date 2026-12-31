@@ -177,6 +177,7 @@ export const invalidateMovedMacSeeds = SqlSchema.void({
           generation: sql`${seeds.generation} + 1`,
           base: sql`case when ${containsMoved} then ${SANDBOX_SEED.EMPTY_BASE} else ${seeds.base} end`,
           repositories: sql`case when ${containsMoved} then '{}'::text[] else ${seeds.repositories} end`,
+          repositoryIds: sql`case when ${containsMoved} then '{}'::bigint[] else ${seeds.repositoryIds} end`,
           imageDigest: sql`case when ${containsMoved} then null else ${seeds.imageDigest} end`,
           sizeBytes: sql`case when ${containsMoved} then 0 else ${seeds.sizeBytes} end`,
         })

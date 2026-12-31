@@ -13,6 +13,7 @@ import { memberDb } from "../../core/scoped-db.js";
 import { automation } from "../../schemas/automation.js";
 import { githubRepository } from "../../schemas/github-repository.js";
 import { githubRepositoryRead } from "../../schemas/github-repository-read.js";
+import { hostWorkspaceSeedTable } from "../../schemas/host-workspace-seed.js";
 import { repositoryPin } from "../../schemas/repository-pin.js";
 import { task } from "../../schemas/task.js";
 import {
@@ -20,12 +21,17 @@ import {
   getTestDB,
   migrationStatements,
   openAccount,
+  openHost,
   openWorkspace,
 } from "../../testing/index.js";
 import { createAutomation, updateAutomationCommitted } from "../automation-store.js";
 import { noteGitHubRepositories, noteGitHubRepository } from "../github-repositories.js";
 import { recordRepositoryReads } from "../github-repository-reads.js";
 import { saveGitHubToken } from "../github-token-store.js";
+import {
+  invalidateMovedMacSeeds,
+  recordHostWorkspaceSeedPublished,
+} from "../host-workspace-seeds.js";
 import { setRepositoryPin } from "../repository-pin-store.js";
 
 const BACKFILL = "20261231034202_repository_id_backfill";
@@ -142,6 +148,38 @@ it.layer(getTestDB())("repository ids", (it) => {
         yield* updateAutomationCommitted(yield* memberDb(owner), made.id, { repositories: [] });
         expect(yield* repositoryIdsOf(made.id)).toEqual([{ ids: [] }]);
       }),
+  );
+
+  it.effect("a Mac's seed loses its repositories' ids with their names", () =>
+    Effect.gen(function* () {
+      const host = yield* openHost(yield* openAccount);
+      yield* seen(71, "moved/relay", 1);
+      yield* seen(72, "kept/site", 1);
+
+      const seedIds = Database.use((db) =>
+        db
+          .select({ ids: hostWorkspaceSeedTable.repositoryIds })
+          .from(hostWorkspaceSeedTable)
+          .where(eq(hostWorkspaceSeedTable.deviceId, host.deviceId)),
+      );
+
+      yield* recordHostWorkspaceSeedPublished({
+        ...host,
+        generation: 1,
+        base: "seed-1.raw",
+        repositories: ["moved/relay", "kept/site"],
+        sizeBytes: 1_000,
+        imageDigest: "sha256:pinned",
+        at: new Date(1),
+      });
+      expect((yield* seedIds)[0]?.ids?.toSorted()).toEqual([71, 72]);
+
+      yield* invalidateMovedMacSeeds({ organizationId: host.organizationId, logins: ["other"] });
+      expect((yield* seedIds)[0]?.ids).toHaveLength(2);
+
+      yield* invalidateMovedMacSeeds({ organizationId: host.organizationId, logins: ["moved"] });
+      expect(yield* seedIds).toEqual([{ ids: [] }]);
+    }),
   );
 
   it.effect("a listing that shows a new name for a known repository renames it", () =>
