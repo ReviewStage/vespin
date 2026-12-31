@@ -276,7 +276,6 @@ export const oauthClientResource = pgTable(
       table.clientId,
       table.resourceId,
     ),
-    index("oauthClientResource_clientId_idx").on(table.clientId),
     index("oauthClientResource_resourceId_idx").on(table.resourceId),
   ],
 );
@@ -316,8 +315,6 @@ export const member = pgTable(
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [
-    index("member_organizationId_idx").on(table.organizationId),
-    index("member_userId_idx").on(table.userId),
     index("member_userId_organizationId_idx").on(table.userId, table.organizationId),
     uniqueIndex("member_organization_user_unique").on(table.organizationId, table.userId),
   ],
