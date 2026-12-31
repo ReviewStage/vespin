@@ -7,14 +7,9 @@ import type { ActPortClient, PortActKind } from "../contract/index.js";
 import type { OpenedStream } from "../follow-stream.js";
 import { type HeldRead, heldRead } from "../held-read.js";
 import type { KeptFollow } from "../kept-now.js";
+import type { LiveReadName, RetriedFollow } from "../read-transport.js";
 import { useHostActs, useHostData } from "./host-data.js";
-import {
-  heldAt,
-  type LiveReadName,
-  type LiveReadQuery,
-  liveReadNameOf,
-  type RetriedFollow,
-} from "./live-read-query.js";
+import { heldAt, type LiveReadQuery, liveReadNameOf } from "./live-read-query.js";
 import { useAccountKey, useAppState } from "./use-app-state.js";
 
 function openFollow(acts: ActPortClient, follow: KeptFollow): Promise<OpenedStream<unknown>> {
@@ -31,7 +26,7 @@ function askRetry(acts: ActPortClient, retry: PortActKind, key: KeptFollow["key"
   return ask(key);
 }
 
-function useSameQuery<Query extends { readonly key: string }>(query: Query): Query {
+export function useSameQuery<Query extends { readonly key: string }>(query: Query): Query {
   const [held, hold] = useState(query);
   const same = held.key === query.key;
 
@@ -49,13 +44,13 @@ interface Seed<Slice> {
   readonly kept: Slice | undefined;
 }
 
-export function useKeptFirst<Slice>(
+function useKeptUntilLive<Slice>(
   query: LiveReadQuery<LiveReadName>,
   select: SelectSlice<Slice>,
+  live: Slice | undefined,
 ): Slice | undefined {
   const { appState, keptNow } = useHostData();
   const accountKey = useAccountKey();
-  const live = useAppState(select);
   const { key } = query;
 
   const seedOf = (): Seed<Slice> => {
@@ -82,6 +77,13 @@ export function useKeptFirst<Slice>(
   if (seed !== held) hold(seed);
 
   return live ?? seed.kept;
+}
+
+export function useKeptFirst<Slice>(
+  query: LiveReadQuery<LiveReadName>,
+  select: SelectSlice<Slice>,
+): Slice | undefined {
+  return useKeptUntilLive(query, select, useAppState(select));
 }
 
 const KEPT_ACROSS_RESET: ReadonlySet<LiveReadName> = new Set([LIVE_READ.HELD_TASK]);
@@ -127,6 +129,19 @@ function useSameRows<Read extends LiveReadName>(
   return same;
 }
 
+function useSelectHeld<Read extends LiveReadName>(query: LiveReadQuery<Read>) {
+  return useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]);
+}
+
+export function useHeldOver<Read extends LiveReadName>(
+  query: LiveReadQuery<Read>,
+  live: AppHostRead<AppHostReads[Read]> | undefined,
+): HeldRead<AppHostReads[Read]> {
+  const data = useSameRows(query, useKeptUntilLive(query, useSelectHeld(query), live));
+
+  return useMemo(() => heldRead(data), [data]);
+}
+
 export function useFollowHold(): (query: LiveReadQuery<LiveReadName>) => () => void {
   const { acts, holdFollow } = useHostData();
   const accountKey = useAccountKey();
@@ -163,12 +178,11 @@ export function useHeld<Read extends LiveReadName>(
 ): HeldRead<AppHostReads[Read]> {
   const hold = useFollowHold();
   const query = useSameQuery(asked);
-  const select = useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]);
-  const data = useSameRows(query, useKeptFirst(query, select));
+  const held = useHeldOver(query, useAppState(useSelectHeld(query)));
 
   useEffect(() => hold(query), [hold, query]);
 
-  return useMemo(() => heldRead(data), [data]);
+  return held;
 }
 
 export interface LiveReadHeld<Rows> {

@@ -5,6 +5,11 @@ import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/feature
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
+  GITHUB_ACCESS,
+  type GitHubRepositoriesAnswer,
+  type GitHubRepository,
+} from "@repo/features/github-repositories-wire";
+import {
   LIVE_POLL_URL,
   LIVE_READ,
   type LiveRead,
@@ -17,6 +22,7 @@ import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
 import type {
   AppPersonMachines,
@@ -301,6 +307,9 @@ it.effect(
       const shown = (): WireValue | undefined =>
         pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_SANDBOX_SETUP).at(-1)?.[1];
 
+      const live = () =>
+        workspaces.acts.WORKSPACE_SANDBOX_SETUP_FOLLOW.live?.({ workspaceId: ACME.id });
+
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
       yield* workspaces.acts.WORKSPACE_SANDBOX_SETUP_FOLLOW.hold({ workspaceId: ACME.id });
@@ -319,12 +328,14 @@ it.effect(
       assert.deepEqual(shown(), {
         [ACME.id]: { rows: { ...before, install: { script: "echo after", updatedAt: 0 } } },
       });
+      assert.deepEqual({ [ACME.id]: live()?.read }, shown());
       yield* Deferred.succeed(answered, undefined);
 
       assert.deepEqual(yield* Fiber.join(saving), {
         refused: WORKSPACE_NOT_PERMITTED_REFUSAL,
       });
       assert.deepEqual(shown(), { [ACME.id]: { rows: before } });
+      assert.deepEqual({ [ACME.id]: live()?.read }, shown());
     }),
 );
 
@@ -786,4 +797,68 @@ it.effect("a workspace integrations read ends when the service refuses with not 
       pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_INTEGRATIONS).at(-1)?.[1],
     ).toEqual({ [ACME.id]: { failed: true } });
   }),
+);
+
+it.effect(
+  "a repository unchecked for the App streams from its workspace's list at once, and comes back where refused",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+
+      const relay: GitHubRepository = {
+        owner: "acme",
+        name: "relay",
+        fullName: "acme/relay",
+        defaultBranch: "main",
+        private: true,
+        updatedAt: 1,
+        access: GITHUB_ACCESS.APP,
+        checked: true,
+      };
+
+      const listing: GitHubRepositoriesAnswer = {
+        installed: true,
+        installationUrl: "https://github.com/apps/vespin-agent",
+        repositories: [relay],
+        unchecked: [],
+      };
+
+      const answered = yield* Deferred.make<void>();
+      vi.spyOn(service, "repositories").mockReturnValue(
+        Effect.succeed({ ok: true, answer: listing }),
+      );
+      vi.spyOn(service.workspaces, "setAppRepositories").mockReturnValue(
+        Effect.as(Deferred.await(answered), {
+          ok: false,
+          failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+        }),
+      );
+      const { call, tasks, act, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* settled;
+
+      const live = tasks.acts.TASKS_REPOSITORIES_FOLLOW.live?.({ workspaceId: ACME.id });
+      assert.ok(live);
+      const streamed: unknown[] = [];
+      live.subscribe(() => streamed.push(live.read));
+      yield* tasks.acts.TASKS_REPOSITORIES_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+
+      const saving = yield* Effect.forkChild(
+        act("WORKSPACE_APP_REPOSITORIES_SET", {
+          workspaceId: ACME.id,
+          checked: false,
+          repositories: [relay.fullName],
+        }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(saving);
+      yield* settled;
+
+      const unchecked = { ...listing, repositories: [], unchecked: [{ ...relay, checked: false }] };
+      assert.deepEqual(streamed, [{ rows: listing }, { rows: unchecked }, { rows: listing }]);
+    }),
 );

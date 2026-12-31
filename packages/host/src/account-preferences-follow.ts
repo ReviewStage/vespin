@@ -27,7 +27,7 @@ import {
   chaptersModelOn,
 } from "@repo/features/chapters-model-choice";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SOUND_CLIP_SLOT, type Sound, UNSAVED_SOUND_SHA256 } from "@repo/features/sound-clip-wire";
 import {
@@ -274,6 +274,7 @@ export function heldAccountPreferences(
   const kept = dependencies.kept;
 
   return heldSlice<typeof LIVE_READ.ACCOUNT_PREFERENCES, AccountPreferencesKey>({
+    slice: LIVE_READ.ACCOUNT_PREFERENCES,
     empty: NO_KEYS_HELD,
     path: (key) => [key.userId, key.workspaceId],
     gate: dependencies.gate,

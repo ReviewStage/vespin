@@ -18,10 +18,11 @@ import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActVariables } from "../act.js";
-import { GitHubRepositoriesEditor } from "../settings/github-repositories-editor.js";
+import { type LeaveAsk, PlaceLeaveProvider } from "../places/place-leave.js";
 import { WorkspaceConnectionGroup } from "../settings/workspace-integrations.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
+import { type } from "../testing/automations-page.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { AppInstall, GitHubSetup, useGitHubReached } from "./setup-github.js";
 
@@ -78,6 +79,7 @@ function mountDrawn(
   listing: Partial<GitHubRepositoriesAnswer> | undefined,
   drawn: ReactElement,
   onToken: readonly WorkspaceTokenRepository[] = [],
+  tokensFailed = false,
 ): void {
   handState(
     {},
@@ -115,7 +117,9 @@ function mountDrawn(
                 },
               },
       },
-      [LIVE_READ.TOKEN_REPOSITORIES]: { [WORKSPACE_ID]: { rows: onToken } },
+      [LIVE_READ.TOKEN_REPOSITORIES]: {
+        [WORKSPACE_ID]: tokensFailed ? { failed: true } : { rows: onToken },
+      },
     },
   );
 
@@ -295,16 +299,23 @@ test("Settings opens the checklist from Edit, Cancel drops the selection, and Sa
       provider: INTEGRATION_PROVIDER.GITHUB,
     }),
   );
-  await vi.waitFor(() => expect(document.body.textContent).toContain("1 repository"));
+  await vi.waitFor(() => expect(repositoriesListed()).toEqual([["acme", ["relay"]]]));
   expect(document.body.querySelector('[role="checkbox"]')).toBeNull();
 
   await pressButton("Edit");
   await press("checkbox", "ledger");
   await pressButton("Cancel");
+  expect(document.body.textContent).toContain("Discard changes?");
+  await pressButton("Discard changes");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="checkbox"]')).toBeNull());
   await pressButton("Edit");
-  await vi.waitFor(() => expect(boxOf("ledger")).toBe("false"));
+  expect(boxOf("ledger")).toBe("false");
 
-  await press("checkbox", "Select all");
+  await pressButton("Select all");
+  expect(boxOf("ledger")).toBe("true");
+  await pressButton("Deselect all");
+  expect(boxOf("relay")).toBe("false");
+  await pressButton("Select all");
   expect(sent).toEqual([]);
   await pressButton("Save");
   await vi.waitFor(() => expect(document.body.querySelector('[role="checkbox"]')).toBeNull());
@@ -312,6 +323,13 @@ test("Settings opens the checklist from Edit, Cancel drops the selection, and Sa
     { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: true },
   ]);
 });
+
+function repositoriesListed() {
+  return [...document.body.querySelectorAll("ul[aria-labelledby]")].map((list) => [
+    document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent,
+    [...list.querySelectorAll("li")].map((one) => one.textContent),
+  ]);
+}
 
 const ON_TOKEN: WorkspaceTokenRepository = {
   fullName: "acme/ledger",
@@ -325,18 +343,14 @@ test("a repository unchecked on the token and then checked on the App saves both
 
   mountDrawn(
     { installed: true, repositories: [RELAY], unchecked: [LEDGER] },
-    createElement(GitHubRepositoriesEditor, {
-      workspaceId: WORKSPACE_ID,
-      connected: true,
-      onClose: () => undefined,
-    }),
+    createElement(SetupStep, { onward: () => undefined }),
     [ON_TOKEN],
   );
   await openTokenTab();
   await press("checkbox", "ledger");
   await press("radio", "GitHub App");
   await press("checkbox", "ledger");
-  await pressButton("Save");
+  await pressButton("Continue");
   await vi.waitFor(() =>
     expect(sent).toEqual([
       { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: true },
@@ -350,17 +364,13 @@ test("a repository unchecked on the App and then on the token saves both changes
 
   mountDrawn(
     { installed: true, repositories: [LEDGER] },
-    createElement(GitHubRepositoriesEditor, {
-      workspaceId: WORKSPACE_ID,
-      connected: true,
-      onClose: () => undefined,
-    }),
+    createElement(SetupStep, { onward: () => undefined }),
     [ON_TOKEN],
   );
   await press("checkbox", "ledger");
   await openTokenTab();
   await press("checkbox", "ledger");
-  await pressButton("Save");
+  await pressButton("Continue");
   await vi.waitFor(() =>
     expect(sent).toEqual([
       { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: false },
@@ -369,18 +379,53 @@ test("a repository unchecked on the App and then on the token saves both changes
   );
 });
 
-test("Settings still removes a token repository while GitHub's list cannot be read", async () => {
+test("Settings lists the App's and the token's repositories once an account, searches them, and leaves removing to Edit", async () => {
   const sent = recordSaves();
 
+  const workspace: Workspace = {
+    id: WORKSPACE_ID,
+    name: "Acme",
+    role: WORKSPACE_ROLE.MEMBER,
+    github: { login: "acme", active: true },
+    githubInstallations: [
+      { installationId: 101, login: "acme", active: true },
+      { installationId: 102, login: "empty", active: true },
+    ],
+  };
+
   mountDrawn(
-    undefined,
-    createElement(GitHubRepositoriesEditor, {
-      workspaceId: WORKSPACE_ID,
-      connected: false,
-      onClose: () => undefined,
-    }),
-    [ON_TOKEN],
+    { installed: true, repositories: [{ ...RELAY, private: true }] },
+    createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB }),
+    [ON_TOKEN, { ...ON_TOKEN, fullName: "Birch/site", removable: false }],
   );
+  await vi.waitFor(() =>
+    expect(repositoriesListed()).toEqual([
+      ["acme", ["ledger", "relay"]],
+      ["Birch", ["site"]],
+    ]),
+  );
+  expect(document.body.textContent).toContain("emptyNo repositories");
+  expect(document.body.textContent).not.toContain("Token");
+  expect(document.body.querySelector('[aria-label="Private"]')).toBeNull();
+  expect(document.body.querySelector('button[aria-haspopup="menu"]')).toBeNull();
+
+  const search = document.body.querySelector<HTMLInputElement>(
+    'input[aria-label="Search repositories"]',
+  );
+
+  if (search === null) throw new Error("No search field.");
+  type(search, "birch");
+  expect(repositoriesListed()).toEqual([["Birch", ["site"]]]);
+  type(search, "nothing");
+  expect(document.body.textContent).toContain("No repositories match");
+  type(search, "");
+
+  await pressButton("Edit");
+  expect(pressable("checkbox", "relay").hasAttribute("disabled")).toBe(true);
+  expect(pressable("checkbox", "relay").querySelector('[aria-label="Private"]')).not.toBeNull();
+  expect(pressable("checkbox", "site").querySelector('[aria-label="Private"]')).toBeNull();
+  expect(pressable("checkbox", "site").textContent).toContain("Added by a teammate");
+  expect(document.body.textContent).not.toContain("Select all");
   await press("checkbox", "ledger");
   await pressButton("Save");
   await vi.waitFor(() =>
@@ -388,6 +433,147 @@ test("Settings still removes a token repository while GitHub's list cannot be re
       { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], added: false },
     ]),
   );
+});
+
+test("Settings still lists and removes a token repository while GitHub's list cannot be read", async () => {
+  const sent = recordSaves();
+
+  const workspace: Workspace = {
+    id: WORKSPACE_ID,
+    name: "Acme",
+    role: WORKSPACE_ROLE.OWNER,
+    github: { login: "empty", active: true },
+    githubInstallations: [{ installationId: 102, login: "empty", active: true }],
+  };
+
+  mountDrawn(
+    undefined,
+    createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB }),
+    [ON_TOKEN],
+  );
+  await vi.waitFor(() => expect(repositoriesListed()).toEqual([["acme", ["ledger"]]]));
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("emptyCouldn't load repositories"),
+  );
+
+  await pressButton("Edit");
+  await press("checkbox", "ledger");
+  await pressButton("Save");
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], added: false },
+    ]),
+  );
+});
+
+const OWNED: Workspace = {
+  id: WORKSPACE_ID,
+  name: "Acme",
+  role: WORKSPACE_ROLE.OWNER,
+  github: { login: "acme", active: true },
+  githubInstallations: [{ installationId: 101, login: "acme", active: true }],
+};
+
+const OWNED_SETTINGS = createElement(WorkspaceConnectionGroup, {
+  workspace: OWNED,
+  provider: INTEGRATION_PROVIDER.GITHUB,
+});
+
+test("a save refused after the token's part keeps the App's change, and Save sends only that again", async () => {
+  const sent: SavedSelection[] = [];
+
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: async (payload) => {
+      sent.push(payload);
+
+      return [];
+    },
+    [ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: async (payload) => {
+      sent.push(payload);
+
+      if (sent.length === 2) throw new Error("GitHub did not answer.");
+
+      return { installed: true, repositories: [], installationUrl: "https://github.com" };
+    },
+  });
+
+  mountDrawn(
+    {
+      installed: true,
+      repositories: [RELAY],
+      unchecked: [LEDGER],
+      addable: [repository("ada/notes", GITHUB_ACCESS.TOKEN, 3)],
+    },
+    OWNED_SETTINGS,
+  );
+  await vi.waitFor(() => expect(repositoriesListed()).toEqual([["acme", ["relay"]]]));
+  await pressButton("Edit");
+  await press("checkbox", "notes");
+  await press("checkbox", "ledger");
+  await pressButton("Save");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Could not connect."));
+  expect(boxOf("ledger")).toBe("true");
+
+  await pressButton("Save");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="checkbox"]')).toBeNull());
+
+  const app = { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: true };
+  expect(sent).toEqual([
+    { workspaceId: WORKSPACE_ID, repositories: ["ada/notes"], added: true },
+    app,
+    app,
+  ]);
+});
+
+test("leaving Settings with unsaved repository changes asks first, even while they save", async () => {
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: () => new Promise(() => undefined),
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: () => new Promise(() => undefined),
+  });
+  let standing: LeaveAsk | undefined;
+
+  const placeLeave = {
+    stand: (ask: LeaveAsk) => {
+      standing = ask;
+
+      return () => {
+        standing = undefined;
+      };
+    },
+    pass: () => undefined,
+    arrive: () => undefined,
+    free: () => standing === undefined,
+    stays: () => undefined,
+    stayed: () => false,
+    along: () => undefined,
+  };
+
+  mountDrawn(
+    { installed: true, repositories: [RELAY] },
+    createElement(PlaceLeaveProvider, { value: placeLeave }, OWNED_SETTINGS),
+  );
+  await vi.waitFor(() => expect(repositoriesListed()).toEqual([["acme", ["relay"]]]));
+  await pressButton("Edit");
+  expect(standing).toBeUndefined();
+  await press("checkbox", "relay");
+  await pressButton("Save");
+  const leave = vi.fn();
+  await act(async () => standing?.(leave, () => undefined));
+  expect(document.body.textContent).toContain("Leave with unsaved changes?");
+  expect(leave).not.toHaveBeenCalled();
+  await pressButton("Leave");
+  expect(leave).toHaveBeenCalledOnce();
+});
+
+test("Settings offers no Edit while the token's repositories cannot be read, and says so with a retry", async () => {
+  mountDrawn({ installed: true, repositories: [RELAY] }, OWNED_SETTINGS, [], true);
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Couldn't load the token repositories"),
+  );
+
+  const words = [...document.body.querySelectorAll("button")].map((one) => one.textContent);
+  expect(words).toContain("Try again");
+  expect(words).not.toContain("Edit");
 });
 
 test("setup opens on the token's tab where a token is held and the App is not installed", async () => {

@@ -28,6 +28,7 @@ type LaterStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 interface LaterKindRead {
   readonly reachedBy: (userId: string) => SQL;
+  readonly workspace: SQL;
   readonly subject: SQL<unknown>;
 }
 
@@ -35,6 +36,8 @@ const ITEM_OF_MESSAGE = (column: SQL) =>
   sql`(select ${column} from ${inboxItem} where ${inboxItem.id} = ${inboxMessage.itemId})`;
 
 const AGENT_OF_MESSAGE = sql`coalesce(${inboxMessage.agentId}, ${ITEM_OF_MESSAGE(sql`${inboxItem.agentId}`)})`;
+
+const WORKSPACE_OF_MESSAGE = sql`coalesce((select ${agentTable.organizationId} from ${agentTable} where ${agentTable.id} = ${inboxMessage.agentId}), ${ITEM_OF_MESSAGE(sql`${inboxItem.organizationId}`)})`;
 
 const AGENT_TITLE = sql`(select ${agentTable.title} from ${agentTable} where ${agentTable.id} = ${AGENT_OF_MESSAGE})`;
 
@@ -74,7 +77,11 @@ const MESSAGE_SUBJECT = sql<unknown>`jsonb_build_object(
 )`;
 
 const LATER_KIND_READ: Record<LaterSubjectKind, LaterKindRead> = {
-  [LATER_SUBJECT.MESSAGE]: { reachedBy: messageReachedBy, subject: MESSAGE_SUBJECT },
+  [LATER_SUBJECT.MESSAGE]: {
+    reachedBy: messageReachedBy,
+    workspace: WORKSPACE_OF_MESSAGE,
+    subject: MESSAGE_SUBJECT,
+  },
 };
 
 const KIND_READS = Object.entries(LATER_KIND_READ);
@@ -86,6 +93,8 @@ function byKind(read: (kind: LaterKindRead) => SQL): SQL {
 }
 
 export const LATER_SUBJECT_COLUMN = byKind((kind) => kind.subject);
+
+export const LATER_WORKSPACE_COLUMN = byKind((kind) => kind.workspace);
 
 export const LATER_AGENT = sql<string | null>`${AGENT_OF_MESSAGE}::text`;
 
@@ -108,6 +117,7 @@ function millis(column: SQL | typeof laterItem.savedAt | typeof laterItem.remind
 
 const LaterRowSchema = Schema.Struct({
   id: Schema.String,
+  workspaceId: Schema.String,
   subject: laterSubjectRowSchema,
   savedAt: Schema.Number,
   remindAt: Schema.NullOr(Schema.Number),
@@ -119,6 +129,7 @@ function selectLaterRows(where: SQL | undefined) {
     db
       .select({
         id: laterItem.id,
+        workspaceId: LATER_WORKSPACE_COLUMN,
         subject: LATER_SUBJECT_COLUMN,
         savedAt: millis(laterItem.savedAt),
         remindAt: millis(laterItem.remindAt),

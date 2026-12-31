@@ -40,8 +40,6 @@ export interface SlackMessageContent {
   ) => Pick<SlackMessageContent, "text" | "blocks">;
 }
 
-export type SlackOwnFace = { readonly icon_emoji: string } | { readonly icon_url: string };
-
 export interface SlackMessage {
   readonly channel: string;
   readonly ts: string;

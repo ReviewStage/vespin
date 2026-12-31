@@ -82,6 +82,7 @@ export default defineConfig({
         privacy: resolveEntry("./privacy.html"),
         changelog: resolveEntry("./changelog.html"),
         guides: resolveEntry("./guides.html"),
+        "download-thanks": resolveEntry("./download/thanks.html"),
         "sign-in": resolveEntry("./sign-in.html"),
         consent: resolveEntry("./consent.html"),
         "github-installed": resolveEntry("./github-installed.html"),

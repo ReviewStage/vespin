@@ -20,11 +20,13 @@ export function billingTokensQuery(
   manages: boolean,
   member?: string | undefined,
   provider?: ModelProvider | undefined,
+  managerAgentId?: string | undefined,
 ) {
   const asked = {
     ...rangeAsked(workspaceId, range),
     ...(member === undefined ? undefined : { userId: member }),
     ...(provider === undefined ? undefined : { provider }),
+    ...(managerAgentId === undefined ? undefined : { managerAgentId }),
   };
 
   return queryOptions({
@@ -36,6 +38,7 @@ export function billingTokensQuery(
       manages,
       member ?? null,
       provider ?? null,
+      managerAgentId ?? null,
       asked.timeZone,
     ],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_TOKENS, asked),
@@ -44,7 +47,8 @@ export function billingTokensQuery(
     refetchOnWindowFocus: true,
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[5] === (member ?? null) &&
-      previousQuery?.queryKey[6] === (provider ?? null)
+      previousQuery?.queryKey[6] === (provider ?? null) &&
+      previousQuery?.queryKey[7] === (managerAgentId ?? null)
         ? previousData
         : undefined,
   });
@@ -55,8 +59,13 @@ export function billingActivityQuery(
   range: DayRange | undefined,
   manages: boolean,
   member?: string | undefined,
+  managerAgentId?: string | undefined,
 ) {
-  const asked = rangeAsked(workspaceId, range);
+  const asked = {
+    ...rangeAsked(workspaceId, range),
+    ...(member === undefined ? undefined : { userId: member }),
+    ...(managerAgentId === undefined ? undefined : { managerAgentId }),
+  };
 
   return queryOptions({
     queryKey: [
@@ -66,17 +75,17 @@ export function billingActivityQuery(
       range?.to ?? null,
       manages,
       member ?? null,
+      managerAgentId ?? null,
       asked.timeZone,
     ],
-    queryFn: () =>
-      askAct(
-        ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
-        member === undefined ? asked : { ...asked, userId: member },
-      ),
+    queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_ACTIVITY, asked),
     staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,
     placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[5] === (member ?? null) ? previousData : undefined,
+      previousQuery?.queryKey[5] === (member ?? null) &&
+      previousQuery?.queryKey[6] === (managerAgentId ?? null)
+        ? previousData
+        : undefined,
   });
 }

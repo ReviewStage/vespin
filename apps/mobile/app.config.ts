@@ -1177,6 +1177,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
         CADisableMinimumFrameDurationOnPhone: true,
         UIBackgroundModes: ["audio", "voip"],
         NSSupportsLiveActivities: true,
+        NSSupportsLiveActivitiesFrequentUpdates: true,
         NSUserActivityTypes: ["dev.vespin.viewing", "INSendMessageIntent"],
         NSPhotoLibraryAddUsageDescription:
           "Vespin saves the pictures and recordings you choose to your library.",

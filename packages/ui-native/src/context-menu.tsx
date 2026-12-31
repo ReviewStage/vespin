@@ -19,6 +19,7 @@ interface PressedPlace {
 interface NativeContextMenuProps {
   readonly menu: string;
   readonly corner: number;
+  readonly liftGround: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPressPlace: (event: NativeSyntheticEvent<PressedPlace>) => void;
   readonly onPressPreview: () => void;
@@ -44,6 +45,7 @@ export function ContextMenu({
   title,
   preview,
   corner = 0,
+  liftGround,
   style,
   onPress,
   children,
@@ -52,6 +54,7 @@ export function ContextMenu({
   readonly title?: string | undefined;
   readonly preview?: { readonly tree: PreviewTree; readonly onPress: () => void } | undefined;
   readonly corner?: number | undefined;
+  readonly liftGround?: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPress?: (() => void) | undefined;
   readonly children: ReactElement;
@@ -74,6 +77,7 @@ export function ContextMenu({
     <NativeContextMenu
       menu={menu}
       corner={corner}
+      liftGround={liftGround}
       style={style}
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
       onPressPreview={() => preview?.onPress()}

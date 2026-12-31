@@ -2,7 +2,7 @@ import { AGENT_SUGGESTION_READ, type AgentSuggestion } from "@repo/features/agen
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { refusedFacts } from "@repo/features/failure-facts";
 import type { LiveReadAnswer } from "@repo/features/live-read";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentSuggestions, NO_AGENT_SUGGESTIONS } from "./app-state.js";
 import { NOT_STORED } from "./held-kept.js";
@@ -78,6 +78,7 @@ export function heldAgentSuggestions(
   dependencies: SuggestionFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.AGENT_SUGGESTION, string>({
+    slice: LIVE_READ.AGENT_SUGGESTION,
     kept: NOT_STORED,
     empty: NO_AGENT_SUGGESTIONS,
     path: (agentId) => [agentId],

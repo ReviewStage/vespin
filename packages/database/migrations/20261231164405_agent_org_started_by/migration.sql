@@ -1,0 +1,1 @@
+CREATE INDEX "agent_org_started_by" ON "agent" ("organization_id","started_by_agent_id");

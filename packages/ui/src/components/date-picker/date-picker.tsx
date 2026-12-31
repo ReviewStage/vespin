@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { joinRefs } from "../../join-refs.js";
+import { POPOVER_ALIGN, POPOVER_SIDE, popoverPlace } from "../anchored-popover/popover-place.js";
 import { usePressAway } from "../anchored-popover/press-away.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 
@@ -587,21 +588,37 @@ const SIZES = ["sm", "md", "lg"];
 
 const shows = (v: ReactNode) => v != null && v !== true && v !== false && v !== "";
 
+const PANEL_GAP = 6;
+
+const PANEL_EDGE = 8;
+
 function place(el: HTMLElement, trigger: HTMLElement) {
   const r = trigger.getBoundingClientRect();
-  const gap = 6;
-  const edge = 8;
-  const vw = document.documentElement.clientWidth || window.innerWidth;
-  const vh = window.innerHeight;
-  const w = el.offsetWidth;
-  const h = el.offsetHeight;
-  const below = vh - r.bottom - gap - edge;
-  const above = r.top - gap - edge;
-  const up = below < h && above > below;
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
   const rtl = getComputedStyle(trigger).direction === "rtl";
-  const left = Math.min(Math.max(edge, rtl ? r.right - w : r.left), Math.max(edge, vw - edge - w));
-  const top = up ? Math.max(edge, r.top - gap - h) : r.bottom + gap;
-  el.style.left = `${Math.round(left)}px`;
+  const start = rtl ? r.right - width : r.left;
+
+  const panelWideAnchor = { left: start, right: start + width, top: r.top, bottom: r.bottom };
+
+  const { side, inset } = popoverPlace({
+    anchor: panelWideAnchor,
+    room: {
+      left: 0,
+      top: 0,
+      right: document.documentElement.clientWidth || window.innerWidth,
+      bottom: window.innerHeight,
+    },
+    width,
+    height,
+    align: POPOVER_ALIGN.START,
+    side: POPOVER_SIDE.BELOW,
+    gap: PANEL_GAP,
+  });
+
+  const up = side === POPOVER_SIDE.ABOVE;
+  const top = up ? Math.max(PANEL_EDGE, r.top - PANEL_GAP - height) : r.bottom + PANEL_GAP;
+  el.style.left = `${Math.round(start + inset)}px`;
   el.style.top = `${Math.round(top)}px`;
   el.toggleAttribute("data-up", up);
 }

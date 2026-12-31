@@ -49,6 +49,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useRead, useTransportLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
@@ -90,7 +91,7 @@ import {
   HistoryIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
@@ -102,7 +103,6 @@ import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
@@ -235,6 +235,7 @@ function AutomationGroupRows({
           workspace={shown.workspace}
           managers={shown.managers}
           now={shown.now}
+          headed
           narrow={shown.narrow}
           onOpen={() => shown.onOpen(automation)}
           onDeleted={shown.onDeleted}
@@ -939,7 +940,7 @@ const SENTRY_UNREAD: SentryOffer = {
 
 function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
   const installSentry = useMutation(actMutation(ACT_KIND.WORKSPACE_SENTRY_INSTALL));
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(workspaceIntegrationsQuery(workspaceId));
   const read = heldValue(held)?.sentry;
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const installing = installSentry.isPending;
@@ -954,14 +955,14 @@ function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
 }
 
 function useWorkspaceSlack(workspaceId: string): SlackOffer {
-  const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+  const slack = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)))?.slack;
   const connecting = useSlackConnect(workspaceId);
 
   return { connected: slack === undefined ? undefined : slack.team !== undefined, connecting };
 }
 
 function useWorkspaceLinear(workspaceId: string): WorkspaceLinear | undefined {
-  return useQuery(workspaceIntegrationsQuery(workspaceId)).data?.linear;
+  return heldValue(useRead(workspaceIntegrationsQuery(workspaceId)))?.linear;
 }
 
 function WorkspaceEditor({

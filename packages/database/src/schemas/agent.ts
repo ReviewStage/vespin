@@ -194,6 +194,7 @@ export const agentTable = pgTable(
     uniqueIndex("agent_conversation").on(table.conversationId),
     index("agent_org_created").on(table.organizationId, table.createdAt),
     index("agent_org_user_created").on(table.organizationId, table.userId, table.createdAt),
+    index("agent_org_started_by").on(table.organizationId, table.startedByAgentId),
     index("agent_org_kind").on(table.organizationId, table.kind),
     index("agent_automation_run")
       .on(table.automationRunId)

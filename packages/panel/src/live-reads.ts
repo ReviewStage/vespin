@@ -256,37 +256,6 @@ const LIVE_ACTS = {
     ACT_KIND.HOSTS_PRESENCE_REFRESH,
     noInput,
   ),
-  [LIVE_READ.HOSTS]: followAndRetry(ACT_KIND.HOSTS_FOLLOW, ACT_KIND.HOSTS_RETRY, noInput),
-  [LIVE_READ.MACHINES]: followAndRetry(ACT_KIND.MACHINES_FOLLOW, ACT_KIND.MACHINES_RETRY, noInput),
-  [LIVE_READ.MACHINE_ASKS]: followAndRetry(
-    ACT_KIND.MACHINE_ASKS_FOLLOW,
-    ACT_KIND.MACHINE_ASKS_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.VIEW_CHOICES]: followAndRetry(
-    ACT_KIND.VIEW_CHOICES_FOLLOW,
-    ACT_KIND.VIEW_CHOICES_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.LATER]: followAndRetry(ACT_KIND.LATER_FOLLOW, ACT_KIND.LATER_RETRY, noInput),
-  [LIVE_READ.AGENT_ORIGINS]: followAndRetry(
-    ACT_KIND.AGENTS_ORIGIN_FOLLOW,
-    ACT_KIND.AGENTS_ORIGIN_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.AGENT_SUGGESTION]: followAndRetry(
-    ACT_KIND.AGENTS_SUGGESTION_FOLLOW,
-    ACT_KIND.AGENTS_SUGGESTION_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.PERSON_MACHINES]: followAndRetry(
-    ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW,
-    ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY,
-    ([workspaceId = "", userId = ""]) => ({
-      workspaceId: String(workspaceId),
-      userId: String(userId),
-    }),
-  ),
   [LIVE_READ.PERSON_PAGE]: followAndRetry(
     ACT_KIND.TASKS_PERSON_PAGE_FOLLOW,
     ACT_KIND.TASKS_PERSON_PAGE_RETRY,
@@ -296,16 +265,6 @@ const LIVE_ACTS = {
     }),
   ),
   [LIVE_READ.TASK_PAGE]: followOnly(ACT_KIND.TASKS_SETTLED_FOLLOW, workspaceIn),
-  [LIVE_READ.WORKSPACE_BILLING]: followAndRetry(
-    ACT_KIND.WORKSPACE_BILLING_FOLLOW,
-    ACT_KIND.WORKSPACE_BILLING_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: followAndRetry(
-    ACT_KIND.WORKSPACE_BILLING_USAGE_FOLLOW,
-    ACT_KIND.WORKSPACE_BILLING_USAGE_RETRY,
-    workspaceIn,
-  ),
   [LIVE_READ.COMPUTER_USE_STATUS]: followAndRetry(
     ACT_KIND.COMPUTER_USE_STATUS_FOLLOW,
     ACT_KIND.COMPUTER_USE_STATUS_RETRY,
@@ -437,16 +396,6 @@ const LIVE_ACTS = {
     ACT_KIND.INTEGRATIONS_TOOLS_RETRY,
     integrationToolsOf,
   ),
-  [LIVE_READ.WORKSPACE_INTEGRATIONS]: followAndRetry(
-    ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW,
-    ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.WORKSPACE_ENVIRONMENT]: followAndRetry(
-    ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW,
-    ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY,
-    workspaceIn,
-  ),
   [LIVE_READ.WORKSPACE_TOOLS]: followAndRetry(
     ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW,
     ACT_KIND.AGENTS_WORKSPACE_TOOLS_RETRY,
@@ -489,31 +438,6 @@ const LIVE_ACTS = {
     ACT_KIND.TASKS_PATHS_FOLLOW,
     ACT_KIND.TASKS_PATHS_RETRY,
     (_ids, meta) => repositoryPlaceIn(meta),
-  ),
-  [LIVE_READ.TOKEN_REPOSITORIES]: followAndRetry(
-    ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW,
-    ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: followAndRetry(
-    ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW,
-    ACT_KIND.WORKSPACE_SANDBOX_SETUP_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: followAndRetry(
-    ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW,
-    ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.WORKSPACE_MEMBERS]: followAndRetry(
-    ACT_KIND.WORKSPACE_MEMBERS_FOLLOW,
-    ACT_KIND.WORKSPACE_MEMBERS_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.WORKSPACE_INVITATIONS]: followAndRetry(
-    ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW,
-    ACT_KIND.WORKSPACE_INVITATIONS_RETRY,
-    workspaceIn,
   ),
   [LIVE_READ.AUTOMATIONS]: automationsActs(AUTOMATION_FOLLOW.WORKSPACE),
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: automationsActs(AUTOMATION_FOLLOW.WORKSPACE_RUNS),
@@ -898,29 +822,8 @@ export const providerKeysQuery = (accountId: string | undefined, workspaceId: st
 export const githubTokenQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.GITHUB_TOKEN, accountIds(accountId));
 
-export const hostsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.HOSTS, accountIds(accountId));
-
-export const machinesQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MACHINES, accountIds(accountId));
-
-export const machineAsksQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MACHINE_ASKS, accountIds(accountId));
-
-export const viewChoicesQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.VIEW_CHOICES, accountIds(accountId));
-
-export const laterQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.LATER, accountIds(accountId));
-
 export const thisMacHostQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));
-
-export const agentOriginQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
-
-export const agentSuggestionQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.AGENT_SUGGESTION, agentId === undefined ? undefined : [agentId]);
 
 export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
   liveReadQuery(
@@ -935,12 +838,6 @@ export const inboxThreadOlderQuery = (
   liveReadQuery(
     LIVE_READ.INBOX_THREAD_OLDER,
     workspaceId === undefined || itemId === undefined ? undefined : [workspaceId, itemId],
-  );
-
-export const personMachinesQuery = (workspaceId: string | undefined, userId: string | undefined) =>
-  liveReadQuery(
-    LIVE_READ.PERSON_MACHINES,
-    workspaceId === undefined || userId === undefined ? undefined : [workspaceId, userId],
   );
 
 export const personPageQuery = (workspaceId: string | undefined, personId: string | undefined) =>
@@ -1107,12 +1004,6 @@ export const integrationToolsQuery = (workspaceId: string | undefined, name: str
     workspaceId === undefined ? undefined : [workspaceId, name],
   );
 
-export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_INTEGRATIONS, oneId(workspaceId));
-
-export const workspaceEnvironmentQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_ENVIRONMENT, oneId(workspaceId));
-
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
 
@@ -1166,21 +1057,6 @@ export const repositoryPathsQuery = (place: RepositoryReadPlace | undefined) =>
 
 export const shownAgentQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.SHOWN_AGENTS, oneId(agentId));
-
-export const tokenRepositoriesQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.TOKEN_REPOSITORIES, oneId(workspaceId));
-
-export const sandboxSetupHeldQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SETUP, oneId(workspaceId));
-
-export const sandboxSizeHeldQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SIZE, oneId(workspaceId));
-
-export const workspaceMembersQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_MEMBERS, oneId(workspaceId));
-
-export const workspaceInvitationsQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_INVITATIONS, oneId(workspaceId));
 
 export const workspacePhotoQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_PHOTOS, oneId(workspaceId));

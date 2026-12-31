@@ -2,6 +2,8 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_BOUNDS } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceInvitationsQuery } from "@repo/host/react";
 import {
   ANNOUNCE,
   EmailChipsField,
@@ -18,12 +20,11 @@ import {
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type Ref, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
 import { type Invitees, useInvitees, useSignedIn } from "../invitees.js";
-import { workspaceInvitationsQuery } from "../live-reads.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { useWorkspacePhotoPick } from "../workspace-photo.js";
 
@@ -91,7 +92,7 @@ export function useTeamForm({
   const pressing = busy ? pressed : undefined;
   const refusal = removing.refusal ?? creating.refusal ?? pickRefusal;
   const [setPhoto, setSetPhoto] = useState<string | undefined>(undefined);
-  const invitations = useQuery(workspaceInvitationsQuery(made?.id)).data;
+  const invitations = heldValue(useRead(workspaceInvitationsQuery(made?.id)));
   const invited = invitations?.map((one) => one.email);
   const invitees = useInvitees(signedIn?.email, invited);
 

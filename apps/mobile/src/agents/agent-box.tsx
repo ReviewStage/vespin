@@ -82,6 +82,7 @@ function machineMenu(
 
 function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): ModelChoices {
   return {
+    loading: pick.loading,
     models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
@@ -131,6 +132,7 @@ export interface AgentBox {
   readonly trailing: ReactNode;
   readonly sheet: ReactNode;
   readonly openModels: (() => void) | undefined;
+  readonly modelsShown: boolean;
   readonly modelLabel: string | undefined;
   readonly modelHarness: ModelProvider | undefined;
   readonly submenus: readonly BarMenu[];
@@ -193,6 +195,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
       />
     ),
     openModels,
+    modelsShown: shown,
     modelLabel: chosenModel,
     modelHarness: harness,
     submenus:

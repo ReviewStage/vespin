@@ -1,5 +1,5 @@
 import { orderedLiveParts } from "@repo/features/live-read";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   WORKSPACE_MEMBERS_READ,
   type WorkspaceMembersLiveAnswer,
@@ -261,6 +261,7 @@ export function workspaceMembersReads(
       });
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_MEMBERS, string>({
+      slice: LIVE_READ.WORKSPACE_MEMBERS,
       kept: ephemeral(NOT_KEPT.POOL),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],

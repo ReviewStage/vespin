@@ -61,6 +61,7 @@ import { recordingApnsSender } from "../testing/apns-fake.js";
 import {
   APNS_DELIVERY,
   APNS_LIVE_ACTIVITY_EVENT,
+  APNS_PRIORITY,
   APNS_PUSH_TYPE,
   type ApnsDelivery,
   type ApnsNotification,
@@ -397,20 +398,21 @@ it.layer(getTestDB())("a member's live activity", (it) => {
     }).pipe(Effect.provide(sender.layer));
   });
 
-  it.effect("an update the throttle held back goes out at the throttle's end", () => {
+  it.effect("a new title waits out the throttle and goes out at low priority", () => {
     const sender = recordingApnsSender();
 
-    const events = () =>
-      activityPushes(sender.sent).map((notification) => {
-        const { aps } = notification.payload;
+    const pushes = () =>
+      shownOn(sender.sent, (state) => state.agents[0]?.title).map((shown, index) => [
+        ...shown,
+        activityPushes(sender.sent)[index]?.priority,
+      ]);
 
-        return [aps.event, aps["content-state"]?.running];
-      });
+    const started = [APNS_LIVE_ACTIVITY_EVENT.START, "First name", APNS_PRIORITY.IMMEDIATE];
 
     return Effect.gen(function* () {
       const owner = yield* openUser;
       const { phone } = yield* phoneOf(owner);
-      yield* runningAgent(owner, "First agent");
+      const { agentId } = yield* runningAgent(owner, "First name");
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
       yield* registerLiveActivityToken(
         yield* memberDb(owner),
@@ -420,27 +422,70 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       );
 
       yield* TestClock.adjust(Duration.seconds(10));
-      yield* runningAgent(owner, "Second agent");
+      yield* (yield* Database)
+        .update(agentTable)
+        .set({ title: "New name" })
+        .where(eq(agentTable.id, agentId));
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-      assert.deepEqual(events(), [[APNS_LIVE_ACTIVITY_EVENT.START, 1]]);
-
       yield* TestClock.adjust(Duration.seconds(19));
-      assert.deepEqual(events(), [[APNS_LIVE_ACTIVITY_EVENT.START, 1]]);
+      assert.deepEqual(pushes(), [started]);
 
       yield* TestClock.adjust(Duration.seconds(1));
-      assert.deepEqual(events(), [
-        [APNS_LIVE_ACTIVITY_EVENT.START, 1],
-        [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 2],
+      assert.deepEqual(pushes(), [
+        started,
+        [APNS_LIVE_ACTIVITY_EVENT.UPDATE, "New name", APNS_PRIORITY.CONSERVE_POWER],
       ]);
-    }).pipe(
-      Effect.provide(
-        Layer.provideMerge(
-          dueCheckListener,
-          Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
-        ),
-      ),
-    );
+    }).pipe(Effect.provide(Layer.provideMerge(timedLayer, sender.layer)));
   });
+
+  it.effect(
+    "count changes within one second each go out at once, at high priority and with a later timestamp",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        const { phone } = yield* phoneOf(owner);
+        const first = yield* runningAgent(owner, "First agent");
+        const refreshed = refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        yield* refreshed;
+        yield* registerLiveActivityToken(
+          yield* memberDb(owner),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
+
+        const second = yield* runningAgent(owner, "Second agent");
+        yield* refreshed;
+        yield* openInboxItem(owner, first.workspaceId, null, first.agentId, true);
+        yield* refreshed;
+        yield* first.settle;
+        yield* second.settle;
+        yield* refreshed;
+
+        const pushes = activityPushes(sender.sent);
+        const startedAt = Number(pushes[0]?.payload.aps.timestamp);
+
+        assert.deepEqual(
+          shownOn(sender.sent, ({ running, waiting }) => [running, waiting]),
+          [
+            [APNS_LIVE_ACTIVITY_EVENT.START, [1, 0]],
+            [APNS_LIVE_ACTIVITY_EVENT.UPDATE, [2, 0]],
+            [APNS_LIVE_ACTIVITY_EVENT.UPDATE, [2, 1]],
+            [APNS_LIVE_ACTIVITY_EVENT.END, [0, 1]],
+          ],
+        );
+        assert.deepEqual(
+          pushes.map(({ payload, priority }) => [
+            Number(payload.aps.timestamp) - startedAt,
+            priority,
+          ]),
+          [0, 1, 2, 3].map((later) => [later, APNS_PRIORITY.IMMEDIATE]),
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
 
   it.effect("while Apple keeps failing, a member's retries do not pile up", () => {
     let delivery: ApnsDelivery = APNS_DELIVERY.DELIVERED;
@@ -621,7 +666,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
   );
 
   it.effect(
-    "a refresh that pushed a state gone by the time it recorded it sends the standing state once the throttle ends, though another refresh moved its deadline later",
+    "a refresh that pushed a state gone by the time it recorded it sends the standing state a second later, though another refresh moved its deadline later",
     () => {
       let meanwhile: Effect.Effect<void, never, DatabaseServices> | undefined;
 
@@ -658,7 +703,6 @@ it.layer(getTestDB())("a member's live activity", (it) => {
 
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
         yield* TestClock.adjust(Duration.seconds(1));
-        yield* TestClock.adjust(Duration.seconds(29));
 
         assert.deepEqual(
           shownOn(sender.sent, (state) => state.running),

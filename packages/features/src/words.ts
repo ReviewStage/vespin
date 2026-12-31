@@ -176,6 +176,11 @@ export const SELECTION_WORDS = {
   SELECT_ITEMS: "Select items",
 } as const;
 
+export const DISCARD_CHANGES_WORDS = {
+  QUESTION: "Discard changes?",
+  DISCARD: "Discard changes",
+} as const;
+
 const NEW_INBOX_ITEM: Noun = {
   one: `new ${TERM.INBOX_ITEM.one}`,
   many: `new ${TERM.INBOX_ITEM.many}`,

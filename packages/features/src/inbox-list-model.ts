@@ -16,6 +16,7 @@ import {
   INBOX_PICTURE_IN_WORDS,
   inboxAttachmentOf,
   inboxPictureDestination,
+  pictureCaptions,
 } from "./inbox-attachment-link.js";
 import {
   type InboxDigest,
@@ -1319,15 +1320,33 @@ export function inboxCommentFiles(
   };
 }
 
-function picturesDrawn(
+export function picturesDrawn(
   text: string,
   itemId: string,
-): readonly { readonly at: number; readonly attachmentId: string }[] {
+): readonly {
+  readonly at: number;
+  readonly attachmentId: string;
+  readonly alt: string;
+  readonly caption: string;
+}[] {
+  const captions = pictureCaptions(text);
+
   return [...text.matchAll(INBOX_PICTURE_IN_WORDS)].flatMap((match) => {
     if (insideCode(text, match.index)) return [];
-    const named = inboxAttachmentOf(inboxPictureDestination(match[2] ?? ""));
+    const destination = inboxPictureDestination(match[2] ?? "");
+    const named = inboxAttachmentOf(destination);
 
-    return named?.itemId === itemId ? [{ at: match.index, attachmentId: named.attachmentId }] : [];
+    if (named?.itemId !== itemId) return [];
+    const alt = (match[1] ?? "").replace(/\\(.)/gu, "$1").trim();
+
+    return [
+      {
+        at: match.index,
+        attachmentId: named.attachmentId,
+        alt,
+        caption: captions.get(destination) ?? alt,
+      },
+    ];
   });
 }
 

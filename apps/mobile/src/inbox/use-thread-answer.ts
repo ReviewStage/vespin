@@ -357,17 +357,14 @@ export function useRefusedStartsKept(): void {
   useEffect(() => {
     if (readerId === undefined) return;
 
-    for (const { key, itemId, taskId, text, attachments, at, failure } of refused ?? []) {
+    for (const { failure, ...start } of refused ?? []) {
+      const { key, attachments } = start;
+
       if (refusedStartsKept.has(key)) continue;
       refusedStartsKept.add(key);
       keepUndelivered(readerId, {
-        key,
-        taskId,
-        itemId,
-        text,
-        attachments,
+        ...start,
         files: attachments.length,
-        at,
         why: refusedWords(failure),
         startsThread: true,
       });
@@ -647,7 +644,8 @@ export function useThreadAnswer(
 
     const line = {
       key,
-      taskId: holderTask(listed.holder)?.id ?? null,
+      taskId,
+      workspaceId,
       itemId,
       text: sent.text,
       attachments: sent.attachments,

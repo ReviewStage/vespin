@@ -131,3 +131,19 @@ test("pinned memories stand in their own section above the others, which search 
   expect(sectionTitled(page, "Other memories")).toBeUndefined();
   expect(rowBoxes(page).length).toBe(1);
 });
+
+test("a memory last recalled before the counted days shows only that date", () => {
+  const [memory] = MEMORIES;
+  const lastRecalledAt = Date.now() - 2 * 3_600_000;
+
+  const shown = (over: Partial<MemorySummary>) =>
+    mountMemories(memory === undefined ? [] : [{ ...memory, ...over }]).textContent;
+
+  expect(shown({})).toContain("Never recalled");
+
+  const dated = shown({ lastRecalledAt });
+  expect(dated).toContain("Last 2h ago");
+  expect(dated).not.toMatch(/No recalls|0 recalls|Never recalled/);
+
+  expect(shown({ recalls30d: 3, lastRecalledAt })).toContain("3 recallsLast 2h ago");
+});

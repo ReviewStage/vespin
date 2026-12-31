@@ -34,6 +34,7 @@ import {
   type ProductOpenedFrom,
 } from "@repo/features/analytics";
 import { appsInUse } from "@repo/features/apps-in-use";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
@@ -90,7 +91,7 @@ import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -104,6 +105,7 @@ import {
   type BarMenuGroup,
   BUTTON_LOOK,
   CHOICE_MARK,
+  ChatBackground,
   ChipMarkProvider,
   ChipPullRequestsProvider,
   Composer,
@@ -130,6 +132,7 @@ import {
   NO_GROUND,
   NO_TOGGLES,
   OriginTrailStrip,
+  OverChatBackground,
   openCuts,
   PictureOriginProvider,
   PULL_REQUEST_LOOK,
@@ -157,6 +160,7 @@ import {
   useChipMarkOf,
   useColors,
   useKept,
+  useShownChatBackground,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -164,7 +168,7 @@ import {
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
-
+import { MANAGER_BACKGROUND_KIND, type ManagerPhotoBackground } from "@repo/wire/agents";
 import { Option, Schema } from "effect";
 import {
   type NativeStackHeaderItem,
@@ -185,6 +189,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useColorScheme } from "react-native";
 import { useAgentBox } from "../agents/agent-box.js";
 import {
   type AgentThreadsDock,
@@ -193,6 +198,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
+import { keptTranscript } from "../agents/kept-transcript.js";
 import {
   managerBarGroups,
   useOpenManagerSettings,
@@ -256,6 +262,7 @@ import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
 import { useDeveloperMode } from "../developer-mode.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -283,6 +290,7 @@ import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { nativeMenu } from "../stack-bar-menu.js";
+import { LANDING_PARAM } from "../stack-router.js";
 import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -294,6 +302,7 @@ import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
+import { useFieldLetGo } from "../use-field-let-go.js";
 import { PicturesProvider, useAgentPictureFiles } from "../use-pictures.js";
 import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
@@ -607,6 +616,7 @@ function AgentComposerArea({
   onTalk,
   trailing,
   openModels,
+  modelsShown,
   threads,
   pullRequest,
   onOpenPullRequest,
@@ -628,6 +638,7 @@ function AgentComposerArea({
   readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
+  readonly modelsShown: boolean;
   readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -648,6 +659,8 @@ function AgentComposerArea({
     undefined,
     openModels,
   );
+
+  useFieldLetGo(composer.pills.field, modelsShown);
 
   rigBusyRender(composer.words !== "");
   const dictated = useDictation(composer.words, composer.onWords);
@@ -729,23 +742,31 @@ export function AgentScreen() {
     id = "",
     brief,
     message,
+    [LANDING_PARAM]: landing,
   } = useLocalSearchParams<{
     id: string;
     brief?: string;
     message?: string;
+    [LANDING_PARAM]?: string;
   }>();
 
-  return <AgentConversationPage id={id} brief={brief} message={message} />;
+  return <AgentConversationPage id={id} brief={brief} message={message} landing={landing} />;
 }
 
 type AgentConversationPageProps = {
   readonly id: string;
   readonly brief?: string | undefined;
   readonly message?: string | undefined;
+  readonly landing?: string | undefined;
   readonly onLeaveRoot?: (() => void) | undefined;
 };
 
-export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
+export function AgentConversationPage({
+  id,
+  message,
+  landing,
+  ...opening
+}: AgentConversationPageProps) {
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
@@ -753,6 +774,17 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const [chosen, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
   const [switched, setSwitched] = useState(false);
+  const [viewedLanding, setViewedLanding] = useState(landing);
+
+  if (landing !== viewedLanding) {
+    setViewedLanding(landing);
+
+    if (landing !== undefined) {
+      setSwitched(false);
+      setView(MANAGER_VIEW.MESSAGES);
+    }
+  }
+
   const waiting = useAgentThreadsLine(id, manager)?.waiting ?? 0;
   const inbox = useAgentInboxStanding(id);
   const pinned = useManagerPins(manager ? id : undefined).threads?.length ?? 0;
@@ -794,6 +826,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
         id={id}
         {...opening}
         message={switched ? undefined : message}
+        landing={landing}
         views={views}
         pinned={pinned}
       />
@@ -830,10 +863,31 @@ export function ManagerTranscriptScreen() {
   return developer ? <ManagerTranscriptPage id={id} /> : null;
 }
 
+function ManagerChatPhoto({
+  agentId,
+  photo,
+}: {
+  readonly agentId: string;
+  readonly photo: ManagerPhotoBackground;
+}) {
+  const pictureId = useColorScheme() === "dark" ? photo.dark : photo.light;
+
+  return (
+    <PicturesProvider
+      owner={PICTURE_OWNER.AGENT_BACKGROUND}
+      ownerId={agentId}
+      kind={PRODUCT_PICTURE_KIND.AGENT}
+    >
+      <ChatBackground photo={{ pictureId, peek: () => undefined }} />
+    </PicturesProvider>
+  );
+}
+
 const AgentConversation = memo(function AgentConversation({
   id,
   brief,
   message,
+  landing: landingNamed,
   views,
   pinned,
   readOnly = false,
@@ -956,6 +1010,14 @@ const AgentConversation = memo(function AgentConversation({
 
   const manager = shown?.kind === AGENT_KIND.MANAGER;
   const chat = manager && !readOnly;
+  const backgrounds = useFeatureFlag(FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS);
+
+  const photo = useShownChatBackground(
+    chat && backgrounds && shown.background?.kind === MANAGER_BACKGROUND_KIND.PHOTO
+      ? shown.background
+      : undefined,
+  );
+
   const developer = useDeveloperMode();
   const chatMade = useMessagesMade(settled && chat ? id : undefined);
   const workspaceStepOf = useWorkspaceStepOf();
@@ -1240,7 +1302,7 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
-  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, shareAppState);
+  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, keptTranscript);
 
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
@@ -1543,7 +1605,8 @@ const AgentConversation = memo(function AgentConversation({
     });
 
   const [landed, setLanded] = useState<string | undefined>(undefined);
-  const seeking = chat && message !== undefined && landed !== message;
+  const landingAt = message === undefined ? undefined : `${message} ${landingNamed ?? ""}`;
+  const seeking = chat && message !== undefined && landed !== landingAt;
   const heldThreads = managerThreads.page?.threads;
 
   const unplaced =
@@ -1577,25 +1640,36 @@ const AgentConversation = memo(function AgentConversation({
 
   useFocusEffect(
     useCallback(() => {
-      if (message === undefined || landedOn.current === message || landingThread === undefined) {
+      if (message === undefined || landedOn.current === landingAt || landingThread === undefined) {
         return;
       }
 
-      landedOn.current = message;
-      setLanded(message);
-      router.replace({
+      landedOn.current = landingAt;
+      setLanded(landingAt);
+
+      const thread = {
         pathname: onOwnTab("/agents/[id]/thread/[root]"),
         params: { id, root: landingThread, message },
-      });
-    }, [message, landingThread, router, onOwnTab, id]),
+      };
+
+      if (landingNamed === undefined) router.replace(thread);
+      else router.push(thread);
+    }, [message, landingAt, landingNamed, landingThread, router, onOwnTab, id]),
   );
 
   useEffect(() => {
-    if (message === undefined || landedOn.current === message || shown === undefined) return;
+    if (message === undefined) {
+      landedOn.current = undefined;
+      setLanded(undefined);
+
+      return;
+    }
+
+    if (landedOn.current === landingAt || shown === undefined) return;
 
     const land = () => {
-      landedOn.current = message;
-      setLanded(message);
+      landedOn.current = landingAt;
+      setLanded(landingAt);
       setReveal((was) => ({ messageId: message, serial: (was?.serial ?? 0) + 1 }));
     };
 
@@ -1616,14 +1690,14 @@ const AgentConversation = memo(function AgentConversation({
     }
 
     if (soughtGone) {
-      landedOn.current = message;
-      setLanded(message);
+      landedOn.current = landingAt;
+      setLanded(landingAt);
 
       return;
     }
 
     if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
-  }, [message, shown, chat, landingKind, items, older, soughtGone, seeksInChat]);
+  }, [message, landingAt, shown, chat, landingKind, items, older, soughtGone, seeksInChat]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
     openPullRequestOf({ url, workspaceId, agentId: id, from });
@@ -1718,6 +1792,7 @@ const AgentConversation = memo(function AgentConversation({
         onTalk={talk.onTalk}
         trailing={box.trailing}
         openModels={box.openModels}
+        modelsShown={box.modelsShown}
         archived={archived}
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
         firstAsk={
@@ -2167,8 +2242,11 @@ const AgentConversation = memo(function AgentConversation({
       ) : (
         <Stack.Screen options={barOptions} />
       )}
+      {photo === undefined ? null : <ManagerChatPhoto agentId={id} photo={photo} />}
       <GlassDock bar={composerBar}>
-        <PictureOriginProvider origin={pictureOrigin}>{transcriptView}</PictureOriginProvider>
+        <PictureOriginProvider origin={pictureOrigin}>
+          <OverChatBackground over={photo !== undefined}>{transcriptView}</OverChatBackground>
+        </PictureOriginProvider>
       </GlassDock>
       {asks}
     </>

@@ -133,6 +133,7 @@ export const GLYPH = {
   DEVELOPER: catalogLucide("Hammer"),
   FEEDBACK: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE),
   EMAIL: system("envelope"),
+  STAR: lucide(LUCIDE_SYMBOL.STAR),
   GLOBE: system("globe"),
   BROWSER: lucide(LUCIDE_SYMBOL.APP_WINDOW_MAC),
   DATE: system("calendar"),

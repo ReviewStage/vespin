@@ -87,7 +87,7 @@ const AGENTS_WIDGET_PUSH = {
   BURST: Duration.minutes(1),
 } as const;
 
-const decodeSentWidgetState = Schema.decodeUnknownOption(
+const decodeSentCounts = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       running: liveActivityContentStateSchema.fields.running,
@@ -121,6 +121,10 @@ function clipped(words: string, bound: number): string {
 
 function epochSeconds(ms: number): number {
   return Math.floor(ms / 1000);
+}
+
+function pushedAtAfter(sentAt: Date | null, now: number): number {
+  return sentAt === null ? now : Math.max(now, (epochSeconds(sentAt.getTime()) + 1) * 1000);
 }
 
 function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
@@ -259,10 +263,14 @@ function startPayload(state: LiveActivityContentState, now: number): ApnsPayload
   };
 }
 
-function updatePayload(state: LiveActivityContentState, now: number): ApnsPayload {
+function updatePayload(
+  state: LiveActivityContentState,
+  now: number,
+  pushedAt: number,
+): ApnsPayload {
   return {
     aps: {
-      timestamp: epochSeconds(now),
+      timestamp: epochSeconds(pushedAt),
       event: APNS_LIVE_ACTIVITY_EVENT.UPDATE,
       "content-state": state,
       "stale-date": epochSeconds(now + Duration.toMillis(LIVE_ACTIVITY_PUSH.STALE_AFTER)),
@@ -270,10 +278,14 @@ function updatePayload(state: LiveActivityContentState, now: number): ApnsPayloa
   };
 }
 
-function endPayload(state: LiveActivityContentState, now: number, dismissAt: number): ApnsPayload {
+function endPayload(
+  state: LiveActivityContentState,
+  pushedAt: number,
+  dismissAt: number,
+): ApnsPayload {
   return {
     aps: {
-      timestamp: epochSeconds(now),
+      timestamp: epochSeconds(pushedAt),
       event: APNS_LIVE_ACTIVITY_EVENT.END,
       "content-state": state,
       "dismissal-date": epochSeconds(dismissAt),
@@ -466,7 +478,7 @@ function endOn(
       const delivery = yield* sendTo(
         phone,
         phone.activityToken,
-        endPayload(never ? NOTHING_SHOWN : state, now, dismissAt),
+        endPayload(never ? NOTHING_SHOWN : state, pushedAtAfter(phone.sentAt, now), dismissAt),
         APNS_PRIORITY.IMMEDIATE,
         LIVE_ACTIVITY_PUSH.LIFETIME,
         now,
@@ -508,7 +520,7 @@ function dismissAgedOn(
     const delivery = yield* sendTo(
       phone,
       phone.activityToken,
-      endPayload(shown, now, now),
+      endPayload(shown, pushedAtAfter(phone.sentAt, now), now),
       APNS_PRIORITY.IMMEDIATE,
       LIVE_ACTIVITY_PUSH.LIFETIME,
       now,
@@ -526,6 +538,13 @@ function dismissAgedOn(
     );
 
     return { startedAt: null, activityToken: null };
+  });
+}
+
+function countsMoved(sentState: string | null, state: LiveActivityContentState): boolean {
+  return Option.match(decodeSentCounts(sentState), {
+    onNone: () => true,
+    onSome: (sent) => sent.running !== state.running || sent.waiting !== state.waiting,
   });
 }
 
@@ -562,19 +581,21 @@ function refreshPhone(
       return standing;
     }
 
-    const asked = cause === LIVE_ACTIVITY_CAUSE.ASKED;
+    const immediate = cause === LIVE_ACTIVITY_CAUSE.ASKED || countsMoved(phone.sentState, state);
 
-    if (!asked && phone.sentAt !== null) {
+    if (!immediate && phone.sentAt !== null) {
       const throttleEnds = phone.sentAt.getTime() + Duration.toMillis(LIVE_ACTIVITY_PUSH.THROTTLE);
 
       if (now < throttleEnds) return earliest([standing, dueBy(throttleEnds)]);
     }
 
+    const pushedAt = pushedAtAfter(phone.sentAt, now);
+
     const delivery = yield* sendTo(
       phone,
       phone.activityToken,
-      updatePayload(state, now),
-      asked ? APNS_PRIORITY.IMMEDIATE : APNS_PRIORITY.CONSERVE_POWER,
+      updatePayload(state, now, pushedAt),
+      immediate ? APNS_PRIORITY.IMMEDIATE : APNS_PRIORITY.CONSERVE_POWER,
       LIVE_ACTIVITY_PUSH.STALE_AFTER,
       now,
     );
@@ -594,7 +615,7 @@ function refreshPhone(
 
     if (delivery !== APNS_DELIVERY.DELIVERED) return standing;
     yield* recordLiveActivityPushed(userId, pushDeviceId, {
-      sentAt: new Date(now),
+      sentAt: new Date(pushedAt),
       sentState,
       startedAt: phone.startedAt,
       activityToken: phone.activityToken,
@@ -613,7 +634,7 @@ function widgetPayload(state: LiveActivityContentState): ApnsPayload {
 }
 
 function needsYouMoved(sentState: string, state: LiveActivityContentState): boolean {
-  return Option.match(decodeSentWidgetState(sentState), {
+  return Option.match(decodeSentCounts(sentState), {
     onNone: () => true,
     onSome: (sent) =>
       sent.waiting !== state.waiting || (sent.running === 0) !== (state.running === 0),

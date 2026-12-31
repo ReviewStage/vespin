@@ -205,6 +205,24 @@ export const SEND_SLACK_MESSAGE_TOOL = {
   inputSchema: SEND_SLACK_MESSAGE_INPUT,
 } as const;
 
+const CHIEF_OF_STAFF_SEND_SLACK_MESSAGE_TOOL = {
+  name: AGENT_TOOL.SEND_SLACK_MESSAGE,
+  description:
+    "Send one Slack DM to your own member: name them in `member` and pass `thread` (`ts` of a " +
+    `message to reply under, or "${NEW_THREAD}" for a new message). A Chief of Staff can only ` +
+    "DM its owner in Slack, never post in a channel or DM anyone else. Any `files` you made are " +
+    "shared under it. Nothing reaches Slack unless you send it: not your chat, and not what you " +
+    `show with ${AGENT_TOOL.SHOW_MEDIA}. DM your member only where a Slack ping is worth it. A ` +
+    `reply in that thread reaches you. ${SLACK_MANNERS} Answers \`accepted\` with the ` +
+    "message's `channelId`, `ts`, `threadTs`, and `link`, with `unsent` naming any file Slack " +
+    "did not take, or `rejected` and why.",
+  inputSchema: SEND_SLACK_MESSAGE_INPUT,
+} as const;
+
+export function sendSlackMessageToolOf(chiefOfStaff: boolean) {
+  return chiefOfStaff ? CHIEF_OF_STAFF_SEND_SLACK_MESSAGE_TOOL : SEND_SLACK_MESSAGE_TOOL;
+}
+
 function sentOrNone<E extends SlackSendFailure | StoreFailure, R>(
   sent: Effect.Effect<Option.Option<SlackMessage>, E, R>,
 ) {

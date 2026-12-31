@@ -1,9 +1,16 @@
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { ManagerFaceColor } from "@repo/features/manager-face";
-import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
+import { PICTURE_STATE } from "@repo/ui/picture-read";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import {
+  MANAGER_BACKGROUND_KIND,
+  type ManagerBackground,
+  type ManagerPhotoBackground,
+} from "@repo/wire/agents";
 import { useId } from "react";
 import { useFeatureFlag } from "../feature-flags.js";
 import { MANAGER_FACE_TEXT_CLASS } from "../manager-face/manager-face.js";
+import { useManagerPhoto } from "../manager-photo.js";
 
 const ROOM = { WIDTH: 948, HEIGHT: 784 } as const;
 
@@ -59,10 +66,32 @@ function Aurora(): React.JSX.Element {
   );
 }
 
+export function ManagerPhoto({
+  agentId,
+  background,
+  className,
+}: {
+  agentId: string;
+  background: ManagerPhotoBackground;
+  className: string;
+}): React.JSX.Element | null {
+  const photo = useManagerPhoto(agentId, background);
+
+  if (photo.kind !== PICTURE_STATE.READY) return null;
+
+  return (
+    <ReplayPrivate>
+      <img className={className} src={photo.url} alt="" />
+    </ReplayPrivate>
+  );
+}
+
 export function ManagerChatBackground({
+  agentId,
   background,
   color,
 }: {
+  agentId: string;
   background: ManagerBackground;
   color: ManagerFaceColor;
 }): React.JSX.Element {
@@ -73,6 +102,13 @@ export function ManagerChatBackground({
       aria-hidden="true"
     >
       {background.kind === MANAGER_BACKGROUND_KIND.AURORA ? <Aurora /> : null}
+      {background.kind === MANAGER_BACKGROUND_KIND.PHOTO ? (
+        <ManagerPhoto
+          agentId={agentId}
+          background={background}
+          className="block size-full object-cover"
+        />
+      ) : null}
     </div>
   );
 }

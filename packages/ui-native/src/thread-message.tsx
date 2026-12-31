@@ -40,7 +40,7 @@ import { NativeWorkingFace } from "./native-marks.js";
 import { NativePendingTag, NativeRowTime } from "./native-row-marks.js";
 import { NativeText } from "./native-text.js";
 import { Picture } from "./picture.js";
-import { PictureSet, type SetPicture } from "./picture-set.js";
+import { MESSAGE_BLEED, PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { ReactionPillChips } from "./reaction-chips.js";
@@ -358,6 +358,7 @@ export function MessageBody({
   message,
   drawing,
   width,
+  bleed,
   style,
   placed = false,
 }: {
@@ -367,6 +368,7 @@ export function MessageBody({
   >;
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
+  readonly bleed: StripBleed;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly placed?: boolean | undefined;
 }) {
@@ -384,7 +386,8 @@ export function MessageBody({
 
     if (first === undefined) return null;
 
-    if (run.length > 1) return <PictureSet key={first.key} pictures={run.flatMap(setPicture)} />;
+    if (run.length > 1)
+      return <PictureSet key={first.key} bleed={bleed} pictures={run.flatMap(setPicture)} />;
 
     return placed && captionOf(first) !== undefined ? (
       <CaptionedMedia key={first.key} media={first} />
@@ -413,6 +416,7 @@ export function MessageBody({
           wordPictures={message.wordPictures}
           wordPicture={message.wordPicture}
           width={width}
+          stripBleed={bleed}
         />
       </MessageWords>
     );
@@ -524,7 +528,7 @@ export function ThreadMessageRow({
         <View style={styles.said}>
           <MessageAnswer message={message} />
           <PictureOriginProvider origin={messageOrigin(message)}>
-            <MessageBody message={message} drawing={drawing} width={width} />
+            <MessageBody message={message} drawing={drawing} width={width} bleed={MESSAGE_BLEED} />
           </PictureOriginProvider>
           {message.held}
           {message.settled === undefined ? null : (

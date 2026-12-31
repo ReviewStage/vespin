@@ -1,3 +1,4 @@
+import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/wire/inbox";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { INBOX_SEARCH_QUERY_MAX_CHARS } from "./inbox-live.js";
@@ -39,7 +40,7 @@ export const agentInboxSearchAnswerSchema = EffectSchema.Union([
 
 export type AgentInboxSearchAnswer = typeof agentInboxSearchAnswerSchema.Type;
 
-export const INBOX_KEPT_WORDS_MOST_TOKENS = 30;
+export { INBOX_KEPT_WORDS_MOST_TOKENS };
 
 export const agentInboxKeptWordsParamsSchema = EffectSchema.Struct({
   tokens: EffectSchema.Array(

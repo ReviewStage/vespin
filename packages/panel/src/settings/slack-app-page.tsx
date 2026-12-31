@@ -25,6 +25,7 @@ import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   AccountWords,
@@ -46,7 +47,6 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
 import { refusedShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useAgentsPending } from "../task-list-collections.js";
 import { useAgentFace } from "../tasks/use-known-names.js";
@@ -317,37 +317,51 @@ function ManagersGroup({
 }
 
 export function SlackAppPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(workspaceIntegrationsQuery(workspace.id));
   const slack = heldValue(held)?.slack;
   const team = slack?.configured === true ? slack.team : undefined;
 
+  const setupFirst = slack !== undefined && slack.team === undefined;
+
+  const yours = (
+    <SettingsGroup key={SETTINGS_SCOPE_HEADING.YOU} title={SETTINGS_SCOPE_HEADING.YOU}>
+      {team === undefined ? (
+        <IntegrationProviderPage provider={SLACK} underYou />
+      ) : (
+        <YourAccounts workspaceId={workspace.id} team={team} />
+      )}
+    </SettingsGroup>
+  );
+
+  const shared =
+    held.standing === HELD_STANDING.NEVER_FAILED ? (
+      <SettingsGroup
+        key={SETTINGS_SCOPE_HEADING.WORKSPACE}
+        title={SETTINGS_SCOPE_HEADING.WORKSPACE}
+      >
+        <SettingsSection>
+          <ReadFailed
+            line={WORKSPACE_READ_FAILED.SLACK_BOT}
+            surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
+            error={held}
+            onRetry={retry}
+          />
+        </SettingsSection>
+      </SettingsGroup>
+    ) : slack === undefined || (!slack.configured && slack.team === undefined) ? null : (
+      <SettingsGroup
+        key={SETTINGS_SCOPE_HEADING.WORKSPACE}
+        title={SETTINGS_SCOPE_HEADING.WORKSPACE}
+      >
+        <SettingsSection>
+          <BotRow workspace={workspace} team={slack.team} />
+        </SettingsSection>
+      </SettingsGroup>
+    );
+
   return (
     <>
-      {held.standing === HELD_STANDING.NEVER_FAILED ? (
-        <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
-          <SettingsSection>
-            <ReadFailed
-              line={WORKSPACE_READ_FAILED.SLACK_BOT}
-              surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
-              error={held}
-              onRetry={retry}
-            />
-          </SettingsSection>
-        </SettingsGroup>
-      ) : slack === undefined || (!slack.configured && slack.team === undefined) ? null : (
-        <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
-          <SettingsSection>
-            <BotRow workspace={workspace} team={slack.team} />
-          </SettingsSection>
-        </SettingsGroup>
-      )}
-      <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
-        {team === undefined ? (
-          <IntegrationProviderPage provider={SLACK} underYou />
-        ) : (
-          <YourAccounts workspaceId={workspace.id} team={team} />
-        )}
-      </SettingsGroup>
+      {setupFirst ? [shared, yours] : [yours, shared]}
       {slack?.configured === true ? <ManagersGroup workspaceId={workspace.id} team={team} /> : null}
     </>
   );

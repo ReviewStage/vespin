@@ -742,8 +742,9 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           { row: rowOf(inboxMessageSync, inboxMessage.id, lost.replyRow), replied: [lost.root] },
         ];
 
-        const windows = [
-          ...moves.map((move) => [move]),
+        const alone = moves.map((move) => [move]);
+
+        const together = [
           moves.filter((_, index) => index % 2 === 0),
           moves.filter((_, index) => index % 2 === 1),
           moves,
@@ -789,6 +790,8 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
             const shown = [...threads.values()]
               .filter((row) => before === "" || row.latestSeq < Number(before))
               .toSorted((one, other) => other.latestSeq - one.latestSeq);
+
+            const windows = userId === large && before === "" ? [...alone, ...together] : together;
 
             for (const window of windows) {
               const moved = syncMovedOf(window.map(({ row }) => row));

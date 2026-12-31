@@ -1,6 +1,12 @@
+export type { LiveReadFollow } from "../read-transport.js";
+
+export type { HostFollow } from "../shared-follows.js";
+
 export { type ActVariables, actMutation, useActMutation } from "./act-mutations.js";
 
 export { agentOriginQuery } from "./agent-origin.js";
+
+export { agentSuggestionQuery } from "./agent-suggestion.js";
 
 export { agentWorkspaceToolsQuery } from "./agent-tools.js";
 
@@ -16,6 +22,16 @@ export {
   type UseHiddenHold,
   useHostActs,
 } from "./host-data.js";
+
+export {
+  HostReadProvider,
+  useGroupRows,
+  useRead,
+  useRow,
+  useRowsOf,
+  useShellState,
+  useTransportLiveRead,
+} from "./host-read.js";
 
 export { hostsQuery } from "./hosts.js";
 
@@ -45,7 +61,7 @@ export {
   workspaceIntegrationsQuery,
 } from "./live-queries.js";
 
-export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
+export { type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
 
 export {
   type LiveReadHeld,
@@ -96,8 +112,6 @@ export { readerThreadsQuery } from "./reader-threads.js";
 export { sandboxSetupQuery } from "./sandbox-setup.js";
 
 export { sandboxSizeQuery } from "./sandbox-size.js";
-
-export type { HostFollow } from "./shared-follows.js";
 
 export { shownAgentQuery } from "./shown-agent.js";
 

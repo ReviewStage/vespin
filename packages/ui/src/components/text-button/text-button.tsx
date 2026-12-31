@@ -31,7 +31,7 @@ export const TEXT_BUTTON_LINES = {
 export type TextButtonLines = (typeof TEXT_BUTTON_LINES)[keyof typeof TEXT_BUTTON_LINES];
 
 const TEXT =
-  "ui-text-button align-baseline min-w-0 max-w-full m-0 p-0 [border:0] rounded-[2px] bg-transparent bg-none text-inherit [font:inherit] text-start text-ellipsis cursor-press transition-[color,text-decoration-color] duration-(--ui-duration-hover) ease-motion-exit [&_svg]:size-[0.8em] [&_svg]:ms-0.5 [&_svg]:align-[-0.05em]";
+  "ui-text-button align-baseline min-w-0 max-w-full m-0 p-0 [border:0] rounded-[2px] bg-transparent bg-none text-inherit [font:inherit] text-start text-ellipsis cursor-press disabled:cursor-default disabled:opacity-disabled transition-[color,text-decoration-color] duration-(--ui-duration-hover) ease-motion-exit [&_svg]:size-[0.8em] [&_svg]:ms-0.5 [&_svg]:align-[-0.05em]";
 
 const TEXT_LINES = {
   one: "inline-block overflow-clip whitespace-nowrap",
@@ -52,6 +52,7 @@ export function TextButton({
   lines = TEXT_BUTTON_LINES.ONE,
   onClick,
   keepFocus,
+  disabled,
   id,
   linkHref,
   children,
@@ -61,6 +62,7 @@ export function TextButton({
   lines?: TextButtonLines;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   keepFocus?: boolean | undefined;
+  disabled?: boolean | undefined;
   id?: string | undefined;
   linkHref?: string | undefined;
   "aria-label"?: string | undefined;
@@ -79,6 +81,7 @@ export function TextButton({
       data-lines={lines}
       ref={linkAddress}
       id={id}
+      disabled={disabled}
       aria-label={props["aria-label"]}
       aria-expanded={props["aria-expanded"]}
       aria-controls={props["aria-controls"]}

@@ -171,7 +171,7 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
-test("an automation whose runs land on the Chief of Staff names it in the Manager column", async () => {
+test("an automation whose runs land on the Chief of Staff names it in the Manager column, and its next run without repeating the head", async () => {
   const chief: ListedAgent = {
     id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
     taskId: null,
@@ -187,17 +187,22 @@ test("an automation whose runs land on the Chief of Staff names it in the Manage
     managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
   };
 
+  vi.useFakeTimers({ now: new Date(2026, 10, 19, 12), toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
   world.liveAgents = [chief];
   world.standing = [
     automation(4, {
       name: "Weekday check-in",
+      nextRunAt: new Date(2026, 10, 20, 9).getTime(),
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: chief.id },
     }),
   ];
   const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
   await settle();
 
-  assert.match(rowOf(page, "Weekday check-in").textContent ?? "", /Chief of Staff/);
+  const row = rowOf(page, "Weekday check-in");
+  assert.match(row.textContent ?? "", /Chief of Staff/);
+  assert.equal(row.querySelector(".automation-row-when")?.textContent, "Tomorrow 9:00 AM");
 });
 
 test("a refused Run now says why", async () => {
