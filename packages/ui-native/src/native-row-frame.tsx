@@ -16,6 +16,7 @@ import { heardActs, type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-mode
 import {
   RowApartContext,
   RowGroupedContext,
+  RowLiftGroundContext,
   RowOpenContext,
   RowPickContext,
   RowSelectedContext,
@@ -193,7 +194,7 @@ export function NativeRowFrame({
   const open = useContext(RowOpenContext);
   const picked = useContext(RowPickContext);
   const system = useContext(RowSystemLookContext);
-  const grouped = useContext(RowGroupedContext);
+  const liftGround = useContext(RowLiftGroundContext);
   const chosen = useContext(RowSelectedContext);
   const sidebarChosen = useContext(RowSidebarPickedContext);
   const selected = id !== undefined && (chosen === id || (system && sidebarChosen === id));
@@ -284,7 +285,7 @@ export function NativeRowFrame({
             groups={drawn}
             preview={peek}
             corner={system ? 0 : RADIUS.L}
-            style={system || grouped ? undefined : { backgroundColor: colors.GROUND }}
+            style={{ backgroundColor: liftGround }}
           >
             <RowPress onPress={opens}>
               <View {...(headed ? undefined : hears)}>

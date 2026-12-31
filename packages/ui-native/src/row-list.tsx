@@ -140,6 +140,7 @@ import {
   InRowListContext,
   RowChoosingContext,
   RowGroupedContext,
+  RowLiftGroundContext,
   RowOpenContext,
   RowPickContext,
   RowPickedContext,
@@ -1711,74 +1712,76 @@ export function FabricRowList({
           searched={searched}
           width={column - sides}
         >
-          <ReadingSidesContext value={readingSides(width)}>
-            <FeedRowsContext value={feed}>
-              <OpenSwipeProvider value={openSwipe}>
-                <ListOpeningProvider value={!placed}>
-                  <FabricTopEdge soft={!headersPin}>
-                    <FlashList
-                      ref={list}
-                      data={items}
-                      keyExtractor={itemKey}
-                      getItemType={itemPool}
-                      renderItem={draw}
-                      stickyHeaderIndices={heads}
-                      stickyHeaderConfig={{ offset: top }}
-                      ListHeaderComponent={
-                        <View style={[styles.column, { maxWidth: most }]}>
-                          {lead}
-                          <ListScopeRows
-                            scopes={scopes}
-                            scopesMenu={scopesMenu}
-                            narrowing={narrowing}
-                            filters={filters}
-                          />
-                        </View>
-                      }
-                      ListFooterComponent={
-                        empty === undefined || empty === null ? undefined : (
-                          <FabricEmptyRow height={emptyRowHeight(height, inside, keyboard)}>
-                            {empty}
-                          </FabricEmptyRow>
-                        )
-                      }
-                      contentContainerStyle={{ paddingBottom: dock + (grouped ? SPACE.S5 : 0) }}
-                      contentInsetAdjustmentBehavior="automatic"
-                      {...feedPlaceHeld(holds)}
-                      scrollToOverflowEnabled
-                      contentInset={{ bottom: keyboard }}
-                      scrollIndicatorInsets={{ bottom: keyboard }}
-                      keyboardDismissMode="interactive"
-                      keyboardShouldPersistTaps="handled"
-                      refreshControl={refresher}
-                      scrollEventThrottle={64}
-                      onLoad={() => {
-                        setPlaced(true);
-                        lookAround();
-                      }}
-                      onContentSizeChange={lookAround}
-                      onScroll={scrolled}
-                      onScrollBeginDrag={(event) => {
-                        openSwipe.current?.();
-                        openSwipe.current = undefined;
-                        heard(SCROLLING.INTERACTING, scrolled(event));
-                      }}
-                      onScrollEndDrag={(event) =>
-                        heard(
-                          (event.nativeEvent.velocity?.y ?? 0) === 0
-                            ? SCROLLING.IDLE
-                            : SCROLLING.DECELERATING,
-                          scrolled(event),
-                        )
-                      }
-                      onMomentumScrollEnd={(event) => heard(SCROLLING.IDLE, scrolled(event))}
-                      onScrollToTop={(event) => heard(SCROLLING.IDLE, scrolled(event))}
-                    />
-                  </FabricTopEdge>
-                </ListOpeningProvider>
-              </OpenSwipeProvider>
-            </FeedRowsContext>
-          </ReadingSidesContext>
+          <RowLiftGroundContext value={grouped || seenThrough ? undefined : ground}>
+            <ReadingSidesContext value={readingSides(width)}>
+              <FeedRowsContext value={feed}>
+                <OpenSwipeProvider value={openSwipe}>
+                  <ListOpeningProvider value={!placed}>
+                    <FabricTopEdge soft={!headersPin}>
+                      <FlashList
+                        ref={list}
+                        data={items}
+                        keyExtractor={itemKey}
+                        getItemType={itemPool}
+                        renderItem={draw}
+                        stickyHeaderIndices={heads}
+                        stickyHeaderConfig={{ offset: top }}
+                        ListHeaderComponent={
+                          <View style={[styles.column, { maxWidth: most }]}>
+                            {lead}
+                            <ListScopeRows
+                              scopes={scopes}
+                              scopesMenu={scopesMenu}
+                              narrowing={narrowing}
+                              filters={filters}
+                            />
+                          </View>
+                        }
+                        ListFooterComponent={
+                          empty === undefined || empty === null ? undefined : (
+                            <FabricEmptyRow height={emptyRowHeight(height, inside, keyboard)}>
+                              {empty}
+                            </FabricEmptyRow>
+                          )
+                        }
+                        contentContainerStyle={{ paddingBottom: dock + (grouped ? SPACE.S5 : 0) }}
+                        contentInsetAdjustmentBehavior="automatic"
+                        {...feedPlaceHeld(holds)}
+                        scrollToOverflowEnabled
+                        contentInset={{ bottom: keyboard }}
+                        scrollIndicatorInsets={{ bottom: keyboard }}
+                        keyboardDismissMode="interactive"
+                        keyboardShouldPersistTaps="handled"
+                        refreshControl={refresher}
+                        scrollEventThrottle={64}
+                        onLoad={() => {
+                          setPlaced(true);
+                          lookAround();
+                        }}
+                        onContentSizeChange={lookAround}
+                        onScroll={scrolled}
+                        onScrollBeginDrag={(event) => {
+                          openSwipe.current?.();
+                          openSwipe.current = undefined;
+                          heard(SCROLLING.INTERACTING, scrolled(event));
+                        }}
+                        onScrollEndDrag={(event) =>
+                          heard(
+                            (event.nativeEvent.velocity?.y ?? 0) === 0
+                              ? SCROLLING.IDLE
+                              : SCROLLING.DECELERATING,
+                            scrolled(event),
+                          )
+                        }
+                        onMomentumScrollEnd={(event) => heard(SCROLLING.IDLE, scrolled(event))}
+                        onScrollToTop={(event) => heard(SCROLLING.IDLE, scrolled(event))}
+                      />
+                    </FabricTopEdge>
+                  </ListOpeningProvider>
+                </OpenSwipeProvider>
+              </FeedRowsContext>
+            </ReadingSidesContext>
+          </RowLiftGroundContext>
         </RowContexts>
       )}
       {newAbove === undefined || landed.count === 0 ? null : (
