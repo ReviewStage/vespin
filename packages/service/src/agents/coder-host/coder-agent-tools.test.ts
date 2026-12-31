@@ -3166,7 +3166,7 @@ test("message_agent forwards a message its sender can read, hands its receiver t
   );
   expect(lastBody()).toMatch(
     new RegExp(
-      `The message \`${chatId}\`, from Ada Lovelace in [^\\n]+'s chat, sent \\d{4}-[\\d:T.-]+Z:\\\\n\\\\n> ${said}`,
+      `The message \`${chatId}\`, from Test User in [^\\n]+'s chat, sent \\d{4}-[\\d:T.-]+Z:\\\\n\\\\n> ${said}`,
       "u",
     ),
   );

@@ -654,7 +654,7 @@ it.layer(getTestDB())("chat_search across chats", (it) => {
 
       const thread = yield* runReadChatThread(callOf(shared), unparsedWire({ thread: link }));
       expect(rowsOf(thread).map((row) => [row.message_id, row.from])).toEqual([
-        ["other000", "Ada Lovelace"],
+        ["other000", "Test User"],
         ["other001", "Product"],
       ]);
 

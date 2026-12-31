@@ -1313,7 +1313,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
-    "a write to the Manager's own row wakes no member's read, while its rename wakes the read and is answered in it",
+    "a write to the Manager's own row wakes no member's read, while its rename or a teammate's wakes the read and is answered in it",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -1347,6 +1347,15 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.deepEqual(
           (yield* threadsOf(reader)).map((thread) => thread.managerTitle),
           ["Release manager"],
+        );
+
+        yield* db.update(user).set({ name: "Dean Renamed" }).where(eq(user.id, owner));
+        assert.ok(wakes(yield* changesSent(listening), watched), "a teammate's rename wakes it");
+        assert.deepEqual(
+          (yield* threadsOf(reader)).flatMap(({ replies }) =>
+            replies.map(({ authorName }) => authorName),
+          ),
+          ["Dean Renamed"],
         );
       }),
   );

@@ -167,7 +167,7 @@ it.layer(getTestDB())("a message a message links", (it) => {
 
       assert.match(
         yield* handedTo(secret),
-        /from Ada Lovelace in .+'s chat, sent .+Z:\n\n> Look over/u,
+        /from Test User in .+'s chat, sent .+Z:\n\n> Look over/u,
       );
       assert.match(yield* handedTo(shared), /The message `a1a1a1a1`: not one you can read\.$/u);
     }),

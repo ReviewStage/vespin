@@ -6,9 +6,8 @@ import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
-import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
-import { inboxMessage, SHOWN_AUTHOR_USER_ID, SLACK_AUTHOR_NAME } from "../schemas/inbox-message.js";
+import { authorNameOf, inboxMessage, SHOWN_AUTHOR_USER_ID } from "../schemas/inbox-message.js";
 import { messages, standingLine } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
@@ -60,9 +59,7 @@ const findLinkedMessage = SqlSchema.findAll({
         .select({
           author: inboxMessage.author,
           userId: SHOWN_AUTHOR_USER_ID,
-          authorName: sql<
-            string | null
-          >`coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, ${user.name})`,
+          authorName: authorNameOf(inboxMessage),
           authorPicture: sql<string | null>`case
             when ${inboxMessage.slackAuthor} is not null then ${inboxMessage.slackAuthor} ->> 'picture'
             else ${slackLinePicture}
@@ -77,7 +74,6 @@ const findLinkedMessage = SqlSchema.findAll({
         .from(inboxMessage)
         .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
         .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
-        .leftJoin(user, eq(user.id, inboxMessage.userId))
         .where(inboxMessageReachableBy(userId, { agentId, chatId, rowId }))
         .limit(1),
     ),
