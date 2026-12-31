@@ -23,12 +23,13 @@ import {
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
-  LIST_INSET,
-  List,
-  ListRow,
   SettingsBlock,
   SettingsSection,
   Skeleton,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   TrendBadge,
   usePhoneSettingsRows,
 } from "@repo/ui";
@@ -92,7 +93,12 @@ const WORDS = {
   notCompared: (days: number) => `Couldn't compare with the ${days} days before`,
   UNREAD: "Couldn't load",
   TOKENS_READ_FAILED: "Couldn't load usage.",
-  MANAGER_USAGE: "Usage",
+  INPUT: "Input",
+  CACHED_INPUT: "Cached input",
+  OUTPUT: "Output",
+  AGENTS: "Agents",
+  WITH_MANAGER: "With the manager",
+  ofInput: (share: string) => `${share} of input`,
   unpriced: (tokens: number) => `${formatCompact(tokens)} unpriced`,
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
@@ -753,46 +759,91 @@ export function MemberUsage({
   return <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={undefined} />;
 }
 
-const FIGURE_SKELETON_WIDTH = "56px";
+const FIGURE_SKELETON_WIDTH = "64px";
+
+type ManagerRow = NonNullable<BillingTokensAnswer["managers"]>[number];
+
+type ManagerCounts = Omit<ManagerRow, "agentId" | "title" | "privateWork" | "userId">;
+
+interface ManagerFigure {
+  readonly label: string;
+  readonly title?: string;
+  readonly value: (row: ManagerCounts) => string;
+  readonly hint?: (row: ManagerCounts, manages: boolean) => string | undefined;
+}
+
+const MANAGER_FIGURES: readonly ManagerFigure[] = [
+  {
+    label: WORDS.API_VALUE,
+    title: WORDS.API_VALUE_HINT,
+    value: (row) => formatEstimatedUsd(row.listPriceMicroUsd),
+    hint: (row) =>
+      row.listPriceMicroUsd === null || row.unpricedTokens === 0
+        ? undefined
+        : WORDS.unpriced(row.unpricedTokens),
+  },
+  { label: WORDS.TOKENS, value: (row) => formatCompact(row.inputTokens + row.outputTokens) },
+  { label: WORDS.INPUT, value: (row) => formatCompact(row.inputTokens) },
+  {
+    label: WORDS.CACHED_INPUT,
+    value: (row) => formatCompact(row.cachedInputTokens),
+    hint: (row) =>
+      row.inputTokens === 0
+        ? undefined
+        : WORDS.ofInput(formatPercent(row.cachedInputTokens / row.inputTokens)),
+  },
+  { label: WORDS.OUTPUT, value: (row) => formatCompact(row.outputTokens) },
+  {
+    label: WORDS.AGENTS,
+    value: (row) => formatCount(row.agents),
+    hint: (row, manages) => (manages && row.agents > 0 ? WORDS.WITH_MANAGER : undefined),
+  },
+];
+
+const NO_MANAGER_COUNTS: ManagerCounts = {
+  agents: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  cachedInputTokens: 0,
+  unpricedTokens: 0,
+  listPriceMicroUsd: 0,
+};
 
 function ManagerFigures({
-  tokens,
-  price,
+  figureOf,
+  hintOf,
 }: {
-  tokens: ReactNode;
-  price: ReactNode;
+  figureOf: (figure: ManagerFigure) => ReactNode;
+  hintOf?: (figure: ManagerFigure) => string | undefined;
 }): React.JSX.Element {
   return (
-    <List label={WORDS.MANAGER_USAGE} inset={LIST_INSET.ROW}>
-      <ListRow title={WORDS.TOKENS} meta={tokens} />
-      <ListRow title={<span title={WORDS.API_VALUE_HINT}>{WORDS.API_VALUE}</span>} meta={price} />
-    </List>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-(--ui-space-16) px-(--ui-space-8) pt-(--ui-space-8)">
+      {MANAGER_FIGURES.map((figure) => {
+        const hint = hintOf?.(figure);
+
+        return (
+          <div key={figure.label} title={figure.title}>
+            <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              {figure.label}
+            </Text>
+            <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.TITLE} className="tabular-nums">
+              {figureOf(figure)}
+            </Text>
+            {hint === undefined ? null : (
+              <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                <ReplayPrivate>{hint}</ReplayPrivate>
+              </Text>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
 function ManagerFiguresSkeleton(): React.JSX.Element {
-  return (
-    <ManagerFigures
-      tokens={<Skeleton width={FIGURE_SKELETON_WIDTH} />}
-      price={<Skeleton width={FIGURE_SKELETON_WIDTH} />}
-    />
-  );
+  return <ManagerFigures figureOf={() => <Skeleton width={FIGURE_SKELETON_WIDTH} />} />;
 }
-
-function managerPrice(row: { listPriceMicroUsd: number | null; unpricedTokens: number }): string {
-  const price = formatEstimatedUsd(row.listPriceMicroUsd);
-
-  return row.listPriceMicroUsd === null || row.unpricedTokens === 0
-    ? price
-    : `${price} · ${WORDS.unpriced(row.unpricedTokens)}`;
-}
-
-const NO_MANAGER_TOKENS = {
-  inputTokens: 0,
-  outputTokens: 0,
-  unpricedTokens: 0,
-  listPriceMicroUsd: 0,
-} as const;
 
 export function ManagerUsage({
   workspaceId,
@@ -823,12 +874,12 @@ export function ManagerUsage({
   if (tokens.data === undefined) return <ManagerFiguresSkeleton />;
 
   const row =
-    tokens.data.managers?.find((each) => each.agentId === managerAgentId) ?? NO_MANAGER_TOKENS;
+    tokens.data.managers?.find((each) => each.agentId === managerAgentId) ?? NO_MANAGER_COUNTS;
 
   return (
     <ManagerFigures
-      tokens={<ReplayPrivate>{formatCompact(row.inputTokens + row.outputTokens)}</ReplayPrivate>}
-      price={<ReplayPrivate>{managerPrice(row)}</ReplayPrivate>}
+      figureOf={({ value }) => <ReplayPrivate>{value(row)}</ReplayPrivate>}
+      hintOf={({ hint }) => hint?.(row, manages)}
     />
   );
 }

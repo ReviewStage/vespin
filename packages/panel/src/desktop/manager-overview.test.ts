@@ -9,6 +9,7 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import type { BillingTokensAnswer } from "@repo/features/billing-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -177,9 +178,9 @@ async function drawOverview(
   act(() => tab.click());
   await settleWindow();
 
-  const page = document.querySelector<HTMLElement>(".manager-overview-columns");
+  const page = document.querySelector<HTMLElement>(".manager-overview-columns")?.parentElement;
 
-  if (page === null) throw new Error("No Manager overview is drawn.");
+  if (page === null || page === undefined) throw new Error("No Manager overview is drawn.");
 
   return page;
 }
@@ -316,11 +317,26 @@ test("a member's overview shows their own usage under the manager, masked, and o
           ],
   });
 
-  const page = await drawOverview(LISTED, usage);
+  const faced: ListedAgent = {
+    ...MANAGER,
+    face: {
+      character: MANAGER_FACE_CHARACTER.PLANET,
+      color: MANAGER_FACE_COLOR.BLUE,
+      emoji: "🚀",
+    },
+  };
+
+  const page = await drawOverview({ ...LISTED, taskAgents: [faced, ...CODERS] }, usage);
   const card = sectionOf(page, "Your usage in the last 30 days");
 
   await vi.waitFor(() => expect(card.textContent).toContain("2.4M"));
-  expect(card.textContent).toContain("~$7.83 · 300K unpriced");
+  expect(page.querySelector("section")).toBe(card);
+
+  for (const words of ["~$7.83", "300K unpriced", "2M", "1M", "50% of input", "400K", "8"]) {
+    expect(wordsIn(card, words).map(masked)).not.toContain(false);
+  }
+
+  expect(card.textContent).not.toContain("With the manager");
   expect(wordsIn(card, "2.4M").map(masked)).toEqual([true]);
 
   const open = [...card.querySelectorAll("button")].find(
@@ -329,6 +345,8 @@ test("a member's overview shows their own usage under the manager, masked, and o
 
   act(() => open?.click());
   await vi.waitFor(() =>
-    expect(document.querySelector('button[aria-label="Manager: Release manager"]')).not.toBeNull(),
+    expect(
+      document.querySelector('button[aria-label="Manager: Release manager"]')?.textContent,
+    ).toContain("🚀"),
   );
 });

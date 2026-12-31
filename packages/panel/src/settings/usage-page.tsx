@@ -30,6 +30,8 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HarnessMark } from "../harness-mark.js";
 import { useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { useSettingsUsageLanding } from "../places/routed-exits.js";
+import { ManagerMark } from "../tasks/task-standing.js";
+import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { ReadFailed } from "./marks.js";
 import { Picker, PickerRow } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -136,15 +138,20 @@ function managerNameOf({ title }: UsageManager): string {
 }
 
 function UsageManagerPicker({
+  workspaceId,
   managers,
   manager,
   onManager,
 }: {
+  workspaceId: string;
   managers: readonly UsageManager[];
   manager: UsageManager | undefined;
   onManager: (manager: UsageManager | undefined) => void;
 }): React.JSX.Element {
   const Drawn = usePhoneSettingsRows() ? PickerRow : Picker;
+
+  const listed = useManagerChoices(workspaceId);
+  const faces = new Map(listed.map((each) => [each.id, each.face]));
 
   const offered =
     manager === undefined || managers.some((each) => each.agentId === manager.agentId)
@@ -161,7 +168,13 @@ function UsageManagerPicker({
       value={manager?.agentId ?? ALL_MANAGERS}
       valueLabel={manager === undefined ? WORDS.ALL_MANAGERS : managerNameOf(manager)}
       valueReplayMasked={manager !== undefined}
-      valueIcon={<GLYPH.MANAGER />}
+      valueIcon={
+        manager === undefined ? (
+          <GLYPH.MANAGER />
+        ) : (
+          <ManagerMark face={faces.get(manager.agentId)} />
+        )
+      }
       width={CHIP_WIDTH.AUTO}
       align={POPOVER_ALIGN.END}
       menuWidth={POPOVER_WIDTH.REGULAR}
@@ -169,10 +182,11 @@ function UsageManagerPicker({
       noMatch={WORDS.NO_MANAGERS_MATCH}
       replayUnmasked
       rows={[
-        { id: ALL_MANAGERS, label: WORDS.ALL_MANAGERS },
+        { id: ALL_MANAGERS, label: WORDS.ALL_MANAGERS, icon: <GLYPH.MANAGER /> },
         ...sorted.map((each) => ({
           id: each.agentId,
           label: managerNameOf(each),
+          icon: <ManagerMark face={faces.get(each.agentId)} />,
           replayMasked: true,
         })),
       ]}
@@ -272,7 +286,12 @@ function TokenSections({
         <UsageMemberPicker members={members} member={activeMember} onMember={setMember} />
       ) : null}
       {manager !== undefined || managers.length > 0 ? (
-        <UsageManagerPicker managers={managers} manager={manager} onManager={setManager} />
+        <UsageManagerPicker
+          workspaceId={workspaceId}
+          managers={managers}
+          manager={manager}
+          onManager={setManager}
+        />
       ) : null}
       <UsageProviderPicker provider={provider} onProvider={setProvider} />
     </>

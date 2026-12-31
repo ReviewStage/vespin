@@ -513,13 +513,13 @@ export function ManagerOverview({
         inset={DETAIL_PAGE_INSET.TOOLBAR}
       >
         <Stack gap={GAP.BLOCK}>
+          {tasks.workspace?.id === manager.workspaceId ? (
+            <ManagerUsageCard workspace={tasks.workspace} manager={manager} />
+          ) : null}
           {threads === undefined ? null : <WaitingOnYou threads={threads} />}
           <div className="manager-overview-columns">
             <div className="manager-overview-column">
               <ManagerAgents tasks={tasks} agents={overview.agents} pullRequests={byAgent} />
-              {tasks.workspace?.id === manager.workspaceId ? (
-                <ManagerUsageCard workspace={tasks.workspace} manager={manager} />
-              ) : null}
             </div>
             <div className="manager-overview-column">
               <ManagerTasks
