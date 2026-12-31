@@ -140,6 +140,7 @@ it.effect("readers of one key share its follow, let go with the last of them", (
     expect(calls).toEqual(["open a"]);
 
     stop();
+    stop();
     yield* settled;
     expect(calls).toEqual(["open a"]);
 
