@@ -22,7 +22,12 @@ import {
 } from "../http/http-effect.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { callbackUrlOf, clientMetadataOf, clientMetadataUrlOf } from "./custom-mcp-oauth.js";
+import {
+  ClientMetadataOrigins,
+  callbackUrlOf,
+  clientMetadataOf,
+  clientMetadataUrlOf,
+} from "./custom-mcp-oauth.js";
 import {
   CUSTOM_MCP_BEGIN_TO,
   customMcpBeginTarget,
@@ -132,28 +137,28 @@ const CLIENT_METADATA_HEADERS = {
   "cache-control": "public, max-age=3600",
 } as const;
 
-const clientMetadataEndpoint = (ownOrigins: ReadonlySet<string>) =>
-  Effect.gen(function* () {
-    const request = yield* Effect.orDie(
-      Effect.flatMap(HttpServerRequest.HttpServerRequest, HttpServerRequest.toWeb),
-    );
+const clientMetadataEndpoint = Effect.gen(function* () {
+  const request = yield* Effect.orDie(
+    Effect.flatMap(HttpServerRequest.HttpServerRequest, HttpServerRequest.toWeb),
+  );
 
-    const { origin } = new URL(request.url);
+  const { origin } = new URL(request.url);
+  const origins = yield* ClientMetadataOrigins;
 
-    if (!ownOrigins.has(origin)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (!origins.has(origin)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    return HttpServerResponse.jsonUnsafe(
-      { client_id: clientMetadataUrlOf(origin), ...clientMetadataOf(callbackUrlOf(origin)) },
-      { headers: CLIENT_METADATA_HEADERS },
-    );
-  });
+  return HttpServerResponse.jsonUnsafe(
+    { client_id: clientMetadataUrlOf(origin), ...clientMetadataOf(callbackUrlOf(origin)) },
+    { headers: CLIENT_METADATA_HEADERS },
+  );
+});
 
-export function customMcpClientMetadataApp(ownOrigins: ReadonlySet<string>): WebRoutes<never> {
+export function customMcpClientMetadataApp(): WebRoutes<never> {
   return Layer.mergeAll(
     HttpRouter.add(
       HTTP_METHOD.GET,
       HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CLIENT_METADATA,
-      hostedRefusing(clientMetadataEndpoint(ownOrigins)),
+      hostedRefusing(clientMetadataEndpoint),
     ),
     hostedNotFoundRoute,
   );

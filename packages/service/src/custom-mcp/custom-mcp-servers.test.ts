@@ -31,6 +31,7 @@ import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { customMcpClientMetadataApp } from "./custom-mcp-app.js";
+import { ClientMetadataOrigins } from "./custom-mcp-oauth.js";
 import { customMcpProcedures } from "./custom-mcp-procedures.js";
 import {
   addCustomMcpServer,
@@ -161,7 +162,12 @@ const oauthServer = Layer.mergeAll(
   Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith(`${ISSUER}/authorize`)),
 );
 
+const LOCAL_ORIGINS = ["http://localhost:5173", "https://localhost:5173"];
+
+const ownOrigins = Layer.succeed(ClientMetadataOrigins, new Set([ORIGIN, ...LOCAL_ORIGINS]));
+
 const metadataDocumentServer = Layer.mergeAll(
+  ownOrigins,
   FetchHttpClient.layer,
   Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith(`${ISSUER}/authorize`, METADATA_DOCUMENT)),
 );
@@ -425,7 +431,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
     Effect.gen(function* () {
       const member = yield* openAccount;
 
-      for (const service of ["http://localhost:5173", "https://localhost:5173"]) {
+      for (const service of [...LOCAL_ORIGINS, "https://elsewhere.example.test"]) {
         expect(
           yield* addCustomMcpServer(
             ring,
@@ -876,7 +882,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
 it("serves its client metadata document at its own origins alone", async () => {
   const { handler, dispose } = HttpRouter.toWebHandler(
-    customMcpClientMetadataApp(new Set([ORIGIN])),
+    customMcpClientMetadataApp().pipe(HttpRouter.provideRequest(ownOrigins)),
     { disableLogger: true },
   );
 

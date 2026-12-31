@@ -8,8 +8,9 @@ import {
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { CUSTOM_MCP_ADD_FAILURE, type CustomMcpAddFailure } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { Context, DateTime, Effect, Option, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { authDeployment } from "../auth/auth-deployment.js";
 import { loopbackHost } from "../local/local-server-guard.js";
 import type { CustomMcpOAuthCredential } from "./custom-mcp-credential.js";
 import { PublicAddressRefusal } from "./public-fetch.js";
@@ -40,10 +41,19 @@ export function clientMetadataOf(redirectUrl: string): OAuthClientMetadata {
   };
 }
 
-function hostedClientId(credential: CustomMcpOAuthCredential): string | undefined {
-  const { protocol, hostname } = new URL(credential.redirectUrl);
+export const ClientMetadataOrigins = Context.Reference<ReadonlySet<string>>(
+  "custom-mcp/ClientMetadataOrigins",
+  { defaultValue: () => new Set(authDeployment(process.env).ownOrigins) },
+);
 
-  return credential.pastedClient || protocol !== "https:" || loopbackHost(hostname)
+function hostedClientId(
+  credential: CustomMcpOAuthCredential,
+  origins: ReadonlySet<string>,
+): string | undefined {
+  const { origin, protocol, hostname } = new URL(credential.redirectUrl);
+  const fetchable = origins.has(origin) && protocol === "https:" && !loopbackHost(hostname);
+
+  return credential.pastedClient || !fetchable
     ? undefined
     : clientMetadataUrlOf(credential.redirectUrl);
 }
@@ -53,9 +63,12 @@ interface Held {
   authorizationUrl: URL | undefined;
 }
 
-function providerOver(held: Held, state: string, at: number): OAuthClientProvider {
-  const clientMetadataUrl = hostedClientId(held.credential);
-
+function providerOver(
+  held: Held,
+  state: string,
+  at: number,
+  clientMetadataUrl: string | undefined,
+): OAuthClientProvider {
   return {
     get redirectUrl() {
       return held.credential.redirectUrl;
@@ -159,7 +172,8 @@ function authorized(
     const fetchFn = yield* FetchHttpClient.Fetch;
     const at = (yield* DateTime.now).epochMilliseconds;
     const held: Held = { credential, authorizationUrl: undefined };
-    const provider = providerOver(held, state, at);
+    const clientMetadataUrl = hostedClientId(credential, yield* ClientMetadataOrigins);
+    const provider = providerOver(held, state, at, clientMetadataUrl);
 
     const answered = yield* Effect.result(
       Effect.tryPromise({
