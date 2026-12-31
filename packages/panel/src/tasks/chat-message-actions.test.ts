@@ -323,11 +323,14 @@ test("the menu's Copy puts the message's rich text and its plain words on the cl
 
 test.each(BOTH_MENUS)("a message works out Later's times only once its %s menu opens", (kind) => {
   const timed = REMIND_TIMES.map((time) => vi.spyOn(time, "at"));
-  onTestFinished(() => vi.restoreAllMocks());
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   draw(doorsOf());
-  for (const at of timed) expect(at).not.toHaveBeenCalled();
 
+  for (const at of timed) expect(at).not.toHaveBeenCalled();
   openMenu(kind);
+
   for (const at of timed) expect(at).toHaveBeenCalled();
 });
 
