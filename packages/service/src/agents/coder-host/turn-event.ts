@@ -9,14 +9,20 @@ import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { readAccountName } from "@repo/database/models/workspace-store";
 import { type LineCause, readLineCause } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { agentMessageOneWay } from "@repo/features/agent-wire";
-import { answeredAsk, answerWords, chatAnswerSaid } from "@repo/features/inbox-wire";
+import { AGENT_KIND, agentMessageOneWay, agentMessageWords } from "@repo/features/agent-wire";
+import {
+  answeredAsk,
+  answerWords,
+  chatAnswerSaid,
+  threadLineSaid,
+} from "@repo/features/inbox-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { taskKey } from "@repo/features/workspace-key";
+import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option } from "effect";
-import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
+import { type ChatAnswer, readChatAnswers, readThreadLine } from "../../inbox/inbox-store.js";
 import type { TurnClock } from "../agent-runtime/standing-context.js";
 import { workspaceNamingOf, workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { COMMAND_ROUTE, type CommandRoute } from "./harness-commands.js";
@@ -47,9 +53,44 @@ function askAnswerOf({ key, ask, answers }: ChatAnswer): AskAnswerShown {
   return { key, choice: picks === "" ? answerWords(answered) : picks };
 }
 
+function manages(agent: Agent): boolean {
+  return agent.kind === AGENT_KIND.MANAGER;
+}
+
+function readerOf(agent: Agent, line: LineCause): string | null {
+  return line.sender === MESSAGE_SENDER.SLACK ? agent.userId : line.senderUserId;
+}
+
+function threadLineOf({ metadata }: LineCause): ThreadLineMetadata | undefined {
+  return metadata !== null && "channel" in metadata && metadata.channel === MESSAGE_CHANNEL.THREAD
+    ? metadata
+    : undefined;
+}
+
+const threadPlaceOf = (agent: Agent, line: LineCause) =>
+  Effect.gen(function* () {
+    const reader = readerOf(agent, line);
+    const thread = threadLineOf(line);
+
+    if (reader === null || thread === undefined) return {};
+
+    const found = yield* readThreadLine(yield* memberDb(reader), agent.id, {
+      itemId: thread.item_id,
+      lineId: line.clientId,
+    });
+
+    if (Option.isNone(found)) return {};
+    const { key, answer } = found.value;
+
+    return {
+      thread: key,
+      askAnswer: answer === undefined ? undefined : askAnswerOf(answer),
+    };
+  });
+
 const chatPlaceOf = (agent: Agent, line: LineCause) =>
   Effect.gen(function* () {
-    const reader = line.sender === MESSAGE_SENDER.SLACK ? agent.userId : line.senderUserId;
+    const reader = readerOf(agent, line);
 
     if (reader === null) return { from: FROM_MESSAGE_NONE };
     const db = yield* memberDb(reader);
@@ -95,20 +136,27 @@ const taskKeyShown = (agent: Agent) =>
 
 const memberEvent = (agent: Agent, line: LineCause) =>
   Effect.map(
-    Effect.all([chatPlaceOf(agent, line), memberMentionOf(agent, line), taskKeyShown(agent)], {
-      concurrency: "unbounded",
-    }),
+    Effect.all(
+      [
+        manages(agent) ? chatPlaceOf(agent, line) : threadPlaceOf(agent, line),
+        memberMentionOf(agent, line),
+        taskKeyShown(agent),
+      ],
+      { concurrency: "unbounded" },
+    ),
     ([place, sender, task]): TurnEvent => ({ kind: TURN_EVENT.MEMBER, ...place, sender, task }),
   );
 
-const relayedFrom = (agent: Agent, line: LineCause) =>
-  Effect.map(
-    lineFromMessageIds(
-      { userId: agent.userId, agentId: agent.id, conversationId: agent.conversationId },
-      line.id,
-    ),
-    (ids) => (ids.length === 0 ? FROM_MESSAGE_NONE : ids.join(", ")),
-  );
+const relayedFrom = (agent: Agent, line: LineCause): EventEffect<string | undefined> =>
+  manages(agent)
+    ? Effect.map(
+        lineFromMessageIds(
+          { userId: agent.userId, agentId: agent.id, conversationId: agent.conversationId },
+          line.id,
+        ),
+        (ids) => (ids.length === 0 ? FROM_MESSAGE_NONE : ids.join(", ")),
+      )
+    : Effect.succeed(undefined);
 
 const agentEvent = (agent: Agent, line: LineCause, agentId: string) =>
   Effect.map(
@@ -140,7 +188,11 @@ const eventOf = (agent: Agent, line: LineCause): EventEffect<TurnEvent> => {
       }
 
       return bookedItself(agent, line)
-        ? Effect.succeed({ kind: TURN_EVENT.TIMER, id: line.clientId, from: FROM_MESSAGE_NONE })
+        ? Effect.succeed({
+            kind: TURN_EVENT.TIMER,
+            id: line.clientId,
+            from: manages(agent) ? FROM_MESSAGE_NONE : undefined,
+          })
         : agentEvent(agent, line, line.senderAgentId);
     case MESSAGE_SENDER.AUTOMATION:
       return Effect.map(relayedFrom(agent, line), (from) => ({
@@ -156,11 +208,39 @@ const eventOf = (agent: Agent, line: LineCause): EventEffect<TurnEvent> => {
   }
 };
 
-function saidBeside(event: TurnEvent, content: readonly ContentBlock[]): readonly ContentBlock[] {
-  if (event.kind !== TURN_EVENT.MEMBER || event.askAnswer === undefined) return content;
+function saidUnder(
+  agent: Agent,
+  line: LineCause,
+  event: TurnEvent,
+): ((text: string) => string | undefined) | undefined {
+  if (event.kind !== TURN_EVENT.MEMBER) return undefined;
 
-  return content.flatMap((block) => {
-    const said = block.type === "text" ? chatAnswerSaid(block.text) : undefined;
+  if (manages(agent)) return event.askAnswer === undefined ? undefined : chatAnswerSaid;
+  const thread = threadLineOf(line);
+
+  if (thread === undefined || event.thread === undefined) return undefined;
+
+  return thread.event === THREAD_LINE_EVENT.MESSAGE || event.askAnswer !== undefined
+    ? (text) => threadLineSaid(text, thread.event)
+    : undefined;
+}
+
+function saidBeside(
+  agent: Agent,
+  line: LineCause,
+  event: TurnEvent,
+  content: readonly ContentBlock[],
+): readonly ContentBlock[] {
+  const saidOf = saidUnder(agent, line, event);
+
+  if (saidOf === undefined) return content;
+
+  const headed = content.findIndex(
+    (block) => block.type === "text" && saidOf(block.text) !== undefined,
+  );
+
+  return content.flatMap((block, at) => {
+    const said = at === headed && block.type === "text" ? saidOf(block.text) : undefined;
 
     if (said === undefined) return [block];
 
@@ -168,12 +248,19 @@ function saidBeside(event: TurnEvent, content: readonly ContentBlock[]): readonl
   });
 }
 
-function routeAllowed(event: TurnEvent, route: CommandRoute): CommandRoute {
-  const controls = route === COMMAND_ROUTE.COMPACT || route === COMMAND_ROUTE.GOAL;
-
-  return event.kind === TURN_EVENT.AGENT || (event.kind === TURN_EVENT.MEMBER && controls)
-    ? COMMAND_ROUTE.WORDS
-    : route;
+function staysWords(agent: Agent, line: LineCause, event: TurnEvent, route: CommandRoute): boolean {
+  switch (event.kind) {
+    case TURN_EVENT.AGENT:
+      return manages(agent) || agentMessageWords(lineRead(line.parts).text) !== undefined;
+    case TURN_EVENT.MEMBER:
+      return manages(agent)
+        ? route === COMMAND_ROUTE.COMPACT || route === COMMAND_ROUTE.GOAL
+        : line.sender === MESSAGE_SENDER.MEMBER && line.senderUserId !== agent.userId;
+    case TURN_EVENT.TIMER:
+    case TURN_EVENT.AUTOMATION:
+    case TURN_EVENT.APP:
+      return false;
+  }
 }
 
 interface EnvelopedLine {
@@ -194,22 +281,21 @@ export const envelopedLine = (
       lineId,
     );
 
-    const event = Option.isNone(found) ? APP_EVENT : yield* eventOf(agent, found.value);
-
-    const mentioned = Option.isNone(found) ? undefined : lineRead(found.value.parts).mentioned;
+    const line = Option.getOrUndefined(found);
+    const event = line === undefined ? APP_EVENT : yield* eventOf(agent, line);
+    const mentioned = line === undefined ? undefined : lineRead(line.parts).mentioned;
+    const said = line === undefined ? content : saidBeside(agent, line, event, content);
 
     const notes: readonly ContentBlock[] =
       mentioned === undefined ? [] : [{ type: "text", text: withoutEnvelopeTags(mentioned) }];
 
     const command = blocksWithoutEnvelopeTags(content);
 
-    const enveloped = [
-      ...turnEnvelope(clock, [{ event, content: saidBeside(event, content) }]),
-      ...notes,
-    ];
+    const enveloped = [...turnEnvelope(clock, [{ event, content: said }]), ...notes];
 
     return {
-      routeAllowed: (route) => routeAllowed(event, route),
+      routeAllowed: (route) =>
+        line !== undefined && staysWords(agent, line, event, route) ? COMMAND_ROUTE.WORDS : route,
       content: enveloped,
       contentOn: (route) => {
         switch (route) {

@@ -170,6 +170,7 @@ import {
 } from "@repo/features/video-signature";
 import { withVia, writeViaRowFields } from "@repo/features/write-via";
 import { isUuid, Viewer } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import {
   and,
   asc,
@@ -5131,6 +5132,62 @@ export function readChatAnswers(
         ]),
       ),
   );
+}
+
+const findThreadLines = SqlSchema.findAll({
+  Request: Schema.Struct({
+    db: ScopedDatabaseSchema,
+    agentId: Schema.String,
+    itemId: Schema.String,
+  }),
+  Result: Schema.Struct({
+    key: Schema.String,
+    clientKey: Schema.NullOr(Schema.String),
+    answers: Schema.NullOr(inboxAnswersSchema),
+    ask: Schema.NullOr(inboxReadAskSchema),
+  }),
+  execute: ({ db, agentId, itemId }) =>
+    db
+      .selectInboxItems(
+        {
+          key: inboxItem.key,
+          clientKey: inboxMessage.clientKey,
+          answers: inboxMessage.answers,
+          ask: ASK_MESSAGE.ask,
+        },
+        and(eq(inboxItem.id, itemId), eq(inboxItem.agentId, agentId)),
+      )
+      .innerJoin(inboxMessage, eq(inboxItem.id, inboxMessage.itemId))
+      .leftJoin(
+        ASK_MESSAGE,
+        and(
+          eq(ASK_MESSAGE.itemId, inboxMessage.itemId),
+          eq(sql`${ASK_MESSAGE.id}::text`, sql`${inboxMessage.answers} ->> 'ask'`),
+        ),
+      ),
+});
+
+export interface ThreadLineRead {
+  readonly key: string;
+  readonly answer: ChatAnswer | undefined;
+}
+
+export function readThreadLine(
+  db: ScopedDatabase,
+  agentId: string,
+  line: { readonly itemId: string; readonly lineId: string },
+): InboxStoreEffect<Option.Option<ThreadLineRead>> {
+  return Effect.map(findThreadLines({ db, agentId, itemId: line.itemId }), (rows) => {
+    const row = rows.find(
+      ({ clientKey }) => clientKey !== null && sentLineId(clientKey) === line.lineId,
+    );
+
+    if (row === undefined) return Option.none();
+    const { key, answers } = row;
+    const ask = row.ask === null ? undefined : knownAsk(row.ask);
+
+    return Option.some({ key, answer: answers === null ? undefined : { key, ask, answers } });
+  });
 }
 
 const MessageEditSchema = Schema.Struct({

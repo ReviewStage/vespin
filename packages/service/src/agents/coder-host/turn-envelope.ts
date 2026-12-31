@@ -19,7 +19,7 @@ export interface AskAnswerShown {
 export type TurnEvent =
   | {
       readonly kind: typeof TURN_EVENT.MEMBER;
-      readonly from: string;
+      readonly from?: string | undefined;
       readonly thread?: string | undefined;
       readonly sender: string;
       readonly askAnswer?: AskAnswerShown | undefined;
@@ -27,14 +27,14 @@ export type TurnEvent =
     }
   | {
       readonly kind: typeof TURN_EVENT.AGENT;
-      readonly from: string;
+      readonly from?: string | undefined;
       readonly agentId?: string | undefined;
       readonly sender: string;
     }
   | {
       readonly kind: typeof TURN_EVENT.TIMER | typeof TURN_EVENT.AUTOMATION;
       readonly id: string;
-      readonly from: string;
+      readonly from?: string | undefined;
     }
   | { readonly kind: typeof TURN_EVENT.APP; readonly sender: string };
 

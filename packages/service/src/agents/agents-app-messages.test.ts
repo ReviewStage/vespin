@@ -140,6 +140,7 @@ import {
 } from "../testing/agents-app-support.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { firstIntegrationAccount } from "../testing/integration-connect.js";
+import { newestLineHeard } from "../testing/line-heard.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
 import { runnerContent } from "./coder-host/runner-message.js";
@@ -1276,7 +1277,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, other, task, ask, sent } = yield* messagedAgent(agentSessions, {
+        const { owner, other, agent, task, ask, sent } = yield* messagedAgent(agentSessions, {
           running: true,
         });
 
@@ -1301,20 +1302,19 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* sent(words);
 
-        const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Arr.isArray(message));
-        const part = message[1];
-        assert.ok(part?.type === "text");
+        assert.equal(agentSessions.sent.at(-1)?.message.message, words);
+        const heard = yield* newestLineHeard(owner, agent.id, words);
+        const noted = heard.slice(heard.indexOf("</event>"));
         assert.match(
-          part.text,
+          noted,
           new RegExp(
             `another agent of your workspace on the task "Billing", "[^"]+" \\(id \`${onBilling.agent.id}\`\\)`,
             "u",
           ),
         );
-        assert.equal(part.text.match(/To message it, call `message_agent`/gu)?.length, 1);
-        assert.match(part.text, /The agent "Stranger": not found in your workspace\./u);
-        assert.ok(!part.text.includes(`id \`${foreign.agent.id}\``), part.text);
+        assert.equal(noted.match(/To message it, call `message_agent`/gu)?.length, 1);
+        assert.match(noted, /The agent "Stranger": not found in your workspace\./u);
+        assert.ok(!noted.includes(`id \`${foreign.agent.id}\``), noted);
       }),
   );
 
@@ -1323,7 +1323,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { owner, other, task, sent } = yield* messagedAgent(agentSessions, { running: true });
+
+        const { owner, other, agent, task, sent } = yield* messagedAgent(agentSessions, {
+          running: true,
+        });
+
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const place = { workspace: "acme", repository: task.repository };
@@ -1335,16 +1339,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* sent(words);
 
-        const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Arr.isArray(message));
-        const part = message[1];
-        assert.ok(part?.type === "text");
-        assert.match(
-          part.text,
-          /The developer pointed you at [^\n]+, an owner of your workspace\./u,
-        );
-        assert.ok(!part.text.includes("@"), part.text);
-        assert.match(part.text, /The person "Stranger": not a member of your workspace\./u);
+        assert.equal(agentSessions.sent.at(-1)?.message.message, words);
+        const heard = yield* newestLineHeard(owner, agent.id, words);
+        const noted = heard.slice(heard.indexOf("</event>"));
+        assert.match(noted, /The developer pointed you at [^\n]+, an owner of your workspace\./u);
+        assert.ok(!noted.includes("@"), noted);
+        assert.match(noted, /The person "Stranger": not a member of your workspace\./u);
       }),
   );
 

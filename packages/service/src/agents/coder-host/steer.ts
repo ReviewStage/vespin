@@ -63,7 +63,7 @@ import { runsGoal } from "@repo/features/agent-goal-model";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_KIND, AGENT_MACHINE, agentMessageWords } from "@repo/features/agent-wire";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
-import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
+import { withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
 import type { Task } from "@repo/features/task-wire";
@@ -88,7 +88,7 @@ import { readConversationPictureBytes } from "../../storage/attachment-bytes.js"
 import { followAsMessaged } from "../../tasks/task-following.js";
 import { handedForMember } from "../agent-reach.js";
 import { agentViewer } from "../answer-reach.js";
-import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
+import { keptHandedImages, turnContent } from "../attached-files.js";
 import { memberMessaged } from "../idle-check-ins.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
@@ -101,7 +101,6 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
-import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import { chatOfLine } from "./manager-chat-line.js";
@@ -245,37 +244,7 @@ function sentByOwner(userId: string, agent: Agent, sender: LineSender): boolean 
   }
 }
 
-const teammateLabel = (agent: Agent, sender: LineSender) => {
-  if (
-    sender.kind !== MESSAGE_SENDER.MEMBER ||
-    sender.userId === agent.userId ||
-    agent.kind === AGENT_KIND.MANAGER
-  ) {
-    return Effect.succeed(undefined);
-  }
-
-  const { userId } = sender;
-
-  return Effect.map(
-    Effect.all([readAccountName(userId), workspaceStepOf(agent.userId, agent.organizationId)], {
-      concurrency: "unbounded",
-    }),
-    ([name, step]) =>
-      senderLabel(
-        writtenMention({ kind: MENTION_KIND.PERSON, userId }, name ?? FORMER_MEMBER, step),
-      ),
-  );
-};
-
-function handedContent(
-  agent: Agent,
-  sender: LostLine["sender"],
-  text: string,
-  files: readonly HandedFile[],
-  mentioned: string | undefined,
-  label: string | undefined,
-) {
-  if (agent.kind !== AGENT_KIND.MANAGER) return turnContent(text, files, mentioned, label);
+function handedContent(sender: LostLine["sender"], text: string, files: readonly HandedFile[]) {
   const words = sender === MESSAGE_SENDER.AGENT ? agentMessageWords(text) : undefined;
 
   return turnContent(words ?? text, files);
@@ -553,7 +522,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
       ),
       task: Effect.result(hostedStoreOrUnavailable(heldTaskOf(userId, agent))),
       running: Effect.result(runningTurnOf(agent)),
-      label: Effect.result(hostedStoreOrUnavailable(teammateLabel(agent, line.sender))),
       author: Effect.result(hostedStoreOrUnavailable(chatAuthorOf(line.sender, line.chat))),
     },
     { concurrency: "unbounded" },
@@ -643,7 +611,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const mentioned = reviewers ? undefined : mentionedContext(pointed, task, reads);
 
   const running = yield* Effect.fromResult(read.running);
-  const label = yield* Effect.fromResult(read.label);
   const author = yield* Effect.fromResult(read.author);
 
   const chat =
@@ -669,7 +636,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const message = {
     conversationId: agent.conversationId,
     ...(line.metadata?.channel === MESSAGE_CHANNEL.VOICE ? { spoken: true } : undefined),
-    message: handedContent(agent, line.sender.kind, line.text, attachments, mentioned, label),
+    message: handedContent(line.sender.kind, line.text, attachments),
     lineId: sentLineId(line.clientKey),
   };
 
@@ -831,18 +798,13 @@ const handedFileOf = (conversationId: string, file: LineFileRead) =>
       : [{ name, mediaType, data: Buffer.from(picture.value.bytes).toString("base64"), kept }];
   });
 
-export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: LostLine) =>
+export const lostLineMessage = (target: ConversationTarget, _agent: Agent, line: LostLine) =>
   Effect.gen(function* () {
     const read = lineRead(line.parts);
 
     const files = yield* Effect.forEach(read.files, (file) =>
       handedFileOf(target.conversationId, file),
     );
-
-    const label =
-      line.sender === MESSAGE_SENDER.MEMBER && line.senderUserId !== null
-        ? yield* teammateLabel(agent, { kind: MESSAGE_SENDER.MEMBER, userId: line.senderUserId })
-        : undefined;
 
     const message: SessionMessage = {
       conversationId: target.conversationId,
@@ -851,7 +813,7 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
       line.metadata.channel === MESSAGE_CHANNEL.VOICE
         ? { spoken: true }
         : undefined),
-      message: handedContent(agent, line.sender, read.text, files.flat(), read.mentioned, label),
+      message: handedContent(line.sender, read.text, files.flat()),
       lineId: line.clientId,
     };
 

@@ -250,11 +250,19 @@ function checkoutCopyLines(
   ];
 }
 
-const TURN_ENVELOPE_LINE =
+const turnEnvelopeLine = (answering: string) =>
   "Each turn opens on a `<turn>` with the time (`now`, `tz`) and one `<event>` for each thing that started it; one that lands while you work comes as a bare `<event>`. " +
-  "Its `sender` is who it is from, `from` the id to pass as fromMessage (one of them where it lists several), `thread` the thread to answer in, else `from`, and `agent-id` the agent to answer, left out where you cannot. " +
+  `Its \`sender\` is who it is from, ${answering}, and \`agent-id\` the agent to answer, left out where you cannot. ` +
   "`<ask-answer>` names the ask of yours it answers and what they chose. " +
   '`<message>` holds the sender\'s words, or a notice the app wrote, such as a `kind="app"` event, an ask resolved, or an answer edited; an event with none came without words.';
+
+const MANAGER_ENVELOPE_LINE = turnEnvelopeLine(
+  "`from` the id to pass as fromMessage (one of them where it lists several), `thread` the thread to answer in, else `from`",
+);
+
+const CODER_ENVELOPE_LINE = turnEnvelopeLine(
+  "`thread` the key of the Inbox thread it was written on",
+);
 
 function ownLine(
   ownTask: OwnTask | undefined,
@@ -282,10 +290,10 @@ function ownLine(
   const yours = `Your own values, for a tool input that asks for yours: ${values.join(", ")}.`;
 
   if (!manager) {
-    return `${yours} The developer you work for: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take them.`;
+    return `${yours} The developer you work for: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take them. ${CODER_ENVELOPE_LINE}`;
   }
 
-  return `${yours} You work for the members of this workspace: act for whoever asked. ${TURN_ENVELOPE_LINE} Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
+  return `${yours} You work for the members of this workspace: act for whoever asked. ${MANAGER_ENVELOPE_LINE} Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
 const WHOSE_IDENTITY = {

@@ -6,7 +6,6 @@ import { firstWaitingRunnerLine, notedRunnerLine } from "@repo/database/models/r
 import { turnAwaitedByLine } from "@repo/database/models/turn-state";
 import { type ConversationTarget, NOTE_STANDING, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option, Result } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -146,24 +145,20 @@ export const openedLine = <R = never>(
 
     const opened = yield* coderTurnMessage(admitted, agent, turn, handed, now, prompt);
 
-    const manages = agent.kind === AGENT_KIND.MANAGER;
-
     const joins =
       turnId !== undefined &&
       handed.enveloped?.turnId === turnId &&
       handed.enveloped.lineId !== sent.line.uuid;
 
-    const envelope = manages
-      ? yield* envelopedLine(
-          agent,
-          sent.line.uuid,
-          sent.line.content,
-          joins ? undefined : opened.clock,
-        )
-      : undefined;
+    const envelope = yield* envelopedLine(
+      agent,
+      sent.line.uuid,
+      sent.line.content,
+      joins ? undefined : opened.clock,
+    );
 
     const switched = fresh ? handed.switched : undefined;
-    const beside = besideBytes(opened.text, envelope?.content ?? sent.line.content);
+    const beside = besideBytes(opened.text, envelope.content);
 
     const replay =
       switched !== undefined
@@ -175,7 +170,7 @@ export const openedLine = <R = never>(
     const note = yield* sourceMissedNoted(ctx, agent, sessionId, awaited);
 
     const words = [replay, opened.text].flatMap((part) =>
-      part === undefined ? [] : [manages ? withoutEnvelopeTags(part) : part],
+      part === undefined ? [] : [withoutEnvelopeTags(part)],
     );
 
     const ahead: readonly ContentBlock[] = [
@@ -183,15 +178,16 @@ export const openedLine = <R = never>(
       ...(words.length === 0 ? [] : [{ type: "text" as const, text: words.join("\n\n") }]),
     ];
 
-    const asked = commandRouteOf(ctx.harness, sent.line.content, replay !== undefined);
-    const route = envelope?.routeAllowed(asked) ?? asked;
+    const route = envelope.routeAllowed(
+      commandRouteOf(ctx.harness, sent.line.content, replay !== undefined),
+    );
 
-    const content = envelope?.contentOn(route) ?? sent.line.content;
+    const content = envelope.contentOn(route);
     const named = route !== COMMAND_ROUTE.COMPACT && route !== COMMAND_ROUTE.GOAL;
 
     const enveloped = joins
       ? handed.enveloped
-      : manages && named && turnId !== undefined
+      : named && turnId !== undefined
         ? { turnId, lineId: sent.line.uuid }
         : undefined;
 
