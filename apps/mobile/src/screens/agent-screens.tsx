@@ -786,8 +786,11 @@ export function AgentConversationPage({
 
   if (landing !== viewedLanding) {
     setViewedLanding(landing);
-    setSwitched(false);
-    setView(MANAGER_VIEW.MESSAGES);
+
+    if (landing !== undefined) {
+      setSwitched(false);
+      setView(MANAGER_VIEW.MESSAGES);
+    }
   }
 
   const waiting = useAgentThreadsLine(id, manager)?.waiting ?? 0;
@@ -1647,7 +1650,14 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   useEffect(() => {
-    if (message === undefined || landedOn.current === landingAt || shown === undefined) return;
+    if (message === undefined) {
+      landedOn.current = undefined;
+      setLanded(undefined);
+
+      return;
+    }
+
+    if (landedOn.current === landingAt || shown === undefined) return;
 
     const land = () => {
       landedOn.current = landingAt;

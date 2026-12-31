@@ -46,7 +46,7 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import {
   memo,
   type ReactElement,
@@ -81,6 +81,7 @@ import {
   useSplitSelection,
 } from "../split-route.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { LANDING_PARAM } from "../stack-router.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
@@ -599,10 +600,22 @@ function DmsStackScreen() {
 function DmsPageScreen({ selection }: { readonly selection: UseSplitSelectionResult }) {
   const { selected, unselect } = selection;
 
+  const {
+    id,
+    message,
+    [LANDING_PARAM]: landing,
+  } = useLocalSearchParams<{ id?: string; message?: string; [LANDING_PARAM]?: string }>();
+
   return selected === undefined ? (
     <NoAgentPage />
   ) : (
-    <PickedAgentPage key={selected} id={selected} onLeaveRoot={() => unselect(selected)} />
+    <PickedAgentPage
+      key={selected}
+      id={selected}
+      message={id === selected ? message : undefined}
+      landing={landing}
+      onLeaveRoot={() => unselect(selected)}
+    />
   );
 }
 
@@ -620,9 +633,13 @@ function useLeaveOnArchive(id: string, onLeave: () => void): void {
 
 function PickedAgentPage({
   id,
+  message,
+  landing,
   onLeaveRoot,
 }: {
   readonly id: string;
+  readonly message: string | undefined;
+  readonly landing: string | undefined;
   readonly onLeaveRoot: () => void;
 }) {
   const lead = useDetailColumnBar(undefined).lead ?? [];
@@ -631,7 +648,12 @@ function PickedAgentPage({
   return (
     <>
       <StackBarLead lead={lead} />
-      <AgentConversationPage id={id} onLeaveRoot={onLeaveRoot} />
+      <AgentConversationPage
+        id={id}
+        message={message}
+        landing={landing}
+        onLeaveRoot={onLeaveRoot}
+      />
     </>
   );
 }

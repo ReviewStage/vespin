@@ -5,6 +5,7 @@ import type {
   RouterConfigOptions,
 } from "expo-router";
 import { describe, expect, it } from "vitest";
+import { keepPick } from "./split-picks.js";
 import { deduplicatePushRouter, isDuplicatePush } from "./stack-router.js";
 
 type StackRouterOverride = NonNullable<NativeStackNavigatorProps["UNSTABLE_router"]>;
@@ -359,6 +360,35 @@ describe("deduplicatePushRouter", () => {
       affectedRouteKey: "agent-1",
     });
     expect(pushed(state, { id: "other", message: "one" })).toMatchObject({ state: { index: 2 } });
+  });
+
+  it("takes the agent picked beside the sidebar to a message pushed on it, and pushes another agent's or one with none picked", () => {
+    const router = deduplicatePushRouter(baseRouter());
+    const root = stackState([{ key: "agents-0", name: "agents/index", params: { selected: "a" } }]);
+
+    const pushed = (id: string) =>
+      router.getStateForAction?.(
+        root,
+        pushAction("agents/[id]/index", { id, message: "one" }),
+        configOptions,
+      );
+
+    keepPick("/agents", "a");
+
+    expect(pushed("a")).toEqual({
+      state: stackState([
+        {
+          key: "agents-0",
+          name: "agents/index",
+          params: { selected: "a", id: "a", message: "one", landing: "1" },
+        },
+      ]),
+      affectedRouteKey: "agents-0",
+    });
+    expect(pushed("b")).toMatchObject({ state: { index: 1 } });
+
+    keepPick("/agents", undefined);
+    expect(pushed("a")).toMatchObject({ state: { index: 1 } });
   });
 
   it("lets a push into a route that holds a navigator through before its nested state is resolved", () => {
