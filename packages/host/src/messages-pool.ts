@@ -1569,6 +1569,31 @@ function drawnAhead(
   return windowLaid(key, over, pending, above).shown;
 }
 
+function askedShown(
+  askedBy: string,
+  byId: ReadonlyMap<string, PooledMessage>,
+  { rows, gone }: Landing,
+): boolean {
+  const left = new Set(gone);
+  const landed = new Map(rows.flatMap((row) => (left.has(row.id) ? [] : [[row.id, row]])));
+
+  const itemIds = new Set(
+    itemIdsOf(
+      [...landed.values(), ...byId.values()].filter((row) => row.item?.agentId === askedBy),
+    ),
+  );
+
+  return (
+    gone.every((id) => !byId.has(id)) &&
+    [...landed.values()].every(
+      (row) =>
+        row.itemId === null ||
+        !itemIds.has(row.itemId) ||
+        Equal.equals(byId.get(row.id), rowOf<PooledMessage, PooledMessage>(row)),
+    )
+  );
+}
+
 function landingShown(
   key: WindowKey,
   byId: ReadonlyMap<string, PooledMessage>,
@@ -2446,7 +2471,10 @@ export function messagesPool(
             const shows =
               landing !== undefined &&
               laid.shown.length > 0 &&
-              landingShown(key, laid.byId, landing, first);
+              landingShown(key, laid.byId, landing, first) &&
+              (asks === undefined ||
+                askedBy === undefined ||
+                askedShown(askedBy, queriedRows([asks]), landing));
 
             if (shows || (accepted && !loading)) painted = false;
           }

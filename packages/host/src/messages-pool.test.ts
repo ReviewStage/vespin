@@ -1735,6 +1735,52 @@ it.effect.each<{ readonly answer: string; readonly said: Said; readonly drawn: r
     }),
 );
 
+it.effect("a kept thread is live only once the asks its answer carries are drawn with it", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const seeded = yield* scripted(file, TOP);
+    yield* seeded.answered({ rows: KEPT_THREAD, next: "1" });
+    yield* seeded.sealed;
+    yield* seeded.close;
+
+    const follow = yield* scripted(file, undefined, SLOW_STEP_MS);
+    const kept = yield* Deferred.make<void>();
+    const live = yield* Deferred.make<readonly string[]>();
+
+    yield* Effect.forkChild(
+      follow.messages.drawnThread(
+        { agentId: AGENT, root: "chat-root" },
+        (rows, painted = false) => {
+          if (rows.length === KEPT_THREAD.length) Deferred.doneUnsafe(kept, Effect.void);
+
+          if (!painted) Deferred.doneUnsafe(live, Effect.succeed(idsOf(rows)));
+        },
+      ),
+    );
+    yield* Deferred.await(kept);
+    yield* widened(follow);
+    yield* follow.answered({
+      rows: [NEW_REPLY],
+      asks: [
+        askOf("ask-1", 30, INBOX_STATUS.OPEN, "item-1", "chat-root"),
+        messageRow("answer-1", 31, { itemId: "item-1", agentId: null, chatId: null }),
+      ],
+      past: "1",
+      next: "2",
+    });
+
+    assert.deepEqual(yield* Deferred.await(live), [
+      "answer-1",
+      "ask-1",
+      "new-reply",
+      "reply",
+      "root",
+      "withdrawn",
+    ]);
+    yield* follow.close;
+  }),
+);
+
 it.effect(
   "an answer drawn ahead over a kept thread keeps an edit still being sent, and replaces the local row it lands",
   () =>
