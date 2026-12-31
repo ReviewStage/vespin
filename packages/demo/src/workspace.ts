@@ -39,12 +39,12 @@ const LIVED_IN_LOGO =
 
 export const LIVED_IN_WORKSPACE: Workspace = {
   id: LIVED_IN_WORKSPACE_ID,
-  name: "Stage",
+  name: "Vespin",
   slug: LIVED_IN_SLUG,
   role: LIVED_IN_ME.role,
   github: { login: LIVED_IN_ORG, active: true },
   memberCount: LIVED_IN_MEMBERS.length,
-  pictureUrl: LIVED_IN_LOGO,
+  photoVersion: "vespin-photo-1",
   invitedBy: { name: LIVED_IN_PEOPLE.CHARLES.name },
   experiments: [],
 };
