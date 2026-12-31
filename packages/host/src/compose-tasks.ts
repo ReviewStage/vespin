@@ -2466,11 +2466,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           }
 
           const stoodBefore = view.listStatus === TASKS_READ.READY;
-          const { listFailure: _answered, listKept: _drawn, ...held } = view;
+          const { listFailure: _answered, listKept: _drawn, listWhole: _pages, ...held } = view;
           view = {
             ...held,
             listStatus: TASKS_READ.READY,
             listAnswered: true,
+            ...(standing?.next === "" ? undefined : { listWhole: true as const }),
             live: HOST_LIVE.LIVE,
             ...(taskWorkspaces === undefined ? undefined : { taskWorkspaces }),
           };

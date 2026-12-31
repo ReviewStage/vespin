@@ -127,6 +127,7 @@ const tasksViewSchema = EffectSchema.Struct({
   listFailure: EffectSchema.optionalKey(failureFactsSchema),
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  listWhole: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   taskWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   coldReads: EffectSchema.optionalKey(

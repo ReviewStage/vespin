@@ -19,7 +19,7 @@ const encodeState = Schema.encodeSync(liveActivityContentStateSchema);
 
 function selectReadsLive(state: AppStateSnapshot): boolean {
   return (
-    state.tasks.listAnswered === true &&
+    state.tasks.listWhole === true &&
     selectInboxStanding(state) === HELD_STANDING.LIVE &&
     selectLiveMark(state) === undefined
   );
@@ -67,12 +67,13 @@ export function useLiveActivitySync(syncing: boolean): void {
   const working = running.length > 0;
   const mayEnd = !agents.some(waitsToStart);
   const ended = useRef(false);
+  const sent = useRef(Promise.resolve());
 
   useEffect(() => {
     if (!ready || (!working && (!mayEnd || ended.current))) return;
     ended.current = !working;
-    liveActivityModule
-      .syncAgents(content)
+    sent.current = sent.current
+      .then(() => liveActivityModule.syncAgents(content))
       .catch((cause: unknown) => console.error("The Live Activity was not synced.", cause));
   }, [ready, working, mayEnd, content]);
 }

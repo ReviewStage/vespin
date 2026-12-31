@@ -349,6 +349,43 @@ it.effect(
     ),
 );
 
+it.effect("the list is said whole only once its last page has landed", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    const lastPage = yield* Deferred.make<void>();
+
+    const answer = (agents: readonly unknown[], page?: string) => {
+      const part = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+        capability: LIVE_POLL_URL,
+        queryFingerprint: LIVE_POLL_URL,
+        expiresAt: 0,
+        rows,
+        sync: { next: "10", ...(page === undefined ? undefined : { page }) },
+      });
+
+      return { url: LIVE_POLL_URL, queries: { tasks: part([]), agents: part(agents) } };
+    };
+
+    service.listLive = (_userId, sync, _hold, page) => {
+      if (page === "10/1") return Effect.as(Deferred.await(lastPage), answer([]));
+
+      return sync === "10" ? Effect.never : Effect.succeed(answer([], "10/1"));
+    };
+
+    const tasks = yield* subject(service);
+    yield* tasks.call("TASKS_REFRESH", undefined);
+    yield* TestClock.adjust("1 second");
+    yield* tasks.settled;
+    assert.equal(tasks.last()?.listAnswered, true);
+    assert.equal(tasks.last()?.listWhole, undefined);
+
+    yield* Deferred.succeed(lastPage, undefined);
+    yield* TestClock.adjust("1 second");
+    yield* tasks.settled;
+    assert.equal(tasks.last()?.listWhole, true);
+  }),
+);
+
 it.effect("the list catches up again after a reconnect whose token could not be renewed", () =>
   onForegroundClock(() =>
     Effect.gen(function* () {
