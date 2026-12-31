@@ -167,33 +167,45 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
 });
 
 it.layer(getTestDB())("workspace_member_preference's move into member.preferences", (it) => {
-  it.effect("fills what the member has not set since, and changes nothing on a second run", () =>
-    Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
-      const member = yield* openAccount;
-      const team = yield* openWorkspace(member);
-      const untouched = yield* openWorkspace(member);
-      yield* client`alter table workspace_member_preference disable trigger carry_over`;
-      yield* client`insert into workspace_member_preference (organization_id, user_id, agent_model, agent_effort, voice, updated_at)
+  it.effect(
+    "fills what the member has not set since, logs none of it, and changes nothing on a second run",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient;
+        const member = yield* openAccount;
+        const team = yield* openWorkspace(member);
+        const untouched = yield* openWorkspace(member);
+        yield* client`alter table workspace_member_preference disable trigger carry_over`;
+        yield* client`insert into workspace_member_preference (organization_id, user_id, agent_model, agent_effort, voice, updated_at)
         values (${team}, ${member}, ${OPUS.model}, ${OPUS.effort}, ${LIVE_VOICE.MARIN}, '2026-12-30T12:00:00.123+00')`;
-      yield* client`alter table workspace_member_preference enable trigger carry_over`;
-      yield* client`update member set preferences = '{"agentEffort":"low"}' where organization_id = ${team}`;
+        yield* client`alter table workspace_member_preference enable trigger carry_over`;
+        yield* client`update member set preferences = '{"agentEffort":"low"}' where organization_id = ${team}`;
 
-      const backfill = (yield* migrationStatements(MIGRATION)).at(-1) ?? "";
+        const migrated = client.withTransaction(
+          Effect.gen(function* () {
+            for (const statement of yield* migrationStatements(MIGRATION)) {
+              yield* client.unsafe(statement);
+            }
+          }),
+        );
 
-      const expected = {
-        agentModel: OPUS.model,
-        agentEffort: "low",
-        voice: LIVE_VOICE.MARIN,
-        updatedAt: "2026-12-30T12:00:00.123Z",
-      };
+        const logged = client`select count(*)::int as count from sync_log`;
 
-      yield* client.unsafe(backfill);
-      expect(yield* storedPreferences(team, member)).toEqual(expected);
-      yield* client.unsafe(backfill);
-      expect(yield* storedPreferences(team, member)).toEqual(expected);
-      expect(yield* storedPreferences(untouched, member)).toEqual({});
-    }),
+        const expected = {
+          agentModel: OPUS.model,
+          agentEffort: "low",
+          voice: LIVE_VOICE.MARIN,
+          updatedAt: "2026-12-30T12:00:00.123Z",
+        };
+
+        const before = yield* logged;
+        yield* migrated;
+        expect(yield* storedPreferences(team, member)).toEqual(expected);
+        yield* migrated;
+        expect(yield* storedPreferences(team, member)).toEqual(expected);
+        expect(yield* logged).toEqual(before);
+        expect(yield* storedPreferences(untouched, member)).toEqual({});
+      }),
   );
 
   it.effect("carries over a row the release before it inserts, then only what it changes", () =>
