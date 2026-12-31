@@ -4239,6 +4239,34 @@ test.each([
   },
 );
 
+test("list_tasks narrows to a parent's direct sub-tasks by its id or key, or to the top-level tasks by none", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const under = (name: string, parentTaskId: string) =>
+    database.run(createTask(alice, { organizationId: workspaceId, name, parentTaskId }));
+
+  const child = await under("Child", tasks.billing);
+  const grandchild = await under("Grandchild", child.id);
+
+  const listed = async (parentTaskId: string) =>
+    listedIds(await call(AGENT_TOOL.LIST_TASKS, { parentTaskId }), "tasks");
+
+  const read = await call(AGENT_TOOL.READ_TASK, { taskId: tasks.billing });
+  assert.ok(isRecord(read.task) && isWireString(read.task.key), JSON.stringify(read));
+
+  expect(await listed(tasks.billing)).toEqual([child.id]);
+  expect(await listed(read.task.key)).toEqual([child.id]);
+  expect(await listed(child.id)).toEqual([grandchild.id]);
+  expect(await listed(grandchild.id)).toEqual([]);
+  expect((await listed("none")).toSorted()).toEqual([tasks.billing, tasks.invitations].toSorted());
+  expect((await call(AGENT_TOOL.LIST_TASKS, { parentTaskId: "a task" })).status).toBe(
+    ACTION_RESULT_STATUS.REJECTED,
+  );
+});
+
 async function retiredAgentOn(userId: string, taskId: string): Promise<StartedAgent> {
   return claimed(userId, {
     ...AGENT_CHOICE,
@@ -5845,6 +5873,48 @@ test("an agent on a private Manager's side reads the public side and writes none
       archive: AGENT_TOOL_REFUSAL.NO_AGENT,
       retitle: AGENT_TOOL_REFUSAL.NO_AGENT,
     });
+  }
+});
+
+test("list_tasks answers a private parent task, or one of another workspace, as one that does not exist, and lists a sub-task of it the caller can open as top-level", async () => {
+  const { workspaceId, tasks, agents, alice, raise, inside, caller } = await openSides();
+
+  const publicChild = await database.run(
+    createTask(alice, { organizationId: workspaceId, name: "Public child" }),
+  );
+
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db.update(task).set({ parentTaskId: raise.id }).where(eq(task.id, publicChild.id)),
+    ),
+  );
+
+  const insider = await caller(inside);
+  const outsider = await caller(agents.caller);
+  const teammate = await caller(agents.teammates);
+  const read = await insider(AGENT_TOOL.READ_TASK, { taskId: raise.id });
+  assert.ok(isRecord(read.task) && isWireString(read.task.key), JSON.stringify(read));
+  const [prefix] = read.task.key.split("-");
+
+  expect(
+    listedIds(await insider(AGENT_TOOL.LIST_TASKS, { parentTaskId: raise.id }), "tasks"),
+  ).toEqual([publicChild.id]);
+
+  for (const call of [outsider, teammate]) {
+    const missing = await call(AGENT_TOOL.LIST_TASKS, { parentTaskId: randomUUID() });
+    expect(missing).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason:
+        "Not run: no task of your workspace has the id or key parentTaskId names; list_tasks names them.",
+    });
+
+    for (const parentTaskId of [raise.id, read.task.key, `${prefix}-99999`, tasks.elsewhere]) {
+      expect(await call(AGENT_TOOL.LIST_TASKS, { parentTaskId })).toEqual(missing);
+    }
+
+    const top = listedIds(await call(AGENT_TOOL.LIST_TASKS, { parentTaskId: "none" }), "tasks");
+    expect(top).toContain(publicChild.id);
+    expect(top).not.toContain(raise.id);
   }
 });
 

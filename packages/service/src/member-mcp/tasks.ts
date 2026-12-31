@@ -9,6 +9,7 @@ import {
   agentToolRejected,
   callerUserId,
   LIST_TASKS_TOOL,
+  NO_PARENT_TASK,
   runListTasks,
   runUpdateTask,
   TASKS_LIST_LIMIT,
@@ -44,6 +45,7 @@ import {
   acrossWorkspacesWords,
   DESTRUCTIVE,
   IDEMPOTENT_CHANGE,
+  LIST_TASK_WORDS,
   listAsMember,
   listWriteAsMember,
   memberCaller,
@@ -77,8 +79,10 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     "in all; and beside them every " +
     "section the member keeps in that workspace's sidebar, each with its id and title. Narrow " +
     "it by words of a task's name or repository with nameContains, by its repository, by the " +
-    "Manager it is under with manager, by where it stands with status, and by " +
-    `who it is assigned to with assignee. ${acrossWorkspacesWords("tasks")} Call it to find a ` +
+    "Manager it is under with manager, by where it stands with status, by " +
+    "who it is assigned to with assignee, and by the task it is a sub-task of with " +
+    `parentTaskId. ${acrossWorkspacesWords("tasks")} A task named in parentTaskId alone names ` +
+    "its workspace. Call it to find a " +
     `task to read with ${MEMBER_MCP_TOOL.READ_TASK}, or to narrow ` +
     `${MEMBER_MCP_TOOL.LIST_AGENTS} to one.`,
   input: ListTasksInputSchema,
@@ -86,6 +90,12 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
   run: ({ workspace, ...asked }) => {
     if (workspace !== undefined) {
       return listAsMember(workspace, (call) => runListTasks(call, asked));
+    }
+
+    if (asked.parentTaskId !== undefined && asked.parentTaskId !== NO_PARENT_TASK) {
+      return onMemberTask({ taskId: asked.parentTaskId }, LIST_TASK_WORDS, (call, held) =>
+        runListTasks(call, { ...asked, parentTaskId: held }),
+      );
     }
 
     if (asked.offset !== undefined) {
