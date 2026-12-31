@@ -7,14 +7,9 @@ import type { ActPortClient, PortActKind } from "../contract/index.js";
 import type { OpenedStream } from "../follow-stream.js";
 import { type HeldRead, heldRead } from "../held-read.js";
 import type { KeptFollow } from "../kept-now.js";
+import type { LiveReadName, RetriedFollow } from "../read-transport.js";
 import { useHostActs, useHostData } from "./host-data.js";
-import {
-  heldAt,
-  type LiveReadName,
-  type LiveReadQuery,
-  liveReadNameOf,
-  type RetriedFollow,
-} from "./live-read-query.js";
+import { heldAt, type LiveReadQuery, liveReadNameOf } from "./live-read-query.js";
 import { useAccountKey, useAppState } from "./use-app-state.js";
 
 function openFollow(acts: ActPortClient, follow: KeptFollow): Promise<OpenedStream<unknown>> {
@@ -31,7 +26,7 @@ function askRetry(acts: ActPortClient, retry: PortActKind, key: KeptFollow["key"
   return ask(key);
 }
 
-function useSameQuery<Query extends { readonly key: string }>(query: Query): Query {
+export function useSameQuery<Query extends { readonly key: string }>(query: Query): Query {
   const [held, hold] = useState(query);
   const same = held.key === query.key;
 

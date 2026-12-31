@@ -1,3 +1,5 @@
+export type { LiveReadFollow } from "../read-transport.js";
+
 export { type ActVariables, actMutation, useActMutation } from "./act-mutations.js";
 
 export { agentOriginQuery } from "./agent-origin.js";
@@ -16,6 +18,16 @@ export {
   type UseHiddenHold,
   useHostActs,
 } from "./host-data.js";
+
+export {
+  HostReadProvider,
+  useGroupRows,
+  useRead,
+  useRow,
+  useRowsOf,
+  useShellState,
+  useTransportLiveRead,
+} from "./host-read.js";
 
 export { hostsQuery } from "./hosts.js";
 
@@ -45,7 +57,7 @@ export {
   workspaceIntegrationsQuery,
 } from "./live-queries.js";
 
-export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
+export { type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
 
 export {
   type LiveReadHeld,
