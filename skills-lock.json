@@ -1,0 +1,45 @@
+{
+  "skills": {
+    "drizzle": {
+      "computedHash": "8b15ab0cab70900d89171078b22f4c20398c7fe51fc7bfee9caa297791a2603d",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    },
+    "drizzle-generate": {
+      "computedHash": "9f1f1322cb0a59294b270425089c23b14c4598c62ebf50063cc23cf9c0cc7ecb",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    },
+    "drizzle-hints": {
+      "computedHash": "47a58f2fd78deee52f90242f0d6804554bc8f3045aca79ca1e6e9f5ce62a0ff0",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    },
+    "drizzle-migrations": {
+      "computedHash": "54badcbbb3c8e954f2f5cd41bea1151d0fca46904958ee1b727fff81240353d2",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    },
+    "drizzle-output-modes": {
+      "computedHash": "9a1641e572e02a63ed0a6bfcb027ce2aa11718f26aff92475eb7b205dd379dae",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    },
+    "drizzle-pull": {
+      "computedHash": "fdfe8458168080d4d55ef1246ff533a6842b635168edc93e96836d18e8f9879a",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    },
+    "drizzle-push": {
+      "computedHash": "7b3d9e2b02792c2075ed9e8ea9ae6785844b9271da6ba3aa379ef67f34fda0b8",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    },
+    "drizzle-responses-and-errors": {
+      "computedHash": "464c1400d02c7d0f79742c337d7d87f5b40cfe24a80a7a24aca429edffd4aab3",
+      "source": "./packages/database/node_modules/drizzle-kit/skills",
+      "sourceType": "local"
+    }
+  },
+  "version": 2
+}
