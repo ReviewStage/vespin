@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { readAgentQueue } from "@repo/database/models/agent-queue-store";
+import { partsOf } from "@repo/database/models/message-parts";
 import { agentTable } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
@@ -69,7 +70,7 @@ const metered = (callerId: string) =>
 const storedOf = (userId: string) =>
   Effect.flatMap(Database, (db) =>
     db
-      .select({ role: messages.role, parts: messages.parts, metadata: messages.metadata })
+      .select({ role: messages.role, parts: partsOf(messages), metadata: messages.metadata })
       .from(messages)
       .where(eq(messages.userId, userId)),
   );

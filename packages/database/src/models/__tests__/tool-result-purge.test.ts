@@ -11,6 +11,7 @@ import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAccounts } from "../../testing/index.js";
+import { partsOf } from "../message-parts.js";
 import { purgeToolResults } from "../tool-result-purge.js";
 
 const MAIL_PART = {
@@ -109,7 +110,7 @@ const standing = (conversationId: string) =>
     const db = yield* Database;
 
     const lines = yield* db
-      .select({ output: sql<string>`${messages.parts} -> 0 ->> 'output'` })
+      .select({ output: sql<string>`${partsOf(messages)} -> 0 ->> 'output'` })
       .from(messages)
       .where(eq(messages.conversationId, conversationId))
       .orderBy(messages.seq);

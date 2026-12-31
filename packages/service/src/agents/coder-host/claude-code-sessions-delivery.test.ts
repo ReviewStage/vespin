@@ -22,6 +22,7 @@ import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-stor
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { DISPATCH_CLAIM, takeDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
+import { partsOf } from "@repo/database/models/message-parts";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
@@ -1335,7 +1336,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
           sender: messages.senderAgentId,
           awaits: messages.awaitsTurnId,
           metadata: messages.metadata,
-          parts: messages.parts,
+          parts: partsOf(messages),
         })
         .from(messages)
         .where(

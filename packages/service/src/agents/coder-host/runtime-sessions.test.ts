@@ -13,6 +13,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
+import { partsOf } from "@repo/database/models/message-parts";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -465,7 +466,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.equal(claudeCode.messages[1]?.message, "Also the emails.");
 
           const [kept] = yield* (yield* Database)
-            .select({ parts: messages.parts })
+            .select({ parts: partsOf(messages) })
             .from(messages)
             .where(eq(messages.clientId, sentLineId("key-teammate")));
 

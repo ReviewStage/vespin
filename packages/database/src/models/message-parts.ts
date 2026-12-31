@@ -1,10 +1,11 @@
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { Duration, Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import type { SqlError } from "effect/sql/SqlError";
+import { Effect, Schema } from "effect";
+import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { messagePart } from "../schemas/message-part.js";
+
+type Part = StoredUIMessage["parts"][number];
 
 interface PartsHolder {
   readonly id: AnyPgColumn;
@@ -26,92 +27,118 @@ export function textOf(message: PartsHolder): SQL<string> {
   return sql`(select coalesce(string_agg(held.part ->> 'text', E'\n' order by held.place), '') from ${heldParts(message)} and held.part ->> 'type' = 'text')`;
 }
 
-const BATCH_MESSAGES = 250;
-
-const BATCH_PAUSE = Duration.millis(150);
-
-const BEFORE_EVERY_ID = "00000000-0000-0000-0000-000000000000";
-
-export interface MessagePartDrift {
-  readonly messages: number;
-  readonly missing: number;
-  readonly differing: number;
-}
-
-type PartsEffect<A> = Effect.Effect<A, SqlError, SqlClient.SqlClient>;
-
-const backfilledBatch = (after: string): PartsEffect<string | undefined> =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    sql.withTransaction(
-      Effect.gen(function* () {
-        const unfilled = yield* sql<{ readonly id: string }>`
-          select m.id from messages m
-          where m.id > ${after}::uuid and m.parts <> '[]'::jsonb
-            and not exists (select 1 from message_part p where p.message_id = m.id)
-          order by m.id limit ${BATCH_MESSAGES} for share of m skip locked
-        `;
-
-        if (unfilled.length === 0) return undefined;
-
-        yield* sql`
-          insert into message_part (message_id, place, part)
-          select m.id, held.place - 1, held.part
-          from messages m, jsonb_array_elements(m.parts) with ordinality as held(part, place)
-          where ${sql.in(
-            "m.id",
-            unfilled.map((row) => row.id),
-          )}
-          on conflict do nothing
-        `;
-
-        return unfilled.at(-1)?.id;
-      }),
-    ),
-  );
-
-export const backfillMessageParts: PartsEffect<void> = Effect.gen(function* () {
-  let after = yield* backfilledBatch(BEFORE_EVERY_ID);
-
-  while (after !== undefined) {
-    yield* Effect.sleep(BATCH_PAUSE);
-    after = yield* backfilledBatch(after);
-  }
+export const PartOutlineSchema = Schema.Struct({
+  type: Schema.String,
+  id: Schema.optional(Schema.String),
+  toolCallId: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.String),
 });
 
-const driftedBatch = (after: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql<MessagePartDrift & { readonly last: string | null }>`
-      with batch as (
-        select m.id, m.parts from messages m where m.id > ${after}::uuid order by m.id limit ${BATCH_MESSAGES}
-      )
-      select count(*)::int as messages,
-        count(*) filter (where b.parts <> '[]'::jsonb and rows.parts is null)::int as missing,
-        count(*) filter (where rows.parts <> b.parts)::int as differing,
-        max(b.id::text) as last
-      from batch b cross join lateral (
-        select case when max(p.place) >= count(*) then 'null'::jsonb else jsonb_agg(p.part order by p.place) end as parts
-        from message_part p where p.message_id = b.id
-      ) rows
-    `,
+type PartOutline = typeof PartOutlineSchema.Type;
+
+export function outlineOf(message: PartsHolder): SQL<readonly PartOutline[]> {
+  const outline = sql`(select jsonb_strip_nulls(to_jsonb(named)) from jsonb_to_record(held.part) as named(type text, id text, "toolCallId" text, state text))`;
+
+  return sql`(select coalesce(jsonb_agg(${outline} order by held.place), '[]'::jsonb) from ${heldParts(message)})`;
+}
+
+export interface HeldPart extends PartOutline {
+  readonly place: number | undefined;
+  readonly part: Part | undefined;
+}
+
+export interface HeldParts {
+  readonly id: string;
+  readonly stored: number;
+  readonly parts: readonly HeldPart[];
+}
+
+export function storedPart(outline: PartOutline, place: number): HeldPart {
+  return { ...outline, place, part: undefined };
+}
+
+export function unwrittenPart(part: Part): HeldPart {
+  return {
+    type: part.type,
+    id: "id" in part ? part.id : undefined,
+    toolCallId: "toolCallId" in part ? part.toolCallId : undefined,
+    state: "state" in part ? part.state : undefined,
+    place: undefined,
+    part,
+  };
+}
+
+type PartsWrite<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+
+export function contentsOf(
+  messageId: string,
+  parts: readonly HeldPart[],
+): PartsWrite<readonly Part[]> {
+  const places = parts.flatMap(({ part, place }) =>
+    part === undefined && place !== undefined ? [place] : [],
   );
 
-export const readMessagePartDrift: PartsEffect<MessagePartDrift> = Effect.gen(function* () {
-  let drift: MessagePartDrift = { messages: 0, missing: 0, differing: 0 };
-  let after: string | null = BEFORE_EVERY_ID;
+  const reading =
+    places.length === 0
+      ? Effect.succeed([])
+      : Database.use((db) =>
+          db
+            .select({ place: messagePart.place, part: messagePart.part })
+            .from(messagePart)
+            .where(and(eq(messagePart.messageId, messageId), inArray(messagePart.place, places))),
+        );
 
-  while (after !== null) {
-    const [batch]: readonly (MessagePartDrift & { readonly last: string | null })[] =
-      yield* driftedBatch(after);
+  return Effect.flatMap(reading, (rows) => {
+    const stored = new Map(rows.map(({ place, part }) => [place, part]));
 
-    if (batch === undefined) break;
-    drift = {
-      messages: drift.messages + batch.messages,
-      missing: drift.missing + batch.missing,
-      differing: drift.differing + batch.differing,
-    };
-    after = batch.last;
+    return Effect.forEach(parts, ({ part, place }) => {
+      const content = part ?? (place === undefined ? undefined : stored.get(place));
+
+      return content === undefined
+        ? Effect.die(new Error("a held part has no stored row"))
+        : Effect.succeed(content);
+    });
+  });
+}
+
+export const writeParts = /* @__PURE__ */ Effect.fnUntraced(function* ({
+  id,
+  stored,
+  parts,
+}: HeldParts): Effect.fn.Return<readonly Part[], StoreFailure, DatabaseServices> {
+  const moved = parts.flatMap((held, place) => (held.place === place ? [] : [{ held, place }]));
+
+  const written = yield* contentsOf(
+    id,
+    moved.map(({ held }) => held),
+  );
+
+  const rows = moved.flatMap(({ place }, index) => {
+    const part = written[index];
+
+    return part === undefined ? [] : [{ messageId: id, place, part }];
+  });
+
+  if (rows.length > 0) {
+    yield* Database.use((db) =>
+      db
+        .insert(messagePart)
+        .values(rows)
+        .onConflictDoUpdate({
+          target: [messagePart.messageId, messagePart.place],
+          set: { part: sql`excluded.part` },
+          setWhere: sql`${messagePart.part} is distinct from excluded.part`,
+        }),
+    );
   }
 
-  return drift;
+  if (stored > parts.length) {
+    yield* Database.use((db) =>
+      db
+        .delete(messagePart)
+        .where(and(eq(messagePart.messageId, id), gte(messagePart.place, parts.length))),
+    );
+  }
+
+  return written;
 });

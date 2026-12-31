@@ -20,6 +20,7 @@ import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/
 import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
 import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
+import { partsOf } from "@repo/database/models/message-parts";
 import {
   claimedRedPullRequestNotice,
   releasedRedPullRequestNotice,
@@ -2230,7 +2231,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const managerWords = () =>
           Database.use((db) =>
             db
-              .select({ parts: messages.parts })
+              .select({ parts: partsOf(messages) })
               .from(messages)
               .where(eq(messages.conversationId, manager.conversationId)),
           );
@@ -2315,7 +2316,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const managerWords = () =>
           Database.use((db) =>
             db
-              .select({ parts: messages.parts })
+              .select({ parts: partsOf(messages) })
               .from(messages)
               .where(eq(messages.conversationId, manager.conversationId)),
           );
