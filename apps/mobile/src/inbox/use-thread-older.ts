@@ -5,15 +5,13 @@ import {
   inboxThreadOlderWithSlides,
   inboxThreadSeen,
 } from "@repo/features/inbox-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { OLDER_READ, olderReads } from "@repo/features/older-reads";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
+import { inboxThreadOlderQuery, useHeld } from "@repo/host/react";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollowsOf } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
 
 export interface ThreadOlder {
   readonly messages: readonly InboxMessage[];
@@ -23,18 +21,7 @@ export interface ThreadOlder {
   readonly failed: boolean;
 }
 
-interface OlderKey {
-  readonly workspaceId: string;
-  readonly itemId: string;
-}
-
 const NONE: readonly InboxMessage[] = [];
-
-const NO_KEYS: readonly OlderKey[] = [];
-
-function sameKey(one: OlderKey, other: OlderKey): boolean {
-  return one.workspaceId === other.workspaceId && one.itemId === other.itemId;
-}
 
 export function useThreadOlder(
   itemId: string,
@@ -45,22 +32,7 @@ export function useThreadOlder(
 
   const on = workspaceId !== undefined;
 
-  const keys = useMemo(
-    () => (workspaceId !== undefined ? [{ workspaceId, itemId }] : NO_KEYS),
-    [workspaceId, itemId],
-  );
-
-  useLiveFollowsOf(keys, sameKey, (key) => acts[ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW](key));
-
-  const pagesSelect = useMemo(
-    () => (state: AppStateSnapshot) =>
-      workspaceId === undefined
-        ? undefined
-        : state[LIVE_READ.INBOX_THREAD_OLDER][workspaceId]?.[itemId]?.rows,
-    [workspaceId, itemId],
-  );
-
-  const pages = useAppState(pagesSelect);
+  const pages = heldValue(useHeld(inboxThreadOlderQuery(workspaceId, itemId)));
   const [reads] = useState(() => olderReads<string>());
   useSyncExternalStore(reads.subscribe, reads.now);
   const [seen, setSeen] = useState<InboxThreadSeen>({ itemId, thread, slides: undefined });

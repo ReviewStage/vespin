@@ -31,7 +31,6 @@ import {
   type WorkingStyle,
 } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
-import { senderLabel } from "../attached-files.js";
 import { runsInCloudSandbox, runsInSandbox } from "../machine/in-sandbox.js";
 import {
   agentCwdOf,
@@ -251,6 +250,12 @@ function checkoutCopyLines(
   ];
 }
 
+const TURN_ENVELOPE_LINE =
+  "Each turn opens on a `<turn>` with the time (`now`, `tz`) and one `<event>` for each thing that started it; one that lands while you work comes as a bare `<event>`. " +
+  "Its `sender` is who it is from, `from` the id to pass as fromMessage (one of them where it lists several), `thread` the thread to answer in, else `from`, and `agent-id` the agent to answer, left out where you cannot. " +
+  "`<ask-answer>` names the ask of yours it answers and what they chose. " +
+  '`<message>` holds the sender\'s words, or a notice the app wrote, such as a `kind="app"` event, an ask resolved, or an answer edited; an event with none came without words.';
+
 function ownLine(
   ownTask: OwnTask | undefined,
   own: OwnAgent,
@@ -280,7 +285,7 @@ function ownLine(
     return `${yours} The developer you work for: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take them.`;
   }
 
-  return `${yours} You work for the members of this workspace: each line a member sends you opens on \`${senderLabel("<their mention>")}\`, naming who sent it, so act for whoever asked. Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
+  return `${yours} You work for the members of this workspace: act for whoever asked. ${TURN_ENVELOPE_LINE} Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
 const WHOSE_IDENTITY = {

@@ -90,6 +90,7 @@ export {
   agentArchiverSchema,
   agentAttachmentSchema,
   agentAttachmentsSchema,
+  agentBackgroundRequestSchema,
   agentChatHoldSchema,
   agentCredentialSourceRequestSchema,
   agentCredentialSourceSchema,
@@ -152,6 +153,8 @@ export {
   messageAttachmentsSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
+  type OriginRun,
+  originRunSchema,
   PULL_REQUEST_STATE,
   type PullRequestState,
   startBranchSchema,
@@ -466,6 +469,16 @@ export function agentMessageWords(text: string): string | undefined {
   const words = last !== undefined && AGENT_MESSAGE_REPLY.test(last) ? rest.slice(0, -1) : rest;
 
   return words.join("\n\n").trim();
+}
+
+export function agentMessageOneWay(text: string): boolean {
+  const [head, ...rest] = text.split("\n\n");
+
+  return (
+    head !== undefined &&
+    AGENT_MESSAGE_HEAD.test(head) &&
+    !AGENT_MESSAGE_REPLY.test(rest.at(-1) ?? "")
+  );
 }
 
 export const AGENT_TODOS_TOOL = "write_todos";

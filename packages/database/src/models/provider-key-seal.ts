@@ -29,7 +29,6 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/chatgpt-device-login/data-key",
     SECRET: "luke/chatgpt-device-login/codes",
   },
-  CLAUDE_LOGIN: { DATA_KEY: "luke/claude-login/data-key", SECRET: "luke/claude-login/challenge" },
   WORKSPACE_ENVIRONMENT: {
     DATA_KEY: "luke/workspace-environment/data-key",
     SECRET: "luke/workspace-environment/value",
@@ -78,6 +77,7 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/sandbox-request/outcome-data-key",
     SECRET: "luke/sandbox-request/outcome",
   },
+  CONNECT_TOKEN: { DATA_KEY: "luke/connect-token/data-key", SECRET: "luke/connect-token/token" },
 } as const;
 
 export type SealPurposeName = keyof typeof SEAL_PURPOSE;
@@ -204,13 +204,14 @@ export interface SandboxRequestOwner {
   readonly requestId: string;
 }
 
+export interface ConnectTokenOwner {
+  readonly connector: string;
+  readonly subject: string;
+}
+
 export interface DeviceLoginOwner {
   readonly userId: string;
   readonly loginId: string;
-}
-
-export interface ClaudeLoginOwner {
-  readonly userId: string;
 }
 
 export interface SealOwner {
@@ -666,20 +667,27 @@ export function openSandboxRequestOutcome(
   );
 }
 
-export function sealClaudeLogin(
+export function sealConnectToken(
   ring: KeyRing,
-  owner: ClaudeLoginOwner,
-  challenge: Redacted.Redacted<string>,
+  owner: ConnectTokenOwner,
+  token: Redacted.Redacted<string>,
 ): string {
-  return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], challenge));
+  const names = [owner.connector, owner.subject];
+
+  return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.CONNECT_TOKEN, names, token));
 }
 
-export function openClaudeLogin(
+export function openConnectToken(
   ring: KeyRing,
-  owner: ClaudeLoginOwner,
-  sealed: string,
+  owner: ConnectTokenOwner,
+  column: string,
 ): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
-  return openSealedColumn(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], sealed);
+  return openSealedColumn(
+    ring,
+    SEAL_PURPOSE.CONNECT_TOKEN,
+    [owner.connector, owner.subject],
+    column,
+  );
 }
 
 export function sealChatGptDeviceCodes(

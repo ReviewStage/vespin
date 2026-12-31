@@ -1,5 +1,6 @@
 import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { IOS_TESTFLIGHT_URL } from "@repo/features/ios-testflight";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { EntityGlyph } from "@repo/panel/entities/entity-glyph";
 import {
@@ -8,7 +9,9 @@ import {
   ComputerUseIcon,
   MARK_PROVIDER,
   ProviderMark,
+  TEXT_LINK_LOOK,
   TerminalIcon,
+  TextLink,
   WaveformIcon,
 } from "@repo/ui";
 import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
@@ -128,7 +131,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Hire your own engineering team."
-        lead="A Manager is a persistent agent teammate that you can create with one click. They learn your conventions, orchestrate agents, and keep work moving."
+        lead="A manager is a persistent agent teammate that you can create with one click. They learn your conventions, orchestrate agents, and keep work moving."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
@@ -143,7 +146,15 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Check in from anywhere."
-        lead={`Use ${PRODUCT_NAME} on the web, on your Mac, or on your iPhone (app coming soon).`}
+        lead={
+          <>
+            {`Use ${PRODUCT_NAME} on the web, on your Mac, or on your iPhone (beta on `}
+            <TextLink href={IOS_TESTFLIGHT_URL} look={TEXT_LINK_LOOK.UNDERLINED}>
+              TestFlight
+            </TextLink>
+            ).
+          </>
+        }
         scene={LANDING_SCENE.DEVICES}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />

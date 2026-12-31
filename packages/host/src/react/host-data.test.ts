@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { type Collection, createCollection } from "@tanstack/react-db";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
-import { act, createElement, type ReactElement, type ReactNode } from "react";
+import { act, createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import {
   afterEach,
@@ -33,12 +35,20 @@ import {
   HostDataProvider,
   type HostDataProviderProps,
   type HostFollow,
+  type LiveReadHeld,
   type LiveReadQuery,
+  laterQuery,
   liveReadQuery,
   poolRowsQuery,
+  pullRequestChangesQuery,
+  pullRequestChaptersQuery,
+  pullRequestViewedQuery,
+  readerThreadsQuery,
   taskCommentsQuery,
+  taskHistoryQuery,
   useActMutation,
   useAppState,
+  useFollowHold,
   useHeld,
   useLiveRead,
   usePoolRows,
@@ -424,6 +434,233 @@ it("asks a page's failed comments again while offline, from a button that opens 
   expect(retried.mock.calls).toEqual([[comments]]);
 });
 
+it("follows and asks again a task's history by its task, and only reads it from a reader that rests", async () => {
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.TASKS_HISTORY_FOLLOW]: followed,
+    [ACT_KIND.TASKS_HISTORY_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a task's history alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const revisions = { revisions: [] };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.HISTORY]: { "task-1": { rows: revisions } },
+  });
+
+  let newest: HeldRead<unknown> | undefined;
+  let retry: () => void = () => undefined;
+
+  function Newest() {
+    newest = useHeld(taskHistoryQuery("task-1", { rests: true }));
+
+    return null;
+  }
+
+  function History() {
+    retry = useLiveRead(taskHistoryQuery("task-1")).retry;
+
+    return null;
+  }
+
+  draw(host.within(createElement(Newest)));
+  expect(newest).toEqual({ standing: HELD_STANDING.LIVE, value: revisions });
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Newest), createElement(History)));
+  expect(followed.mock.calls).toEqual([[{ taskId: "task-1" }]]);
+
+  await act(async () => retry());
+  expect(retried.mock.calls).toEqual([[{ taskId: "task-1" }]]);
+});
+
+it("follows an account's threads once for every reader, only reads them from one that rests, and reads no other account's", async () => {
+  const host = standing();
+  const rows: readonly PoolRow[] = [];
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: { dana: { rows } } },
+    },
+  });
+
+  const key = { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: "dana" };
+  let read: ReturnType<typeof useLiveRead<typeof LIVE_READ.POOL_ROWS>> | undefined;
+
+  function Reader({
+    accountId,
+    rests,
+  }: {
+    readonly accountId: string | undefined;
+    readonly rests?: true;
+  }) {
+    read = useLiveRead(readerThreadsQuery(accountId, rests && { rests }));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader, { accountId: undefined })));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.NEVER });
+
+  draw(host.within(createElement(Reader, { accountId: "dana", rests: true })));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.LIVE, value: rows });
+  expect(host.followed).not.toHaveBeenCalled();
+
+  await act(async () => read?.retry());
+  expect(host.retried.mock.calls).toEqual([[key]]);
+
+  draw(
+    host.within(
+      createElement(Reader, { accountId: "dana" }),
+      createElement(Reader, { accountId: "dana" }),
+    ),
+  );
+  expect(host.followed.mock.calls).toEqual([[key]]);
+
+  draw(host.within(createElement(Reader, { accountId: "sam" })));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.NEVER });
+  await act(async () => read?.retry());
+  expect(host.followed.mock.calls).toEqual([[key], [{ ...key, value: "sam" }]]);
+  expect(host.retried.mock.calls).toEqual([[key], [{ ...key, value: "sam" }]]);
+});
+
+it("follows the later list only for a signed-in account, reads no other account's, and asks a failed read again", async () => {
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.LATER_FOLLOW]: followed,
+    [ACT_KIND.LATER_RETRY]: retried,
+  };
+
+  // SAFETY: this reader opens and retries the later list alone.
+  const host = standing({ acts: acts as ActPortClient });
+  host.appState.write({ ...EMPTY, version: 2, [LIVE_READ.LATER]: { dana: { failed: true } } });
+  let read: ReturnType<typeof useLiveRead<typeof LIVE_READ.LATER>> | undefined;
+
+  function Reader({ accountId }: { readonly accountId: string | undefined }) {
+    read = useLiveRead(laterQuery(accountId));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader, { accountId: undefined })));
+  await act(async () => read?.retry());
+  expect(read?.held.standing).toBe(HELD_STANDING.NEVER);
+  expect(followed).not.toHaveBeenCalled();
+  expect(retried).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Reader, { accountId: "sam" })));
+  expect(read?.held.standing).toBe(HELD_STANDING.NEVER);
+  expect(followed).toHaveBeenCalledTimes(1);
+
+  draw(host.within(createElement(Reader, { accountId: "dana" })));
+  expect(read?.held.standing).toBe(HELD_STANDING.NEVER_FAILED);
+  expect(followed).toHaveBeenCalledTimes(2);
+
+  await act(async () => read?.retry());
+  expect(retried).toHaveBeenCalledTimes(1);
+});
+
+it("reads and asks again a pull request's chapters at rest, while its follow is held apart", async () => {
+  const key = { workspaceId: "acme", repository: "acme/web", number: 42 };
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW]: followed,
+    [ACT_KIND.CHAPTERS_REPOSITORY_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a pull request's chapters alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const chapters = { pullRequest: null };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: {
+      acme: { "acme/web": { 42: { rows: chapters } } },
+    },
+  });
+
+  let read: LiveReadHeld<unknown> | undefined;
+
+  function Chapters() {
+    read = useLiveRead(pullRequestChaptersQuery(key, { rests: true }));
+
+    return null;
+  }
+
+  function Follow() {
+    const hold = useFollowHold();
+    useEffect(() => hold(pullRequestChaptersQuery(key)), [hold]);
+
+    return null;
+  }
+
+  draw(host.within(createElement(Chapters)));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.LIVE, value: chapters });
+  await act(async () => read?.retry());
+  expect(retried.mock.calls).toEqual([[key]]);
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Chapters), createElement(Follow)));
+  expect(followed.mock.calls).toEqual([[key]]);
+});
+
+it("asks a pull request's viewed marks again at rest, and follows them only while a hold stands", async () => {
+  const key = { workspaceId: "acme", repository: "acme/web", number: 42 };
+  const part = { part: PULL_REQUEST_PART.VIEWED, ...key };
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.PULL_REQUESTS_PART_FOLLOW]: followed,
+    [ACT_KIND.PULL_REQUESTS_PART_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a pull request's viewed marks alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const viewed = { outcome: PULL_REQUEST_WRITE_OUTCOME.DONE, files: [] };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: {
+      acme: { "acme/web": { 42: { rows: viewed } } },
+    },
+  });
+
+  let held: HeldRead<unknown> | undefined;
+  let retry: () => void = () => undefined;
+
+  function Marks() {
+    ({ held, retry } = useLiveRead(pullRequestViewedQuery(key, { rests: true })));
+
+    return null;
+  }
+
+  function Follow() {
+    const hold = useFollowHold();
+    useEffect(() => hold(pullRequestViewedQuery(key)), [hold]);
+
+    return null;
+  }
+
+  draw(host.within(createElement(Marks)));
+  expect(held).toEqual({ standing: HELD_STANDING.LIVE, value: viewed });
+  await act(async () => retry());
+  expect(retried.mock.calls).toEqual([[part]]);
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Marks), createElement(Follow)));
+  expect(followed.mock.calls).toEqual([[part]]);
+});
+
 it("keeps a pool window's rows drawn while its read is laid again, and never for another pool", () => {
   const host = standing({ keptNow: keptOnDevice });
   const drawn: ReadWindow<PoolRow>[] = [];
@@ -568,4 +805,52 @@ it("tells the queries when the app comes to the front, until the provider leaves
   page = undefined;
   expect(stop).toHaveBeenCalledTimes(1);
   expect(focusManager.isFocused()).toBe(true);
+});
+
+it("reads and asks again a pull request's changes at rest, while its follow is held apart", async () => {
+  const key = { workspaceId: "acme", repository: "acme/web", number: 42 };
+  const part = { part: PULL_REQUEST_PART.CHANGES, ...key };
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.PULL_REQUESTS_PART_FOLLOW]: followed,
+    [ACT_KIND.PULL_REQUESTS_PART_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a pull request's changes alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const changes = { pullRequest: null };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: {
+      acme: { "acme/web": { 42: { rows: changes } } },
+    },
+  });
+
+  let held: HeldRead<unknown> | undefined;
+  let retry: () => void = () => undefined;
+
+  function Changes() {
+    ({ held, retry } = useLiveRead(pullRequestChangesQuery(key, { rests: true })));
+
+    return null;
+  }
+
+  function Follow() {
+    const hold = useFollowHold();
+    useEffect(() => hold(pullRequestChangesQuery(key)), [hold]);
+
+    return null;
+  }
+
+  draw(host.within(createElement(Changes)));
+  expect(held).toEqual({ standing: HELD_STANDING.LIVE, value: changes });
+  await act(async () => retry());
+  expect(retried.mock.calls).toEqual([[part]]);
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Changes), createElement(Follow)));
+  expect(followed.mock.calls).toEqual([[part]]);
 });

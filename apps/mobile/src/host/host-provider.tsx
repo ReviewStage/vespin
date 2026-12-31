@@ -39,7 +39,6 @@ import { onAppActiveChanged } from "./app-active.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
 import { InboxRowsContext } from "./inbox-rows-context.js";
-import { KeptNowContext } from "./kept-now-context.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
@@ -85,17 +84,7 @@ type Standing =
     }
   | { readonly failed: true };
 
-const HostFollows = createContext<HostFollow | undefined>(undefined);
-
 const HostCounts = createContext<HostCount | undefined>(undefined);
-
-export function useHostFollow(): HostFollow {
-  const follow = useContext(HostFollows);
-
-  if (follow === undefined) throw new Error("A screen followed outside the host's provider.");
-
-  return follow;
-}
 
 export function useHostCount(): HostCount {
   const count = useContext(HostCounts);
@@ -366,13 +355,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       useHiddenHold={useHeldWhileHidden}
       onFocusChanged={onAppActiveChanged}
     >
-      <HostFollows.Provider value={standing.follow}>
-        <HostCounts.Provider value={standing.count}>
-          <InboxRowsContext.Provider value={standing.inboxRows}>
-            <KeptNowContext.Provider value={standing.keptNow}>{children}</KeptNowContext.Provider>
-          </InboxRowsContext.Provider>
-        </HostCounts.Provider>
-      </HostFollows.Provider>
+      <HostCounts.Provider value={standing.count}>
+        <InboxRowsContext.Provider value={standing.inboxRows}>{children}</InboxRowsContext.Provider>
+      </HostCounts.Provider>
     </HostDataProvider>
   );
 }

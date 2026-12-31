@@ -2,10 +2,10 @@
 title: How to run Claude Code in the cloud
 description: Run Claude Code off your laptop with Anthropic's cloud sessions, GitHub Actions, your own server, or Vespin.
 published: 2026-11-12
-updated: 2026-12-26
+updated: 2026-12-30
 faq:
   - q: Can it use my Claude Max plan?
-    a: Yes. Anthropic's cloud sessions run on Pro, Max, Ultra, and Team plans, and on Enterprise premium or Chat + Claude Code seats. In Vespin and on your own server, you sign in with your Claude account. GitHub Actions uses a token from `claude setup-token`, which needs a Pro, Max, Ultra, Team, or Enterprise plan.
+    a: Yes. Anthropic's cloud sessions run on Pro, Max, Ultra, and Team plans, and on Enterprise premium or Chat + Claude Code seats. On your own server, you sign in with your Claude account. GitHub Actions and Vespin use a token from `claude setup-token`, which needs a Pro, Max, Ultra, Team, or Enterprise plan.
   - q: Can it run tests and a dev server?
     a: Yes. A cloud session runs commands in its own VM, and a setup script installs what your project needs, though its network access starts out Limited. In Vespin, an agent can start a dev server in its sandbox, share it with you by link, and open it in its own browser to look at the page.
   - q: How do I watch it work?
@@ -67,8 +67,8 @@ The cost of that control is upkeep. You patch and secure the server yourself, an
 [Vespin](https://vespin.dev) is what we built for running many coding agents at once. Each cloud agent runs Claude Code on your Claude plan in a sandbox of its own, with its own checkout of your repository. It works on a branch, opens a pull request, and fixes the checks that fail on it. When it has a question or wants a review, it posts to your inbox, so you don't have to keep opening sessions to find the one that's waiting on you.
 
 1. Download the Mac app or open [vespin.dev/app](https://vespin.dev/app), sign in, and connect GitHub in Settings › Integrations.
-2. In Settings › Agents, add your Claude plan: sign in with the Claude account whose plan your agents should use, then paste the code Claude shows. You can also paste a token from `claude setup-token`, or add an Anthropic API key.
+2. In Settings › Agents, add your Claude plan: run `claude setup-token` in a terminal and paste the token it prints. You can also add an Anthropic API key.
 3. Make a task, describe the work, and start an agent on it.
 4. Answer its questions in your inbox and review its pull request.
 
-Agents can also run on your own Mac, or on another machine you add, if you'd rather keep the work there. And if you only ever run one session at a time, Claude Code on the web asks less of you, since there's no second account to set up.
+Agents can also run on your own Mac, or on another machine you add, if you'd rather keep the work there. And if you only ever run one session at a time, Claude Code on the web asks less of you, since there's no token to paste.

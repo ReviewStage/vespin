@@ -52,7 +52,7 @@ export const ELECTRON_BUILDER_UPDATE_PUBLISH_CONFIG = {
 
 export const ELECTRON_BUILDER_GITHUB_PUBLISH_CONFIG = {
   provider: "github",
-  owner: "ReviewStage",
+  owner: "stageinc",
   repo: "vespin",
 };
 

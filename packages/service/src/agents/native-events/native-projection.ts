@@ -111,7 +111,7 @@ const TurnSchema = Schema.Struct({
   limited: Schema.optionalKey(Schema.Boolean),
   refused: Schema.optionalKey(Schema.Boolean),
   planExcludesModel: Schema.optionalKey(Schema.Boolean),
-  notFound: Schema.optionalKey(Schema.Boolean),
+  providerAnswered: Schema.optionalKey(Schema.Boolean),
   retrying: Schema.optionalKey(Schema.Boolean),
   sessionLost: Schema.optionalKey(Schema.Boolean),
   replayed: Schema.optionalKey(Schema.Boolean),
@@ -286,7 +286,7 @@ export type NativeWrite =
       readonly detail: string;
       readonly expected: boolean;
       readonly refused: boolean;
-      readonly notFound?: true;
+      readonly providerAnswered?: true;
       readonly unopened?: true;
     }
   | { readonly kind: typeof NATIVE_WRITE.RETRY; readonly turnId: string; readonly replay?: true }
@@ -810,7 +810,7 @@ class Fold {
           planExcludesModel ||
           turn.reconnecting !== undefined,
         refused,
-        ...(turn.notFound === true ? { notFound: true } : undefined),
+        ...(turn.providerAnswered === true ? { providerAnswered: true } : undefined),
       });
     }
 
@@ -900,12 +900,12 @@ class Fold {
   }
 
   #result(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.RESULT }>): void {
-    const { failure, forbidden, planExcludesModel, notFound } = moment;
+    const { failure, forbidden, planExcludesModel, providerAnswered } = moment;
     this.#setTurn({
       ...settledModelTurn(this.#closed(this.turn()), failure),
       ...(forbidden === true && this.#context.ownKey ? { refused: true } : undefined),
       ...(planExcludesModel === true ? { planExcludesModel } : undefined),
-      ...(notFound === true ? { notFound } : undefined),
+      ...(providerAnswered === true ? { providerAnswered } : undefined),
     });
   }
 

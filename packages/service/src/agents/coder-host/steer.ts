@@ -30,10 +30,7 @@ import { type LineFileRead, lineRead } from "@repo/database/models/attached-file
 import { readConversationStoredFile } from "@repo/database/models/conversation-pictures";
 import { withdrawUnclaimedDeviceAgentInput } from "@repo/database/models/device-agent-store";
 import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
-import {
-  MANAGER_CHAT_OUTCOME,
-  readManagerChatMessageOfLine,
-} from "@repo/database/models/manager-chat-messages";
+import { MANAGER_CHAT_OUTCOME } from "@repo/database/models/manager-chat-messages";
 import { sentLineStands } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { withdrawRunnerLine } from "@repo/database/models/runner-line-store";
@@ -64,7 +61,7 @@ import {
 import { type ConversationRuntime, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { runsGoal } from "@repo/features/agent-goal-model";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, agentMessageWords } from "@repo/features/agent-wire";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
@@ -194,40 +191,19 @@ const opensUnclaimed = (agent: Agent) =>
       now - agent.createdAt.getTime() > STARTING_GRACE_MILLIS,
   );
 
+const sessionToSend = /* @__PURE__ */ Effect.fnUntraced(function* (agent: Agent) {
+  const sessionId = yield* hostedStoreOrUnavailable(
+    recordedRuntimeSession({ userId: agent.userId, conversationId: agent.conversationId }),
+  );
+
+  if (sessionId === undefined && !(yield* opensUnclaimed(agent))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+  }
+
+  return sessionId;
+});
+
 const FORMER_MEMBER = "A former member";
-
-function chatHeader(name: string, chat: SteerChat): string {
-  const thread = chat.threadRoot === null ? "" : ` in thread ${chat.threadRoot}`;
-
-  return `${name}, message ${chat.id}${thread}:`;
-}
-
-function headingOf(label: string | undefined, header: string | undefined): string | undefined {
-  const pieces = [label, header].filter((piece) => piece !== undefined);
-
-  return pieces.length === 0 ? undefined : pieces.join("\n");
-}
-
-function chatReaderOf(agent: Agent, line: LostLine): string | null {
-  return line.sender === MESSAGE_SENDER.SLACK ? agent.userId : line.senderUserId;
-}
-
-const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
-  const reader = chatReaderOf(agent, line);
-
-  return agent.kind !== AGENT_KIND.MANAGER || reader === null
-    ? Effect.succeed(undefined)
-    : Effect.map(
-        Effect.flatMap(memberDb(reader), (db) =>
-          readManagerChatMessageOfLine(db, agent.id, line.id),
-        ),
-        Option.match({
-          onNone: () => undefined,
-          onSome: (message) =>
-            chatHeader(message.authorName, { id: message.id, threadRoot: message.threadRoot }),
-        }),
-      );
-};
 
 interface ChatAuthor {
   readonly userId: string | null;
@@ -272,7 +248,8 @@ function sentByOwner(userId: string, agent: Agent, sender: LineSender): boolean 
 const teammateLabel = (agent: Agent, sender: LineSender) => {
   if (
     sender.kind !== MESSAGE_SENDER.MEMBER ||
-    (sender.userId === agent.userId && agent.kind !== AGENT_KIND.MANAGER)
+    sender.userId === agent.userId ||
+    agent.kind === AGENT_KIND.MANAGER
   ) {
     return Effect.succeed(undefined);
   }
@@ -289,6 +266,20 @@ const teammateLabel = (agent: Agent, sender: LineSender) => {
       ),
   );
 };
+
+function handedContent(
+  agent: Agent,
+  sender: LostLine["sender"],
+  text: string,
+  files: readonly HandedFile[],
+  mentioned: string | undefined,
+  label: string | undefined,
+) {
+  if (agent.kind !== AGENT_KIND.MANAGER) return turnContent(text, files, mentioned, label);
+  const words = sender === MESSAGE_SENDER.AGENT ? agentMessageWords(text) : undefined;
+
+  return turnContent(words ?? text, files);
+}
 
 const runningTurnOf = (agent: Agent) =>
   Effect.map(
@@ -561,7 +552,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         ),
       ),
       task: Effect.result(hostedStoreOrUnavailable(heldTaskOf(userId, agent))),
-      sessionId: Effect.result(hostedStoreOrUnavailable(recordedRuntimeSession(target))),
       running: Effect.result(runningTurnOf(agent)),
       label: Effect.result(hostedStoreOrUnavailable(teammateLabel(agent, line.sender))),
       author: Effect.result(hostedStoreOrUnavailable(chatAuthorOf(line.sender, line.chat))),
@@ -648,14 +638,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         ),
   );
 
-  const sessionId =
-    (yield* Effect.fromResult(read.sessionId)) ??
-    (yield* hostedStoreOrUnavailable(recordedRuntimeSession(target)));
-
-  if (sessionId === undefined && !(yield* opensUnclaimed(agent))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
-  }
-
   const reads = yield* Effect.fromResult(mentionedRead);
 
   const mentioned = reviewers ? undefined : mentionedContext(pointed, task, reads);
@@ -678,13 +660,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           inboxMessageId: line.chat.inboxMessageId,
         };
 
-  const heading = headingOf(
-    label,
-    chat === undefined
-      ? undefined
-      : chatHeader(chat.authorName, { id: chat.id, threadRoot: chat.inReplyTo }),
-  );
-
   const attachments = yield* hostedStoreOrUnavailable(
     keptHandedImages(target, line.attachments ?? []),
   );
@@ -694,11 +669,11 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const message = {
     conversationId: agent.conversationId,
     ...(line.metadata?.channel === MESSAGE_CHANNEL.VOICE ? { spoken: true } : undefined),
-    message: turnContent(line.text, attachments, mentioned, heading),
+    message: handedContent(agent, line.sender.kind, line.text, attachments, mentioned, label),
     lineId: sentLineId(line.clientKey),
   };
 
-  const send = Effect.gen(function* () {
+  const sendTo = Effect.fnUntraced(function* (sessionId: string | undefined) {
     if (agent.kind !== AGENT_KIND.MANAGER || !runsInSandbox(agent)) {
       return yield* handedToHarness(agentSessions, sessionId, message, outcome);
     }
@@ -729,11 +704,16 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     return yield* handedToHarness(agentSessions, session, message, outcome);
   });
 
-  const handOver = Effect.flatMap(refusalNow(userId, agent, line.handedFor), (refusal) => {
-    if (refusal === undefined) return send;
-    outcome.refused = refusal;
+  const handOver = Effect.gen(function* () {
+    outcome.refused = yield* refusalNow(userId, agent, line.handedFor);
 
-    return Effect.succeed(false);
+    if (outcome.refused !== undefined) return false;
+    const session = yield* Effect.result(sessionToSend(agent));
+
+    if (Result.isSuccess(session)) return yield* sendTo(session.success);
+    outcome.refused = session.failure;
+
+    return false;
   });
 
   const services = yield* Effect.context<DatabaseServices>();
@@ -864,8 +844,6 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
         ? yield* teammateLabel(agent, { kind: MESSAGE_SENDER.MEMBER, userId: line.senderUserId })
         : undefined;
 
-    const heading = headingOf(label, yield* chatHeaderOfLine(agent, line));
-
     const message: SessionMessage = {
       conversationId: target.conversationId,
       ...(line.metadata !== null &&
@@ -873,7 +851,7 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
       line.metadata.channel === MESSAGE_CHANNEL.VOICE
         ? { spoken: true }
         : undefined),
-      message: turnContent(read.text, files.flat(), read.mentioned, heading),
+      message: handedContent(agent, line.sender, read.text, files.flat(), read.mentioned, label),
       lineId: line.clientId,
     };
 
@@ -1130,12 +1108,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
       const refusal = yield* hostedStoreOrUnavailable(refusalNow(userId, agent));
 
       if (refusal !== undefined) return yield* Effect.fail(refusal);
-      const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-
-      if (sessionId === undefined && !(yield* opensUnclaimed(agent))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
-      }
-
+      const sessionId = yield* sessionToSend(agent);
       const message = yield* hostedStoreOrUnavailable(lostLineMessage(target, agent, line));
       const taken = yield* handedToHarness(agentSessions, sessionId, message, outcome);
 

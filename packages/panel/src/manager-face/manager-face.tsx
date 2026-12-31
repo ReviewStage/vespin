@@ -27,7 +27,7 @@ const MOOD = {
   WORKING: "excited",
 } as const satisfies Record<string, NonNullable<KawaiiProps["mood"]>>;
 
-const FILL_CLASS = {
+export const MANAGER_FACE_TEXT_CLASS = {
   [MANAGER_FACE_COLOR.YELLOW]: "text-manager-face-yellow",
   [MANAGER_FACE_COLOR.GREEN]: "text-manager-face-green",
   [MANAGER_FACE_COLOR.BLUE]: "text-manager-face-blue",
@@ -74,7 +74,7 @@ function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): 
 
   return (
     <Drawing
-      className={`ui-manager-face-body block size-full ${FILL_CLASS[face.color]}`}
+      className={`ui-manager-face-body block size-full ${MANAGER_FACE_TEXT_CLASS[face.color]}`}
       mood={working ? MOOD.WORKING : MOOD.RESTING}
       color="currentColor"
       size="100%"

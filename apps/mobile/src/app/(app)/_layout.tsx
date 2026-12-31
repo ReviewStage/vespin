@@ -80,7 +80,6 @@ const SHEET_ROUTE = {
   MANAGER_USAGE: "manager-usage",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
-  CLAUDE_SIGN_IN: "claude-sign-in",
   GEMINI_SIGN_IN: "gemini-sign-in",
   USAGE_CAP: "usage-cap",
   GITHUB_TOKEN: "github-token",
@@ -316,10 +315,6 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.CHATGPT_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Codex plan" }}
-          />
-          <Stack.Screen
-            name={SHEET_ROUTE.CLAUDE_SIGN_IN}
-            options={{ presentation: sheetPresentation, title: "Claude plan" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.GEMINI_SIGN_IN}

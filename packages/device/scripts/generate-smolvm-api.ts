@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 
 const SPEC_PIN = {
-  VERSION: "1.46.0",
+  VERSION: "1.46.5",
   SHA256: "c7a6a0c8b147c91ada7f9e94d6c8c5f32b4a726705c81d5faaaaf7a90bab5e3e",
 } as const;
 

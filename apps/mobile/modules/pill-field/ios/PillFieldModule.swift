@@ -188,9 +188,6 @@ struct PillRecord: Record {
   @Field var thumbnail: String? = nil
   @Field var video: String? = nil
   @Field var emoji: String? = nil
-  @Field var emojiFill: UIColor? = nil
-  @Field var emojiFillDark: UIColor? = nil
-  @Field var emojiEdge: UIColor? = nil
   @Field var faceLetter: String? = nil
   @Field var faceHue: UIColor? = nil
   @Field var faceHueDark: UIColor? = nil
@@ -262,15 +259,8 @@ struct Pill: Equatable {
   let video: String?
   let tint: UIColor?
   let dot: UIColor?
-  let emoji: EmojiFace?
+  let emoji: String?
   let face: LetterFace?
-
-  struct EmojiFace: Equatable {
-    let emoji: String
-    let fill: UIColor
-    let fillDark: UIColor
-    let edge: UIColor?
-  }
 
   struct LetterFace: Equatable {
     let letter: String
@@ -288,7 +278,7 @@ struct Pill: Equatable {
     heard: String,
     thumbnail: String? = nil,
     video: String? = nil,
-    emoji: EmojiFace? = nil,
+    emoji: String? = nil,
     face: LetterFace? = nil,
     tint: UIColor? = nil,
     dot: UIColor? = nil
@@ -312,11 +302,7 @@ struct Pill: Equatable {
     heard = record.heard
     thumbnail = record.thumbnail
     video = record.video
-    if let emoji = record.emoji, !emoji.isEmpty, let fill = record.emojiFill {
-      self.emoji = EmojiFace(emoji: emoji, fill: fill, fillDark: record.emojiFillDark ?? fill, edge: record.emojiEdge)
-    } else {
-      self.emoji = nil
-    }
+    emoji = record.emoji.flatMap { $0.isEmpty ? nil : $0 }
     if let letter = record.faceLetter, !letter.isEmpty, let hue = record.faceHue {
       self.face = LetterFace(
         letter: letter,
@@ -507,11 +493,9 @@ private let videoStills = NSCache<NSURL, UIImage>()
 
 private let smallSymbolShare: CGFloat = 0.8
 
-private let emojiFaceScale: CGFloat = 0.62
+private let emojiFaceScale: CGFloat = 0.84
 
 private let faceLetterScale: CGFloat = 0.56
-
-private let emojiFaceEdgeWidth: CGFloat = 0.5
 
 let statusDotShare: CGFloat = 6 / 16
 
@@ -645,17 +629,10 @@ final class PillView: UIView {
   private func showEmojiFace() {
     guard let emoji = pill.emoji else { return }
     glyph.isHidden = true
-    face.text = emoji.emoji
+    face.text = emoji
     face.textAlignment = .center
-    face.backgroundColor = UIColor { traits in
-      traits.userInterfaceStyle == .dark ? emoji.fillDark : emoji.fill
-    }
-    face.clipsToBounds = true
+    face.lineBreakMode = .byClipping
     addSubview(face)
-    edgeEmojiFace()
-    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PillView, _: UITraitCollection) in
-      view.edgeEmojiFace()
-    }
   }
 
   private func showLetterFace() {
@@ -692,15 +669,6 @@ final class PillView: UIView {
       self.glyph.isHidden = false
       self.setNeedsLayout()
     }
-  }
-
-  private func edgeEmojiFace() {
-    guard let edge = pill.emoji?.edge, traitCollection.userInterfaceStyle != .dark else {
-      face.layer.borderWidth = 0
-      return
-    }
-    face.layer.borderWidth = emojiFaceEdgeWidth
-    face.layer.borderColor = edge.cgColor
   }
 
   private func layDot(in square: CGRect) {
@@ -751,7 +719,6 @@ final class PillView: UIView {
       : square
     if pill.emoji != nil {
       face.frame = square
-      face.layer.cornerRadius = glyphSide / 2
       face.font = UIFont.systemFont(ofSize: glyphSide * emojiFaceScale)
     } else if let letterFace = pill.face {
       let radius = letterFace.round ? glyphSide / 2 : thumbnailCorner

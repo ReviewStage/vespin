@@ -48,12 +48,7 @@ import { COMPUTER_ACTION, MACHINE_COMMAND_KIND } from "@repo/features/machine-co
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
-import {
-  memoryInstaboxUsage,
-  memorySandbox,
-  memorySandboxSessions,
-  memoryVercelSnapshots,
-} from "@repo/sandbox/testing";
+import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import {
   ACTION_RESULT_STATUS,
   MESSAGE_AUTHOR,
@@ -85,7 +80,6 @@ import { HostSandbox } from "../agents/machine/host-sandbox.js";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { HOST_VERSION, hostSecretHash } from "../auth/device-secret.js";
-import { BillingEnvironment } from "../billing/billing-environment.js";
 import { RUN_STATUS } from "../core.js";
 import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment } from "../environment.js";
@@ -460,16 +454,8 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
         ...noHostedEnvironment,
         providerKeyEncryptionKeys: AGENT_KEY_RING,
       }),
-      Layer.succeed(BillingEnvironment, {
-        live: false,
-        stripeSecretKey: undefined,
-        stripeWebhookSecret: undefined,
-        exemptWorkspaceId: undefined,
-      }),
       sandbox.layer,
       Layer.succeed(HostSandbox, hostSandboxOver(sandbox.service)),
-      memorySandboxSessions().layer,
-      memoryInstaboxUsage().layer,
       memoryVercelSnapshots().layer,
       githubReaching(installations).layer,
       blobs.layer,

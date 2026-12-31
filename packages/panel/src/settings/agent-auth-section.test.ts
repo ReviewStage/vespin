@@ -111,19 +111,6 @@ const availableConnections = [
   },
 ] as const;
 
-async function pasteSetupToken(container: HTMLElement): Promise<void> {
-  const paste = await vi.waitFor(() =>
-    requireElement(
-      [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Or paste a setup token",
-      ),
-      "setup token toggle",
-    ),
-  );
-
-  act(() => paste.click());
-}
-
 async function openCursorSettings() {
   handState(
     {},
@@ -359,7 +346,6 @@ test("pasting full claude setup-token terminal output extracts the token and sen
   );
 
   act(() => planOption.click());
-  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -453,7 +439,6 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   );
 
   act(() => planOption.click());
-  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(

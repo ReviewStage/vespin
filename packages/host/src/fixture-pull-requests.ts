@@ -52,7 +52,7 @@ import {
 import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
-const REPOSITORY = "ReviewStage/vespin";
+const REPOSITORY = "stageinc/vespin";
 
 const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
 

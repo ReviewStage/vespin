@@ -87,6 +87,18 @@
     "dest": "/api/default.js?route=agents/picture&id=$1&picture=$2"
   },
   {
+    "src": "/api/agents/([^/]+)/background/upload",
+    "dest": "/api/manager-photo.js?route=agents/background-upload&id=$1"
+  },
+  {
+    "src": "/api/agents/([^/]+)/background/photo",
+    "dest": "/api/manager-photo.js?route=agents/background-photo&id=$1"
+  },
+  {
+    "src": "/api/agents/([^/]+)/background/([^/]+)",
+    "dest": "/api/default.js?route=agents/background&id=$1&picture=$2"
+  },
+  {
     "src": "/api/agents/([^/]+)/github-image",
     "dest": "/api/default.js?route=agents/github-image&id=$1"
   },
@@ -185,10 +197,6 @@
   {
     "src": "/api/agents/runner-transcripts",
     "dest": "/api/default.js?route=agents/runner-transcripts"
-  },
-  {
-    "src": "/api/billing/stripe-webhook",
-    "dest": "/api/default.js?route=billing/stripe-webhook"
   },
   {
     "src": "/api/envelopes/forward",

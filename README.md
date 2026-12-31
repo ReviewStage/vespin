@@ -12,15 +12,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ReviewStage/vespin/actions/workflows/ci.yml?query=event%3Amerge_group"><img src="https://github.com/ReviewStage/vespin/actions/workflows/ci.yml/badge.svg?event=merge_group" alt="CI"></a>
-  <a href="https://github.com/ReviewStage/vespin/releases/latest"><img src="https://img.shields.io/github/v/release/ReviewStage/vespin?label=release" alt="Latest release"></a>
+  <a href="https://github.com/stageinc/vespin/actions/workflows/ci.yml?query=event%3Amerge_group"><img src="https://github.com/stageinc/vespin/actions/workflows/ci.yml/badge.svg?event=merge_group" alt="CI"></a>
+  <a href="https://github.com/stageinc/vespin/releases/latest"><img src="https://img.shields.io/github/v/release/stageinc/vespin?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0"></a>
 </p>
 
 <p align="center">
   <a href="https://vespin.dev">Website</a> ·
   <a href="https://vespin.dev/docs">Docs</a> ·
-  <a href="https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg">Download for Mac</a> ·
+  <a href="https://github.com/stageinc/vespin/releases/latest/download/Vespin.dmg">Download for Mac</a> ·
   <a href="https://vespin.dev/app">Web app</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -75,7 +75,7 @@ review. Answer in place and the agent continues.
 
 ## Installation
 
-**Mac:** [download Vespin.dmg](https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg)
+**Mac:** [download Vespin.dmg](https://github.com/stageinc/vespin/releases/latest/download/Vespin.dmg)
 and drag it to Applications.
 
 **Web:** open [vespin.dev/app](https://vespin.dev/app).
@@ -112,7 +112,7 @@ checks also run on Linux.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull requests, and
 [AGENTS.md](AGENTS.md) for the rules review checks against. Report bugs and
-request features in [GitHub issues](https://github.com/ReviewStage/vespin/issues).
+request features in [GitHub issues](https://github.com/stageinc/vespin/issues).
 
 ## License
 

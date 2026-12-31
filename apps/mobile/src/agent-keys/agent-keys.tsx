@@ -61,7 +61,9 @@ import { loadingWords, MOVE_WORDS } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
-import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { providerKeysQuery, useLiveRead } from "@repo/host/react";
 import {
   ActionMenuRow,
   ActionRow,
@@ -92,18 +94,10 @@ import {
 
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
-import {
-  type ReactElement,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
@@ -119,27 +113,9 @@ const WORDS = {
 const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
-  CLAUDE: "/claude-sign-in",
   GEMINI: "/gemini-sign-in",
   USAGE_CAP: "/usage-cap",
 } as const;
-
-const PLAN_ADD_ROUTE = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: AGENT_KEY_ROUTE.CLAUDE,
-  [PROVIDER_KEY_PROVIDER.OPENAI]: AGENT_KEY_ROUTE.CHATGPT,
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: AGENT_KEY_ROUTE.GEMINI,
-} as const satisfies Record<PlanProvider, string>;
-
-function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
-  switch (provider) {
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return { pathname: AGENT_KEY_ROUTE.CLAUDE, params: { subscriptionId } } as const;
-    case PROVIDER_KEY_PROVIDER.OPENAI:
-      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
-    case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
-  }
-}
 
 export const PASTE_KIND = {
   TOKEN: "token",
@@ -149,7 +125,7 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-export function agentKeyPasteRoute(
+function agentKeyPasteRoute(
   provider: CredentialProvider,
   kind: PasteKind,
   replacing?: string | undefined,
@@ -164,6 +140,20 @@ export function agentKeyPasteRoute(
       ...(scope === undefined ? undefined : { scope }),
     },
   } as const;
+}
+
+function planRoute(provider: PlanProvider, replacing?: string) {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return agentKeyPasteRoute(provider, PASTE_KIND.TOKEN, replacing);
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return {
+        pathname: AGENT_KEY_ROUTE.GEMINI,
+        params: replacing === undefined ? {} : { subscriptionId: replacing },
+      } as const;
+  }
 }
 
 interface Removal {
@@ -192,26 +182,17 @@ interface AgentKeyRemoval {
 }
 
 export function useAgentKeys(followed = true, workspace?: string | undefined): AgentKeysRead {
-  const acts = useHostActs();
   const accountId = signedInAccountId(useAppState(selectAccount));
   const chosen = useTasksWorkspace()?.id;
-  const workspaceId = workspace ?? chosen;
-  useLiveFollow(followed ? accountId : undefined, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
 
-  const held = useAppState(useMemo(() => selectProviderKeys(workspaceId), [workspaceId]));
-
-  const retry = useCallback(
-    () =>
-      void acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
-        console.error("Failed to refetch agent keys.", cause),
-      ),
-    [acts],
+  const { held, retry } = useLiveRead(
+    providerKeysQuery(accountId, workspace ?? chosen, followed ? undefined : { rests: true }),
   );
 
   return {
-    answer: held?.rows,
-    failed: held?.failed === true,
-    retry,
+    answer: heldValue(held),
+    failed: held.standing === HELD_STANDING.NEVER_FAILED,
+    retry: useCallback(() => void retry(), [retry]),
   };
 }
 
@@ -412,7 +393,7 @@ function PlanSection({
 
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
-  const reconnect = () => router.push(planSignInRoute(provider, plan.id));
+  const reconnect = () => router.push(planRoute(provider, plan.id));
 
   const fix = stands
     ? undefined
@@ -606,7 +587,7 @@ function AddCredentialRow({
       acts={[
         {
           label: `${CREDENTIAL_WORDS.ADD} ${HARNESS_PLAN[provider].planName}`,
-          onPress: () => router.push(PLAN_ADD_ROUTE[provider]),
+          onPress: () => router.push(planRoute(provider)),
         },
         { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey },
         ...(takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)

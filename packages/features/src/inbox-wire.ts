@@ -1229,6 +1229,8 @@ export function inboxAnswerMessage(
   return answerLines(inboxHeardMessage(item, answerWords(replyAnswered(reply, todo))), reply, todo);
 }
 
+const CHAT_ANSWER_LEAD = "Answering your ask";
+
 export function chatAnswerMessage(
   item: Pick<InboxItem, "title">,
   reply: InboxReply,
@@ -1237,10 +1239,16 @@ export function chatAnswerMessage(
   const title = item.title.replace(/\s+/gu, " ").trim();
 
   return answerLines(
-    `Answering your ask "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
+    `${CHAT_ANSWER_LEAD} "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
     reply,
     todo,
   );
+}
+
+export function chatAnswerSaid(message: string): string | undefined {
+  const [header, ...said] = message.split("\n\n");
+
+  return header?.startsWith(`${CHAT_ANSWER_LEAD} "`) === true ? said.join("\n\n") : undefined;
 }
 
 export function chatClosedMessage(item: Pick<InboxItem, "title">, note: string): string {
