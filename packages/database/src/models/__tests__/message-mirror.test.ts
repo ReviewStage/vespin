@@ -106,6 +106,7 @@ it.layer(getTestDB())("the message mirror", (it) => {
         awaits: turnId,
         external: null,
       };
+
       expect(yield* mirrored).toEqual(streaming);
 
       yield* sql`update messages set revision = 3, finished_at = now(), sender_agent_id = ${randomUUID()}, awaits_turn_id = ${randomUUID()} where id = ${id}`;
@@ -204,6 +205,7 @@ it.layer(getTestDB())("the message mirror", (it) => {
         addressee: guest,
         before: null,
       };
+
       expect(yield* copies).toEqual([comment, reply]);
 
       yield* writeManagerChatMessage(
