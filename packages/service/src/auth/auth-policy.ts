@@ -46,8 +46,6 @@ export function memberMcpClientDiscovery(
   return { fetchClientMetadataResource, metadataProfile: MCP_METADATA_PROFILE };
 }
 
-export const AUTH_RATE_LIMIT = { enabled: true, storage: "database" } as const;
-
 export const CLIENT_ADDRESS_HEADERS = ["x-real-ip", "x-forwarded-for"] as const;
 
 export const GITHUB_SIGN_IN = {
