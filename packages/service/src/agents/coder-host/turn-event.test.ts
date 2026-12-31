@@ -17,10 +17,12 @@ import {
   takeRelayedLine,
 } from "@repo/database/testing";
 import { agentMessageReplyLine } from "@repo/features/agent-wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
 import { COMMAND_ROUTE } from "./harness-commands.js";
+import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { envelopedLine } from "./turn-event.js";
 
 const CLOCK = { now: Date.parse("2026-12-31T01:27:09Z"), timeZone: "America/New_York" };
@@ -163,27 +165,38 @@ it.layer(getTestDB())("what a Manager's turn says started it", (it) => {
     }),
   );
 
-  it.effect("tells a wakeup it booked for itself and an automation from an agent's message", () =>
-    Effect.gen(function* () {
-      const { manager, turnId } = yield* opened;
-      yield* takeRelayedLine(targetOf(manager), { sender: manager.id, turnId, origins: [] });
-      const wakeup = yield* newestLine(manager);
+  it.effect(
+    "tells a wakeup it booked for itself, its introduction, and an automation from an agent's message",
+    () =>
+      Effect.gen(function* () {
+        const { manager, turnId } = yield* opened;
+        yield* takeRelayedLine(targetOf(manager), { sender: manager.id, turnId, origins: [] });
+        const wakeup = yield* newestLine(manager);
 
-      expect(yield* eventOfLine(manager, wakeup)).toBe(
-        `<event kind="timer" id="${wakeup}" from="none">`,
-      );
+        expect(yield* eventOfLine(manager, wakeup)).toBe(
+          `<event kind="timer" id="${wakeup}" from="none">`,
+        );
 
-      const automationId = randomUUID();
-      yield* takeAutomationLine(targetOf(manager), {
-        automation: "Nightly",
-        automationId,
-        turnId,
-        origins: [],
-      });
+        const lineId = sentLineId(MANAGER_INTRO_KEY);
+        yield* takeRelayedLine(targetOf(manager), {
+          sender: manager.id,
+          turnId,
+          origins: [],
+          lineId,
+        });
+        expect(yield* eventOfLine(manager, lineId)).toBe('<event kind="app" sender="Vespin">');
 
-      expect(yield* eventOfLine(manager, yield* newestLine(manager))).toBe(
-        `<event kind="automation" id="${automationId}" from="none">`,
-      );
-    }),
+        const automationId = randomUUID();
+        yield* takeAutomationLine(targetOf(manager), {
+          automation: "Nightly",
+          automationId,
+          turnId,
+          origins: [],
+        });
+
+        expect(yield* eventOfLine(manager, yield* newestLine(manager))).toBe(
+          `<event kind="automation" id="${automationId}" from="none">`,
+        );
+      }),
   );
 });

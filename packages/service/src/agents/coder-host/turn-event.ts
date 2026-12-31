@@ -14,11 +14,13 @@ import { answeredAsk, answerWords, chatAnswerSaid } from "@repo/features/inbox-w
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { taskKey } from "@repo/features/workspace-key";
+import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option } from "effect";
 import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import type { TurnClock } from "../agent-runtime/standing-context.js";
 import { workspaceNamingOf, workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { COMMAND_ROUTE, type CommandRoute } from "./harness-commands.js";
+import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import {
   type AskAnswerShown,
   blocksWithoutEnvelopeTags,
@@ -33,6 +35,8 @@ type EventEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 const FORMER_MEMBER = "A former member";
 
 const GITHUB_NAME = "GitHub";
+
+const INTRODUCTION_LINE = sentLineId(MANAGER_INTRO_KEY);
 
 const APP_EVENT: TurnEvent = { kind: TURN_EVENT.APP, sender: PRODUCT_NAME };
 
@@ -131,7 +135,9 @@ const eventOf = (agent: Agent, line: LineCause): EventEffect<TurnEvent> => {
     case MESSAGE_SENDER.SLACK:
       return memberEvent(agent, line);
     case MESSAGE_SENDER.AGENT:
-      if (line.senderAgentId === null) return Effect.succeed(APP_EVENT);
+      if (line.senderAgentId === null || line.clientId === INTRODUCTION_LINE) {
+        return Effect.succeed(APP_EVENT);
+      }
 
       return bookedItself(agent, line)
         ? Effect.succeed({ kind: TURN_EVENT.TIMER, id: line.clientId, from: FROM_MESSAGE_NONE })
