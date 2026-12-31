@@ -25,6 +25,7 @@ import {
 } from "@repo/features/page-wire";
 import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -33,7 +34,8 @@ import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
-import { memory } from "../../schemas/memory.js";
+import { memory, memoryRecall } from "../../schemas/memory.js";
+import { messages } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -122,6 +124,35 @@ import {
 import { readPageById, writePage } from "../task-pages.js";
 import { saveDescriptionText } from "../task-store.js";
 import { markThreadUnread, readThreadMarks } from "../thread-reads.js";
+
+const openLine = (userId: string, agentId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [agent] = yield* db
+      .select({ conversationId: agentTable.conversationId })
+      .from(agentTable)
+      .where(eq(agentTable.id, agentId));
+
+    assert.ok(agent !== undefined);
+
+    const [line] = yield* db
+      .insert(messages)
+      .values({
+        userId,
+        conversationId: agent.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.USER,
+        parts: [{ type: "text", text: "Deploy it." }],
+        placedAt: new Date(0),
+      })
+      .returning({ id: messages.id });
+
+    assert.ok(line !== undefined);
+
+    return line.id;
+  });
 
 it.layer(getTestDB())(
   "a description's notes, a Manager's chat, and a workspace's memory, which no account outside them reads or writes",
@@ -1883,7 +1914,7 @@ it.layer(getTestDB())(
               .where(eq(agentTable.id, agentId));
 
             assert.ok(agent !== undefined && agent.taskId !== null);
-            const line = randomUUID();
+            const line = yield* openLine(owner, agentId);
 
             const agents = keptId(
               yield* rememberMemory(yield* memberDb(owner), workspaceId, DEPLOYS, undefined, {
@@ -2208,7 +2239,13 @@ it.layer(getTestDB())(
           ),
         );
 
-        return { owner, workspaceId, source: { agentId, messageId: randomUUID() }, deploys, tests };
+        return {
+          owner,
+          workspaceId,
+          source: { agentId, messageId: yield* openLine(owner, agentId) },
+          deploys,
+          tests,
+        };
       });
 
       it.effect("no workspace logs a recall of another's memory, nor reads another's recalls", () =>
@@ -2228,6 +2265,40 @@ it.layer(getTestDB())(
             recalls30d: 1,
             lastRecalledAt: recalledAt,
           });
+        }),
+      );
+
+      it.effect("a deleted message takes its recalls with it, and leaves its memories", () =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+          const { owner, workspaceId, source, deploys } = yield* openRecalling;
+
+          const kept = keptId(
+            yield* rememberMemory(
+              yield* memberDb(owner),
+              workspaceId,
+              "Releases are cut on Fridays.",
+              undefined,
+              source,
+            ),
+          );
+
+          yield* logMemoryRecalls(workspaceId, [deploys], source);
+          yield* logMemoryRecalls(workspaceId, [deploys], { ...source, messageId: null });
+          yield* db.delete(messages).where(eq(messages.id, source.messageId));
+
+          const recalls = yield* db
+            .select({ messageId: memoryRecall.messageId })
+            .from(memoryRecall)
+            .where(eq(memoryRecall.memoryId, deploys));
+
+          const memories = yield* db
+            .select({ agentId: memory.agentId, messageId: memory.messageId })
+            .from(memory)
+            .where(eq(memory.id, kept));
+
+          assert.deepEqual(recalls, [{ messageId: null }]);
+          assert.deepEqual(memories, [{ agentId: source.agentId, messageId: null }]);
         }),
       );
     });
