@@ -9,11 +9,12 @@ import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
-import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
 import { agentQueue } from "@repo/database/schemas/agent-queue";
 import { oauthClient, user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
+import { message, thread } from "@repo/database/schemas/message";
 import { messagePart } from "@repo/database/schemas/message-part";
+import { AGENT_LINE_ID, betweenAgents, reaction } from "@repo/database/schemas/reaction";
 import { conversations, messages, standingLine, turns } from "@repo/database/schemas/storage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -80,8 +81,8 @@ const TURN_CHANGED = sql`greatest(
 )`;
 
 const REACTIONS_FINGERPRINT = sql<string>`md5(string_agg(
-  ${agentMessageReaction.lineId} || '|' || ${agentMessageReaction.reactorAgentId} || '|' || ${agentMessageReaction.kind},
-  ',' order by ${agentMessageReaction.lineId} collate "C", ${agentMessageReaction.reactorAgentId}, ${agentMessageReaction.kind} collate "C"
+  ${AGENT_LINE_ID} || '|' || ${reaction.reactorAgentId} || '|' || ${reaction.kind},
+  ',' order by ${AGENT_LINE_ID} collate "C", ${reaction.reactorAgentId}, ${reaction.kind} collate "C"
 ))`;
 
 const STOPPED = sql<number>`count(${turns.cancelRequestedAt})::int`;
@@ -517,6 +518,17 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         ),
   );
 
+  const reachedAgent = queryBuilder
+    .select({ id: agentTable.id })
+    .from(agentTable)
+    .where(
+      and(
+        eq(agentTable.conversationId, conversationId),
+        ownedBy(agentTable.userId, userId),
+        reached,
+      ),
+    );
+
   const reactions = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.reactions,
     {
@@ -530,21 +542,10 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
     (selection) =>
       queryBuilder
         .select(selection)
-        .from(agentMessageReaction)
-        .innerJoin(
-          agentTable,
-          or(
-            eq(agentTable.id, agentMessageReaction.senderAgentId),
-            eq(agentTable.id, agentMessageReaction.reactorAgentId),
-          ),
-        )
-        .where(
-          and(
-            eq(agentTable.conversationId, conversationId),
-            ownedBy(agentTable.userId, userId),
-            reached,
-          ),
-        )
+        .from(reaction)
+        .innerJoin(message, eq(message.id, reaction.messageId))
+        .innerJoin(thread, eq(thread.id, message.threadId))
+        .where(betweenAgents(sql`(${reachedAgent})`))
         .having(sql`count(*) > 0`),
   );
 

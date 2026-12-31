@@ -47,5 +47,5 @@ The hosted store's schema, queries, and migrations.
   `message_part` under the same id. Nothing reads the two tables yet.
 - `reaction` holds a copy of `agent_message_reaction`, `manager_chat_reaction`,
   and `description_comment_reaction`, each on its `message` row, written by the
-  `reaction_mirror_*` triggers. Write to those three, never to `reaction`.
-  Nothing reads it yet.
+  `reaction_mirror_*` triggers. Write to those three, whose Sync topics wake the
+  live reads, and read `reaction`.

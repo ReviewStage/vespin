@@ -1,12 +1,14 @@
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, asc, desc, eq, exists, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
+import { message, thread } from "../schemas/message.js";
+import { AGENT_LINE_ID, betweenAgents, reaction } from "../schemas/reaction.js";
 import { messages, standingLine } from "../schemas/storage.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
@@ -124,28 +126,27 @@ const findGiven = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          lineId: agentMessageReaction.lineId,
-          kind: agentMessageReaction.kind,
-          emoji: agentMessageReaction.emoji,
-          reactorAgentId: agentMessageReaction.reactorAgentId,
+          lineId: AGENT_LINE_ID,
+          kind: reaction.kind,
+          emoji: reaction.emoji,
+          reactorAgentId: reactor.id,
           reactorTitle: reactor.title,
           reactorModel: reactor.model,
           reactorFace: reactor.face,
         })
-        .from(agentMessageReaction)
-        .innerJoin(reactor, eq(reactor.id, agentMessageReaction.reactorAgentId))
+        .from(reaction)
+        .innerJoin(message, eq(message.id, reaction.messageId))
+        .innerJoin(thread, eq(thread.id, message.threadId))
+        .innerJoin(reactor, eq(reactor.id, reaction.reactorAgentId))
         .where(
           and(
-            or(
-              eq(agentMessageReaction.senderAgentId, agentId),
-              eq(agentMessageReaction.reactorAgentId, agentId),
-            ),
-            lineIds === undefined ? undefined : inArray(agentMessageReaction.lineId, [...lineIds]),
+            betweenAgents(sql`${agentId}::uuid`),
+            lineIds === undefined ? undefined : inArray(message.clientKey, [...lineIds]),
             agentSeenBy(readerId, agentId),
-            agentSeenBy(readerId, agentMessageReaction.reactorAgentId),
+            agentSeenBy(readerId, reactor.id),
           ),
         )
-        .orderBy(asc(agentMessageReaction.createdAt), asc(agentMessageReaction.reactorAgentId)),
+        .orderBy(asc(reaction.createdAt), asc(reaction.reactorAgentId)),
     ),
 });
 

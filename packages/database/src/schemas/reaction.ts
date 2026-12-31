@@ -1,9 +1,10 @@
-import { sql } from "drizzle-orm";
+import { and, eq, or, type SQL, sql } from "drizzle-orm";
 import { check, index, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { MESSAGE_THREAD_KIND } from "../message-vocabulary.js";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
-import { message } from "./message.js";
+import { message, thread } from "./message.js";
 
 export const reaction = pgTable(
   "reaction",
@@ -37,3 +38,15 @@ export const reaction = pgTable(
     check("reaction_kind", sql`${table.kind} <> '' and ${table.emoji} <> ''`),
   ],
 );
+
+export const AGENT_LINE_ID = sql<string>`${message.clientKey}`;
+
+export function betweenAgents(agent: SQL): SQL | undefined {
+  return and(
+    eq(thread.kind, MESSAGE_THREAD_KIND.TRANSCRIPT),
+    or(
+      eq(reaction.reactorAgentId, agent),
+      sql`${reaction.messageId} = any(array(select sent.id from ${message} as sent where sent.author_agent_id = ${agent}))`,
+    ),
+  );
+}

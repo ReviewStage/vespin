@@ -9,7 +9,7 @@ import {
   SLACK_AUTHOR_NAME,
 } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
-import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { reaction } from "@repo/database/schemas/reaction";
 import {
   slackAgentThread,
   slackChatMessage,
@@ -35,9 +35,7 @@ const REACTION_ORDER = sql`array[${sql.join(
   sql`, `,
 )}]`;
 
-const REACTION_OF_ROW = sql`(${managerChatReaction.inboxMessageId} = ${inboxMessage.id}
-  or (${managerChatReaction.agentId} = ${chatColumns.agentId}
-    and ${managerChatReaction.messageId} = ${chatColumns.id}))`;
+const REACTION_OF_ROW = sql`${reaction.messageId} = ${inboxMessage.id}`;
 
 const REACTION_LIST = {
   KINDS: "kind",
@@ -54,14 +52,14 @@ function reactionListOf<Value>(
     select ${sql.identifier(field)}
     from (
       select
-        ${managerChatReaction.kind} as kind,
+        ${reaction.kind} as kind,
         count(*)::int as count,
-        coalesce(bool_or(${managerChatReaction.reactorUserId} = ${userId}), false) as reacted,
-        min(${managerChatReaction.emoji}) as emoji,
-        min(${managerChatReaction.createdAt}) as given_at
-      from ${managerChatReaction}
+        coalesce(bool_or(${reaction.reactorUserId} = ${userId}), false) as reacted,
+        min(${reaction.emoji}) as emoji,
+        min(${reaction.createdAt}) as given_at
+      from ${reaction}
       where ${REACTION_OF_ROW}
-      group by ${managerChatReaction.kind}
+      group by ${reaction.kind}
     ) as given
     order by array_position(${REACTION_ORDER}, given.kind), given.given_at, given.kind
   )`;
@@ -78,19 +76,18 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
     select ${sql.identifier(field)}
     from (
       select
-        ${managerChatReaction.kind} as kind,
+        ${reaction.kind} as kind,
         coalesce(${user.name}, ${agentTable.title}, '') as name,
-        coalesce(${managerChatReaction.reactorUserId}, '') as user_id,
+        coalesce(${reaction.reactorUserId}, '') as user_id,
         row_number() over (
-          partition by ${managerChatReaction.kind}
-          order by ${managerChatReaction.createdAt}, ${managerChatReaction.reactorUserId} nulls first
+          partition by ${reaction.kind}
+          order by ${reaction.createdAt}, ${reaction.reactorUserId} nulls first
         ) as place
-      from ${managerChatReaction}
-      left join ${user} on ${user.id} = ${managerChatReaction.reactorUserId}
-      left join ${agentTable} on ${agentTable.id} = ${managerChatReaction.agentId}
-        and ${managerChatReaction.reactorUserId} is null
+      from ${reaction}
+      left join ${user} on ${user.id} = ${reaction.reactorUserId}
+      left join ${agentTable} on ${agentTable.id} = ${reaction.reactorAgentId}
       where ${REACTION_OF_ROW}
-        and ${managerChatReaction.reactorUserId} is distinct from ${userId}
+        and ${reaction.reactorUserId} is distinct from ${userId}
     ) as giver
     where giver.place <= ${sql.raw(String(MANAGER_CHAT_REACTION_NAMES))}
     order by giver.kind, giver.place
