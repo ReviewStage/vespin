@@ -51,8 +51,11 @@ env:
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "invite-flow.webm, \\d+:\\d\\d"
+      ELEMENT: "invite-flow.webm.*"
       BESIDE: ${FLOATING_TABS}
+- extendedWaitUntil:
+    visible: "invite-flow.webm, \\d+:\\d\\d"
+    timeout: 15000
 - tapOn: "invite-flow.webm, \\d+:\\d\\d"
 - extendedWaitUntil:
     visible:
