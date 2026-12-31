@@ -426,6 +426,10 @@ function backgroundsOn(): void {
   onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
 }
 
+function photoTile(label: string): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+}
+
 async function choosePhoto(file: File): Promise<void> {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
 
@@ -436,11 +440,10 @@ async function choosePhoto(file: File): Promise<void> {
 
 test("a manager's background row is drawn only with its flag on", () => {
   drawBody({});
-  expect(buttonNamed("Upload photo")).toBeUndefined();
+  expect(photoTile("Add photo")).toBeNull();
 
   act(() => backgroundsOn());
-  expect(buttonNamed("Upload photo")).toBeDefined();
-  expect(buttonNamed("Remove")).toBeUndefined();
+  expect(photoTile("Add photo")).not.toBeNull();
 });
 
 test("a chosen photo goes straight to storage and is then kept as the manager's background", async () => {
@@ -514,10 +517,10 @@ test.each([
   await choosePhoto(file);
 
   await vi.waitFor(() => expect(document.body.textContent).toContain(words));
-  expect(buttonNamed("Upload photo")?.disabled).toBe(false);
+  expect(photoTile("Add photo")?.disabled).toBe(false);
 });
 
-test("a manager's photo is previewed from its own route and Remove clears it", async () => {
+test("a manager's photo is previewed from its own route and deleted only once confirmed", async () => {
   backgroundsOn();
 
   const sent = photoActs({
@@ -539,7 +542,15 @@ test("a manager's photo is previewed from its own route and Remove clears it", a
     },
   ]);
 
-  await press("Remove");
+  await act(async () => photoTile("Change photo")?.click());
+  await vi.waitFor(() => expect(menuItem("Replace photo")).toBeDefined());
+  await act(async () => menuItem("Delete photo")?.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Delete this background photo?"),
+  );
+  expect(sent).toHaveLength(1);
+
+  await press("Delete photo");
   await vi.waitFor(() =>
     expect(sent[1]).toEqual({
       kind: ACT_KIND.AGENTS_MANAGER_CHANGE,

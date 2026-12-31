@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { CameraIcon, ImageUpIcon } from "../../icons/icons.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
@@ -18,36 +19,45 @@ const PHOTO_WORDS = {
   DELETE: "Delete photo",
 } as const;
 
+export const PHOTO_TILE_SIZE = {
+  AVATAR: "avatar",
+  WIDE: "wide",
+} as const;
+
+export type PhotoTileSize = (typeof PHOTO_TILE_SIZE)[keyof typeof PHOTO_TILE_SIZE];
+
+const SIZE_CLASS = {
+  [PHOTO_TILE_SIZE.AVATAR]: "size-avatar-card rounded-avatar-tile data-[blank=true]:bg-well",
+  [PHOTO_TILE_SIZE.WIDE]: "h-16 w-24 rounded-control",
+} as const satisfies Record<PhotoTileSize, string>;
+
 const TILE =
-  "ui-photo-pick group/photo relative m-0 inline-flex size-avatar-card flex-none items-center justify-center overflow-hidden rounded-avatar-tile border-0 bg-transparent p-0 text-muted-foreground cursor-press disabled:cursor-default disabled:opacity-disabled data-[blank=true]:border data-[blank=true]:border-dashed data-[blank=true]:border-border-strong data-[blank=true]:bg-well [&_svg]:size-control-icon pointer-coarse:overflow-visible pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
+  "ui-photo-pick group/photo relative m-0 inline-flex flex-none items-center justify-center overflow-hidden border-0 bg-transparent p-0 text-muted-foreground cursor-press disabled:cursor-default disabled:opacity-disabled data-[blank=true]:border data-[blank=true]:border-dashed data-[blank=true]:border-border-strong [&_svg]:size-control-icon pointer-coarse:overflow-visible pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
 
 const OVER =
-  "ui-photo-pick-over absolute inset-0 flex items-center justify-center rounded-avatar-tile bg-veil text-on-veil opacity-0 transition-opacity duration-(--ui-duration-hover) ease-plain group-hover/photo:opacity-100 group-focus-visible/photo:opacity-100";
+  "ui-photo-pick-over absolute inset-0 flex items-center justify-center rounded-held bg-veil text-on-veil opacity-0 transition-opacity duration-(--ui-duration-hover) ease-plain group-hover/photo:opacity-100 group-focus-visible/photo:opacity-100";
 
-export function PhotoPick({
-  name,
-  unnamed,
-  id,
-  photo,
+export function PhotoTile({
+  size,
+  set,
   picker,
   onRemove,
   disabled = false,
   uploading = false,
+  children,
 }: {
-  name: string;
-  unnamed: string;
-  id?: string | undefined;
-  photo: string | undefined;
+  size: PhotoTileSize;
+  set: boolean;
   picker: FilePicker;
   onRemove?: (() => void) | undefined;
   disabled?: boolean | undefined;
   uploading?: boolean | undefined;
+  children?: ReactNode;
 }): React.JSX.Element {
-  const named = name.trim();
-  const blank = named === "" && photo === undefined;
+  const blank = children === undefined;
   const choosing = onRemove !== undefined;
   const menu = useMenu(choosing);
-  const label = photo === undefined && !choosing ? PHOTO_WORDS.ADD : PHOTO_WORDS.CHANGE;
+  const label = set ? PHOTO_WORDS.CHANGE : PHOTO_WORDS.ADD;
   const press = choosing ? menu.trigger() : { onClick: picker.open };
 
   return (
@@ -55,7 +65,7 @@ export function PhotoPick({
       <Tooltip label={label}>
         <button
           type="button"
-          className={TILE}
+          className={`${TILE} ${SIZE_CLASS[size]}`}
           aria-label={label}
           aria-busy={uploading ? true : undefined}
           disabled={disabled || uploading}
@@ -66,16 +76,7 @@ export function PhotoPick({
             <CameraIcon aria-hidden="true" />
           ) : (
             <>
-              <ReplayPrivate>
-                <Avatar
-                  name={named === "" ? unnamed : named}
-                  {...(id === undefined ? {} : { id })}
-                  src={photo}
-                  size={AVATAR_SIZE.CARD}
-                  outline={AVATAR_OUTLINE.TILE}
-                  decorative
-                />
-              </ReplayPrivate>
+              {children}
               <span className={OVER} aria-hidden="true">
                 <CameraIcon />
               </span>
@@ -106,5 +107,47 @@ export function PhotoPick({
       )}
       {picker.input}
     </>
+  );
+}
+
+export function PhotoPick({
+  name,
+  unnamed,
+  id,
+  photo,
+  onRemove,
+  ...tile
+}: {
+  name: string;
+  unnamed: string;
+  id?: string | undefined;
+  photo: string | undefined;
+  picker: FilePicker;
+  onRemove?: (() => void) | undefined;
+  disabled?: boolean | undefined;
+  uploading?: boolean | undefined;
+}): React.JSX.Element {
+  const named = name.trim();
+
+  return (
+    <PhotoTile
+      {...tile}
+      size={PHOTO_TILE_SIZE.AVATAR}
+      set={photo !== undefined || onRemove !== undefined}
+      onRemove={onRemove}
+    >
+      {named === "" && photo === undefined ? undefined : (
+        <ReplayPrivate>
+          <Avatar
+            name={named === "" ? unnamed : named}
+            {...(id === undefined ? {} : { id })}
+            src={photo}
+            size={AVATAR_SIZE.CARD}
+            outline={AVATAR_OUTLINE.TILE}
+            decorative
+          />
+        </ReplayPrivate>
+      )}
+    </PhotoTile>
   );
 }
