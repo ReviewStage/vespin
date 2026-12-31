@@ -24,7 +24,7 @@ import {
   openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
-import { deleteAgent } from "../agent-store.js";
+import { deleteAgent, discardAgent } from "../agent-store.js";
 import { deletingCommentThreads, threadsOnInboxMessage } from "../comment-thread-delete.js";
 import { DESCRIPTION_COMMENT_OUTCOME } from "../comment-thread-writes.js";
 import { actOnCommentThread, markCommentThread } from "../comment-threads.js";
@@ -206,6 +206,10 @@ it.layer(getTestDB())("a deleted comment thread's read marks", (it) => {
       const ofItem = yield* openManagerAgent(team.owner, team.workspace);
       const held = yield* pictureInInbox({ ...team, manager: ofItem });
       yield* forgotten(team, held.picture, deleteConversations([ofItem.conversationId]));
+
+      const unstarted = yield* openManagerAgent(team.owner, team.workspace);
+      const posted = yield* pictureInInbox({ ...team, manager: unstarted });
+      yield* forgotten(team, posted.picture, discardAgent(team.owner, unstarted.id));
     }),
   );
 

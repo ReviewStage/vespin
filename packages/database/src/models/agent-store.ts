@@ -133,7 +133,11 @@ import {
   storedAttachmentColumns,
 } from "./attachment-body.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
-import { deletingCommentThreads, threadsInConversations } from "./comment-thread-delete.js";
+import {
+  deletingCommentThreads,
+  threadsInAgentInbox,
+  threadsInConversations,
+} from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import type { ServedPicture } from "./conversation-pictures.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
@@ -2808,7 +2812,10 @@ export function createAgent(
 export function discardAgent(userId: string, agentId: string): AgentStoreEffect<boolean> {
   return deletingAttachments(
     Effect.gen(function* () {
-      const [deleted] = yield* deleteAgentRow({ userId, agentId });
+      const [deleted] = yield* deletingCommentThreads(
+        threadsInAgentInbox({ id: agentId }),
+        deleteAgentRow({ userId, agentId }),
+      );
 
       if (deleted === undefined) return false;
       yield* deleteSectionEntries({ agentIds: [agentId] });

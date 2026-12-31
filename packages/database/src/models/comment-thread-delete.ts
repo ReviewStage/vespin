@@ -34,6 +34,10 @@ export function threadsInConversations(conversationIds: readonly string[]): SQL 
   );
 }
 
+export function threadsInAgentInbox(agent: { readonly id: string }): SQL {
+  return eq(inboxItem.agentId, agent.id);
+}
+
 export function threadsInInboxOf({ userId }: { readonly userId: string }): SQL {
   return eq(inboxItem.userId, userId);
 }
