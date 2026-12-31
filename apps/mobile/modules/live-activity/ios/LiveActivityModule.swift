@@ -44,14 +44,11 @@ private struct CallPress {
 
 public final class LiveActivityModule: Module {
   private static let callPressed = Notification.Name("dev.vespin.live-activity.call-press")
-  private static let tokensKey = "dev.vespin.live-activity.tokens"
-  private static let sentTokensKey = "dev.vespin.live-activity.sent-tokens"
   private static let activityTokenPath = "/api/account/live-activities/activity-token"
 
   private var listening: Set<String> = []
   private var startToken: String?
-  private var activityTokens: [String: String] = [:]
-  private var sentTokens: Set<String> = []
+  private var activityTokens = ActivityTokens()
   private var superseded: Set<String> = []
   private var watchers: [Task<Void, Never>] = []
   private var followed: Set<String> = []
@@ -128,7 +125,7 @@ public final class LiveActivityModule: Module {
     OnStartObserving("onActivityToken") {
       Task { @MainActor in
         self.listening.insert("onActivityToken")
-        for (_, token) in self.activityTokens { self.sendEvent("onActivityToken", ["token": token]) }
+        for (_, token) in self.activityTokens.held { self.sendEvent("onActivityToken", ["token": token]) }
       }
     }
 
@@ -319,10 +316,9 @@ public final class LiveActivityModule: Module {
     guard let kept else { return }
     for older in activities where older.id != kept.id {
       superseded.insert(older.id)
-      activityTokens[older.id] = nil
+      activityTokens.drop(older.id)
       Task { await older.end(nil, dismissalPolicy: .immediate) }
     }
-    keepTokens()
   }
 
   @MainActor private func took(startToken token: String) {
@@ -332,15 +328,13 @@ public final class LiveActivityModule: Module {
 
   @MainActor private func took(activity id: String, token: String) {
     guard !superseded.contains(id) else { return }
-    activityTokens[id] = token
-    keepTokens()
+    activityTokens.hold(token, for: id)
     sendUnsentTokens()
     if listening.contains("onActivityToken") { sendEvent("onActivityToken", ["token": token]) }
   }
 
   @MainActor private func ended(activity id: String) {
-    let token = activityTokens.removeValue(forKey: id)
-    keepTokens()
+    let token = activityTokens.drop(id)
     if superseded.remove(id) != nil { return }
     if listening.contains("onActivityEnded") { sendEvent("onActivityEnded", ["token": token]) }
   }
@@ -364,21 +358,11 @@ public final class LiveActivityModule: Module {
   }
 
   @MainActor private func restoreTokens() {
-    let kept = UserDefaults.standard.dictionary(forKey: Self.tokensKey) as? [String: String] ?? [:]
-    let standing = Set(Activity<AgentsActivityAttributes>.activities.map(\.id))
-    activityTokens = kept.filter { standing.contains($0.key) }
-    sentTokens = Set(UserDefaults.standard.stringArray(forKey: Self.sentTokensKey) ?? [])
-    keepTokens()
-  }
-
-  @MainActor private func keepTokens() {
-    sentTokens.formIntersection(activityTokens.values)
-    UserDefaults.standard.set(activityTokens, forKey: Self.tokensKey)
-    UserDefaults.standard.set(Array(sentTokens), forKey: Self.sentTokensKey)
+    activityTokens.restore(standing: Set(Activity<AgentsActivityAttributes>.activities.map(\.id)))
   }
 
   @MainActor private func sendUnsentTokens() {
-    for token in activityTokens.values where !sentTokens.contains(token) {
+    for token in activityTokens.unsent {
       send(activityToken: token)
     }
   }
@@ -396,10 +380,7 @@ public final class LiveActivityModule: Module {
     }
     Task {
       let answer = try? await URLSession.shared.data(for: request)
-      if let status = (answer?.1 as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) {
-        sentTokens.insert(token)
-        keepTokens()
-      }
+      activityTokens.answered(token, status: (answer?.1 as? HTTPURLResponse)?.statusCode)
       application.endBackgroundTask(background)
     }
   }
