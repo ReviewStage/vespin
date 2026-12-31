@@ -59,13 +59,16 @@ FROM "agent_boot"
 WHERE "agent_boot"."agent_id" = "agent"."id" AND "agent"."boot_state" IS NULL;
 --> statement-breakpoint
 -- Until the release before is replaced, a boot it moves in "agent_boot" moves on the agent too. Without this, a boot copied
--- while starting would stay so, and this release would fail it at its deadline. Dropped with the table.
+-- while starting would stay so, and this release would fail it at its deadline. Once this release has moved a boot, what the
+-- table says of it no longer counts. Dropped with the table.
 CREATE OR REPLACE FUNCTION "agent_boot_mirror"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-	IF TG_OP = 'DELETE' THEN
-		UPDATE "agent" SET "boot_state" = NULL WHERE "id" = OLD."agent_id";
+	IF TG_OP = 'INSERT' THEN
+		UPDATE "agent" SET "boot_state" = "agent_boot_state"(NEW) WHERE "id" = NEW."agent_id" AND "boot_state" IS NULL;
+	ELSIF TG_OP = 'UPDATE' THEN
+		UPDATE "agent" SET "boot_state" = "agent_boot_state"(NEW) WHERE "id" = NEW."agent_id" AND "boot_state" = "agent_boot_state"(OLD);
 	ELSE
-		UPDATE "agent" SET "boot_state" = "agent_boot_state"(NEW) WHERE "id" = NEW."agent_id";
+		UPDATE "agent" SET "boot_state" = NULL WHERE "id" = OLD."agent_id" AND "boot_state" = "agent_boot_state"(OLD);
 	END IF;
 	RETURN NULL;
 END

@@ -13,7 +13,7 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "../../testing/index.js";
-import { agentBootOf, beginAgentBoot } from "../agent-boot-store.js";
+import { agentBootOf, beginAgentBoot, failAgentBoot } from "../agent-boot-store.js";
 
 const MIGRATION = "20261231180555_agent_boot_state";
 
@@ -68,6 +68,23 @@ it.layer(getTestDB())("a boot the release before writes in agent_boot", (it) => 
       yield* sql`delete from agent_boot where agent_id = ${agentId}`;
       assert.deepEqual(yield* agentBootOf(agentId), Option.none());
       assert.deepEqual(yield* agentBootOf(beside), Option.none());
+    }),
+  );
+
+  it.effect("changes nothing once this release has moved the boot", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const agentId = yield* openAgent;
+      yield* insertedBefore(agentId);
+      yield* failAgentBoot(agentId, BOOT_FAILURE.NO_RESPONSE, DEADLINE);
+      const failed = yield* agentBootOf(agentId);
+      assert.equal(Option.getOrThrow(failed).phase, BOOT_PHASE.FAILED);
+
+      yield* sql`update agent_boot set phase = ${BOOT_PHASE.READY} where agent_id = ${agentId}`;
+      assert.deepEqual(yield* agentBootOf(agentId), failed);
+
+      yield* sql`delete from agent_boot where agent_id = ${agentId}`;
+      assert.deepEqual(yield* agentBootOf(agentId), failed);
     }),
   );
 
