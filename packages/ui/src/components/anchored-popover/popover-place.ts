@@ -53,8 +53,9 @@ export function popoverPlace(input: {
   align: PopoverAlign;
   side?: PopoverSide | undefined;
   least?: number | undefined;
+  gap?: number | undefined;
 }): PopoverPlace {
-  const { anchor, room, align } = input;
+  const { anchor, room, align, gap = POPOVER_GAP } = input;
   const most = room.right - room.left - 2 * POPOVER_MARGIN;
   const width = Math.min(input.width, most);
   const low = room.left + POPOVER_MARGIN;
@@ -67,8 +68,8 @@ export function popoverPlace(input: {
 
   const fits = (left: number) => left >= low && left <= high;
   const left = fits(asked) ? asked : fits(other) ? other : clamp(asked, low, high);
-  const above = anchor.top - room.top - POPOVER_GAP - POPOVER_MARGIN;
-  const below = room.bottom - anchor.bottom - POPOVER_GAP - POPOVER_MARGIN;
+  const above = anchor.top - room.top - gap - POPOVER_MARGIN;
+  const below = room.bottom - anchor.bottom - gap - POPOVER_MARGIN;
   const wanted = input.side ?? POPOVER_SIDE.ABOVE;
 
   const [own, across, turned] =
@@ -80,7 +81,7 @@ export function popoverPlace(input: {
   const side = turns ? turned : wanted;
   const inset = align === POPOVER_ALIGN.START ? left - anchor.left : anchor.right - left - width;
   const open = side === POPOVER_SIDE.BELOW ? below : above;
-  const whole = room.bottom - room.top - POPOVER_GAP - 2 * POPOVER_MARGIN;
+  const whole = room.bottom - room.top - gap - 2 * POPOVER_MARGIN;
   const least = Math.min(input.least ?? 0, whole);
   const shift = open < least && input.height >= open ? least - open : 0;
 
