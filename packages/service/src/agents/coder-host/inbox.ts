@@ -144,7 +144,7 @@ export function askWords(words: string): string {
     "select takes concrete actions like Count it / Set it aside, not Yes/No; boolean takes only a true yes or no; more choices than select holds go in free text. " +
     "Never ask for a secret in a field, since answers enter your transcript; use do. " +
     "Any reply from the addressee closes the ask; if they asked a question instead, answer it and ask again. " +
-    "A thread holds one open ask: to ask more, combine every question in one ask with replaces set to the open ask's key. "
+    "A thread holds one open ask, "
   );
 }
 
@@ -173,6 +173,7 @@ const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   pictureWords({ pdf: true }) +
   "The reader never sees your transcript. " +
   askWords("body") +
+  "so to ask more, combine every question in one ask with replaces set to the open ask's key. " +
   "A post without ask is a note or a reply, and opens a settled thread again. " +
   "Every answer reaches you as a message. " +
   threadReachWords(slackOn) +
