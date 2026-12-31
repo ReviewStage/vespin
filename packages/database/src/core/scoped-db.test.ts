@@ -20,9 +20,9 @@ import { agentTable } from "../schemas/agent.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { organization } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
+import { COMMAND_FAMILY, commandTable } from "../schemas/command.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
-import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
@@ -527,8 +527,9 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       const { deviceId } = yield* openHost(own.userId);
       const id = randomUUID();
       const db = yield* Database;
-      yield* db.insert(deviceAgentRequest).values({
+      yield* db.insert(commandTable).values({
         id,
+        family: COMMAND_FAMILY.AGENT_REQUEST,
         agentId: own.agent,
         userId: own.userId,
         deviceId,

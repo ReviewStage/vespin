@@ -5,8 +5,8 @@ import {
   claimSandboxRequest,
   sandboxRequestsWaiting,
 } from "@repo/database/models/sandbox-request-store";
+import { commandTable } from "@repo/database/schemas/command";
 import { device } from "@repo/database/schemas/device";
-import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { deviceDb } from "@repo/database/testing";
 import { DEVICE_ARCH, type DeviceAgentObject } from "@repo/features/device-agent-wire";
 import {
@@ -142,9 +142,9 @@ const sealedOf = (id: string) =>
   Effect.map(
     Database.use((db) =>
       db
-        .select({ sealed: sandboxRequest.sealedArgs })
-        .from(sandboxRequest)
-        .where(eq(sandboxRequest.id, id)),
+        .select({ sealed: commandTable.sealedArgs })
+        .from(commandTable)
+        .where(eq(commandTable.id, id)),
     ),
     (rows) => rows[0]?.sealed ?? "",
   );

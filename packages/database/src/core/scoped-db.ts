@@ -25,10 +25,10 @@ import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
-import { COMMAND_FAMILY, type CommandFamily, commandTable } from "../schemas/command.js";
+import { type CommandFamily, commandTable } from "../schemas/command.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
-import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { deviceAgentLine } from "../schemas/device-agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -36,7 +36,6 @@ import { inboxMessage } from "../schemas/inbox-message.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationInstallation } from "../schemas/integration-installation.js";
 import { laterItem } from "../schemas/later-item.js";
-import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { memory } from "../schemas/memory.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
@@ -59,6 +58,7 @@ import {
 import {
   agentScope,
   automationScope,
+  commandScope,
   deviceScope,
   deviceWorkScope,
   itemScope,
@@ -207,26 +207,16 @@ function scopedDeviceReads(db: DatabaseClient, viewer: Viewer) {
         .select(fields)
         .from(deviceAgentLine)
         .where(and(deviceWorkScope(viewer, deviceAgentLine), where)),
-    selectDeviceRequests: <F extends SelectedFields>(fields: F, where?: SQL) =>
+    selectCommands: <F extends SelectedFields>(family: CommandFamily, fields: F, where?: SQL) =>
       db
         .select(fields)
-        .from(deviceAgentRequest)
-        .where(and(deviceWorkScope(viewer, deviceAgentRequest), where)),
-    selectSandboxRequests: <F extends SelectedFields>(fields: F, where?: SQL) =>
-      db
-        .select(fields)
-        .from(sandboxRequest)
-        .where(and(deviceWorkScope(viewer, sandboxRequest), where)),
+        .from(commandTable)
+        .where(and(commandScope(viewer, family), where)),
     selectHostSandboxes: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
         .from(hostSandboxTable)
         .where(and(deviceWorkScope(viewer, hostSandboxTable), where)),
-    selectMachineCommands: <F extends SelectedFields>(fields: F, where?: SQL) =>
-      db
-        .select(fields)
-        .from(machineCommand)
-        .where(and(selfScope(viewer, machineCommand.userId), where)),
     selectMachineAsks: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
@@ -261,58 +251,6 @@ function scopedCollectionReads(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
-function claimable(
-  family: CommandFamily,
-  queue: typeof deviceAgentRequest | typeof sandboxRequest | typeof machineCommand,
-  where: SQL | undefined,
-): SQL {
-  return inArray(
-    queue.id,
-    queryBuilder
-      .select({ id: queue.id })
-      .from(queue)
-      .innerJoin(commandTable, eq(commandTable.id, queue.id))
-      .where(
-        and(
-          where,
-          isNull(queue.claimedAt),
-          eq(commandTable.family, family),
-          isNull(commandTable.claimedAt),
-        ),
-      )
-      .for("update", { of: queue, skipLocked: true }),
-  );
-}
-
-function scopedClaims(db: DatabaseClient, viewer: Viewer) {
-  return {
-    claimDeviceRequests: (claimedAt: Date, where?: SQL) => {
-      const scoped = and(deviceWorkScope(viewer, deviceAgentRequest), where);
-
-      return db
-        .update(deviceAgentRequest)
-        .set({ claimedAt })
-        .where(and(scoped, claimable(COMMAND_FAMILY.AGENT_REQUEST, deviceAgentRequest, scoped)));
-    },
-    claimSandboxRequests: (claimedAt: Date, where?: SQL) => {
-      const scoped = and(deviceWorkScope(viewer, sandboxRequest), where);
-
-      return db
-        .update(sandboxRequest)
-        .set({ claimedAt })
-        .where(and(scoped, claimable(COMMAND_FAMILY.SANDBOX_REQUEST, sandboxRequest, scoped)));
-    },
-    claimMachineCommands: (claimedAt: Date, where?: SQL) => {
-      const scoped = and(selfScope(viewer, machineCommand.userId), where);
-
-      return db
-        .update(machineCommand)
-        .set({ claimedAt })
-        .where(and(scoped, claimable(COMMAND_FAMILY.MACHINE_COMMAND, machineCommand, scoped)));
-    },
-  };
-}
-
 function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   return {
     updateOwnDevices: (set: PgUpdateSetSource<typeof device>, where?: SQL) =>
@@ -325,21 +263,15 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .update(deviceAgentLine)
         .set(set)
         .where(and(deviceWorkScope(viewer, deviceAgentLine), where)),
-    updateDeviceRequests: (set: PgUpdateSetSource<typeof deviceAgentRequest>, where?: SQL) =>
+    updateCommands: (
+      family: CommandFamily,
+      set: PgUpdateSetSource<typeof commandTable>,
+      where?: SQL,
+    ) =>
       db
-        .update(deviceAgentRequest)
+        .update(commandTable)
         .set(set)
-        .where(and(deviceWorkScope(viewer, deviceAgentRequest), where)),
-    updateSandboxRequests: (set: PgUpdateSetSource<typeof sandboxRequest>, where?: SQL) =>
-      db
-        .update(sandboxRequest)
-        .set(set)
-        .where(and(deviceWorkScope(viewer, sandboxRequest), where)),
-    updateMachineCommands: (set: PgUpdateSetSource<typeof machineCommand>, where?: SQL) =>
-      db
-        .update(machineCommand)
-        .set(set)
-        .where(and(selfScope(viewer, machineCommand.userId), where)),
+        .where(and(commandScope(viewer, family), where)),
     updateMachineAsks: (set: PgUpdateSetSource<typeof machineCommandAsk>, where?: SQL) =>
       db
         .update(machineCommandAsk)
@@ -462,7 +394,6 @@ export type ScopedDatabase = ReturnType<typeof scopedReads> &
   ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedDeviceReads> &
   ReturnType<typeof scopedCollectionReads> &
-  ReturnType<typeof scopedClaims> &
   ReturnType<typeof scopedWrites> &
   ReturnType<typeof scopedRepositories> &
   ReturnType<typeof scopedInstallations> &
@@ -577,7 +508,6 @@ export function scopedDb(db: DatabaseClient) {
     ...scopedParentReads(db, viewer),
     ...scopedDeviceReads(db, viewer),
     ...scopedCollectionReads(db, viewer),
-    ...scopedClaims(db, viewer),
     ...scopedWrites(db, viewer),
     ...scopedRepositories(db, viewer),
     ...scopedInstallations(db, viewer),

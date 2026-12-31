@@ -1,11 +1,14 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { selfScope } from "@repo/database/core/scope";
-import { machineCommand } from "@repo/database/schemas/machine-command";
+import { COMMAND_FAMILY, commandTable } from "@repo/database/schemas/command";
 import { TOPIC } from "@repo/database/sync/notification";
-import { machineCommandSync } from "@repo/database/sync/tables";
+import { commandSync } from "@repo/database/sync/tables";
 import { MACHINE_COMMANDS_READ } from "@repo/features/machine-command-live";
-import { machineCommandKindsRead } from "@repo/features/machine-command-wire";
+import {
+  type MachineCommandKind,
+  machineCommandKindsRead,
+} from "@repo/features/machine-command-wire";
 import type { Viewer } from "@repo/wire";
 import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -18,13 +21,14 @@ interface CommandsParams {
   readonly device: string;
 }
 
-function commandScope({ kinds, device }: CommandsParams): SQL {
+function commandInScope({ kinds, device }: CommandsParams): SQL {
   return (
     and(
+      eq(commandTable.family, COMMAND_FAMILY.MACHINE_COMMAND),
       device === ""
-        ? isNull(machineCommand.deviceId)
-        : or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device)),
-      inArray(machineCommand.kind, machineCommandKindsRead(kinds)),
+        ? isNull(commandTable.deviceId)
+        : or(isNull(commandTable.deviceId), eq(commandTable.deviceId, device)),
+      inArray(commandTable.kind, machineCommandKindsRead(kinds)),
     ) ?? sql`false`
   );
 }
@@ -32,12 +36,12 @@ function commandScope({ kinds, device }: CommandsParams): SQL {
 function outOfScope(params: CommandsParams, moved: SyncMoved) {
   return liveStatementOf(
     queryBuilder
-      .select({ id: machineCommand.id })
-      .from(machineCommand)
+      .select({ id: commandTable.id })
+      .from(commandTable)
       .where(
         and(
-          liveKeysIn(machineCommand.id, moved.keys(machineCommandSync, machineCommand.id)),
-          not(commandScope(params)),
+          liveKeysIn(commandTable.id, moved.keys(commandSync, commandTable.id)),
+          not(commandInScope(params)),
         ),
       ),
   );
@@ -49,22 +53,22 @@ function commandsStatement(params: CommandsParams, viewer: Viewer, narrowed?: SQ
     {
       ordered: false,
       columns: {
-        id: machineCommand.id,
-        kind: machineCommand.kind,
-        command: columnAs<string>(machineCommand.command),
-        timeoutSeconds: machineCommand.timeoutSeconds,
+        id: commandTable.id,
+        kind: columnAs<MachineCommandKind>(commandTable.kind),
+        command: columnAs<string>(commandTable.command),
+        timeoutSeconds: columnAs<number>(commandTable.timeoutSeconds),
       },
-      instants: { queuedAt: machineCommand.queuedAt },
+      instants: { queuedAt: commandTable.createdAt },
     },
     (selection) =>
       queryBuilder
         .select(selection)
-        .from(machineCommand)
+        .from(commandTable)
         .where(
           and(
-            selfScope(viewer, machineCommand.userId),
-            commandScope(params),
-            isNull(machineCommand.result),
+            selfScope(viewer, commandTable.userId),
+            commandInScope(params),
+            isNull(commandTable.result),
             narrowed,
           ),
         ),
@@ -73,19 +77,19 @@ function commandsStatement(params: CommandsParams, viewer: Viewer, narrowed?: SQ
 
 export const machineCommandsRead = bindLiveRead(MACHINE_COMMANDS_READ, {
   scope: { of: LIVE_SCOPE.SELF },
-  reads: [machineCommandSync],
+  reads: [commandSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params, viewer) => ({ commands: commandsStatement(params, viewer) }),
   delta: {
     whole: [],
     anyTopic: [],
-    own: { commands: machineCommandSync },
+    own: { commands: commandSync },
     withheld: (params, moved) => ({ commands: outOfScope(params, moved) }),
     statements: (params, moved, viewer) => ({
       commands: commandsStatement(
         params,
         viewer,
-        liveKeysIn(machineCommand.id, moved.keys(machineCommandSync, machineCommand.id)),
+        liveKeysIn(commandTable.id, moved.keys(commandSync, commandTable.id)),
       ),
     }),
   },

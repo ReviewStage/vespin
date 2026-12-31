@@ -34,11 +34,11 @@ import { Array as Arr, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DeviceDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
-import { findRowOption, type RowOf } from "../core/rows.js";
 import type { DeviceDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
+import { COMMAND_FAMILY, type CommandFamily, commandTable } from "../schemas/command.js";
 import { device } from "../schemas/device.js";
-import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
+import { deviceAgentLine } from "../schemas/device-agent.js";
 import { conversations } from "../schemas/storage.js";
 import { PRIMARY_REPOSITORY } from "./primary-repository.js";
 
@@ -537,11 +537,13 @@ const insertRequest = SqlSchema.findAll({
   execute: ({ userId, id, agentId, kind, args, now }) =>
     Database.use((db) =>
       db
-        .insert(deviceAgentRequest)
+        .insert(commandTable)
         .select((qb) =>
           qb
             .select({
               id: sql<string>`${id}::uuid`.as("id"),
+              family: sql<CommandFamily>`${COMMAND_FAMILY.AGENT_REQUEST}`.as("family"),
+              organizationId: sql<string>`${agentTable.organizationId}`.as("organization_id"),
               agentId: sql<string>`${agentTable.id}`.as("agent_id"),
               userId: sql<string>`${agentTable.userId}`.as("user_id"),
               deviceId: sql<string>`${device.id}`.as("device_id"),
@@ -553,13 +555,16 @@ const insertRequest = SqlSchema.findAll({
             .innerJoin(device, eq(device.id, agentTable.deviceId))
             .where(pinnedAgent(userId, agentId)),
         )
-        .returning({ id: deviceAgentRequest.id }),
+        .returning({ id: commandTable.id }),
     ),
 });
 
+const IS_REQUEST = eq(commandTable.family, COMMAND_FAMILY.AGENT_REQUEST);
+
 const REQUEST_WAITING = and(
-  isNull(deviceAgentRequest.claimedAt),
-  inArray(deviceAgentRequest.kind, Object.values(DEVICE_AGENT_REQUEST_KIND)),
+  isNull(commandTable.claimedAt),
+  isNotNull(commandTable.agentId),
+  inArray(commandTable.kind, Object.values(DEVICE_AGENT_REQUEST_KIND)),
 );
 
 const findWaitingRequests = SqlSchema.findAll({
@@ -567,16 +572,17 @@ const findWaitingRequests = SqlSchema.findAll({
   Result: WaitingRequestSchema,
   execute: ({ db }) =>
     db
-      .selectDeviceRequests(
+      .selectCommands(
+        COMMAND_FAMILY.AGENT_REQUEST,
         {
-          id: deviceAgentRequest.id,
-          agentId: deviceAgentRequest.agentId,
-          kind: deviceAgentRequest.kind,
-          args: deviceAgentRequest.args,
+          id: commandTable.id,
+          agentId: commandTable.agentId,
+          kind: commandTable.kind,
+          args: commandTable.args,
         },
         REQUEST_WAITING,
       )
-      .orderBy(asc(deviceAgentRequest.createdAt)),
+      .orderBy(asc(commandTable.createdAt)),
 });
 
 const decodeWaitingRequests = Schema.decodeUnknownEffect(Schema.Array(WaitingRequestSchema));
@@ -590,33 +596,43 @@ const writeAnswer = SqlSchema.findAll({
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ db, id, answer, now }) =>
     db
-      .updateDeviceRequests(
-        { settledAt: now, bytesBlobKey: answer.blobKey, byteCount: answer.byteCount },
+      .updateCommands(
+        COMMAND_FAMILY.AGENT_REQUEST,
+        { settledAt: now, blobKey: answer.blobKey, blobBytes: answer.byteCount },
         and(
-          eq(deviceAgentRequest.id, id),
-          isNotNull(deviceAgentRequest.claimedAt),
-          isNull(deviceAgentRequest.settledAt),
+          eq(commandTable.id, id),
+          isNotNull(commandTable.claimedAt),
+          isNull(commandTable.settledAt),
         ),
       )
-      .returning({ id: deviceAgentRequest.id }),
+      .returning({ id: commandTable.id }),
 });
 
-const findAnswer = findRowOption({
+const AnsweredRequestSchema = Schema.Struct({
+  kind: RequestKindSchema,
+  ...StoredAnswerSchema.fields,
+});
+
+export type AnsweredDeviceAgentRequest = typeof AnsweredRequestSchema.Type;
+
+const findAnswer = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
+  Result: AnsweredRequestSchema,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
         .select({
-          kind: deviceAgentRequest.kind,
-          blobKey: deviceAgentRequest.bytesBlobKey,
-          byteCount: deviceAgentRequest.byteCount,
+          kind: commandTable.kind,
+          blobKey: commandTable.blobKey,
+          byteCount: commandTable.blobBytes,
         })
-        .from(deviceAgentRequest)
+        .from(commandTable)
         .where(
           and(
-            eq(deviceAgentRequest.id, id),
-            eq(deviceAgentRequest.userId, userId),
-            isNotNull(deviceAgentRequest.settledAt),
+            eq(commandTable.id, id),
+            eq(commandTable.userId, userId),
+            IS_REQUEST,
+            isNotNull(commandTable.settledAt),
           ),
         ),
     ),
@@ -627,8 +643,8 @@ const deleteRequest = SqlSchema.void({
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .delete(deviceAgentRequest)
-        .where(and(eq(deviceAgentRequest.id, id), eq(deviceAgentRequest.userId, userId))),
+        .delete(commandTable)
+        .where(and(eq(commandTable.id, id), eq(commandTable.userId, userId), IS_REQUEST)),
     ),
 });
 
@@ -802,9 +818,9 @@ const deleteExpiredRequests = SqlSchema.void({
   execute: ({ userId, before }) =>
     Database.use((db) =>
       db
-        .delete(deviceAgentRequest)
+        .delete(commandTable)
         .where(
-          and(eq(deviceAgentRequest.userId, userId), lt(deviceAgentRequest.createdAt, before)),
+          and(eq(commandTable.userId, userId), IS_REQUEST, lt(commandTable.createdAt, before)),
         ),
     ),
 });
@@ -1010,15 +1026,16 @@ export function claimDeviceAgentRequest(
 ): DeviceAgentEffect<Option.Option<DeviceAgentWaitingRequest>> {
   return Effect.gen(function* () {
     const claimed = yield* db
-      .claimDeviceRequests(
-        yield* DateTime.nowAsDate,
-        and(eq(deviceAgentRequest.id, id), REQUEST_WAITING),
+      .updateCommands(
+        COMMAND_FAMILY.AGENT_REQUEST,
+        { claimedAt: yield* DateTime.nowAsDate },
+        and(eq(commandTable.id, id), REQUEST_WAITING),
       )
       .returning({
-        id: deviceAgentRequest.id,
-        agentId: deviceAgentRequest.agentId,
-        kind: deviceAgentRequest.kind,
-        args: deviceAgentRequest.args,
+        id: commandTable.id,
+        agentId: commandTable.agentId,
+        kind: commandTable.kind,
+        args: commandTable.args,
       });
 
     return Arr.head(yield* decodeWaitingRequests(claimed));
@@ -1034,8 +1051,6 @@ export function answerDeviceAgentRequest(
     Effect.map(writeAnswer({ db, id, answer, now }), (rows) => rows.length > 0),
   );
 }
-
-export type AnsweredDeviceAgentRequest = RowOf<typeof findAnswer>;
 
 export function deviceAgentRequestAnswer(
   userId: string,

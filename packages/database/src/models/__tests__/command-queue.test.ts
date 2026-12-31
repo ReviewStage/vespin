@@ -7,12 +7,13 @@ import {
   type MachineCommandResult,
 } from "@repo/features/machine-command-wire";
 import { SANDBOX_OUTCOME, SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
+import { attachmentBlobTombstone } from "../../schemas/attachment-blob-tombstone.js";
 import { organization, user } from "../../schemas/auth.js";
 import { COMMAND_FAMILY, commandTable } from "../../schemas/command.js";
 import { sandboxTable } from "../../schemas/sandbox.js";
@@ -28,6 +29,7 @@ import {
 import {
   answerDeviceAgentRequest,
   claimDeviceAgentRequest,
+  deviceAgentRequestsWaiting,
   queueDeviceAgentRequest,
   withdrawDeviceAgentRequest,
 } from "../device-agent-store.js";
@@ -136,10 +138,7 @@ const claimEach = ({ onDevice, own, deviceId, ids }: Queued) =>
 
 const settleEach = ({ onDevice, agentId, ids }: Queued) =>
   Effect.all([
-    answerDeviceAgentRequest(onDevice, ids.read, {
-      kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
-      bytes: new TextEncoder().encode("line one\n"),
-    }),
+    answerDeviceAgentRequest(onDevice, ids.read, { blobKey: "device-answers/a", byteCount: 9 }),
     answerSandboxRequest(ring, onDevice, ids.vmDelete, {
       outcome: SANDBOX_OUTCOME.DONE,
       answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
@@ -191,7 +190,12 @@ it.layer(getTestDB())("the command queue", (it) => {
       const settled = { claimedAt: expect.any(Date), settledAt: expect.any(Date) };
 
       expect(yield* commandsOf(userId)).toEqual([
-        expect.objectContaining({ ...settled, id: ids.read }),
+        expect.objectContaining({
+          ...settled,
+          id: ids.read,
+          blobKey: "device-answers/a",
+          blobBytes: 9,
+        }),
         expect.objectContaining({ ...settled, id: ids.shell, result: RESULT }),
         expect.objectContaining({
           ...settled,
@@ -219,37 +223,44 @@ it.layer(getTestDB())("the command queue", (it) => {
     }),
   );
 
-  it.effect("backfilled, holds the rows that stood before it", () =>
+  it.effect("takes what the previous deployment queues in the three old tables", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient;
       const db = yield* Database;
-      const waiting = yield* oneOfEach;
-      const settled = yield* oneOfEach;
-      yield* claimEach(settled);
-      yield* settleEach(settled);
+      const { userId, deviceId, agentId, sandboxName, onDevice, own } = yield* oneOfEach;
+      yield* db.delete(commandTable).where(eq(commandTable.userId, userId));
 
-      const held = Effect.map(
-        Effect.all([commandsOf(waiting.userId), commandsOf(settled.userId)]),
-        (rows) =>
-          rows
-            .flat()
-            .map((row) =>
-              row.family === COMMAND_FAMILY.MACHINE_COMMAND
-                ? { ...row, settledAt: row.settledAt !== null }
-                : row,
-            ),
-      );
+      const [read, vmGet, shell] = [randomUUID(), randomUUID(), randomUUID()];
+      yield* client`insert into device_agent_request (id, agent_id, user_id, device_id, kind, args) values (${read}, ${agentId}, ${userId}, ${deviceId}, 'read_file', '{"path":"notes.txt"}')`;
+      yield* client`insert into sandbox_request (id, user_id, device_id, sandbox_name, kind, sealed_args) values (${vmGet}, ${userId}, ${deviceId}, ${sandboxName}, 'get', 'sealed')`;
+      yield* client`insert into machine_command (id, user_id, device_id, agent_id, command, timeout_seconds, queued_at) values (${shell}, ${userId}, ${deviceId}, ${agentId}, 'git status', 60, now())`;
 
-      const mirrored = yield* held;
-      yield* db.delete(commandTable);
+      const mirrored = yield* commandsOf(userId);
+      yield* db.delete(commandTable).where(eq(commandTable.userId, userId));
       const statements = yield* migrationStatements(MIGRATION);
       yield* Effect.forEach(
         statements.filter((statement) => statement.startsWith('INSERT INTO "command"')),
         (statement) => client.unsafe(statement),
       );
 
-      expect(mirrored).toHaveLength(6);
-      expect(yield* held).toEqual(mirrored);
+      expect(mirrored.map(({ id }) => id)).toEqual([read, shell, vmGet]);
+      expect(yield* commandsOf(userId)).toEqual(mirrored);
+      expect(Option.isSome(yield* claimDeviceAgentRequest(onDevice, read))).toBe(true);
+      expect(
+        Option.isSome(yield* claimMachineCommand(own, shell, SINCE, SHELL_ONLY, deviceId)),
+      ).toBe(true);
+    }),
+  );
+
+  it.effect("offers no file request whose agent is gone", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const { agentId, onDevice, ids } = yield* oneOfEach;
+      expect(yield* deviceAgentRequestsWaiting(onDevice)).toHaveLength(1);
+      yield* db.delete(agentTable).where(eq(agentTable.id, agentId));
+
+      expect(yield* deviceAgentRequestsWaiting(onDevice)).toEqual([]);
+      expect(Option.isNone(yield* claimDeviceAgentRequest(onDevice, ids.read))).toBe(true);
     }),
   );
 
@@ -281,25 +292,32 @@ it.layer(getTestDB())("the command queue", (it) => {
     }),
   );
 
-  it.effect("takes a command's Blob key from whichever queue has one", () =>
-    Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
-      const { userId, ids } = yield* oneOfEach;
-      yield* client`alter table device_agent_request add column bytes_blob_key text, add column byte_count integer`;
-      yield* client`alter table machine_command add column recording_blob_key text, add column recording_bytes integer`;
-      yield* client`update device_agent_request set bytes_blob_key = 'answers/a', byte_count = 9 where id = ${ids.read}`;
-      yield* client`update machine_command set recording_blob_key = 'recordings/b', recording_bytes = 12 where id = ${ids.shell}`;
+  it.effect(
+    "tombstones a command's Blob object once replaced or deleted, never while it is named",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { ids } = yield* oneOfEach;
+        const [first, second] = [`recordings/${randomUUID()}`, `recordings/${randomUUID()}`];
 
-      const keys = (yield* commandsOf(userId)).map(({ blobKey, blobBytes }) => [
-        blobKey,
-        blobBytes,
-      ]);
+        const name = (blobKey: string) =>
+          db.update(commandTable).set({ blobKey }).where(eq(commandTable.id, ids.shell));
 
-      expect(keys).toEqual([
-        ["answers/a", 9],
-        ["recordings/b", 12],
-        [null, null],
-      ]);
-    }),
+        const tombstoned = Effect.map(
+          db
+            .select({ key: attachmentBlobTombstone.key })
+            .from(attachmentBlobTombstone)
+            .where(inArray(attachmentBlobTombstone.key, [first, second])),
+          (rows) => rows.map(({ key }) => key).sort(),
+        );
+
+        yield* name(first);
+        yield* name(first);
+        expect(yield* tombstoned).toEqual([]);
+        yield* name(second);
+        expect(yield* tombstoned).toEqual([first]);
+        yield* db.delete(commandTable).where(eq(commandTable.id, ids.shell));
+        expect(yield* tombstoned).toEqual([first, second].sort());
+      }),
   );
 });

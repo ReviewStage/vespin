@@ -13,7 +13,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect, Logger, Option, Redacted, References, Result, Tracer } from "effect";
 import { Database } from "../../core/query.js";
-import { sandboxRequest } from "../../schemas/device-agent.js";
+import { commandTable } from "../../schemas/command.js";
 import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccounts } from "../../testing/index.js";
 import { registerDevice } from "../device-store.js";
 import { parseKeyRing } from "../provider-key-seal.js";
@@ -235,9 +235,9 @@ const storedColumns = (id: string) =>
     const db = yield* Database;
 
     const [row] = yield* db
-      .select({ args: sandboxRequest.sealedArgs, outcome: sandboxRequest.sealedOutcome })
-      .from(sandboxRequest)
-      .where(eq(sandboxRequest.id, id));
+      .select({ args: commandTable.sealedArgs, outcome: commandTable.sealedOutcome })
+      .from(commandTable)
+      .where(eq(commandTable.id, id));
 
     return row === undefined ? "" : `${row.args}${row.outcome ?? ""}`;
   });
@@ -350,9 +350,9 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
           });
           const db = yield* Database;
           yield* db
-            .update(sandboxRequest)
+            .update(commandTable)
             .set({ sealedArgs: "1:corrupt" })
-            .where(eq(sandboxRequest.id, corrupt));
+            .where(eq(commandTable.id, corrupt));
           const claimed = yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), id);
           assert.ok(JSON.stringify(claimed).includes(ENV_MARKER));
           assert.ok(!(yield* storedColumns(id)).includes(ENV_MARKER));
@@ -377,9 +377,9 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
       yield* queueSandboxRequest(ring, owner, { id, deviceId, sandboxName: "agent-1", request });
       const db = yield* Database;
       yield* db
-        .update(sandboxRequest)
+        .update(commandTable)
         .set({ sealedArgs: "1:corrupt" })
-        .where(eq(sandboxRequest.id, id));
+        .where(eq(commandTable.id, id));
 
       assert.ok(
         Option.isNone(yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), id)),
@@ -477,9 +477,9 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
 
       const left = yield* Effect.flatMap(Database, (db) =>
         db
-          .select({ name: sandboxRequest.sandboxName, kind: sandboxRequest.kind })
-          .from(sandboxRequest)
-          .where(eq(sandboxRequest.deviceId, deviceId)),
+          .select({ name: commandTable.sandboxName, kind: commandTable.kind })
+          .from(commandTable)
+          .where(eq(commandTable.deviceId, deviceId)),
       );
 
       assert.deepEqual(left.map((row) => `${row.name}/${row.kind}`).sort(), [

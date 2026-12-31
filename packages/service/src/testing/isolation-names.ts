@@ -17,7 +17,7 @@ const PICTURES: Source = ["attachment", "id"];
 const ITEMS: Source = ["inbox_item", "id"];
 const CHATS: Source = ["inbox_message", "chat_id"];
 const MESSAGES: Source = ["inbox_message", "id"];
-const COMMANDS: Source = ["machine_command", "id"];
+const COMMANDS: Source = ["command", "id"];
 const SOUNDS: Source = ["account_sound", "id"];
 const MEMORIES: Source = ["memory", "id"];
 const SECTIONS: Source = ["task_section", "id"];
@@ -116,14 +116,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ],
   ["admin.id", [PEOPLE, WORKSPACES]],
   ["hosts.id", [DEVICES, COMMANDS]],
-  [
-    "deviceAgents.id",
-    [
-      ["device_agent_line", "id"],
-      ["device_agent_request", "id"],
-      ["sandbox_request", "id"],
-    ],
-  ],
+  ["deviceAgents.id", [["device_agent_line", "id"], COMMANDS]],
   [
     "loginId",
     [
