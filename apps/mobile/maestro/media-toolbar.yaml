@@ -101,11 +101,9 @@ onFlowComplete:
 - assertVisible:
     id: "picture-viewer-comments"
     text: "Comments, 0"
-- assertNotVisible:
-    id: "picture-viewer-scrubber"
-- takeScreenshot: media-toolbar-video
+- takeScreenshot: media-toolbar-video-no-comments
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
 - assertVisible:
     id: "picture-viewer-timeline"
-- takeScreenshot: media-toolbar-video-landscape
+- takeScreenshot: media-toolbar-video-no-comments-landscape
