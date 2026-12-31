@@ -14,6 +14,8 @@ export const DRIZZLE_MIGRATIONS = {
 
 const MIGRATION_LOCK_TIMEOUT = "5s";
 
+const NO_TRANSACTION = /^-- no-transaction\s*(?:\n|$)/;
+
 export const EFFECT_MIGRATIONS_TABLE = "effect_sql_migrations";
 
 const FOLDER_OF_TAG: ReadonlyMap<string, string> = new Map(
@@ -135,20 +137,29 @@ const transferHistory = Effect.fn("web/transferHistory")(
   (transfer) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(transfer)),
 );
 
-const applyMigration = Effect.fn("web/applyMigration")(
-  function* (migration: MigrationMeta) {
-    const sql = yield* SqlClient.SqlClient;
-    const table = yield* historyTable;
+const runAndRecord = Effect.fnUntraced(function* (migration: MigrationMeta) {
+  const sql = yield* SqlClient.SqlClient;
+  const table = yield* historyTable;
 
-    yield* sql`select set_config('lock_timeout', ${MIGRATION_LOCK_TIMEOUT}, true)`;
-    yield* Effect.forEach(migration.sql, (statement) => sql.unsafe(statement), { discard: true });
-    yield* sql`
-      insert into ${table} (hash, created_at, name)
-      values (${migration.hash}, ${migration.folderMillis}, ${migration.name})
-    `;
-  },
-  (apply) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(apply)),
-);
+  yield* Effect.forEach(migration.sql, (statement) => sql.unsafe(statement), { discard: true });
+  yield* sql`
+    insert into ${table} (hash, created_at, name)
+    values (${migration.hash}, ${migration.folderMillis}, ${migration.name})
+  `;
+});
+
+const applyMigration = Effect.fn("web/applyMigration")(function* (migration: MigrationMeta) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (NO_TRANSACTION.test(migration.sql[0] ?? "")) return yield* runAndRecord(migration);
+
+  yield* sql.withTransaction(
+    Effect.andThen(
+      sql`select set_config('lock_timeout', ${MIGRATION_LOCK_TIMEOUT}, true)`,
+      runAndRecord(migration),
+    ),
+  );
+});
 
 export const runWebMigrations = /* @__PURE__ */ Effect.fn("web/runWebMigrations")(function* (
   folder: string = MIGRATIONS_FOLDER,
