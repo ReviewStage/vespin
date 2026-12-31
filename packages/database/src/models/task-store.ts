@@ -1680,10 +1680,7 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
       .where(eq(descriptionComment.taskId, taskId)),
   );
   yield* Database.use((db) =>
-    db
-      .update(taskPageVersion)
-      .set({ workspaceId: organizationId })
-      .where(eq(taskPageVersion.taskId, taskId)),
+    db.update(taskPageVersion).set({ organizationId }).where(eq(taskPageVersion.taskId, taskId)),
   );
   yield* Database.use((db) =>
     db.update(page).set({ organizationId }).where(eq(page.taskId, taskId)),

@@ -49,7 +49,7 @@ export const workspaceOfPage =
     heldIn(
       db
         .selectPages(
-          { workspaceId: taskPageVersion.workspaceId },
+          { workspaceId: taskPageVersion.organizationId },
           eq(taskPageVersion.pageId, pageId),
         )
         .limit(1),

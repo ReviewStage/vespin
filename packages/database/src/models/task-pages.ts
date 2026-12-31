@@ -164,7 +164,7 @@ const insertPage = SqlSchema.void({
 
 const insertVersion = findRow({
   Request: Schema.Struct({
-    workspaceId: Schema.String,
+    organizationId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
     pageId: Schema.String,
@@ -216,7 +216,7 @@ const findPageById = findRowOption({
         .select({
           ...PAGE_LINE_COLUMNS,
           html: taskPageVersion.html,
-          workspaceId: taskPageVersion.workspaceId,
+          workspaceId: taskPageVersion.organizationId,
           taskId: taskPageVersion.taskId,
           agentId: taskPageVersion.agentId,
         })
@@ -345,7 +345,7 @@ export function writePage(
         }
 
         const row = yield* insertVersion({
-          workspaceId,
+          organizationId: workspaceId,
           ...columns,
           pageId,
           version: next.value.version,

@@ -53,7 +53,7 @@ export const findPage = SqlSchema.findOneOption({
     Database.use((store) =>
       store
         .select({
-          workspaceId: taskPageVersion.workspaceId,
+          workspaceId: taskPageVersion.organizationId,
           taskId: taskPageVersion.taskId,
           agentId: taskPageVersion.agentId,
         })
@@ -70,7 +70,7 @@ const lockTasklessPage = SqlSchema.findAll({
   execute: ({ db, pageId }) =>
     Database.use((store) =>
       store
-        .select({ workspaceId: taskPageVersion.workspaceId })
+        .select({ workspaceId: taskPageVersion.organizationId })
         .from(taskPageVersion)
         .where(
           and(
@@ -92,7 +92,7 @@ function tasklessPageReadableBy(userId: string): SQL {
       .where(
         and(
           eq(taskPageVersion.pageId, descriptionCommentThread.pageId),
-          eq(taskPageVersion.workspaceId, descriptionCommentThread.workspaceId),
+          eq(taskPageVersion.organizationId, descriptionCommentThread.workspaceId),
           isNull(taskPageVersion.taskId),
           pageReadableBy(userId),
         ),
