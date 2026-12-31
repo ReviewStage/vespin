@@ -43,17 +43,20 @@ export type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
 
 const NO_THREADS: readonly never[] = [];
 
-export interface InboxFeedShown {
+export interface InboxFeedRead {
+  readonly standing: HeldStanding;
+  readonly retry: () => void;
+  readonly retryThreads: (() => void) | undefined;
+}
+
+export interface InboxFeedShown extends InboxFeedRead {
   readonly entries: readonly PhoneFeedEntry[];
   readonly needsYou: readonly PhoneFeedEntry[];
   readonly fresh: readonly PhoneFeedEntry[];
   readonly earlier: readonly PhoneFeedEntry[];
   readonly handled: readonly PhoneFeedEntry[];
   readonly held: number;
-  readonly standing: HeldStanding;
   readonly inbox: HeldStanding;
-  readonly retry: () => void;
-  readonly retryThreads: (() => void) | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
@@ -177,12 +180,6 @@ function useSharedFeed(): FeedEntriesRead {
   return shared;
 }
 
-export interface InboxFeedRead {
-  readonly standing: HeldStanding;
-  readonly retry: () => void;
-  readonly retryThreads: (() => void) | undefined;
-}
-
 interface InboxNeedsYouRead {
   readonly entries: readonly PhoneFeedEntry[];
   readonly landed: boolean;
@@ -201,31 +198,39 @@ export function useInboxItemsRetry(): () => Promise<void> {
   }, [retryItems]);
 }
 
-function useInboxRetry(
-  inbox: HeldStanding,
-  threads: HeldStanding,
-  retryThreads: () => void,
-): () => void {
+interface FeedReadHeld {
+  readonly inbox: HeldStanding;
+  readonly read: InboxFeedRead;
+}
+
+function useInboxFeedRead({
+  groupsRead,
+  threads,
+  retryThreads,
+}: Pick<FeedEntriesRead, "groupsRead" | "threads" | "retryThreads">): FeedReadHeld {
+  const inbox = useInboxStanding(groupsRead);
+  const { list, threadsFailed } = inboxFeedStanding(inbox, threads);
   const retryItems = useInboxItemsRetry();
 
-  return useCallback(() => {
+  const retry = useCallback(() => {
     if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
 
     if (inbox === HELD_STANDING.NEVER_FAILED) void retryItems();
   }, [threads, retryThreads, inbox, retryItems]);
-}
-
-export function useInboxNeedsYou(): InboxNeedsYouRead {
-  const { entries, groupsRead, threads, retryThreads } = useSharedFeed();
-  const inbox = useInboxStanding(groupsRead);
-  const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
-  const { list, threadsFailed } = inboxFeedStanding(inbox, threads);
-  const retry = useInboxRetry(inbox, threads, retryThreads);
 
   const read = useMemo(
     () => ({ standing: list, retry, retryThreads: threadsFailed ? retryThreads : undefined }),
     [list, retry, threadsFailed, retryThreads],
   );
+
+  return { inbox, read };
+}
+
+export function useInboxNeedsYou(): InboxNeedsYouRead {
+  const feed = useSharedFeed();
+  const { entries } = feed;
+  const { inbox, read } = useInboxFeedRead(feed);
+  const landed = standingHolds(inbox) && feed.threads !== HELD_STANDING.NEVER;
 
   return useMemo(() => ({ entries, landed, read }), [entries, landed, read]);
 }
@@ -290,24 +295,13 @@ function heldFeed(
 }
 
 export function useInboxFeed(agent?: string): InboxFeedShown {
-  const {
-    entries,
-    groupsRead: read,
-    threads,
-    retryThreads,
-    readerId,
-    workspaceId,
-    onAtEnd,
-    retryOlder,
-  } = useFeedEntries({ failures: true, agent });
-
-  const inbox = useInboxStanding(read);
-  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(inbox, threads);
-  const retry = useInboxRetry(inbox, threads, retryThreads);
+  const feed = useFeedEntries({ failures: true, agent });
+  const { entries, readerId, workspaceId, onAtEnd, retryOlder } = feed;
+  const { inbox, read } = useInboxFeedRead(feed);
 
   const away = useAwayFromFront();
   const now = useMinute();
-  const landed = read && threads !== HELD_STANDING.NEVER;
+  const landed = feed.groupsRead && feed.threads !== HELD_STANDING.NEVER;
 
   const [held, setHeld] = useState<HeldFeed>(() =>
     heldFeed(undefined, entries, { away, landed }, (entry) =>
@@ -334,27 +328,13 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
       earlier: laidOut.earlier,
       handled: laidOut.handled,
       held: ordered.entries.length,
-      standing: drawnFrom,
+      ...read,
       inbox,
-      retry,
-      retryThreads: threadsFailed ? retryThreads : undefined,
       readerId,
       workspaceId,
       onAtEnd,
       retryOlder,
     }),
-    [
-      ordered,
-      laidOut,
-      drawnFrom,
-      threadsFailed,
-      inbox,
-      retry,
-      retryThreads,
-      readerId,
-      workspaceId,
-      onAtEnd,
-      retryOlder,
-    ],
+    [ordered, laidOut, read, inbox, readerId, workspaceId, onAtEnd, retryOlder],
   );
 }
