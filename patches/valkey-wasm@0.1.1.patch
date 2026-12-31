@@ -1,0 +1,32 @@
+diff --git a/dist/valkey-server.js b/dist/valkey-server.js
+index 2c284018d4415fba074ed0bbd9f78d3d0ea5ced8..6ae1916a6a5891cb47a800fa37a4aceff313cf13 100644
+--- a/dist/valkey-server.js
++++ b/dist/valkey-server.js
+@@ -12,8 +12,10 @@
+ // state is shared across every process that dials the port.
+ import net from 'node:net';
+ import fs from 'node:fs';
++import os from 'node:os';
+ import { WASI } from 'node:wasi';
+ import { fileURLToPath } from 'node:url';
++const SERVER_LOG = fs.openSync(os.devNull, 'w');
+ const HOST_FD_BASE = 4096; // must match src/wasi/host.h
+ const AE_READABLE = 1; // must match src/src/ae.h
+ const AE_WRITABLE = 2;
+@@ -53,6 +55,7 @@ export class ValkeyServer {
+         queueMicrotask(() => {
+             this.stepScheduled = false;
+             this.step();
++            this.step();
+         });
+     }
+     step() {
+@@ -191,7 +194,7 @@ export class ValkeyServer {
+     /** Boot the wasm instance and start listening. Resolves once the server is live. */
+     async start() {
+         const bytes = fs.readFileSync(this.wasmPath);
+-        const wasi = new WASI({ version: 'preview1', args: ['valkey-server'], env: {}, preopens: {} });
++        const wasi = new WASI({ version: 'preview1', args: ['valkey-server'], env: {}, preopens: {}, stdout: SERVER_LOG });
+         const module = await WebAssembly.compile(bytes);
+         const imports = {
+             wasi_snapshot_preview1: wasi.wasiImport,
