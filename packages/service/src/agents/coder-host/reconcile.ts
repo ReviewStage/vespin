@@ -724,7 +724,7 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
   function* (now: number, late?: LateCatches) {
     const [running, held] = yield* Effect.all([
       runningTurnSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
-      heldAgentSandboxes(KEEP_UP_SWEEP.SANDBOXES),
+      heldAgentSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
     ]);
 
     const agentOf = new Map([...running, ...held].map((each) => [each.sandboxName, each.agentId]));

@@ -39,6 +39,16 @@ const openSandbox = Effect.gen(function* () {
 const beatAt = (sandboxName: string, kind: AgentSandboxBeatKind, ms: number) =>
   recordAgentSandboxBeat(sandboxName, { kind, holder: "panel" }, after(ms));
 
+const sweptAt = (sandboxName: string, ms: number) =>
+  Effect.map(heldAgentSandboxes(after(ms), 100), (held) =>
+    held.some((each) => each.sandboxName === sandboxName),
+  );
+
+const trackedAt = (sandboxName: string) =>
+  Effect.flatMap(Redis, ({ use }) =>
+    use((client) => client.zscore("agent-sandboxes-beating", sandboxName)),
+  );
+
 it.layer(getTestDB())("a sandbox's holds", (it) => {
   it.effect("an open chat's beat a little early is written and holds its sandbox two minutes", () =>
     Effect.gen(function* () {
@@ -115,18 +125,34 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
       const sandboxName = yield* openSandbox;
       yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 0);
 
-      const swept = Effect.map(heldAgentSandboxes(100), (held) =>
-        held.some((each) => each.sandboxName === sandboxName),
+      const [left] = yield* redis.use((client) =>
+        client.hpttl(`agent-sandbox-beats:${sandboxName}`, `${AGENT_SANDBOX_BEAT_KIND.CHAT}:panel`),
       );
 
-      const key = `agent-sandbox-beats:${sandboxName}`;
-      const field = `${AGENT_SANDBOX_BEAT_KIND.CHAT}:panel`;
-      const [left] = yield* redis.use((client) => client.hpttl(key, field));
       assert.ok(left !== undefined && left > 110_000 && left <= 120_000);
-      assert.equal(yield* swept, true);
+      assert.equal(yield* sweptAt(sandboxName, 119_999), true);
+      assert.equal(yield* sweptAt(sandboxName, 120_000), false);
 
-      yield* redis.use((client) => client.hpexpireat(key, field, 1));
-      assert.equal(yield* swept, false);
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 60_000);
+      assert.equal(yield* sweptAt(sandboxName, 179_999), true);
+
+      yield* recordAgentSandboxDiscarded(sandboxName);
+      assert.equal(yield* trackedAt(sandboxName), null);
+    }),
+  );
+
+  it.effect("a beat drops the sandboxes whose last beat ran out, and keeps the others", () =>
+    Effect.gen(function* () {
+      const [stale, beating, latest] = [yield* openSandbox, yield* openSandbox, yield* openSandbox];
+
+      yield* beatAt(stale, AGENT_SANDBOX_BEAT_KIND.CHAT, 0);
+      yield* beatAt(beating, AGENT_SANDBOX_BEAT_KIND.CHAT, 1);
+      assert.equal(yield* trackedAt(stale), OPENED.getTime());
+
+      yield* beatAt(latest, AGENT_SANDBOX_BEAT_KIND.CHAT, 120_000);
+      assert.equal(yield* trackedAt(stale), null);
+      assert.equal(yield* trackedAt(beating), after(1).getTime());
+      assert.equal(yield* trackedAt(latest), after(120_000).getTime());
     }),
   );
 

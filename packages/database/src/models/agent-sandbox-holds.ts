@@ -39,11 +39,9 @@ const encodeBeat = Schema.encodeEffect(BeatSchema);
 
 const decodeBeats = Schema.decodeUnknownEffect(Schema.Array(BeatSchema));
 
-const BEATS_KEY_PREFIX = "agent-sandbox-beats:";
+const BEATING_KEY = "agent-sandboxes-beating";
 
-const SCAN_PAGE = 1_000;
-
-const beatsKey = (sandboxName: string) => `${BEATS_KEY_PREFIX}${sandboxName}`;
+const beatsKey = (sandboxName: string) => `agent-sandbox-beats:${sandboxName}`;
 
 const beatField = ({ kind, holder }: AgentSandboxBeat) => `${kind}:${holder}`;
 
@@ -137,22 +135,17 @@ const freshBeats = (
     ),
   );
 
-const beatingSandboxNames = Effect.gen(function* () {
-  const redis = yield* Redis;
-  const names = new Set<string>();
-  let cursor = "0";
-
-  do {
-    const [next, keys] = yield* redis.use((client) =>
-      client.scan(cursor, { match: `${BEATS_KEY_PREFIX}*`, count: SCAN_PAGE }),
-    );
-
-    for (const key of keys) names.add(key.slice(BEATS_KEY_PREFIX.length));
-    cursor = next;
-  } while (cursor !== "0");
-
-  return [...names];
-});
+const beatingSandboxNames = (now: Date) =>
+  Effect.flatMap(Redis, ({ use }) =>
+    use((client) =>
+      client.zrange<string[]>(
+        BEATING_KEY,
+        `(${before(now, AGENT_SANDBOX_HOLD.FRESH).getTime()}`,
+        "+inf",
+        { byScore: true },
+      ),
+    ),
+  );
 
 const findLive = SqlSchema.findAll({
   Request: Schema.Struct({ sandboxNames: Schema.Array(Schema.String), limit: Schema.Int }),
@@ -202,11 +195,16 @@ export function recordAgentSandboxBeat(
     const written = yield* encodeBeat({ ...beat, beatAt: at });
 
     yield* redis.use((client) =>
-      client.hsetex(
-        beatsKey(sandboxName),
-        { expiration: { px: Duration.toMillis(AGENT_SANDBOX_HOLD.FRESH) } },
-        { [beatField(beat)]: written },
-      ),
+      client
+        .multi()
+        .hsetex(
+          beatsKey(sandboxName),
+          { expiration: { px: Duration.toMillis(AGENT_SANDBOX_HOLD.FRESH) } },
+          { [beatField(beat)]: written },
+        )
+        .zadd(BEATING_KEY, { score: at.getTime(), member: sandboxName })
+        .zremrangebyscore(BEATING_KEY, "-inf", before(at, AGENT_SANDBOX_HOLD.FRESH).getTime())
+        .exec(),
     );
 
     return true;
@@ -260,7 +258,13 @@ export function forgetAgentSandboxBeats(sandboxNames: readonly string[]): HoldEf
   return Effect.gen(function* () {
     if (sandboxNames.length === 0) return;
     const redis = yield* Redis;
-    yield* redis.use((client) => client.del(...sandboxNames.map(beatsKey)));
+    yield* redis.use((client) =>
+      client
+        .multi()
+        .del(...sandboxNames.map(beatsKey))
+        .zrem(BEATING_KEY, ...sandboxNames)
+        .exec(),
+    );
   }).pipe(
     Effect.catchTag("RedisFailure", (failure) =>
       Effect.logWarning(`released sandboxes' beats were left to expire: ${failure.message}`),
@@ -287,10 +291,11 @@ export function agentSandboxHolds(
 }
 
 export function heldAgentSandboxes(
+  now: Date,
   limit: number,
 ): HoldEffect<ReadonlyArray<{ readonly sandboxName: string; readonly agentId: string }>> {
   return Effect.gen(function* () {
-    const sandboxNames = yield* beatingSandboxNames;
+    const sandboxNames = yield* beatingSandboxNames(now);
 
     return sandboxNames.length === 0 ? [] : yield* findLive({ sandboxNames, limit });
   });
