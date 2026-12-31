@@ -7,7 +7,6 @@ import { INSTALL_INTENT_PROVIDER, type InstallIntentProvider } from "../integrat
 import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
 import { member } from "../schemas/auth.js";
 import { oauthIntent } from "../schemas/oauth-intent.js";
-import { adoptStateIntent, type StateIntentFlow } from "./oauth-intent-adoption.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 const STATE_BYTES = 32;
@@ -23,6 +22,11 @@ const StateIntentSchema = Schema.Struct({
   organizationId: Schema.NullOr(Schema.String),
   installationId: Schema.NullOr(Schema.Number),
 });
+
+type StateIntentFlow =
+  | typeof OAUTH_INTENT_FLOW.GITHUB_CONNECT
+  | typeof OAUTH_INTENT_FLOW.GITHUB_INSTALL
+  | typeof OAUTH_INTENT_FLOW.INTEGRATION_INSTALL;
 
 export type StateIntent = typeof StateIntentSchema.Type;
 
@@ -148,13 +152,13 @@ function stateHashOf(state: string): string {
   return createHash("sha256").update(state).digest("hex");
 }
 
-const adopted = ({ flow, provider, state }: StateIntentToFind) =>
-  Effect.gen(function* () {
-    const stateHash = stateHashOf(state);
-    yield* adoptStateIntent(flow, state, stateHash);
-
-    return { flow, provider, stateHash, now: yield* DateTime.nowAsDate };
-  });
+const standingKey = ({ flow, provider, state }: StateIntentToFind) =>
+  Effect.map(DateTime.nowAsDate, (now) => ({
+    flow,
+    provider,
+    stateHash: stateHashOf(state),
+    now,
+  }));
 
 export function openStateIntent(intent: StateIntentToOpen): TaskStoreEffect<string> {
   const { lifetime, ...row } = intent;
@@ -178,20 +182,22 @@ export function openStateIntent(intent: StateIntentToOpen): TaskStoreEffect<stri
 export function readStateIntent(
   asked: StateIntentToFind,
 ): TaskStoreEffect<Option.Option<StateIntent>> {
-  return Effect.flatMap(adopted(asked), findStanding);
+  return Effect.flatMap(standingKey(asked), findStanding);
 }
 
 export function spendStateIntent(
   asked: StateIntentToFind,
 ): TaskStoreEffect<Option.Option<StateIntent>> {
-  return Effect.flatMap(adopted(asked), deleteStanding);
+  return Effect.flatMap(standingKey(asked), deleteStanding);
 }
 
 export function recordIntentInstallation(
   asked: StateIntentToFind,
   installationId: number,
 ): TaskStoreEffect<Option.Option<StateIntent>> {
-  return Effect.flatMap(adopted(asked), (key) => updateInstallation({ ...key, installationId }));
+  return Effect.flatMap(standingKey(asked), (key) =>
+    updateInstallation({ ...key, installationId }),
+  );
 }
 
 export function purgeExpiredIntents(now: number): TaskStoreEffect<number> {

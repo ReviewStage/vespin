@@ -84,10 +84,6 @@ export * from "./favorite.js";
 
 export * from "./github-approval-request.js";
 
-export * from "./github-connect-intent.js";
-
-export * from "./github-install-intent.js";
-
 export * from "./github-installation.js";
 
 export * from "./github-mention.js";

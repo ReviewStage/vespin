@@ -1,7 +1,5 @@
 import {
-  type ChatGptDeviceSettled,
   type FastAccess,
-  type GeminiPlanLoginSettled,
   PROVIDER_KEY_KIND,
   type ProviderKeyKind,
   type ProviderKeyProvider,
@@ -82,56 +80,6 @@ export const accountProviderKey = pgTable(
     ),
     foreignKey({
       name: "account_provider_key_member_fk",
-      columns: [table.organizationId, table.userId],
-      foreignColumns: [member.organizationId, member.userId],
-    }).onDelete("cascade"),
-  ],
-);
-
-export const accountChatGptDeviceLogin = pgTable(
-  "account_chatgpt_device_login",
-  {
-    loginId: text("login_id").primaryKey(),
-    organizationId: text("organization_id").notNull(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    adds: boolean("adds").notNull().default(false),
-    sealedCodes: text("sealed_codes"),
-    outcome: text("outcome").$type<ChatGptDeviceSettled>(),
-    expiresAt: timestamptz("expires_at").notNull(),
-    createdAt: timestamptz("created_at").notNull(),
-  },
-  (table) => [
-    foreignKey({
-      name: "account_chatgpt_device_login_member_fk",
-      columns: [table.organizationId, table.userId],
-      foreignColumns: [member.organizationId, member.userId],
-    }).onDelete("cascade"),
-  ],
-);
-
-export const accountGeminiPlanLogin = pgTable(
-  "account_gemini_plan_login",
-  {
-    loginId: text("login_id").primaryKey(),
-    organizationId: text("organization_id").notNull(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    sandboxName: text("sandbox_name").notNull(),
-    commandId: text("command_id"),
-    codeSentAt: timestamptz("code_sent_at"),
-    adds: boolean("adds").notNull().default(false),
-    replaces: text("replaces"),
-    outcome: text("outcome").$type<GeminiPlanLoginSettled>(),
-    expiresAt: timestamptz("expires_at").notNull(),
-    createdAt: timestamptz("created_at").notNull(),
-  },
-  (table) => [
-    index("account_gemini_plan_login_user").on(table.userId),
-    foreignKey({
-      name: "account_gemini_plan_login_member_fk",
       columns: [table.organizationId, table.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),

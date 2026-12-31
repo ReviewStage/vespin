@@ -6,7 +6,6 @@ import { Database, type DatabaseServices } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
 import { oauthIntent } from "../schemas/oauth-intent.js";
-import { adoptChatGptDeviceLogin } from "./oauth-intent-adoption.js";
 import { deleteLapsedIntents, ownerStillMember } from "./oauth-intent-store.js";
 import type { DeviceLoginOwner } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
@@ -104,9 +103,7 @@ export function withChatGptDeviceLoginLocked<A, E, R>(
 ): Effect.Effect<A, E | TaskStoreFailure, R | DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
-      Effect.flatMap(Effect.andThen(adoptChatGptDeviceLogin(owner), lockLogin(owner)), (rows) =>
-        body(Option.fromNullishOr(rows[0])),
-      ),
+      Effect.flatMap(lockLogin(owner), (rows) => body(Option.fromNullishOr(rows[0]))),
     ),
   );
 }
@@ -119,5 +116,5 @@ export function settleChatGptDeviceLogin(
 }
 
 export function dropChatGptDeviceLogin(owner: DeviceLoginOwner): TaskStoreEffect<void> {
-  return Effect.andThen(adoptChatGptDeviceLogin(owner), deleteLogin(owner));
+  return deleteLogin(owner);
 }
