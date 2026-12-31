@@ -47,7 +47,6 @@ import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import {
   Database,
   type DatabaseClient,
@@ -340,10 +339,6 @@ function scopedRepositories(db: DatabaseClient, viewer: Viewer) {
         .update(workspaceRepository)
         .set(set)
         .where(and(repositoryScope(viewer, workspaceRepository), where)),
-    deleteTokenRepositories: (where: SQL) =>
-      db
-        .delete(workspaceTokenRepository)
-        .where(and(repositoryScope(viewer, workspaceTokenRepository), where)),
   };
 }
 

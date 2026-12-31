@@ -23,7 +23,6 @@ import { workspaceRepository as home } from "../schemas/workspace-repository.js"
 import {
   workspaceInstallScript as install,
   workspaceRepositoryRunAction as runAction,
-  workspaceRepositorySetup as setup,
 } from "../schemas/workspace-sandbox-script.js";
 import { InstantColumnSchema } from "./columns.js";
 import { repositoryIdNamed } from "./repository-ids.js";
@@ -56,18 +55,6 @@ const ScriptWriteSchema = Schema.Struct({
   script: Schema.String,
   now: Schema.Date,
 });
-
-function namedRepository(
-  organizationId: string,
-  repository: string,
-  kind: RepositoryScriptKind,
-): SQL | undefined {
-  return and(
-    eq(setup.organizationId, organizationId),
-    sql`lower(${setup.repository}) = lower(${repository})`,
-    eq(setup.kind, kind),
-  );
-}
 
 const findInstall = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -122,11 +109,6 @@ const deleteInstall = SqlSchema.findAll({
     ),
 });
 
-const SetupWriteSchema = Schema.Struct({
-  ...ScriptWriteSchema.fields,
-  ...RepositoryKeySchema.fields,
-});
-
 const writeScript = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
@@ -167,35 +149,6 @@ const clearScript = SqlSchema.findAll({
         .returning({ id: home.id }),
     );
   },
-});
-
-const updateSetup = SqlSchema.findAll({
-  Request: SetupWriteSchema,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ organizationId, repository, kind, script, now }) =>
-    Database.use((db) =>
-      db
-        .update(setup)
-        .set({ repository, script, updatedAt: now })
-        .where(namedRepository(organizationId, repository, kind))
-        .returning({ id: setup.id }),
-    ),
-});
-
-const insertSetup = SqlSchema.void({
-  Request: SetupWriteSchema,
-  execute: ({ organizationId, repository, kind, script, now }) =>
-    Database.use((db) =>
-      db
-        .insert(setup)
-        .values({ organizationId, repository, kind, script, createdAt: now, updatedAt: now }),
-    ),
-});
-
-const deleteSetup = SqlSchema.void({
-  Request: RepositoryKeySchema,
-  execute: ({ organizationId, repository, kind }) =>
-    Database.use((db) => db.delete(setup).where(namedRepository(organizationId, repository, kind))),
 });
 
 const RunActionSchema = Schema.Struct({
@@ -347,16 +300,10 @@ export const setRepositorySetup = /* @__PURE__ */ Effect.fnUntraced(function* (
   script: string,
   now: Date,
 ): Effect.fn.Return<void, StoreFailure | RepositoryUnregistered, DatabaseServices> {
-  const organizationId = db.workspace.id;
-  const write = { organizationId, repository, kind, script, now };
-
   yield* inTransaction(
     Effect.gen(function* () {
       const id = yield* openWorkspaceRepository(db, repository, now);
       yield* writeScript({ id, kind, script, now });
-      const updated = yield* updateSetup(write);
-
-      if (updated.length === 0) yield* insertSetup(write);
     }),
   );
 });
@@ -366,15 +313,9 @@ export function removeRepositorySetup(
   repository: string,
   kind: RepositoryScriptKind,
 ): ScriptEffect<boolean> {
-  const organizationId = db.workspace.id;
-
-  return inTransaction(
-    Effect.gen(function* () {
-      const cleared = yield* clearScript({ organizationId, repository, kind });
-      yield* deleteSetup({ organizationId, repository, kind });
-
-      return cleared.length > 0;
-    }),
+  return Effect.map(
+    clearScript({ organizationId: db.workspace.id, repository, kind }),
+    (cleared) => cleared.length > 0,
   );
 }
 

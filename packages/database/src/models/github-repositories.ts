@@ -34,13 +34,8 @@ import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceDriveRepository } from "../schemas/workspace-drive-repository.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
-import {
-  workspaceRepositoryRunAction,
-  workspaceRepositorySetup,
-} from "../schemas/workspace-sandbox-script.js";
+import { workspaceRepositoryRunAction } from "../schemas/workspace-sandbox-script.js";
 import { workspaceSandboxScriptRun } from "../schemas/workspace-sandbox-script-run.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
-import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
 import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
@@ -465,119 +460,6 @@ const relabelChapters = SqlSchema.void({
     ),
 });
 
-const otherTokenRepository = alias(workspaceTokenRepository, "other_token_repository");
-
-const deleteDuplicateTokenRepositories = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db.delete(workspaceTokenRepository).where(
-        and(
-          namedAs(workspaceTokenRepository.repository, from),
-          sql`exists ${queryBuilder
-            .select({ one: otherTokenRepository.id })
-            .from(otherTokenRepository)
-            .where(
-              and(
-                eq(otherTokenRepository.organizationId, workspaceTokenRepository.organizationId),
-                namedAs(otherTokenRepository.repository, to),
-                ne(otherTokenRepository.id, workspaceTokenRepository.id),
-              ),
-            )}`,
-        ),
-      ),
-    ),
-});
-
-const relabelTokenRepositories = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .update(workspaceTokenRepository)
-        .set({ repository: to })
-        .where(
-          and(
-            namedAs(workspaceTokenRepository.repository, from),
-            ne(workspaceTokenRepository.repository, to),
-          ),
-        ),
-    ),
-});
-
-const otherUncheckedRepository = alias(
-  workspaceUncheckedAppRepository,
-  "other_unchecked_repository",
-);
-
-const deleteDuplicateUncheckedRepositories = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db.delete(workspaceUncheckedAppRepository).where(
-        and(
-          namedAs(workspaceUncheckedAppRepository.repository, from),
-          sql`exists ${queryBuilder
-            .select({ one: otherUncheckedRepository.id })
-            .from(otherUncheckedRepository)
-            .where(
-              and(
-                eq(
-                  otherUncheckedRepository.organizationId,
-                  workspaceUncheckedAppRepository.organizationId,
-                ),
-                namedAs(otherUncheckedRepository.repository, to),
-                ne(otherUncheckedRepository.id, workspaceUncheckedAppRepository.id),
-              ),
-            )}`,
-        ),
-      ),
-    ),
-});
-
-const relabelUncheckedRepositories = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .update(workspaceUncheckedAppRepository)
-        .set({ repository: to })
-        .where(
-          and(
-            namedAs(workspaceUncheckedAppRepository.repository, from),
-            ne(workspaceUncheckedAppRepository.repository, to),
-          ),
-        ),
-    ),
-});
-
-const otherSetup = alias(workspaceRepositorySetup, "other_setup");
-
-const relabelSetups = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .update(workspaceRepositorySetup)
-        .set({ repository: to })
-        .where(
-          and(
-            namedAs(workspaceRepositorySetup.repository, from),
-            sql`not exists ${queryBuilder
-              .select({ one: otherSetup.id })
-              .from(otherSetup)
-              .where(
-                and(
-                  eq(otherSetup.organizationId, workspaceRepositorySetup.organizationId),
-                  eq(otherSetup.kind, workspaceRepositorySetup.kind),
-                  namedAs(otherSetup.repository, to),
-                ),
-              )}`,
-          ),
-        ),
-    ),
-});
-
 const otherRunAction = alias(workspaceRepositoryRunAction, "other_run_action");
 
 const relabelRunActions = SqlSchema.void({
@@ -617,16 +499,11 @@ function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
     if (move.from.toLowerCase() !== move.to.toLowerCase()) {
       yield* copyReads(move);
       yield* deleteRelabeledReads(move);
-      yield* relabelSetups(move);
       yield* relabelRunActions(move);
     }
 
     yield* deleteDuplicateChapters(move);
     yield* relabelChapters(move);
-    yield* deleteDuplicateTokenRepositories(move);
-    yield* relabelTokenRepositories(move);
-    yield* deleteDuplicateUncheckedRepositories(move);
-    yield* relabelUncheckedRepositories(move);
   });
 }
 

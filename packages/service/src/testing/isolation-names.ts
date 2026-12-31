@@ -25,7 +25,7 @@ const SUBSCRIPTIONS: Source = ["account_provider_key", "id"];
 const RUN_ACTIONS: Source = ["workspace_repository_run_action", "id"];
 const MCP_SERVERS: Source = ["custom_mcp_server", "id"];
 const REPOSITORIES: Source = ["repository_pin", "repository"];
-const TOKEN_REPOSITORIES: Source = ["workspace_token_repository", "repository"];
+const NAMED_REPOSITORIES: Source = ["github_repository", "full_name"];
 
 export const PATH_IDS = new Map<string, readonly Source[]>([
   ["tasks", [TASKS]],
@@ -106,8 +106,8 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["installationId", [["integration_installation", "external_id"]]],
   ["repository", [REPOSITORIES]],
   ["repositories", [REPOSITORIES]],
-  ["github.repository", [REPOSITORIES, TOKEN_REPOSITORIES]],
-  ["github.repositories", [REPOSITORIES, TOKEN_REPOSITORIES]],
+  ["github.repository", [REPOSITORIES, NAMED_REPOSITORIES]],
+  ["github.repositories", [REPOSITORIES, NAMED_REPOSITORIES]],
   ["replaces", [MEMORIES]],
   ["server", [["custom_mcp_server", "name"]]],
   [

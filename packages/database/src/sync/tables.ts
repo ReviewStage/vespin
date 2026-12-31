@@ -74,7 +74,6 @@ import { workspaceRepository } from "../schemas/workspace-repository.js";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
-  workspaceRepositorySetup,
 } from "../schemas/workspace-sandbox-script.js";
 import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
@@ -1087,10 +1086,6 @@ export const workspaceRepositorySync = defineSyncTable(workspaceRepository, {
   ],
 });
 
-const workspaceRepositorySetupSync = defineSyncTable(workspaceRepositorySetup, {
-  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepositorySetup.organizationId }],
-});
-
 export const workspaceRepositoryRunActionSync = defineSyncTable(workspaceRepositoryRunAction, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepositoryRunAction.organizationId }],
 });
@@ -1117,7 +1112,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceSandboxSizeSync,
   workspaceInstallScriptSync,
   workspaceRepositorySync,
-  workspaceRepositorySetupSync,
   workspaceRepositoryRunActionSync,
   githubApprovalRequestSync,
   githubInstallationSync,
