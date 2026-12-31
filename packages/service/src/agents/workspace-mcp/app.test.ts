@@ -442,14 +442,14 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           params: { name: INBOX_TOOL.POST, arguments: input },
         });
 
-      const asked = [yield* call(ask), yield* call(ask)];
+      const twice = (input: WireBoundaryInput) =>
+        Effect.all([call(input), call(input)], { concurrency: "unbounded" });
+
+      const asked = [...(yield* twice(ask)), yield* call(ask)];
       yield* TestClock.adjust("1 second");
       const noted = [yield* call(note), yield* call(note)];
       yield* TestClock.adjust("1 second");
-
-      const paired = yield* Effect.all([call(beside), call(beside)], {
-        concurrency: "unbounded",
-      });
+      const paired = yield* twice(beside);
 
       for (const { body } of [...asked, ...noted, ...paired]) {
         assert.equal(body.result.isError, false, JSON.stringify(body));

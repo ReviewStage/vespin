@@ -1408,12 +1408,12 @@ export function postToInbox(
   const { key, ...post } = read.success;
 
   return Effect.gen(function* () {
+    const standing =
+      post.ask === undefined ? undefined : yield* openAskStanding(agent, key, post.replaces);
+
     const repeat = yield* agentInboxItemOfPost(agent, key, clientKey);
 
     if (Option.isSome(repeat)) return yield* written(agent, repeat.value);
-
-    const standing =
-      post.ask === undefined ? undefined : yield* openAskStanding(agent, key, post.replaces);
 
     if (standing !== undefined) return inboxRejected(standing);
     const ready = yield* readyPost(agent, input, post, key, sandbox);
