@@ -16,7 +16,7 @@ export function providerKeysQuery(
           follow: {
             kind: ACT_KIND.PROVIDER_KEYS_FOLLOW,
             retry: ACT_KIND.PROVIDER_KEYS_RETRY,
-            key: undefined,
+            key: { workspaceId },
           },
           ...(rests && { rests }),
         },

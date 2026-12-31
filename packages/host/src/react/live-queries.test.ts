@@ -226,9 +226,9 @@ it("follows and retries a manager's followers by workspace and agent, and machin
 it("follows and retries the account's models, reading no other account's or workspace's", async () => {
   const page = await mounted(() => useLiveRead(modelsQuery("ada", "acme")));
 
-  expect(page.opened.mock.calls).toEqual([[undefined]]);
+  expect(page.opened.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
   await act(async () => page.now()?.retry());
-  expect(page.retried.mock.calls).toEqual([[undefined]]);
+  expect(page.retried.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
 
   await page.write({
     [LIVE_READ.MODELS]: {
@@ -258,7 +258,7 @@ it("reads the models it rests on without following them, and follows once it sto
   resting = false;
   await page.draw();
   expect(page.now()?.held).toEqual(live);
-  expect(page.opened.mock.calls).toEqual([[undefined]]);
+  expect(page.opened.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
 
   resting = true;
   await page.draw();

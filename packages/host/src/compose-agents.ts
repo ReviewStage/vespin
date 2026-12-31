@@ -196,9 +196,9 @@ import {
   type PreferenceRows,
 } from "./account-preferences-follow.js";
 import {
+  type AccountWorkspaceFollow,
   type AccountWorkspaceKey,
-  type ShownWorkspace,
-  toldWorkspacesHeld,
+  accountWorkspaceFollow,
 } from "./account-workspace.js";
 import {
   AgentFollowersKey,
@@ -239,13 +239,7 @@ import {
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import { besidePoolByKey } from "./fetch-beside.js";
-import {
-  type AccountHeld,
-  accountHeld,
-  type HeldFetch,
-  heldFetch,
-  unfetched,
-} from "./held-fetch.js";
+import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
   type HeldKept,
@@ -497,7 +491,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   kept: KeptContent;
   focus: WindowFocus;
   keptModels: KeptModels;
-  modelsWorkspace: ShownWorkspace;
   held: HeldKeptStore | undefined;
   reader: () => InboxReader | undefined;
   inboxKeeping: () => InboxKeeping;
@@ -1115,7 +1108,7 @@ interface PartsHeld {
 interface FetchedReads {
   readonly tools: HeldFetch<string, WorkspaceToolsAnswer>;
   readonly models: HeldFetch<AccountWorkspaceKey, ModelsAnswer>;
-  readonly modelsHold: AccountHeld;
+  readonly modelsFollow: AccountWorkspaceFollow;
   readonly shownAgents: HeldFetch<string, AgentPage>;
 }
 
@@ -1264,10 +1257,7 @@ function fetchedReads(
     return {
       tools: { ...tools, live: toolsTold.live },
       models,
-      modelsHold: yield* accountHeld(
-        toldWorkspacesHeld(models, dependencies.modelsWorkspace),
-        accountId,
-      ),
+      modelsFollow: accountWorkspaceFollow(models, accountId),
       shownAgents,
     };
   });
@@ -1292,7 +1282,7 @@ function composed(
     rereads,
   }: SessionReads,
   { repositoryChapters, origins, suggestions, followers, threadsOlder }: LiveFollows,
-  { tools, models, modelsHold, shownAgents }: FetchedReads,
+  { tools, models, modelsFollow, shownAgents }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
@@ -2510,10 +2500,7 @@ function composed(
       live: (key) => repositoryChapters.live(repositoryKeyOf(key)),
       retry: (key) => repositoryChapters.retry(repositoryKeyOf(key)),
     },
-    AGENTS_MODELS_FOLLOW: {
-      hold: () => modelsHold.hold,
-      retry: () => models.reread(({ userId }) => userId === dependencies.accountId()),
-    },
+    AGENTS_MODELS_FOLLOW: modelsFollow,
     AGENTS_TRANSCRIPT: {
       hold: (transcript) =>
         Effect.andThen(
@@ -2661,7 +2648,7 @@ function composed(
     yield* openInbox;
     yield* sessionReads.open(LIVE_READ.ACCOUNT_PREFERENCES, holdPreferences);
     yield* Effect.forEach(slices, (slice) => slice.open, { discard: true });
-    yield* modelsHold.open;
+    yield* modelsFollow.open;
 
     for (const follower of inboxFollowers) yield* follower.layKept;
   });

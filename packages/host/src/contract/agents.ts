@@ -121,6 +121,7 @@ import {
   agentSharedPortAnswerViewSchema,
 } from "@repo/features/port-forward-acts";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
@@ -859,7 +860,8 @@ export const AGENT_FOLLOWS = liveFollows({
   }),
   AGENTS_MODELS_FOLLOW: liveFollow({
     slice: LIVE_READ.MODELS,
-    hold: HOLD.ACCOUNT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
     refusal: "Could not follow the models on this system.",
     panelOnly: true,
     retry: {
