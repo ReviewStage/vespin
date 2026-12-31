@@ -56,6 +56,7 @@ import {
   type SessionSnapshotTaken,
 } from "./agent-session-sandboxes.js";
 import { deviceTakesVmRequests } from "./host-sandboxes.js";
+import { agentSandboxWritten, sandboxIdNamed } from "./sandboxes.js";
 import { agentAtWork } from "./turn-standing.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -154,7 +155,13 @@ const upsertOpen = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .insert(agentSandboxTable)
-        .values({ sandboxName, agentId, usedAt: at, state: AGENT_SANDBOX_STATE.LIVE })
+        .values({
+          sandboxName,
+          sandboxId: sandboxIdNamed(sandboxName),
+          agentId,
+          usedAt: at,
+          state: AGENT_SANDBOX_STATE.LIVE,
+        })
         .onConflictDoUpdate({
           target: agentSandboxTable.sandboxName,
           set: { agentId, usedAt: at, state: AGENT_SANDBOX_STATE.LIVE },
@@ -445,6 +452,7 @@ const upsertBooting = SqlSchema.findOneOption({
         .insert(agentSandboxTable)
         .values({
           sandboxName,
+          sandboxId: sandboxIdNamed(sandboxName),
           agentId,
           usedAt: at,
           state: AGENT_SANDBOX_STATE.LIVE,
@@ -812,7 +820,10 @@ export function recordAgentSandboxBooting(
   sandboxName: string,
   at: Date,
 ): SandboxUseEffect<Option.Option<AgentSandboxStandingUse>> {
-  return upsertBooting({ sandboxName, agentId, at });
+  return agentSandboxWritten(
+    { name: sandboxName, agentId, provider: null, at },
+    upsertBooting({ sandboxName, agentId, at }),
+  );
 }
 
 export function recordAgentSandboxBooted(
@@ -851,7 +862,10 @@ export function recordAgentSandboxOpen(
   agentId: string,
   use: AgentSandboxUse,
 ): SandboxUseEffect<Option.Option<AgentSandboxStandingUse>> {
-  return upsertOpen({ ...use, agentId });
+  return agentSandboxWritten(
+    { name: use.sandboxName, agentId, provider: null, at: use.at },
+    upsertOpen({ ...use, agentId }),
+  );
 }
 
 export function recordAgentSandboxUse(

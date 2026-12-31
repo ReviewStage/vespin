@@ -9,7 +9,12 @@ import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, not, sql } from "driz
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DeviceDatabaseSchema } from "../core/member-database.js";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import type { DeviceDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
@@ -19,6 +24,12 @@ import {
   type HostSandboxState,
   hostSandboxTable,
 } from "../schemas/host-sandbox.js";
+import {
+  hostSandboxesMoved,
+  hostSandboxTaken,
+  identifyHostSandbox,
+  sandboxIdNamed,
+} from "./sandboxes.js";
 
 type HostSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -63,7 +74,7 @@ const insertHostSandbox = SqlSchema.findAll({
     Database.use((db) =>
       db
         .insert(hostSandboxTable)
-        .values(row)
+        .values({ ...row, sandboxId: sandboxIdNamed(row.name) })
         .onConflictDoUpdate({
           target: hostSandboxTable.name,
           set: row,
@@ -437,7 +448,16 @@ const findHostAgent = SqlSchema.findOneOption({
 });
 
 export function recordHostSandbox(row: HostSandbox): HostSandboxEffect<boolean> {
-  return Effect.map(insertHostSandbox(row), (rows) => rows.length > 0);
+  return inTransaction(
+    Effect.gen(function* () {
+      yield* identifyHostSandbox(row);
+      const recorded = (yield* insertHostSandbox(row)).length > 0;
+
+      if (recorded) yield* hostSandboxTaken(row);
+
+      return recorded;
+    }),
+  );
 }
 
 export function markHostSandboxWanted(
@@ -562,5 +582,7 @@ export function moveHostSandboxes(
   from: readonly string[],
   to: string,
 ): HostSandboxEffect<void> {
-  return setDevice({ userId, from, to });
+  return inTransaction(
+    Effect.andThen(setDevice({ userId, from, to }), hostSandboxesMoved({ userId, from, to })),
+  );
 }

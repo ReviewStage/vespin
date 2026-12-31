@@ -4,10 +4,15 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { workspaceSandboxProvider } from "@repo/database/schemas/workspace-sandbox-provider";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  insertSessionSandbox,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { SANDBOX_PLACEMENT, SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
 import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
@@ -198,15 +203,13 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
             .set({ runtimeSessionId: unrecorded })
             .where(eq(conversations.id, row.conversationId)),
         );
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: recorded,
-            agentId: placed,
-            provider: SANDBOX_PROVIDER.HOST,
-            instanceId: "sb-recorded",
-            recordedAt: SET_AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: recorded,
+          agentId: placed,
+          provider: SANDBOX_PROVIDER.HOST,
+          instanceId: "sb-recorded",
+          recordedAt: SET_AT,
+        });
 
         const host = yield* registry.cloud(SANDBOX_PROVIDER.HOST);
 

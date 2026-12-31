@@ -26,6 +26,7 @@ import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import { sandboxReleaseTombstoneTable } from "../schemas/sandbox-release-tombstone.js";
 import { conversations } from "../schemas/storage.js";
 import { workspaceSeedTable } from "../schemas/workspace-seed.js";
+import { agentSandboxWritten, sandboxIdNamed } from "./sandboxes.js";
 import {
   type SessionClaimBusy,
   type SessionClaimLost,
@@ -406,13 +407,14 @@ const findUnrecordedActiveAgentSessionIds = SqlSchema.findAll({
     ),
 });
 
-const upsertSessionSandbox = SqlSchema.void({
+const upsertSessionSandbox = SqlSchema.findOneOption({
   Request: RecordSchema,
+  Result: Schema.Struct({ sessionId: Schema.String }),
   execute: (record) =>
     Database.use((db) =>
       db
         .insert(agentSessionSandboxTable)
-        .values(record)
+        .values({ ...record, sandboxId: sandboxIdNamed(record.instanceId) })
         .onConflictDoUpdate({
           target: agentSessionSandboxTable.sessionId,
           set: {
@@ -420,6 +422,7 @@ const upsertSessionSandbox = SqlSchema.void({
             provider: record.provider,
             namespace: record.namespace,
             instanceId: record.instanceId,
+            sandboxId: sandboxIdNamed(record.instanceId),
             ...INSTANCE_STANDING,
             snapshotId: null,
             snapshotAt: null,
@@ -427,35 +430,60 @@ const upsertSessionSandbox = SqlSchema.void({
             snapshotExpiresAt: null,
             recordedAt: record.recordedAt,
           },
-        }),
+        })
+        .returning({ sessionId: agentSessionSandboxTable.sessionId }),
     ),
 });
 
-const moveSessionSandbox = SqlSchema.void({
+const moveSessionSandbox = SqlSchema.findOneOption({
   Request: Schema.Struct({
     sessionId: Schema.String,
     instanceId: Schema.String,
     recordedAt: Schema.Date,
   }),
+  Result: Schema.Struct({ sessionId: Schema.String }),
   execute: ({ sessionId, instanceId, recordedAt }) =>
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ instanceId, recordedAt, ...NOT_TAKING, ...INSTANCE_STANDING })
-        .where(eq(agentSessionSandboxTable.sessionId, sessionId)),
+        .set({
+          instanceId,
+          sandboxId: sandboxIdNamed(instanceId),
+          recordedAt,
+          ...NOT_TAKING,
+          ...INSTANCE_STANDING,
+        })
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId))
+        .returning({ sessionId: agentSessionSandboxTable.sessionId }),
     ),
 });
 
-const insertSessionSandbox = SqlSchema.void({
+const insertSessionSandbox = SqlSchema.findOneOption({
   Request: RecordSchema,
+  Result: Schema.Struct({ sessionId: Schema.String }),
   execute: (record) =>
     Database.use((db) =>
       db
         .insert(agentSessionSandboxTable)
-        .values(record)
-        .onConflictDoNothing({ target: agentSessionSandboxTable.sessionId }),
+        .values({ ...record, sandboxId: sandboxIdNamed(record.instanceId) })
+        .onConflictDoNothing({ target: agentSessionSandboxTable.sessionId })
+        .returning({ sessionId: agentSessionSandboxTable.sessionId }),
     ),
 });
+
+const identified = <A, E, R>(
+  record: Omit<typeof RecordSchema.Type, "namespace">,
+  write: Effect.Effect<Option.Option<A>, E, R>,
+) =>
+  agentSandboxWritten(
+    {
+      name: record.instanceId,
+      agentId: record.agentId,
+      provider: record.provider,
+      at: record.recordedAt,
+    },
+    write,
+  );
 
 const deleteSessionSandbox = SqlSchema.void({
   Request: Schema.Struct({ sessionId: Schema.String, instanceId: Schema.String }),
@@ -1120,7 +1148,8 @@ export function settledSessionSandbox<E, R>(
       }
 
       const settled = yield* settle;
-      yield* upsertSessionSandbox({ ...ask, ...settled });
+      const record = { ...ask, ...settled };
+      yield* identified(record, upsertSessionSandbox(record));
 
       return settled;
     }),
@@ -1150,15 +1179,12 @@ export function openedSessionSandbox<A extends { readonly instanceId: string }, 
 
       if (opened.instanceId === recorded) return { opened, replaced: undefined };
 
-      if (recorded === undefined) {
-        yield* upsertSessionSandbox({ ...ask, ...home, instanceId: opened.instanceId });
-      } else {
-        yield* moveSessionSandbox({
-          sessionId: ask.sessionId,
-          instanceId: opened.instanceId,
-          recordedAt: ask.recordedAt,
-        });
-      }
+      const record = { ...ask, ...home, instanceId: opened.instanceId };
+
+      yield* identified(
+        record,
+        recorded === undefined ? upsertSessionSandbox(record) : moveSessionSandbox(record),
+      );
 
       return { opened, replaced: recorded };
     }),
@@ -1170,7 +1196,7 @@ export function adoptedSessionSandbox(
   instance: SessionSandboxInstance,
 ): SessionSandboxEffect<SessionSandbox> {
   return Effect.andThen(
-    insertSessionSandbox({ ...ask, ...instance }),
+    identified({ ...ask, ...instance }, insertSessionSandbox({ ...ask, ...instance })),
     Effect.map(findSessionSandbox(ask.sessionId), (stored) =>
       Option.getOrElse(stored, () => ({
         ...instance,

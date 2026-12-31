@@ -5,8 +5,13 @@ import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models
 import { deferSnapshotRelease } from "@repo/database/models/sandbox-release-tombstones";
 import { recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  insertSessionSandbox,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   guardedSandboxRegistry,
   SandboxRegistry,
@@ -157,19 +162,17 @@ it.layer(getTestDB())("the orphaned and superseded Vercel snapshot sweep", (it) 
           builtAt: AT,
         });
 
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: `wrun_${randomUUID()}`,
-            agentId,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-live",
-            snapshotId: "snap_session_ref",
-            takingSnapshotId: "snap_taking_ref",
-            takingSource: "sess_taking_unresolved",
-            recordedAt: AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: `wrun_${randomUUID()}`,
+          agentId,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-live",
+          snapshotId: "snap_session_ref",
+          takingSnapshotId: "snap_taking_ref",
+          takingSource: "sess_taking_unresolved",
+          recordedAt: AT,
+        });
 
         yield* deferSnapshotRelease({
           provider: SANDBOX_PROVIDER.VERCEL,

@@ -4,17 +4,17 @@ import { Database } from "@repo/database/core/query";
 import { runAsSystem } from "@repo/database/core/scoped-db";
 import { ATTACHMENT_BLOB_PURGE_NUDGE } from "@repo/database/models/attachment-blob-tombstones";
 import { DUE_CHECK_KIND, type DueCheckKind } from "@repo/database/models/due-checks";
+import { recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import {
   agentBootTable,
-  agentSandboxTable,
-  agentSessionSandboxTable,
+  type agentSandboxTable,
+  type agentSessionSandboxTable,
   agentTable,
   agentWakeupTable,
   attachmentBlobTombstone,
   chiefOfStaffRound,
   device,
   heldPush,
-  hostSandboxTable,
   inboxItem,
   inboxMessage,
   laterItem,
@@ -28,6 +28,8 @@ import { CLOSE_NOTICE } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   hostSandboxOn,
+  insertAgentSandbox,
+  insertSessionSandbox,
   openAccount,
   openAgentConversation,
   openHost,
@@ -113,19 +115,15 @@ const openSandbox = (
     const { agentId } = yield* openAgent;
     const sandboxName = `sandbox-${randomUUID()}`;
     const sessionId = `session-${randomUUID()}`;
-    yield* Database.use((db) =>
-      db.insert(agentSandboxTable).values({ sandboxName, agentId, usedAt: PAST, ...sandbox }),
-    );
-    yield* Database.use((db) =>
-      db.insert(agentSessionSandboxTable).values({
-        sessionId,
-        agentId,
-        provider: MEMORY_PROVIDER,
-        instanceId: sandboxName,
-        recordedAt: PAST,
-        ...session,
-      }),
-    );
+    yield* insertAgentSandbox({ sandboxName, agentId, usedAt: PAST, ...sandbox });
+    yield* insertSessionSandbox({
+      sessionId,
+      agentId,
+      provider: MEMORY_PROVIDER,
+      instanceId: sandboxName,
+      recordedAt: PAST,
+      ...session,
+    });
 
     return { sandboxName, sessionId };
   });
@@ -270,7 +268,7 @@ const OVERDUE_ROW = {
         .set({ lastSeenAt: new Date(NOW) })
         .where(eq(device.id, host.deviceId)),
     );
-    yield* Database.use((db) => db.insert(hostSandboxTable).values(sandbox));
+    yield* recordHostSandbox(sandbox);
 
     return sandbox.name;
   }),

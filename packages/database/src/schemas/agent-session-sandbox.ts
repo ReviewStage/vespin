@@ -14,7 +14,9 @@ export const agentSessionSandboxTable = pgTable(
     provider: text("provider").notNull(),
     namespace: text("namespace").notNull().default(""),
     instanceId: text("instance_id").notNull(),
-    sandboxId: uuid("sandbox_id").references(() => sandboxTable.id, { onDelete: "cascade" }),
+    sandboxId: uuid("sandbox_id")
+      .notNull()
+      .references(() => sandboxTable.id, { onDelete: "cascade" }),
     instanceDeletedAt: timestamptz("instance_deleted_at"),
     snapshotId: text("snapshot_id"),
     snapshotAt: timestamptz("snapshot_at"),

@@ -3,10 +3,16 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
-import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
-import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
+import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  insertAgentSandbox,
+  insertSessionSandbox,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -107,38 +113,32 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
         const activeUnmigratedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const activeUnmigratedSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(activeUnmigratedAgent, activeUnmigratedSession);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: activeUnmigratedSession,
-            agentId: activeUnmigratedAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-active-unmigrated",
-            recordedAt: AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: activeUnmigratedSession,
+          agentId: activeUnmigratedAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-active-unmigrated",
+          recordedAt: AT,
+        });
 
         const activeStoppedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const activeStoppedSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(activeStoppedAgent, activeStoppedSession);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: activeStoppedSession,
-            agentId: activeStoppedAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-active-stopped",
-            recordedAt: AT,
-          }),
-        );
-        yield* Database.use((db) =>
-          db.insert(agentSandboxTable).values({
-            sandboxName: "agent-sandbox-active-stopped",
-            agentId: activeStoppedAgent,
-            usedAt: AT,
-            state: AGENT_SANDBOX_STATE.RELEASED,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: activeStoppedSession,
+          agentId: activeStoppedAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-active-stopped",
+          recordedAt: AT,
+        });
+        yield* insertAgentSandbox({
+          sandboxName: "agent-sandbox-active-stopped",
+          agentId: activeStoppedAgent,
+          usedAt: AT,
+          state: AGENT_SANDBOX_STATE.RELEASED,
+        });
 
         yield* recordAgentSandboxBooting(activeUnmigratedAgent, "agent-sandbox-booting", AT);
 
@@ -149,74 +149,62 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
         const migratedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const migratedSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(migratedAgent, migratedSession);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: migratedSession,
-            agentId: migratedAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-migrated",
-            snapshotId: "snap_migrated_1",
-            snapshotAt: AT,
-            recordedAt: AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: migratedSession,
+          agentId: migratedAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-migrated",
+          snapshotId: "snap_migrated_1",
+          snapshotAt: AT,
+          recordedAt: AT,
+        });
 
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: `wrun_${randomUUID()}`,
-            agentId: activeUnmigratedAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-stale-session",
-            recordedAt: AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: `wrun_${randomUUID()}`,
+          agentId: activeUnmigratedAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-stale-session",
+          recordedAt: AT,
+        });
 
-        yield* Database.use((db) =>
-          db.insert(agentSandboxTable).values({
-            sandboxName: "agent-sandbox-replaced",
-            agentId: activeUnmigratedAgent,
-            usedAt: AT,
-          }),
-        );
+        yield* insertAgentSandbox({
+          sandboxName: "agent-sandbox-replaced",
+          agentId: activeUnmigratedAgent,
+          usedAt: AT,
+        });
 
         const deletePendingAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const deletePendingSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(deletePendingAgent, deletePendingSession);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: deletePendingSession,
-            agentId: deletePendingAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-delete-pending",
-            recordedAt: AT,
-          }),
-        );
-        yield* Database.use((db) =>
-          db.insert(agentSandboxTable).values({
-            sandboxName: "agent-sandbox-delete-pending",
-            agentId: deletePendingAgent,
-            usedAt: AT,
-            deletePendingSince: AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: deletePendingSession,
+          agentId: deletePendingAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-delete-pending",
+          recordedAt: AT,
+        });
+        yield* insertAgentSandbox({
+          sandboxName: "agent-sandbox-delete-pending",
+          agentId: deletePendingAgent,
+          usedAt: AT,
+          deletePendingSince: AT,
+        });
 
         const archivedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const archivedSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(archivedAgent, archivedSession);
         yield* archiveAgentRow(archivedAgent);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: archivedSession,
-            agentId: archivedAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-archived",
-            recordedAt: AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: archivedSession,
+          agentId: archivedAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-archived",
+          recordedAt: AT,
+        });
 
         const archivedUnrecordedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const archivedUnrecordedSession = `wrun_${randomUUID()}`;
@@ -226,16 +214,14 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
         const otherProviderAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const otherProviderSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(otherProviderAgent, otherProviderSession);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: otherProviderSession,
-            agentId: otherProviderAgent,
-            provider: SANDBOX_PROVIDER.HOST,
-            namespace: "",
-            instanceId: "agent-sandbox-other-provider",
-            recordedAt: AT,
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: otherProviderSession,
+          agentId: otherProviderAgent,
+          provider: SANDBOX_PROVIDER.HOST,
+          namespace: "",
+          instanceId: "agent-sandbox-other-provider",
+          recordedAt: AT,
+        });
 
         const goneWorkspaceId = randomUUID();
 

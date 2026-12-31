@@ -21,6 +21,7 @@ import { sessionClaimTable } from "../../schemas/session-claim.js";
 import { turns } from "../../schemas/storage.js";
 import {
   getTestDB,
+  insertSessionSandbox,
   migrationStatements,
   openAccount,
   openAgentOnOwnTask,
@@ -266,11 +267,11 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
     () =>
       Effect.gen(function* () {
         const { ask } = yield* openSession;
-        yield* Effect.flatMap(
-          SqlClient.SqlClient,
-          (client) =>
-            client`insert into agent_session_sandbox (session_id, agent_id, provider, instance_id, recorded_at) values (${ask.sessionId}, ${ask.agentId}, ${FIXTURE_PROVIDER}, 'agent-sandbox-production', ${ask.recordedAt})`,
-        );
+        yield* insertSessionSandbox({
+          ...ask,
+          provider: FIXTURE_PROVIDER,
+          instanceId: "agent-sandbox-production",
+        });
 
         assert.equal(Option.getOrUndefined(yield* sessionSandboxOf(ask.sessionId))?.namespace, "");
 
