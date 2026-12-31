@@ -1770,7 +1770,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const history = yield* runReadChatThread(
           managerCall(manager),
-          unparsedWire({ message_id: "a1b2c3d4" }),
+          unparsedWire({ thread: "a1b2c3d4" }),
         );
 
         assert.deepEqual(
