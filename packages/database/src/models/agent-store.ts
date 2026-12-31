@@ -173,7 +173,7 @@ import {
   reachableTask,
   taskReachableBy,
 } from "./workspace-store.js";
-import { writeReceiptKept } from "./write-receipts.js";
+import { withWriteReceipt } from "./write-receipts.js";
 import type { ConversationTarget } from "./writer.js";
 
 export type AgentStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -3697,37 +3697,35 @@ export function archiveAgentCommitted(
   archived: boolean,
   archivedBy: StoredArchive = { by: AGENT_ARCHIVER.MEMBER, userId: db.userId },
 ): AgentStoreEffect<Option.Option<AgentArchiveCommitted>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
+  return withWriteReceipt(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
 
-        const archivedBefore = archived
-          ? Option.getOrUndefined(yield* lockAgentArchivedAt({ db, agentId }))?.archivedAt
-          : undefined;
+      const archivedBefore = archived
+        ? Option.getOrUndefined(yield* lockAgentArchivedAt({ db, agentId }))?.archivedAt
+        : undefined;
 
-        if (archived && archivedBefore !== undefined && archivedBefore !== null) {
-          const kept = yield* findReachedAgent({ db, agentId });
+      if (archived && archivedBefore !== undefined && archivedBefore !== null) {
+        const kept = yield* findReachedAgent({ db, agentId });
 
-          return Option.map(kept, (agent) => ({ agent, archivedNow: false }));
-        }
+        return Option.map(kept, (agent) => ({ agent, archivedNow: false }));
+      }
 
-        const written = yield* updateAgentArchived({
-          db,
-          agentId,
-          archivedAt: archived ? now : null,
-          archivedBy: archived ? archivedBy : null,
-        });
+      const written = yield* updateAgentArchived({
+        db,
+        agentId,
+        archivedAt: archived ? now : null,
+        archivedBy: archived ? archivedBy : null,
+      });
 
-        if (Option.isNone(written)) return Option.none();
+      if (Option.isNone(written)) return Option.none();
 
-        if (archived) yield* settleAgentInboxItems([agentId], now);
-        const { txid, ...agent } = written.value;
-        yield* writeReceiptKept;
+      if (archived) yield* settleAgentInboxItems([agentId], now);
+      const { txid, ...agent } = written.value;
 
-        return Option.some({ agent, txid, archivedNow: archived && archivedBefore === null });
-      }),
-    ),
+      return Option.some({ agent, txid, archivedNow: archived && archivedBefore === null });
+    }),
+    Option.isSome,
   );
 }
 

@@ -42,7 +42,9 @@ export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
   readonly refusal: SchemaRefusal;
 }> {}
 
-export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable;
+export class WriteReceiptTaken extends Data.TaggedError("WriteReceiptTaken") {}
+
+export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable | WriteReceiptTaken;
 
 export function inTransaction<A, E, R>(
   effect: Effect.Effect<A, E, R>,

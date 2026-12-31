@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
-import { Database } from "@repo/database/core/query";
+import { Database, WriteReceiptTaken } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -17,8 +17,14 @@ import { writeManagerChatMessage } from "@repo/database/models/manager-chat-mess
 import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
 import { listTaskSections } from "@repo/database/models/task-section-store";
-import { readTask } from "@repo/database/models/task-store";
+import { createTaskCommitted, listTasks, readTask } from "@repo/database/models/task-store";
 import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
+import {
+  KeyedWrite,
+  RECEIPT_CLAIM,
+  type ReceiptClaim,
+  withWriteReceipt,
+} from "@repo/database/models/write-receipts";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
@@ -50,7 +56,19 @@ import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
+import {
+  Clock,
+  type Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Result,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { agentsProcedures } from "../agents/agents-procedures.js";
@@ -490,12 +508,32 @@ const receiptLost = (sql: SqlClient.SqlClient) =>
       BEGIN RAISE EXCEPTION 'the receipt was lost'; END;
       $$ LANGUAGE plpgsql`),
     sql.unsafe(
-      "CREATE TRIGGER receipt_lost BEFORE INSERT ON write_receipt FOR EACH ROW EXECUTE FUNCTION receipt_lost()",
+      `CREATE CONSTRAINT TRIGGER receipt_lost AFTER INSERT ON write_receipt
+       DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receipt_lost()`,
     ),
   );
 
 const receiptFound = (sql: SqlClient.SqlClient) =>
   sql.unsafe("DROP TRIGGER receipt_lost ON write_receipt");
+
+const keyTakenAfterRead = (sql: SqlClient.SqlClient) =>
+  Effect.andThen(
+    sql.unsafe(`
+      CREATE OR REPLACE FUNCTION key_taken() RETURNS trigger AS $$
+      BEGIN RETURN NULL; END;
+      $$ LANGUAGE plpgsql`),
+    sql.unsafe(
+      "CREATE TRIGGER key_taken BEFORE INSERT ON write_receipt FOR EACH ROW EXECUTE FUNCTION key_taken()",
+    ),
+  );
+
+const keyGivenBack = (sql: SqlClient.SqlClient) =>
+  sql.unsafe("DROP TRIGGER key_taken ON write_receipt");
+
+const ALREADY_WRITTEN: Answer = {
+  status: 409,
+  body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
+};
 
 const sending = (
   userId: string,
@@ -605,6 +643,90 @@ it.layer(getTestDB())("a keyed write whose receipt is lost", (it) => {
       assert.ok(succeeded(replayed), `answered ${replayed.status} on its replay`);
       assert.equal(landedReplayed, true);
       assert.deepEqual(again, { status: 409, body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN } });
+    }),
+  );
+});
+
+it.layer(getTestDB())("a keyed write whose key another request takes after its read", (it) => {
+  it.effect.each(
+    Object.entries(COVERED).flatMap(([group, rows]) =>
+      rowsOf(rows).map(([name, row]) => ({ procedure: `${group}.${name}`, row })),
+    ),
+  )("$procedure is answered as already written and writes nothing", ({ row }) =>
+    Effect.gen(function* () {
+      const userId = yield* openTokenMember();
+      const { asked, landed } = yield* row(userId);
+      const send = yield* sending(userId);
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* keyTakenAfterRead(sql);
+      const answer = yield* send(asked, randomUUID());
+      yield* keyGivenBack(sql);
+
+      expect(answer).toEqual(ALREADY_WRITTEN);
+      expect(yield* landed).toBe(false);
+    }),
+  );
+});
+
+const underKey = <A, E, R>(userId: string, key: string, write: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Ref.make<ReceiptClaim>(RECEIPT_CLAIM.UNCLAIMED), (claim) =>
+    Effect.provideService(write, KeyedWrite, {
+      userId,
+      key,
+      keptMs: IDEMPOTENCY_KEY.RECEIPT_KEPT_MS,
+      claim,
+    }),
+  );
+
+const sentWhileFirstIsOpen = <E>(settled: Effect.Effect<void, E>) =>
+  Effect.gen(function* () {
+    const userId = yield* openTokenMember();
+    const organizationId = yield* openWorkspace(userId);
+    const key = randomUUID();
+    const written = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const db = yield* memberDb(userId);
+    const create = createTaskCommitted(db, { organizationId, name: "Invites" });
+
+    const held = withWriteReceipt(
+      create.pipe(
+        Effect.tap(() => Deferred.succeed(written, undefined)),
+        Effect.tap(() => Deferred.await(release)),
+        Effect.tap(() => settled),
+      ),
+    );
+
+    const first = yield* Effect.forkChild(Effect.exit(underKey(userId, key, held)));
+    yield* Deferred.await(written);
+    const second = yield* Effect.forkChild(Effect.result(underKey(userId, key, create)));
+    yield* Deferred.succeed(release, undefined);
+
+    return {
+      first: yield* Fiber.join(first),
+      second: yield* Fiber.join(second),
+      tasks: (yield* listTasks(db)).length,
+    };
+  });
+
+it.layer(getTestDB())("a task created again under its key while the first is still open", (it) => {
+  it.effect("is refused once the first commits, so there is one task", () =>
+    Effect.gen(function* () {
+      const { first, second, tasks } = yield* sentWhileFirstIsOpen(Effect.void);
+
+      expect(Exit.isSuccess(first)).toBe(true);
+      expect(second).toEqual(Result.fail(new WriteReceiptTaken()));
+      expect(tasks).toBe(1);
+    }),
+  );
+
+  it.effect("is written when the first rolls back, so there is one task", () =>
+    Effect.gen(function* () {
+      const { first, second, tasks } = yield* sentWhileFirstIsOpen(Effect.fail("the write failed"));
+
+      expect(Exit.isFailure(first)).toBe(true);
+      expect(Result.isSuccess(second)).toBe(true);
+      expect(tasks).toBe(1);
     }),
   );
 });

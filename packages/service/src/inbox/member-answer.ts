@@ -6,7 +6,7 @@ import {
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import { readAccountName } from "@repo/database/models/workspace-store";
-import { writeReceiptUndone } from "@repo/database/models/write-receipts";
+import { withWriteReceiptUndone } from "@repo/database/models/write-receipts";
 import type { LineSender, StoreWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -203,7 +203,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
         wroteNow
           ? undeliveredUndone(
               itemId,
-              withdrawInboxAnswer(db, itemId, clientKey, writeReceiptUndone),
+              withdrawInboxAnswer(db, itemId, clientKey, withWriteReceiptUndone),
             )
           : Effect.void,
       );
@@ -525,7 +525,7 @@ export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
       return wroteNow
         ? undeliveredUndone(
             item.id,
-            withdrawInboxAnswer(db, item.id, clientKey, writeReceiptUndone),
+            withdrawInboxAnswer(db, item.id, clientKey, withWriteReceiptUndone),
           )
         : Effect.void;
     }),

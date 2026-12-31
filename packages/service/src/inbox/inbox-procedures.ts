@@ -3,7 +3,7 @@ import { readVisibleAgent, readVisibleAgentWorkspace } from "@repo/database/mode
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readThreadMessageHolder } from "@repo/database/models/message-quotes";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
-import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
+import { withWriteReceipt, withWriteReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { CLOSE_NOTICE } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -244,7 +244,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* Effect.tapError(write, () =>
       undeliveredUndone(
         itemId,
-        withdrawInboxAnswer(db, itemId, sent.clientKey, writeReceiptUndone),
+        withdrawInboxAnswer(db, itemId, sent.clientKey, withWriteReceiptUndone),
       ),
     );
   }
@@ -401,7 +401,10 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.onError(() =>
       repeated
         ? Effect.void
-        : undeliveredUndone(itemId, withdrawInboxClose(db, itemId, clientKey, writeReceiptUndone)),
+        : undeliveredUndone(
+            itemId,
+            withdrawInboxClose(db, itemId, clientKey, withWriteReceiptUndone),
+          ),
     ),
   );
 
