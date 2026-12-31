@@ -3,7 +3,7 @@ import UIKit
 
 private let buttonSize = CGSize(width: 44, height: 40)
 
-private let headerGap: CGFloat = 8
+private let edgeGap: CGFloat = 8
 
 private let sideGap: CGFloat = 16
 
@@ -139,7 +139,7 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
 
     let right = min(place.maxX, scroll.bounds.maxX - scroll.safeAreaInsets.right - sideGap)
     let left = max(scroll.bounds.minX + scroll.safeAreaInsets.left + sideGap, right - bounds.width)
-    let y = max(place.minY - bounds.height / 2, top + headerGap)
+    let y = max(min(place.minY - bounds.height / 2, bottom - bounds.height - edgeGap), top + edgeGap)
     frame.origin = content.convert(CGPoint(x: left, y: y), from: scroll)
   }
 
