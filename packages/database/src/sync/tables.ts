@@ -629,7 +629,7 @@ export const workspaceMemberPreferenceSync = defineSyncTable(workspaceMemberPref
 
 export const accountSoundSync = defineSyncTable(accountSound, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountSound.userId }],
-  ignore: [accountSound.bytes, accountSound.byteCount],
+  ignore: [accountSound.blobKey, accountSound.byteCount],
 });
 
 export const accountSoundChoiceSync = defineSyncTable(accountSoundChoice, {

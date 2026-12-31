@@ -1,12 +1,11 @@
 import {
   type Sound,
-  type SoundClip,
   type SoundClipSlot,
+  type SoundClipType,
   soundClipSlotSchema,
   soundClipTypeSchema,
 } from "@repo/features/sound-clip-wire";
-import { sha256Hex } from "@repo/wire";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -19,11 +18,19 @@ import { findRow, findRowOption } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 
 type SoundEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export interface KeptSoundClip extends SoundClip {
+export interface KeptSoundClip {
+  readonly contentType: SoundClipType;
   readonly sha256: string;
+  readonly blobKey: string;
+}
+
+export interface StoredSoundClip extends KeptSoundClip {
+  readonly id: string;
+  readonly byteCount: number;
 }
 
 export interface RenamedSound {
@@ -46,28 +53,16 @@ const SOUND_COLUMNS = { id: accountSound.id, name: accountSound.name, sha256: ac
 
 const insertSound = findRow({
   Request: Schema.Struct({
-    userId: Schema.String,
+    ...SoundKeySchema.fields,
     name: Schema.String,
     contentType: soundClipTypeSchema,
     sha256: Schema.String,
-    bytes: Schema.Uint8Array,
-    now: Schema.Date,
+    byteCount: Schema.Int,
+    blobKey: Schema.String,
+    createdAt: Schema.Date,
   }),
-  execute: ({ userId, name, contentType, sha256, bytes, now }) =>
-    Database.use((db) =>
-      db
-        .insert(accountSound)
-        .values({
-          userId,
-          name,
-          contentType,
-          sha256,
-          byteCount: bytes.length,
-          bytes,
-          createdAt: now,
-        })
-        .returning(SOUND_COLUMNS),
-    ),
+  execute: (sound) =>
+    Database.use((db) => db.insert(accountSound).values(sound).returning(SOUND_COLUMNS)),
 });
 
 const upsertChoice = SqlSchema.findOne({
@@ -142,7 +137,7 @@ const findClip = SqlSchema.findOneOption({
   Result: Schema.Struct({
     contentType: soundClipTypeSchema,
     sha256: Schema.String,
-    bytes: Schema.Uint8Array,
+    blobKey: Schema.String,
   }),
   execute: (key) =>
     Database.use((db) =>
@@ -150,34 +145,28 @@ const findClip = SqlSchema.findOneOption({
         .select({
           contentType: accountSound.contentType,
           sha256: accountSound.sha256,
-          bytes: accountSound.bytes,
+          blobKey: accountSound.blobKey,
         })
         .from(accountSound)
-        .where(owned(key)),
+        .where(and(owned(key), isNotNull(accountSound.blobKey))),
     ),
 });
 
 export function addSound(
   db: MemberDatabase,
   name: string,
-  clip: SoundClip,
+  clip: StoredSoundClip,
   slot?: SoundClipSlot,
 ): SoundEffect<Sound> {
   const { userId } = db;
 
   return inTransaction(
     Effect.gen(function* () {
-      const now = yield* DateTime.nowAsDate;
-      const sha256 = sha256Hex(clip.bytes);
+      const createdAt = yield* DateTime.nowAsDate;
 
-      const sound = yield* insertSound({
-        userId,
-        name,
-        contentType: clip.contentType,
-        sha256,
-        bytes: clip.bytes,
-        now,
-      }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
+      const sound = yield* insertSound({ ...clip, userId, name, createdAt }).pipe(
+        Effect.catchTag("NoSuchElementError", Effect.die),
+      );
 
       if (slot !== undefined) {
         yield* upsertChoice({ userId, slot, soundId: sound.id }).pipe(
@@ -202,7 +191,7 @@ export function renameSound(
 }
 
 export function removeSound(db: MemberDatabase, id: string): SoundEffect<void> {
-  return deleteSound({ userId: db.userId, id });
+  return deletingAttachments(deleteSound({ userId: db.userId, id }));
 }
 
 export function readSoundClip(

@@ -31,7 +31,7 @@ import { DateTime, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
 import { memberDb } from "../core/scoped-db.js";
-import { addSound } from "../models/account-sounds.js";
+import { addSound, type StoredSoundClip } from "../models/account-sounds.js";
 import { writeAccountPreferences } from "../models/account-store.js";
 import { writeViewChoice } from "../models/account-view-choices.js";
 import { upsertBrowserTab } from "../models/agent-browser-tabs.js";
@@ -101,7 +101,17 @@ export const TENANT_PULL_REQUEST = 7;
 
 const MODEL = { model: "anthropic/claude-opus-5.5", effort: "high" } as const;
 
-const WAV_BYTES = [0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45] as const;
+export function storedSound(): StoredSoundClip {
+  const id = randomUUID();
+
+  return {
+    id,
+    blobKey: `sounds/${id}`,
+    contentType: SOUND_CLIP_TYPE.WAV,
+    sha256: "a".repeat(64),
+    byteCount: 12,
+  };
+}
 
 const openMember = (name: string) =>
   Effect.gen(function* () {
@@ -137,12 +147,7 @@ const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
     const member = yield* memberDb(userId);
     const deviceId = randomUUID();
     yield* writeAccountPreferences(member, { preferences: {} });
-    yield* addSound(
-      member,
-      `${mark} chime`,
-      { contentType: SOUND_CLIP_TYPE.WAV, bytes: new Uint8Array(WAV_BYTES) },
-      SOUND_CLIP_SLOT.FINISH,
-    );
+    yield* addSound(member, `${mark} chime`, storedSound(), SOUND_CLIP_SLOT.FINISH);
     yield* writeViewChoice(member, {
       id: randomUUID(),
       key: VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS,
