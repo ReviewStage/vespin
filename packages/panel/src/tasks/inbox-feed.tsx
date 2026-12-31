@@ -2175,8 +2175,8 @@ function ManagerThreadCard({
   const body = (
     <ManagerAsksProvider value={asks}>
       <AsksInThreadProvider value>
-        <ThreadGallery media={threadMedia}>
-          <AgentPicturesProvider value={pictures}>
+        <AgentPicturesProvider value={pictures}>
+          <ThreadGallery media={threadMedia}>
             <div ref={scope} className="contents">
               {cardLines.map((each) => {
                 if (each.kind === CHAT_THREAD_LINE.QUIET) {
@@ -2246,27 +2246,27 @@ function ManagerThreadCard({
                 );
               })}
             </div>
-          </AgentPicturesProvider>
-          {manager === undefined || !near ? null : (
-            <LazyBoundary
-              fallback={null}
-              loaded={managerChatLoaded}
-              landedFailure={LANDED_FAILURE.PASSED_UP}
-            >
-              <MANAGER_THREAD_BOX
-                agent={manager}
-                control={managerAgents}
-                shown={false}
-                root={thread.rootId}
-                messages={messages}
-                replyScope={scope}
-                landed={landed}
-                runBefore={runEnd(cardRun)}
-                alone={alone}
-              />
-            </LazyBoundary>
-          )}
-        </ThreadGallery>
+            {manager === undefined || !near ? null : (
+              <LazyBoundary
+                fallback={null}
+                loaded={managerChatLoaded}
+                landedFailure={LANDED_FAILURE.PASSED_UP}
+              >
+                <MANAGER_THREAD_BOX
+                  agent={manager}
+                  control={managerAgents}
+                  shown={false}
+                  root={thread.rootId}
+                  messages={messages}
+                  replyScope={scope}
+                  landed={landed}
+                  runBefore={runEnd(cardRun)}
+                  alone={alone}
+                />
+              </LazyBoundary>
+            )}
+          </ThreadGallery>
+        </AgentPicturesProvider>
       </AsksInThreadProvider>
     </ManagerAsksProvider>
   );
