@@ -1,10 +1,5 @@
 import { VStack } from "@expo/ui/swift-ui";
-import {
-  listRowBackground,
-  listRowInsets,
-  listRowSeparator,
-  onGeometryChange,
-} from "@expo/ui/swift-ui/modifiers";
+import { listRowBackground, listRowInsets, listRowSeparator } from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -23,13 +18,14 @@ import { SlackThreadMark } from "./channel-row.js";
 import { ChipSymbol } from "./chip-mark.js";
 import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
-import { HostedRoom, HostedViews } from "./hosted-views.js";
+import { HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
 import { MessageQuoteCard } from "./message-quote-card.js";
 import { AgentFace, NativeAvatar } from "./message-row.js";
 import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -351,9 +347,11 @@ export function OriginTrailStrip({
           {root?.kind === ORIGIN_ROOT.MESSAGE ? (
             <View style={[styles.quote, { borderColor: colors.CHIP_EDGE_STRONG }]}>
               {message !== undefined && message.text.trim() !== "" ? (
-                <Text numberOfLines={4} style={[styles.quoteText, { color: colors.TEXT }]}>
-                  {message.text.trim()}
-                </Text>
+                <ReplayPrivate>
+                  <Text numberOfLines={4} style={[styles.quoteText, { color: colors.TEXT }]}>
+                    {message.text.trim()}
+                  </Text>
+                </ReplayPrivate>
               ) : null}
               <View style={styles.inlineWrap}>
                 <OriginFrom
@@ -475,7 +473,7 @@ export function OriginTrailStrip({
   );
 }
 
-export function OriginSection({
+export function OriginStripRow({
   trail,
   workspace,
   endedAt,
@@ -484,46 +482,26 @@ export function OriginSection({
   onOpenLink,
 }: {
   readonly trail: OriginTrail;
-  readonly workspace: string | undefined;
+  readonly workspace: string;
   readonly endedAt: number | undefined;
   readonly endedWords: string;
   readonly message?: OriginMessageRead | undefined;
   readonly onOpenLink: (href: string) => void;
 }) {
   const inset = useRowInset();
-  const [room, setRoom] = useState<number | undefined>(undefined);
-
-  if (workspace === undefined) return null;
 
   return (
-    <ListSection title={ORIGIN_WORDS.TITLE}>
-      <VStack
-        alignment="leading"
-        modifiers={[
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-          listRowInsets({ leading: inset.lead, trailing: 0, top: 0, bottom: 0 }),
-        ]}
-      >
-        <VStack alignment="leading" modifiers={[onGeometryChange(({ width }) => setRoom(width))]}>
-          <HostedRoom width={room}>
-            <HostedViews matchContents={{ vertical: true }}>
-              <View style={[styles.sectionStrip, { paddingEnd: inset.margin }]}>
-                <OriginTrailStrip
-                  trail={trail}
-                  workspace={workspace}
-                  endedAt={endedAt}
-                  endedWords={endedWords}
-                  message={message}
-                  onOpenLink={onOpenLink}
-                  padded={false}
-                />
-              </View>
-            </HostedViews>
-          </HostedRoom>
-        </VStack>
-      </VStack>
-    </ListSection>
+    <View style={[styles.sectionStrip, { paddingStart: inset.lead, paddingEnd: inset.margin }]}>
+      <OriginTrailStrip
+        trail={trail}
+        workspace={workspace}
+        endedAt={endedAt}
+        endedWords={endedWords}
+        message={message}
+        onOpenLink={onOpenLink}
+        padded={false}
+      />
+    </View>
   );
 }
 

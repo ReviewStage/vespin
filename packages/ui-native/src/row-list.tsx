@@ -168,7 +168,7 @@ import {
 import { type BarMenu, BarMenuButton, BarMenuContent } from "./split-view.js";
 import { OpenSwipeProvider } from "./swipe-row.js";
 import { Text } from "./text.js";
-import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
+import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LAYOUT_SIZE,
@@ -194,6 +194,7 @@ const ADD_TARGET = { WIDTH: PRESS_SIZE, HEIGHT: PRESS_SIZE } as const;
 const NO_GROUND = "transparent";
 
 const styles = StyleSheet.create({
+  pinnedFade: { position: "absolute", top: "100%", left: 0, right: 0, height: SPACE.S4 },
   column: { width: "100%", alignSelf: "center" },
   edge: { flex: 1 },
   pill: { position: "absolute", left: 0, right: 0, alignItems: "center" },
@@ -1685,6 +1686,15 @@ export function FabricRowList({
           ]}
         >
           <SectionItemView item={item} leads={index === 0} onFold={onFold} />
+          {target === "StickyHeader" ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.pinnedFade,
+                { backgroundImage: `linear-gradient(to bottom, ${ground}, ${clearOf(ground)})` },
+              ]}
+            />
+          ) : null}
         </View>
       </RecycledRow>
     ),
@@ -1725,7 +1735,7 @@ export function FabricRowList({
                         getItemType={itemPool}
                         renderItem={draw}
                         stickyHeaderIndices={heads}
-                        stickyHeaderConfig={{ offset: top }}
+                        stickyHeaderConfig={{ offset: top, hideRelatedCell: true }}
                         ListHeaderComponent={
                           <View style={[styles.column, { maxWidth: most }]}>
                             {lead}
