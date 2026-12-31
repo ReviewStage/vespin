@@ -8,6 +8,7 @@ import { Database } from "@repo/database/core/query";
 import {
   addCustomMcpServer as addServerRow,
   type CustomMcpOwner,
+  listCustomMcpServers as listServerRows,
 } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
@@ -404,7 +405,11 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         url: "https://10.0.0.7/mcp",
       });
 
+      const [kept] = yield* listServerRows(member);
+
       assert.equal(drafted.status, "accepted");
+      assert.ok(kept);
+      assert.deepEqual(drafted.draft, { id: kept.id, name: "tracker", url: SERVER_URL });
       assert.deepEqual(again, { status: "rejected", reason: DRAFT_REFUSAL.TAKEN });
       assert.deepEqual(internal, { status: "rejected", reason: DRAFT_REFUSAL.PRIVATE });
       assert.deepEqual(yield* namesAndStatuses(member), [
