@@ -28,7 +28,6 @@ import {
   GLYPH,
   LIST_LOOK,
   ListSection,
-  LOADING_ROW_LOOK,
   LoadingRow,
   type LongPressGroup,
   ROW_ACTION_TONE,
@@ -257,7 +256,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
             )}
           </RowForEach>
           {earlier !== undefined && history.older === HISTORY_READ.READING ? (
-            <LoadingRow words={loadingWords("older versions")} look={LOADING_ROW_LOOK.LIST_END} />
+            <LoadingRow words={loadingWords("older versions")} />
           ) : null}
         </ListSection>
       </RowList>

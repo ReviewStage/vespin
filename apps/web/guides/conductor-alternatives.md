@@ -29,7 +29,7 @@ So you don't have to switch. If you want to anyway, use Orca, Paseo, or T3 Code 
 | [T3 Code](https://github.com/pingdotgg/t3code) | Mac, Windows, Linux | On servers you run | Free | MIT |
 | [Capy](https://capy.ai) | Mac, Windows, Linux | Yes, on paid plans | Free locally; from $20/mo per org | Not open source |
 | [Paradev](https://github.com/ParadevAI/Paradev) | Mac; Linux experimental | Yes, on paid plans | Free locally; from $20/user/mo | MIT |
-| [Vespin](https://github.com/ReviewStage/vespin) | Apple silicon Mac; web and iOS | Yes | Free | Apache-2.0 |
+| [Vespin](https://github.com/stageinc/vespin) | Apple silicon Mac; web and iOS | Yes | Free | Apache-2.0 |
 
 We checked these on December 29, 2026. Prices are month to month and leave out what you pay for the model.
 

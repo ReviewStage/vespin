@@ -18,6 +18,7 @@ import {
   ListSection,
   LoadingRow,
   ReadFailedSection,
+  ROW_GROUND,
 } from "@repo/ui-native";
 import type { ReactNode } from "react";
 import { AppHeadSection } from "./app-head-section.js";
@@ -99,7 +100,7 @@ export function AccountsSection({
       </>
     ) : (
       <ListSection title={title}>
-        <LoadingRow words={READING} />
+        <LoadingRow words={READING} ground={apart === undefined ? undefined : ROW_GROUND.RAISED} />
         {apart}
       </ListSection>
     );

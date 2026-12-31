@@ -23,12 +23,9 @@ import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
 import { MessageWashProvider } from "./held-menu.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
@@ -170,24 +167,8 @@ export function NativeManagerFace({
   }
 
   if (face.emoji !== undefined) {
-    const edge = managerFaceEdge(dark);
-
     return (
-      <View
-        accessibilityElementsHidden
-        style={[
-          styles.centered,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            backgroundColor: managerFaceFill(face, dark),
-          },
-          edge === undefined
-            ? undefined
-            : { borderWidth: MANAGER_FACE_EDGE_WIDTH, borderColor: edge },
-        ]}
-      >
+      <View accessibilityElementsHidden style={[styles.centered, { width: size, height: size }]}>
         <RawText allowFontScaling={false} style={{ fontSize: size * MANAGER_FACE_EMOJI_SCALE }}>
           {emojiPresentation(face.emoji)}
         </RawText>

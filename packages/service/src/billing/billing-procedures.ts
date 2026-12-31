@@ -7,8 +7,7 @@ import {
   billingBreakdown,
   billingDailyUsage,
   billingMemberUsage,
-  billingPortal,
-  billingSetup,
+  billingSession,
   billingStatus,
   billingTokens,
 } from "./billing.js";
@@ -46,11 +45,11 @@ export function billingProcedures(seams: BillingProcedureSeams) {
     }),
 
     setup: handle(hostedOperations["billing.setup"], function* ({ input, db }) {
-      return yield* billingSetup(db, input.workspaceId);
+      return yield* billingSession(db, input.workspaceId);
     }),
 
     portal: handle(hostedOperations["billing.portal"], function* ({ input, db }) {
-      return yield* billingPortal(db, input.workspaceId);
+      return yield* billingSession(db, input.workspaceId);
     }),
   });
 }

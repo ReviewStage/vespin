@@ -995,14 +995,34 @@ it.layer(SUITE)("our Slack route", (it) => {
             Effect.provide(bot),
           ),
         );
-        yield* sending(
-          "send_slack_message",
-          runSendSlackMessage(
-            { caller, clientKey: "shared-send" },
-            { text: "Booked.", channel: "C0001", thread: reply.ts },
-            () => Promise.reject(new Error("no sandbox")),
-          ).pipe(Effect.provide(bot)),
-        );
+        const directRoot = at(150);
+        yield* recordSlackAgentThread({
+          organizationId: opened.organizationId,
+          channelId: "D0001",
+          threadTs: directRoot,
+          agentId: manager.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+
+        const sendingSlack = (clientKey: string, place: WireRecord) =>
+          sending(
+            clientKey,
+            runSendSlackMessage(
+              { caller, clientKey },
+              unparsedWire({ text: "Booked.", ...place }),
+              () => Promise.reject(new Error("no sandbox")),
+            ).pipe(Effect.provide(bot)),
+          );
+
+        yield* sendingSlack("send_slack_message to the owner's DM", {
+          member: owner,
+          thread: directRoot,
+        });
+        yield* sendingSlack("send_slack_message to the channel", {
+          channel: "C0001",
+          thread: reply.ts,
+        });
 
         const target = { userId: owner, conversationId };
         const turnId = yield* openRunningTurn(target, []);
@@ -1028,7 +1048,8 @@ it.layer(SUITE)("our Slack route", (it) => {
           "react to a chat message": [`reactions.add ${reply.ts}`],
           react_slack: [`reactions.add ${reply.ts}`, `conversations.replies ${reply.ts}`],
           read_slack: [`conversations.replies ${root}`],
-          send_slack_message: [`chat.postMessage ${root}`],
+          "send_slack_message to the owner's DM": [`chat.postMessage ${directRoot}`],
+          "send_slack_message to the channel": [],
           "failed turn": [`chat.postMessage ${root}`],
         });
         assert.ok(redrawn.includes(`chat.update ${posted}`));

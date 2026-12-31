@@ -934,7 +934,7 @@ const accountOpened = (databases: IDBFactory, files: AccountFiles, accountId: st
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(
-        reportUnexpected(ACCOUNT_UNOPENED, { cause: failureKind(failure.cause) }),
+        reportUnexpected(ACCOUNT_UNOPENED, { cause: failureKind(failure.cause) }, failure.cause),
         undefined,
       ),
     ),
@@ -953,7 +953,7 @@ const queuesTakenBack = Effect.fnUntraced(function* (
     : yield* Effect.tryPromise(() => queuesLeftBy(files.open)).pipe(
         Effect.catch((failure) =>
           Effect.as(
-            reportUnexpected(QUEUES_LEFT_UNREAD, { cause: failureKind(failure) }),
+            reportUnexpected(QUEUES_LEFT_UNREAD, { cause: failureKind(failure) }, failure),
             undefined,
           ),
         ),

@@ -33,7 +33,7 @@ export default function SettingsScreen() {
   useSurfaceOpen(PRODUCT_SURFACE.SETTINGS);
   const [query, setQuery] = useState("");
   const tokens = searchTokens(query);
-  const { groups, signedIn } = useFoundSettingsPages(tokens, true);
+  const { groups, signedIn } = useFoundSettingsPages(tokens);
   const notificationsDetail = useNotificationsDetail();
 
   const row = (view: DeviceSettingsRow) => {

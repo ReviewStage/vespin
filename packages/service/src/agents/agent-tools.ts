@@ -27,6 +27,7 @@ import {
   turnStoppedUnderReached,
 } from "@repo/database/models/message-reads";
 import { lockTasksForBlocks } from "@repo/database/models/task-block-store";
+import { NO_TASK_COUNTS, readTaskCounts } from "@repo/database/models/task-counts";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
@@ -253,7 +254,13 @@ import {
   managerMentionOf,
   TASK_MANAGER_INPUT,
 } from "./task-manager.js";
-import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
+import {
+  TASK_REF_INPUT,
+  TASK_REF_MISS,
+  TASK_REF_WORDS,
+  taskIdOfInput,
+  taskRefRefusal,
+} from "./task-ref.js";
 import {
   AGENT_LIST_FILTER_REFUSAL,
   AGENT_LIST_INPUT,
@@ -292,8 +299,9 @@ export const AGENT_TOOL_REFUSAL = {
   UNREADABLE_TASKS:
     "Not run: narrow the tasks by words of their name, by a repository as owner/name, by a " +
     "manager as a Manager's id or mention link or null, by a status " +
-    `(${Object.values(TASK_STATUS).join(", ")}), and by an assignee as a member's mention link ` +
-    "or null, and page them by an offset of 0 or more.",
+    `(${Object.values(TASK_STATUS).join(", ")}), by an assignee as a member's mention link ` +
+    'or null, and by a parentTaskId as a task\'s id or key or "none", and page ' +
+    "them by an offset of 0 or more.",
   STORE_TASKS: "Not listed: the tasks could not be read just now. The call may be made again.",
   NO_AGENT: `Not run: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
   NO_WORKSPACE:
@@ -351,7 +359,7 @@ export const UPDATE_TASK_REFUSAL = {
 } as const;
 
 const UPDATE_TASK_ID = { opening: "Not run", field: "taskId" } as const;
-const UPDATE_TASK_PARENT = { opening: "Not run", field: "parentTaskId" } as const;
+const TASK_PARENT_FIELD = { opening: "Not run", field: "parentTaskId" } as const;
 
 export const STOP_AGENT_REFUSAL = {
   UNREADABLE: `Not run: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered.`,
@@ -1314,6 +1322,8 @@ export const UNARCHIVE_AGENT_TOOL = {
 
 const TASK_OPEN_STATUSES = [TASK_STATUS.BACKLOG, TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
 
+export const NO_PARENT_TASK = "none";
+
 const LIST_TASKS_INPUT = Schema.Struct({
   nameContains: Schema.optionalKey(
     describeWire(
@@ -1349,6 +1359,13 @@ const LIST_TASKS_INPUT = Schema.Struct({
         "one is assigned to; leave it out for all.",
     ),
   ),
+  parentTaskId: Schema.optionalKey(
+    describeWire(
+      TASK_REF_INPUT,
+      `Only the direct sub-tasks of this task, by ${TASK_REF_WORDS}, or "${NO_PARENT_TASK}" for ` +
+        "the top-level tasks alone; leave it out for all.",
+    ),
+  ),
   offset: Schema.optionalKey(
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -1368,6 +1385,8 @@ export const LIST_TASKS_TOOL = {
     "assignee's mention link, the mention link of the Manager it is under (null for none), " +
     "repository, who started it, whether it is the task you work on, " +
     "its followers (each with their name and id, and whether its agents may use their machines), " +
+    "how many of its agents' pull requests are open, drafts among them (openPrCount), how many of " +
+    "its agents are at work now (activeAgentCount), " +
     "and the sectionId of the sidebar section the developer you work for keeps it in, the newest " +
     `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, ` +
     "how many match in all; and beside " +
@@ -3067,7 +3086,7 @@ export function runUpdateTask(
       const taskId = taskNamed.success;
 
       const parentNamed = Predicate.isString(parentRef)
-        ? yield* taskIdOfInput(userId, workspace.value, UPDATE_TASK_PARENT, parentRef)
+        ? yield* taskIdOfInput(userId, workspace.value, TASK_PARENT_FIELD, parentRef)
         : Result.succeed(parentRef);
 
       if (Result.isFailure(parentNamed)) return agentToolRejected(parentNamed.failure);
@@ -3585,6 +3604,27 @@ export function runListTasks(
           listed.map((task) => task.id),
         );
 
+        const parentRef = asked.success.parentTaskId;
+
+        const parentNamed =
+          parentRef === undefined || parentRef === NO_PARENT_TASK
+            ? Result.succeed(undefined)
+            : yield* taskIdOfInput(userId, workspace.value, TASK_PARENT_FIELD, parentRef);
+
+        if (Result.isFailure(parentNamed)) return agentToolRejected(parentNamed.failure);
+        const parentTaskId = parentNamed.success;
+
+        if (parentTaskId !== undefined && !answerable.has(parentTaskId)) {
+          const { opening, field } = TASK_PARENT_FIELD;
+
+          return agentToolRejected(taskRefRefusal(opening, field, { kind: TASK_REF_MISS.NO_TASK }));
+        }
+
+        const standsUnderAskedParent = (parentId: string | null) =>
+          parentTaskId === undefined
+            ? parentId === null || !answerable.has(parentId)
+            : parentId === parentTaskId;
+
         const matching = listed.filter(
           (task) =>
             answerable.has(task.id) &&
@@ -3592,7 +3632,8 @@ export function runListTasks(
             (repository === undefined || task.repository?.toLowerCase() === repository) &&
             (managerId === undefined || task.seenManagerId === managerId) &&
             (statuses === undefined || statuses.has(task.status)) &&
-            (assigned === undefined || task.assigneeId === assigneeId),
+            (assigned === undefined || task.assigneeId === assigneeId) &&
+            (parentRef === undefined || standsUnderAskedParent(task.parentTaskId)),
         );
 
         const kept = yield* listTaskSections(yield* memberDb(userId));
@@ -3612,6 +3653,7 @@ export function runListTasks(
         const followers = yield* followerReadingsOf(userId, pageIds);
 
         const managers = yield* answerableManagersOf(caller, page);
+        const counts = yield* readTaskCounts(yield* callerDb(caller), pageIds);
 
         const tasks = page.map((task) => ({
           id: task.id,
@@ -3622,6 +3664,7 @@ export function runListTasks(
           ...isYourTaskOf(caller, task.id),
           sectionId: sectionOf.get(task.id) ?? null,
           followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
+          ...(counts.get(task.id) ?? NO_TASK_COUNTS),
         }));
 
         const next = offset + TASKS_LIST_LIMIT;

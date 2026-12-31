@@ -24,7 +24,6 @@ struct OfferMarkData: Decodable, Equatable {
   let letterSize: Double?
   let letterInk: String?
   let picture: String?
-  let edge: String?
   let original: Bool?
   let dot: StatusDot?
 
@@ -288,10 +287,6 @@ private struct OfferFace: View {
     ZStack {
       RoundedRectangle(cornerRadius: corner, style: .continuous)
         .foregroundStyle(offerColor(mark.hue))
-      if let edge = mark.edge {
-        RoundedRectangle(cornerRadius: corner, style: .continuous)
-          .strokeBorder(offerColor(edge), lineWidth: 0.5)
-      }
       Text(mark.letter ?? "")
         .font(.system(size: CGFloat(mark.letterSize ?? 0), weight: .semibold, design: .rounded))
         .foregroundStyle(offerColor(mark.letterInk))

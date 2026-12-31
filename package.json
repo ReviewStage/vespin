@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ReviewStage/vespin"
+    "url": "https://github.com/stageinc/vespin"
   },
   "description": "Vespin is an inbox for all your coding agents.",
   "packageManager": "pnpm@10.34.5",

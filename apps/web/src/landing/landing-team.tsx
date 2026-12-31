@@ -1,4 +1,5 @@
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { CATCH_UP_WORDS, catchUpLeftWords } from "@repo/features/catch-up-model";
 import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
@@ -16,11 +17,12 @@ import { PULL_REQUEST_GLYPH } from "@repo/panel/entities/pull-request-glyph";
 import { TaskStatusMark } from "@repo/panel/entities/task-marks";
 import { FeedCard } from "@repo/panel/feed-card";
 import { MANAGER_FACE_SIZE } from "@repo/panel/manager-face";
-import { ChannelMessage } from "@repo/panel/tasks/channel-message";
+import { ChannelMessage, NewMessagesRule } from "@repo/panel/tasks/channel-message";
 import { Time } from "@repo/panel/time";
 import {
   AVATAR_SIZE,
   Avatar,
+  BackButton,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -35,7 +37,6 @@ import {
   ComposerBody,
   ComposerFoot,
   ComposerFrame,
-  GearIcon,
   IconButton,
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
@@ -44,24 +45,16 @@ import {
   MoreButton,
   PlusIcon,
   PrivateMark,
+  SUBMIT_STATE,
   TEXT_AREA_LOOK,
   Text,
   TextArea,
-  TOOLBAR_CORNERS,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
   ToolbarBadge,
 } from "@repo/ui";
-import {
-  CheckIcon,
-  CircleDashedIcon,
-  GLYPH,
-  InboxIcon,
-  MessageSquareIcon,
-  PlugIcon,
-  Undo2Icon,
-} from "@repo/ui/icons";
+import { CircleDashedIcon, GLYPH, InboxIcon, MessageSquareIcon, PlugIcon } from "@repo/ui/icons";
 import type { ReactNode } from "react";
 import { TypingCaret } from "./landing-caret";
 import {
@@ -73,6 +66,8 @@ import {
   useLandingMember,
 } from "./landing-desktop";
 import { MINUTE, STORY_NOW, still } from "./landing-story";
+
+const HOME_WORDS = "Home";
 
 const SPEAKER = {
   MEMBER: "member",
@@ -192,7 +187,7 @@ function AskPresses({
 }): React.JSX.Element {
   return (
     <span className="ui-landing-ask-presses">
-      {options.map((option, at) => (
+      {options.map((option) => (
         <Button
           key={option.value}
           variant={BUTTON_VARIANT.OUTLINE}
@@ -200,7 +195,6 @@ function AskPresses({
           badge={option.recommended === true ? RECOMMENDED : undefined}
           pressed={picked === option.value}
           readOnly={held}
-          icon={at === 0 ? <CheckIcon /> : <Undo2Icon />}
           onClick={held ? undefined : still}
         >
           {option.label}
@@ -287,6 +281,36 @@ export function ChatComposer({
   );
 }
 
+const ADD_A_NOTE = "Add a note";
+
+function PhoneNote({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <ComposerFrame>
+      <div className="ui-landing-ask-choices">{children}</div>
+      <div className="ui-landing-phone-note">
+        <IconButton icon={<PlusIcon />} label="Add files and more" onClick={still} />
+        <TextArea
+          label={ADD_A_NOTE}
+          value=""
+          placeholder={ADD_A_NOTE}
+          look={TEXT_AREA_LOOK.BARE}
+          rows={1}
+          onChange={still}
+        />
+        <span className="ui-landing-phone-note-end">
+          <IconButton icon={<MicrophoneIcon />} label="Dictate" onClick={still} />
+          <IconButton
+            submit={SUBMIT_STATE.READY}
+            variant={BUTTON_VARIANT.INK}
+            label="Send"
+            onClick={still}
+          />
+        </span>
+      </div>
+    </ComposerFrame>
+  );
+}
+
 export function ManagerComposer({
   manager,
   words,
@@ -322,17 +346,23 @@ export type LandingAskState = {
 
 const THREAD_OPEN = { open: true, onToggle: still } as const;
 
-function ManagerAskCard({ ask, picked, answered }: LandingAskState): React.JSX.Element {
+export function ManagerAskCard({
+  ask,
+  picked,
+  answered,
+  alone = false,
+}: LandingAskState & { alone?: boolean | undefined }): React.JSX.Element {
   return (
     <FeedCard
       place={TEAM[ask.manager].name}
       title={ask.title}
       glyph={<ManagerMark manager={ask.manager} size={MANAGER_FACE_SIZE.WORDS} />}
       onOpenPlace={still}
-      fold={THREAD_OPEN}
+      fold={alone ? undefined : THREAD_OPEN}
       unread={!answered}
       need={answered ? undefined : FEED_NEED_WORDS[FEED_NEED.ASK]}
     >
+      {answered ? null : <NewMessagesRule />}
       <TeamMessage from={managerSpeaker(ask.manager)} ago={ask.ago}>
         <Text>{ask.words}</Text>
       </TeamMessage>
@@ -342,9 +372,15 @@ function ManagerAskCard({ ask, picked, answered }: LandingAskState): React.JSX.E
         </TeamMessage>
       ) : (
         <div className="ui-landing-ask-reply">
-          <ChatComposer label="Add a note" tools={false} ready={picked !== null}>
-            <AskPresses options={ask.options} picked={picked} />
-          </ChatComposer>
+          {alone ? (
+            <PhoneNote>
+              <AskPresses options={ask.options} picked={picked} />
+            </PhoneNote>
+          ) : (
+            <ChatComposer label={ADD_A_NOTE} tools={false} ready={picked !== null}>
+              <AskPresses options={ask.options} picked={picked} />
+            </ChatComposer>
+          )}
         </div>
       )}
     </FeedCard>
@@ -361,6 +397,7 @@ function NoticeCard({ notice }: { notice: LandingNotice }): React.JSX.Element {
       fold={THREAD_OPEN}
       unread
     >
+      <NewMessagesRule />
       <TeamMessage from={managerSpeaker(notice.manager)} ago={notice.ago}>
         <Text>{notice.words}</Text>
       </TeamMessage>
@@ -396,47 +433,50 @@ const INBOX_VIEWS: readonly ChoiceItem<InboxView>[] = [
   { value: INBOX_VIEW.FEED, label: "Feed", icon: <GLYPH.INBOX /> },
 ];
 
-export function LandingInboxHead({ lead }: { lead?: ReactNode | undefined }): React.JSX.Element {
-  const views = (
-    <>
-      <ChoiceBar
-        label="Inbox views"
-        items={INBOX_VIEWS}
-        value={INBOX_VIEW.FEED}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
-        size={CHOICE_BAR_SIZE.COMPACT}
-        onChange={still}
-      />
-      <span className="ui-landing-inbox-later">
-        <Button
-          variant={BUTTON_VARIANT.QUIET}
-          size={BUTTON_SIZE.COMPACT}
-          icon={<GLYPH.TIME />}
-          trailing="1"
-          onClick={still}
-        >
-          {LATER_LIST_WORDS.TITLE}
-        </Button>
-      </span>
-    </>
-  );
-
+export function LandingInboxHead(): React.JSX.Element {
   return (
-    <div className="ui-landing-inbox-head" data-ruled={lead === undefined || undefined}>
-      {lead === undefined ? (
-        <Toolbar title="Inbox" actions={views} end={TOOLBAR_INSET.COLUMN} />
-      ) : (
-        <Toolbar
-          look={TOOLBAR_LOOK.PHONE}
-          corners={TOOLBAR_CORNERS.FIT}
-          start={TOOLBAR_INSET.COLUMN}
-          end={TOOLBAR_INSET.COLUMN}
-          lead={lead}
-          title="Inbox"
-          actions={views}
-        />
-      )}
+    <div className="ui-landing-inbox-head">
+      <Toolbar
+        title="Inbox"
+        end={TOOLBAR_INSET.COLUMN}
+        actions={
+          <>
+            <ChoiceBar
+              label="Inbox views"
+              items={INBOX_VIEWS}
+              value={INBOX_VIEW.FEED}
+              look={CHOICE_BAR_LOOK.SEGMENTED}
+              size={CHOICE_BAR_SIZE.COMPACT}
+              onChange={still}
+            />
+            <span className="ui-landing-inbox-later">
+              <Button
+                variant={BUTTON_VARIANT.QUIET}
+                size={BUTTON_SIZE.COMPACT}
+                icon={<GLYPH.TIME />}
+                trailing="1"
+                onClick={still}
+              >
+                {LATER_LIST_WORDS.TITLE}
+              </Button>
+            </span>
+          </>
+        }
+      />
     </div>
+  );
+}
+
+export function LandingCatchUpHead({ left }: { left: number }): React.JSX.Element {
+  return (
+    <Toolbar
+      look={TOOLBAR_LOOK.PHONE}
+      start={TOOLBAR_INSET.COLUMN}
+      end={TOOLBAR_INSET.COLUMN}
+      lead={<BackButton label={HOME_WORDS} place={HOME_WORDS} keys={undefined} onBack={still} />}
+      title={catchUpLeftWords(left)}
+      actions={<MoreButton thing={CATCH_UP_WORDS.TITLE} onClick={still} />}
+    />
   );
 }
 
@@ -517,9 +557,6 @@ export function ManagerPageHead({
         actions={
           <>
             <CallButton onPress={still} />
-            <span className="ui-landing-head-extra">
-              <IconButton icon={<GearIcon />} label="Settings" onClick={still} />
-            </span>
             <MoreButton thing="Manager" onClick={still} />
           </>
         }

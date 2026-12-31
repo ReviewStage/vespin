@@ -59,6 +59,21 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     route: "agents/picture",
     query: "id=$1&picture=$2",
   },
+  {
+    src: "/api/agents/([^/]+)/background/upload",
+    route: "agents/background-upload",
+    query: "id=$1",
+  },
+  {
+    src: "/api/agents/([^/]+)/background/photo",
+    route: "agents/background-photo",
+    query: "id=$1",
+  },
+  {
+    src: "/api/agents/([^/]+)/background/([^/]+)",
+    route: "agents/background",
+    query: "id=$1&picture=$2",
+  },
   { src: "/api/agents/([^/]+)/github-image", route: "agents/github-image", query: "id=$1" },
   {
     src: "/api/agents/([^/]+)/chapters",

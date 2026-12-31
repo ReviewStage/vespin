@@ -279,7 +279,6 @@ export {
   DATE_PICK_PART,
   DatePickRow,
   MenuPickRow,
-  SegmentedRow,
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";

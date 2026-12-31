@@ -54,7 +54,6 @@ import { useAppCommand, useAppKeymap, useMenuCommands, useMenuOffers } from "./a
 import { appPlatform } from "./app-platform.js";
 import { type SettingsDoors, useSettingsPanel, useShownUpdate } from "./app-settings.js";
 import { useAutomationsRoute } from "./automations-route.js";
-import { useBillingShown, useOpenTaskBilling } from "./billing.js";
 import { StandingCallProvider } from "./call/standing-call.js";
 import { playCompletionSound } from "./completion-sound.js";
 import { useDraftsOwner } from "./composer-drafts.js";
@@ -308,7 +307,6 @@ interface DrawnTaskInput {
   requestMicrophone: SettingsDoors["onRequestMicrophone"];
   workspacesRead: WorkspacesRead;
   openWorkspaceGitHub: RepositoryRemedyDoors["openWorkspaceGitHub"];
-  openBilling: RepositoryRemedyDoors["openBilling"];
   gitHubConnect: GitHubConnectControl;
   gates: ComponentProps<typeof DesktopShell>["gates"];
 }
@@ -342,7 +340,6 @@ function DrawnTask({
   requestMicrophone,
   workspacesRead,
   openWorkspaceGitHub,
-  openBilling,
   gitHubConnect,
   gates,
 }: DrawnTaskInput): React.JSX.Element {
@@ -466,15 +463,7 @@ function DrawnTask({
     tellWorkspaceShown({ workspaceId: shownWorkspaceId });
   }, [windowLooked, tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
 
-  const billing = useBillingShown(
-    tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
-  );
-
-  const shownView = shownSettingsView(
-    settingsPlace.view,
-    run?.capabilities ?? NO_CAPABILITIES,
-    billing,
-  );
+  const shownView = shownSettingsView(settingsPlace.view, run?.capabilities ?? NO_CAPABILITIES);
 
   const chooseSettingsView = useSteadyDoor((view: SettingsView, sub?: SettingsSubPage) =>
     goSettings(sub === undefined ? { page: view } : { page: view, sub }),
@@ -612,9 +601,8 @@ function DrawnTask({
       openWorkspaceGitHub,
       openGitHub: openRepositoryOnGitHub,
       moveTask: tasks.onMoveTask,
-      openBilling,
     }),
-    [openWorkspaceGitHub, tasks.onMoveTask, openBilling],
+    [openWorkspaceGitHub, tasks.onMoveTask],
   );
 
   const messageReveal = useMemo(
@@ -946,7 +934,6 @@ function AppWindow(): React.JSX.Element {
   const workspacesRead = useWorkspacesRead();
 
   const openWorkspaceGitHub = useOpenWorkspaceGitHub(openSettings);
-  const openBilling = useOpenTaskBilling(openSettings);
 
   const gitHubConnect = useAccountGitHub();
 
@@ -1001,7 +988,6 @@ function AppWindow(): React.JSX.Element {
       requestMicrophone={requestMicrophone}
       workspacesRead={workspacesRead}
       openWorkspaceGitHub={openWorkspaceGitHub}
-      openBilling={openBilling}
       gitHubConnect={gitHubConnect}
       gates={gates}
     />

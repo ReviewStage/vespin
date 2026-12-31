@@ -18,7 +18,6 @@ import {
   agentInboxGroups,
   type InboxAnyHolder,
 } from "@repo/features/inbox-list-model";
-import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   HELD_STANDING,
@@ -27,13 +26,13 @@ import {
   standingHolds,
 } from "@repo/host/held-read";
 import { INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
+import { useInboxItemsRetry as useHostInboxItemsRetry } from "@repo/host/react";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
 
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
-import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
 import { useChosenInbox } from "./inbox-groups.js";
@@ -191,15 +190,15 @@ interface InboxNeedsYouRead {
 }
 
 export function useInboxItemsRetry(): () => Promise<void> {
-  const acts = useHostActs();
+  const retryItems = useHostInboxItemsRetry();
 
   return useCallback(async () => {
     try {
-      await acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]();
+      await retryItems();
     } catch (cause) {
       console.error("The Inbox was not read again.", cause);
     }
-  }, [acts]);
+  }, [retryItems]);
 }
 
 function useInboxRetry(

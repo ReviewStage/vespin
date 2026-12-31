@@ -113,7 +113,6 @@ import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { API_KEY_LOOKUP, type ApiKeyLookup } from "../../accounts/own-api-key.js";
-import { cloudStartGate } from "../../billing/billing-gate.js";
 import {
   recordServerEvent,
   SERVER_AGENT_START_FAILURE,
@@ -1276,8 +1275,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
     if (refused !== undefined) return yield* Effect.fail(refused);
   }
-
-  if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
   const agentId = ask.id ?? randomUUID();
 

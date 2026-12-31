@@ -9,6 +9,7 @@ import {
   QUOTE_PLACE,
 } from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { DIALOG_SIZE } from "@repo/ui";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -164,10 +165,13 @@ async function press(label: string): Promise<void> {
   await settle();
 }
 
-test("the send ask draws both choices as the sender sees them: the author on each chip, the quote only with the message", async () => {
+test("the send ask draws both choices as the sender sees them, at a message's width: the author on each chip, the quote only with the message", async () => {
   const asked = await openAsk(TEXT);
   const { withMessage, linkOnly } = shownAs();
 
+  expect(document.querySelector<HTMLElement>('[role="alertdialog"]')?.dataset.size).toBe(
+    DIALOG_SIZE.MESSAGE,
+  );
   expect(withMessage).toContain("Can we do something like");
   expect(withMessage).toContain(`Message from ${PREVIEW.authorName}`);
   expect(withMessage).toContain(PREVIEW.text);

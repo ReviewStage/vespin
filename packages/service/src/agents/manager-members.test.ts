@@ -4,7 +4,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { recordAgentSandboxOwner, sandboxOwnersNamed } from "@repo/database/models/sandbox-owners";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -41,8 +41,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
-import { billingBreakdown, billingTokens } from "../billing/billing.js";
-import { chargedUsage } from "../billing/sandbox-usage-charges.js";
+import { billingTokens } from "../billing/billing.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { memberOpenAsks, WAITS_ON } from "../inbox/inbox-store.js";
 import {
@@ -387,20 +386,11 @@ it.layer(services)("a private Manager's members", (it) => {
           .set({ addedAt: new Date("2026-10-01T00:00:00Z") })
           .where(eq(managerMember.userId, teammate));
 
-        const sandboxCharged = Effect.fnUntraced(function* (stoppedAt: string) {
+        const sandboxPaidBy = Effect.fnUntraced(function* (openedAt: string) {
           const sandboxName = `agent-sandbox-${randomUUID()}`;
-          const at = Date.parse(stoppedAt);
-          yield* recordAgentSandboxOwner(sandboxName, manager.id, new Date(at));
-          yield* chargedUsage([
-            {
-              sourceId: `sbx_${randomUUID()}`,
-              sandboxName,
-              occurredAt: new Date(at),
-              billedMinutes: 1,
-              amountMicroUsd: 2_827,
-              figures: { durationMs: 60_000 },
-            },
-          ]);
+          yield* recordAgentSandboxOwner(sandboxName, manager.id, new Date(openedAt));
+
+          return (yield* sandboxOwnersNamed([sandboxName])).get(sandboxName)?.userId;
         });
 
         const turnRan = Effect.fnUntraced(function* (settledAt: string) {
@@ -431,20 +421,16 @@ it.layer(services)("a private Manager's members", (it) => {
             Effect.provide(modelCatalogOf([])),
           );
 
-          const { agents } = yield* billingBreakdown(reader, workspace, month);
-
           return {
             turns: tokens.rows.map((row) => row.userId),
-            sandboxes: tokens.sandboxDays?.map((row) => row.userId),
-            rolledUp: agents.map((row) => [row.title, row.userId]),
+            rolledUp: tokens.agents.map((row) => [row.title, row.userId]),
           };
         });
 
-        yield* sandboxCharged("2026-11-10T00:00:00Z");
+        expect(yield* sandboxPaidBy("2026-11-10T00:00:00Z")).toBe(starter);
         yield* turnRan("2026-11-10T00:00:00Z");
         expect(yield* paidBy("2026-11")).toEqual({
           turns: [starter],
-          sandboxes: [starter],
           rolledUp: [[PRIVATE_WORK, starter]],
         });
 
@@ -457,16 +443,11 @@ it.layer(services)("a private Manager's members", (it) => {
           { userId: later, owner: false },
         ]);
 
-        yield* sandboxCharged("2026-12-10T00:00:00Z");
+        expect(yield* sandboxPaidBy("2026-12-10T00:00:00Z")).toBe(teammate);
         yield* turnRan("2026-12-10T00:00:00Z");
         expect(yield* paidBy("2026-12")).toEqual({
           turns: [teammate],
-          sandboxes: [teammate],
           rolledUp: [[PRIVATE_WORK, teammate]],
-        });
-        expect(yield* paidBy("2026-11")).toMatchObject({
-          sandboxes: [starter],
-          rolledUp: [[PRIVATE_WORK, starter]],
         });
       }),
   );

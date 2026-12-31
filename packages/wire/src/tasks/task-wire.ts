@@ -2,7 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { AGENT_MACHINE, agentRunsOnRequestSchema } from "../agents/agent-machine.js";
 import { agentStartRequestFields, startBrief } from "../agents/agent-start.js";
 import { agentStatusSchema } from "../agents/agent-status.js";
-import { agentSummarySchema, fromMessageSchema } from "../agents/agent-summary.js";
+import { agentSummarySchema, fromMessageSchema, originRunSchema } from "../agents/agent-summary.js";
 import { billingRequiredDataSchema } from "../agents/billing-refusal.js";
 import { DEVICE_KIND, DEVICE_PLATFORM } from "../agents/device.js";
 import { localAgentRefusalSchema } from "../agents/local-agent-refusal.js";
@@ -429,6 +429,7 @@ const taskSummaryFields = {
   createdBy: EffectSchema.optionalKey(memberRefSchema),
   origin: optionalReadingUnknown(taskOriginSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
+  originRun: optionalReadingUnknown(originRunSchema),
   status: EffectSchema.optionalKey(taskStatusReadSchema),
   completedAt: EffectSchema.optionalKey(countedNumber),
   priority: EffectSchema.optionalKey(taskPriorityReadSchema),

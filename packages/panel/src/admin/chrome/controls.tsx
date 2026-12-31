@@ -1,6 +1,5 @@
 import { ADMIN_METRICS_WINDOW, type AdminMetricsWindow } from "@repo/features/admin-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { formatMonth } from "@repo/features/time-format";
 import {
   ErrorState,
   GAP,
@@ -12,7 +11,7 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { CalendarIcon, CalendarRangeIcon, SlidersHorizontalIcon } from "lucide-react";
+import { CalendarRangeIcon, SlidersHorizontalIcon } from "lucide-react";
 import { unreadShown } from "../../failure-report.js";
 
 const ALL_WINDOWS: readonly AdminMetricsWindow[] = Object.values(ADMIN_METRICS_WINDOW);
@@ -73,9 +72,6 @@ export function AdminViewOptions({
   onHideAdminsChange,
   sharedOnly,
   onSharedOnlyChange,
-  month,
-  months,
-  onMonthChange,
 }: {
   windowDays?: AdminMetricsWindow | undefined;
   onWindowDaysChange?: ((windowDays: AdminMetricsWindow) => void) | undefined;
@@ -84,9 +80,6 @@ export function AdminViewOptions({
   onHideAdminsChange?: ((hide: boolean) => void) | undefined;
   sharedOnly?: boolean | undefined;
   onSharedOnlyChange?: ((sharedOnly: boolean) => void) | undefined;
-  month?: string | undefined;
-  months?: readonly string[] | undefined;
-  onMonthChange?: ((month: string) => void) | undefined;
 }): React.JSX.Element {
   const menu = useMenu(true);
   const groups: MenuEntry[][] = [];
@@ -100,20 +93,6 @@ export function AdminViewOptions({
           label: windowWords(each),
           checked: each === windowDays,
           onSelect: () => onWindowDaysChange(each),
-        })),
-      },
-    ]);
-  }
-
-  if (month !== undefined && months !== undefined && onMonthChange !== undefined) {
-    groups.push([
-      {
-        label: "Month",
-        icon: <CalendarIcon />,
-        items: months.map((each) => ({
-          label: formatMonth(each),
-          checked: each === month,
-          onSelect: () => onMonthChange(each),
         })),
       },
     ]);

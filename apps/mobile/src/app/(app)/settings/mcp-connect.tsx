@@ -8,17 +8,15 @@ import {
   mcpGrantsOf,
 } from "@repo/features/mcp-connect-model";
 import { CONNECT_AGENT, CONNECT_APP_NAME, type ConnectAgent } from "@repo/features/write-via";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { mcpClientsQuery, useHeld } from "@repo/host/react";
 import { CopyRow, ListSection, SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { appTitle } from "../../../app-title.js";
 import { copyWords } from "../../../copy-words.js";
-import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
 import { useAppState } from "../../../host/use-app-state.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 
@@ -49,30 +47,21 @@ function stepCode(step: ConnectStep, serverUrl: string) {
 }
 
 export default function McpConnectScreen() {
-  const acts = useHostActs();
   const { agent: picked } = useLocalSearchParams<{ agent: string }>();
   const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
   const agent = Object.values(CONNECT_AGENT).find((each) => each === picked);
 
-  useLiveFollow(accountId, () => acts[ACT_KIND.MCP_CLIENTS_FOLLOW]());
+  const held = heldValue(useHeld(mcpClientsQuery(accountId)));
 
-  const held = useAppState(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        accountId === undefined ? undefined : selectMcpClients(accountId)(state),
-      [accountId],
-    ),
-  );
-
-  if (agent === undefined || held?.rows === undefined) return null;
+  if (agent === undefined || held === undefined) return null;
 
   return (
     <McpConnectPage
       key={accountId}
       agent={agent}
-      serverUrl={held.rows.serverUrl}
-      clients={listedMcpClients(held.rows.clients)}
+      serverUrl={held.serverUrl}
+      clients={listedMcpClients(held.clients)}
     />
   );
 }

@@ -39,7 +39,7 @@ function TokenRow(): React.JSX.Element {
     <SettingsSection>
       <SettingsRow
         indent={SETTINGS_ROW_INDENT.MARK}
-        label="reviewstage/a-repository-with-a-long-name"
+        label="stageinc/a-repository-with-a-long-name"
         adornment={<Badge>Token</Badge>}
       >
         {() => <Button variant={BUTTON_VARIANT.OUTLINE}>Remove</Button>}

@@ -45,19 +45,11 @@ it.effect(
     }),
 );
 
-it.effect("a plan login's slow calls each outlast the usual deadline", () =>
+it.effect("a Google AI login's start and code each outlast the usual deadline", () =>
   Effect.gen(function* () {
     const client = agentClient();
 
     for (const ask of [
-      Effect.map(
-        client.finishClaudeLogin({
-          challengeToken: "challenge",
-          code: "code#state",
-          workspaceId: "00000000-0000-4000-8000-000000000001",
-        }),
-        (answer) => "failure" in answer,
-      ),
       Effect.map(
         client.startGeminiPlanLogin({ workspaceId: "00000000-0000-4000-8000-000000000001" }),
         (answer) => "failure" in answer,

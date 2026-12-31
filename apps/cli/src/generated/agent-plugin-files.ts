@@ -9,7 +9,7 @@ export const AGENT_PLUGIN_FILES: ReadonlyArray<readonly [path: string, text: str
   ],
   [
     "vespin/plugin.json",
-    "{\n  \"$schema\": \"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json\",\n  \"name\": \"vespin\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Connects your coding agent to Vespin's MCP server, signed in as you, to work through Vespin tasks with Managers and coding agents.\",\n  \"author\": {\n    \"name\": \"Vespin\",\n    \"url\": \"https://vespin.dev\"\n  },\n  \"homepage\": \"https://vespin.dev\",\n  \"repository\": \"https://github.com/ReviewStage/vespin\",\n  \"license\": \"Apache-2.0\"\n}\n",
+    "{\n  \"$schema\": \"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json\",\n  \"name\": \"vespin\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Connects your coding agent to Vespin's MCP server, signed in as you, to work through Vespin tasks with Managers and coding agents.\",\n  \"author\": {\n    \"name\": \"Vespin\",\n    \"url\": \"https://vespin.dev\"\n  },\n  \"homepage\": \"https://vespin.dev\",\n  \"repository\": \"https://github.com/stageinc/vespin\",\n  \"license\": \"Apache-2.0\"\n}\n",
   ],
   [
     "vespin/mcp.json",
@@ -17,7 +17,7 @@ export const AGENT_PLUGIN_FILES: ReadonlyArray<readonly [path: string, text: str
   ],
   [
     "vespin/.claude-plugin/plugin.json",
-    "{\n  \"name\": \"vespin\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Connects your coding agent to Vespin's MCP server, signed in as you, to work through Vespin tasks with Managers and coding agents.\",\n  \"author\": {\n    \"name\": \"Vespin\",\n    \"url\": \"https://vespin.dev\"\n  },\n  \"homepage\": \"https://vespin.dev\",\n  \"repository\": \"https://github.com/ReviewStage/vespin\",\n  \"license\": \"Apache-2.0\",\n  \"privacyPolicyUrl\": \"https://vespin.dev/privacy\",\n  \"mcpServers\": {\n    \"vespin\": {\n      \"type\": \"http\",\n      \"url\": \"https://vespin.dev/api/mcp\"\n    }\n  }\n}\n",
+    "{\n  \"name\": \"vespin\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Connects your coding agent to Vespin's MCP server, signed in as you, to work through Vespin tasks with Managers and coding agents.\",\n  \"author\": {\n    \"name\": \"Vespin\",\n    \"url\": \"https://vespin.dev\"\n  },\n  \"homepage\": \"https://vespin.dev\",\n  \"repository\": \"https://github.com/stageinc/vespin\",\n  \"license\": \"Apache-2.0\",\n  \"privacyPolicyUrl\": \"https://vespin.dev/privacy\",\n  \"mcpServers\": {\n    \"vespin\": {\n      \"type\": \"http\",\n      \"url\": \"https://vespin.dev/api/mcp\"\n    }\n  }\n}\n",
   ],
   [
     "vespin/skills/vespin/SKILL.md",

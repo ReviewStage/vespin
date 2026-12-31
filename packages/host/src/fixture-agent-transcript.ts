@@ -154,20 +154,20 @@ function agentMessage(id: string, at: number, words: string): AgentTranscriptMes
 
 const REVIEW = {
   login: LIVED_IN_PEOPLE.CHARLES.githubLogin,
-  url: "https://github.com/ReviewStage/vespin/pull/128#pullrequestreview-2041",
+  url: "https://github.com/stageinc/vespin/pull/128#pullrequestreview-2041",
   words:
     "Close, but an invite to an address that's already a member should say so rather than mint a second link.",
   comments: [
     {
       path: "src/members/invite.ts",
       line: 18,
-      url: "https://github.com/ReviewStage/vespin/pull/128#discussion_r3101",
+      url: "https://github.com/stageinc/vespin/pull/128#discussion_r3101",
       body: "Check `members.byEmail` before `pending(…)`, and answer *Already a member*.",
     },
     {
       path: "src/pages/invite.tsx",
       line: 42,
-      url: "https://github.com/ReviewStage/vespin/pull/128#discussion_r3102",
+      url: "https://github.com/stageinc/vespin/pull/128#discussion_r3102",
       body: "This copy should read **Invite sent** once it lands.",
     },
   ],
@@ -190,7 +190,7 @@ function reviewed(at: number): AgentTranscriptMessage {
     metadata: {
       channel: MESSAGE_CHANNEL.GITHUB,
       event: "review",
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       number: 128,
       url: REVIEW.url,
       by: REVIEW.login,
@@ -288,7 +288,7 @@ function transcriptMessages(
             title: "Invite a teammate by email",
             body: "Invites by email.",
           },
-          { url: "https://github.com/ReviewStage/vespin/pull/128", number: 128 },
+          { url: "https://github.com/stageinc/vespin/pull/128", number: 128 },
         ),
       ],
       startedAt,

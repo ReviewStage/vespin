@@ -1,4 +1,4 @@
-import { AUTOMATION_FOLLOW, type AutomationRunsOlderView } from "@repo/features/automation-view";
+import type { AutomationRunsOlderView } from "@repo/features/automation-view";
 import type {
   AutomationRunSummary,
   AutomationSummary,
@@ -17,23 +17,24 @@ import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { takesOverAutomation } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAutomationRuns,
-  selectWorkspaceAutomations,
-  selectWorkspaceRuns,
-} from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  automationRunsQuery,
+  automationWorkspaceRunsQuery,
+  type LiveReadHeld,
+  liveReadQuery,
+  useFollowHold,
+  useHeld,
+  useHostActs,
+  useLiveRead,
+  workspaceAutomationsQuery,
+  workspaceIntegrationsQuery,
+} from "@repo/host/react";
 import { BUZZ, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-native";
 
 import { randomUUID } from "expo-crypto";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyWords } from "../copy-words.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 export interface AutomationsRead<Rows> {
@@ -42,35 +43,20 @@ export interface AutomationsRead<Rows> {
   readonly retry: () => void;
 }
 
-function useAutomationsRead<Rows>(
-  kind: (typeof AUTOMATION_FOLLOW)[keyof typeof AUTOMATION_FOLLOW],
-  id: string | undefined,
-  selectorOf: (id: string) => (state: AppStateSnapshot) => AppHostRead<Rows> | undefined,
-): AutomationsRead<Rows> {
-  const acts = useHostActs();
-  useLiveFollow(id, (followed) => acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind, id: followed }));
-  const held = useHeld(useMemo(() => selectorOf(id ?? ""), [selectorOf, id]));
-
-  const retry = useCallback(() => {
-    if (id === undefined) return;
-    acts[ACT_KIND.AUTOMATIONS_RETRY]({ kind, id }).catch(
-      logRefused("Reading the automations again"),
-    );
-  }, [acts, kind, id]);
-
+function automationsRead<Rows>({ held, retry }: LiveReadHeld<Rows>): AutomationsRead<Rows> {
   return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 export function useWorkspaceAutomations(
   workspaceId: string | undefined,
 ): AutomationsRead<readonly AutomationSummary[]> {
-  return useAutomationsRead(AUTOMATION_FOLLOW.WORKSPACE, workspaceId, selectWorkspaceAutomations);
+  return automationsRead(useLiveRead(workspaceAutomationsQuery(workspaceId)));
 }
 
 export function useAutomationRuns(
   automationId: string | undefined,
 ): AutomationsRead<readonly AutomationRunSummary[]> {
-  return useAutomationsRead(AUTOMATION_FOLLOW.RUNS, automationId, selectAutomationRuns);
+  return automationsRead(useLiveRead(automationRunsQuery(automationId)));
 }
 
 export interface OlderRuns {
@@ -152,12 +138,10 @@ export function useWorkspaceOlderRuns(
 export function useWorkspaceRuns(
   workspaceId: string | undefined,
 ): AutomationsRead<readonly AutomationWorkspaceRun[]> {
-  const acts = useHostActs();
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id }),
-  );
+  const hold = useFollowHold();
+  useEffect(() => hold(workspaceAutomationsQuery(workspaceId)), [hold, workspaceId]);
 
-  return useAutomationsRead(AUTOMATION_FOLLOW.WORKSPACE_RUNS, workspaceId, selectWorkspaceRuns);
+  return automationsRead(useLiveRead(automationWorkspaceRunsQuery(workspaceId)));
 }
 
 export interface WorkspaceIntegrations {
@@ -166,17 +150,7 @@ export interface WorkspaceIntegrations {
 }
 
 export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrations {
-  const acts = useHostActs();
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]({ workspaceId: id }),
-  );
-
-  const select = useMemo(
-    () => (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_INTEGRATIONS][workspaceId]?.rows,
-    [workspaceId],
-  );
-
-  const rows = useAppState(select);
+  const rows = heldValue(useHeld(workspaceIntegrationsQuery(workspaceId)));
 
   return {
     slackBot: rows === undefined ? undefined : rows.slack.team !== undefined,
@@ -262,15 +236,13 @@ export interface AutomationMaker {
   readonly left: boolean;
 }
 
-function heldMembers(workspaceId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId]?.rows;
-}
-
 export function useAutomationMaker(
   automation: AutomationSummary,
   workspaceId: string,
 ): AutomationMaker | undefined {
-  const rows = useAppState(useMemo(() => heldMembers(workspaceId), [workspaceId]));
+  const rows = heldValue(
+    useHeld(liveReadQuery(LIVE_READ.WORKSPACE_MEMBERS, { ids: [workspaceId] })),
+  );
 
   const creatorId = automation.creatorId;
 

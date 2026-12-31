@@ -6,8 +6,9 @@ import {
 } from "@repo/features/memory-settings-words";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaceMemories, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { memoriesQuery, useLiveRead } from "@repo/host/react";
 import {
   alertFailure,
   BUZZ,
@@ -24,14 +25,11 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
 import { useAppState } from "../../../host/use-app-state.js";
-import { useHeld } from "../../../host/use-held.js";
-import { logRefused } from "../../../log-refused.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { DISCARD_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
@@ -95,7 +93,7 @@ function MemoryEditor({
   const acts = useHostActs();
   const write = useWrite();
 
-  const held = useHeld(useMemo(() => selectWorkspaceMemories(workspaceId), [workspaceId]));
+  const { held, retry } = useLiveRead(memoriesQuery(workspaceId));
   const rows = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
   const live = memoryId === undefined ? undefined : rows?.find((each) => each.id === memoryId);
   const [memory, setMemory] = useState(live);
@@ -113,7 +111,6 @@ function MemoryEditor({
     (memory === undefined || (!saving && live === undefined));
 
   const out = useRef(false);
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.MEMORIES_FOLLOW]({ workspaceId: id }));
 
   const saved = memory?.text ?? "";
   const text = (words ?? saved).trim();
@@ -193,11 +190,7 @@ function MemoryEditor({
             title={MEMORY_PAGE_WORDS.FAILED}
             symbol={GLYPH.FAILED}
             readFailed
-            retry={() =>
-              void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(
-                logRefused("Reading the memories again"),
-              )
-            }
+            retry={() => void retry()}
           />
         ) : reading && held.standing === HELD_STANDING.KEPT ? (
           <EmptyState
@@ -205,10 +198,7 @@ function MemoryEditor({
             symbol={MEMORY_SYMBOL}
             action={{
               label: TRY_AGAIN_WORDS,
-              onPress: () =>
-                void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(
-                  logRefused("Reading the memories again"),
-                ),
+              onPress: () => void retry(),
             }}
           />
         ) : reading ? (

@@ -5,7 +5,7 @@ export const LIVED_IN_WORKSPACE_ID = "workspace-stage";
 
 export const LIVED_IN_SLUG = "stage";
 
-export const LIVED_IN_ORG = "ReviewStage";
+export const LIVED_IN_ORG = "stageinc";
 
 export const LIVED_IN_REPOSITORY = {
   VESPIN: `${LIVED_IN_ORG}/vespin`,
