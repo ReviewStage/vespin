@@ -216,9 +216,12 @@ function isFilled(value: WireRecord[string] | undefined): boolean {
   return Predicate.isString(value) && value.trim() !== "";
 }
 
-export function withThreadNamed(input: UnparsedWireValue): UnparsedWireValue {
-  if (!isRecord(input) || input.thread !== undefined || input.thread_ts === undefined) return input;
-  const { thread_ts: thread, ...rest } = input;
+export function withOldKeysRead(input: UnparsedWireValue): UnparsedWireValue {
+  if (!isRecord(input)) return input;
+  const { replaces: _replaces, ...sent } = input;
+
+  if (sent.thread !== undefined || sent.thread_ts === undefined) return sent;
+  const { thread_ts: thread, ...rest } = sent;
 
   return { ...rest, thread };
 }
