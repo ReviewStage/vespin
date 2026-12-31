@@ -367,7 +367,7 @@ export const INBOX_REFUSAL = {
     "Not read: name the thread by threadId as inbox_list_threads answered it, and before only as a page's older answered it.",
   NO_THREAD:
     "Not read: no thread of your workspace that the developer may see has that id; inbox_list_threads lists them.",
-  CHAT_THREAD: `Not read: that id names a message of a Manager's chat, not an Inbox thread; a Manager reads its chat's thread with ${AGENT_TOOL.READ_CHAT_THREAD} and that message_id.`,
+  CHAT_THREAD: `Not read: that id names a message of a Manager's chat, not an Inbox thread; a Manager reads its chat's thread with ${AGENT_TOOL.READ_CHAT_THREAD} and that id as thread.`,
   NO_OPEN_ASK:
     "Not withdrawn: your thread under that key is a notice, which asks nothing; a member settles it.",
   NO_KEYED_THREAD:

@@ -197,7 +197,7 @@ export const messageOperations = [
       agentTool: {
         name: "chat_read_messages",
         description:
-          "Read your chat's messages, newest first. Detailed format includes thread info (reply count, latest reply). Use chat_read_thread with message_id to read thread replies. Use chat_search to search.",
+          "Read your chat's messages, newest first. Detailed format includes thread info (reply count, latest reply). Use chat_read_thread with thread to read thread replies. Use chat_search to search.",
       },
       cli: {
         command: ["agent", "chat"],

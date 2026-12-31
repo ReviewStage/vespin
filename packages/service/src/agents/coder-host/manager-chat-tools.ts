@@ -151,7 +151,7 @@ const READ_CHAT_INPUT = Schema.Struct({
 });
 
 const READ_THREAD_INPUT = Schema.Struct({
-  message_id: describeWire(
+  thread: describeWire(
     Schema.Trim.check(Schema.isNonEmpty()),
     "The id of any message of the thread in your own chat, or its message link in another chat you can open.",
   ),
@@ -226,7 +226,7 @@ export const READ_CHAT_MESSAGES_TOOL = {
   name: AGENT_TOOL.READ_CHAT_MESSAGES,
   description:
     "Read your chat's messages, newest first. Detailed format includes thread info (reply count, " +
-    "latest reply). Use chat_read_thread with message_id to read thread replies. Use chat_search " +
+    "latest reply). Use chat_read_thread with thread to read thread replies. Use chat_search " +
     "to search.",
   inputSchema: READ_CHAT_INPUT,
 } as const;
@@ -246,7 +246,7 @@ export const SEARCH_CHAT_TOOL = {
     "Search your chat's messages, thread replies included, by keywords and filters. Pass " +
     "filters.in to search other Managers' chats you can open: each result then names its Manager " +
     `and its link, which ${AGENT_TOOL.SEND_TO_USER} and ${AGENT_TOOL.MESSAGE_AGENT} take in forward. Use ` +
-    "chat_read_thread with a result's message_id, or its link where it has one, to read its thread.",
+    "chat_read_thread with a result's message_id, or its link where it has one, as thread to read its thread.",
   inputSchema: SEARCH_CHAT_INPUT,
 } as const;
 
@@ -567,12 +567,12 @@ export function runReadChatThread(
     const { from, window } = asked.success;
 
     return Effect.gen(function* () {
-      const { agentId, messageId } = messageNamed(owner.manager, read.message_id);
+      const { agentId, messageId } = messageNamed(owner.manager, read.thread);
 
       const unknown = agentToolRejected(
-        messageId === read.message_id
-          ? CHAT_REFUSAL.UNKNOWN(read.message_id)
-          : CHAT_REFUSAL.UNKNOWN_LINK(read.message_id),
+        messageId === read.thread
+          ? CHAT_REFUSAL.UNKNOWN(read.thread)
+          : CHAT_REFUSAL.UNKNOWN_LINK(read.thread),
       );
 
       const opened = yield* openedChat(owner, agentId);
