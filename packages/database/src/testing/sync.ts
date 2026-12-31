@@ -14,12 +14,6 @@ import {
 import { renderSyncTable, SYNC_TRIGGER, syncFunctionName } from "../sync/render.js";
 import { SYNC_OBJECT_PREFIX, type SyncTable } from "../sync/sync-table.js";
 
-const UNDECLARED_BEFORE_DROP: ReadonlySet<string> = new Set([
-  "device_agent_request",
-  "machine_command",
-  "sandbox_request",
-]);
-
 type SyncTriggers = Map<string, Map<string, string>>;
 
 interface SyncObjects {
@@ -135,7 +129,7 @@ function undeclaredDrift(
 
   return [...installed.triggers].flatMap(([table, triggers]) =>
     [...triggers].flatMap(([object, definition]) =>
-      UNDECLARED_BEFORE_DROP.has(table) || (declared.has(table) && rendered.has(object))
+      declared.has(table) && rendered.has(object)
         ? []
         : [{ table, object, installed: definition, rendered: undefined }],
     ),
