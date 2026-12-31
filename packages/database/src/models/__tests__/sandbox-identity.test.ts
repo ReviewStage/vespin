@@ -11,7 +11,6 @@ import { agentSessionSandboxTable } from "../../schemas/agent-session-sandbox.js
 import { organization } from "../../schemas/auth.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox.js";
 import { sandboxTable } from "../../schemas/sandbox.js";
-import { sandboxOwnerTable } from "../../schemas/sandbox-owner.js";
 import {
   getTestDB,
   hostSandboxOn,
@@ -25,7 +24,6 @@ import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import { recordHostSandbox } from "../host-sandboxes.js";
 import { recordAgentSandboxOwner, recordSandboxOwner } from "../sandbox-owners.js";
 
-const BACKFILL_MIGRATION = "20261231035454_sandbox_identity_backfill";
 const LINK_BACKFILL_MIGRATION = "20261231040539_sandbox_satellite_ids_backfill";
 
 const MADE = new Date("2026-12-31T12:00:00Z");
@@ -46,10 +44,7 @@ const ranAgain = Effect.fnUntraced(function* (migration: string) {
   yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
 });
 
-const backfilled = ranAgain(BACKFILL_MIGRATION);
-
 const SATELLITES = [
-  { table: sandboxOwnerTable, ref: sandboxOwnerTable.sandboxName },
   { table: hostSandboxTable, ref: hostSandboxTable.name },
   { table: agentSandboxTable, ref: agentSandboxTable.sandboxName },
   { table: agentSessionSandboxTable, ref: agentSessionSandboxTable.instanceId },
@@ -109,7 +104,7 @@ const everyPath = Effect.gen(function* () {
     names: [vercel, instabox, builder, vm.name],
     expected: [
       { ...agents, providerRef: vercel, provider: SANDBOX_PROVIDER.VERCEL },
-      { ...agents, providerRef: instabox, provider: SANDBOX_PROVIDER.INSTABOX },
+      { ...agents, providerRef: instabox, provider: SANDBOX_PROVIDER.INSTABOX, createdAt: USED },
       {
         ...agents,
         providerRef: builder,
@@ -129,27 +124,15 @@ const everyPath = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("a sandbox's identity", (it) => {
-  it.effect("is one row however it was recorded, and the backfill writes the same one", () =>
+  it.effect("is one row however it was recorded, made when first recorded", () =>
     Effect.gen(function* () {
       const { names, expected } = yield* everyPath;
-      const mirrored = yield* identitiesOf(names);
+      const recorded = yield* identitiesOf(names);
 
-      expect(mirrored).toHaveLength(names.length);
-      expect(mirrored).toEqual(
+      expect(recorded).toHaveLength(names.length);
+      expect(recorded).toEqual(
         expect.arrayContaining(expected.map((row) => expect.objectContaining(row))),
       );
-
-      yield* backfilled;
-      expect(yield* identitiesOf(names)).toEqual(mirrored);
-
-      yield* unlinked(names);
-      yield* Effect.flatMap(Database, (db) =>
-        db.delete(sandboxTable).where(inArray(sandboxTable.providerRef, names)),
-      );
-      yield* backfilled;
-
-      const withoutId = (rows: typeof mirrored) => rows.map(({ id: _id, ...row }) => row);
-      expect(withoutId(yield* identitiesOf(names))).toEqual(withoutId(mirrored));
     }),
   );
 
@@ -170,42 +153,16 @@ it.layer(getTestDB())("a sandbox's identity", (it) => {
     }),
   );
 
-  it.effect("backfilled over a row that lacks its owner, takes the owner's", () =>
-    Effect.gen(function* () {
-      const { names } = yield* everyPath;
-      const other = yield* openHost(yield* openAccount);
-      const mirrored = yield* identitiesOf(names);
-      const [vercel = ""] = names;
-
-      yield* Effect.flatMap(Database, (db) =>
-        db
-          .update(sandboxTable)
-          .set({
-            organizationId: other.organizationId,
-            userId: other.userId,
-            provider: null,
-            createdAt: USED,
-          })
-          .where(eq(sandboxTable.providerRef, vercel)),
-      );
-      yield* backfilled;
-
-      expect(yield* identitiesOf(names)).toEqual(mirrored);
-    }),
-  );
-
   it.effect("is named by id in every table that names it, once written or backfilled", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const { agentId, names } = yield* everyPath;
-      const [vercel, instabox, builder, vm] = names;
+      const [vercel, instabox, , vm] = names;
       const ids = new Map((yield* identitiesOf(names)).map((row) => [row.providerRef, row.id]));
       const linked = yield* linksOf(names);
 
       expect(linked.map((rows) => rows.map(({ ref }) => ref).sort())).toEqual(
-        [[vercel, instabox, builder], [vm], [vercel, instabox, vm], [vercel]].map((refs) =>
-          refs.sort(),
-        ),
+        [[vm], [vercel, instabox, vm], [vercel]].map((refs) => refs.sort()),
       );
       expect(linked.flat()).toEqual(
         linked.flat().map(({ ref }) => ({ ref, sandboxId: ids.get(ref) })),

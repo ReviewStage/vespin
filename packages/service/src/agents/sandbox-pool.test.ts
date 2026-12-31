@@ -9,9 +9,9 @@ import {
 import { forgetWorkspaceSeed, recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
 import {
   agentSessionSandboxTable,
-  sandboxOwnerTable,
   sandboxPoolTable,
   sandboxReleaseTombstoneTable,
+  sandboxTable,
 } from "@repo/database/schemas";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import {
@@ -458,11 +458,11 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
     Database.use((db) =>
       db
         .select({
-          organizationId: sandboxOwnerTable.organizationId,
-          agentId: sandboxOwnerTable.agentId,
+          organizationId: sandboxTable.organizationId,
+          agentId: sandboxTable.agentId,
         })
-        .from(sandboxOwnerTable)
-        .where(eq(sandboxOwnerTable.sandboxName, sandboxName ?? "")),
+        .from(sandboxTable)
+        .where(eq(sandboxTable.providerRef, sandboxName ?? "")),
     );
 
   const recordOf = (sessionId: string) =>
