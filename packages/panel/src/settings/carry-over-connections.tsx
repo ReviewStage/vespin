@@ -37,7 +37,7 @@ import { HarnessMark } from "../harness-mark.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
-const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
+const CONNECT_ANOTHER_AGENT = "Connect another agent";
 
 export function connectionSources(
   answer: ProviderKeysAnswer | undefined,
@@ -148,7 +148,7 @@ export function ConnectionSource({
       <Inline>
         {onConnect === undefined ? null : (
           <Button variant={BUTTON_VARIANT.QUIET} onClick={onConnect}>
-            {CONNECT_ANOTHER_PROVIDER}
+            {CONNECT_ANOTHER_AGENT}
           </Button>
         )}
         {add}

@@ -167,7 +167,7 @@ export const CREDENTIAL_WORDS = {
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   FROM_OTHER_WORKSPACES: "From other workspaces",
   COPY_FAILED: "Couldn't add your connections. Try again.",
-  COPY_PARTIAL: "Some connections are no longer available. Check your providers.",
+  COPY_PARTIAL: "Some connections are no longer available. Check your plans & API keys.",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   CHECKING: "Checking",
@@ -640,7 +640,7 @@ export function keyRejectionWords(
     case PROVIDER_KEY_REJECTION.INVALID:
       return `${name} didn't accept this key. Check it and try again.`;
     case PROVIDER_KEY_REJECTION.WRONG_PROVIDER:
-      return `This isn't ${HARNESS_INFO[provider].keyNoun}. Paste it under the provider it's for.`;
+      return `This isn't ${HARNESS_INFO[provider].keyNoun}. Paste it under the agent it's for.`;
 
     case PROVIDER_KEY_REJECTION.UNREACHABLE:
       return `Couldn't reach ${name} to check this key. Try again.`;
