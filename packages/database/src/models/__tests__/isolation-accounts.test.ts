@@ -13,7 +13,7 @@ import {
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
-import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
+import { SOUND_CLIP_SLOT } from "@repo/features/sound-clip-wire";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
@@ -46,6 +46,7 @@ import {
   openTaskAgent,
   openWorkspace,
   startTask,
+  storedSound,
   WORKSPACE_ROLE,
   workspaceDb,
 } from "../../testing/index.js";
@@ -249,10 +250,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
 
-        const sound = yield* addSound(yield* memberDb(owner), "Glass", {
-          contentType: SOUND_CLIP_TYPE.WAV,
-          bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]),
-        });
+        const sound = yield* addSound(yield* memberDb(owner), "Glass", storedSound());
 
         assert.ok(Option.isNone(yield* readSoundClip(yield* memberDb(other), sound.id)));
         assert.deepEqual(

@@ -42,6 +42,7 @@ import {
   openTaskAgent,
   openWorkspace,
   startTask,
+  storedSound,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
@@ -74,7 +75,7 @@ import {
 import { MACHINE_COMMAND_KIND, MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
+import { SOUND_CLIP_SLOT } from "@repo/features/sound-clip-wire";
 import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -102,11 +103,6 @@ import {
   openUser,
   textsOf,
 } from "../testing/live-asks.js";
-
-const clipOf = (mark: number) => ({
-  contentType: SOUND_CLIP_TYPE.WAV,
-  bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, mark]),
-});
 
 it.layer(getTestDB())("the account's live reads", (it) => {
   it.effect("a request without a bearer is refused, and one by another method is not taken", () =>
@@ -195,11 +191,11 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         const danaSound = yield* addSound(
           yield* memberDb(dana),
           "Glass",
-          clipOf(1),
+          storedSound(),
           SOUND_CLIP_SLOT.ASK,
         );
 
-        yield* addSound(yield* memberDb(eli), "Knock", clipOf(2), SOUND_CLIP_SLOT.FINISH);
+        yield* addSound(yield* memberDb(eli), "Knock", storedSound(), SOUND_CLIP_SLOT.FINISH);
         yield* keepRunsOnPick(dana, { machine: AGENT_MACHINE.VERCEL });
         yield* keepRunsOnPick(eli, { machine: AGENT_MACHINE.DEVICE, deviceId: randomUUID() });
 

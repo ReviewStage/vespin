@@ -16,7 +16,7 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { bound, bytea, literal, timestamptz } from "./_helpers.js";
+import { bound, literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const accountSound = pgTable(
@@ -30,7 +30,7 @@ export const accountSound = pgTable(
     contentType: text("content_type").$type<SoundClipType>().notNull(),
     sha256: text("sha256").notNull(),
     byteCount: integer("byte_count").notNull(),
-    bytes: bytea("bytes").notNull(),
+    blobKey: text("blob_key"),
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [
@@ -38,7 +38,7 @@ export const accountSound = pgTable(
     unique("account_sound_user_id").on(table.userId, table.id),
     check(
       "account_sound_bytes_bound",
-      sql`octet_length(${table.bytes}) <= ${bound(SOUND_CLIP_BOUNDS.MAX_BYTES)} and octet_length(${table.bytes}) = ${table.byteCount}`,
+      sql`${table.byteCount} <= ${bound(SOUND_CLIP_BOUNDS.MAX_BYTES)}`,
     ),
     check(
       "account_sound_name_bound",

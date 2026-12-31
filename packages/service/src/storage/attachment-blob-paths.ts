@@ -7,3 +7,7 @@ export function attachmentBlobPath(attachmentId: string): string {
 
   return `attachments/${attachmentId}`;
 }
+
+export function soundBlobPath(soundId: string): string {
+  return `sounds/${soundId}`;
+}

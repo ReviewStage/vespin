@@ -7,6 +7,7 @@ import {
   type DatabaseServices,
   type StoreFailure,
 } from "../core/query.js";
+import { accountSound } from "../schemas/account-sound.js";
 import { attachment } from "../schemas/attachment.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import { claudeSessionBlob } from "../schemas/claude-session-entry.js";
@@ -143,8 +144,18 @@ export function tombstoneUnwrittenUploads(
         .where(inArray(attachment.id, ids)),
     );
 
+    const sounds = yield* Database.use((db) =>
+      db
+        .select({ blobKey: accountSound.blobKey })
+        .from(accountSound)
+        .where(inArray(accountSound.id, ids)),
+    );
+
     const named = new Set(
-      written.flatMap((row) => [row.blobKey, row.phoneBlobKey].filter((key) => key !== null)),
+      [
+        ...written.flatMap((row) => [row.blobKey, row.phoneBlobKey]),
+        ...sounds.map((row) => row.blobKey),
+      ].filter((key) => key !== null),
     );
 
     const keys = uploads.flatMap((upload) => upload.keys.filter((key) => !named.has(key)));
