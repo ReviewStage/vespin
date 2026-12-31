@@ -90,7 +90,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -197,6 +197,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
+import { keptTranscript } from "../agents/kept-transcript.js";
 import {
   managerBarGroups,
   useOpenManagerSettings,
@@ -1300,7 +1301,7 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
-  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, shareAppState);
+  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, keptTranscript);
 
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
