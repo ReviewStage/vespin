@@ -126,7 +126,7 @@ CREATE TABLE agent_works_for (
   },
   {
     name: "inbox_threads",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE inbox_threads (
   id TEXT PRIMARY KEY,
