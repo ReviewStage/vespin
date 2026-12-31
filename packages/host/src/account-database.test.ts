@@ -318,6 +318,8 @@ const NAMED = fieldKind((row: Named) => row.id);
 
 const TRACE = { sentryTrace: "0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-1" };
 
+const LATER_TRACE = { sentryTrace: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1" };
+
 const settled = Effect.sleep("50 millis");
 
 it.live(
@@ -382,9 +384,12 @@ it.live(
         Effect.gen(function* () {
           const { pool } = yield* opened(root);
 
-          for (const name of ["first", "second"]) {
+          for (const [name, trace] of [
+            ["first", TRACE],
+            ["second", LATER_TRACE],
+          ] as const) {
             yield* Effect.forkScoped(
-              pool.write(rename(false), name).pipe(Effect.provideService(SentSendTrace, TRACE)),
+              pool.write(rename(false), name).pipe(Effect.provideService(SentSendTrace, trace)),
             );
             yield* settled;
           }
