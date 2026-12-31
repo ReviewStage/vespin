@@ -45,7 +45,7 @@
     "@biomejs/biome": "2.5.15",
     "@oxlint/plugins": "1.95.0",
     "@vercel/blob": "catalog:",
-    "@withturnstile/select": "0.1.17",
+    "@withturnstile/select": "0.1.18",
     "effect": "catalog:",
     "husky": "9.1.7",
     "knip": "6.48.0",
