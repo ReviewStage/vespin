@@ -1,13 +1,4 @@
-import {
-  boolean,
-  index,
-  integer,
-  pgTable,
-  text,
-  unique,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -31,7 +22,6 @@ export const workspaceEnvironmentVariable = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
-    uniqueIndex("workspace_environment_variable_name").on(table.organizationId, table.name),
     unique("workspace_environment_variable_organization_agent_name")
       .on(table.organizationId, table.agentId, table.name)
       .nullsNotDistinct(),
