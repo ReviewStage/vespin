@@ -151,31 +151,7 @@ export interface RowStore<Rows extends EntityRows, Failure> {
   readonly reset: Effect.Effect<void, Failure>;
 }
 
-export interface InvalidationScope {
-  readonly kind: EntityKind;
-  readonly scopeId: string;
-}
-
-export const EVERY_SCOPE = "all";
-
-export const INVALIDATION_SOURCE = { SYNC: "sync", OPTIMISTIC: "optimistic" } as const;
-
-type InvalidationSource = (typeof INVALIDATION_SOURCE)[keyof typeof INVALIDATION_SOURCE];
-
-export interface InvalidationEvent {
-  readonly kind: EntityKind;
-  readonly scopes: ReadonlySet<InvalidationScope["scopeId"]> | typeof EVERY_SCOPE;
-  readonly keys: readonly string[];
-  readonly source: InvalidationSource;
-}
-
 const SETTLED: ReadonlySet<string> = new Set(TASK_SETTLED);
-
-export function invalidates(event: InvalidationEvent, scope: InvalidationScope): boolean {
-  return (
-    event.kind === scope.kind && (event.scopes === EVERY_SCOPE || event.scopes.has(scope.scopeId))
-  );
-}
 
 type HeldBy = {
   readonly [Kind in EntityKind]: (where: ViewportWheres[Kind], row: EntityRows[Kind]) => boolean;
