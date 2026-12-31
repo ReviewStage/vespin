@@ -12,6 +12,11 @@ import type { PortActKind, PortActPayload, PortActResult } from "./contract/inde
 
 const STAGED_SERVER_ADDED = Date.parse("2026-12-03T17:00:00Z");
 
+export const FIXTURE_MCP_DRAFT = {
+  name: "release-notes",
+  url: "https://notes.example.dev/mcp",
+} as const;
+
 let customMcpServers: CustomMcpServersAnswer["servers"] = [
   {
     name: "docs-search",
@@ -23,8 +28,7 @@ let customMcpServers: CustomMcpServersAnswer["servers"] = [
     headerName: "x-api-key",
   },
   {
-    name: "release-notes",
-    url: "https://notes.example.dev/mcp",
+    ...FIXTURE_MCP_DRAFT,
     auth: CUSTOM_MCP_AUTH.NONE,
     status: CUSTOM_MCP_STATUS.DRAFT,
     tools: 0,

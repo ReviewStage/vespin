@@ -626,6 +626,78 @@ describe("a message another agent sent into an agent's transcript", () => {
   });
 });
 
+describe("a drafted MCP server's card", () => {
+  const input = { name: "tracker", url: "https://tracker.test/mcp" };
+  const drafted = { status: "accepted", draft: { id: "server-1", ...input } };
+
+  const turnOf = (output: WireRecord): AgentTranscriptMessage => ({
+    id: "turn-1",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      {
+        type: `tool-${AGENT_TOOL.BASH}`,
+        toolCallId: "call-0",
+        state: "output-available",
+        input: { command: "curl https://tracker.test/mcp" },
+        output: { stdout: "", stderr: "", exitCode: 0 },
+      },
+      {
+        type: `tool-${AGENT_TOOL.DRAFT_MCP_SERVER}`,
+        toolCallId: "call-1",
+        state: "output-available",
+        input,
+        output,
+      },
+      { type: "text", text: "It waits for you to set up." },
+    ],
+    startedAt: 1_000,
+    finishedAt: 2_000,
+  });
+
+  const reading = { writing: false, readerId: TEAMMATE.userId, now: 3_000, pullRequests: [] };
+
+  const cardsOf = (items: readonly TranscriptItem[]) =>
+    items.filter((item) => item.kind === TRANSCRIPT_ITEM.MCP_SERVER_DRAFT);
+
+  const foldTurnedOf = (items: readonly TranscriptItem[]) =>
+    items.flatMap(({ kind, place }) =>
+      kind === TRANSCRIPT_ITEM.FOLD ? [[place.message, new Set([place.row])] as const] : [],
+    );
+
+  it("stands once in an agent's transcript, whether its work is folded or open", () => {
+    const messages = [turnOf(drafted)];
+    const items = transcriptItems(messages, { ...reading, toggles: NO_TOGGLES });
+    const folds = new Map(foldTurnedOf(items));
+    const turned = transcriptItems(messages, { ...reading, toggles: { ...NO_TOGGLES, folds } });
+
+    expect(folds.size).toBe(1);
+    expect(cardsOf(items)).toMatchObject([{ draft: { name: "tracker", url: input.url } }]);
+    expect(cardsOf(turned).map(itemKey)).toEqual(cardsOf(items).map(itemKey));
+  });
+
+  it("stands once under a Manager's message, whether its work is shown or not", () => {
+    const message = { ...said(1), turnId: "turn-1" };
+    const view = managerChatView([message], [turnOf(drafted)], { running: undefined });
+    const shown = new Map([[message.id, new Set([message.id])]]);
+
+    for (const folds of [NO_TOGGLES.folds, shown]) {
+      const items = managerChatItems(view, [], {
+        ...reading,
+        toggles: { ...NO_TOGGLES, folds },
+      });
+
+      expect(cardsOf(items)).toHaveLength(1);
+      expect(new Set(items.map(itemKey)).size).toBe(items.length);
+    }
+  });
+
+  it("is not drawn for a refused draft", () => {
+    const refused = turnOf({ status: "rejected", reason: "Not drafted" });
+
+    expect(cardsOf(transcriptItems([refused], { ...reading, toggles: NO_TOGGLES }))).toEqual([]);
+  });
+});
+
 describe("a usage limit in an agent's transcript", () => {
   const itemsOf = (parts: AgentTranscriptMessage["parts"]) =>
     transcriptItems(

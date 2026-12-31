@@ -1,4 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, AGENT_STATUS } from "@repo/features/agent-wire";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import { AUTOMATION_ACTION, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
@@ -37,9 +38,10 @@ import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { SOUND_WHEN } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { ACTION_RESULT_STATUS, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
+import { FIXTURE_MCP_DRAFT } from "./fixture-custom-mcp.js";
 import { said } from "./fixture-notices-agent.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
@@ -510,7 +512,7 @@ export function fixtureSetupChat(
     "c0a1e209",
     11,
     started + MINUTE,
-    "Turned on a sound for when something needs you. Deleting your account stays in Settings.",
+    "Turned on a sound for when something needs you. Deleting your account stays in Settings. The release notes server is drafted for you to set up.",
     undefined,
   );
 
@@ -541,6 +543,17 @@ function settingsPart(result: SetupResult, at: number): WireRecord {
   };
 }
 
+const MCP_DRAFT_PART: WireRecord = {
+  type: `tool-${AGENT_TOOL.DRAFT_MCP_SERVER}`,
+  toolCallId: "fixture-chief-of-staff-mcp-draft",
+  state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+  input: FIXTURE_MCP_DRAFT,
+  output: {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    draft: { id: "5e7c0a12-0000-4ab7-92df-00000000d1a7", ...FIXTURE_MCP_DRAFT },
+  },
+};
+
 export function fixtureSetupTranscript(reader: InboxPerson, started: number): AppTranscript {
   return {
     messages: [
@@ -552,6 +565,7 @@ export function fixtureSetupTranscript(reader: InboxPerson, started: number): Ap
           { type: "step-start" },
           ...RESULTS.map(settingsPart),
           ...WORKSPACE_RESULTS.map(workspaceSetupPart),
+          MCP_DRAFT_PART,
         ],
         startedAt: started + MINUTE,
         finishedAt: started + 20 * MINUTE,

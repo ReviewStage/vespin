@@ -54,6 +54,21 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: setup-chat-results
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "https://notes.example.dev/mcp"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-mcp-draft
+- tapOn: "Set up"
+- extendedWaitUntil:
+    visible: "Add custom MCP server"
+    timeout: 5000
+- assertVisible: "Authentication"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-mcp-draft-form
 - launchApp:
     clearState: true
     arguments:

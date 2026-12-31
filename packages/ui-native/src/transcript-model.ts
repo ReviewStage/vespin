@@ -174,6 +174,7 @@ import {
   calledAgent,
   callRefused,
   type DelegationView,
+  type DraftedMcpServer,
   delegationView,
   type SentWords,
   type SetupResult,
@@ -274,6 +275,7 @@ export const TRANSCRIPT_ITEM = {
   PAGE: "page",
   PULL_REQUEST: "pull-request",
   SETUP: "setup",
+  MCP_SERVER_DRAFT: "mcp-server-draft",
   GITHUB: "github",
   TODOS: "todos",
   CARRY_ON: "carry-on",
@@ -669,6 +671,7 @@ export type TranscriptItem = {
       readonly deletions: number | undefined;
     }
   | { readonly kind: typeof TRANSCRIPT_ITEM.SETUP; readonly result: SetupResult }
+  | { readonly kind: typeof TRANSCRIPT_ITEM.MCP_SERVER_DRAFT; readonly draft: DraftedMcpServer }
   | { readonly kind: typeof TRANSCRIPT_ITEM.NOTICE; readonly notice: TranscriptNotice }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.GAP;
@@ -1849,7 +1852,25 @@ function callItems(
   )
     return [...page, ...mediaItem];
 
-  return [call, ...limited, ...page, ...mediaItem];
+  return [call, ...limited, ...page, ...draftItems(part, base), ...mediaItem];
+}
+
+function draftItems(part: AgentPart, base: ItemBase): readonly TranscriptItem[] {
+  if (part.kind !== AGENT_PART.TOOL || part.tool !== AGENT_TOOL.DRAFT_MCP_SERVER) return [];
+
+  if (base.place.work !== undefined) return [];
+  const view = toolCallView(part);
+
+  if (view.kind !== CALL_KIND.MCP_SERVER_DRAFT || view.draft === undefined) return [];
+
+  return [
+    {
+      ...base,
+      place: pieceOf(base.place, TRANSCRIPT_PIECE.SETUP),
+      kind: TRANSCRIPT_ITEM.MCP_SERVER_DRAFT,
+      draft: view.draft,
+    },
+  ];
 }
 
 function pairWords(choice: ModelChoice): string {
@@ -2139,11 +2160,11 @@ function rowItems(
       running: row.running,
     };
 
-    if (!open) return [line];
+    const held = row.blocks.flatMap((block, at) => {
+      const within = { place: { ...base.place, member: at }, depth: depth + 1 };
 
-    const held = row.blocks.flatMap((block, at) =>
-      partItems(block, { place: { ...base.place, member: at }, depth: depth + 1 }, reading),
-    );
+      return open ? partItems(block, within, reading) : draftItems(block, within);
+    });
 
     return [line, ...held];
   });
@@ -2330,6 +2351,7 @@ const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.PAGE,
   TRANSCRIPT_ITEM.PULL_REQUEST,
   TRANSCRIPT_ITEM.SETUP,
+  TRANSCRIPT_ITEM.MCP_SERVER_DRAFT,
   TRANSCRIPT_ITEM.TODOS,
   TRANSCRIPT_ITEM.CARRY_ON,
   TRANSCRIPT_ITEM.FOOT,
@@ -2811,7 +2833,10 @@ function chatSetupItems(message: string, parts: readonly AgentPart[]): readonly 
   return parts.flatMap((part) => {
     const result = part.kind === AGENT_PART.TOOL ? setupResultOf(part.output) : undefined;
 
-    if (result === undefined || part.kind !== AGENT_PART.TOOL) return [];
+    if (part.kind !== AGENT_PART.TOOL) return [];
+
+    if (result === undefined)
+      return draftItems(part, { place: linePlace(message, part.callId), depth: 0 });
 
     return [
       {

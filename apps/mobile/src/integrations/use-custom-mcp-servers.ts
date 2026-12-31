@@ -38,7 +38,11 @@ function useServersKey() {
   };
 }
 
-export function useCustomMcpServers(): SectionRead<CustomMcpServersAnswer> {
+export function useCustomMcpServers({
+  readOnMount = false,
+}: {
+  readonly readOnMount?: boolean | undefined;
+} = {}): SectionRead<CustomMcpServersAnswer> {
   const acts = useHostActs();
   const { inWorkspace, queryKey } = useServersKey();
 
@@ -53,6 +57,7 @@ export function useCustomMcpServers(): SectionRead<CustomMcpServersAnswer> {
     },
     enabled: inWorkspace !== undefined,
     retry: false,
+    refetchOnMount: readOnMount ? "always" : true,
     refetchOnWindowFocus: "always",
   });
 

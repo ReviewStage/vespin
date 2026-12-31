@@ -132,6 +132,7 @@ import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { clientKeyOf, useWaitingSend } from "../inbox/use-waiting-sends.js";
+import { drawMcpServerDraft } from "../integrations/mcp-server-draft-card.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -924,6 +925,7 @@ export function ManagerThread({
                 chatAsk={chatAsk}
                 chatAskMedia={askDrawing.chatAskMedia}
                 setupResult={drawSetupResult}
+                mcpServerDraft={drawMcpServerDraft}
                 asking={transcriptAsking}
                 chatAskWaiting={askDrawing.chatAskWaiting}
               />

@@ -269,6 +269,7 @@ import { useHeldRoute } from "../inbox/use-held-route.js";
 import { useAgentInboxStanding } from "../inbox/use-inbox-feed.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { clientKeyOf, lineIdOf, useWaitingSend } from "../inbox/use-waiting-sends.js";
+import { drawMcpServerDraft } from "../integrations/mcp-server-draft-card.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -1859,6 +1860,7 @@ const AgentConversation = memo(function AgentConversation({
               chatAsk={chat ? askDrawing.chatAsk : undefined}
               chatAskMedia={chat ? askDrawing.chatAskMedia : undefined}
               setupResult={drawSetupResult}
+              mcpServerDraft={drawMcpServerDraft}
               chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
               threadAsk={readOnly ? undefined : askDrawing.threadAsk}
               onOpenWorker={chat ? undefined : openWorker}

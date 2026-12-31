@@ -362,6 +362,46 @@ export function serverState(server: CustomMcpServer): string {
   }
 }
 
+export interface DraftedServerCard {
+  readonly title: string;
+  readonly detail: string;
+  readonly act: string | undefined;
+  readonly settled: boolean;
+}
+
+export function draftedServerCard(
+  draft: { readonly name: string; readonly url: string },
+  read: { readonly servers: readonly CustomMcpServer[] | undefined; readonly failed: boolean },
+): DraftedServerCard {
+  const card = { title: draft.name, detail: draft.url, act: undefined, settled: false };
+
+  if (read.servers === undefined)
+    return { ...card, act: read.failed ? CUSTOM_MCP_WORDS.SET_UP : undefined };
+
+  const server = read.servers.find(({ name, url }) => name === draft.name && url === draft.url);
+
+  switch (server?.status) {
+    case undefined:
+      return { ...card, settled: true };
+    case CUSTOM_MCP_STATUS.DRAFT:
+      return { ...card, act: CUSTOM_MCP_WORDS.SET_UP };
+    case CUSTOM_MCP_STATUS.CONNECTED:
+      return { ...card, title: `${draft.name} connected` };
+    case CUSTOM_MCP_STATUS.SIGN_IN:
+      return {
+        ...card,
+        detail: `${draft.url} · ${CUSTOM_MCP_WORDS.WAITING_SIGN_IN}`,
+        act: CUSTOM_MCP_WORDS.SIGN_IN,
+      };
+    case CUSTOM_MCP_STATUS.EXPIRED:
+      return {
+        ...card,
+        detail: `${draft.url} · ${CUSTOM_MCP_WORDS.EXPIRED}`,
+        act: CUSTOM_MCP_WORDS.SIGN_IN,
+      };
+  }
+}
+
 export function removeQuestion(name: string) {
   return {
     title: `Remove ${name}?`,

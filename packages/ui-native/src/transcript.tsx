@@ -19,7 +19,7 @@ import { type MessageReactionShown, reactionCountOf } from "@repo/features/messa
 import { persistentStatusWords } from "@repo/features/model-effort";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
-import type { SentWords, SetupResult } from "@repo/features/tool-call-model";
+import type { DraftedMcpServer, SentWords, SetupResult } from "@repo/features/tool-call-model";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
 import { CALL_KIND, CALL_WORDS, type CallKind } from "@repo/features/turn-rows";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
@@ -1859,6 +1859,7 @@ interface RowDrawing {
   readonly chatAskMedia?: ((itemId: string) => ChatAskMedia | undefined) | undefined;
   readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
   readonly setupResult?: ((result: SetupResult) => ReactNode) | undefined;
+  readonly mcpServerDraft?: ((draft: DraftedMcpServer) => ReactNode) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;
@@ -2791,8 +2792,12 @@ function RowBody({
           />
         </View>
       );
-    case TRANSCRIPT_ITEM.SETUP: {
-      const card = drawing.setupResult?.(item.result);
+    case TRANSCRIPT_ITEM.SETUP:
+    case TRANSCRIPT_ITEM.MCP_SERVER_DRAFT: {
+      const card =
+        item.kind === TRANSCRIPT_ITEM.SETUP
+          ? drawing.setupResult?.(item.result)
+          : drawing.mcpServerDraft?.(item.draft);
 
       return card === undefined ? null : (
         <View
