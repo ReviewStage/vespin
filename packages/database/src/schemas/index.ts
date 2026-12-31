@@ -1,5 +1,3 @@
-export * from "./account-allowed-command.js";
-
 export * from "./account-provider-key.js";
 
 export * from "./account-sound.js";
