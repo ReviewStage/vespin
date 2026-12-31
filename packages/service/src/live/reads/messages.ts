@@ -550,8 +550,15 @@ function pinMovedOf({ kind, id }: ThreadKey, moved: SyncMoved): SQL | undefined 
     : undefined;
 }
 
-function deltaOf(key: ReachedKey, moved: SyncMoved) {
+function deltaHomeOf(key: ReachedKey): SQL {
   const home = homeOf(key);
+  const inOneThread = key.kind === THREAD_KEY.CHAT && key.root !== "";
+
+  return inOneThread ? sql`(${home} and ${chosenOf(key)})` : home;
+}
+
+function deltaOf(key: ReachedKey, moved: SyncMoved) {
+  const home = deltaHomeOf(key);
   const messages = sql`(${home} and ${or(movedMessages(moved), pinMovedOf(key, moved))})`;
 
   const asked = askedOf(key, keyRows({ ...key, before: "" }));

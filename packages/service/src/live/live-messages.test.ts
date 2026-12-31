@@ -1424,6 +1424,45 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "a thread's reader past its sync id, by its root or a reply, is answered its own new reply and none of another thread's, while the chat's reader is answered both",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const chat = `kind=${THREAD_KEY.CHAT}&id=${agentId}`;
+        const root = yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const named = yield* sayInChat(dana, agentId, "Yes, behind the flag.", root);
+        const other = yield* sayInChat(dana, agentId, "And the billing page?", null);
+        const queries = [`${chat}&root=${root}`, `${chat}&root=${named}`, chat];
+
+        const pasts = yield* Effect.forEach(queries, (query) =>
+          Effect.map(
+            askMessages(dana, query, ""),
+            ({ messages }) => messages.sync?.next ?? assert.fail("no sync id"),
+          ),
+        );
+
+        const movedPast = Effect.forEach(queries, (query, at) =>
+          Effect.map(
+            askMovedMessages(dana, query, pasts[at] ?? assert.fail("no sync id")),
+            ({ messages }) => ({ chatIds: chatIdsOf(messages), gone: messages.gone ?? [] }),
+          ),
+        );
+
+        const elsewhere = yield* sayInChat(dana, agentId, "Next week.", other);
+        const top = yield* sayInChat(dana, agentId, "And the banner?", null);
+        const outside = { chatIds: [other, elsewhere, top].toSorted(), gone: [] };
+        const nothing = { chatIds: [], gone: [] };
+        assert.deepEqual(yield* movedPast, [nothing, nothing, outside]);
+
+        const reply = yield* sayInChat(dana, agentId, "Tonight.", root);
+        const own = { chatIds: [root, reply].toSorted(), gone: [] };
+        const both = { chatIds: [...own.chatIds, ...outside.chatIds].toSorted(), gone: [] };
+        assert.deepEqual(yield* movedPast, [own, own, both]);
+      }),
+  );
+
+  it.effect(
     "an Inbox item's reader is answered a reply on it, and nothing and none gone for a reply on another item of the same agent",
     () =>
       Effect.gen(function* () {
