@@ -22,6 +22,8 @@ import {
   BACK_BUTTON_LOOK,
   BackButton,
   BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   EmptyState,
   FoldingButton,
   type FoldingButtonHint,
@@ -68,7 +70,7 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
-import { FEED_CARD_LOOK, FeedCardLookContext } from "../feed-card.js";
+import { FEED_CARD_LOOK, FeedCardLookContext, MailThreadCornerContext } from "../feed-card.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import { loadDomMax } from "../load-dom-max.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
@@ -117,7 +119,7 @@ const MAIL_WORDS = {
   RESIZE: "Resize the thread list",
   BACK: "Threads",
   BACK_PLACE: "the thread list",
-  DISMISS_ASK: "Dismiss ask",
+  DISMISS: "Dismiss",
   MARK_READ: "Mark read",
   MARK_UNREAD: "Mark unread",
   LATER: "Later",
@@ -138,7 +140,6 @@ function hintKeyed(label: string, command: KeyedCommand): FoldingButtonHint {
   };
 }
 
-const DismissHint = hintKeyed(MAIL_WORDS.DISMISS_ASK, APP_COMMAND.RESOLVE);
 const MarkReadHint = hintKeyed(MAIL_WORDS.MARK_READ, APP_COMMAND.TOGGLE_READ);
 const MarkUnreadHint = hintKeyed(MAIL_WORDS.MARK_UNREAD, APP_COMMAND.TOGGLE_READ);
 const LaterHint = hintKeyed(MAIL_WORDS.LATER, APP_COMMAND.REMIND_ME);
@@ -657,8 +658,7 @@ function MailPanes({
           finishCard(current, dismissedWords);
         };
 
-  const toggleRead =
-    current === undefined || asking ? undefined : () => toggleEntryRead(current, doors.acts);
+  const toggleRead = current === undefined ? undefined : () => toggleEntryRead(current, doors.acts);
 
   const laterDoors = { itemLaters: useItemLaters(), messageLaters: useMessageLaters() };
   const currentLater = current === undefined ? undefined : deckCardLater(current, laterDoors);
@@ -763,23 +763,13 @@ function MailPanes({
                   keys={commandKeys(APP_COMMAND.BACK)}
                 />
               ) : null}
-              {asking ? (
-                <FoldingButton
-                  label={MAIL_WORDS.DISMISS_ASK}
-                  icon={<GLYPH.CLOSE />}
-                  size={BUTTON_SIZE.COMPACT}
-                  hint={DismissHint}
-                  onClick={dismissAsk}
-                />
-              ) : (
-                <FoldingButton
-                  label={current.unread ? MAIL_WORDS.MARK_READ : MAIL_WORDS.MARK_UNREAD}
-                  icon={current.unread ? <MailOpenIcon /> : <MailIcon />}
-                  size={BUTTON_SIZE.COMPACT}
-                  hint={current.unread ? MarkReadHint : MarkUnreadHint}
-                  onClick={toggleRead}
-                />
-              )}
+              <FoldingButton
+                label={current.unread ? MAIL_WORDS.MARK_READ : MAIL_WORDS.MARK_UNREAD}
+                icon={current.unread ? <MailOpenIcon /> : <MailIcon />}
+                size={BUTTON_SIZE.COMPACT}
+                hint={current.unread ? MarkReadHint : MarkUnreadHint}
+                onClick={toggleRead}
+              />
               <FoldingButton
                 label={MAIL_WORDS.LATER}
                 icon={<GLYPH.TIME />}
@@ -810,7 +800,23 @@ function MailPanes({
           <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
             <ReplayPrivate>
               <FeedCardLookContext value={FEED_CARD_LOOK.MAIL}>
-                <InboxFocusCard card={current} whole={whole} doors={doors} />
+                <MailThreadCornerContext
+                  value={
+                    dismissAsk === undefined ? null : (
+                      <Tooltip label={MAIL_WORDS.DISMISS} keys={commandKeys(APP_COMMAND.RESOLVE)}>
+                        <Button
+                          variant={BUTTON_VARIANT.QUIET}
+                          size={BUTTON_SIZE.COMPACT}
+                          onClick={dismissAsk}
+                        >
+                          {MAIL_WORDS.DISMISS}
+                        </Button>
+                      </Tooltip>
+                    )
+                  }
+                >
+                  <InboxFocusCard card={current} whole={whole} doors={doors} />
+                </MailThreadCornerContext>
               </FeedCardLookContext>
             </ReplayPrivate>
           </div>

@@ -1085,6 +1085,12 @@ function mailToolbar(): readonly string[] {
   );
 }
 
+function mailDismiss(): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>(".mail-thread button")].find(
+    (button) => button.textContent === "Dismiss",
+  );
+}
+
 async function pressKey(key: string): Promise<void> {
   act(() => {
     document.activeElement?.dispatchEvent(
@@ -1126,6 +1132,7 @@ test("Mail on a thread with no open ask offers Mark unread and Later, turns U be
   await openMailThread(BUTTON.title);
 
   expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeUndefined();
   expect(marked, "opening the thread reads it").toEqual([false]);
 
   await pressKey("e");
@@ -1145,7 +1152,41 @@ test("Mail on a thread with no open ask offers Mark unread and Later, turns U be
   expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
 });
 
-test.each(["E", "Dismiss ask"])(
+test("Mail on an open ask offers the same toolbar as any thread, and U turns it between unread and read", async () => {
+  handInbox([SENDER, BUTTON], [], true, TASKS);
+  showMail();
+  const marked: boolean[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      marked.push(unread);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead([{ ...SENDER, unread }, BUTTON]),
+      }));
+
+      return { id: itemId, unread };
+    },
+  });
+
+  await openMail();
+  await openMailThread(SENDER.title);
+
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(true);
+  expect(mailToolbar(), "the ask stays open, unread").toEqual(["Mark read", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(false);
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+});
+
+test.each(["E", "Dismiss"])(
   "%s on an open ask in Mail closes it unanswered, and Undo puts its thread back",
   async (way) => {
     handInbox([SENDER, BUTTON], [], true, TASKS);
@@ -1170,16 +1211,14 @@ test.each(["E", "Dismiss ask"])(
     await openMail();
     await openMailThread(SENDER.title);
 
-    expect(mailToolbar()).toEqual(["Dismiss ask", "Later"]);
-
     if (way === "E") await pressKey("e");
-    else pressNamed("button", way);
+    else act(() => mailDismiss()?.click());
 
     await settleWindow();
 
     expect(closed.map(({ itemId }) => itemId)).toEqual([SENDER.id]);
     expect(mailRows().map((row) => row.textContent?.includes(BUTTON.title))).toEqual([true]);
-    expect(mailToolbar(), "the thread below opens").not.toContain("Dismiss ask");
+    expect(mailDismiss(), "the thread below opens").toBeUndefined();
     expect(newestToastSays()).toContain("Dismissed");
     expect(newestToastSays()).toContain(SENDER.title);
 
