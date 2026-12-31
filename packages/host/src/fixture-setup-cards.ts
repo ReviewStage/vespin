@@ -307,20 +307,47 @@ const SETUP_CASES: readonly SetupCase[] = [
     reply: INBOX_REPLY.APPROVED,
   },
   {
-    chatId: "c0a1e214",
+    chatId: "c0a1e21b",
     n: 14,
+    said: "Your release tracker has an MCP server. Add it and I can file the release's issues there.",
+    ask: customMcpAsk("release-tracker", "https://tracker.example.com/mcp"),
+  },
+  {
+    chatId: "c0a1e21c",
+    n: 15,
+    said: "staging-tools would let me check the staging build before each release.",
+    ask: customMcpAsk("staging-tools", "https://tools.example.net/mcp"),
+    reply: INBOX_REPLY.DONE,
+  },
+  {
+    chatId: "c0a1e21d",
+    n: 16,
+    said: "team-wiki would let me read the release checklist.",
+    ask: customMcpAsk("team-wiki", "https://mcp.example.org/mcp"),
+    reply: INBOX_REPLY.DONE,
+  },
+  {
+    chatId: "c0a1e21e",
+    n: 17,
+    said: "status-page would let me post an incident when a release goes wrong.",
+    ask: customMcpAsk("status-page", "https://status.example.com/mcp"),
+    reply: INBOX_REPLY.DECLINED,
+  },
+  {
+    chatId: "c0a1e214",
+    n: 18,
     said: "I can post a digest each weekday morning of what merged and which pull requests still need a reviewer.",
     ask: DIGEST_ASK,
   },
   {
     chatId: "c0a1e215",
-    n: 15,
+    n: 19,
     said: "Releases keep slipping because nobody owns them. A Release Manager could own the changelog, tags, and TestFlight.",
     ask: RELEASE_ASK,
   },
   {
     chatId: "c0a1e216",
-    n: 16,
+    n: 20,
     said: "A weekly digest of stale branches could keep the repository tidy.",
     ask: {
       ...DIGEST_ASK,
@@ -335,7 +362,7 @@ const SETUP_CASES: readonly SetupCase[] = [
   },
   {
     chatId: "c0a1e217",
-    n: 17,
+    n: 21,
     said: "A Release manager could own the changelog, tags, and TestFlight.",
     ask: {
       ...RELEASE_ASK,
@@ -356,49 +383,22 @@ const SETUP_CASES: readonly SetupCase[] = [
   },
   {
     chatId: "c0a1e218",
-    n: 18,
+    n: 22,
     said: "The raise needs one place for the deck, the data room, and investor replies. A Fundraising Manager could own it.",
     ask: FUNDRAISING_ASK,
   },
   {
     chatId: "c0a1e219",
-    n: 19,
+    n: 23,
     said: "Let agents run commands on Mac Studio without asking you?",
     ask: machineCommandsAsk("Mac Studio", "5e7c0a12-0000-4ab7-92df-00000000d1a5"),
   },
   {
     chatId: "c0a1e21a",
-    n: 20,
+    n: 24,
     said: "Let agents run commands on MacBook Pro without asking you?",
     ask: machineCommandsAsk("MacBook Pro", "5e7c0a12-0000-4ab7-92df-00000000d1a6"),
     reply: INBOX_REPLY.APPROVED,
-  },
-  {
-    chatId: "c0a1e21b",
-    n: 21,
-    said: "Your release tracker has an MCP server. Add it and I can file the release's issues there.",
-    ask: customMcpAsk("release-tracker", "https://tracker.example.com/mcp"),
-  },
-  {
-    chatId: "c0a1e21c",
-    n: 22,
-    said: "staging-tools would let me check the staging build before each release.",
-    ask: customMcpAsk("staging-tools", "https://tools.example.net/mcp"),
-    reply: INBOX_REPLY.DONE,
-  },
-  {
-    chatId: "c0a1e21d",
-    n: 23,
-    said: "team-wiki would let me read the release checklist.",
-    ask: customMcpAsk("team-wiki", "https://mcp.example.org/mcp"),
-    reply: INBOX_REPLY.DONE,
-  },
-  {
-    chatId: "c0a1e21e",
-    n: 24,
-    said: "status-page would let me post an incident when a release goes wrong.",
-    ask: customMcpAsk("status-page", "https://status.example.com/mcp"),
-    reply: INBOX_REPLY.DECLINED,
   },
 ];
 
