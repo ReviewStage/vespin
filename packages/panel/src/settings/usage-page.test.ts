@@ -286,8 +286,11 @@ function activityAnswer(
 
 function mountUsage(
   workspace: Workspace,
-  shown: (answer: BillingTokensAnswer, includeAgents: boolean) => BillingTokensAnswer = (answer) =>
-    answer,
+  shown: (
+    answer: BillingTokensAnswer,
+    includeAgents: boolean,
+    managerAgentId: string | undefined,
+  ) => BillingTokensAnswer = (answer) => answer,
   page: ReactElement = createElement(UsagePage, { workspace }),
 ) {
   const asked: {
@@ -319,14 +322,18 @@ function mountUsage(
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
-          value: shown(tokensAnswer(from, to, userId, provider), includeAgents ?? true),
+          value: shown(
+            tokensAnswer(from, to, userId, provider),
+            includeAgents ?? true,
+            managerAgentId,
+          ),
         });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
-        const { timeZone, managerAgentId, includeAgents } = request.payload;
-        asked.push({ kind: request.kind, userId, managerAgentId, includeAgents, timeZone });
+        const { timeZone, managerAgentId } = request.payload;
+        asked.push({ kind: request.kind, userId, managerAgentId, timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -723,19 +730,31 @@ function includeAgentsSwitch(container: HTMLElement): HTMLElement | null {
   return container.querySelector<HTMLElement>('[role="switch"][aria-label="Include agents"]');
 }
 
-function withChatsOnly(answer: BillingTokensAnswer, includeAgents: boolean): BillingTokensAnswer {
+function withChatsOnly(
+  answer: BillingTokensAnswer,
+  includeAgents: boolean,
+  managerAgentId?: string,
+): BillingTokensAnswer {
   const managed = withManagers(answer);
 
   if (includeAgents) return managed;
 
+  const chat = { inputTokens: 6_000, outputTokens: 0, cachedInputTokens: 3_000 };
+
   return {
     ...managed,
+    ...(managerAgentId === undefined
+      ? undefined
+      : {
+          rows: answer.rows
+            .slice(0, 1)
+            .map((row) => ({ ...row, ...chat, listPriceMicroUsd: 60_000 })),
+          days: answer.days.slice(0, 1).map((row) => ({ ...row, tokens: 6_000 })),
+        }),
     managers: (managed.managers ?? []).map((row) => ({
       ...row,
       agents: 1,
-      inputTokens: 6_000,
-      outputTokens: 0,
-      cachedInputTokens: 3_000,
+      ...chat,
     })),
   };
 }
@@ -795,12 +814,17 @@ test("Include agents off under one manager counts its chat alone and drops what 
     expect(container.textContent).toContain("Activity");
   });
   expect(container.textContent).toContain("Counts this manager's chat and the agents it started.");
+  expect(container.textContent).toContain("~$1.20");
+  expect(container.textContent).toContain("GPT 6 Astra");
 
+  const before = asked.length;
   act(() => includeAgentsSwitch(container)?.click());
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("Counts this manager's chat only.");
-    expect(container.textContent).toContain("Cache hit rate");
+    expect(container.textContent).toContain("3K of 6K input tokens");
+    expect(container.textContent).toContain("~$0.06");
+    expect(container.textContent).not.toMatch(/~\$1\.20|GPT 6 Astra/);
     expect(container.textContent).not.toMatch(
       /Coding agents started|Pull requests merged|Activity/,
     );
@@ -812,6 +836,9 @@ test("Include agents off under one manager counts its chat alone and drops what 
       managerAgentId: RELEASES,
       includeAgents: false,
     }),
+  );
+  expect(asked.slice(before).map((each) => each.kind)).not.toContain(
+    ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
   );
 });
 

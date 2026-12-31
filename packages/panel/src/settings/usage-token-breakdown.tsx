@@ -550,22 +550,19 @@ export function UsageTokenBreakdown({
   const phone = usePhoneSettingsRows();
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
 
-  const activity = useQuery(
-    billingActivityQuery(
-      workspaceId,
-      range,
-      manages,
-      member,
-      manager,
-      manager === undefined || includeAgents,
-    ),
-  );
+  const agentsCounted = manager === undefined || includeAgents;
+
+  const activity = useQuery({
+    ...billingActivityQuery(workspaceId, range, manages, member, manager),
+    enabled: agentsCounted,
+  });
 
   const pictures = useRepositoryPictures();
 
   if (answer === undefined) return <UsageTokenBreakdownSkeleton />;
 
   const activityRead =
+    agentsCounted &&
     provider === undefined &&
     activity.data !== undefined &&
     sameRange(activity.data, { from: answer.from, to: answer.to })

@@ -404,8 +404,8 @@ function usePriorFigures(
   });
 
   const activity = useQuery({
-    ...billingActivityQuery(workspaceId, queryRange, manages, member, manager, includeAgents),
-    enabled: offered,
+    ...billingActivityQuery(workspaceId, queryRange, manages, member, manager),
+    enabled: offered && includeAgents,
   });
 
   const tokensRead =
@@ -426,7 +426,7 @@ function usePriorFigures(
 
   const settled =
     (tokensRead !== undefined || tokens.isError) &&
-    (activityRead !== undefined || activity.isError);
+    (!includeAgents || activityRead !== undefined || activity.isError);
 
   return {
     range,
@@ -651,9 +651,10 @@ function useOverview(
 ): Overview | undefined {
   const read = answer === undefined ? undefined : answerRange(answer);
 
-  const activity = useQuery(
-    billingActivityQuery(workspaceId, range, manages, member, manager, includeAgents),
-  );
+  const activity = useQuery({
+    ...billingActivityQuery(workspaceId, range, manages, member, manager),
+    enabled: includeAgents,
+  });
 
   const prior = usePriorFigures(
     workspaceId,
@@ -670,7 +671,7 @@ function useOverview(
       ? activity.data
       : undefined;
 
-  const activitySettled = activityRead !== undefined || activity.isError;
+  const activitySettled = !includeAgents || activityRead !== undefined || activity.isError;
 
   return answer !== undefined && activitySettled && prior.settled
     ? {

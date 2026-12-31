@@ -64,13 +64,11 @@ export function billingActivityQuery(
   manages: boolean,
   member?: string | undefined,
   managerAgentId?: string | undefined,
-  includeAgents = true,
 ) {
   const asked = {
     ...rangeAsked(workspaceId, range),
     ...(member === undefined ? undefined : { userId: member }),
     ...(managerAgentId === undefined ? undefined : { managerAgentId }),
-    ...(includeAgents ? undefined : { includeAgents }),
   };
 
   return queryOptions({
@@ -82,7 +80,6 @@ export function billingActivityQuery(
       manages,
       member ?? null,
       managerAgentId ?? null,
-      includeAgents,
       asked.timeZone,
     ],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_ACTIVITY, asked),
@@ -91,8 +88,7 @@ export function billingActivityQuery(
     refetchOnWindowFocus: true,
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[5] === (member ?? null) &&
-      previousQuery?.queryKey[6] === (managerAgentId ?? null) &&
-      previousQuery?.queryKey[7] === includeAgents
+      previousQuery?.queryKey[6] === (managerAgentId ?? null)
         ? previousData
         : undefined,
   });
