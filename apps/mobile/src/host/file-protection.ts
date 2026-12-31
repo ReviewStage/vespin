@@ -15,27 +15,18 @@ function placeOf(file: string): readonly string[] {
   return [folder, ...SIDECARS.map((suffix) => `${file}${suffix}`)];
 }
 
-export type ProtectedOpen = <Opened>(
-  file: string,
-  opening: () => Promise<Opened>,
-) => Promise<Opened>;
-
-export function protectedOpen(protect: ProtectUntilFirstUnlock, whenIdle: WhenIdle): ProtectedOpen {
-  return async (file, opening) => {
-    const database = await opening();
-    whenIdle(() => protect(placeOf(file)));
-
-    return database;
-  };
-}
-
 export function keptFilesProtected(
   driver: LocalDatabaseDriverSeam,
   protect: ProtectUntilFirstUnlock,
   told: KeptOpenTold,
   whenIdle: WhenIdle,
 ): LocalDatabaseDriverSeam {
-  const opened = protectedOpen(protect, whenIdle);
+  const opened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
+    const database = await opening();
+    whenIdle(() => protect(placeOf(file)));
+
+    return database;
+  };
 
   const keptOpened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
     const settled = told(file);
