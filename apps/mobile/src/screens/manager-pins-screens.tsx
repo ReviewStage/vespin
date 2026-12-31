@@ -26,10 +26,8 @@ import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useInboxStanding } from "../inbox/inbox-standing.js";
 import { useEntriesKept, useInboxItemsRetry } from "../inbox/use-inbox-feed.js";
 import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
-import { useLater } from "../later/use-later.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { InboxFeedList } from "./inbox-feed.js";
-import { useRemind } from "./inbox-remind.js";
 import { AgentFeedBar } from "./inbox-screens.js";
 
 const PINS_TITLE = MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS];
@@ -109,8 +107,6 @@ export function ManagerPinsList({
   const inbox = useInboxStanding(inboxRead);
   const retryInbox = useInboxItemsRetry();
   const workspaceId = useAgentRow(id)?.workspaceId;
-  const { removeDue } = useRemind();
-  const later = useLater();
   const sections = useMemo(() => [{ key: MANAGER_VIEW.CHAT_PINS, entries }], [entries]);
 
   const refresh = useCallback(async () => {
@@ -131,8 +127,6 @@ export function ManagerPinsList({
             <PinsEmpty standing={standing} retry={() => void retry()} />
           )
         }
-        later={later}
-        removeDue={removeDue}
         failure={
           inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
             ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
@@ -140,7 +134,6 @@ export function ManagerPinsList({
         }
         look={FEED_CARD_LOOK.THREAD}
       />
-      {later.sheet}
     </FacesAtRest>
   );
 }

@@ -207,7 +207,7 @@ import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
 import { useQueuedSend } from "../inbox/use-waiting-sends.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
-import { type Later, useLater } from "../later/use-later.js";
+import { useLater } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
@@ -234,7 +234,6 @@ import {
   undeliveredOf,
 } from "./inbox-ask.js";
 import { InboxFeedList } from "./inbox-feed.js";
-import { useRemind } from "./inbox-remind.js";
 
 const OPENED_FROM = { PARAM: "from", LIST: "list" } as const;
 
@@ -1236,16 +1235,10 @@ function ThreadNotDrawn({
   return <EmptyState title={THREAD_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />;
 }
 
-type InboxHeld = {
-  readonly agent?: string | undefined;
-  readonly remind: ReturnType<typeof useRemind>;
-  readonly later: Later;
-};
-
 const THREADS_NOT_READ = readFailedWords("your Manager threads");
 
-function useInboxFeedScreen(held: InboxHeld) {
-  const shown = useInboxFeed(held.agent);
+function useInboxFeedScreen(agentId: string) {
+  const shown = useInboxFeed(agentId);
   const acts = useInboxActs();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
@@ -1372,11 +1365,7 @@ function feedSections(
   ];
 }
 
-function feedView(
-  screen: ReturnType<typeof useInboxFeedScreen>,
-  held: InboxHeld,
-  onOpenItem: (id: string) => void,
-) {
+function feedView(screen: ReturnType<typeof useInboxFeedScreen>, onOpenItem: (id: string) => void) {
   const { shown } = screen;
 
   const ready = (
@@ -1405,8 +1394,6 @@ function feedView(
         workspaceId={shown.workspaceId}
         onOpenItem={onOpenItem}
         onRefresh={screen.refresh}
-        later={held.later}
-        removeDue={held.remind.removeDue}
         failure={listing ? failure : undefined}
         empty={listing ? undefined : <FeedEmpty screen={screen} />}
         onAtEnd={shown.onAtEnd}
@@ -1473,23 +1460,14 @@ function ThreadStepsFromListing({ id, draw }: ThreadStepsProps) {
   return draw(threadSteps(id, order));
 }
 
-function useInboxHeld(agent?: string): InboxHeld {
-  const remind = useRemind();
-  const later = useLater();
-
-  return { agent, remind, later };
-}
-
 function AgentFeedStack({
-  held,
   agentId,
   views,
 }: {
-  readonly held: InboxHeld;
   readonly agentId: string;
   readonly views?: ManagerViews | undefined;
 }) {
-  const screen = useInboxFeedScreen(held);
+  const screen = useInboxFeedScreen(agentId);
   const open = useFeedPush(screen, STAYS_PAGE.PAGE);
 
   useOpenDrawnCount(PRODUCT_SURFACE.INBOX, screen.shown.entries.length > 0);
@@ -1497,7 +1475,7 @@ function AgentFeedStack({
   return (
     <>
       <AgentFeedBar agentId={agentId} words={AGENT_INBOX_TITLE} views={views} />
-      {feedView(screen, held, open)}
+      {feedView(screen, open)}
     </>
   );
 }
@@ -1545,12 +1523,9 @@ export function AgentInboxList({
   readonly id: string;
   readonly views?: ManagerViews | undefined;
 }) {
-  const held = useInboxHeld(id);
-
   return (
     <FacesAtRest>
-      <AgentFeedStack held={held} agentId={id} views={views} />
-      {held.later.sheet}
+      <AgentFeedStack agentId={id} views={views} />
     </FacesAtRest>
   );
 }
