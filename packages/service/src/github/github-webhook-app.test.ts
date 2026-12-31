@@ -668,11 +668,14 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(yield* noted).toEqual([{ fullName: "Noted/relay" }]);
         const firstMove = yield* movedAt;
 
-        yield* forget;
         yield* TestClock.adjust("30 minutes");
         yield* comment("relay");
-        expect(yield* noted).toEqual([]);
         expect(yield* movedAt).toBeGreaterThan(firstMove);
+
+        yield* forget;
+        expect((yield* comment("relay")).status).toBe(HOSTED_HTTP_STATUS.OK);
+        expect(yield* noted).toEqual([]);
+        expect(yield* movedAt).toBe(0);
 
         yield* webhook.send(
           delivery("repository", { action: "archived", repository: sighted("relay") }),

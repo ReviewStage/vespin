@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
+import { githubRepository } from "../schemas/github-repository.js";
 
 type MoveEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -40,15 +41,24 @@ const upsertMoved = SqlSchema.void({
     Database.use((db) =>
       db
         .insert(githubPullRequestMove)
-        .values(
-          pullRequests.map(({ number, headRef, headSha }) => ({
-            repositoryId,
-            number,
-            headRef,
-            headSha,
-            movedAt: at,
-            overviewMovedAt: overview ? at : null,
-          })),
+        .select((qb) =>
+          qb
+            .select({
+              repositoryId: githubRepository.id,
+              number: sql<number>`moved."number"`.as("number"),
+              headRef: sql<string | null>`moved."headRef"`.as("head_ref"),
+              headSha: sql<string | null>`moved."headSha"`.as("head_sha"),
+              movedAt: sql<Date>`${at.toISOString()}::timestamptz`.as("moved_at"),
+              overviewMovedAt:
+                sql<Date | null>`${overview ? at.toISOString() : null}::timestamptz`.as(
+                  "overview_moved_at",
+                ),
+            })
+            .from(githubRepository)
+            .crossJoin(
+              sql`jsonb_to_recordset(${JSON.stringify(pullRequests)}::jsonb) as moved("number" integer, "headRef" text, "headSha" text)`,
+            )
+            .where(eq(githubRepository.id, repositoryId)),
         )
         .onConflictDoUpdate({
           target: [githubPullRequestMove.repositoryId, githubPullRequestMove.number],
