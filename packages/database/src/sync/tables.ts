@@ -42,7 +42,6 @@ import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
-import { accountPreference } from "../schemas/preferences.js";
 import { readState } from "../schemas/read-state.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
@@ -588,11 +587,6 @@ export const machineCommandAskSync = defineSyncTable(machineCommandAsk, {
   log: LOG.EVERY,
 });
 
-export const accountPreferenceSync = defineSyncTable(accountPreference, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: accountPreference.userId }],
-  ignore: [accountPreference.updatedAt],
-});
-
 export const accountSoundSync = defineSyncTable(accountSound, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountSound.userId }],
   ignore: [accountSound.bytes, accountSound.byteCount],
@@ -1061,7 +1055,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   laterItemSync,
   machineCommandSync,
   machineCommandAskSync,
-  accountPreferenceSync,
   accountSoundSync,
   accountSoundChoiceSync,
   integrationConnectionSync,

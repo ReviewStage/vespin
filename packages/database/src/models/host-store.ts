@@ -13,10 +13,11 @@ import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from
 import { findRows, type RowOf } from "../core/rows.js";
 import type { AccountDatabase, DeviceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import { jsonMerged } from "../preferences-json.js";
 import { agentTable } from "../schemas/agent.js";
+import { user } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { hostPairing } from "../schemas/host-pairing.js";
-import { accountPreference } from "../schemas/preferences.js";
 import { runningTurnIds } from "./abandoned-turns.js";
 import { settleGoneDeviceAgentLaunches } from "./device-agent-store.js";
 import {
@@ -284,12 +285,12 @@ const movePick = SqlSchema.void({
   execute: ({ userId, from, to }) =>
     Database.use((db) =>
       db
-        .update(accountPreference)
-        .set({ runsOnDeviceId: to })
+        .update(user)
+        .set({ preferences: jsonMerged(user.preferences, [], { runsOnDeviceId: to }) })
         .where(
           and(
-            eq(accountPreference.userId, userId),
-            inArray(accountPreference.runsOnDeviceId, [...from]),
+            eq(user.id, userId),
+            inArray(sql`${user.preferences} ->> 'runsOnDeviceId'`, [...from]),
           ),
         ),
     ),

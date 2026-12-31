@@ -91,6 +91,8 @@ export const UserPreferencesSchema = Schema.Struct({
   ),
 });
 
+export type UserPreferences = typeof UserPreferencesSchema.Type;
+
 export type UserPreferencesJson = typeof UserPreferencesSchema.Encoded;
 
 export const MemberPreferencesSchema = Schema.Struct(agentChoiceFields);
