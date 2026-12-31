@@ -80,7 +80,7 @@ public final class LiveActivityModule: Module {
       }
       self.backgroundObserver = NotificationCenter.default.addObserver(
         forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-      ) { [weak self] _ in
+      ) { [weak self = self] _ in
         MainActor.assumeIsolated { self?.sendUnsentTokens() }
       }
       let (callPresses, nextCallPress) = AsyncStream.makeStream(of: CallPress.self)
@@ -394,16 +394,14 @@ public final class LiveActivityModule: Module {
     background = application.beginBackgroundTask(withName: "live-activity-token") {
       application.endBackgroundTask(background)
     }
-    URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
-      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-      DispatchQueue.main.async {
-        if let self, (200..<300).contains(status) {
-          self.sentTokens.insert(token)
-          self.keepTokens()
-        }
-        application.endBackgroundTask(background)
+    Task {
+      let answer = try? await URLSession.shared.data(for: request)
+      if let status = (answer?.1 as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) {
+        sentTokens.insert(token)
+        keepTokens()
       }
-    }.resume()
+      application.endBackgroundTask(background)
+    }
   }
 
   private static func hex(_ data: Data) -> String {
