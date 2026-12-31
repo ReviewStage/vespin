@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { INVALIDATION_SOURCE, type InvalidationEvent, invalidationBus } from "./index.js";
+import {
+  EVERY_SCOPE,
+  INVALIDATION_SOURCE,
+  type InvalidationEvent,
+  invalidationBus,
+} from "./index.js";
 
 const MESSAGE = {};
 const AGENT = {};
@@ -42,3 +47,37 @@ it.each(Object.values(INVALIDATION_SOURCE))(
     assert.deepEqual(heard, []);
   },
 );
+
+it("a listener that subscribes anew as it hears an event waits for the next, and one let go meanwhile hears nothing", () => {
+  const bus = invalidationBus();
+  const scopes = [{ kind: MESSAGE, scopeId: "chat:1" }];
+  const heard = { anew: 0, letGo: 0 };
+  let stopAnew = () => {};
+  let stopOther = () => {};
+
+  const subscribesAnew = () => {
+    heard.anew += 1;
+    assert.ok(heard.anew <= 2, "the new subscription hears the event it was made in");
+    stopAnew();
+    stopOther();
+    stopAnew = bus.subscribe(scopes, subscribesAnew);
+  };
+
+  stopAnew = bus.subscribe(scopes, subscribesAnew);
+  stopOther = bus.subscribe(scopes, () => {
+    heard.letGo += 1;
+  });
+
+  const event = {
+    kind: MESSAGE,
+    scopes: EVERY_SCOPE,
+    keys: [],
+    source: INVALIDATION_SOURCE.SYNC,
+  } as const;
+
+  bus.emit(event);
+  assert.deepEqual(heard, { anew: 1, letGo: 0 });
+
+  bus.emit(event);
+  assert.deepEqual(heard, { anew: 2, letGo: 0 });
+});

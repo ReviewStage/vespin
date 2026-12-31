@@ -49,7 +49,10 @@ export function invalidationBus(): InvalidationBus {
       };
     },
     emit: (event) => {
-      for (const { scopes, listener } of subscriptions) {
+      for (const subscription of [...subscriptions]) {
+        if (!subscriptions.has(subscription)) continue;
+        const { scopes, listener } = subscription;
+
         if (scopes.some((scope) => reaches(event, scope))) listener(event);
       }
     },
