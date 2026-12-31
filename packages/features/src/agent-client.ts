@@ -4,7 +4,15 @@ import {
   type UnparsedWireValue,
   unparsedWire,
 } from "@repo/wire";
+import {
+  MANAGER_PHOTO_REFUSAL,
+  type ManagerPhotoAnswer,
+  type ManagerPhotoRefusal,
+  type ManagerPhotoRequest,
+  managerPhotoAnswerSchema,
+} from "@repo/wire/agents";
 import { readEither } from "@repo/wire/effect";
+import { type AttachmentUploadAnswer, attachmentUploadAnswerSchema } from "@repo/wire/messages";
 import { Effect, Option, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -98,6 +106,7 @@ import {
   type ManagerChatSuggestAnswerView,
   type ManagerChatThreadDeleteAnswerView,
   type ManagerChatVersionsAnswerView,
+  type ManagerPhotoUploadParams,
   type MemoriesAnswerView,
   type MemoryForgetParams,
   type MemorySaveAnswerView,
@@ -292,7 +301,14 @@ import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
 import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
-import { agentGitHubImagePath, agentPicturePath, inboxAttachmentPath } from "./service-paths.js";
+import {
+  agentBackgroundPath,
+  agentGitHubImagePath,
+  agentPicturePath,
+  inboxAttachmentPath,
+  managerPhotoPath,
+  managerPhotoUploadPath,
+} from "./service-paths.js";
 import {
   HOSTED_API_ERROR,
   type HostedApiError,
@@ -336,6 +352,7 @@ type Failed = {
   readonly refusedDevice?: RefusedDevice;
   readonly billingRefusal?: BillingRefusal;
   readonly billingManager?: boolean;
+  readonly photoRefusal?: ManagerPhotoRefusal;
 };
 
 const START_DECLARED: ReadonlySet<string> = new Set(
@@ -416,6 +433,44 @@ function readInboxFile(response: Response): Effect.Effect<AgentInboxAttachmentVi
   return Effect.map(imageBodyOf(response, inboxFileTypeSchema), imageAnswerOf);
 }
 
+const MANAGER_PHOTO_TIMEOUT_MS = 90_000;
+
+const photoRefusedSchema = Schema.Struct({
+  photoRefusal: Schema.Literals(Object.values(MANAGER_PHOTO_REFUSAL)),
+});
+
+function photoFailure(payload: UnparsedWireValue): Failed {
+  return Result.match(readServiceAnswer(photoRefusedSchema)(payload), {
+    onFailure: () => servedRefusal(payload),
+    onSuccess: ({ photoRefusal }) => ({ failure: AGENT_CALL_FAILURE.PHOTO_REFUSED, photoRefusal }),
+  });
+}
+
+function postedManagerPhoto<Answer extends object>(
+  call: AccountCallEffects,
+  request: { readonly path: string; readonly body: object },
+  answers: Schema.Codec<Answer, unknown>,
+): Effect.Effect<Answer | Failed, never, HttpClient.HttpClient> {
+  return Effect.flatMap(
+    call.send({
+      method: HTTP_METHOD.POST,
+      path: request.path,
+      body: JSON.stringify(request.body),
+    }),
+    (answer): Effect.Effect<Answer | Failed> => {
+      if (!callAnswered(answer)) return Effect.succeed(unansweredCall(answer));
+
+      return Effect.map(jsonOf(answer.response), (body) => {
+        const payload = unparsedWire(body);
+
+        return answer.response.ok
+          ? Result.getOrElse(readServiceAnswer(answers)(payload), () => UNANSWERED)
+          : photoFailure(payload);
+      });
+    },
+  );
+}
+
 function readNow(
   answer: (AgentMessagesAnswerView & { readonly holds?: boolean }) | Failed,
 ): TranscriptNowAnswer | Failed {
@@ -467,6 +522,8 @@ function chaptersProviderAnswer(
 export class HostedAgentClient {
   readonly #call: AccountCallEffects;
 
+  readonly #photoCall: AccountCallEffects;
+
   readonly #hosted: HostedClient;
 
   constructor(options: HostedServiceOptions) {
@@ -480,6 +537,11 @@ export class HostedAgentClient {
       baseUrl: options.serviceBaseUrl,
       credential,
       requestTimeoutMs: options.requestTimeoutMs,
+    });
+    this.#photoCall = accountCall({
+      baseUrl: options.serviceBaseUrl,
+      credential,
+      requestTimeoutMs: MANAGER_PHOTO_TIMEOUT_MS,
     });
   }
 
@@ -1745,6 +1807,54 @@ export class HostedAgentClient {
         method: HTTP_METHOD.GET,
         path: agentPicturePath(agentId, pictureId, callId),
         headers: playableHeaders(playable),
+      }),
+      (answer): Effect.Effect<AgentInboxAttachmentView> => {
+        if (!callAnswered(answer)) return Effect.succeed(unansweredCall(answer));
+
+        if (!answer.response.ok) {
+          return Effect.map(jsonOf(answer.response), (body) => servedRefusal(unparsedWire(body)));
+        }
+
+        return readInboxFile(answer.response);
+      },
+    );
+  }
+
+  managerPhotoUpload({
+    agentId,
+    mediaType,
+    byteCount,
+  }: ManagerPhotoUploadParams): Effect.Effect<
+    AttachmentUploadAnswer | Failed,
+    never,
+    HttpClient.HttpClient
+  > {
+    return postedManagerPhoto(
+      this.#call,
+      { path: managerPhotoUploadPath(agentId), body: { mediaType, byteCount } },
+      attachmentUploadAnswerSchema,
+    );
+  }
+
+  managerPhoto(
+    agentId: string,
+    { upload, mediaType }: ManagerPhotoRequest,
+  ): Effect.Effect<ManagerPhotoAnswer | Failed, never, HttpClient.HttpClient> {
+    return postedManagerPhoto(
+      this.#photoCall,
+      { path: managerPhotoPath(agentId), body: { upload, mediaType } },
+      managerPhotoAnswerSchema,
+    );
+  }
+
+  managerBackgroundPicture(
+    agentId: string,
+    pictureId: string,
+  ): Effect.Effect<AgentInboxAttachmentView, never, HttpClient.HttpClient> {
+    return Effect.flatMap(
+      this.#call.send({
+        method: HTTP_METHOD.GET,
+        path: agentBackgroundPath(agentId, pictureId),
       }),
       (answer): Effect.Effect<AgentInboxAttachmentView> => {
         if (!callAnswered(answer)) return Effect.succeed(unansweredCall(answer));
