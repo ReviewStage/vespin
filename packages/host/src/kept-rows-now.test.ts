@@ -5,7 +5,8 @@ import { it } from "@effect/vitest";
 import { MESSAGES_PAGE, type MessageRow } from "@repo/features/messages-live";
 import { PAGE_OWNER } from "@repo/features/page-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import type { RowCollection } from "@repo/sync";
+import { type RowCollection, SyncTelemetry } from "@repo/sync";
+import { recordingTelemetry } from "@repo/sync/testing";
 import { Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
@@ -405,3 +406,34 @@ it.effect(
       yield* opened.close;
     }),
 );
+
+it.effect("a kept read that takes over 50ms at once is reported, and a quicker one is not", () => {
+  const telemetry = recordingTelemetry();
+  let now = 0;
+  let readMs = 0;
+
+  return Effect.gen(function* () {
+    const file = join(yield* folder, "collections.sqlite");
+
+    const opened = yield* openedOn(file, (readNow) => (sql, parameters) => {
+      now += readMs;
+
+      return readNow(sql, parameters);
+    });
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.spyOn(performance, "now").mockImplementation(() => now)),
+      (clock) => Effect.sync(() => clock.mockRestore()),
+    );
+
+    const read = () => opened.pool.rowsNow(MESSAGE, { where: { text: "a member's words" } });
+    readMs = 50;
+    read();
+    expect(telemetry.of("host.delivery.slow")).toEqual([]);
+    readMs = 60;
+    read();
+    expect(telemetry.of("host.delivery.slow")).toEqual([
+      { name: "host.delivery.slow", value: 60, attributes: { phase: "read_now" } },
+    ]);
+  }).pipe(Effect.scoped, Effect.provideService(SyncTelemetry, telemetry.sink));
+});

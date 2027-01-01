@@ -13,6 +13,10 @@ export function installSyncTelemetry(metrics: SentryMetrics): () => void {
   };
 }
 
+export function syncTelemetry(): SyncTelemetrySink {
+  return telemetry;
+}
+
 export function withSyncTelemetry<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
   return Effect.suspend(() => Effect.provideService(effect, SyncTelemetry, telemetry));
 }
