@@ -96,16 +96,40 @@ const findBoots = findRows({
     ),
 });
 
-const writeFirstBoot = SqlSchema.void({
+const writeFirstBoot = SqlSchema.findAll({
   Request: Schema.Struct({ agentId: Schema.String, bootState: AgentBootStateSchema }),
+  Result: Schema.Struct({ agentId: Schema.String }),
   execute: ({ agentId, bootState }) =>
     Database.use((db) =>
       db
         .update(agentTable)
         .set({ bootState })
-        .where(and(eq(agentTable.id, agentId), isNull(agentTable.bootState))),
+        .where(and(eq(agentTable.id, agentId), isNull(agentTable.bootState)))
+        .returning({ agentId: agentTable.id }),
     ),
 });
+
+const firstBootWritten = (
+  agentId: string,
+  phase: typeof BOOT_PHASE.STARTING | typeof BOOT_PHASE.READY,
+  at: Date,
+) =>
+  Effect.gen(function* () {
+    const written = yield* writeFirstBoot({
+      agentId,
+      bootState: {
+        attempt: 1,
+        phase,
+        phaseAt: at,
+        deadlineAt: deadlineFrom(at),
+        failure: null,
+        step: null,
+        createdAt: yield* DateTime.nowAsDate,
+      },
+    });
+
+    return written.length > 0;
+  });
 
 const updatePhase = findRows({
   Request: Schema.Struct({
@@ -315,22 +339,16 @@ export function beginAgentBoot(
     underAgentQueueLock(
       agentId,
       Effect.gen(function* () {
-        yield* writeFirstBoot({
-          agentId,
-          bootState: {
-            attempt: 1,
-            phase: BOOT_PHASE.STARTING,
-            phaseAt: at,
-            deadlineAt: deadlineFrom(at),
-            failure: null,
-            step: null,
-            createdAt: yield* DateTime.nowAsDate,
-          },
-        });
+        yield* firstBootWritten(agentId, BOOT_PHASE.STARTING, at);
 
         if (first === undefined) return;
         const queued = yield* queueLineInLock(agentId, first.userId, first);
         inserted = queued.inserted;
+        const boot = yield* agentBootOf(agentId);
+
+        if (Option.getOrUndefined(boot)?.phase === BOOT_PHASE.READY) {
+          yield* pauseInLock(agentId, QUEUE_PAUSE.STOPPED);
+        }
       }),
       () => inserted,
     ),
@@ -428,8 +446,12 @@ export function agentBootReady(agentId: string, at: Date): AgentBootEffect<void>
   );
 }
 
-export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<void> {
-  return Effect.asVoid(
+export function pauseQueueForStop(
+  agentId: string,
+  at: Date,
+  starting: boolean,
+): AgentBootEffect<boolean> {
+  return Effect.map(
     underAgentQueueLock(
       agentId,
       Effect.gen(function* () {
@@ -439,14 +461,23 @@ export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<vo
           claimedAt(message, at),
         );
 
-        if (!sending) {
-          yield* moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at });
-        }
+        if (sending) return { paused, ended: false };
 
-        return paused;
+        const boot = yield* moved(agentId, {
+          from: UNSETTLED_BOOT_PHASES,
+          to: BOOT_PHASE.READY,
+          at,
+        });
+
+        const ended =
+          Option.isSome(boot) ||
+          (starting && (yield* firstBootWritten(agentId, BOOT_PHASE.READY, at)));
+
+        return { paused, ended };
       }),
-      (paused) => paused,
+      ({ paused }) => paused,
     ),
+    ({ ended }) => ended,
   );
 }
 
