@@ -1296,6 +1296,31 @@ it.effect("counts a failed open and a failed transaction by the exception's know
   }).pipe(Effect.provide(recording.layer));
 });
 
+it.effect(
+  "times the opens that look for an account's earlier stores, an absent one no error",
+  () => {
+    const recording = recordingTelemetry();
+
+    return Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+
+      yield* webLocalStore({
+        ...browser(),
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory), memoryOf().memory, FREE),
+        accountDatabase: true,
+      }).open(ACCOUNT);
+
+      const opens = recording.named("storage.idb.open");
+      assert.ok(opens.length > 0);
+      assert.ok(
+        opens.every(({ attributes }) => attributes.store === "rows" && attributes.outcome === "ok"),
+      );
+      assert.deepEqual(recording.named("storage.idb.error"), []);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeFileSystem.layer, recording.layer)));
+  },
+);
+
 it.effect("times the lock look an early open waits on before the store stands", () => {
   const recording = recordingTelemetry();
 

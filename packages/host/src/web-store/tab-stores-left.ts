@@ -17,7 +17,7 @@ import {
 import type { AccountSql } from "../account-sql.js";
 import { WORDS_TABLE } from "../kept-words.js";
 import { metaIn } from "../local-tables.js";
-import { type StorageTelemetry, TAB_STORE, type TabStore } from "../storage-telemetry.js";
+import { type StorageTelemetry, TAB_STORE, type TabStore, timed } from "../storage-telemetry.js";
 import {
   DATABASE_VERSION,
   GENERATION_KEY,
@@ -52,24 +52,27 @@ async function whereLeft<Answer>(
   telemetry: StorageTelemetry,
   step: (database: TabDatabase) => Promise<Answer>,
 ): Promise<Answer | undefined> {
-  const request = databases.open(name, version);
-  let absent = false;
+  const connection = await timed(
+    async () => {
+      const request = databases.open(name, version);
+      let absent = false;
 
-  request.onupgradeneeded = ({ oldVersion }) => {
-    absent = oldVersion === FIRST_VERSION;
+      request.onupgradeneeded = ({ oldVersion }) => {
+        absent = oldVersion === FIRST_VERSION;
 
-    if (absent) request.transaction?.abort();
-    else upgrade(request.result);
-  };
+        if (absent) request.transaction?.abort();
+        else upgrade(request.result);
+      };
 
-  let connection: IDBDatabase;
+      return requested(request).catch((cause) => {
+        if (absent) return undefined;
+        throw cause;
+      });
+    },
+    (timing) => telemetry.tabOpened(store, timing),
+  );
 
-  try {
-    connection = await requested(request);
-  } catch (cause) {
-    if (absent) return undefined;
-    throw cause;
-  }
+  if (connection === undefined) return undefined;
 
   try {
     return await step({ connection, store, telemetry });
