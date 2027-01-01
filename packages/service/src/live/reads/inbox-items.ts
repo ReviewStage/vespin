@@ -39,7 +39,7 @@ import {
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { answerSpanAnnotated } from "../answer-span.js";
+import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { INBOX_THREAD_TABLES } from "./scope-inbox.js";
@@ -138,7 +138,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
   },
   beside: ({ params }) =>
     Effect.succeed({ settledSince: instantParam(params.settledSince).getTime() }),
-  answered: answerSpanAnnotated,
+  ...answerMeasured(MEASURED_READ.INBOX_ITEMS),
   delta: {
     anyTopic: [inboxMessageSync, attachmentSync],
     reach: ({ userId }) => readerAndWorkspaceTopics(userId),

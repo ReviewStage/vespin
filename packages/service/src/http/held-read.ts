@@ -36,7 +36,7 @@ export function cursorOf(stamps: readonly CursorStamp[]): string {
 export interface Held<A> {
   readonly read: A;
   readonly txids: readonly string[];
-  readonly heardAt: Option.Option<number>;
+  readonly heardAt: Option.Option<bigint>;
 }
 
 type ClockEdge<A> = (read: A) => number | undefined;
@@ -84,7 +84,7 @@ function heldWhile<A, E, R>(
       const caller = yield* Effect.serviceOption(LaneCaller);
       const viewer = Option.flatMap(caller, ({ userId }) => userId);
       const woken = new Set<string>();
-      let heardAt = Option.none<number>();
+      let heardAt = Option.none<bigint>();
       let anyNext = yield* watch.nextOfAny;
       let standing = yield* read;
       stood(standing);
