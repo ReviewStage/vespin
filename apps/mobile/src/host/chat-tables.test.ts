@@ -5,14 +5,14 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
-import { DEVICE_STORED } from "@repo/host/device-stored";
+import { CHAT_KEPT_READ, DEVICE_STORED } from "@repo/host/device-stored";
 import { LocalDatabaseDriver } from "@repo/host/local-database";
 import { sqliteBackend } from "@repo/host/local-sqlite";
 import { type MessagesAnswer, type MessagesSeal, messagesPool } from "@repo/host/messages-pool";
 import { POOL_INDEX, UNSEQUENCED } from "@repo/host/pool-rows";
 import { messageRow } from "@repo/host/testing/message-row";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { entityPool, type RowKind, type StoredKind } from "@repo/sync";
+import { entityPool, ROWS_IN_COLLECTION, type RowKind, type StoredKind } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/react-db";
 import { Effect, Layer, Queue, Schema, type Scope } from "effect";
 import { describe, expect } from "vitest";
@@ -445,6 +445,66 @@ it.live("an older page draws as it lands, without waiting for another change", (
         yield* until(drawn, (ids) => ids.length === 150);
       }),
     );
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+interface Thread {
+  readonly id: string;
+  readonly agentId: string;
+  readonly latestSeq: number;
+  readonly rootMessageId: string;
+}
+
+it.live("threads tied where the window ends draw in the order the query asked for", () =>
+  Effect.gen(function* () {
+    const root = yield* temporary;
+    const kind = keyedBy<Thread>(DEVICE_STORED.MANAGER_THREAD);
+
+    const threads = Array.from({ length: 9 }, (_, at): Thread => {
+      const id = `thread-${at}`;
+
+      return { id, agentId: AGENT, latestSeq: at === 8 ? 2 : 1, rootMessageId: id };
+    });
+
+    yield* launched(root, { oneFile: false }, ({ pool }) =>
+      Effect.gen(function* () {
+        const held = yield* pool.stand(kind, {
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+          kept: {
+            name: CHAT_KEPT_READ.MANAGER_THREADS,
+            kind: kind.stored?.name ?? "",
+            row: ROWS_IN_COLLECTION,
+          },
+          owns: true,
+        });
+
+        yield* held.answer(threads, { gone: [] });
+        yield* held.accepted;
+      }),
+    );
+
+    const drawn = yield* launched(root, { oneFile: false }, ({ pool }) =>
+      Effect.gen(function* () {
+        const collection = yield* pool.collection(kind);
+
+        const query = createLiveQueryCollection((q) =>
+          q
+            .from({ thread: collection })
+            .orderBy(({ thread }) => thread.latestSeq, "desc")
+            .orderBy(({ thread }) => thread.rootMessageId, "asc")
+            .limit(4),
+        );
+
+        yield* Effect.promise(() => query.preload());
+        const ids = query.toArray.map(({ id }) => id);
+        yield* Effect.promise(() => query.cleanup());
+
+        return ids;
+      }),
+    );
+
+    expect(drawn).toEqual(["thread-8", "thread-0", "thread-1", "thread-2"]);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
