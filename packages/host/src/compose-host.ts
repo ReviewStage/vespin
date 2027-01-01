@@ -318,6 +318,7 @@ const RETIRED_ENTITY_FILE = "entities.sealed";
 
 const LIST_LAID_WAIT = Duration.seconds(10);
 const OUTBOX_STOOD_WAIT = Duration.seconds(10);
+const POOL_MEASURED_EVERY = Duration.minutes(5);
 
 const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(function* (
   directory: string,
@@ -532,6 +533,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           }
         : undefined,
     );
+
+    yield* Effect.forkScoped(Effect.forever(Effect.delay(pool.measure, POOL_MEASURED_EVERY)));
 
     if (Option.isSome(memoryWarnings)) {
       yield* Effect.forkScoped(Stream.runForEach(memoryWarnings.value, () => pool.relieve));
