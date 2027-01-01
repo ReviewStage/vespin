@@ -654,6 +654,40 @@ it.layer(getTestDB())(
       );
     });
 
+    describe("a task's number", () => {
+      const AT_ONCE = 12;
+
+      const numberedIn = (userId: string, organizationId: string) =>
+        Effect.map(
+          createTask(userId, { name: "Task", organizationId }),
+          ({ number }) => number ?? assert.fail("the task has no number"),
+        );
+
+      it.effect(
+        "each workspace numbers its own tasks from 1, and tasks made at once take one each",
+        () =>
+          Effect.gen(function* () {
+            const dean = yield* openAccount;
+            const stranger = yield* openAccount;
+            const workspace = yield* openWorkspace(dean);
+            const elsewhere = yield* openWorkspace(stranger);
+
+            expect(yield* numberedIn(dean, workspace)).toBe(1);
+            expect(yield* numberedIn(dean, workspace)).toBe(2);
+
+            const atOnce = yield* Effect.all(
+              Array.from({ length: AT_ONCE }, () => numberedIn(dean, workspace)),
+              { concurrency: "unbounded" },
+            );
+
+            expect(atOnce.toSorted((a, b) => a - b)).toEqual(
+              Array.from({ length: AT_ONCE }, (_, nth) => nth + 3),
+            );
+            expect(yield* numberedIn(stranger, elsewhere)).toBe(1);
+          }),
+      );
+    });
+
     describe("a task found by its number", () => {
       const slugOf = (organizationId: string) =>
         Effect.gen(function* () {

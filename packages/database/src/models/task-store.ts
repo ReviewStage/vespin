@@ -58,10 +58,11 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
+import { organization } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { readState } from "../schemas/read-state.js";
 import { conversations } from "../schemas/storage.js";
-import { task, taskNumberCounter } from "../schemas/task.js";
+import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { userPin } from "../schemas/user-pin.js";
 import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
@@ -773,23 +774,20 @@ const insertTaskOnce = findRowOption({
 
 const takeTaskNumber = SqlSchema.findOne({
   Request: Schema.String,
-  Result: Schema.Struct({ lastNumber: Schema.Number }),
+  Result: Schema.Struct({ number: Schema.Number }),
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .insert(taskNumberCounter)
-        .values({ organizationId, lastNumber: 1 })
-        .onConflictDoUpdate({
-          target: taskNumberCounter.organizationId,
-          set: { lastNumber: sql`${taskNumberCounter.lastNumber} + 1` },
-        })
-        .returning({ lastNumber: taskNumberCounter.lastNumber }),
+        .update(organization)
+        .set({ lastTaskNumber: sql`${organization.lastTaskNumber} + 1` })
+        .where(eq(organization.id, organizationId))
+        .returning({ number: organization.lastTaskNumber }),
     ),
 });
 
 function nextTaskNumber(organizationId: string): TaskStoreEffect<number> {
   return takeTaskNumber(organizationId).pipe(
-    Effect.map((taken) => taken.lastNumber),
+    Effect.map((taken) => taken.number),
     Effect.catchTag("NoSuchElementError", Effect.die),
   );
 }
