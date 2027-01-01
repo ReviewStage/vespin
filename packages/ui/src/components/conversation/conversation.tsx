@@ -401,6 +401,7 @@ const ALIGN_CLASS = {
 export interface ConversationContentProps {
   className?: string | undefined;
   streams?: boolean | undefined;
+  scrollSurface?: string | undefined;
   align?: ConversationAlign | undefined;
   children?: ReactNode;
 }
@@ -408,6 +409,7 @@ export interface ConversationContentProps {
 export function ConversationContent({
   className,
   streams = false,
+  scrollSurface,
   align = CONVERSATION_ALIGN.START,
   children,
 }: ConversationContentProps): ReactNode {
@@ -427,6 +429,7 @@ export function ConversationContent({
       aria-live={streams ? "off" : undefined}
       tabIndex={older ? 0 : undefined}
       onScroll={onScroll}
+      data-scroll-surface={scrollSurface}
     >
       <div
         ref={log}

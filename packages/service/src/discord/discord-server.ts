@@ -16,6 +16,7 @@ import {
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { plain } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { RATE_LIMIT_SCOPE, rateLimitRejected } from "../observability/rejections.js";
 import { featureEnabled } from "../providers/feature-flags.js";
 
 const DISCORD_ENVIRONMENT = {
@@ -120,8 +121,14 @@ function guildOver(settings: DiscordSettings, sdk: DiscordConnectSdk): DiscordGu
             yield* Effect.sync(() => sdk.deleteTokenCacheEntry(settings.connectorUid, BOT_SUBJECT));
           }
 
+          const reason = reasonOf(response.status);
+
+          if (reason === DISCORD_FAILURE.RATE_LIMITED) {
+            yield* rateLimitRejected(RATE_LIMIT_SCOPE.DISCORD);
+          }
+
           return yield* new DiscordFailure({
-            reason: reasonOf(response.status),
+            reason,
             status: response.status,
           });
         }

@@ -105,6 +105,7 @@
     "./maintenance/red-pull-request-sweep-app": "./src/maintenance/red-pull-request-sweep-app.js",
     "./maintenance/workspace-drive-reconcile-app": "./src/maintenance/workspace-drive-reconcile-app.js",
     "./observability/caller-trace": "./src/observability/caller-trace.js",
+    "./observability/rejections": "./src/observability/rejections.js",
     "./observability/sentry": "./src/observability/sentry.js",
     "./observability/sentry-tunnel-app": "./src/observability/sentry-tunnel-app.js",
     "./orpc/handler": "./src/orpc/handler.js",
@@ -139,6 +140,8 @@
     "./testing/integration-connect": "./src/testing/integration-connect.js",
     "./testing/task-contents": "./src/testing/task-contents.js",
     "./testing/descriptions": "./src/testing/descriptions.js",
+    "./testing/sent-metrics": "./src/testing/sent-metrics.js",
+    "./testing/sentry-transport": "./src/testing/sentry-transport.js",
     "./testing/session-sandboxes-fake": "./src/testing/session-sandboxes-fake.js",
     "./testing/workspace-plugin": "./src/testing/workspace-plugin.js"
   },
