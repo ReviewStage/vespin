@@ -61,6 +61,7 @@ interface HostLinkDependencies {
   readonly main: Omit<MainAnswers, "stood" | "stopped">;
   readonly now: () => number;
   readonly onLost: (lost: Error) => void;
+  readonly onLossSettled: (recovered: boolean) => void;
   readonly onRestarted: () => void;
   readonly onGaveUp: () => void;
 }
@@ -84,12 +85,29 @@ interface Link {
 export const hostLink = Effect.fnUntraced(function* (
   dependencies: HostLinkDependencies,
 ): Effect.fn.Return<HostLink, never, Scope.Scope> {
-  const { runAtFailedLaunch, channel, opening, main, now, onLost, onRestarted, onGaveUp } =
-    dependencies;
+  const {
+    runAtFailedLaunch,
+    channel,
+    opening,
+    main,
+    now,
+    onLost,
+    onLossSettled,
+    onRestarted,
+    onGaveUp,
+  } = dependencies;
 
   let run = dependencies.run;
   let stopping = false;
   let losses: number[] = [];
+  let unsettled: { readonly recovered: boolean } | undefined;
+
+  const settleLoss = (): void => {
+    const settled = unsettled;
+    unsettled = undefined;
+
+    if (settled !== undefined) onLossSettled(settled.recovered);
+  };
 
   const open = (): Link => {
     const toMain = channel();
@@ -110,6 +128,7 @@ export const hostLink = Effect.fnUntraced(function* (
 
         standing = true;
         stood.resolve();
+        settleLoss();
       },
       stopped: ended.resolve,
     });
@@ -156,11 +175,14 @@ export const hostLink = Effect.fnUntraced(function* (
     if (stopping) return;
     link.running.kill();
     onLost(lost);
+    unsettled ??= { recovered: true };
     const at = now();
     losses = [...losses.filter((earlier) => at - earlier < RESTARTS_COUNTED_WITHIN_MS), at];
 
-    if (losses.length > MAXIMUM_RESTARTS) onGaveUp();
-    else restart();
+    if (losses.length > MAXIMUM_RESTARTS) {
+      unsettled = { recovered: false };
+      onGaveUp();
+    } else restart();
   };
 
   let link = open();
@@ -168,6 +190,7 @@ export const hostLink = Effect.fnUntraced(function* (
   const launched = link.stood.catch(async (lost: Error) => {
     if (runAtFailedLaunch === undefined || stopping) throw lost;
     onLost(lost);
+    unsettled = { recovered: true };
     link.running.kill();
     await link.ended;
 

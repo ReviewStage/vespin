@@ -40,7 +40,7 @@ import {
   sampleProcessCpu,
   sampleProcessMemory,
   sampleWindowMemory,
-  type UnresponsiveEpisode,
+  unresponsivePanelReporter,
   type WorkingSetCrossing,
 } from "../window/renderer-health";
 import type { DesktopConfig } from "./desktop-config";
@@ -118,26 +118,8 @@ export function followUsageDataInReports(
   );
 }
 
-export function reportUnresponsivePanel(episode: UnresponsiveEpisode): Effect.Effect<void> {
-  return Effect.sync(() => {
-    Sentry.captureEvent({
-      level: "warning",
-      message: "A panel window stopped responding",
-      fingerprint: ["panel-unresponsive"],
-      tags: {
-        "window.document": episode.document,
-        "unresponsive.recovered": episode.recovered,
-      },
-      contexts: {
-        unresponsive: {
-          duration_ms: episode.unresponsiveMs,
-          working_set_bytes: episode.workingSetBytes ?? null,
-          recovered: episode.recovered,
-        },
-      },
-    });
-  });
-}
+export const reportUnresponsivePanel = (recordProductEvent: RecordProductEvent) =>
+  unresponsivePanelReporter(Sentry.captureEvent, recordProductEvent);
 
 export const reportRendererGone = rendererGoneReporter(Sentry.captureEvent);
 
