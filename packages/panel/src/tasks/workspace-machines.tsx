@@ -22,7 +22,7 @@ import {
   HoverCardNote,
   HoverCardRow,
   STATUS_TONE,
-  useKeptShownNow,
+  useKeptShownWhile,
   type WordsMark,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -58,11 +58,12 @@ function workspaceMachinesQuery(workspaceId: string | undefined) {
 }
 
 function useMachinesRead(workspaceId: string | undefined, asked: boolean) {
-  const shown = useKeptShownNow();
+  const wanted = asked && workspaceId !== undefined;
+  const shown = useKeptShownWhile(wanted);
 
   return useQuery({
     ...workspaceMachinesQuery(workspaceId),
-    enabled: shown && asked && workspaceId !== undefined,
+    enabled: wanted && shown,
   });
 }
 
