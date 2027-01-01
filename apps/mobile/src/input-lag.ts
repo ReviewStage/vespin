@@ -13,6 +13,7 @@ import { AppState } from "react-native";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { APP_BUILD, OTA_UPDATE_ID } from "./installed-build.js";
+import { keyboardOpens } from "./keyboard-opens.js";
 import { LAUNCH_PHASE, type LaunchPhase, launchPhaseMs, sinceLaunch } from "./launch-phases.js";
 import { hearInputs } from "./native-interactions-module.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
@@ -82,6 +83,13 @@ type HeardCount =
       readonly name: typeof PRODUCT_SURFACE_EVENT.MENU_SHOWN;
       readonly at: number;
       readonly ms: number;
+    }
+  | {
+      readonly name: typeof PRODUCT_SURFACE_EVENT.KEYBOARD_SHOWN;
+      readonly at: number;
+      readonly ms: number;
+      readonly surface: ProductKeySurface | undefined;
+      readonly uptime: number | undefined;
     };
 
 interface RigMarks {
@@ -171,6 +179,14 @@ function handToHost(): void {
         lag_ms: productLagMilliseconds(heard.p95),
         longest_lag_ms: productLagMilliseconds(heard.longest),
         ...(heard.surface === undefined ? undefined : { key_surface: heard.surface }),
+        ...sessionContext(OTA_UPDATE_ID, heard.uptime),
+        ...APP_BUILD,
+      });
+    } else if (heard.name === PRODUCT_SURFACE_EVENT.KEYBOARD_SHOWN) {
+      count(heard.name, {
+        keyboard_ms: productLagMilliseconds(heard.ms),
+        ...(heard.surface === undefined ? undefined : { key_surface: heard.surface }),
+        ...placeShownAt(heard.at),
         ...sessionContext(OTA_UPDATE_ID, heard.uptime),
         ...APP_BUILD,
       });
@@ -317,6 +333,16 @@ export function noteKey(typedAt: number, field: KeyField): void {
   if (!endWatched) watchStretchEnd();
   noteRecordCost(heardAt);
 }
+
+export const noteFieldFocus = keyboardOpens(({ at, ms, field }) =>
+  keep({
+    name: PRODUCT_SURFACE_EVENT.KEYBOARD_SHOWN,
+    at,
+    ms,
+    surface: field.surface,
+    uptime: sinceLaunch(),
+  }),
+);
 
 hearInputs(tapHeard, menuShown);
 
