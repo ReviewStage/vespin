@@ -100,7 +100,7 @@ it.effect("a machine Instabox locked refuses for good, even when it says to try 
   Effect.gen(function* () {
     const { provider, machines } = hostedInstabox(({ path }) =>
       path.endsWith("/resume")
-        ? refusal(403, "machine_locked", true, "machine is locked until 2027-01-02T00:00:00Z")
+        ? refusal(403, "forbidden", true, "machine is locked until 2027-01-02T00:00:00Z")
         : undefined,
     );
 
