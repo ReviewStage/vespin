@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -772,6 +773,49 @@ it.effect(
       assert.match(beforeModel(), /Deep folder rules/u);
       afterRead(join(checkout, "linked", "notes.md"));
       assert.equal(beforeModel(), "{}");
+    }),
+);
+
+it.effect.each([
+  { place: "a repository with no nested AGENTS.md", repository: true },
+  { place: "a folder with no repository", repository: false },
+])(
+  "denies agy's own schedule tool in $place, naming save_automation and schedule_wakeup instead, beside the hooks already there",
+  ({ repository }) =>
+    Effect.gen(function* () {
+      const checkout = mkdtempSync(join(tmpdir(), "gemini-checkout-"));
+      homes.push(checkout);
+
+      if (repository) execFileSync("git", ["init", "--quiet"], { cwd: checkout });
+
+      const env = sandboxEnv();
+      const hooksFile = join(env.HOME, ".gemini/config/hooks.json");
+      const standing = { Stop: [{ type: "command", command: "./mine.sh" }] };
+      mkdirSync(dirname(hooksFile), { recursive: true });
+      writeFileSync(hooksFile, JSON.stringify({ mine: standing }));
+
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), env);
+      yield* ran.write({ ...CONFIG, cwd: checkout });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+
+      const hooks = JSON.parse(readFileSync(hooksFile, "utf8"));
+      assert.deepEqual(hooks.mine, standing);
+
+      const [gate] = hooks["vespin-schedule"].PreToolUse;
+      const matches = (tool: string) => new RegExp(gate.matcher, "u").test(tool);
+      assert.deepEqual(["schedule", "mcp_vespin_schedule_wakeup", "manage_task"].map(matches), [
+        true,
+        false,
+        false,
+      ]);
+
+      const answer = JSON.parse(
+        execFileSync("sh", ["-c", gate.hooks[0].command], { encoding: "utf8" }),
+      );
+
+      assert.equal(answer.decision, "deny");
+      assert.match(answer.reason, /save_automation.*schedule_wakeup/u);
     }),
 );
 
