@@ -44,21 +44,26 @@ export type ManagerSidebarShown = ManagerSidebarTab | ManagerSidebarOpened;
 
 export interface ManagerSidebarHeld {
   readonly recent: readonly ManagerSidebarShown[];
-  readonly openedFor: ManagerSidebarShown | undefined;
+  readonly sinceOpened: readonly ManagerSidebarShown[];
 }
 
 export function withSidebarShown(
   was: ManagerSidebarHeld,
   ...shown: readonly ManagerSidebarShown[]
 ): ManagerSidebarHeld {
-  return { ...was, recent: [...was.recent.filter((tab) => !shown.includes(tab)), ...shown] };
+  const turned = (tabs: readonly ManagerSidebarShown[]) => [
+    ...tabs.filter((tab) => !shown.includes(tab)),
+    ...shown,
+  ];
+
+  return { recent: turned(was.recent), sinceOpened: turned(was.sinceOpened) };
 }
 
 export class ManagerPageHeld {
   readonly view = new Store<ManagerView | undefined>(undefined);
   readonly inboxThread = new Store<string | undefined>(undefined);
   readonly besideThread = new Store<string | undefined>(undefined);
-  readonly sidebar = new Store<ManagerSidebarHeld>({ recent: [], openedFor: undefined });
+  readonly sidebar = new Store<ManagerSidebarHeld>({ recent: [], sinceOpened: [] });
   readonly threadWidth = new Store<number | undefined>(undefined);
   readonly chat = new ConversationPlace();
   readonly #threads = new Map<string, ConversationPlace>();
@@ -78,7 +83,7 @@ export class ManagerPageHeld {
 
     if (root !== undefined && root !== this.besideThread.state) {
       const { THREAD } = MANAGER_SIDEBAR_OPENED;
-      this.sidebar.setState((was) => ({ ...withSidebarShown(was, THREAD), openedFor: THREAD }));
+      this.sidebar.setState((was) => withSidebarShown(was, THREAD));
     }
 
     this.besideThread.setState(() => root);

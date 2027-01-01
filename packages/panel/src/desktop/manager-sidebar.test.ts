@@ -167,6 +167,34 @@ test("pins open as a tab that closes, and a step back to a thread opens the side
   expect(now()).toMatchObject({ open: true, tab: THREAD });
 });
 
+test("a thread that opened the sidebar closes it, whatever tabs were left from before it was hidden", () => {
+  const { now, panel, openThread, closeThread, unmount } = mountSidebar();
+  onTestFinished(unmount);
+
+  act(() => now().show(PINNED));
+  act(() => now().onHide());
+  openThread("root-1");
+  closeThread();
+  expect(now().open).toBe(false);
+
+  act(() => panel().onOpen(pageTab(PAGE)));
+  act(() => now().onHide());
+  openThread("root-2");
+  closeThread();
+  expect(now().open).toBe(false);
+  expect(panel().open).toBe(false);
+});
+
+test("a thread opened over the pins goes back to them", () => {
+  const { now, openThread, closeThread, unmount } = mountSidebar();
+  onTestFinished(unmount);
+
+  act(() => now().show(PINNED));
+  openThread("root-1");
+  closeThread();
+  expect(now()).toMatchObject({ open: true, tab: PINNED });
+});
+
 test("the header's pin button counts the pinned threads in its name and opens them", async () => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
   const pinned = { ...messageRow("m1", 1), pinnedAt: 40, pinnedByName: "Dana" };

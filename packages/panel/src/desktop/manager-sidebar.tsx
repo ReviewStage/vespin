@@ -106,7 +106,7 @@ export function useManagerSidebar({
   panel: Pick<SidePanelControl, "open" | "tab" | "strip" | "onSetOpen">;
 }): ManagerSidebarControl {
   const [kept, , changeKept] = useKept(KEPT_SIDEBAR, FIRST_LAUNCH);
-  const { recent, openedFor } = useSelector(held.sidebar);
+  const { recent, sinceOpened } = useSelector(held.sidebar);
   const thread = useSelector(held.besideThread);
   const { PINNED, THREAD, PANEL } = MANAGER_SIDEBAR_OPENED;
 
@@ -123,11 +123,12 @@ export function useManagerSidebar({
     ? PANEL
     : (recent.findLast((each) => each !== PANEL && stands(each)) ?? MANAGER_SIDEBAR_TAB.OVERVIEW);
 
-  const askedOpen = openedFor !== undefined && (isFixed(openedFor) || opened.length > 0);
-  const open = on && (kept.open || panel.open || askedOpen);
+  const open = on && (kept.open || panel.open || sinceOpened.some(stands));
 
   const turnTo = (next: ManagerSidebarShown) => {
-    held.sidebar.setState((was) => withSidebarShown(was, ...(open ? [tab, next] : [next])));
+    held.sidebar.setState((was) =>
+      open ? withSidebarShown(was, tab, next) : withSidebarShown({ ...was, sinceOpened: [] }, next),
+    );
 
     if (panel.open !== (next === PANEL)) panel.onSetOpen(next === PANEL);
   };
@@ -135,14 +136,11 @@ export function useManagerSidebar({
   const keepOpen = (next: boolean) =>
     changeKept((was) => (was.open === next ? was : { ...was, open: next }));
 
-  const show = useSteadyDoor((next: ManagerSidebarShown) => {
-    turnTo(next);
-    held.sidebar.setState((was) => ({ ...was, openedFor: next }));
-  });
+  const show = useSteadyDoor(turnTo);
 
   const onHide = () => {
     keepOpen(false);
-    held.sidebar.setState((was) => ({ ...withSidebarShown(was, tab), openedFor: undefined }));
+    held.sidebar.setState((was) => ({ ...withSidebarShown(was, tab), sinceOpened: [] }));
 
     if (panel.open) panel.onSetOpen(false);
   };
@@ -164,10 +162,16 @@ export function useManagerSidebar({
       if (isFixed(next)) keepOpen(true);
     },
     leave: (leaving) => {
-      const left = recent.filter((each) => each !== leaving);
-      held.sidebar.setState((was) => ({ ...was, recent: left }));
+      const without = (tabs: readonly ManagerSidebarShown[]) =>
+        tabs.filter((each) => each !== leaving);
 
-      if (tab === leaving && left.findLast(stands) === PANEL) panel.onSetOpen(true);
+      const left = { recent: without(recent), sinceOpened: without(sinceOpened) };
+      held.sidebar.setState(() => left);
+      const staysOpen = kept.open || left.sinceOpened.some(stands);
+
+      if (staysOpen && tab === leaving && left.recent.findLast(stands) === PANEL) {
+        panel.onSetOpen(true);
+      }
     },
     onToggle: () => {
       if (open) {

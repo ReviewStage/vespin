@@ -5,12 +5,15 @@ test("manager chat submits a message and navigates between managers", async ({ p
   const errors = await openFixture(page, "inbox");
 
   const main = page.getByRole("main");
-  const views = main.getByRole("tablist", { name: "Manager views" });
-  await expect(views).toBeVisible();
-  await expect(views.getByRole("tab", { name: "Messages" })).toHaveAttribute(
+  const sidebar = main.getByRole("complementary", { name: "Panel" });
+  await expect(main.getByRole("tablist", { name: "Manager views" })).toHaveCount(0);
+  await main.getByRole("button", { name: "Show panel" }).click();
+  await expect(sidebar.getByRole("tab", { name: "Overview" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
+  await main.getByRole("button", { name: "Hide panel" }).click();
+  await expect(sidebar).toHaveCount(0);
 
   const composer = main.getByRole("textbox").first();
   await expect(composer).toBeVisible();
@@ -33,10 +36,10 @@ test("a reply marked unread in a Manager thread stays unread until the thread is
   const errors = await openFixture(page, "inbox-device-messages");
   await page.getByRole("button", { name: "Release manager", exact: true }).click();
 
-  const messages = page.getByRole("tabpanel", { name: "Messages" });
+  const messages = page.getByRole("region", { name: "Release manager" });
   const thread = page.getByRole("region", { name: "Thread" });
   const openThread = messages.getByText("3 replies", { exact: true });
-  const close = page.getByRole("button", { name: "Close thread" });
+  const close = page.getByRole("button", { name: "Close Thread" });
   const unread = messages.getByText("Unread", { exact: true });
 
   await openThread.click();
