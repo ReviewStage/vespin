@@ -780,18 +780,20 @@ function RunsPage({
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
   const runs = read !== undefined && "runs" in read ? read.runs : NO_RUNS;
 
+  const drawnRuns = useMemo(() => shownRuns(runs, shown), [runs, shown]);
+
   useSurfaceOpenSpan({
     kind: SURFACE_KIND.AUTOMATIONS,
     subject: AUTOMATIONS_PAGE.RUNS,
     shown: tasks.shown,
     first: firstDrawOf(standing),
     failed: standing === HELD_STANDING.NEVER_FAILED || workspacesUnread,
-    rows: runs.length,
+    rows: drawnRuns.length,
   });
 
   const newAbove = useMemo(
-    () => ({ keys: shownRuns(runs, shown).map((run) => run.id), narrowing: shown }),
-    [runs, shown],
+    () => ({ keys: drawnRuns.map((run) => run.id), narrowing: shown }),
+    [drawnRuns, shown],
   );
 
   return (

@@ -1200,7 +1200,7 @@ function TaskThreadBody({
     subject: row.id,
     shown: allReplies && tasks.shown,
     first: item === undefined ? undefined : fromDevice ? FIRST_DRAW.STORED : FIRST_DRAW.LIVE,
-    rows: thread.length,
+    rows: thread.length + undelivered.length + pending.length,
   });
 
   const noteMarking: ItemMarking = {

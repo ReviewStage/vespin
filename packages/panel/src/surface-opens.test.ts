@@ -23,7 +23,7 @@ import { fakeActPort } from "./testing/app-bridge.js";
 import { handState } from "./testing/app-state.js";
 import { drawAppWindow, letAppWindowGo, settleWindow } from "./testing/app-window.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
-import { openedSpans, recordedSpans } from "./testing/recorded-spans.js";
+import { openedSpans, recordedInWindow, recordedSpans } from "./testing/recorded-spans.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 import { landedBundles, onSideBundles } from "./testing/side-bundles.js";
 import { agentsControl } from "./testing/tasks-control.js";
@@ -56,19 +56,8 @@ function opensOf(recorded: ReturnType<typeof recordedSpans>, kind: string) {
   return openedSpans(recorded).filter((each) => each.kind === kind);
 }
 
-function recordedInWindow() {
-  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    queueMicrotask(() => frame(performance.now()));
-
-    return 0;
-  });
-
-  return recorded;
-}
-
 test("each settings page opened times its own open, and says nothing of which page it was", async () => {
-  const recorded = recordedInWindow();
+  const recorded = recordedInWindow(SURFACE_PLATFORM.DESKTOP);
   handState({}, { tasks: TASKS });
   const visit = await drawAppWindow();
 
@@ -90,7 +79,7 @@ test("each settings page opened times its own open, and says nothing of which pa
 });
 
 test("an admin page times its open from its read's answer, and a page read before from the one it holds", async () => {
-  const recorded = recordedInWindow();
+  const recorded = recordedInWindow(SURFACE_PLATFORM.DESKTOP);
   fakeActPort({ [ACT_KIND.ADMIN_READ]: (params) => Promise.resolve(fixtureAdminRead(params)) });
   handState({}, { tasks: TASKS, access: { admin: true } });
   const visit = await drawAppWindow();
@@ -109,7 +98,7 @@ test("an admin page times its open from its read's answer, and a page read befor
 });
 
 test("the command palette times each open from the key that opened it, with the rows it lists", async () => {
-  const recorded = recordedInWindow();
+  const recorded = recordedInWindow(SURFACE_PLATFORM.DESKTOP);
   handState({}, { tasks: TASKS });
   await drawAppWindow();
   const key = new KeyboardEvent("keydown", { key: "k", bubbles: true });

@@ -88,6 +88,7 @@ import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
+import { undeliveredReplies } from "./inbox-undelivered.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -3154,6 +3155,22 @@ test("an Inbox item opened beside the feed times its open with how many messages
   await openFeed();
   expect(itemOpens(), "a card in the feed is not an item opened").toEqual([]);
 
+  onTestFinished(() => undeliveredReplies.set(() => []));
+  act(() =>
+    undeliveredReplies.set(() => [
+      {
+        key: "reply-not-delivered",
+        taskId: TASK_ID,
+        itemId: SUBJECT.id,
+        text: "Ship it",
+        attachments: [],
+        files: 0,
+        at: 1,
+        why: "",
+      },
+    ]),
+  );
+
   const reply = [...cardTitled(SUBJECT.title).querySelectorAll<HTMLElement>("button")].find(
     (each) => each.getAttribute("aria-label") === CHAT_THREAD_WORDS.REPLY,
   );
@@ -3166,7 +3183,7 @@ test("an Inbox item opened beside the feed times its open with how many messages
       kind: SURFACE_KIND.INBOX_ITEM,
       source: SURFACE_SOURCE.LOCAL,
       switched: true,
-      rows: SUBJECT.thread?.length,
+      rows: (SUBJECT.thread?.length ?? 0) + 1,
     },
   ]);
   expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toContain(SUBJECT.title);

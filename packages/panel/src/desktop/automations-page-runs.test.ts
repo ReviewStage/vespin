@@ -821,3 +821,41 @@ test("the automations list, its runs, and one automation each time their own ope
   expect(openedSpans(recorded)[2]?.source).toBe(SURFACE_SOURCE.LOCAL);
   expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toContain(SWEEP.name);
 });
+
+test("runs come back to on only the failed ones count just those in their open", async () => {
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
+
+  const run = {
+    firing: { kind: AUTOMATION_FIRING.MANUAL },
+    reason: null,
+    agent: null,
+    firedAt: 1,
+    settledAt: 2,
+    automation: { id: SWEEP.id, name: SWEEP.name },
+  } as const;
+
+  world.workspaceRuns = [
+    {
+      ...run,
+      id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      status: AUTOMATION_RUN_STATUS.SKIPPED,
+    },
+    { ...run, id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a", status: AUTOMATION_RUN_STATUS.FAILED },
+  ];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.RUNS });
+  await settle();
+
+  act(() =>
+    [...page.querySelectorAll<HTMLElement>("[aria-label='Runs shown'] [role=radio]")]
+      .find((each) => each.textContent?.startsWith("Failed"))
+      ?.click(),
+  );
+  await settle();
+  act(() => page.querySelector<HTMLElement>("[aria-label='Runs'] .ui-list-row button")?.click());
+  await settle();
+  act(() => world.back());
+  await settle();
+
+  const opens = openedSpans(recorded);
+  assert.deepEqual([opens.at(0)?.rows, opens.at(-1)?.rows], [2, 1]);
+});

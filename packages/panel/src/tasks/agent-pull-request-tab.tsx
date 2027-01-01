@@ -2620,6 +2620,7 @@ function usePullRequestOpenSpan({
   parts,
   reads,
   changes,
+  kept: keptEntries,
 }: {
   view: PullRequestView;
   shown: boolean;
@@ -2627,7 +2628,9 @@ function usePullRequestOpenSpan({
   parts: Pick<OverviewParts, "pullRequest" | "checks" | "conversation">;
   reads: Record<"pullRequest" | "checks" | "conversation", Pick<PartRead<unknown>, "first">>;
   changes: ChangesReads;
+  kept: ReadonlySet<string>;
 }): void {
+  const { filters } = useConversationFilters();
   const onFiles = view === PULL_REQUEST_VIEW.FILES;
   const onChecks = view === PULL_REQUEST_VIEW.CHECKS;
   const checks = landed(parts.checks);
@@ -2651,7 +2654,9 @@ function usePullRequestOpenSpan({
     shown: shown && !onFiles,
     first: drawn ? (kept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE) : undefined,
     failed,
-    rows: (onChecks ? checks?.checks.length : conversation?.conversation.length) ?? 0,
+    rows: onChecks
+      ? (checks?.checks.length ?? 0)
+      : filteredConversation(conversation?.conversation ?? [], filters, keptEntries).length,
   });
 
   const files = changes.pullRequest?.files;
@@ -2813,15 +2818,6 @@ function PullRequestTabBody({
 
   const overview = landed(parts.pullRequest);
 
-  usePullRequestOpenSpan({
-    view,
-    shown,
-    subject: writeScopeOf(pullRequest),
-    parts,
-    reads: { pullRequest: pullRequestRead, checks: checksRead, conversation: conversationRead },
-    changes,
-  });
-
   const title = overview ?? published;
   const now = useMinute();
   const written = refresh;
@@ -2874,6 +2870,16 @@ function PullRequestTabBody({
   const kept = new Set(
     [threadJumps.kept, anchors.kept].filter((each): each is string => each !== undefined),
   );
+
+  usePullRequestOpenSpan({
+    view,
+    shown,
+    subject: writeScopeOf(pullRequest),
+    parts,
+    reads: { pullRequest: pullRequestRead, checks: checksRead, conversation: conversationRead },
+    changes,
+    kept,
+  });
 
   const claimHeadRoom = useContext(PanelHeadRoomContext);
   const headRoom = phone ? undefined : claimHeadRoom;

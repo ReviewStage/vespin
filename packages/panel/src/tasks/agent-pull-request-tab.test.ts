@@ -6,20 +6,20 @@ import {
   PICTURE_COMMENTS_CONVERSATION,
   PICTURE_COMMENTS_OVERVIEW,
 } from "@repo/demo/picture-comments-review";
-import { CHANGED_FILE_STATUS } from "@repo/features/agent-wire";
+import { CHANGED_FILE_STATUS, type ConversationEntry } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SURFACE_KIND, SURFACE_PLATFORM, SURFACE_SOURCE } from "@repo/features/surface-open";
 import { Effect } from "effect";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { DiffListProps, DiffViewModule } from "../diff-view/contract.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { openedSpans, recordedSpans } from "../testing/recorded-spans.js";
+import { openedSpans, recordedInWindow, recordedSpans } from "../testing/recorded-spans.js";
 import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { PullRequestTab } from "./agent-pull-request-tab.js";
@@ -204,7 +204,10 @@ const ONE_FILE_CHANGED = {
   },
 };
 
-async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
+async function drawnIn(
+  room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM],
+  conversation: readonly ConversationEntry[] = [],
+) {
   fakeActPort({});
   handState(
     {},
@@ -213,7 +216,7 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: heldRows(PICTURE_COMMENTS_CHECKS),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: heldRows(ONE_FILE_CHANGED),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: heldRows({
-        pullRequest: { ...PICTURE_COMMENTS_CONVERSATION.pullRequest, conversation: [] },
+        pullRequest: { ...PICTURE_COMMENTS_CONVERSATION.pullRequest, conversation },
       }),
     },
   );
@@ -435,4 +438,17 @@ test("a pull request's conversation and its changed files each time their own op
   expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toMatch(
     new RegExp([TASK_REPOSITORY, PATH, WORKSPACE_ID].join("|"), "u"),
   );
+});
+
+test("a conversation opened with bots hidden counts only the entries it draws", async () => {
+  localStorage.setItem("app.conversation-filters", JSON.stringify({ hideBots: true }));
+  onTestFinished(() => localStorage.removeItem("app.conversation-filters"));
+
+  const recorded = recordedInWindow(SURFACE_PLATFORM.DESKTOP);
+  const { conversation } = PICTURE_COMMENTS_CONVERSATION.pullRequest;
+  const written = conversation.filter((entry) => !entry.by.bot).length;
+  await drawnIn(SHELL_ROOM.WIDE, conversation);
+
+  expect(written).toBeLessThan(conversation.length);
+  expect(openedSpans(recorded).map(({ rows }) => rows)).toEqual([written]);
 });
