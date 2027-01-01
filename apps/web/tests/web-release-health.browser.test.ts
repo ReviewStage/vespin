@@ -9,7 +9,9 @@ import { initWebSentry } from "../src/app/web-sentry-sdk";
 
 const BUILD = { dsn: "https://key@sentry.test/1", environment: "test", release: "abc123" };
 
-test("a tab's session reaches Sentry only while the member shares usage data", async () => {
+test("a tab's session reaches Sentry only while the member shares usage data", async ({
+  onTestFinished,
+}) => {
   const queryClient = new QueryClient();
   const sessions: unknown[] = [];
 
@@ -20,6 +22,9 @@ test("a tab's session reaches Sentry only while the member shares usage data", a
     );
 
   await cdp().send("Network.enable");
+  onTestFinished(async () => {
+    await cdp().send("Network.disable");
+  });
   cdp().on("Network.requestWillBeSent", ({ request }) => {
     const [, item, payload] = request.postData?.split("\n") ?? [];
 
