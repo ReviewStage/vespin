@@ -8,6 +8,8 @@ test.each([
   "https://vespin.dev/api/live/task-record?taskId=1",
   "https://vespin.dev/api/live/tasks?poll=true",
   "https://vespin.dev/api/live/tasks?sync=&page=",
+  "https://vespin.dev/api/live/tasks?sync=41&page=&hold=false",
+  "https://vespin.dev/api/live/tasks?hold=false&sync=41",
   "https://vespin.dev/api/tasks?after=1",
 ])("a request the service answers at once is traced: %s", (url) => {
   expect(TRACED.test(url)).toBe(true);
