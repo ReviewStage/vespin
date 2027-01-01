@@ -1118,7 +1118,11 @@ export const planStandsAhead = <E, R>(
     SandboxedAgent,
   provider: ModelProvider,
   standing: (subscriptionId: string | undefined) => Effect.Effect<unknown, E | LaunchRefused, R>,
-): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
+): Effect.Effect<
+  void,
+  E | StoreFailure | LaunchRefused,
+  R | DatabaseServices | HttpClient.HttpClient
+> =>
   Effect.gen(function* () {
     const workspaceId = agent.organizationId;
 
@@ -1174,11 +1178,33 @@ export const planStandsAhead = <E, R>(
         yield* standing(soonest.id);
       });
 
+    const isRefused = (failure: unknown): failure is LaunchRefused =>
+      failure instanceof LaunchRefused;
+
+    const standingOnceRead = (refused: LaunchRefused) =>
+      Effect.gen(function* () {
+        if (refused.planRefusal !== PLAN_REFUSAL.LIMIT_REACHED) return yield* refused;
+        const reach = yield* keyReachOf(userId, agent);
+
+        const { ordered, now } = yield* payersOf(
+          userId,
+          workspaceId,
+          provider,
+          reach,
+          lookup,
+          agent.model,
+        );
+
+        if (!(yield* refreshStalePlanUsage(userId, plansToRead(ordered, now)))) {
+          return yield* refused;
+        }
+
+        yield* standing(recorded.subscriptionId);
+      });
+
     yield* standing(recorded.subscriptionId).pipe(
-      Effect.catchIf(
-        (failure): failure is LaunchRefused => failure instanceof LaunchRefused,
-        roomOrSoonest,
-      ),
+      Effect.catchIf(isRefused, standingOnceRead),
+      Effect.catchIf(isRefused, roomOrSoonest),
     );
   });
 

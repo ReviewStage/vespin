@@ -112,12 +112,14 @@ export const SUBSCRIPTION_KIND_PROVIDER = {
 
 interface PlanWindowReading {
   readonly usedPercent: number;
+  readonly windowMins?: number | undefined;
   readonly model?: string | undefined;
   readonly resetsAt?: number | undefined;
 }
 
 export interface WrittenPlanStatus {
   readonly status: ProviderKeyStatus;
+  readonly statusAt?: Date | number | undefined;
   readonly limitResetsAt?: Date | number | null | undefined;
   readonly usageWindows?: readonly PlanWindowReading[] | null | undefined;
 }
@@ -138,11 +140,32 @@ function millisOf(at: Date | number | null | undefined): number | undefined {
   return Predicate.isNumber(at) ? at : at.getTime();
 }
 
+const MINUTE_MILLIS = 60_000;
+
+function everyWindowOpenedSinceLimit(plan: WrittenPlanStatus, named: number): boolean {
+  const limitedAt = millisOf(plan.statusAt);
+  const windows = plan.usageWindows ?? [];
+
+  if (limitedAt === undefined) return false;
+
+  return (
+    windows.some(({ resetsAt }) => resetsAt !== undefined && resetsAt > named) &&
+    windows.every(
+      ({ resetsAt, windowMins }) =>
+        resetsAt !== undefined &&
+        windowMins !== undefined &&
+        resetsAt - windowMins * MINUTE_MILLIS > limitedAt,
+    )
+  );
+}
+
 export function namedLimitResetsAt(plan: WrittenPlanStatus, now: number): number | undefined {
   if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
   const named = millisOf(plan.limitResetsAt);
 
-  return named !== undefined && named > now ? named : undefined;
+  return named !== undefined && named > now && !everyWindowOpenedSinceLimit(plan, named)
+    ? named
+    : undefined;
 }
 
 function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined {
