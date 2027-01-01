@@ -718,7 +718,13 @@ function workspaceQueries(viewer: Viewer) {
       queryBuilder
         .select(fields)
         .from(workspaceEnvironmentVariable)
-        .where(and(workspaceScope(viewer, workspaceEnvironmentVariable.organizationId), where)),
+        .where(
+          and(
+            workspaceScope(viewer, workspaceEnvironmentVariable.organizationId),
+            isNull(workspaceEnvironmentVariable.agentId),
+            where,
+          ),
+        ),
     selectMemories: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)

@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
@@ -49,7 +49,8 @@ export function listEveryWorkspaceVariable(): TaskStoreEffect<
         keyVersion: variable.keyVersion,
         sealedDataKey: variable.sealedDataKey,
       })
-      .from(variable),
+      .from(variable)
+      .where(isNull(variable.agentId)),
   );
 }
 
@@ -67,6 +68,7 @@ export function rewrapWorkspaceVariableRow(
         .where(
           and(
             eq(variable.organizationId, row.organizationId),
+            isNull(variable.agentId),
             eq(variable.name, row.name),
             eq(variable.sealedDataKey, row.sealedDataKey),
           ),

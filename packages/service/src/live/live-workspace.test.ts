@@ -22,11 +22,13 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { member, user } from "@repo/database/schemas/auth";
+import { workspaceEnvironmentVariable } from "@repo/database/schemas/workspace-environment-variable";
 import {
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openPrivateManager,
   openWorkspace,
   workspaceDb,
 } from "@repo/database/testing";
@@ -608,7 +610,7 @@ const askWithGitHub = (options: {
 
 it.layer(getTestDB())("a workspace's environment variables' live read", (it) => {
   it.effect(
-    "a member is answered every variable of their workspace, a config's value beside them and never a secret's; an outsider is not found",
+    "a member is answered every variable of their workspace and none a Manager holds, a config's value beside them and never a secret's; an outsider is not found",
     () =>
       Effect.gen(function* () {
         const [owner, teammate, outsider] = [yield* openUser, yield* openUser, yield* openUser];
@@ -631,6 +633,17 @@ it.layer(getTestDB())("a workspace's environment variables' live read", (it) => 
             { name: "REGION", value: "us-east-1" },
             { name: "__proto__", value: "proto-value" },
           ],
+        });
+
+        const manager = yield* openPrivateManager(owner, workspaceId);
+        yield* (yield* Database).insert(workspaceEnvironmentVariable).values({
+          organizationId: workspaceId,
+          agentId: manager.id,
+          name: "BANK_TOKEN",
+          keyVersion: 1,
+          sealedDataKey: "sealed-key",
+          sealedValue: "sealed-value",
+          secret: true,
         });
 
         const read = (bearer: string) =>
