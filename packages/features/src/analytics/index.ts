@@ -115,6 +115,7 @@ export {
   productEventMachineOf,
   productEventsAnswerSchema,
   productEventWorkspaceFromWire,
+  productFootprintMegabytes,
   productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,

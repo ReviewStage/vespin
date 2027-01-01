@@ -29,6 +29,7 @@ import {
   productEventBuildFromWire,
   productEventFromWire,
   productEventMachineOf,
+  productFootprintMegabytes,
   productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
@@ -342,6 +343,31 @@ test("a kept store's size travels as megabytes on a rung and its evictions as a 
       name: PRODUCT_EVENT.KEPT_SIZE,
       at: AT,
       properties: { ...size, [PRODUCT_EVENT_PROPERTY.KEPT_MB]: 107_941_888 },
+    }),
+    undefined,
+  );
+});
+
+test("the iOS app's memory footprint travels as megabytes on a rung, never the raw reading", () => {
+  assert.equal(productFootprintMegabytes(49.9), 0);
+  assert.equal(productFootprintMegabytes(287.4), 250);
+  assert.equal(productFootprintMegabytes(9000), 3000);
+
+  const footprint = {
+    name: PRODUCT_EVENT.APP_FOOTPRINT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: 250,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
+      [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 7200,
+    },
+  };
+
+  assert.deepEqual(productEventFromWire(footprint), footprint);
+  assert.equal(
+    productEventFromWire({
+      ...footprint,
+      properties: { ...footprint.properties, [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: 287.4 },
     }),
     undefined,
   );
