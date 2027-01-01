@@ -253,6 +253,7 @@ interface LaidWindow {
   readonly pending: Pending;
   readonly above: number;
   readonly landed: ReadonlyMap<string, MessageRow>;
+  readonly startsAt: number | undefined;
   readonly lowest: number | undefined;
   readonly shown: readonly PooledMessage[];
   readonly shownLowest: number | undefined;
@@ -883,7 +884,7 @@ function pageLanding(
 
       return {
         rows: answered,
-        gone: gone.map((message) => message.id),
+        gone: [...gone.map((message) => message.id), ...landedLocals([...answered, ...held])],
         read: {
           gaps: gapsCovered(gapsOf(stood.marks, key), floor, before - 1),
           floor: was === undefined ? undefined : Math.min(was, floor),
@@ -1238,6 +1239,27 @@ function unreplaced(rows: readonly PooledMessage[]): readonly PooledMessage[] {
   return replaced.size === 0 ? rows : rows.filter((row) => !replaced.has(row.id));
 }
 
+function startOf(rows: readonly PooledMessage[], above: number): number | undefined {
+  if (above <= FROM_FIRST) return undefined;
+  const lowest = lowestSeq(rows.filter((row) => row.seq >= above && !local(row)));
+
+  return rows.find((row) => row.seq === lowest)?.createdAt;
+}
+
+function takenBefore(startsAt: number | undefined, row: PooledMessage): boolean {
+  return startsAt !== undefined && local(row) && row.delivered === true && row.createdAt < startsAt;
+}
+
+function shownAbove(
+  key: ThreadKey,
+  rows: readonly PooledMessage[],
+  above: number,
+): readonly PooledMessage[] {
+  const startsAt = startOf(rows, above);
+
+  return aboveGap(key, rows, above).filter((row) => !takenBefore(startsAt, row));
+}
+
 function queriedRows(queries: readonly { readonly toArray: readonly object[] }[]) {
   return new Map(
     queries
@@ -1269,13 +1291,14 @@ function windowLaid(
   above: number,
 ): LaidWindow {
   const rows = unreplaced(pendingLaid(key, [...byId.values()], pending).toSorted(newestFirst));
-  const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
+  const shown = above === Number.NEGATIVE_INFINITY ? rows : shownAbove(key, rows, above);
 
   return {
     byId,
     pending,
     above,
     landed: landedOf(rows),
+    startsAt: startOf(rows, above),
     lowest: lowestSeq(rows),
     shown,
     shownLowest: lowestSeq(shown),
@@ -1300,7 +1323,7 @@ function repliedThreads(
       const key: ThreadKey = { kind: THREAD_KEY.CHAT, agentId, root };
       const from = readDownTo(marks, key);
 
-      return [root, from === undefined ? thread : aboveGap(key, thread, from)];
+      return [root, from === undefined ? thread : shownAbove(key, thread, from)];
     }),
   );
 }
@@ -1343,7 +1366,9 @@ function aboveLowest(laid: LaidWindow, row: MessageRow | undefined): boolean {
 }
 
 function shownIn(key: ThreadKey, laid: LaidWindow, row: PooledMessage | undefined): boolean {
-  if (row === undefined || replacedIn(laid.landed, row)) return false;
+  if (row === undefined || replacedIn(laid.landed, row) || takenBefore(laid.startsAt, row)) {
+    return false;
+  }
 
   return (
     row.seq >= laid.above ||
