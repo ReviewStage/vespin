@@ -48,7 +48,6 @@
   "src/agents/coder-host/agent-wakeups.test.ts": 3225,
   "src/agents/coder-host/carry-on.test.ts": 2091,
   "src/agents/coder-host/checkout.test.ts": 3131,
-  "src/agents/coder-host/coder-agent-tools.test.ts": 56492,
   "src/agents/coder-host/coder-description-pictures.test.ts": 2052,
   "src/agents/coder-host/coder-inbox.test.ts": 5527,
   "src/agents/coder-host/coder-start.test.ts": 12626,
