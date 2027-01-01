@@ -596,21 +596,41 @@ export function liveAnswers<Part extends string>(
           return Effect.fail(read);
         });
 
+      const recovered = (since: bigint, behind: boolean, askedAt: bigint) => {
+        catchingUp ??= catchUpFrom(CATCH_UP_CAUSE.FAILURE, askedAt);
+
+        if (!behind) return;
+        telemetry.distribution(
+          LIVE_READ_METRIC.OFFLINE_DURATION,
+          Duration.toMillis(Duration.nanos(askedAt - since)),
+          { read: name },
+        );
+      };
+
       const laterPages = yield* FiberHandle.make<void, LiveFailure>();
 
       const pagesFrom = (at: string | undefined, first: string) => {
         let page = first;
         let pageBehindAt: ForegroundMillis | undefined;
+        let pageFailingSince: bigint | undefined;
 
         const pageOnce = Effect.gen(function* () {
+          const behind = pageBehindAt !== undefined && foregroundPassed(foreground, pageBehindAt);
+          const askedAt = yield* Clock.monotonicTimeNanos;
           const read = yield* dependencies.poll(undefined, undefined, at, page);
 
           if ("failure" in read) {
+            pageFailingSince ??= yield* Clock.monotonicTimeNanos;
             pageBehindAt ??= foregroundAfter(foreground.now(), BEHIND_AFTER);
 
             return yield* failed(read, pageBehindAt);
           }
 
+          if (pageFailingSince !== undefined && dependencies.besidePages !== true) {
+            recovered(pageFailingSince, behind, askedAt);
+          }
+
+          pageFailingSince = undefined;
           pageBehindAt = undefined;
           yield* answered(read);
           yield* caughtUp(read, true);
@@ -669,15 +689,7 @@ export function liveAnswers<Part extends string>(
         }
 
         if (failingSince !== undefined) {
-          catchingUp ??= catchUpFrom(CATCH_UP_CAUSE.FAILURE, askedAt);
-
-          if (behind) {
-            telemetry.distribution(
-              LIVE_READ_METRIC.OFFLINE_DURATION,
-              Duration.toMillis(Duration.nanos(askedAt - failingSince)),
-              { read: name },
-            );
-          }
+          recovered(failingSince, behind, askedAt);
         } else if (stalled) {
           catchingUp ??= catchUpFrom(CATCH_UP_CAUSE.STALL, askedAt);
         }

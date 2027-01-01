@@ -354,3 +354,43 @@ it.effect("a follow whose sync stalls is counted as it asks whole, and as it cat
     ]);
   }),
 );
+
+it.effect(
+  "a follow cut off between pages is measured as offline, and as it lands its last page",
+  () =>
+    Effect.gen(function* () {
+      let online = false;
+      let polls = 0;
+
+      const { following, telemetry } = yield* measuredFollow(
+        Effect.succeed(membersAnswer({ past: "6", next: "7" }, 1)),
+        (_sync, page) =>
+          Effect.suspend((): Effect.Effect<SealedRead<MembersPart> | LiveFailure> => {
+            if (page !== undefined) {
+              return Effect.succeed(
+                online ? membersAnswer({ next: "8" }, 3) : { failure: "offline" },
+              );
+            }
+
+            polls += 1;
+
+            return polls === 1
+              ? Effect.succeed(membersAnswer({ next: "8", page: "p1" }, 2))
+              : Effect.never;
+          }),
+      );
+
+      yield* Effect.repeat(TestClock.adjust("5 seconds"), { times: 11 });
+      online = true;
+      yield* Effect.repeat(TestClock.adjust("5 seconds"), { times: 2 });
+      yield* Fiber.interrupt(following);
+
+      expect(telemetry.of("sync.read.catch_ups")).toEqual([
+        { value: 1, ...READ, mode: "delta", cause: "opening" },
+        { value: 1, ...READ, mode: "snapshot", cause: "failure" },
+      ]);
+      const [offline, ...others] = telemetry.of("sync.read.offline_duration");
+      expect(others).toEqual([]);
+      expect(offline?.value).toBeGreaterThanOrEqual(50_000);
+    }),
+);
