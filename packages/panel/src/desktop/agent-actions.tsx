@@ -48,6 +48,7 @@ import { type MenuAction, type MenuEntry, rowMenuGroups } from "./action-menu.js
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
 import {
+  type ManagerSettingsActs,
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
@@ -381,6 +382,33 @@ export function useAgentDraftDoors(
   return { onFork, onContinue };
 }
 
+export interface AgentEnding extends ManagerSettingsActs {
+  readonly dialog: React.JSX.Element;
+}
+
+export function useAgentEnding(
+  agent: AgentSummary & Pick<ManagerSettingsSubject, "workspaceId">,
+  agents: AgentsControl,
+  input: { readonly shown: boolean; readonly onDeleted?: (() => void) | undefined },
+): AgentEnding {
+  const archive = useAgentArchive(agent, agents, input.shown);
+  const unarchive = useAgentUnarchive(agent.id, agents);
+  const deletion = useAgentDelete(agent, agents, input);
+  const lasting = isChiefOfStaff(agent);
+
+  return {
+    archive: lasting ? undefined : agent.archivedAt === undefined ? archive.action : unarchive,
+    archiving: archive.reading,
+    deletion: lasting ? undefined : deletion.action,
+    dialog: (
+      <>
+        {archive.dialog}
+        {deletion.dialog}
+      </>
+    ),
+  };
+}
+
 export function useAgentActions(
   agent: AgentSummary & Pick<ManagerSettingsSubject, "workspaceId">,
   agents: AgentsControl,
@@ -401,25 +429,9 @@ export function useAgentActions(
   const openInTab = useOpenInTab()(agentPlace(agent.id));
   const renaming = useMutation(agents.rename.options);
   const rename = useInlineRename(agent.id, renameWrite(renaming, agents.rename));
-  const archive = useAgentArchive(agent, agents, shown);
-  const unarchive = useAgentUnarchive(agent.id, agents);
-  const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
+  const ending = useAgentEnding(agent, agents, { shown, onDeleted });
   const manager = agent.kind === AGENT_KIND.MANAGER;
-  const lasting = isChiefOfStaff(agent);
-  const deleting = lasting ? undefined : deletion.action;
-
-  const archiving = lasting
-    ? undefined
-    : agent.archivedAt === undefined
-      ? archive.action
-      : unarchive;
-
-  const settings = useManagerSettingsDialog(
-    agent,
-    agents,
-    { archive: archiving, archiving: archive.reading, deletion: deleting },
-    shown,
-  );
+  const settings = useManagerSettingsDialog(agent, agents, ending, shown);
 
   const { onOpenLocal } = terminals;
 
@@ -464,8 +476,8 @@ export function useAgentActions(
           : () => onOpenBrowser(agent.id),
       run: agent.archivedAt !== undefined ? undefined : run,
       onOpenInSlack: slackUrl === undefined ? undefined : () => appPlatform().openWeb(slackUrl),
-      archive: archiving,
-      deletion: deleting,
+      archive: ending.archive,
+      deletion: ending.deletion,
       links,
     },
     subject,
@@ -473,8 +485,7 @@ export function useAgentActions(
     rename,
     dialog: (
       <>
-        {archive.dialog}
-        {deletion.dialog}
+        {ending.dialog}
         {manager ? settings.dialog : null}
       </>
     ),

@@ -47,7 +47,8 @@ import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { Store, useSelector } from "@tanstack/react-store";
+import { type ReactNode, useRef, useState } from "react";
 import type { ActVariables, AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useAutomationsOpen } from "../automations-route.js";
@@ -107,12 +108,12 @@ const WORDS = {
   DELETE: "Delete",
   DELETE_ROW: "Permanently delete",
   DELETE_LINE: "It and its conversation go for good.",
-  AIMED: "Sent to this Manager",
+  AIMED: "Sent to this manager",
   AIMED_CAPTION: "Every run of these is sent to it as a message, whoever made them.",
   ADD_AUTOMATION: "Add automation",
   NO_AUTOMATIONS: "No automations send it work yet.",
   AUTOMATIONS_UNREAD: "Couldn't load the automations.",
-  MANAGER_UNREAD: "Couldn't load this Manager.",
+  MANAGER_UNREAD: "Couldn't load this manager.",
 } as const;
 
 type SettingsManager = ManagerSettingsSubject & {
@@ -436,12 +437,16 @@ function InstructionsRow({
   agent,
   agents,
   onSaved,
+  keptDraft,
 }: {
   agent: SettingsManager;
   agents: Pick<AgentsControl, "onInstructions">;
   onSaved: () => void;
+  keptDraft: Store<string | undefined> | undefined;
 }): React.JSX.Element {
-  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const [ownDraft] = useState(() => new Store<string | undefined>(undefined));
+  const typing = keptDraft ?? ownDraft;
+  const typed = useSelector(typing);
   const [saved, setSaved] = useState<string | undefined>(undefined);
   const [saves, setSaves] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -477,7 +482,7 @@ function InstructionsRow({
 
   const cancel = () => {
     if (saving) return;
-    setTyped(undefined);
+    typing.setState(() => undefined);
     setRefused(false);
   };
 
@@ -502,7 +507,7 @@ function InstructionsRow({
       }
 
       setSaved(next);
-      setTyped((current) => (current?.trim() === next ? undefined : current));
+      typing.setState((current) => (current?.trim() === next ? undefined : current));
       setSaves((count) => count + 1);
       onSaved();
     });
@@ -526,7 +531,7 @@ function InstructionsRow({
             invalid={control["aria-invalid"]}
             value={draft}
             onChange={(next) => {
-              setTyped(next);
+              typing.setState(() => next);
               setRefused(false);
             }}
             onSave={save}
@@ -570,12 +575,16 @@ function GeneralSection({
   acts,
   onClose,
   onReread,
+  beneath,
+  instructionsDraft,
 }: {
   agent: SettingsManager;
   agents: ManagerSettingsDoors;
   acts: ManagerSettingsActs;
   onClose: () => void;
   onReread: () => void;
+  beneath: ReactNode;
+  instructionsDraft: Store<string | undefined> | undefined;
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
@@ -593,11 +602,17 @@ function GeneralSection({
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />
         <UsageRow agent={agent} me={agents.me} agents={agents} />
-        <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
+        <InstructionsRow
+          agent={agent}
+          agents={agents}
+          onSaved={onReread}
+          keptDraft={instructionsDraft}
+        />
         {agent.workspaceId === undefined ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}
       </SettingsSection>
+      {beneath}
       {archive === undefined && deletion === undefined ? null : (
         <SettingsSection>
           {archive === undefined ? null : (
@@ -741,6 +756,8 @@ export function ManagerSettingsBody({
   section,
   onClose,
   page,
+  beneath,
+  instructionsDraft,
 }: ManagerSettingsBodyProps): React.JSX.Element {
   const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;
   const unread = workspaceId === undefined && page.failed;
@@ -779,6 +796,8 @@ export function ManagerSettingsBody({
           acts={acts}
           onClose={onClose}
           onReread={page.retry}
+          beneath={beneath}
+          instructionsDraft={instructionsDraft}
         />
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.SHARING && !unread ? (

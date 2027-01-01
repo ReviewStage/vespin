@@ -64,6 +64,7 @@ export class ManagerPageHeld {
   readonly inboxThread = new Store<string | undefined>(undefined);
   readonly besideThread = new Store<string | undefined>(undefined);
   readonly sidebar = new Store<ManagerSidebarHeld>({ recent: [], sinceOpened: [] });
+  readonly instructionsDraft = new Store<string | undefined>(undefined);
   readonly threadWidth = new Store<number | undefined>(undefined);
   readonly chat = new ConversationPlace();
   readonly #threads = new Map<string, ConversationPlace>();
