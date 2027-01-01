@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import ExpoUI
 import UIKit
+import VespinKeyboardDock
 
 private let sheetCornerRadius: CGFloat = 28
 
@@ -62,12 +63,16 @@ struct CommentRoom {
   }
 }
 
+private final class CommentSheetGround: UIView, KeyboardDockCarrier {}
+
 final class CommentSheetController: UIViewController {
   private let grabber = UIView()
   private let slot = UIView()
   private var trailing: CGFloat = 0
   private var placed: CGRect = .null
   private weak var hosted: UIView?
+
+  override func loadView() { view = CommentSheetGround() }
 
   override func viewDidLoad() {
     super.viewDidLoad()
