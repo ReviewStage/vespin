@@ -453,8 +453,10 @@ env:
       ELEMENT: "Keep the old link working until the new one is sent."
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
-- longPressOn: "Keep the old link working until the new one is sent."
+- tapOn: "Keep the old link working until the new one is sent."
 - assertVisible: "Copy message"
+- tapOn:
+    id: "message-bar-more"
 - assertVisible: "Edit"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -498,11 +500,10 @@ env:
 - longPressOn:
     text: "Keep the old link working until the new one is sent."
     point: "50%,15%"
-- tapOn: "Select text"
 - extendedWaitUntil:
     visible: "Look Up"
     timeout: 5000
-- assertNotVisible: "Select text"
+- assertVisible: "Copy as Markdown"
 - takeScreenshot: agent-line-selected
 - tapOn:
     text: "A resend mints a fresh link.*"

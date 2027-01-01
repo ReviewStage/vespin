@@ -20,7 +20,7 @@ tags: [share]
 - assertVisible: "3 replies.*"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-thread-replies
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+- tapOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Copy message"
 - assertVisible: "Reply in thread"
 - waitForAnimationToEnd

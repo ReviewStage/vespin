@@ -182,6 +182,10 @@ type FirstLine = {
 
 type OnFirstLine = ((line: FirstLine) => void) | undefined;
 
+const SELECTABLE_ID = "selectable-words";
+
+const WORDS_END = "\u2063";
+
 const ROW_TINT_ALPHA = "24";
 
 const GUTTER_TINT_ALPHA = "3d";
@@ -296,6 +300,7 @@ interface Drawing {
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
   readonly loneCards: boolean;
   readonly quoteHolder: LinkedMessageKey | undefined;
+  readonly selectableId: string | undefined;
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
@@ -486,6 +491,7 @@ function MentionChip({
           )}
           <ReplayPrivate style={styles.chipName}>
             <Text
+              nativeID={SELECTABLE_ID}
               numberOfLines={1}
               style={{
                 flexShrink: 1,
@@ -553,6 +559,7 @@ function MessageBlock({
           words={words}
           look={MARKDOWN_LOOK.CONVERSATION}
           typed
+          quoted
           onOpenLink={openLink}
           width={drawing.lineWidth - CARD_SIZE.SIDES}
         />
@@ -626,6 +633,7 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
           </View>
         )}
         <Text
+          nativeID={SELECTABLE_ID}
           numberOfLines={1}
           style={{
             flexShrink: 1,
@@ -943,6 +951,7 @@ function Line({
 
   return (
     <Text
+      nativeID={drawing.selectableId}
       accessibilityLabel={
         heard === undefined || after === undefined ? heard : `${heard} ${after.words}`
       }
@@ -958,7 +967,7 @@ function Line({
           accessibilityRole={after.onPress === undefined ? "text" : "button"}
           style={{ fontSize: ROLE_SIZE.TIME, color: drawing.colors.TEXT_MUTED }}
         >
-          {` ${after.words}`}
+          {`${WORDS_END} ${after.words}`}
         </Text>
       )}
     </Text>
@@ -1091,6 +1100,7 @@ function ItemNumber({
   return (
     <View style={{ paddingTop: drop }}>
       <Text
+        nativeID={drawing.selectableId}
         onTextLayout={firstLineOf((line) => setOwn(line.baseline))}
         style={{
           width,
@@ -1367,7 +1377,7 @@ function CodeView({
       </View>
       {rows === undefined ? (
         <SidewaysScroll ground={colors.WELL} lines={styles.codeCardLines}>
-          <Text selectable style={face}>
+          <Text nativeID={drawing.selectableId} selectable style={face}>
             {text}
           </Text>
         </SidewaysScroll>
@@ -1377,6 +1387,7 @@ function CodeView({
             {rows.map((row, at) => (
               <Text
                 key={`${at}`}
+                nativeID={drawing.selectableId}
                 selectable
                 style={[face, styles.codeRow, { backgroundColor: rowTint(row.kind, colors) }]}
               >
@@ -1866,6 +1877,7 @@ type MarkdownProps = {
   readonly onOpenMarked?: ((id: string) => void) | undefined;
   readonly linkCards?: boolean | undefined;
   readonly quoteHolder?: LinkedMessageKey | undefined;
+  readonly quoted?: boolean | undefined;
   readonly hugged?: boolean | undefined;
   readonly stripBleed?: StripBleed | undefined;
 };
@@ -1933,6 +1945,7 @@ function MarkdownInWindow({
   onOpenMarked,
   linkCards = false,
   quoteHolder,
+  quoted = false,
   hugged = false,
   stripBleed,
   window: { fontScale, width },
@@ -2010,6 +2023,7 @@ function MarkdownInWindow({
     stripBleed,
     loneCards: linkCards,
     quoteHolder,
+    selectableId: quoted ? undefined : SELECTABLE_ID,
   };
 
   const measure = (event: LayoutChangeEvent) => {
@@ -2019,14 +2033,14 @@ function MarkdownInWindow({
   };
 
   const last = blocks.at(-1);
-  const quoted = blocks.some(({ kind }) => kind === MARKDOWN_BLOCK.MESSAGE);
+  const holdsQuote = blocks.some(({ kind }) => kind === MARKDOWN_BLOCK.MESSAGE);
   const runsOn = last?.kind === MARKDOWN_BLOCK.PARAGRAPH && !cards.has(last);
 
   return (
     <PictureSetProvider>
       <View
         style={
-          quoted || (hugged && (cards.size > 0 || !onlyWords(blocks)))
+          holdsQuote || (hugged && (cards.size > 0 || !onlyWords(blocks)))
             ? { width: known }
             : undefined
         }

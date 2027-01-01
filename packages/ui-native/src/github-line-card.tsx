@@ -8,8 +8,9 @@ import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useCardStyle } from "./card.js";
 import { GLYPH, glyphSymbol, type MarkLook } from "./glyph.js";
-import { CopyWordsMenu, MessageWords } from "./held-menu.js";
+import { CopyCardMenu } from "./held-menu.js";
 import { Markdown } from "./markdown.js";
+import { MessageWords } from "./message-words.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { CHECK_LOOK, githubLineLook } from "./pull-request-look.js";
@@ -83,13 +84,15 @@ function FoldBody({
   return (
     <View style={[styles.body, { borderTopColor: colors.CHIP_EDGE }]}>
       {fold.said === "" ? null : (
-        <Markdown
-          words={fold.said}
-          repository={repository}
-          onOpenLink={onOpenLink}
-          width={words}
-          githubWords
-        />
+        <MessageWords words={fold.said}>
+          <Markdown
+            words={fold.said}
+            repository={repository}
+            onOpenLink={onOpenLink}
+            width={words}
+            githubWords
+          />
+        </MessageWords>
       )}
       {fold.comments.map((comment, at) => (
         <View key={`${at}`} style={styles.comment}>
@@ -122,13 +125,15 @@ function FoldBody({
             )}
           </Press>
           {comment.body === "" ? null : (
-            <Markdown
-              words={comment.body}
-              repository={repository}
-              onOpenLink={onOpenLink}
-              width={words}
-              githubWords
-            />
+            <MessageWords words={comment.body}>
+              <Markdown
+                words={comment.body}
+                repository={repository}
+                onOpenLink={onOpenLink}
+                width={words}
+                githubWords
+              />
+            </MessageWords>
           )}
         </View>
       ))}
@@ -182,89 +187,85 @@ export function GitHubLineCard({
   const openPage = () => onOpenLink(fold.page);
 
   return (
-    <CopyWordsMenu words={copy} width={width}>
+    <CopyCardMenu words={copy} width={width}>
       <View style={card}>
-        <MessageWords inset={CARD_PADDING}>
-          <>
-            <Press
-              disabled={!fold.folds}
-              onPress={onToggle}
-              accessibilityRole={fold.folds ? "button" : undefined}
-              accessibilityState={fold.folds ? { expanded: open } : undefined}
-              accessibilityLabel={fold.heard}
-              accessibilityValue={fold.folds && !open ? { text: HEARD.COLLAPSED } : undefined}
-              accessibilityHint={fold.folds ? HEARD.HINT : undefined}
-              accessibilityActions={[HEARD.OPEN_ON_GITHUB]}
-              onAccessibilityAction={(event) => {
-                if (event.nativeEvent.actionName === HEARD.OPEN_ON_GITHUB.name) openPage();
-              }}
-              style={styles.head}
+        <Press
+          disabled={!fold.folds}
+          onPress={onToggle}
+          accessibilityRole={fold.folds ? "button" : undefined}
+          accessibilityState={fold.folds ? { expanded: open } : undefined}
+          accessibilityLabel={fold.heard}
+          accessibilityValue={fold.folds && !open ? { text: HEARD.COLLAPSED } : undefined}
+          accessibilityHint={fold.folds ? HEARD.HINT : undefined}
+          accessibilityActions={[HEARD.OPEN_ON_GITHUB]}
+          onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === HEARD.OPEN_ON_GITHUB.name) openPage();
+          }}
+          style={styles.head}
+        >
+          {fold.folds ? (
+            <SymbolView
+              name={glyphSymbol(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
+              size={chevron}
+              tintColor={colors.TEXT_MUTED}
+              style={{ width: glyph, height: glyph }}
+              accessibilityElementsHidden
+            />
+          ) : null}
+          <LookGlyph look={githubLineLook(fold.mark)} size={glyph} />
+          <View style={[styles.headWords, large ? styles.wrapped : null]}>
+            {fold.by === undefined ? null : (
+              <Text
+                numberOfLines={lines}
+                style={{
+                  flexShrink: 0,
+                  maxWidth: "45%",
+                  fontSize: ROLE_SIZE.ROW_LINE,
+                  fontWeight: "600",
+                  color: colors.TEXT,
+                }}
+              >
+                {fold.by}
+              </Text>
+            )}
+            <Text
+              numberOfLines={lines}
+              style={{ flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
             >
-              {fold.folds ? (
-                <SymbolView
-                  name={glyphSymbol(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
-                  size={chevron}
-                  tintColor={colors.TEXT_MUTED}
-                  style={{ width: glyph, height: glyph }}
-                  accessibilityElementsHidden
-                />
-              ) : null}
-              <LookGlyph look={githubLineLook(fold.mark)} size={glyph} />
-              <View style={[styles.headWords, large ? styles.wrapped : null]}>
-                {fold.by === undefined ? null : (
-                  <Text
-                    numberOfLines={lines}
-                    style={{
-                      flexShrink: 0,
-                      maxWidth: "45%",
-                      fontSize: ROLE_SIZE.ROW_LINE,
-                      fontWeight: "600",
-                      color: colors.TEXT,
-                    }}
-                  >
-                    {fold.by}
-                  </Text>
-                )}
-                <Text
-                  numberOfLines={lines}
-                  style={{ flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
-                >
-                  {fold.does}
-                </Text>
-                <Press
-                  onPress={openPage}
-                  style={[
-                    styles.chip,
-                    { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_BODY, fontWeight: "500" }}
-                  >
-                    {fold.target}
-                  </Text>
-                </Press>
-              </View>
-              {fold.count === undefined ? null : (
-                <Text
-                  numberOfLines={lines}
-                  style={{
-                    flexShrink: 1000,
-                    fontSize: ROLE_SIZE.ROW_LINE,
-                    color: colors.TEXT_MUTED,
-                  }}
-                >
-                  {fold.count}
-                </Text>
-              )}
+              {fold.does}
+            </Text>
+            <Press
+              onPress={openPage}
+              style={[
+                styles.chip,
+                { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_BODY, fontWeight: "500" }}
+              >
+                {fold.target}
+              </Text>
             </Press>
-            {open ? (
-              <FoldBody fold={fold} width={width} repository={repository} onOpenLink={onOpenLink} />
-            ) : null}
-          </>
-        </MessageWords>
+          </View>
+          {fold.count === undefined ? null : (
+            <Text
+              numberOfLines={lines}
+              style={{
+                flexShrink: 1000,
+                fontSize: ROLE_SIZE.ROW_LINE,
+                color: colors.TEXT_MUTED,
+              }}
+            >
+              {fold.count}
+            </Text>
+          )}
+        </Press>
+        {open ? (
+          <FoldBody fold={fold} width={width} repository={repository} onOpenLink={onOpenLink} />
+        ) : null}
       </View>
-    </CopyWordsMenu>
+    </CopyCardMenu>
   );
 }

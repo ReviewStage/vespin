@@ -62,31 +62,31 @@ tags: [inbox]
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: ".*withdrawing one deletes it.*"
-- longPressOn: ".*withdrawing one deletes it.*"
+- tapOn: ".*withdrawing one deletes it.*"
 - extendedWaitUntil:
     visible: "Reply in thread"
     timeout: 10000
 - assertVisible: "Copy message"
+- tapOn:
+    id: "message-bar-more"
 - assertVisible: "Copy link"
 - assertVisible:
-    text: "Reply in thread"
-    below: "Copy link"
-- assertVisible:
     text: "Mark as unread"
-    below: "Reply in thread"
+    below: "Copy link"
 - assertVisible:
     text: "Resolve"
     below: "Mark as unread"
-- assertVisible:
-    text: "Select text"
-    below: "Resolve"
+- assertNotVisible: "Select text"
 - assertVisible:
     text: "Share"
-    below: "Select text"
+    below: "Resolve"
 - assertVisible:
     text: "Later"
     below: "Share"
-- takeScreenshot: catch-up-long-press
+- takeScreenshot: catch-up-message-menu
+- runFlow:
+    file: subflows/dismiss.yaml
+- tapOn: ".*withdrawing one deletes it.*"
 - tapOn: "Reply in thread"
 - extendedWaitUntil:
     visible:
