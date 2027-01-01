@@ -417,16 +417,6 @@ export function useAgentBodyHeldAtFirst(
   return body;
 }
 
-export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat> | undefined {
-  const hold = useFollowHold();
-
-  useEffect(() => hold(chatQuery(agentId)), [hold, agentId]);
-
-  const select = useMemo(() => selectHeldChat(agentId), [agentId]);
-
-  return useKeptFirst(chatQuery(agentId), select);
-}
-
 export function useManagerChatRetry(agentId: string): () => void {
   const readAgain = useReadAgain();
 

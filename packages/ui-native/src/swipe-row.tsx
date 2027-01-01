@@ -9,7 +9,6 @@ import {
   useRef,
 } from "react";
 import {
-  type AccessibilityActionEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
@@ -25,7 +24,6 @@ import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { SWIPE_FILL } from "./row-look.js";
 import {
-  type HeardAct,
   heardActs,
   isSubmenu,
   ROW_ACTION_TONE,
@@ -59,21 +57,6 @@ type OpenSwipe = RefObject<(() => void) | undefined>;
 const OpenSwipeContext = createContext<OpenSwipe | undefined>(undefined);
 
 export const OpenSwipeProvider = OpenSwipeContext.Provider;
-
-const SwipeActionsContext = createContext<readonly HeardAct[]>([]);
-
-export function useSwipeAccessibility() {
-  const swipes = useContext(SwipeActionsContext);
-
-  return useMemo(
-    () => ({
-      accessibilityActions: swipes.map(({ name }) => ({ name, label: name })),
-      onAccessibilityAction: ({ nativeEvent }: AccessibilityActionEvent) =>
-        swipes.find(({ name }) => name === nativeEvent.actionName)?.onPress(),
-    }),
-    [swipes],
-  );
-}
 
 const LEAST_WORDS_SCALE = 0.5;
 
@@ -253,9 +236,7 @@ export function SwipeRow({
         onAct={act}
         onPicked={close}
       />
-      <View style={{ width }}>
-        <SwipeActionsContext value={heard}>{children}</SwipeActionsContext>
-      </View>
+      <View style={{ width }}>{children}</View>
       <SwipePaneView
         edge={SWIPE_EDGE.TRAILING}
         actions={swipes.trailing}

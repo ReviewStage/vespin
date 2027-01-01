@@ -244,6 +244,8 @@ export {
   type UnsentMessageRowProps,
 } from "./drafts-sent-row.js";
 
+export type { FeedCardEarlier } from "./earlier-replies-row.js";
+
 export { EditHistorySheet } from "./edit-history-sheet.js";
 
 export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
@@ -255,27 +257,6 @@ export {
   failureAlertWords,
   type OfflineAlertGate,
 } from "./failure-alert-model.js";
-
-export {
-  FEED_CARD_LOOK,
-  FeedCard,
-  type FeedCardEarlier,
-  type FeedCardLook,
-  type FeedCardMessage,
-  FeedNotice,
-  type FeedPlaceMark,
-  FeedReplyPress,
-} from "./feed-card.js";
-
-export {
-  FEED_FOOT,
-  type FeedCardSlice,
-  type FeedFoot,
-  feedCardSlice,
-  feedFootOf,
-} from "./feed-card-model.js";
-
-export { FeedList, type FeedListSection, type FeedReadFailure } from "./feed-list.js";
 
 export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
@@ -345,8 +326,6 @@ export { InlineHost } from "./inline-host.js";
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
 export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
-
-export { Island } from "./island.js";
 
 export {
   type HeldPicture,
@@ -743,7 +722,6 @@ export {
 export {
   cardChoice,
   cardFields,
-  chatAnswerParts,
   doSteps,
   type OptionMediaDoors,
   optionMedia,
@@ -824,8 +802,6 @@ export {
   type SwipeCardGestureState,
   swipeCardDragEnabled,
 } from "./swipe-card-model.js";
-
-export type { RowSwipes } from "./swipe-row.js";
 
 export {
   alertFailure,

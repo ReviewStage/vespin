@@ -9,7 +9,15 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { countWords } from "@repo/features/words";
 import { writeViaOf } from "@repo/features/write-via";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { type CatchUpCard, chatCardPictures, type ThreadMessage } from "@repo/ui-native";
+import {
+  type CatchUpCard,
+  type ChatCardPicture,
+  chatCardPictures,
+  type MarkdownWordPicture,
+  THREAD_MEDIA,
+  type ThreadMedia,
+  type ThreadMessage,
+} from "@repo/ui-native";
 import { type ComponentProps, type ReactNode, useCallback, useMemo, useState } from "react";
 import {
   useManagerChatThread,
@@ -17,7 +25,6 @@ import {
   useThreadPaged,
 } from "../agents/use-agent.js";
 import { useMemberPictures } from "../member-pictures.js";
-import { chatPictures } from "../screens/inbox-feed.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useManagerThreads } from "./use-manager-threads.js";
 import { useWriterOpen } from "./writer-open.js";
@@ -35,6 +42,51 @@ const FILE_NOUN = { one: "file", many: "files" } as const;
 const NO_CHAT: CatchUpChat["messages"] = [];
 
 function doNothing(): void {}
+
+function chatPictureMedia(
+  picture: ChatCardPicture,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Extract<ThreadMedia, { readonly kind: typeof THREAD_MEDIA.PICTURE }> {
+  const { key, source, alt, caption, at, size } = picture;
+  const { pictureId } = source;
+
+  return pictureId === undefined
+    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, caption, at, size }
+    : {
+        kind: THREAD_MEDIA.PICTURE,
+        key,
+        source: refOf(pictureId),
+        onRetry: () => retry(pictureId),
+        alt,
+        caption,
+        at,
+        size,
+      };
+}
+
+function chatPictures(
+  placed: ReturnType<typeof chatCardPictures>,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Pick<ThreadMessage, "media" | "wordPictures" | "wordPicture"> {
+  const { wordPictures } = placed;
+
+  const wordPicture = (name: string): MarkdownWordPicture | undefined => {
+    const picture = wordPictures?.get(name);
+
+    if (picture === undefined) return undefined;
+    const { source, onRetry } = chatPictureMedia(picture, refOf, retry);
+
+    return { source, onRetry };
+  };
+
+  return {
+    media: placed.pictures.map((picture) => chatPictureMedia(picture, refOf, retry)),
+    wordPictures,
+    wordPicture,
+  };
+}
 
 export function useChatEarlier(
   item: InboxItem,

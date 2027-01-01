@@ -1,7 +1,6 @@
 import type { ComputerApp } from "@repo/features/agent-parts";
 import type { AgentPullRequest } from "@repo/features/agent-wire";
 import type { AppsInUse } from "@repo/features/apps-in-use";
-import type { AgentThreadsLine } from "@repo/features/inbox-list-model";
 import {
   archivedChip,
   type DockChip,
@@ -25,16 +24,16 @@ const DOCK_WORDS = {
   APPROVAL_SHOW_HINT: "Shows the call waiting",
   APPROVAL_OPEN_HINT: "Shows or hides the call waiting in the box",
   DENIES: "Sending a message denies it",
-  INBOX_HINT: "Opens its threads in the Inbox",
+  INBOX_HINT: "Opens its asks in Catch up",
   PULL_REQUEST_HINT: "Opens the pull request",
   QUEUE_HINT: "Shows or hides the queued messages",
   APP_HINT: "Opens its newest window",
   ON_MACHINE: " on ",
 } as const;
 
-export interface AgentThreadsDock {
-  readonly line: AgentThreadsLine;
-  readonly onOpenInbox: () => void;
+export interface AgentAsksDock {
+  readonly waiting: number;
+  readonly onOpen: () => void;
 }
 
 export interface AppsDock {
@@ -68,7 +67,7 @@ export interface AgentDockReading {
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly denies: boolean;
   readonly onShowWaiting: (() => void) | undefined;
-  readonly threads: AgentThreadsDock | undefined;
+  readonly asks: AgentAsksDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -138,19 +137,17 @@ function approvalChip(
   ];
 }
 
-function placeChips({ threads, pullRequest, onOpenPullRequest }: AgentDockReading): DockChip[] {
+function placeChips({ asks, pullRequest, onOpenPullRequest }: AgentDockReading): DockChip[] {
   const chips: DockChip[] = [];
 
-  if (threads !== undefined) {
-    const { line } = threads;
-
+  if (asks !== undefined) {
     chips.push({
       id: "inbox",
       glyph: GLYPH.INBOX,
-      words: line.waiting > 0 ? DOCK_WORDS.INBOX : line.words,
-      waiting: line.waiting,
+      words: DOCK_WORDS.INBOX,
+      waiting: asks.waiting,
       hint: DOCK_WORDS.INBOX_HINT,
-      onPress: threads.onOpenInbox,
+      onPress: asks.onOpen,
     });
   }
 

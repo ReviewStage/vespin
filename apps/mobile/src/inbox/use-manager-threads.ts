@@ -2,11 +2,10 @@ import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import type { POOL_KIND, PoolKindRows } from "@repo/host/pool-rows";
-import { readerThreadsQuery, useAppState, useHostActs, useLiveRead } from "@repo/host/react";
+import { readerThreadsQuery, useAppState, useLiveRead } from "@repo/host/react";
 import { threadViewOf } from "@repo/host/thread-view";
 
 import { useMemo } from "react";
-import { type ManagerThreadsPaged, useManagerThreadsPagedOver } from "./manager-threads-paged.js";
 
 type ThreadRows = readonly PoolKindRows[typeof POOL_KIND.MANAGER_THREAD][];
 
@@ -31,8 +30,4 @@ export function useManagerThreads(on = true): ManagerThreadsHeld {
   }, [held]);
 
   return { page, standing: held.standing, retry };
-}
-
-export function useManagerThreadsPaged(held: ManagerThreadsHeld | undefined): ManagerThreadsPaged {
-  return useManagerThreadsPagedOver(useHostActs(), held);
 }

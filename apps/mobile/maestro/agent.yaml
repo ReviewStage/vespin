@@ -430,7 +430,8 @@ env:
 - takeScreenshot: agent-threads-line
 - tapOn: "Inbox, \\d+ waiting"
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible:
+      id: "catch-up-card"
     timeout: 30000
 - assertVisible: ".*withdrawing one deletes it.*"
 - assertNotVisible: ".*Should I cut 0.25.0 now.*"

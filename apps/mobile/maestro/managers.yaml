@@ -523,15 +523,9 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - assertVisible: "Messages"
-      - tapOn:
+      - assertNotVisible:
           text: "Inbox.*"
           rightOf: "Messages"
-      - extendedWaitUntil:
-          visible: "Needs you.*"
-          timeout: 10000
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - takeScreenshot: managers-ipad-inbox
       - tapOn: "Messages"
       - extendedWaitUntil:
           visible: "Clear the release backlog.*"
