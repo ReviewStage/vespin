@@ -31,6 +31,7 @@ import {
   type ReactNativeClient,
   reactNativeTracingIntegration,
   type Span,
+  setContext,
   setTag,
   setUser,
   spanToJSON,
@@ -61,6 +62,8 @@ const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
 const BUILD_NUMBER_TAG = "build_number";
 
 const OTA_UPDATE_TAG = "ota_update_id";
+
+const MEMORY_CONTEXT = "memory_footprint";
 
 const MECHANISM = {
   SCREEN: { type: "auto.expo_router.error_boundary", handled: false },
@@ -314,6 +317,10 @@ export function recordSurfaceOpen(
     forceTransaction: true,
     attributes: { ...attributes },
   }).end(endedAt / 1000);
+}
+
+export function keepFootprint(megabytes: number): void {
+  setContext(MEMORY_CONTEXT, { phys_footprint_mb: Math.round(megabytes) });
 }
 
 export function withTapTraces(Root: ComponentType): ComponentType {

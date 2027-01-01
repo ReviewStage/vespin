@@ -105,6 +105,7 @@ export {
   productEventBuildFromWire,
   productEventFromWire,
   productEventsAnswerSchema,
+  productFootprintMegabytes,
   productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
