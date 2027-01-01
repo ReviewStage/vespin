@@ -1031,6 +1031,7 @@ export const conversationsSync = defineSyncTable(conversations, {
     conversations.dispatchLine,
     conversations.nativeSession,
     conversations.journalRevision,
+    conversations.brokenSessions,
   ],
   log: LOG.ROWS,
   logUpdatesOf: [conversations.runtimeSessionId, conversations.nativeHanded],

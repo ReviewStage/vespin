@@ -30,7 +30,6 @@ import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
-import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -57,18 +56,19 @@ import { readAgentRunnerRecord, writeAgentRunnerRecord } from "../agent-runner-r
 import { createAgent, recordAgentRunnerToken } from "../agent-store.js";
 import { ATTACHMENT_BODY } from "../attachment-body.js";
 import {
-  appendSessionEntries,
-  deleteSessionEntries,
-  listSessionEntrySessions,
-  listSessionEntrySubkeys,
-  loadSessionEntries,
-  loadSessionEntryPage,
+  appendSessionSegment,
+  copySessions,
+  deleteSession,
+  holdsSession,
+  listSessionSegments,
+  listSessionSubkeys,
+  listSessions,
   markSessionBroken,
-  readSessionEntryOfUuid,
-  type SessionEntry,
-  type SessionEntryPage,
+  readSessionSegmentPage,
+  type SessionEntryKey,
   sessionBroken,
-} from "../claude-session-entries.js";
+  sessionSegmentOfUuid,
+} from "../claude-session-segments.js";
 import {
   keepConversationPicture,
   type PictureToKeep,
@@ -350,42 +350,19 @@ it.layer(getTestDB())(
       const PROJECT = "-workspace-repository";
       const SESSION = "6f1c2a4e-0d3b-4c55-9a8e-2f7d1b9c0e11";
       const MAIN = { projectKey: PROJECT, sessionId: SESSION };
-      const SUBAGENT = { ...MAIN, subpath: "subagents/agent-1" };
 
-      const entry = (uuid: string) => ({
-        type: "user",
-        uuid,
-        message: { role: "user", content: uuid },
+      const written = (blobKey: string, uuid: string) => ({
+        blobKey,
+        byteCount: 100,
+        asideByteCount: 0,
+        mcpPrefixes: [],
+        entries: [{ type: "user", uuid, parentUuid: null }],
       });
 
-      const written = (entries: readonly SessionEntry[]) =>
-        entries.map((entry) => ({ entry, blobKeys: [], blobBytes: 0 }));
-
-      const loaded = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
-        loadSessionEntries(userId, conversationId, key).pipe(
-          Effect.map(Option.getOrElse(() => [])),
-          Effect.map((stored) => stored.map((row) => row.entry)),
+      const blobKeys = (target: ConversationTarget, key: SessionEntryKey) =>
+        Effect.map(listSessionSegments(target, key), (segments) =>
+          segments.map((segment) => segment.blobKey),
         );
-
-      const paged = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
-        Effect.gen(function* () {
-          const pages: Array<ReadonlyArray<unknown>> = [];
-          let after: number | null = null;
-
-          do {
-            const page: SessionEntryPage = yield* loadSessionEntryPage(
-              userId,
-              conversationId,
-              key,
-              after,
-            );
-
-            pages.push(page.entries.map((row) => row.entry));
-            after = page.next;
-          } while (after !== null);
-
-          return pages;
-        });
 
       const openAgent = Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
@@ -512,196 +489,81 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const owner = yield* openAgent;
           const other = yield* openAgent;
-          yield* appendSessionEntries(
-            owner.userId,
-            owner.conversationId,
+          const theirs = { userId: other.userId, conversationId: owner.conversationId };
+          const key = `session-segments/${randomUUID()}`;
+          yield* appendSessionSegment(owner, MAIN, written(key, "a"));
+          yield* appendSessionSegment(
+            theirs,
             MAIN,
-            written([entry("a")]),
+            written(`session-segments/${randomUUID()}`, "x"),
           );
+          yield* deleteSession(theirs, MAIN);
+          yield* copySessions(theirs, other);
+          yield* copySessions(other, theirs);
+          yield* markSessionBroken(theirs, SESSION);
 
-          yield* appendSessionEntries(
-            other.userId,
-            owner.conversationId,
-            MAIN,
-            written([entry("x")]),
-          );
-          yield* deleteSessionEntries(other.userId, owner.conversationId, MAIN);
-          assert.deepEqual(yield* loaded(other.userId, owner.conversationId, MAIN), []);
+          assert.deepEqual(yield* blobKeys(theirs, MAIN), []);
+          assert.deepEqual(yield* readSessionSegmentPage(theirs, MAIN, null), {
+            segments: [],
+            next: null,
+          });
+          assert.deepEqual(yield* listSessions(theirs, PROJECT), []);
+          assert.deepEqual(yield* blobKeys(other, MAIN), []);
+          expect(yield* sessionSegmentOfUuid(theirs, "a")).toStrictEqual(Option.none());
+          assert.equal(yield* holdsSession(theirs, SESSION), false);
+
+          assert.deepEqual(yield* blobKeys(owner, MAIN), [key]);
+          assert.equal(Option.getOrThrow(yield* sessionSegmentOfUuid(owner, "a")).blobKey, key);
+          assert.equal(yield* holdsSession(owner, SESSION), true);
+
+          yield* markSessionBroken(owner, SESSION);
+          yield* markSessionBroken(owner, SESSION);
+
+          const broken = (userId: string) =>
+            Effect.flatMap(memberDb(userId), (db) =>
+              sessionBroken(db, owner.conversationId, SESSION),
+            );
+
           assert.deepEqual(
-            yield* listSessionEntrySessions(other.userId, owner.conversationId, PROJECT),
-            [],
-          );
-          assert.deepEqual(yield* loaded(owner.userId, owner.conversationId, MAIN), [entry("a")]);
-          expect(
-            yield* readSessionEntryOfUuid(other.userId, owner.conversationId, "a"),
-          ).toStrictEqual(Option.none());
-          expect(
-            Option.map(
-              yield* readSessionEntryOfUuid(owner.userId, owner.conversationId, "a"),
-              (stored) => stored.entry,
-            ),
-          ).toStrictEqual(Option.some(entry("a")));
-
-          yield* markSessionBroken(other.userId, owner.conversationId, MAIN.sessionId);
-          assert.equal(
-            yield* sessionBroken(
-              yield* memberDb(owner.userId),
-              owner.conversationId,
-              MAIN.sessionId,
-            ),
-            false,
-          );
-          yield* markSessionBroken(owner.userId, owner.conversationId, MAIN.sessionId);
-          assert.equal(
-            yield* sessionBroken(
-              yield* memberDb(owner.userId),
-              owner.conversationId,
-              MAIN.sessionId,
-            ),
-            true,
-          );
-          assert.equal(
-            yield* sessionBroken(
-              yield* memberDb(other.userId),
-              owner.conversationId,
-              MAIN.sessionId,
-            ),
-            false,
+            [
+              yield* broken(owner.userId),
+              yield* broken(other.userId),
+              yield* holdsSession(owner, SESSION),
+            ],
+            [true, false, false],
           );
         }),
       );
 
       it.effect(
-        "a session larger than one page loads whole and in order across its pages, and another account pages none of it",
+        "a cloud session written under either /workspace/repository or /data/workspace/repository reads, lists, and deletes from both paths",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAgent;
-            const other = yield* openAgent;
-
-            const large = ["a", "b", "c"].map((uuid) => ({
-              ...entry(uuid),
-              toolOutput: uuid.repeat(3 * 1024 * 1024),
-            }));
-
-            yield* appendSessionEntries(owner.userId, owner.conversationId, MAIN, written(large));
-
-            const pages = yield* paged(owner.userId, owner.conversationId, MAIN);
-            assert.ok(pages.length > 1);
-            assert.ok(pages.every((page) => page.length > 0));
-            assert.deepEqual(pages.flat(), large);
-            assert.deepEqual(yield* paged(other.userId, owner.conversationId, MAIN), [[]]);
-          }),
-      );
-
-      it.effect(
-        "a cloud session written under either /workspace/repository or /data/workspace/repository loads, pages, lists, and deletes from both paths",
-        () =>
-          Effect.gen(function* () {
-            const owner = yield* openAgent;
-            const other = yield* openAgent;
             const instaboxProject = "-data-workspace-repository";
-            const instaboxMain = { projectKey: instaboxProject, sessionId: SESSION };
-            const legacySession = randomUUID();
-
-            yield* appendSessionEntries(
-              owner.userId,
-              owner.conversationId,
-              MAIN,
-              written([entry("vercel-1")]),
-            );
-            yield* appendSessionEntries(
-              owner.userId,
-              owner.conversationId,
-              SUBAGENT,
-              written([entry("sub-1")]),
+            const instabox = { projectKey: instaboxProject, sessionId: SESSION };
+            const keys = [1, 2, 3].map((at) => `session-segments/${randomUUID()}-${at}`);
+            const [first = "", second = "", subagent = ""] = keys;
+            yield* appendSessionSegment(owner, MAIN, written(first, "vercel"));
+            yield* appendSessionSegment(owner, instabox, written(second, "instabox"));
+            yield* appendSessionSegment(
+              owner,
+              { ...instabox, subpath: "subagents/agent-1" },
+              written(subagent, "sub"),
             );
 
-            expect(yield* loaded(owner.userId, owner.conversationId, instaboxMain)).toEqual([
-              entry("vercel-1"),
-            ]);
-            expect((yield* paged(owner.userId, owner.conversationId, instaboxMain)).flat()).toEqual(
-              [entry("vercel-1")],
+            assert.deepEqual(yield* blobKeys(owner, MAIN), [first, second]);
+            assert.deepEqual(yield* blobKeys(owner, instabox), [first, second]);
+            assert.deepEqual(
+              (yield* listSessions(owner, instaboxProject)).map((row) => row.sessionId),
+              [SESSION],
             );
-            expect(
-              (yield* listSessionEntrySessions(
-                owner.userId,
-                owner.conversationId,
-                instaboxProject,
-              )).map((row) => row.sessionId),
-            ).toEqual([SESSION]);
-            expect(
-              yield* listSessionEntrySubkeys(owner.userId, owner.conversationId, instaboxMain),
-            ).toEqual(["subagents/agent-1"]);
+            assert.deepEqual(yield* listSessionSubkeys(owner, instabox), ["subagents/agent-1"]);
 
-            yield* (yield* Database).insert(claudeSessionEntries).values({
-              conversationId: owner.conversationId,
-              projectKey: instaboxProject,
-              sessionId: legacySession,
-              subpath: null,
-              entry: entry("legacy-instabox-1"),
-              opens: true,
-            });
-            yield* appendSessionEntries(
-              owner.userId,
-              owner.conversationId,
-              { projectKey: instaboxProject, sessionId: legacySession },
-              written([entry("instabox-2")]),
-            );
-
-            expect(
-              yield* loaded(owner.userId, owner.conversationId, {
-                projectKey: instaboxProject,
-                sessionId: legacySession,
-              }),
-            ).toEqual([entry("legacy-instabox-1"), entry("instabox-2")]);
-            expect(
-              (yield* paged(owner.userId, owner.conversationId, {
-                projectKey: PROJECT,
-                sessionId: legacySession,
-              })).flat(),
-            ).toEqual([entry("legacy-instabox-1"), entry("instabox-2")]);
-            expect(yield* loaded(other.userId, owner.conversationId, instaboxMain)).toEqual([]);
-
-            yield* deleteSessionEntries(owner.userId, owner.conversationId, {
-              projectKey: PROJECT,
-              sessionId: legacySession,
-            });
-            expect(
-              yield* loaded(owner.userId, owner.conversationId, {
-                projectKey: instaboxProject,
-                sessionId: legacySession,
-              }),
-            ).toEqual([]);
+            yield* deleteSession(owner, instabox);
+            assert.deepEqual(yield* listSessionSubkeys(owner, MAIN), []);
+            assert.deepEqual(yield* blobKeys(owner, MAIN), []);
           }),
-      );
-
-      it.effect(
-        "a long cloud session written under both paths pages in order, within a launch's wait",
-        () =>
-          Effect.gen(function* () {
-            const owner = yield* openAgent;
-            const legacySession = randomUUID();
-            const uuids = Array.from({ length: 8000 }, (_, at) => `long-${at}`);
-
-            yield* (yield* Database).insert(claudeSessionEntries).values(
-              uuids.map((uuid, at) => ({
-                conversationId: owner.conversationId,
-                projectKey: at % 2 === 0 ? "-data-workspace-repository" : PROJECT,
-                sessionId: legacySession,
-                subpath: null,
-                entry: entry(uuid),
-                opens: at === 0,
-              })),
-            );
-
-            expect(
-              (yield* paged(owner.userId, owner.conversationId, {
-                projectKey: PROJECT,
-                sessionId: legacySession,
-              })).flat(),
-            ).toEqual(uuids.map(entry));
-          }),
-        4_000,
       );
     });
 

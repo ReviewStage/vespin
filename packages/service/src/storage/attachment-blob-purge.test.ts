@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { holdSessionBlobKeys } from "@repo/database/models/claude-session-entries";
+import { holdSessionBlob } from "@repo/database/models/claude-session-segments";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
@@ -61,7 +61,7 @@ it.layer(services)("a deleted attachment's stored object", (it) => {
       yield* TestClock.setTime(now);
       const blobKey = `session-blobs/${randomUUID()}`;
       yield* (yield* BlobStore).put(blobKey, new Uint8Array([1]), INBOX_IMAGE_TYPE.PNG);
-      yield* holdSessionBlobKeys([blobKey], new Date(now));
+      yield* holdSessionBlob(blobKey, new Date(now));
 
       yield* TestClock.adjust(Duration.minutes(33));
       yield* republishOverdueDueChecks(

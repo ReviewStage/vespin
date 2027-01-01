@@ -10,7 +10,6 @@ import {
   latestTurnsOfReached,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
-import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
 import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
@@ -98,9 +97,10 @@ import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { credentialMissing, HOSTED_REFUSAL, planLimitReached } from "../../http/http-effect.js";
-import { writtenSessionEntries } from "../../storage/session-entry-blobs.js";
+import { appendSessionEntries } from "../../storage/session-segments.js";
 import { saveNotes } from "../../tasks/description-notes.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   aheadOf,
@@ -149,7 +149,7 @@ import { failedCallRefusal, NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { WAITED_TURN_DUE_CHECK } from "./waited-turn-due-check.js";
 
-const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, memoryBlobStore().layer);
 
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const THREAD = "00000000-0000-4000-8000-000000000002";
@@ -2583,10 +2583,9 @@ it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it
       run.sequence.next = first.firstSequence;
       yield* posted(answered(sent.lineId));
       yield* appendSessionEntries(
-        run.userId,
-        run.agent.conversationId,
+        { userId: run.userId, conversationId: run.agent.conversationId },
         { projectKey: "-workspace-repository", sessionId: SESSION },
-        yield* writtenSessionEntries([{ type: "user", uuid: randomUUID(), parentUuid: null }]),
+        [{ type: "user", uuid: randomUUID(), parentUuid: null }],
       );
       const next = yield* writtenLine(run.agent, "Now the reminders.");
       const taken = yield* run.sessions.send(opened.sessionId, next);
