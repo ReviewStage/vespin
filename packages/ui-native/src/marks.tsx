@@ -29,6 +29,7 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { pictureFailureOf } from "@repo/features/picture-failure";
 import type { PlanRing } from "@repo/features/provider-room-model";
 import {
   TASK_PRIORITY_WORDS,
@@ -41,6 +42,7 @@ import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { useFaceLost } from "./face-lost.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
@@ -282,6 +284,7 @@ export function AvatarPhoto({
   readonly corner?: number | undefined;
   readonly onFail: () => void;
 }) {
+  const lost = useFaceLost();
   const round = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
   return (
@@ -291,7 +294,14 @@ export function AvatarPhoto({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Photo source={{ uri: address }} onError={onFail} style={round} />
+        <Photo
+          source={{ uri: address }}
+          onError={({ nativeEvent }) => {
+            lost(address, pictureFailureOf(nativeEvent.error));
+            onFail();
+          }}
+          style={round}
+        />
       </View>
     </HostedViews>
   );

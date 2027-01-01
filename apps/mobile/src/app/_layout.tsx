@@ -29,6 +29,7 @@ import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
+import { FacesLostCounted } from "../picture-lost.js";
 import { ListAsideKeeper, useListStandsAside } from "../place-standing.js";
 import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
@@ -233,17 +234,19 @@ function RootLayout() {
       <WindowDimensionsProvider>
         <HostProvider>
           <AppTheme />
-          <LinkStandingsProvider useStandings={useAppLinkStandings}>
-            <InboxGroupsProvider>
-              <ServiceReachedByPhone>
-                <VoiceCallProvider>
-                  <UnderOfflineStrip>
-                    <KeptScreens />
-                  </UnderOfflineStrip>
-                </VoiceCallProvider>
-              </ServiceReachedByPhone>
-            </InboxGroupsProvider>
-          </LinkStandingsProvider>
+          <FacesLostCounted>
+            <LinkStandingsProvider useStandings={useAppLinkStandings}>
+              <InboxGroupsProvider>
+                <ServiceReachedByPhone>
+                  <VoiceCallProvider>
+                    <UnderOfflineStrip>
+                      <KeptScreens />
+                    </UnderOfflineStrip>
+                  </VoiceCallProvider>
+                </ServiceReachedByPhone>
+              </InboxGroupsProvider>
+            </LinkStandingsProvider>
+          </FacesLostCounted>
         </HostProvider>
       </WindowDimensionsProvider>
     </ThemeProvider>
