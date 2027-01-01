@@ -57,8 +57,14 @@ function timingOf(told: SqliteTold, mode: SqliteMode, sql: string) {
     const ms = Math.round(performance.now() - startedAt);
     const busy = code === SQLITE_BUSY;
 
-    if (!busy && ms <= SLOW_MS) return;
-    told[busy ? "busy" : "slow"]({ statement: statementNamed(sql), mode, ms, code });
+    const slow = ms > SLOW_MS;
+
+    if (!busy && !slow) return;
+    const timing = { statement: statementNamed(sql), mode, ms, code };
+
+    if (slow) told.slow(timing);
+
+    if (busy) told.busy(timing);
   };
 
   return { ran: () => ended(undefined), failed: (cause: unknown) => ended(codeOf(cause)) };

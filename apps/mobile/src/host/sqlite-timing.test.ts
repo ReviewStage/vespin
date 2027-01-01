@@ -93,7 +93,10 @@ it.effect("tells a statement another connection's lock refused, and still throws
 
       return {
         ...opened,
-        runAsync: () => Promise.reject(new Error("Error code 5: database is locked")),
+        runAsync: async () => {
+          vi.advanceTimersByTime(5_000);
+          throw new Error("Error code 5: database is locked");
+        },
       };
     }, heard.to);
 
@@ -108,10 +111,9 @@ it.effect("tells a statement another connection's lock refused, and still throws
     database.closeSync();
     holder.close();
 
-    expect(heard.busy).toEqual([
-      { statement: "begin", mode: "sync", ms: 0, code: 5 },
-      { statement: "delete tasks", mode: "async", ms: 0, code: 5 },
-    ]);
-    expect(heard.slow).toEqual([]);
+    const waited = { statement: "delete tasks", mode: "async", ms: 5_000, code: 5 };
+
+    expect(heard.busy).toEqual([{ statement: "begin", mode: "sync", ms: 0, code: 5 }, waited]);
+    expect(heard.slow).toEqual([waited]);
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
