@@ -1,7 +1,7 @@
 import type { Workspace } from "@repo/features/workspace-wire";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspacePhotoQuery } from "@repo/host/react";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
-import { workspacePhotoQuery } from "../live-reads.js";
 
 export const TILE_SIZE = {
   INLINE: "inline",
@@ -24,7 +24,9 @@ const AVATAR_OF = {
 } as const satisfies Record<TileSize, AvatarSize>;
 
 function useWorkspacePhoto(workspaceId: string, version: string | undefined): string | undefined {
-  const rows = useQuery(workspacePhotoQuery(version === undefined ? undefined : workspaceId)).data;
+  const rows = heldValue(
+    useRead(workspacePhotoQuery(version === undefined ? undefined : workspaceId)),
+  );
 
   return rows?.version === version ? rows?.url : undefined;
 }

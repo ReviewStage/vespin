@@ -27,6 +27,10 @@ export interface InvalidationBus extends Invalidations {
   readonly emit: (event: InvalidationEvent) => void;
 }
 
+export interface InvalidationBusOptions {
+  readonly onError?: (cause: unknown, event: InvalidationEvent) => void;
+}
+
 interface Subscription {
   readonly scopes: readonly InvalidationScope[];
   readonly listener: (event: InvalidationEvent) => void;
@@ -36,7 +40,13 @@ function reaches({ kind, scopes }: InvalidationEvent, scope: InvalidationScope):
   return scope.kind === kind && (scopes === EVERY_SCOPE || scopes.has(scope.scopeId));
 }
 
-export function invalidationBus(): InvalidationBus {
+function logged(cause: unknown): void {
+  console.error("An invalidation listener failed.", cause);
+}
+
+export function invalidationBus({
+  onError = logged,
+}: InvalidationBusOptions = {}): InvalidationBus {
   const subscriptions = new Set<Subscription>();
 
   return {
@@ -53,7 +63,13 @@ export function invalidationBus(): InvalidationBus {
         if (!subscriptions.has(subscription)) continue;
         const { scopes, listener } = subscription;
 
-        if (scopes.some((scope) => reaches(event, scope))) listener(event);
+        if (!scopes.some((scope) => reaches(event, scope))) continue;
+
+        try {
+          listener(event);
+        } catch (cause) {
+          onError(cause, event);
+        }
       }
     },
   };

@@ -187,9 +187,7 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
         return TURN_HANDOVER.AWAITED;
       }
 
-      if (changedMode) {
-        if (yield* turnRunningIn(agent.conversationId)) return TURN_HANDOVER.AWAITED;
-      } else {
+      if (!changedMode) {
         const offered = yield* runnerLaunchOfferedAt(
           yield* memberDb(ctx.userId),
           agent.id,
@@ -206,10 +204,7 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
         if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
       }
 
-      const retired =
-        checkPickup && !changedMode
-          ? yield* revokeBeforePickupRetry(ctx, agent)
-          : Option.some(null);
+      const retired = yield* revokeBeforePickupRetry(ctx, agent);
 
       if (Option.isNone(retired)) return TURN_HANDOVER.AWAITED;
       const bearer = retired.value;

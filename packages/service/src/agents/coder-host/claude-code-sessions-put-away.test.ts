@@ -3,11 +3,8 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_END } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis, RedisFailure } from "@repo/database/core/redis";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import {
-  claimAgentRunnerLease,
-  releaseAgentRunnerLease,
-} from "@repo/database/models/agent-runner-lease";
 import {
   sessionSandboxOf,
   sessionSnapshotTakingOf,
@@ -39,7 +36,6 @@ import { SANDBOX_PROVIDER, TURN_ORIGIN, type TurnOpenStatus } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option } from "effect";
-import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { TURN_FAILURE, TURN_STATUS } from "../../core.js";
@@ -87,6 +83,7 @@ import { withRecordedSandbox } from "../agent-sandbox-open.js";
 import { homeOf } from "../sandbox-home.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { agentRunnerLease } from "./runner-lease.js";
 import {
   RUNNER_ENDED,
   runnerEnded,
@@ -690,9 +687,9 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
         const name = api.sandboxes.find((each) => !each.deleted)?.name;
         assert.ok(name !== undefined);
         const now = yield* Clock.currentTimeMillis;
-        const holder = randomUUID();
-        const until = new Date(now + Duration.toMillis(Duration.minutes(1)));
-        assert.ok(yield* claimAgentRunnerLease(agent.id, holder, new Date(now), until));
+        const hold = Duration.minutes(1);
+        const lease = yield* agentRunnerLease(agent.id, hold);
+        assert.ok(yield* lease.acquire());
 
         const checked = SANDBOX_DELETE_CHECK.handle(name, now).pipe(
           Effect.provide(provided),
@@ -701,9 +698,9 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
 
         const busy = yield* checked;
         assert.ok(busy.outcome === DUE_CHECK_OUTCOME.MOVED);
-        assert.ok(busy.dueAt > now && busy.dueAt <= until.getTime());
+        assert.ok(busy.dueAt > now && busy.dueAt <= now + Duration.toMillis(hold));
 
-        yield* releaseAgentRunnerLease(agent.id, holder);
+        yield* lease.release;
         assert.equal((yield* checked).outcome, DUE_CHECK_OUTCOME.ACTED);
         assert.ok(api.sandboxes.every((each) => each.deleted));
       }),
@@ -938,33 +935,24 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
         assert.ok(vm !== undefined);
         let unread = 0;
 
-        const down = Effect.fail(
-          new SqlError({ reason: new UnknownError({ cause: new Error("down"), message: "down" }) }),
-        );
+        const redis = yield* Redis;
 
-        const holdsUnreadOncePaused: typeof db = Object.setPrototypeOf(
-          {
-            select: (...fields: Parameters<typeof db.select>) => {
-              const readsHold = Object.keys(fields[0] ?? {}).join() === "sandboxName";
+        const holdsUnreadOncePaused: typeof redis = {
+          ...redis,
+          use: (call) => {
+            if (mac.vms.get(vm.sandboxName) === SANDBOX_VM_STATE.RUNNING) return redis.use(call);
+            unread += 1;
 
-              if (!readsHold || mac.vms.get(vm.sandboxName) === SANDBOX_VM_STATE.RUNNING) {
-                return db.select(...fields);
-              }
-
-              unread += 1;
-
-              return { from: () => ({ where: () => down }) };
-            },
+            return Effect.fail(new RedisFailure({ reason: "down" }));
           },
-          db,
-        );
+        };
 
         const stopped = yield* onHost(
           sandboxStoppedIfUnheld({
             userId: agent.userId,
             agentId: agent.id,
             sessionId: opened.sessionId,
-          }).pipe(Effect.provideService(Database, holdsUnreadOncePaused), Effect.provide(github)),
+          }).pipe(Effect.provideService(Redis, holdsUnreadOncePaused), Effect.provide(github)),
         );
 
         const [after] = yield* db

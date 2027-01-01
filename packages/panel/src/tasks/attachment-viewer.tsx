@@ -971,7 +971,7 @@ export function AttachmentViewer({
       (event.target instanceof Node && !event.currentTarget.contains(event.target)) ||
       event.target instanceof HTMLVideoElement ||
       (event.target instanceof Element &&
-        event.target.closest(".attachment-viewer-step-rail") !== null)
+        event.target.closest('.attachment-viewer-step-rail, [role="menu"]') !== null)
     )
       return;
     event.preventDefault();

@@ -12,6 +12,7 @@ import {
   type ListRowDrop,
   type ListRowFold,
   type ListRowHint,
+  type ListRowIntent,
   type ListRowMenu,
   type ListRowNest,
   type ListSelection,
@@ -473,6 +474,7 @@ export function TaskRow({
   more = true,
   disabled = false,
   onOpen,
+  intent,
   onOpenInTab,
   pressRef,
   depth = 0,
@@ -499,6 +501,7 @@ export function TaskRow({
   more?: boolean | undefined;
   disabled?: boolean | undefined;
   onOpen: () => void;
+  intent?: ListRowIntent | undefined;
   onOpenInTab?: (() => void) | undefined;
   pressRef?: RefObject<HTMLButtonElement | null> | undefined;
   depth?: number | undefined;
@@ -551,6 +554,7 @@ export function TaskRow({
         onOpen();
       }}
       onOpenInTab={onOpenInTab}
+      {...intent}
     >
       <span id={nameId} className={`${PRESS} ${unread ? NAME_WEIGHT.UNREAD : NAME_WEIGHT.REST}`}>
         <OneLine words={name}>

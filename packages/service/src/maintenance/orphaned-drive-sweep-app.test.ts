@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
@@ -68,6 +69,7 @@ const sweepOver = (sandboxes: MemorySandbox, deployment: Record<string, string>)
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(HostedEnvironment, ENVIRONMENT),
       ConfigProvider.layer(ConfigProvider.fromUnknown(deployment)),

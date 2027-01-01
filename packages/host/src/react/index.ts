@@ -1,10 +1,26 @@
 export type { LiveReadFollow } from "../read-transport.js";
 
+export type { HostFollow } from "../shared-follows.js";
+
+export { accountPreferencesQuery, useAccountPreferencesRetry } from "./account-preferences.js";
+
 export { type ActVariables, actMutation, useActMutation } from "./act-mutations.js";
 
 export { agentOriginQuery } from "./agent-origin.js";
 
+export { agentPullRequestQuery } from "./agent-pull-request.js";
+
+export { agentSuggestionQuery } from "./agent-suggestion.js";
+
 export { agentWorkspaceToolsQuery } from "./agent-tools.js";
+
+export { allowedCommandsQuery } from "./allowed-commands.js";
+
+export { browserTabsQuery } from "./browser-tabs.js";
+
+export { computerUseStatusQuery } from "./computer-use-status.js";
+
+export { devicePresenceQuery } from "./device-presence.js";
 
 export { heldTaskQuery } from "./held-task.js";
 
@@ -22,7 +38,10 @@ export {
 export {
   HostReadProvider,
   useGroupRows,
+  useLiveReadSource,
   useRead,
+  useReadHold,
+  useReads,
   useRow,
   useRowsOf,
   useShellState,
@@ -31,11 +50,13 @@ export {
 
 export { hostsQuery } from "./hosts.js";
 
-export { useInboxItemsRetry } from "./inbox-items.js";
+export { inboxFoundQuery } from "./inbox-found.js";
+
+export { inboxItemsQuery, useInboxItemsRetry } from "./inbox-items.js";
 
 export { inboxThreadOlderQuery } from "./inbox-thread-older.js";
 
-export { installedSkillsQuery } from "./installed-skills.js";
+export { installedSkillContentQuery, installedSkillsQuery } from "./installed-skills.js";
 
 export { integrationToolsQuery } from "./integration-tools.js";
 
@@ -84,36 +105,45 @@ export { pagesQuery } from "./pages.js";
 
 export { personMachinesQuery } from "./person-machines.js";
 
+export { personPageQuery } from "./person-page.js";
+
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
 export { poolThreadQuery } from "./pool-thread.js";
+
+export { poolTurnsQuery } from "./pool-turns.js";
 
 export { providerKeysQuery } from "./provider-keys.js";
 
 export {
   pullRequestChecksQuery,
   pullRequestConversationQuery,
+  pullRequestPublishedQuery,
   pullRequestQuery,
   reviewOptionsQuery,
 } from "./pull-request.js";
 
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
-export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
-
 export { pullRequestViewedQuery } from "./pull-request-viewed.js";
 
 export { readerThreadsQuery } from "./reader-threads.js";
+
+export {
+  repositoryFileQuery,
+  repositoryFolderQuery,
+  repositoryPathsQuery,
+} from "./repository-files.js";
 
 export { sandboxSetupQuery } from "./sandbox-setup.js";
 
 export { sandboxSizeQuery } from "./sandbox-size.js";
 
-export type { HostFollow } from "./shared-follows.js";
+export { settledRunQuery } from "./settled-run.js";
 
 export { shownAgentQuery } from "./shown-agent.js";
 
-export { taskCommentsQuery } from "./task-comments.js";
+export { descriptionCommentsQuery, taskCommentsQuery } from "./task-comments.js";
 
 export { taskHistoryQuery } from "./task-history.js";
 
@@ -123,6 +153,8 @@ export {
   useTaskListRow,
   useTaskListRowsOf,
 } from "./task-list.js";
+
+export { thisMacHostQuery } from "./this-mac-host.js";
 
 export { transcriptQuery } from "./transcript.js";
 
@@ -135,5 +167,7 @@ export { viewChoicesQuery } from "./view-choices.js";
 export { workspaceInvitationsQuery } from "./workspace-invitations.js";
 
 export { workspaceMembersQuery } from "./workspace-members.js";
+
+export { workspacePhotoQuery } from "./workspace-photo.js";
 
 export { workspaceVariablesQuery } from "./workspace-variables.js";

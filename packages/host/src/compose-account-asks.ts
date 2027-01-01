@@ -53,9 +53,9 @@ import {
   soundRenamed,
 } from "./account-preferences-follow.js";
 import {
+  type AccountWorkspaceFollow,
   AccountWorkspaceKey,
-  type ShownWorkspace,
-  toldWorkspacesHeld,
+  accountWorkspaceFollow,
 } from "./account-workspace.js";
 import {
   type AppAllowedCommandList,
@@ -75,6 +75,7 @@ import { besidePool, besidePoolByInnerKey } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
+  accountLive,
   type HeldFetch,
   heldFetch,
   unfetched,
@@ -84,7 +85,7 @@ import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
 import { heldLater, laterChanged, laterPut, laterRemoved, laterSaved } from "./later-follow.js";
-import type { HeldSlice } from "./live-collection.js";
+import { type HeldSlice, toldReads } from "./live-collection.js";
 import { heldMachineAsks, machineAskAnswered } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import {
@@ -188,7 +189,6 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly pool: EntityPool;
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved: Effect.Effect<void>;
-  readonly keysWorkspace: ShownWorkspace;
   readonly held?: HeldKeptStore | undefined;
   readonly member: () => { readonly userId: string; readonly name: string } | undefined;
 }
@@ -241,7 +241,7 @@ interface FetchedReads {
   readonly presence: HeldFetch<string, AppDevicePresence>;
   readonly presenceHold: AccountHeld;
   readonly keys: HeldFetch<AccountWorkspaceKey, AppProviderKeyList>;
-  readonly keysHold: AccountHeld;
+  readonly keysFollow: AccountWorkspaceFollow;
   readonly token: HeldFetch<string, AppGitHubToken>;
   readonly tokenHold: AccountHeld;
   readonly commands: HeldFetch<string, AppAllowedCommandList>;
@@ -466,6 +466,13 @@ function fetchedReads(
     const gate = gateOf(dependencies);
     const presence = yield* fetchedPresence(dependencies, asked);
 
+    const keysTold = toldReads<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
+      slice: LIVE_READ.PROVIDER_KEYS,
+      empty: NO_KEYS_HELD,
+      path: ({ userId, workspaceId }) => [userId, workspaceId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
+    });
+
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
       slice: LIVE_READ.PROVIDER_KEYS,
       kept: keptProviderKeys(dependencies.held),
@@ -490,11 +497,14 @@ function fetchedReads(
               return Option.some(list);
             })
           : Effect.succeed(Option.none()),
-      tell: yield* besidePoolByInnerKey(
-        dependencies.pool,
-        PROVIDER_KEYS_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
-      ),
+      tell: yield* besidePoolByInnerKey(dependencies.pool, PROVIDER_KEYS_KIND, keysTold.tell),
+    });
+
+    const tokenTold = toldReads<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      slice: LIVE_READ.GITHUB_TOKEN,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
     });
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
@@ -510,11 +520,14 @@ function fetchedReads(
               "failure" in answer ? Option.none() : Option.some({ token: answer.token }),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        GITHUB_TOKEN_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, GITHUB_TOKEN_KIND, tokenTold.tell),
+    });
+
+    const commandsTold = toldReads<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      slice: LIVE_READ.ALLOWED_COMMANDS,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
@@ -532,21 +545,17 @@ function fetchedReads(
                 : Effect.succeed(Option.some({ commands: answer.commands })),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        ALLOWED_COMMANDS_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, ALLOWED_COMMANDS_KIND, commandsTold.tell),
     });
 
     return {
       presence,
       presenceHold: yield* accountHeld(presence, accountId),
-      commands,
+      commands: { ...commands, live: commandsTold.live },
       commandsHold: yield* accountHeld(commands, accountId),
       keys,
-      keysHold: yield* accountHeld(toldWorkspacesHeld(keys, dependencies.keysWorkspace), accountId),
-      token,
+      keysFollow: accountWorkspaceFollow({ ...keys, live: keysTold.live }, accountId),
+      token: { ...token, live: tokenTold.live },
       tokenHold: yield* accountHeld(token, accountId),
     };
   });
@@ -822,6 +831,7 @@ function actsOf(
     ),
     VIEW_CHOICES_FOLLOW: {
       hold: () => viewChoicesHold.hold,
+      live: () => accountLive(viewChoices, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, viewChoices),
     },
     LATER_PUT: declaredWrite(
@@ -848,6 +858,7 @@ function actsOf(
     ),
     LATER_FOLLOW: {
       hold: () => laterHold.hold,
+      live: () => accountLive(later, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, later),
     },
     SOUND_CHOOSE: declaredWrite(
@@ -884,10 +895,12 @@ function actsOf(
     ),
     MACHINE_ASKS_FOLLOW: {
       hold: () => machineAsksHold.hold,
+      live: () => accountLive(machineAsks, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machineAsks),
     },
     MACHINES_FOLLOW: {
       hold: () => machinesHold.hold,
+      live: () => accountLive(machines, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machines),
     },
     HOSTS_ALLOWED_APPS: () => asked(client.machineAllowedApps()),
@@ -897,27 +910,30 @@ function actsOf(
     HOSTS_PAIRING_DENY: ({ code }) => asked(client.denyHostPairing(code)),
     HOSTS_FOLLOW: {
       hold: () => hostsHold.hold,
+      live: () => accountLive(hosts, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, hosts),
     },
     HOSTS_PRESENCE_FOLLOW: {
       hold: () => fetched.presenceHold.hold,
+      live: () => accountLive(fetched.presence, dependencies.accountId),
       retry: () => fetched.presence.wake(() => true),
     },
-    PROVIDER_KEYS_FOLLOW: {
-      hold: () => fetched.keysHold.hold,
-      retry: () => fetched.keys.reread(({ userId }) => userId === dependencies.accountId()),
-    },
+    PROVIDER_KEYS_FOLLOW: fetched.keysFollow,
     GITHUB_TOKEN_FOLLOW: {
       hold: () => fetched.tokenHold.hold,
+      live: () => accountLive(fetched.token, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.token),
     },
     ALLOWED_COMMANDS_FOLLOW: {
       hold: () => fetched.commandsHold.hold,
+      live: () => accountLive(fetched.commands, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.commands),
     },
     MEMORIES_FOLLOW: {
       hold: ({ workspaceId, managerId }) =>
         memories.hold(new MemoriesKey({ workspaceId, managerId })),
+      live: ({ workspaceId, managerId }) =>
+        memories.live(new MemoriesKey({ workspaceId, managerId })),
       retry: ({ workspaceId, managerId }) =>
         memories.retry(new MemoriesKey({ workspaceId, managerId })),
     },
@@ -946,7 +962,7 @@ export function composeAccountAsks(
       laterHold,
     } = follows;
 
-    const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
+    const { presence, presenceHold, keys, keysFollow, token, tokenHold, commands, commandsHold } =
       fetched;
 
     return {
@@ -960,7 +976,7 @@ export function composeAccountAsks(
         yield* hostsHold.open;
         yield* machinesHold.open;
         yield* machineAsksHold.open;
-        yield* keysHold.open;
+        yield* keysFollow.open;
         yield* tokenHold.open;
         yield* commandsHold.open;
         yield* laterHold.open;

@@ -7,6 +7,7 @@ describe("withheldExcept", () => {
       "ANTHROPIC_API_KEY",
       "CLAUDE_CODE_OAUTH_TOKEN",
       "CURSOR_API_KEY",
+      "GROK_BUILD_API_KEY",
       "OPENAI_API_KEY",
     ]);
     expect(Object.keys(withheldExcept([])).sort()).toEqual([
@@ -14,6 +15,7 @@ describe("withheldExcept", () => {
       "CLAUDE_CODE_OAUTH_TOKEN",
       "CURSOR_API_KEY",
       "GEMINI_API_KEY",
+      "GROK_BUILD_API_KEY",
       "OPENAI_API_KEY",
     ]);
   });

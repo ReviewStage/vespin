@@ -61,6 +61,7 @@ tags: [agents, managers, account]
     file: subflows/model-sheet.yaml
     env:
       ELEMENT: "Speed"
+- assertNotVisible: "Context"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
 - runFlow:
@@ -123,3 +124,47 @@ tags: [agents, managers, account]
 - assertVisible: ".*At its limit.*"
 - assertNotVisible: ".*back at.*"
 - assertNotVisible: "Composer 2.5.*"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Alerts manager"
+- tapOn: "Alerts manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-model-chip"
+    timeout: 15000
+- tapOn:
+    id: "agent-model-chip"
+- extendedWaitUntil:
+    visible: "Search models"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-teammate-open
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-teammate
+- assertVisible: "Claude"
+- assertVisible:
+    text: "Paid by Charles Pan"
+    index: 0
+- assertVisible: "Codex"
+- assertVisible:
+    text: "Paid by Charles Pan"
+    index: 1
+- assertNotVisible: "(Claude|Codex), \\d+%.*"
+- assertNotVisible: "Connect"

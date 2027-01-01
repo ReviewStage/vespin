@@ -1,5 +1,6 @@
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import { LIVED_IN_ME, LIVED_IN_MEMBERS, LIVED_IN_PEOPLE, refOf } from "@repo/demo/people";
+import { LIVED_IN_MANAGER_KEY, LIVED_IN_MANAGERS, livedInManagerId } from "@repo/demo/stories";
 import {
   LIVED_IN_ORG,
   LIVED_IN_PERSONAL_WORKSPACE,
@@ -13,7 +14,6 @@ import {
   type BillingTokensAnswer,
   PRIVATE_WORK,
 } from "@repo/features/billing-wire";
-import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import {
   type DayRange,
   dayOf,
@@ -415,14 +415,14 @@ const TOOLS = [
 
 const MODELS: readonly CatalogModel[] = [
   {
-    id: "anthropic/claude-opus-5.5",
-    name: "Claude Opus 5.5",
+    id: "anthropic/claude-opus-5.6",
+    name: "Claude Opus 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high", "max"],
   },
   {
-    id: "anthropic/claude-sonnet-5.5",
-    name: "Claude Sonnet 5.5",
+    id: "anthropic/claude-sonnet-5.6",
+    name: "Claude Sonnet 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high"],
   },
@@ -674,7 +674,7 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
   memoryAgent(
     MEMORY_AGENT.CLAUDE,
     "feat(service): usage alerts at 80%",
-    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5.6",
     2,
   ),
   memoryAgent(
@@ -712,7 +712,7 @@ const SLACK_MANAGERS: readonly ListedAgent[] = stagedSlackManagers.map(({ agentI
   const face = SLACK_MANAGER_FACES.get(agentId);
 
   return {
-    ...memoryAgent(agentId, title ?? "Manager", "anthropic/claude-opus-5.5", 24),
+    ...memoryAgent(agentId, title ?? "Manager", "anthropic/claude-opus-5.6", 24),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     ...(face === undefined ? undefined : { face }),
@@ -952,7 +952,7 @@ const STAGED_USAGE_MONTHS = [...STAGED_USAGE_SCALE.keys()];
 const STAGED_TOKEN_ROWS = [
   stagedTokens(
     FIXTURE_PERSON.CHARLES,
-    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5.6",
     214,
     48_200_000,
     41_300_000,
@@ -970,7 +970,7 @@ const STAGED_TOKEN_ROWS = [
   ),
   stagedTokens(
     FIXTURE_PERSON.DEAN,
-    "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-5.6",
     158,
     22_400_000,
     19_800_000,
@@ -1031,6 +1031,96 @@ const STAGED_TOKEN_AGENTS = [
     share: 0.069,
   },
 ] as const;
+
+const STAGED_TOKEN_MANAGERS = [
+  { key: LIVED_IN_MANAGER_KEY.PRODUCT, share: 0.31, agents: 12, unpriced: 0 },
+  { key: LIVED_IN_MANAGER_KEY.BUG_FIXER, share: 0.18, agents: 8, unpriced: 0.1 },
+  { key: LIVED_IN_MANAGER_KEY.INFRA, share: 0.09, agents: 4, unpriced: 0 },
+  { key: LIVED_IN_MANAGER_KEY.RELEASES, share: 0.06, agents: 3, unpriced: 1 },
+] as const;
+
+const STAGED_PRIVATE_MANAGER_SHARE = 0.04;
+
+type StagedManager = NonNullable<BillingTokensAnswer["managers"]>[number];
+
+type ManagerCounts = Pick<
+  StagedManager,
+  "inputTokens" | "outputTokens" | "cachedInputTokens" | "listPriceMicroUsd"
+>;
+
+function managerUsage(total: ManagerCounts, share: number, unpricedShare: number) {
+  const counts = scaledCounts(total, share);
+  const price = total.listPriceMicroUsd;
+  const unpriced = price === null ? 1 : unpricedShare;
+
+  return {
+    ...counts,
+    unpricedTokens: Math.round((counts.inputTokens + counts.outputTokens) * unpriced),
+    listPriceMicroUsd:
+      price === null || unpriced === 1 ? null : Math.round(price * share * (1 - unpriced)),
+  };
+}
+
+const STAGED_MANAGERS = STAGED_TOKEN_MANAGERS.flatMap(({ key, ...usage }) =>
+  LIVED_IN_MANAGERS.flatMap((manager) =>
+    manager.key !== key
+      ? []
+      : [
+          {
+            ...usage,
+            agentId: livedInManagerId(manager),
+            title: manager.title,
+            userId: refOf(manager.owner).userId,
+          },
+        ],
+  ),
+);
+
+const STAGED_CHAT_SHARE = 0.22;
+
+function managerShare(managerAgentId: string | undefined, includeAgents: boolean): number {
+  if (managerAgentId === undefined) return 1;
+  const share = STAGED_MANAGERS.find((manager) => manager.agentId === managerAgentId)?.share ?? 0;
+
+  return includeAgents ? share : share * STAGED_CHAT_SHARE;
+}
+
+function stagedManagers(
+  total: ManagerCounts,
+  member: string | undefined,
+  managerAgentId: string | undefined,
+  includeAgents: boolean,
+): readonly StagedManager[] {
+  const counted = includeAgents ? 1 : STAGED_CHAT_SHARE;
+
+  const listed = STAGED_MANAGERS.flatMap(({ share, unpriced, ...manager }) =>
+    managerAgentId !== undefined && manager.agentId !== managerAgentId
+      ? []
+      : [
+          {
+            ...manager,
+            ...(includeAgents ? undefined : { agents: 1 }),
+            ...managerUsage(total, managerAgentId === undefined ? share * counted : 1, unpriced),
+          },
+        ],
+  );
+
+  const { userId } = FIXTURE_PERSON.CHARLES;
+
+  if (managerAgentId !== undefined || (member !== undefined && member !== userId)) return listed;
+
+  return [
+    ...listed,
+    {
+      agentId: `private-work:${userId}`,
+      title: PRIVATE_WORK,
+      privateWork: true,
+      userId,
+      agents: includeAgents ? 2 : 1,
+      ...managerUsage(total, STAGED_PRIVATE_MANAGER_SHARE * counted, 0),
+    },
+  ];
+}
 
 const CALENDAR_DAYS = 371;
 
@@ -1113,9 +1203,11 @@ function stagedTokensAnswer(
   range: DayRange,
   member: string | undefined,
   provider: ModelProvider | undefined,
+  managerAgentId: string | undefined,
+  includeAgents = true,
 ): BillingTokensAnswer {
   const days = rangeDays(range);
-  const scale = rangeScale(days);
+  const scale = rangeScale(days) * managerShare(managerAgentId, includeAgents);
 
   const allRows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
@@ -1139,6 +1231,12 @@ function stagedTokensAnswer(
 
   const allTotal = sumRows(allRows);
   const total = sumRows(rows);
+
+  const listPriceMicroUsd = rows.reduce<number | null>(
+    (sum, row) => (row.listPriceMicroUsd === null ? sum : (sum ?? 0) + row.listPriceMicroUsd),
+    null,
+  );
+
   const hasTokens = total.inputTokens + total.outputTokens > 0;
   const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
   const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
@@ -1197,6 +1295,9 @@ function stagedTokensAnswer(
               ]
             : []),
         ],
+    managers: hasTokens
+      ? stagedManagers({ ...total, listPriceMicroUsd }, member, managerAgentId, includeAgents)
+      : [],
     rows,
   };
 }
@@ -1223,8 +1324,16 @@ function stagedCalendar(seed: number): BillingActivityAnswer["calendar"] {
   });
 }
 
-function stagedActivityAnswer(range: DayRange, member: string | undefined): BillingActivityAnswer {
-  const scale = rangeScale(rangeDays(range));
+function stagedActivityAnswer(
+  range: DayRange,
+  member: string | undefined,
+  managerAgentId: string | undefined,
+  includeAgents = true,
+): BillingActivityAnswer {
+  const share =
+    managerAgentId !== undefined && !includeAgents ? 0 : managerShare(managerAgentId, true);
+
+  const scale = rangeScale(rangeDays(range)) * share;
   const scaled = (count: number) => Math.round(count * scale);
 
   const counts = (agentsStarted: number, pullRequestsMerged: number) => ({
@@ -1266,7 +1375,10 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
     calendar:
       member !== undefined && theirs === undefined
         ? stagedCalendar(0).map((each) => ({ ...each, agentsStarted: 0 }))
-        : stagedCalendar(at + 1),
+        : stagedCalendar(at + 1).map((each) => ({
+            ...each,
+            agentsStarted: Math.round(each.agentsStarted * share),
+          })),
     members: member === undefined ? members : theirs === undefined ? [] : [theirs],
     repositories:
       repoScale === 0
@@ -1508,9 +1620,20 @@ const ANSWERS: StagedAnswers = {
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => acmeSandboxSetup,
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
-    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
+    stagedTokensAnswer(
+      stagedRange(asked),
+      asked.userId,
+      asked.provider,
+      asked.managerAgentId,
+      asked.includeAgents,
+    ),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
-    stagedActivityAnswer(stagedRange(asked), asked.userId),
+    stagedActivityAnswer(
+      stagedRange(asked),
+      asked.userId,
+      asked.managerAgentId,
+      asked.includeAgents,
+    ),
   [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
   [ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: () => undefined,
   [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,
@@ -1692,8 +1815,7 @@ const STAGED_MODELS: AppModels = {
 
 const STAGED_PREFERENCE_ROWS = {
   rows: {
-    agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
-    chaptersModel: CHAPTERS_MODEL.SONNET,
+    agent: { model: "anthropic/claude-opus-5.6", effort: "high" },
     sounds: { list: [], choices: { finish: undefined, ask: undefined } },
   },
 } as const;

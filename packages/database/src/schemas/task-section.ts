@@ -1,9 +1,9 @@
 import type { TaskSectionIcon } from "@repo/features/task-section-wire";
-import { index, jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
-import { agentTable } from "./agent.js";
+import { sql } from "drizzle-orm";
+import { check, index, jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { SECTION_ENTRY_TARGET, type SectionEntryTargetKind } from "../storage-vocabulary.js";
+import { literal, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
-import { task } from "./task.js";
 
 export const taskSection = pgTable(
   "task_section",
@@ -26,37 +26,19 @@ export const taskSection = pgTable(
   ],
 );
 
-export const taskSectionEntry = pgTable(
-  "task_section_entry",
-  {
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    taskId: uuid("task_id")
-      .notNull()
-      .references(() => task.id, { onDelete: "cascade" }),
-    sectionId: uuid("section_id")
-      .notNull()
-      .references(() => taskSection.id, { onDelete: "cascade" }),
-    position: text("position"),
-    addedAt: timestamptz("added_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.userId, table.taskId] }),
-    index("task_section_entry_task").on(table.taskId),
-    index("task_section_entry_section").on(table.sectionId),
-  ],
+const TARGET_KINDS = sql.join(
+  Object.values(SECTION_ENTRY_TARGET).map((kind) => literal(kind)),
+  sql`, `,
 );
 
-export const agentSectionEntry = pgTable(
-  "agent_section_entry",
+export const sectionEntry = pgTable(
+  "section_entry",
   {
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id")
-      .notNull()
-      .references(() => agentTable.id, { onDelete: "cascade" }),
+    targetKind: text("target_kind").$type<SectionEntryTargetKind>().notNull(),
+    targetId: uuid("target_id").notNull(),
     sectionId: uuid("section_id")
       .notNull()
       .references(() => taskSection.id, { onDelete: "cascade" }),
@@ -64,8 +46,9 @@ export const agentSectionEntry = pgTable(
     addedAt: timestamptz("added_at").notNull(),
   },
   (table) => [
-    primaryKey({ columns: [table.userId, table.agentId] }),
-    index("agent_section_entry_agent").on(table.agentId),
-    index("agent_section_entry_section").on(table.sectionId),
+    primaryKey({ columns: [table.userId, table.targetKind, table.targetId] }),
+    index("section_entry_target").on(table.targetKind, table.targetId),
+    index("section_entry_section").on(table.sectionId),
+    check("section_entry_target_kind", sql`${table.targetKind} in (${TARGET_KINDS})`),
   ],
 );

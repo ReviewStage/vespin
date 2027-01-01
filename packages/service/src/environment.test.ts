@@ -74,20 +74,6 @@ test("a malformed or duplicated key ring is logged by its fault, never its value
   }
 });
 
-test("an iOS floor that is not a version is logged and refuses no build, and a blank one is unset", async () => {
-  for (const [set, floor, faults] of [
-    [undefined, undefined, 0],
-    [" ", undefined, 0],
-    [" 0.1.18 ", "0.1.18", 0],
-    ["v0.1.18", undefined, 1],
-    ["112", undefined, 1],
-  ] as const) {
-    const logged: string[] = [];
-    const environment = await environmentOver({ MIN_IOS_VERSION: set }, logged);
-    assert.deepEqual([environment.minimumIosVersion, logged.length], [floor, faults], String(set));
-  }
-});
-
 test("titles and dictation read their own OpenAI key, else the suggestions and the voice key, and a blank one falls back too", async () => {
   const shared = { SUGGESTIONS_OPENAI_API_KEY: "suggestions", VOICE_OPENAI_API_KEY: "voice" };
   const own = { TITLE_OPENAI_API_KEY: "title", DICTATION_OPENAI_API_KEY: "dictation" };

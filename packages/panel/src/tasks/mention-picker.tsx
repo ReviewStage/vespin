@@ -84,6 +84,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pagesQuery, useReadHold } from "@repo/host/react";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
@@ -135,7 +136,6 @@ import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFeatureFlag } from "../feature-flags.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { pagesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -166,7 +166,7 @@ import { PageCard } from "./page-card.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { skillOption } from "./skill-ref.js";
 import { TaskKey } from "./task-standing.js";
-import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, useInboxItems, useRetryInboxItems } from "./use-inbox-items.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 import { MachineGlyph, MachineOwnerFace, useWorkspaceMachines } from "./workspace-machines.js";
@@ -1094,6 +1094,7 @@ export function useMentionPicker({
 
   const threadsAsked = open && tasksWorkspace !== undefined;
   const feedRead = useInboxItems(INBOX_ITEMS_REACH.WHOLE, threadsAsked);
+  const retryInboxItems = useRetryInboxItems();
   const feed = { data: heldValue(feedRead) };
 
   const threadRowsOffered = useMemo(
@@ -1172,7 +1173,7 @@ export function useMentionPicker({
     [taskId, self],
   );
 
-  useQuery(pagesQuery(open ? ownPages : undefined));
+  useReadHold(pagesQuery(open ? ownPages : undefined));
   const pagePool = useAppStateSlice(open ? selectPagePool : selectNoPagePool);
   const known = useKnownNames();
 

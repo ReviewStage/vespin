@@ -73,7 +73,6 @@ import {
   type AgentWorkspaceToolsAnswerView,
   type AllowedCommandsAnswerView,
   type AttachmentUploadAnswerView,
-  type ChaptersProviderAnswer,
   type ChatCreatingCallAnswerView,
   type ChatGptDeviceLoginParams,
   type ChatGptDevicePollAnswerView,
@@ -188,12 +187,6 @@ import {
   TRANSCRIPT_PARTS_QUERY,
 } from "./agent-wire.js";
 import type { BillingRefusal } from "./billing-refusal-wire.js";
-import {
-  CHAPTERS_MODEL,
-  CHAPTERS_PICK_LIST,
-  chaptersModelOn,
-  chaptersProviderOf,
-} from "./chapters-model-choice.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
 import { operationsContract } from "./contract/operations.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -281,7 +274,6 @@ import {
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
-  type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
   providerKeyResetCreditRequestSchema,
@@ -505,20 +497,6 @@ function defaultOf(
   return read.txid === undefined ? { choice } : { choice, txid: read.txid };
 }
 
-const readChaptersPick = Schema.decodeUnknownOption(Schema.Literals(CHAPTERS_PICK_LIST));
-
-function chaptersProviderAnswer(
-  read: AccountPreferencesAnswerWire | Failed,
-): ChaptersProviderAnswer {
-  if ("failure" in read) return read;
-  const kept = Option.getOrUndefined(readChaptersPick(read.chaptersModel));
-
-  if (kept === undefined) return UNANSWERED;
-  const provider = chaptersProviderOf(kept);
-
-  return read.txid === undefined ? { provider } : { provider, txid: read.txid };
-}
-
 export class HostedAgentClient {
   readonly #call: AccountCallEffects;
 
@@ -644,19 +622,6 @@ export class HostedAgentClient {
         ),
         defaultOf,
       ),
-    );
-  }
-
-  writeChaptersProvider(
-    provider: ModelApiProvider,
-  ): Effect.Effect<ChaptersProviderAnswer, never, HttpClient.HttpClient> {
-    return Effect.map(
-      hostedCall(
-        this.#hosted.account.writePreferences,
-        { chaptersModel: chaptersModelOn(provider, CHAPTERS_MODEL.HAIKU) },
-        { as: AGENT_RENAMES },
-      ),
-      chaptersProviderAnswer,
     );
   }
 

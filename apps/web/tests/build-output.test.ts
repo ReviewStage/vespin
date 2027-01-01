@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { REDIS_ENVIRONMENT } from "@repo/database/core/redis";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { build, type Metafile } from "esbuild";
 import { afterAll, test } from "vitest";
@@ -235,7 +236,12 @@ test("the default .func, loaded alone, lands the fallback's requests on the host
       {
         cwd: functionDirectory(outputDirectory, path),
         encoding: "utf8",
-        env: { ...LOAD_ENVIRONMENT, DATABASE_URL: PLACEHOLDER_DATABASE_URL },
+        env: {
+          ...LOAD_ENVIRONMENT,
+          DATABASE_URL: PLACEHOLDER_DATABASE_URL,
+          [REDIS_ENVIRONMENT.URL]: "http://127.0.0.1:6379",
+          [REDIS_ENVIRONMENT.TOKEN]: "redis-placeholder",
+        },
       },
     );
 

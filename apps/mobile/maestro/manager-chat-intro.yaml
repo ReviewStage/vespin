@@ -1,0 +1,31 @@
+appId: dev.vespin.ios
+tags: [manager-chat]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a
+- extendedWaitUntil:
+    visible: "The release waits on two things.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "This is the start of your chat with Docs manager\\."
+      DIRECTION: UP
+- assertVisible:
+    id: "manager-chat-edit-instructions"
+- assertNotVisible: "Hi, I'm Docs manager.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-intro
+- tapOn:
+    id: "manager-chat-edit-instructions"
+- extendedWaitUntil:
+    visible: "Manager settings"
+    timeout: 10000
+- assertVisible: "Docs manager"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-intro-settings

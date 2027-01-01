@@ -6,14 +6,15 @@ import {
   pushEnvironmentSchema,
   pushNotifySchema,
 } from "@repo/features/push-device-wire";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
-import { liveActivity } from "../schemas/live-activity.js";
 import { pushDevice } from "../schemas/push-device.js";
 import { InstantColumnSchema } from "./columns.js";
+import { forgetPhones, type OwnedPhone } from "./live-activity-state.js";
 
 type PushDeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -71,6 +72,13 @@ const atToken = ({ token, environment }: PushDeviceToken) =>
 const ownDevice = (userId: string, key: PushDeviceToken) =>
   and(eq(pushDevice.userId, userId), atToken(key));
 
+const keptByOwner = (userId: string, token: PgColumn) =>
+  sql`case when ${pushDevice.userId} = ${userId} then ${token} end`;
+
+const PHONE_COLUMNS = { pushDeviceId: pushDevice.id, userId: pushDevice.userId };
+
+const PhoneSchema = Schema.Struct({ pushDeviceId: Schema.String, userId: Schema.String });
+
 const upsertDevice = SqlSchema.void({
   Request: Schema.Struct({
     ...TokenKeySchema.fields,
@@ -94,51 +102,48 @@ const upsertDevice = SqlSchema.void({
         })
         .onConflictDoUpdate({
           target: [pushDevice.environment, pushDevice.token],
-          set: { userId, bundleId, apiVersion, lastSeenAt: now },
+          set: {
+            userId,
+            bundleId,
+            apiVersion,
+            lastSeenAt: now,
+            liveActivityStartToken: keptByOwner(userId, pushDevice.liveActivityStartToken),
+            liveActivityToken: keptByOwner(userId, pushDevice.liveActivityToken),
+          },
         }),
     ),
 });
 
-const deleteMovedLiveActivity = SqlSchema.void({
+const findMovedPhone = SqlSchema.findAll({
   Request: Schema.Struct({ ...TokenKeySchema.fields, userId: Schema.String }),
+  Result: PhoneSchema,
   execute: ({ userId, token, environment }) =>
     Database.use((db) =>
-      db.delete(liveActivity).where(
-        inArray(
-          liveActivity.pushDeviceId,
-          db
-            .select({ id: pushDevice.id })
-            .from(pushDevice)
-            .where(
-              and(
-                eq(pushDevice.environment, environment),
-                eq(pushDevice.token, token),
-                ne(pushDevice.userId, userId),
-              ),
-            ),
-        ),
-      ),
+      db
+        .select(PHONE_COLUMNS)
+        .from(pushDevice)
+        .where(and(atToken({ token, environment }), ne(pushDevice.userId, userId))),
     ),
 });
 
 const deleteOwnDevice = SqlSchema.findAll({
   Request: Schema.Struct({ ...TokenKeySchema.fields, userId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: PhoneSchema,
   execute: ({ userId, token, environment }) =>
     Database.use((db) =>
       db
         .delete(pushDevice)
         .where(ownDevice(userId, { token, environment }))
-        .returning({ id: pushDevice.id }),
+        .returning(PHONE_COLUMNS),
     ),
 });
 
 const deleteDeviceByToken = SqlSchema.findAll({
   Request: TokenKeySchema,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: PhoneSchema,
   execute: ({ token, environment }) =>
     Database.use((db) =>
-      db.delete(pushDevice).where(atToken({ token, environment })).returning({ id: pushDevice.id }),
+      db.delete(pushDevice).where(atToken({ token, environment })).returning(PHONE_COLUMNS),
     ),
 });
 
@@ -222,9 +227,19 @@ export function registerPushDevice(
 
   return Effect.gen(function* () {
     const { token, environment } = registration;
-    yield* deleteMovedLiveActivity({ userId, token, environment });
+    const moved = yield* findMovedPhone({ userId, token, environment });
     const apiVersion = registration.apiVersion ?? null;
     yield* upsertDevice({ userId, ...registration, apiVersion, now: yield* DateTime.nowAsDate });
+    yield* forgetPhones(moved);
+  });
+}
+
+function forgotten(deleted: PushDeviceEffect<readonly OwnedPhone[]>): PushDeviceEffect<boolean> {
+  return Effect.gen(function* () {
+    const phones = yield* deleted;
+    yield* forgetPhones(phones);
+
+    return phones.length > 0;
   });
 }
 
@@ -232,7 +247,7 @@ export function unregisterPushDevice(
   db: MemberDatabase,
   key: PushDeviceToken,
 ): PushDeviceEffect<boolean> {
-  return Effect.map(deleteOwnDevice({ userId: db.userId, ...key }), (rows) => rows.length > 0);
+  return forgotten(deleteOwnDevice({ userId: db.userId, ...key }));
 }
 
 export function listPushDevices(userId: string): PushDeviceEffect<readonly PushDevice[]> {
@@ -240,7 +255,7 @@ export function listPushDevices(userId: string): PushDeviceEffect<readonly PushD
 }
 
 export function deletePushDeviceToken(key: PushDeviceToken): PushDeviceEffect<boolean> {
-  return Effect.map(deleteDeviceByToken(key), (rows) => rows.length > 0);
+  return forgotten(deleteDeviceByToken(key));
 }
 
 export function readPushDeviceStatus(

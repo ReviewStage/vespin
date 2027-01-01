@@ -10,9 +10,12 @@ interface Resting {
 
 function partAsked(
   part: PullRequestPart,
-  { workspaceId, repository, number }: RepositoryPullRequestParams,
+  pullRequest: RepositoryPullRequestParams | undefined,
   { rests }: Resting,
 ) {
+  if (pullRequest === undefined) return undefined;
+  const { workspaceId, repository, number } = pullRequest;
+
   return {
     ids: [workspaceId, repository, String(number)],
     follow: {
@@ -24,14 +27,20 @@ function partAsked(
   } as const;
 }
 
-export function pullRequestQuery(key: RepositoryPullRequestParams, resting: Resting = {}) {
+export function pullRequestQuery(
+  key: RepositoryPullRequestParams | undefined,
+  resting: Resting = {},
+) {
   return liveReadQuery(
     LIVE_READ.REPOSITORY_PULL_REQUEST,
     partAsked(PULL_REQUEST_PART.PULL_REQUEST, key, resting),
   );
 }
 
-export function pullRequestChecksQuery(key: RepositoryPullRequestParams, resting: Resting = {}) {
+export function pullRequestChecksQuery(
+  key: RepositoryPullRequestParams | undefined,
+  resting: Resting = {},
+) {
   return liveReadQuery(
     LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
     partAsked(PULL_REQUEST_PART.CHECKS, key, resting),
@@ -39,7 +48,7 @@ export function pullRequestChecksQuery(key: RepositoryPullRequestParams, resting
 }
 
 export function pullRequestConversationQuery(
-  key: RepositoryPullRequestParams,
+  key: RepositoryPullRequestParams | undefined,
   resting: Resting = {},
 ) {
   return liveReadQuery(
@@ -48,9 +57,22 @@ export function pullRequestConversationQuery(
   );
 }
 
-export function reviewOptionsQuery(key: RepositoryPullRequestParams, resting: Resting = {}) {
+export function reviewOptionsQuery(
+  key: RepositoryPullRequestParams | undefined,
+  resting: Resting = {},
+) {
   return liveReadQuery(
     LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
     partAsked(PULL_REQUEST_PART.REVIEW_OPTIONS, key, resting),
+  );
+}
+
+export function pullRequestPublishedQuery(
+  key: RepositoryPullRequestParams | undefined,
+  resting: Resting = {},
+) {
+  return liveReadQuery(
+    LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
+    partAsked(PULL_REQUEST_PART.PUBLISHED, key, resting),
   );
 }

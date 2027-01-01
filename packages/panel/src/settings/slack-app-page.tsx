@@ -25,6 +25,7 @@ import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   AccountWords,
@@ -46,7 +47,6 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
 import { refusedShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useAgentsPending } from "../task-list-collections.js";
 import { useAgentFace } from "../tasks/use-known-names.js";
@@ -317,7 +317,7 @@ function ManagersGroup({
 }
 
 export function SlackAppPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(workspaceIntegrationsQuery(workspace.id));
   const slack = heldValue(held)?.slack;
   const team = slack?.configured === true ? slack.team : undefined;
 

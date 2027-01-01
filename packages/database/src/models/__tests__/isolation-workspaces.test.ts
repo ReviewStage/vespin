@@ -20,23 +20,18 @@ import {
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { eq, sql } from "drizzle-orm";
-import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
+import { DateTime, Duration, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
-import {
-  type MemberDatabase,
-  memberDb,
-  type OwnedWorkspaceDatabase,
-} from "../../core/scoped-db.js";
+import { Redis } from "../../core/redis.js";
+import { memberDb, type OwnedWorkspaceDatabase } from "../../core/scoped-db.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
   INTEGRATION_ROW_STATUS,
 } from "../../integration-vocabulary.js";
-import { PULL_REQUEST_CHAPTERS_STATUS } from "../../pull-request-chapters-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import {
-  account,
   invitation,
   member,
   member as memberTable,
@@ -58,7 +53,6 @@ import {
   leaveWorkspace,
   openAccount,
   openAgentOnOwnTask,
-  openInstallationWorkspace,
   openPrivateManager,
   openPrivateTask,
   openTaskAgent,
@@ -88,7 +82,6 @@ import {
   clearGitHubApprovalRequest,
   recordGitHubApprovalRequest,
 } from "../github-approval-request-store.js";
-import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
   type InstalledSkillFile,
   type InstalledSkillOwner,
@@ -118,15 +111,6 @@ import {
   setWorkspaceMemberRole,
 } from "../organization-store.js";
 import { parseKeyRing, sealWorkspaceVariable } from "../provider-key-seal.js";
-import {
-  CHAPTER_CLAIM_OUTCOME,
-  type ChapterClaim,
-  type ChapterClaimAnswer,
-  type ChapterGenerationRequest,
-  claimChapterGeneration,
-  finishChapterGeneration,
-  latestPullRequestChapters,
-} from "../pull-request-chapters-store.js";
 import {
   deleteSlackInstallation,
   linkSlackInstallation,
@@ -164,6 +148,7 @@ import {
   setRunActions,
 } from "../workspace-sandbox-script-store.js";
 import {
+  CHOSEN_SANDBOX_VCPUS,
   readWorkspaceSandboxVcpus,
   setWorkspaceSandboxVcpus,
   workspaceSandboxVcpusOf,
@@ -300,6 +285,9 @@ it.layer(getTestDB())(
               assert.deepEqual(yield* requestedAt(grace, acme), Option.some(1_000));
               assert.deepEqual(yield* requestedAt(outsider, acme), Option.none());
               assert.deepEqual(yield* requestedAt(outsider, other), Option.some(undefined));
+
+              yield* clearGitHubApprovalRequest(acme);
+              assert.deepEqual(yield* requestedAt(ada, acme), Option.some(undefined));
             }),
         );
       });
@@ -504,6 +492,125 @@ it.layer(getTestDB())(
         }),
       );
 
+      it.effect("a run naming another workspace's agent is not read", () =>
+        Effect.gen(function* () {
+          const { userId, workspace } = yield* openOwnedWorkspace;
+          const elsewhere = yield* openWorkspace(userId);
+          yield* recordScriptRun({
+            organizationId: workspace,
+            agentId: yield* openAgentOnOwnTask(userId, elsewhere),
+            script: INSTALL,
+            repository: null,
+            exitCode: 0,
+            ranAt: AT,
+          });
+
+          assert.deepEqual(
+            yield* listScriptRuns(yield* workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER)),
+            [],
+          );
+        }),
+      );
+
+      it.effect(
+        "each script keeps its latest run, whatever order runs land in and however the repository is cased, until its agent is deleted",
+        () =>
+          Effect.gen(function* () {
+            const { userId, workspace, agentId } = yield* openOwnedWorkspace;
+            const later = yield* openAgentOnOwnTask(userId, workspace);
+            const owned = yield* workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER);
+            const { SETUP } = CLOUD_SETUP_SCRIPT;
+
+            const ran = (
+              agent: string,
+              repository: string | null,
+              exitCode: number,
+              seconds: number,
+            ) =>
+              recordScriptRun({
+                organizationId: workspace,
+                agentId: agent,
+                script: repository === null ? INSTALL : SETUP,
+                repository,
+                exitCode,
+                ranAt: new Date(AT.getTime() + seconds * 1000),
+              });
+
+            const listed = Effect.map(listScriptRuns(owned), (runs) =>
+              runs
+                .map(({ repository, exitCode, ranAt, agent }) => ({
+                  repository,
+                  exitCode,
+                  seconds: (ranAt.getTime() - AT.getTime()) / 1000,
+                  agentId: agent.id,
+                }))
+                .toSorted((a, b) => (a.repository ?? "").localeCompare(b.repository ?? "")),
+            );
+
+            yield* ran(agentId, null, 1, 0);
+            yield* ran(agentId, null, 2, 0);
+            yield* ran(agentId, "Acme/Relay", 3, 0);
+            yield* ran(later, "acme/relay", 4, 10);
+            yield* ran(agentId, "acme/relay", 5, 5);
+            yield* ran(agentId, "acme/web", 6, 0);
+
+            const install = { repository: null, exitCode: 2, seconds: 0, agentId };
+            const web = { repository: "acme/web", exitCode: 6, seconds: 0, agentId };
+            assert.deepEqual(yield* listed, [
+              install,
+              { repository: "acme/relay", exitCode: 4, seconds: 10, agentId: later },
+              web,
+            ]);
+
+            yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, later)));
+            assert.deepEqual(yield* listed, [install, web]);
+          }),
+      );
+
+      it.effect(
+        "a script's run is forgotten 90 days after its last one, apart from the others",
+        () =>
+          Effect.gen(function* () {
+            const { userId, workspace, agentId } = yield* openOwnedWorkspace;
+            const owned = yield* workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER);
+            const { use } = yield* Redis;
+            const key = `workspace-script-runs:${workspace}`;
+            const stale = `${CLOUD_SETUP_SCRIPT.SETUP}:acme/relay`;
+            const kept = Duration.toSeconds(Duration.days(90));
+
+            const ran = (repository: string | null) =>
+              recordScriptRun({
+                organizationId: workspace,
+                agentId,
+                script: repository === null ? INSTALL : CLOUD_SETUP_SCRIPT.SETUP,
+                repository,
+                exitCode: 0,
+                ranAt: AT,
+              });
+
+            yield* ran(null);
+            yield* ran("acme/relay");
+            yield* use((client) => client.hexpire(key, [INSTALL, stale], 60));
+            yield* ran(null);
+
+            const [renewed = 0, left = 0] = yield* use((client) =>
+              client.httl(key, [INSTALL, stale]),
+            );
+
+            assert.ok(renewed > kept - 60 && renewed <= kept);
+            assert.ok(left <= 60);
+
+            yield* use((client) => client.hpexpireat(key, stale, 1));
+            assert.deepEqual(
+              (yield* listScriptRuns(owned)).map(({ repository }) => repository),
+              [null],
+            );
+
+            yield* use((client) => client.hpexpireat(key, INSTALL, 1));
+            assert.equal(yield* use((client) => client.exists(key)), 0);
+          }),
+      );
+
       it.effect("a member reads no run of an agent on a task they do not see", () =>
         Effect.gen(function* () {
           const starter = yield* openAccount;
@@ -573,6 +680,67 @@ it.layer(getTestDB())(
 
             assert.deepEqual([vcpusOf(acme.workspace.id), vcpusOf(beta.workspace.id)], [4, 2]);
           }),
+      );
+
+      it.effect("is set beside the workspace's other settings, and refuses an unknown size", () =>
+        Effect.gen(function* () {
+          const acme = yield* openAccountWorkspace;
+
+          const settings = Database.use((db) =>
+            db
+              .select({ settings: organization.settings })
+              .from(organization)
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+
+          yield* Database.use((db) =>
+            db
+              .update(organization)
+              .set({ settings: sql`'{"fromANewerBuild":1}'::jsonb` })
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+          yield* setWorkspaceSandboxVcpus(acme, 8, AT);
+
+          const stored = [
+            {
+              settings: {
+                fromANewerBuild: 1,
+                sandboxSize: { vcpus: 8, updatedAt: AT.toISOString() },
+              },
+            },
+          ];
+
+          assert.deepEqual(yield* settings, stored);
+          // @ts-expect-error a size the type refuses still reaches the store from an untyped caller
+          yield* Effect.flip(setWorkspaceSandboxVcpus(acme, 3, AT));
+          assert.deepEqual(yield* settings, stored);
+        }),
+      );
+
+      it.effect("reads a stored size this build does not know as unset", () =>
+        Effect.gen(function* () {
+          const acme = yield* openAccountWorkspace;
+
+          yield* Database.use((db) =>
+            db
+              .update(organization)
+              .set({
+                settings: sql`${JSON.stringify({ sandboxSize: { vcpus: 16, updatedAt: AT.toISOString() } })}::jsonb`,
+              })
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+
+          assert.equal(yield* readWorkspaceSandboxVcpus(acme.workspace.id, 4), 4);
+          assert.deepEqual(
+            yield* Database.use((db) =>
+              db
+                .select({ vcpus: CHOSEN_SANDBOX_VCPUS })
+                .from(organization)
+                .where(eq(organization.id, acme.workspace.id)),
+            ),
+            [{ vcpus: null }],
+          );
+        }),
       );
     });
 
@@ -1289,69 +1457,6 @@ it.layer(getTestDB())(
       );
     });
 
-    describe("the pull request chapters store", () => {
-      const AT = Date.UTC(2026, 9, 19, 12);
-      const at = (minutes: number) => new Date(AT + minutes * 60_000);
-
-      const REPOSITORY = "acme/widgets";
-      const NUMBER = 42;
-      const BASE = "b".repeat(40);
-      const HEAD = "1".repeat(40);
-      const MODEL = "test-model";
-      const CHAPTERS = { chapters: [{ title: "Synthetic chapter" }] };
-
-      const openPullRequest = Effect.gen(function* () {
-        const requestedBy = yield* openAccount;
-        const organizationId = yield* openWorkspace(requestedBy);
-
-        const generate = (now: Date, headSha: string = HEAD): ChapterGenerationRequest => ({
-          organizationId,
-          repository: REPOSITORY,
-          pullRequestNumber: NUMBER,
-          baseSha: BASE,
-          headSha,
-          now,
-        });
-
-        return { organizationId, db: yield* memberDb(requestedBy), generate };
-      });
-
-      const claimedOf = (answer: ChapterClaimAnswer): ChapterClaim => {
-        assert.equal(answer.outcome, CHAPTER_CLAIM_OUTCOME.CLAIMED);
-        assert.ok(answer.outcome === CHAPTER_CLAIM_OUTCOME.CLAIMED);
-
-        return answer.claim;
-      };
-
-      it.effect("a member claims and reads their own workspace's chapters and no other's", () =>
-        Effect.gen(function* () {
-          const one = yield* openPullRequest;
-          const other = yield* openPullRequest;
-          const claim = claimedOf(yield* claimChapterGeneration(one.db, one.generate(at(0))));
-          yield* finishChapterGeneration(claim, { model: MODEL, chapters: CHAPTERS, now: at(1) });
-
-          const latest = (db: MemberDatabase) =>
-            latestPullRequestChapters(db, one.organizationId, REPOSITORY, NUMBER);
-
-          const taken = yield* claimChapterGeneration(other.db, one.generate(at(20)));
-
-          const ownClaim = claimedOf(
-            yield* claimChapterGeneration(other.db, other.generate(at(1))),
-          );
-
-          const kept = Option.getOrThrow(yield* latest(one.db));
-
-          assert.equal(taken.outcome, CHAPTER_CLAIM_OUTCOME.NOT_REACHED);
-          assert.ok(Option.isNone(yield* latest(other.db)));
-          assert.notEqual(ownClaim.id, claim.id, "each workspace keeps a row of its own");
-          assert.deepEqual(
-            [kept.status, kept.chapters],
-            [PULL_REQUEST_CHAPTERS_STATUS.READY, CHAPTERS],
-          );
-        }),
-      );
-    });
-
     describe("a member's Chief of Staff", () => {
       const CHOICE = {
         model: "anthropic/claude-opus-5.5",
@@ -1902,47 +2007,6 @@ it.layer(getTestDB())(
             }),
         );
       });
-    });
-
-    describe("the GitHub mention store", () => {
-      const openLinkedAccount = (githubUserId: string) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-          const id = `user-${randomUUID()}`;
-          yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-          yield* db.insert(account).values({
-            id: randomUUID(),
-            accountId: githubUserId,
-            providerId: "github",
-            userId: id,
-            updatedAt: new Date(),
-          });
-
-          return id;
-        });
-
-      const installationOf = (seed: number) => ({
-        installationId: seed,
-        accountId: seed + 1,
-        accountLogin: `acme-${seed}`,
-      });
-
-      it.effect(
-        "a mention is read in the installation's own workspace, as its own member alone",
-        () =>
-          Effect.gen(function* () {
-            const writer = yield* openLinkedAccount("9001");
-            const outsider = yield* openLinkedAccount("9002");
-            const ours = yield* openInstallationWorkspace(writer, installationOf(71_001));
-            const theirs = yield* openInstallationWorkspace(outsider, installationOf(71_011));
-
-            assert.deepEqual(yield* githubMentionWorkspace(71_001), Option.some(ours));
-            assert.deepEqual(yield* githubMentionMember(ours, "9001"), Option.some(writer));
-            assert.deepEqual(yield* githubMentionMember(ours, "9002"), Option.none());
-            yield* joinWorkspace(theirs, writer);
-            assert.deepEqual(yield* githubMentionMember(theirs, "9001"), Option.some(writer));
-          }),
-      );
     });
   },
 );

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { childConversationId } from "@repo/database/models/ids";
-import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
+import { agentTable } from "@repo/database/schemas/agent";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { createTask, openRunningTurn, openTaskAgent } from "@repo/database/testing";
@@ -45,12 +45,7 @@ const openOwnerlessAgent = Effect.gen(function* () {
     userId,
     kind: CONVERSATION_KIND.CHILD,
     parentConversationId: conversationId,
-  });
-  yield* db.insert(agentDelegationTable).values({
-    childConversationId: workerId,
-    callId: WORKER_CALL,
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
+    delegation: { callId: WORKER_CALL, model: "anthropic/claude-opus-5.5", effort: "high" },
   });
   const both = [conversationId, workerId];
 

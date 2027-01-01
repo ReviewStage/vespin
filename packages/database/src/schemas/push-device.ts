@@ -24,6 +24,8 @@ export const pushDevice = pgTable(
     lastDeliveredAt: timestamptz("last_delivered_at"),
     failingSince: timestamptz("failing_since"),
     failureReason: text("failure_reason"),
+    liveActivityStartToken: text("live_activity_start_token"),
+    liveActivityToken: text("live_activity_token"),
   },
   (table) => [
     uniqueIndex("push_device_environment_token").on(table.environment, table.token),

@@ -18,7 +18,7 @@ import {
   type DiscordSettings,
   discordServerOver,
 } from "../discord/discord-server.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import type { HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { liveProcedures } from "../live/live-procedures.js";
@@ -172,7 +172,7 @@ export const askTask = (options: {
     return { status: response.status, body };
   });
 
-export const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
+export const KEYED_ENVIRONMENT: HostedEnvironmentValues = {
   ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
 };
@@ -195,7 +195,6 @@ export const askHeld = (
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
       Layer.succeed(WithheldHealedAt, withheldHealedAt),
-      Layer.succeed(HostedEnvironment, noHostedEnvironment),
     );
 
     const procedures = liveProcedures({

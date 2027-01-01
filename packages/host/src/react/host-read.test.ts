@@ -1,17 +1,25 @@
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
+import type { HeldTask } from "@repo/features/tasks-view";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement, type ReactElement } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AppHostRead } from "../app-state.js";
+import { afterEach, assert, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import type { AppHostRead, AppStateSnapshot } from "../app-state.js";
+import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
-import { HELD_STANDING } from "../held-read.js";
+import type { ActPortClient } from "../contract/index.js";
+import { HELD_STANDING, type HeldRead } from "../held-read.js";
+import type { KeptNowRead } from "../kept-now.js";
 import type { HostReadTransport, ShellState } from "../read-transport.js";
 import { windowRows } from "../read-window.js";
 import { taskListFollowing } from "../task-list-following.js";
 import { TEST_RUN } from "../testing/app-state.js";
 import {
+  HostDataProvider,
   HostReadProvider,
+  heldTaskQuery,
   laterQuery,
   useGroupRows,
   useRead,
@@ -59,15 +67,30 @@ function source<Value>(first: Value) {
   };
 }
 
-function standing() {
+const EMPTY: AppStateSnapshot = {
+  ...initialAppState(TEST_RUN, false, []),
+  window: { fullScreen: false },
+  version: 1,
+};
+
+function signedIn(id: string): AppStateSnapshot["account"] {
+  return { status: ACCOUNT_STATUS.SIGNED_IN, id, email: `${id}@example.com`, provider: "github" };
+}
+
+const UNUSED_QUERIES_STAY = 1000;
+
+function standing(keptNow?: KeptNowRead) {
+  const appState = appStateStore((tell) => tell());
+  appState.write({ ...EMPTY, account: signedIn("dana") });
   const retries: PromiseWithResolvers<void>[] = [];
   const shell = source<ShellState>(initialAppState(TEST_RUN, false, []));
   const later = source<AppHostRead<never[]> | undefined>(undefined);
+  const task = source<AppHostRead<HeldTask> | undefined>(undefined);
   const asked = vi.fn<(...call: Parameters<HostReadTransport["liveRead"]>) => void>();
   const following = taskListFollowing();
 
   const transport: HostReadTransport = {
-    // SAFETY: these screens ask for the Later list alone, whose rows `later` holds.
+    // SAFETY: these screens ask for the Later list or a held task, whose rows `later` and `task` hold.
     liveRead: ((...call: Parameters<HostReadTransport["liveRead"]>) => {
       asked(...call);
 
@@ -78,7 +101,7 @@ function standing() {
         return asking.promise;
       };
 
-      return { ...later, retry };
+      return { ...(call[0] === LIVE_READ.HELD_TASK ? task : later), retry };
     }) as HostReadTransport["liveRead"],
     taskList: following.collections,
     // SAFETY: no screen here reads the Inbox's rows.
@@ -86,13 +109,26 @@ function standing() {
     shell,
   };
 
+  const data = {
+    client: new QueryClient({ defaultOptions: { queries: { gcTime: UNUSED_QUERIES_STAY } } }),
+    // SAFETY: a transport read opens its own follow, so no screen here acts.
+    acts: {} as ActPortClient,
+    follows: () => () => undefined,
+    appState,
+    taskList: following.collections,
+    keptNow,
+  };
+
   return {
+    appState,
     asked,
     following,
     later,
     retries,
     shell,
-    within: (child: ReactElement) => createElement(HostReadProvider, { transport }, child),
+    task,
+    within: (child: ReactElement) =>
+      createElement(HostDataProvider, data, createElement(HostReadProvider, { transport }, child)),
   };
 }
 
@@ -162,6 +198,85 @@ it("follows a live read while drawn, across redraws, and tells its latest retry 
   draw(host.within(createElement(Reader, { accountId: undefined })));
   expect(host.later.listeners.size).toBe(0);
   expect(live?.held).toEqual({ standing: HELD_STANDING.NEVER });
+});
+
+const taskRows = (name: string): HeldTask => ({
+  task: {
+    id: "task-1",
+    workspaceId: "workspace-1",
+    name,
+    createdAt: 1,
+    updatedAt: 2,
+    repository: null,
+    description: { body: "Send the invites.", assumptions: [] },
+  },
+});
+
+function taskReader() {
+  const plain: HeldRead<HeldTask>[] = [];
+  const live: HeldRead<HeldTask>[] = [];
+
+  function Reader({ taskId }: { readonly taskId: string }) {
+    plain.push(useRead(heldTaskQuery(taskId)));
+    live.push(useTransportLiveRead(heldTaskQuery(taskId)).held);
+
+    return null;
+  }
+
+  return { plain, live, read: (taskId: string) => createElement(Reader, { taskId }) };
+}
+
+it("draws the rows this device kept on the first frame, until the live read or another account", () => {
+  const kept = taskRows("Kept");
+
+  const host = standing((state) =>
+    state.account.status === ACCOUNT_STATUS.SIGNED_IN && state.account.id === "dana"
+      ? { ...state, [LIVE_READ.HELD_TASK]: { "task-1": { rows: kept, kept: true } } }
+      : state,
+  );
+
+  const { plain, live, read } = taskReader();
+  const keptRead = { standing: HELD_STANDING.KEPT, value: kept };
+  draw(host.within(read("task-1")));
+  expect([plain[0], live[0]]).toEqual([keptRead, keptRead]);
+
+  draw(host.within(read("task-2")));
+  expect(plain.at(-1)).toEqual({ standing: HELD_STANDING.NEVER });
+
+  draw(host.within(read("task-1")));
+  expect(plain.at(-1)).toEqual(keptRead);
+  act(() => host.appState.write({ ...EMPTY, version: 2, account: signedIn("sam") }));
+  expect([plain.at(-1), live.at(-1)]).toEqual(Array(2).fill({ standing: HELD_STANDING.NEVER }));
+
+  act(() => host.appState.write({ ...EMPTY, version: 3, account: signedIn("dana") }));
+  expect(plain.at(-1)).toEqual(keptRead);
+  act(() => host.task.write({ rows: taskRows("Live") }));
+  const liveRead = { standing: HELD_STANDING.LIVE, value: taskRows("Live") };
+  expect([plain.at(-1), live.at(-1)]).toEqual([liveRead, liveRead]);
+
+  act(() => host.task.write(undefined));
+  expect(plain.at(-1)).toEqual({ standing: HELD_STANDING.NEVER });
+});
+
+it("hands back the task rows it drew before, once the read is reset and laid anew unchanged", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const host = standing();
+  const { plain, live, read } = taskReader();
+  host.task.write({ rows: taskRows("Invite links") });
+  draw(host.within(read("task-1")));
+  const first = plain.at(-1);
+  assert(first !== undefined && "value" in first);
+
+  act(() => host.task.write(undefined));
+  expect(plain.at(-1)).toEqual({ standing: HELD_STANDING.NEVER });
+  act(() => vi.advanceTimersByTime(2 * UNUSED_QUERIES_STAY));
+  act(() => host.task.write({ rows: taskRows("Invite links") }));
+
+  for (const again of [plain.at(-1), live.at(-1)]) {
+    assert(again !== undefined && "value" in again);
+    expect(again.value).toBe(first.value);
+  }
 });
 
 it("draws the task list's rows by key, by keys, and by group", () => {

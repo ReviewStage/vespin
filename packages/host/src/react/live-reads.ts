@@ -44,13 +44,13 @@ interface Seed<Slice> {
   readonly kept: Slice | undefined;
 }
 
-export function useKeptFirst<Slice>(
+function useKeptUntilLive<Slice>(
   query: LiveReadQuery<LiveReadName>,
   select: SelectSlice<Slice>,
+  live: Slice | undefined,
 ): Slice | undefined {
   const { appState, keptNow } = useHostData();
   const accountKey = useAccountKey();
-  const live = useAppState(select);
   const { key } = query;
 
   const seedOf = (): Seed<Slice> => {
@@ -77,6 +77,13 @@ export function useKeptFirst<Slice>(
   if (seed !== held) hold(seed);
 
   return live ?? seed.kept;
+}
+
+export function useKeptFirst<Slice>(
+  query: LiveReadQuery<LiveReadName>,
+  select: SelectSlice<Slice>,
+): Slice | undefined {
+  return useKeptUntilLive(query, select, useAppState(select));
 }
 
 const KEPT_ACROSS_RESET: ReadonlySet<LiveReadName> = new Set([LIVE_READ.HELD_TASK]);
@@ -122,6 +129,19 @@ function useSameRows<Read extends LiveReadName>(
   return same;
 }
 
+function useSelectHeld<Read extends LiveReadName>(query: LiveReadQuery<Read>) {
+  return useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]);
+}
+
+export function useHeldOver<Read extends LiveReadName>(
+  query: LiveReadQuery<Read>,
+  live: AppHostRead<AppHostReads[Read]> | undefined,
+): HeldRead<AppHostReads[Read]> {
+  const data = useSameRows(query, useKeptUntilLive(query, useSelectHeld(query), live));
+
+  return useMemo(() => heldRead(data), [data]);
+}
+
 export function useFollowHold(): (query: LiveReadQuery<LiveReadName>) => () => void {
   const { acts, holdFollow } = useHostData();
   const accountKey = useAccountKey();
@@ -158,12 +178,11 @@ export function useHeld<Read extends LiveReadName>(
 ): HeldRead<AppHostReads[Read]> {
   const hold = useFollowHold();
   const query = useSameQuery(asked);
-  const select = useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]);
-  const data = useSameRows(query, useKeptFirst(query, select));
+  const held = useHeldOver(query, useAppState(useSelectHeld(query)));
 
   useEffect(() => hold(query), [hold, query]);
 
-  return useMemo(() => heldRead(data), [data]);
+  return held;
 }
 
 export interface LiveReadHeld<Rows> {
@@ -194,8 +213,7 @@ export function useLiveRead<Read extends LiveReadName>(
   return { held, retry, retrying };
 }
 
-function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
-  const hold = useFollowHold();
+export function useHeldBeforeReleased(holdAll: () => readonly (() => void)[]): void {
   const releases = useRef<readonly (() => void)[]>([]);
 
   const holdThenRelease = useCallback((next: readonly (() => void)[]) => {
@@ -203,11 +221,14 @@ function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
     releases.current = next;
   }, []);
 
-  useEffect(
-    () => holdThenRelease(queries.map((query) => hold(query))),
-    [hold, holdThenRelease, queries],
-  );
+  useEffect(() => holdThenRelease(holdAll()), [holdAll, holdThenRelease]);
   useEffect(() => () => holdThenRelease([]), [holdThenRelease]);
+}
+
+function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
+  const hold = useFollowHold();
+
+  useHeldBeforeReleased(useCallback(() => queries.map((query) => hold(query)), [hold, queries]));
 }
 
 export function useHeldList<Read extends LiveReadName>(

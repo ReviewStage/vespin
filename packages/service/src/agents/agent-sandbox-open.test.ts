@@ -19,12 +19,17 @@ import {
   sessionSnapshotTakingOf,
   takingSessionSandboxes,
 } from "@repo/database/models/agent-session-sandboxes";
-import { SESSION_CLAIM } from "@repo/database/models/session-claims";
-import { sessionClaimTable } from "@repo/database/schemas";
+import { evictSessionClaim, SESSION_CLAIM } from "@repo/database/models/session-claims";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  holdSessionElsewhere,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   PUT_AWAY,
@@ -76,8 +81,6 @@ import { homeOf } from "./sandbox-home.js";
 const PRODUCTION = memorySandbox().service;
 
 const PROVIDER_ID = "sb_fixture0123";
-
-const HELD_ELSEWHERE_UNTIL = new Date("2100-01-01T00:00:00Z");
 
 const inProduction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.provideService(effect, SandboxRegistry, sandboxRegistryOver(PRODUCTION));
@@ -444,11 +447,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
   it.effect("opens nothing while another holds its session's claim", () =>
     Effect.gen(function* () {
       const { sessionId, agentId } = yield* openRecordedSandbox;
-      yield* Database.use((db) =>
-        db
-          .insert(sessionClaimTable)
-          .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
-      );
+      yield* holdSessionElsewhere(sessionId);
       const sandboxes = memorySandbox();
 
       const opening = yield* Effect.forkChild(
@@ -866,11 +865,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const { sessionId, name } = yield* openRecordedSandbox;
         const sandboxes = memorySandbox(hooks);
         sandboxes.stand({ name });
-        yield* Database.use((db) =>
-          db
-            .insert(sessionClaimTable)
-            .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
-        );
+        yield* holdSessionElsewhere(sessionId);
 
         const putting = yield* Effect.forkChild(Effect.exit(putAway(sandboxes, sessionId, name)));
 
@@ -1331,11 +1326,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const taken = yield* takenUnrecorded(sandboxes, sessionId, resumed.name);
         const home = homeOf(sandboxes.service);
 
-        yield* Database.use((db) =>
-          db
-            .insert(sessionClaimTable)
-            .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
-        );
+        yield* holdSessionElsewhere(sessionId);
 
         const opening = yield* Effect.forkChild(
           openAgentSandbox(of).pipe(
@@ -1347,9 +1338,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         yield* TestClock.adjust(Duration.times(SESSION_CLAIM.POLL, 4));
         const markedWhileHeld = yield* sessionSnapshotTakingOf(sessionId, home);
 
-        yield* Database.use((db) =>
-          db.delete(sessionClaimTable).where(eq(sessionClaimTable.sessionId, sessionId)),
-        );
+        yield* evictSessionClaim(sessionId);
 
         while (opening.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
         const { sandbox } = yield* Fiber.join(opening);

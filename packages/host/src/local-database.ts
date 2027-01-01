@@ -31,6 +31,8 @@ import {
   keptRowsStatements,
   META_ROWS,
   MIGRATED,
+  OUTBOX_COLUMNS,
+  outboxColumnsAdded,
   ROWS_OF_OTHER_KINDS,
   UNSIZED_HELD_READS_GONE,
   USER_VERSION,
@@ -102,6 +104,7 @@ export interface LocalDatabaseConnection {
 export interface AccountDatabase {
   readonly sql: AccountSql;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
+  readonly parking?: Parking | undefined;
   readonly close: () => Promise<void>;
 }
 
@@ -149,6 +152,7 @@ export const keepsInboxWords = (kept: KeptKinds) =>
 
 export interface AccountDatabaseDriver {
   readonly chosen: () => Promise<boolean>;
+  readonly replacesLocal?: true;
   readonly open: (file: string) => Promise<AccountDatabase>;
 }
 
@@ -223,13 +227,6 @@ export const filePlaced = Effect.fnUntraced(function* (file: string) {
   yield* fileSystem.chmod(file, FILE_MODE);
 });
 
-function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
-  const columns = connection.prepare("PRAGMA table_info(outbox)").all();
-
-  if (!columns.some((column) => column.name === "kept_at"))
-    connection.exec("ALTER TABLE outbox ADD COLUMN kept_at INTEGER;");
-}
-
 function unsizedHeldReadSized(connection: LocalDatabaseConnection): void {
   const columns = connection.prepare("PRAGMA table_info(held_read)").all();
 
@@ -286,7 +283,9 @@ function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void
 
     if (!migrated) {
       connection.exec(UNSIZED_HELD_READS_GONE);
-      outboxKeptAtAdded(connection);
+
+      for (const { sql } of outboxColumnsAdded(connection.prepare(OUTBOX_COLUMNS).all()))
+        connection.exec(sql);
       connection.exec(MIGRATED);
     }
 
@@ -522,6 +521,7 @@ export const followedAway = Effect.fnUntraced(function* (
 export const openKeptCollections = Effect.fn("host/openKeptCollections")(function* (
   stateRoot: string,
   accountId: string,
+  beside?: Parking,
 ): Effect.fn.Return<
   KeptCollections | undefined,
   LocalDatabaseFailed,
@@ -553,7 +553,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },
   );
 
-  return yield* followedAway(kept, away);
+  return yield* followedAway({ ...kept, parking: parkingOver([kept.parking, beside]) }, away);
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (

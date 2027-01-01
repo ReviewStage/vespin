@@ -15,4 +15,7 @@ export { linkNetworkWatch, serviceReachLayer } from "./network-watch.js";
 
 export { createOperatorClient, type OperatorClient } from "./operator-client.js";
 
+/** @public */
+export { portTransport } from "./port-transport.js";
+
 export { linkSessionReload } from "./session-reload.js";

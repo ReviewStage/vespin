@@ -1,6 +1,7 @@
 import type { SqlStatement } from "@repo/host/account-sql";
 import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
+import { TASK_SETTLED } from "@repo/wire/tasks";
 
 interface CachedTable {
   readonly name: string;
@@ -18,25 +19,7 @@ export const META_TABLE = `CREATE TABLE IF NOT EXISTS meta (
 
 export const STORED_VERSIONS = "SELECT key, value FROM meta";
 
-const DURABLE_TABLES = `
-CREATE TABLE IF NOT EXISTS outbox (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL,
-  kept_at INTEGER,
-  trace_parent TEXT,
-  baggage TEXT
-);
-CREATE TABLE IF NOT EXISTS refused (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  entry TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS drafts (
-  task_id TEXT PRIMARY KEY,
-  taken_at INTEGER,
-  payload TEXT NOT NULL
-) WITHOUT ROWID;`;
+const HELD_READ_IN_ORDER = "CREATE INDEX IF NOT EXISTS idx_held_read_lru ON held_read (at)";
 
 const CURSORS_TABLE: CachedTable = {
   name: "sync_cursors",
@@ -51,11 +34,18 @@ CREATE TABLE sync_cursors (
 ) WITHOUT ROWID;`,
 };
 
+const SETTLED = TASK_SETTLED.map((status) => `'${status}'`).join(", ");
+
+const WORKS_FOR_ADDED = `INSERT INTO agent_works_for (user_id, created_at, agent_id)
+  SELECT DISTINCT value, new.created_at, new.id
+  FROM json_each(ifnull(json_extract(new.payload, '$.worksFor'), json_array(new.started_by_user_id)))
+  WHERE new.archived_at IS NULL AND value IS NOT NULL;`;
+
 const CACHED_TABLES: readonly CachedTable[] = [
   CURSORS_TABLE,
   {
     name: "tasks",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE tasks (
   id TEXT PRIMARY KEY,
@@ -63,13 +53,12 @@ CREATE TABLE tasks (
   parent_task_id TEXT,
   number INTEGER,
   status TEXT,
-  is_settled INTEGER NOT NULL DEFAULT 0,
+  is_settled INTEGER NOT NULL GENERATED ALWAYS AS (ifnull(status IN (${SETTLED}), 0)) STORED,
   pinned_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   owner_id TEXT,
   assignee_user_id TEXT,
-  created_by_user_id TEXT,
   origin_agent_id TEXT,
   manager_agent_id TEXT,
   from_message_agent_id TEXT,
@@ -77,24 +66,27 @@ CREATE TABLE tasks (
   payload TEXT NOT NULL
 );
 CREATE INDEX idx_tasks_ws_open ON tasks (workspace_id, is_settled, created_at DESC, id DESC);
-CREATE INDEX idx_tasks_ws_pinned ON tasks (workspace_id, pinned_at, id) WHERE pinned_at IS NOT NULL;
+CREATE INDEX idx_tasks_ws_pinned ON tasks (workspace_id, created_at DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_tasks_ws_updated ON tasks (workspace_id, updated_at DESC, id DESC);
 CREATE INDEX idx_tasks_parent ON tasks (parent_task_id, created_at DESC, id DESC) WHERE parent_task_id IS NOT NULL;
-CREATE INDEX idx_tasks_number ON tasks (number) WHERE number IS NOT NULL;
-CREATE INDEX idx_tasks_origin_agent ON tasks (workspace_id, origin_agent_id) WHERE origin_agent_id IS NOT NULL;
-CREATE INDEX idx_tasks_manager_agent ON tasks (workspace_id, manager_agent_id) WHERE manager_agent_id IS NOT NULL;
-CREATE INDEX idx_tasks_from_mgr ON tasks (from_message_agent_id) WHERE from_message_agent_id IS NOT NULL;`,
+CREATE INDEX idx_tasks_created ON tasks (created_at DESC, id DESC);
+CREATE INDEX idx_tasks_number ON tasks (number, created_at DESC, id DESC) WHERE number IS NOT NULL;
+CREATE INDEX idx_tasks_assignee ON tasks (assignee_user_id, created_at DESC, id DESC) WHERE assignee_user_id IS NOT NULL;
+CREATE INDEX idx_tasks_owner ON tasks (owner_id, created_at DESC, id DESC) WHERE owner_id IS NOT NULL;
+CREATE INDEX idx_tasks_origin_agent ON tasks (origin_agent_id, created_at DESC, id DESC) WHERE origin_agent_id IS NOT NULL;
+CREATE INDEX idx_tasks_manager_agent ON tasks (manager_agent_id, created_at DESC, id DESC) WHERE manager_agent_id IS NOT NULL;
+CREATE INDEX idx_tasks_from_mgr ON tasks (from_message_agent_id, created_at DESC, id DESC) WHERE from_message_agent_id IS NOT NULL;`,
   },
   {
     name: "agents",
-    version: 1,
+    version: 2,
     derived: ["agent_works_for"],
     create: `
 CREATE TABLE agents (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
   task_id TEXT,
-  kind TEXT NOT NULL,
+  kind TEXT,
   archived_at INTEGER,
   pinned_at INTEGER,
   created_at INTEGER NOT NULL,
@@ -107,35 +99,46 @@ CREATE TABLE agents (
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
+CREATE INDEX idx_agents_created ON agents (created_at, id);
+CREATE INDEX idx_agents_ws_created ON agents (workspace_id, created_at, id);
 CREATE INDEX idx_agents_ws_active ON agents (workspace_id, archived_at, created_at, id);
 CREATE INDEX idx_agents_task ON agents (task_id, created_at, id) WHERE task_id IS NOT NULL;
 CREATE INDEX idx_agents_ws_kind ON agents (workspace_id, kind, archived_at, created_at, id);
 CREATE INDEX idx_agents_pinned ON agents (pinned_at, id) WHERE pinned_at IS NOT NULL AND archived_at IS NULL;
-CREATE INDEX idx_agents_started_by ON agents (started_by_agent_id) WHERE started_by_agent_id IS NOT NULL AND archived_at IS NULL;
+CREATE INDEX idx_agents_started_by ON agents (started_by_agent_id, created_at, id) WHERE started_by_agent_id IS NOT NULL AND archived_at IS NULL;
 CREATE INDEX idx_agents_started_from ON agents (started_from_agent_id, created_at, id) WHERE started_from_agent_id IS NOT NULL;
-CREATE INDEX idx_agents_from_mgr ON agents (from_message_agent_id) WHERE from_message_agent_id IS NOT NULL;
+CREATE INDEX idx_agents_from_mgr ON agents (from_message_agent_id, created_at, id) WHERE from_message_agent_id IS NOT NULL;
 CREATE TABLE agent_works_for (
   user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
   agent_id TEXT NOT NULL,
-  workspace_id TEXT NOT NULL,
-  PRIMARY KEY (user_id, agent_id)
-) WITHOUT ROWID;`,
+  PRIMARY KEY (user_id, created_at, agent_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_agent_works_for_agent ON agent_works_for (agent_id);
+CREATE TRIGGER agent_works_for_added AFTER INSERT ON agents BEGIN
+  ${WORKS_FOR_ADDED}
+END;
+CREATE TRIGGER agent_works_for_removed AFTER DELETE ON agents BEGIN
+  DELETE FROM agent_works_for WHERE agent_id = old.id;
+END;
+CREATE TRIGGER agent_works_for_changed AFTER UPDATE ON agents BEGIN
+  DELETE FROM agent_works_for WHERE agent_id = old.id;
+  ${WORKS_FOR_ADDED}
+END;`,
   },
   {
     name: "inbox_threads",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE inbox_threads (
   id TEXT PRIMARY KEY,
-  workspace_id TEXT NOT NULL,
   agent_id TEXT,
   task_id TEXT,
   status TEXT NOT NULL,
-  unread INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER,
   remind_at INTEGER,
   needs_attention INTEGER GENERATED ALWAYS AS (status = 'open' OR unread = 1 OR remind_at IS NOT NULL) STORED,
   updated_at INTEGER NOT NULL,
-  touched INTEGER NOT NULL,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
@@ -178,7 +181,7 @@ END;`,
   },
   {
     name: "messages",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE messages (
   id TEXT PRIMARY KEY,
@@ -190,15 +193,17 @@ CREATE TABLE messages (
   top_level INTEGER NOT NULL DEFAULT 0,
   seq INTEGER NOT NULL,
   client_key TEXT,
+  pinned_at INTEGER,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_msg_chat_top ON messages (agent_id, top_level, seq DESC) WHERE agent_id IS NOT NULL;
-CREATE INDEX idx_msg_chat_id ON messages (agent_id, chat_id, seq DESC) WHERE chat_id IS NOT NULL;
-CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC) WHERE thread_root IS NOT NULL;
-CREATE INDEX idx_msg_item ON messages (item_id, seq DESC) WHERE item_id IS NOT NULL;
-CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, item_id) WHERE item_agent_id IS NOT NULL;
-CREATE INDEX idx_msg_unsequenced ON messages (seq, item_id) WHERE seq = ${UNSEQUENCED};
+CREATE INDEX idx_msg_chat_top ON messages (agent_id, top_level, seq DESC, id DESC) WHERE agent_id IS NOT NULL;
+CREATE INDEX idx_msg_chat_id ON messages (agent_id, chat_id, seq DESC, id DESC) WHERE chat_id IS NOT NULL;
+CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC, id DESC) WHERE thread_root IS NOT NULL;
+CREATE INDEX idx_msg_item ON messages (item_id, seq DESC, id DESC) WHERE item_id IS NOT NULL;
+CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, seq DESC, id DESC) WHERE item_agent_id IS NOT NULL;
+CREATE INDEX idx_msg_unsequenced ON messages (seq DESC, id DESC) WHERE seq = ${UNSEQUENCED} AND item_id IS NOT NULL;
+CREATE INDEX idx_msg_pinned ON messages (agent_id, seq DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT NULL;`,
   },
   {
@@ -206,28 +211,14 @@ CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT
     version: 1,
     create: `
 CREATE TABLE manager_threads (
-  root_message_id TEXT PRIMARY KEY,
+  id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL,
   latest_seq INTEGER NOT NULL,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_mgr_threads_latest ON manager_threads (latest_seq DESC, root_message_id);
-CREATE INDEX idx_mgr_threads_agent ON manager_threads (agent_id, latest_seq DESC, root_message_id);`,
-  },
-  {
-    name: "manager_pins",
-    version: 1,
-    create: `
-CREATE TABLE manager_pins (
-  id TEXT PRIMARY KEY,
-  agent_id TEXT NOT NULL,
-  pinned_at INTEGER NOT NULL,
-  root_seq INTEGER NOT NULL,
-  taken_at INTEGER,
-  payload TEXT NOT NULL
-);
-CREATE INDEX idx_mgr_pins_agent ON manager_pins (agent_id, pinned_at DESC, root_seq DESC);`,
+CREATE INDEX idx_mgr_threads_latest ON manager_threads (latest_seq DESC, id DESC);
+CREATE INDEX idx_mgr_threads_agent ON manager_threads (agent_id, latest_seq DESC, id DESC);`,
   },
   {
     name: "turns",
@@ -241,14 +232,14 @@ CREATE TABLE turns (
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_turns_transcript ON turns (agent_id, call, seq DESC);`,
+CREATE INDEX idx_turns_transcript ON turns (agent_id, call, seq DESC, id DESC);`,
   },
   {
     name: "transcript_heads",
     version: 1,
     create: `
 CREATE TABLE transcript_heads (
-  agent_id TEXT PRIMARY KEY,
+  id TEXT PRIMARY KEY,
   taken_at INTEGER,
   payload TEXT NOT NULL
 ) WITHOUT ROWID;`,
@@ -265,56 +256,43 @@ CREATE TABLE task_records (
   },
   {
     name: "comment_threads",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE comment_threads (
   id TEXT PRIMARY KEY,
-  task_id TEXT NOT NULL,
+  task_id TEXT,
   page_id TEXT,
+  created_at INTEGER NOT NULL,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_comments_task ON comment_threads (task_id) WHERE page_id IS NULL;
-CREATE INDEX idx_comments_page ON comment_threads (page_id) WHERE page_id IS NOT NULL;`,
+CREATE INDEX idx_comments_task ON comment_threads (task_id, created_at, id) WHERE page_id IS NULL;
+CREATE INDEX idx_comments_page ON comment_threads (page_id, created_at, id) WHERE page_id IS NOT NULL;`,
   },
   {
     name: "pages",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE pages (
   id TEXT PRIMARY KEY,
   task_id TEXT,
   agent_id TEXT,
+  at INTEGER NOT NULL,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_pages_task ON pages (task_id) WHERE task_id IS NOT NULL;
-CREATE INDEX idx_pages_agent ON pages (agent_id) WHERE agent_id IS NOT NULL;`,
+CREATE INDEX idx_pages_task ON pages (task_id, at DESC, id DESC) WHERE task_id IS NOT NULL;
+CREATE INDEX idx_pages_agent ON pages (agent_id, at DESC, id DESC) WHERE agent_id IS NOT NULL;`,
   },
   {
     name: "revisions",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE revisions (
-  task_id TEXT PRIMARY KEY,
+  id TEXT PRIMARY KEY,
   taken_at INTEGER,
   payload TEXT NOT NULL
 ) WITHOUT ROWID;`,
-  },
-  {
-    name: "held_read",
-    version: 1,
-    create: `
-CREATE TABLE held_read (
-  read TEXT NOT NULL,
-  key TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  at INTEGER NOT NULL,
-  size INTEGER NOT NULL DEFAULT 0,
-  json TEXT NOT NULL,
-  PRIMARY KEY (read, key)
-) WITHOUT ROWID;
-CREATE INDEX idx_held_read_lru ON held_read (at);`,
   },
 ];
 
@@ -337,7 +315,7 @@ export function schemaStatements(meta: readonly SqliteRow[]): readonly SqlStatem
     ({ name, version }) => stored.get(`${VERSION_KEY_PREFIX}${name}`) !== String(version),
   );
 
-  return [{ sql: DURABLE_TABLES }, ...stale.flatMap(recreated)];
+  return [{ sql: HELD_READ_IN_ORDER }, ...stale.flatMap(recreated)];
 }
 
 const ROW_KEY = {
@@ -346,15 +324,13 @@ const ROW_KEY = {
   inbox_threads: "id",
   inbox_messages: "id",
   messages: "id",
-  manager_threads: "root_message_id",
-  manager_pins: "id",
+  manager_threads: "id",
   turns: "id",
-  transcript_heads: "agent_id",
+  transcript_heads: "id",
   task_records: "id",
   comment_threads: "id",
   pages: "id",
-  revisions: "task_id",
-  drafts: "task_id",
+  revisions: "id",
 } as const;
 
 export type AccountTable = keyof typeof ROW_KEY;
@@ -365,7 +341,11 @@ export function rowUpserted(table: AccountTable, row: SqliteRow): SqlStatement {
 
   const changes = columns
     .filter((column) => column !== key)
-    .map((column) => `${column} = excluded.${column}`);
+    .map((column) =>
+      column === "taken_at"
+        ? `taken_at = ifnull(excluded.taken_at, ${table}.taken_at)`
+        : `${column} = excluded.${column}`,
+    );
 
   return {
     sql: `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})

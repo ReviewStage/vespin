@@ -44,7 +44,6 @@
     "./pull-request-chapters": "./src/pull-request-chapters/index.js",
     "./pull-requests": "./src/pull-requests/index.js",
     "./push-devices": "./src/push-devices/index.js",
-    "./repository-pins": "./src/repository-pins/index.js",
     "./sent": "./src/sent/index.js",
     "./slack-config-token": "./src/slack-config-token/index.js",
     "./slack-manager-app": "./src/slack-manager-app/index.js",

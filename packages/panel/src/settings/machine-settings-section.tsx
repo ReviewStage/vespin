@@ -24,6 +24,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { machinesQuery, useTransportLiveRead } from "@repo/host/react";
 import { MACHINE_COMMAND_MODE_OPTIONS } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
@@ -51,7 +52,6 @@ import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { machinesQuery, useLiveRead } from "../live-reads.js";
 import { useAllowedApps } from "../tasks/mac-apps.js";
 import { MachineGlyph } from "../tasks/workspace-machines.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -311,7 +311,7 @@ export interface MachineSettingsRead {
 
 export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const { held, retry } = useLiveRead(machinesQuery(signedIn ? accountId : undefined));
+  const { held, retry } = useTransportLiveRead(machinesQuery(signedIn ? accountId : undefined));
 
   const allowed = useAllowedApps(signedIn);
 

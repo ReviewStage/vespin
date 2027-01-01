@@ -19,6 +19,7 @@ import {
 } from "@repo/features/workspace-services";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { integrationGroups } from "@repo/settings/integration-groups";
 import {
   isRepositorySubPage,
@@ -46,7 +47,6 @@ import {
   TextButton,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
@@ -57,7 +57,6 @@ import {
   useIntegrationStatuses,
 } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -149,7 +148,7 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
 
 function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses {
   const statuses = useIntegrationStatuses();
-  const integrations = useQuery(workspaceIntegrationsQuery(workspaceId)).data;
+  const integrations = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)));
 
   const offeredToWorkspace = (server: string) => {
     if (server === GITHUB) return workspaceId !== undefined;
@@ -185,7 +184,7 @@ function IntegrationRows({
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
   const statuses = useListedStatuses(workspaceId);
-  const { held } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
+  const held = useRead(workspaceIntegrationsQuery(workspaceId));
 
   const { reads } = useIntegrationToolReads(
     namedServers({

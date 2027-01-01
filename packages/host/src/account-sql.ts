@@ -48,6 +48,30 @@ async function besideOther<A>(
   }
 }
 
+export async function inOneTransaction(
+  held: SqlitePrimitives,
+  step: () => Promise<void>,
+): Promise<void> {
+  await held.exec("BEGIN IMMEDIATE");
+
+  try {
+    await step();
+    await held.exec("COMMIT");
+  } catch (cause) {
+    await held.exec("ROLLBACK").catch(() => undefined);
+    throw cause;
+  }
+}
+
+export async function ranEach(
+  held: SqlitePrimitives,
+  statements: readonly SqlStatement[],
+): Promise<void> {
+  for (const { sql, params } of statements) {
+    await (params === undefined ? held.exec(sql) : held.run(sql, params));
+  }
+}
+
 export function accountSqlOver(holding: Holding): AccountSql {
   return {
     all: (sql, params = [], other) =>
@@ -55,20 +79,7 @@ export function accountSqlOver(holding: Holding): AccountSql {
     queueRows: (other) => holding((held) => besideOther(held, other, () => queueRowsIn(held.all))),
     batch: (statements, other) =>
       holding((held) =>
-        besideOther(held, other, async () => {
-          await held.exec("BEGIN IMMEDIATE");
-
-          try {
-            for (const { sql, params } of statements) {
-              await (params === undefined ? held.exec(sql) : held.run(sql, params));
-            }
-
-            await held.exec("COMMIT");
-          } catch (cause) {
-            await held.exec("ROLLBACK").catch(() => undefined);
-            throw cause;
-          }
-        }),
+        besideOther(held, other, () => inOneTransaction(held, () => ranEach(held, statements))),
       ),
   };
 }

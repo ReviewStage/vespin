@@ -1,7 +1,6 @@
 import { formatCount } from "@repo/features/number-format";
 import {
   Badge,
-  IconButton,
   Inline,
   SKELETON_KIND,
   Skeleton,
@@ -12,7 +11,6 @@ import {
   Text,
   TextButton,
   TextLink,
-  Tooltip,
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
 import {
@@ -31,7 +29,6 @@ import {
   DataTableSkeleton,
   type SortingState,
 } from "@repo/ui/data-table";
-import { StarIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { SORT_DIRECTION } from "@repo/ui/sort-direction";
 import { useMemo, useState } from "react";
@@ -53,41 +50,6 @@ const SKELETON_AVATAR_WIDTH = "32px";
 const SKELETON_NAME_WIDTH = "144px";
 
 const SKELETON_EMAIL_WIDTH = "176px";
-
-const FAVORITE_COLUMN = "favorite";
-
-const STARRED_FIRST: SortingState = [{ id: FAVORITE_COLUMN, desc: true }];
-
-interface AccountsFavorite<Row> {
-  starred: (row: Row) => boolean;
-  onToggle: (id: string, favorite: boolean) => void;
-}
-
-function favoriteColumn<Row extends AccountsTableRow>(favorite: AccountsFavorite<Row>) {
-  const column = createDataTableColumnHelper<Row>();
-
-  return column.accessor((row) => favorite.starred(row), {
-    id: FAVORITE_COLUMN,
-    header: "Favorite",
-    meta: { kind: DATA_TABLE_COLUMN_KIND.MARK },
-    sortFn: "basic",
-    cell: ({ row }) => {
-      const account = row.original;
-      const label = `${favorite.starred(account) ? "Unfavorite" : "Favorite"} ${account.name || account.email}`;
-
-      return (
-        <Tooltip label={label}>
-          <IconButton
-            icon={<StarIcon fill={favorite.starred(account) ? "currentColor" : "none"} />}
-            label={label}
-            pressed={favorite.starred(account)}
-            onClick={() => favorite.onToggle(account.id, !favorite.starred(account))}
-          />
-        </Tooltip>
-      );
-    },
-  });
-}
 
 function AccountCellFrame({
   avatar,
@@ -186,7 +148,6 @@ interface AccountsTableFrame<Row extends AccountsTableRow> {
   detailColumns?: readonly AccountsDetailColumn<Row>[] | undefined;
   trailingColumns?: readonly AccountsDetailColumn<Row>[] | undefined;
   sortable?: boolean | undefined;
-  favorite?: AccountsFavorite<Row> | undefined;
 }
 
 function sortSettings(key: AccountsSortKey, sortable: boolean) {
@@ -203,7 +164,6 @@ function accountsColumns<Row extends AccountsTableRow>({
   detailColumns = [],
   trailingColumns = [],
   sortable = false,
-  favorite,
 }: Omit<AccountsTableFrame<Row>, "minWidth">): DataTableColumns<Row> {
   const column = createDataTableColumnHelper<Row>();
 
@@ -218,7 +178,6 @@ function accountsColumns<Row extends AccountsTableRow>({
     });
 
   return column.columns([
-    ...(favorite ? [favoriteColumn(favorite)] : []),
     column.accessor((row) => accountLabel(row), {
       id: ACCOUNTS_SORT_KEY.ACCOUNT,
       header: "Account",
@@ -253,12 +212,10 @@ function useAccountsColumns<Row extends AccountsTableRow>({
   detailColumns,
   trailingColumns,
   sortable,
-  favorite,
 }: AccountsTableFrame<Row>): DataTableColumns<Row> {
   return useMemo(
-    () =>
-      accountsColumns({ windowDays, onOpen, detailColumns, trailingColumns, sortable, favorite }),
-    [windowDays, onOpen, detailColumns, trailingColumns, sortable, favorite],
+    () => accountsColumns({ windowDays, onOpen, detailColumns, trailingColumns, sortable }),
+    [windowDays, onOpen, detailColumns, trailingColumns, sortable],
   );
 }
 
@@ -293,7 +250,7 @@ export function AccountsTable<Row extends AccountsTableRow>({
   rows: readonly Row[];
   emptyText: string;
 }): React.JSX.Element {
-  const { sortable = false, favorite } = frame;
+  const { sortable = false } = frame;
   const columns = useAccountsColumns(frame);
   const [initialSorting] = useState(() => rememberedSorting(columns, sortable));
 
@@ -306,7 +263,6 @@ export function AccountsTable<Row extends AccountsTableRow>({
       empty={emptyText}
       minWidth={frame.minWidth}
       initialSorting={initialSorting}
-      leadingSorting={favorite ? STARRED_FIRST : undefined}
       onSortingChange={rememberSorting}
       onRowPress={(row) => frame.onOpen(row.id)}
     />

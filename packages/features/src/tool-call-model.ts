@@ -1,5 +1,12 @@
 import { parseMcpToolName } from "@repo/agent-runner/protocol";
-import { isRecord, isWireArray, isWireNumber, isWireString, type WireValue } from "@repo/wire";
+import {
+  ACTION_RESULT_STATUS,
+  isRecord,
+  isWireArray,
+  isWireNumber,
+  isWireString,
+  type WireValue,
+} from "@repo/wire";
 import { Option, Predicate, Schema } from "effect";
 import {
   AGENT_TOOL,
@@ -131,6 +138,18 @@ interface ReactionCallView extends CallBase {
   readonly reaction: string | undefined;
 }
 
+/** @public */
+export interface DraftedMcpServer {
+  readonly id: string | undefined;
+  readonly name: string;
+  readonly url: string;
+}
+
+interface McpServerDraftCallView extends CallBase {
+  readonly kind: typeof CALL_KIND.MCP_SERVER_DRAFT;
+  readonly draft: DraftedMcpServer | undefined;
+}
+
 type KeyedCallView =
   | DescribedCallView
   | MachineCommandView
@@ -139,7 +158,8 @@ type KeyedCallView =
   | FileCallView
   | WebPageCallView
   | IntegrationCallView
-  | ReactionCallView;
+  | ReactionCallView
+  | McpServerDraftCallView;
 
 interface PlainCallView extends CallBase {
   readonly kind: Exclude<CallKind, KeyedCallView["kind"]>;
@@ -203,6 +223,8 @@ export function spelledCallView(kind: CallKind, said: CallBase): ToolCallView {
     case CALL_KIND.CHAT_REACT:
     case CALL_KIND.AGENT_REACT:
       return { ...said, kind, reaction: undefined };
+    case CALL_KIND.MCP_SERVER_DRAFT:
+      return { ...said, kind, draft: undefined };
     default:
       return { ...said, kind };
   }
@@ -1037,6 +1059,16 @@ function namedCall(
   return { kind, ...namedParts(input, output, field) };
 }
 
+function draftedMcpServerOf(output: WireValue | undefined): DraftedMcpServer | undefined {
+  if (!isRecord(output) || output.status !== ACTION_RESULT_STATUS.ACCEPTED) return undefined;
+  const name = stringAt(output.draft, "name");
+  const url = stringAt(output.draft, "url");
+
+  return name === undefined || url === undefined
+    ? undefined
+    : { id: stringAt(output.draft, "id"), name, url };
+}
+
 const LOOK_WRITTEN = "written";
 
 function lookCall(input: WireValue | undefined, output: WireValue | undefined): ToolCallView {
@@ -1666,8 +1698,11 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.DISCORD_CHANNELS, input, output, undefined),
   [AGENT_TOOL.READ_DISCORD]: ({ input, output }) =>
     namedCall(CALL_KIND.DISCORD_READ, input, output, undefined),
-  [AGENT_TOOL.DRAFT_MCP_SERVER]: ({ input, output }) =>
-    namedCall(CALL_KIND.MCP_SERVER_DRAFT, input, output, "name"),
+  [AGENT_TOOL.DRAFT_MCP_SERVER]: ({ input, output }) => ({
+    kind: CALL_KIND.MCP_SERVER_DRAFT,
+    ...namedParts(input, output, "name"),
+    draft: draftedMcpServerOf(output),
+  }),
   [AGENT_TOOL.SEND_FEEDBACK]: ({ input, output }) =>
     namedCall(CALL_KIND.SEND_FEEDBACK, input, output, undefined),
   [AGENT_TOOL.SEND_TO_USER]: ({ input, output }) =>

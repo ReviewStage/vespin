@@ -8,6 +8,7 @@ import {
   type RunnerEvent,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
@@ -168,6 +169,7 @@ export const eventsRoute = (
     const services = Layer.mergeAll(
       memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),

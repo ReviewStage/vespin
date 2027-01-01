@@ -422,14 +422,14 @@ const harnessCut = (
     });
   });
 
-const cut = (target: ConversationTarget, messageId: string, place: number) =>
+const cut = (target: ConversationTarget, messageId: string) =>
   Effect.gen(function* () {
     const { conversationId } = target;
     const held = yield* lockConversation(target);
 
     if (Option.isNone(held)) return Result.fail(REWIND_REFUSAL.NOT_FOUND);
 
-    if (yield* dispatchClaimStands(conversationId, place)) return yield* new DispatchClaimHeld();
+    if (yield* dispatchClaimStands(conversationId)) return yield* new DispatchClaimHeld();
     const point = yield* cutPoint(conversationId, messageId);
 
     if (Result.isFailure(point)) return Result.fail(point.failure);
@@ -473,7 +473,7 @@ export function rewindConversation(
 > {
   return waitingOutDispatchClaim(
     target.conversationId,
-    (place) => transactionArmingDueChecks(cut(target, messageId, place)),
+    transactionArmingDueChecks(cut(target, messageId)),
     DISPATCH_CLAIM.EXPIRY,
   ).pipe(
     Effect.catchTag("DispatchClaimHeld", () =>

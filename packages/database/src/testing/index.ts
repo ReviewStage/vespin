@@ -1,5 +1,7 @@
 export * from "./accounts.js";
 
+export * from "./agent-boots.js";
+
 export * from "./attachment-bodies.js";
 
 export * from "./devices.js";
@@ -17,6 +19,8 @@ export * from "./pending-approvals.js";
 export * from "./pull-requests.js";
 
 export * from "./query-plans.js";
+
+export * from "./session-claims.js";
 
 export * from "./sql-client.js";
 

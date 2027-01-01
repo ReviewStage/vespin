@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
@@ -101,6 +102,7 @@ const doorServices = Effect.gen(function* () {
     memorySandbox().layer,
     blobs.layer,
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     Layer.succeed(Clock.Clock, yield* Clock.Clock),
     NO_GITHUB,

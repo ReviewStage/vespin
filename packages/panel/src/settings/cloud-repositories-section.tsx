@@ -2,6 +2,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, noneYetWords, readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { repositoryListQuery, useTransportLiveRead } from "@repo/host/react";
 import { isRepositorySubPage, type RepositorySubPage } from "@repo/settings/settings-views";
 import {
   AVATAR_SIZE,
@@ -21,7 +22,6 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
-import { repositoryListsQuery, useLiveRead } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import {
   type CloudRepository,
@@ -144,7 +144,7 @@ export function CloudRepositoriesSection({
   read: ReactNode;
   onOpen: OpenRepository | undefined;
 }): React.JSX.Element {
-  const { held, retry } = useLiveRead(repositoryListsQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(repositoryListQuery(workspaceId));
   const list = heldValue(held);
   const pictures = useRepositoryPictures();
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;

@@ -2,10 +2,9 @@ import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { pagesQuery, useRead } from "@repo/host/react";
 import { windowRows } from "@repo/host/read-window";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
-import { pagesQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -47,8 +46,7 @@ function storedLines(
 }
 
 export function usePageLines(place: PagePlace | undefined): DrawnPages {
-  const read = useQuery(pagesQuery(place));
-  const held = useHeld(pagesQuery(place));
+  const held = useRead(pagesQuery(place));
 
   const kept = usePoolRows(
     POOL_KIND.PAGE,
@@ -58,22 +56,21 @@ export function usePageLines(place: PagePlace | undefined): DrawnPages {
 
   const keptRows = windowRows(kept);
   const stored = useMemo(() => storedLines(keptRows, place), [keptRows, place]);
-  const { isError } = read;
   const { standing } = held;
-  const rows = read.data ?? heldValue(held);
+  const rows = heldValue(held);
   const heldLive = standing === HELD_STANDING.LIVE;
   const heldKept = standing === HELD_STANDING.KEPT;
-  const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
+  const failed = standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(() => {
-    if (rows === undefined && !refused && stored !== undefined) {
+    if (rows === undefined && !failed && stored !== undefined) {
       return { lines: stored, failed: false, local: true, from: FIRST_DRAW.STORED };
     }
 
     const from = rows === undefined ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { lines: rows, failed: isError, local: heldLive, from };
-  }, [rows, refused, stored, isError, heldLive, heldKept]);
+    return { lines: rows, failed, local: heldLive, from };
+  }, [rows, failed, stored, heldLive, heldKept]);
 }
 
 export function usePageOpenSpan(

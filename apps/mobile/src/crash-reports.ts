@@ -40,7 +40,6 @@ import {
 
 import { type Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
-import * as Updates from "expo-updates";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -50,7 +49,7 @@ import {
   launchSentryTest,
 } from "./host/launch-arguments.js";
 import { useAppState } from "./host/use-app-state.js";
-import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
+import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
@@ -123,16 +122,8 @@ let standing = reportable && crashReportsModule.sharesUsageData();
 
 let namedAccountId: string | undefined;
 
-function otaUpdateId(): string | undefined {
-  return Updates.isEnabled && !Updates.isEmbeddedLaunch
-    ? (Updates.updateId ?? undefined)
-    : undefined;
-}
-
 function releaseOptions(): Pick<NonNullable<Parameters<typeof init>[0]>, "release" | "dist"> {
-  const updateId = otaUpdateId();
-
-  if (updateId !== undefined) return { dist: updateId };
+  if (OTA_UPDATE_ID !== undefined) return { dist: OTA_UPDATE_ID };
   const version = Constants.expoConfig?.version;
   const buildNumber = INSTALLED_BUILD_NUMBER;
   const bundleId = Constants.expoConfig?.ios?.bundleIdentifier;
@@ -223,11 +214,10 @@ function traceScreensAfterLaunch(): void {
 
 function startCrashReports(): void {
   const buildNumber = INSTALLED_BUILD_NUMBER;
-  const updateId = otaUpdateId();
 
   init(sentryOptions(standing, true));
 
-  if (updateId !== undefined) setTag(OTA_UPDATE_TAG, updateId);
+  if (OTA_UPDATE_ID !== undefined) setTag(OTA_UPDATE_TAG, OTA_UPDATE_ID);
   else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
 
   if (standing && AppState.currentState !== "background") extendAppStart();

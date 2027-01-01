@@ -14,7 +14,6 @@ import {
   adminUsersSearch,
 } from "@repo/features/admin-wire";
 import { Clock, Effect } from "effect";
-import type { AdminViewer } from "./admin-access.js";
 import { ADMIN_REFUSAL, type AdminRefusal } from "./http-effect.js";
 import { type AdminSeamEffect, unavailableSeam } from "./seam.js";
 
@@ -54,11 +53,9 @@ export function buildAdminUserList(
 
 export interface AdminUsersOptions {
   query: AdminUsersQuery;
-  viewer: AdminViewer;
   readUsers: (
     now: number,
     scope: AdminMetricsScope,
-    viewerId: string,
     windowDays: AdminMetricsWindow,
     search: string | undefined,
   ) => AdminSeamEffect<AdminUserList>;
@@ -79,13 +76,7 @@ export function handleAdminUsers(
 
   return Effect.flatMap(Clock.currentTimeMillis, (now) =>
     options
-      .readUsers(
-        now,
-        adminMetricsScope(query.scope),
-        options.viewer.userId,
-        windowDays,
-        search.term,
-      )
+      .readUsers(now, adminMetricsScope(query.scope), windowDays, search.term)
       .pipe(Effect.catchCause((cause) => unavailableSeam("admin users read failed", cause))),
   );
 }

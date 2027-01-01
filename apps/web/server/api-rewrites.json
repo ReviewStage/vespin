@@ -103,14 +103,6 @@
     "dest": "/api/default.js?route=agents/github-image&id=$1"
   },
   {
-    "src": "/api/agents/([^/]+)/chapters",
-    "dest": "/api/pull-request-chapters.js?route=agents/chapters&route-path=agents/$1/chapters"
-  },
-  {
-    "src": "/api/pull-requests/chapters",
-    "dest": "/api/pull-request-chapters.js?route=pull-requests/chapters&route-path=pull-requests/chapters"
-  },
-  {
     "src": "/api/voice/session",
     "dest": "/api/voice-call.js?route=voice/session&route-path=voice/session"
   },
@@ -161,6 +153,10 @@
   {
     "src": "/api/account/custom-mcp-servers/begin",
     "dest": "/api/default.js?route=account/custom-mcp-servers/begin"
+  },
+  {
+    "src": "/api/account/custom-mcp-servers/client-metadata",
+    "dest": "/api/default.js?route=account/custom-mcp-servers/client-metadata"
   },
   {
     "src": "/api/account/custom-mcp-servers/connected",

@@ -2,12 +2,12 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { heldValue } from "@repo/host/held-read";
+import { descriptionCommentsQuery, useRead } from "@repo/host/react";
 import { dataUrlMediaType } from "@repo/ui";
 import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { toastFailure } from "../act.js";
 import { pictureUnread } from "../failure-report.js";
-import { descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
 import { pictureQuery } from "../picture-query.js";
 import { ADDRESS, type Address } from "../places/pressed-address.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -45,7 +45,7 @@ function PictureCommentViewer({
 }): ReactNode {
   const door = useAgentPictureDoor(agentId);
   const picture = usePicture(pictureQuery(door.owner, mediaId, door.read), pictureUnread);
-  const { held } = useLiveRead(descriptionCommentsQuery({ mediaId }));
+  const held = useRead(descriptionCommentsQuery({ mediaId }));
 
   const name = heldValue(held)
     ?.find((thread) => thread.id === threadId)

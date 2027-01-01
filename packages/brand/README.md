@@ -1,8 +1,8 @@
 # `@repo/brand`
 
-Everything the brand draws is generated from two tables:
-`scripts/generate-brand-assets.mjs` (the mark, the wordmark, the layouts) and
-`scripts/brand-palette.mjs` (the colors).
+Everything the brand draws is generated from three files:
+`scripts/keel-mark.mjs` (the mark), `scripts/generate-brand-assets.mjs` (the
+wordmark, the layouts), and `scripts/brand-palette.mjs` (the colors).
 Space, radius, and type for the web and iOS come from
 `scripts/scale-tokens.mjs`. Change those, never an SVG or a generated file,
 then run:

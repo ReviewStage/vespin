@@ -775,18 +775,24 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const on = browser();
-      const pins = { read: "sidebar.pins", kind: "repositoryPin", workspace: undefined } as const;
-      const pin = { repository: "acme/widgets", pinnedAt: 1 };
+
+      const former = {
+        read: "workspaceFormer",
+        kind: "workspaceFormer",
+        workspace: undefined,
+      } as const;
+
+      const member = { userId: "user-1", name: "Dana", image: null };
 
       const older = yield* tabOpened(on);
       yield* older.answered({
-        ...pins,
+        ...former,
         upserted: [
-          { key: pin.repository, row: pin },
+          { key: member.userId, row: member },
           { key: "gone/shape", row: {} },
         ],
         deleted: [],
-        held: { every: [pin.repository, "gone/shape"] },
+        held: { every: [member.userId, "gone/shape"] },
         cursor: { syncId: "s1" },
       });
       yield* older.close;
@@ -796,7 +802,7 @@ it.effect(
       });
 
       const later = yield* tabOpened(on);
-      assert.deepEqual(yield* later.loadedOf(pins), { rows: [pin], cursor: undefined });
+      assert.deepEqual(yield* later.loadedOf(former), { rows: [member], cursor: undefined });
     }),
 );
 

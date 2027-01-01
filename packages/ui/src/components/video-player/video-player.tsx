@@ -26,27 +26,26 @@ import { motionHeld } from "../../motion-timing.js";
 import { notePictureOrigin } from "../../picture-expand.js";
 import { usePlayingFrames } from "../../playing-frames.js";
 import type { ShortcutKeys } from "../../shortcut-keys.js";
-import { isTypingKey } from "../../typing-target.js";
 import { BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
 import {
   claimKey,
   endOf,
+  keyElsewhere,
   MEDIA_KEY_ACT,
   MEDIA_PILL,
-  MEDIA_SPEEDS,
   type MediaKeyAct,
   mediaKey,
   modifiedKey,
   NORMAL_SPEED,
-  nextSpeed,
-  SpeedButton,
+  SpeedMenu,
   setSpeed,
   speedText,
   toggleOf,
 } from "../media-controls/media-controls.js";
 import { playheadText } from "../media-controls/playhead-text.js";
+import { useMenu } from "../menu/menu.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider, type SliderSegment } from "../slider/slider.js";
 import { SPINNER_INK, SPINNER_MEANS, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -300,11 +299,11 @@ function playerKey(
   frame: number,
   onFlash: (act: MediaKeyAct) => void,
 ): void {
-  if (isTypingKey(event)) return;
+  if (keyElsewhere(event)) return;
   const step = FRAME_KEYS.get(event.key);
 
   if (video === null || step === undefined || modifiedKey(event)) {
-    mediaKey(event, video, MEDIA_SPEEDS.VIDEO, onFlash);
+    mediaKey(event, video, onFlash);
 
     return;
   }
@@ -390,7 +389,7 @@ function KeyFlash({ flash, onGone }: { flash: Flash; onGone: () => void }): Reac
 
 const BAR =
   "ui-video-player-bar @container/video-bar absolute right-0 bottom-0 left-0 flex items-center gap-ui-4 bg-[linear-gradient(transparent,var(--color-veil))] px-ui-6 pt-ui-24 pb-ui-4 text-on-veil transition-opacity duration-(--ui-duration-fast) ease-motion-exit " +
-  "group-data-[playing=true]/video-frame:[@media(hover:hover)]:opacity-0 group-data-[playing=true]/video-frame:group-hover/video-frame:opacity-100 group-data-[playing=true]/video-frame:[@media(hover:hover)]:group-focus-within/video-frame:opacity-100 " +
+  "group-data-[playing=true]/video-frame:[@media(hover:hover)]:opacity-0 group-data-[playing=true]/video-frame:group-hover/video-frame:opacity-100 group-data-[playing=true]/video-frame:[@media(hover:hover)]:group-focus-within/video-frame:opacity-100 group-data-[playing=true]/video-frame:[@media(hover:hover)]:data-[menu=true]:opacity-100 " +
   "[&_.ui-slider]:mx-ui-4 [&_.ui-slider]:h-ui-16 [&_.ui-slider>*]:h-full [&_.ui-slider]:accent-on-veil";
 
 const BAR_EXTRA = "contents @max-[480px]/video-bar:hidden";
@@ -434,15 +433,16 @@ function VideoBar({
   onMute: () => void;
   onStep: (by: number) => void;
   onSeek: (at: number) => void;
-  onSpeed: () => void;
+  onSpeed: (speed: number) => void;
   onExpand: (() => void) | undefined;
   onFullScreen: () => void;
 }): React.JSX.Element {
   const time = `${playheadText(playback.at * MS_PER_SECOND)} / ${playheadText(playback.duration * MS_PER_SECOND)}`;
   const segmented = segments.length > 0;
+  const speedMenu = useMenu(true);
 
   return (
-    <span className={BAR}>
+    <span className={BAR} data-menu={speedMenu.open !== undefined}>
       <BarButton
         label={playback.playing ? VIDEO_LABEL.PAUSE : VIDEO_LABEL.PLAY}
         icon={playback.playing ? <PauseIcon /> : <PlayIcon />}
@@ -482,7 +482,12 @@ function VideoBar({
         onChange={onSeek}
       />
       <span className={viewer ? "contents" : BAR_EXTRA}>
-        <SpeedButton speed={playback.speed} variant={BUTTON_VARIANT.MEDIA} onPress={onSpeed} />
+        <SpeedMenu
+          menu={speedMenu}
+          speed={playback.speed}
+          variant={BUTTON_VARIANT.MEDIA}
+          onChoose={onSpeed}
+        />
       </span>
       {onExpand === undefined || full ? null : (
         <BarButton label={VIDEO_LABEL.EXPAND} icon={<ExpandIcon />} onPress={onExpand} />
@@ -713,7 +718,7 @@ export function VideoPlayer({
             if (video.current !== null) stepFrame(video.current, frameSeconds, by);
           }}
           onSeek={seek}
-          onSpeed={() => setSpeed(video.current, nextSpeed(MEDIA_SPEEDS.VIDEO, playback.speed))}
+          onSpeed={(speed) => setSpeed(video.current, speed)}
           onExpand={expand}
           onFullScreen={toggleFullScreen}
         />

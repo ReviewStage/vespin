@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { Redis } from "../../core/redis.js";
 import { device } from "../../schemas/device.js";
 import {
   getTestDB,
@@ -39,6 +40,7 @@ const openSeedingMac = (userId: string) =>
 
 const BUILT = new Date("2026-12-10T12:00:00Z");
 const REBUILT = new Date("2026-12-10T13:00:00Z");
+const KEPT_FOR = Duration.hours(24);
 
 it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
   it.effect("are warmed for the workspace the Mac's owner last started an agent in", () =>
@@ -199,7 +201,7 @@ it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
       yield* recordHostWorkspaceSeedFailures(
         host,
         [{ repository: "acme/monolith", failure: "fatal: early EOF" }],
-        BUILT,
+        KEPT_FOR,
       );
 
       yield* recordHostWorkspaceSeedImage(stranger, "seed-1.raw", "sha256:theirs");
@@ -208,7 +210,7 @@ it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
       expect(Option.map(yield* hostWorkspaceSeed(host), (seed) => seed.imageDigest)).toEqual(
         Option.some("sha256:pinned"),
       );
-      assert.deepEqual(yield* hostWorkspaceSeedFailures(stranger, BUILT), []);
+      assert.deepEqual(yield* hostWorkspaceSeedFailures(stranger), []);
     }),
   );
 
@@ -224,14 +226,15 @@ it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
           [
             { repository: "Acme/Monolith", failure: "the clone timed out" },
             { repository: "acme/monolith", failure: "fatal: early EOF" },
+            { repository: "acme/relay", failure: "404" },
           ],
-          BUILT,
+          KEPT_FOR,
         );
 
-        assert.deepEqual(yield* hostWorkspaceSeedFailures(host, BUILT), [
+        assert.deepEqual(yield* hostWorkspaceSeedFailures(host), [
           { repository: "acme/monolith", failure: "fatal: early EOF" },
+          { repository: "acme/relay", failure: "404" },
         ]);
-        assert.deepEqual(yield* hostWorkspaceSeedFailures(host, REBUILT), []);
         assert.deepEqual(yield* hostWorkspaceSeed(host), Option.none());
 
         yield* recordHostWorkspaceSeedPublished({
@@ -244,7 +247,71 @@ it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
           at: REBUILT,
         });
 
-        assert.deepEqual(yield* hostWorkspaceSeedFailures(host, BUILT), []);
+        assert.deepEqual(yield* hostWorkspaceSeedFailures(host), [
+          { repository: "acme/relay", failure: "404" },
+        ]);
       }),
+  );
+
+  it.effect("forget each failure once it was kept for as long as asked", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const host = yield* openHost(owner);
+      const { use } = yield* Redis;
+      const monolith = { repository: "acme/monolith", failure: "fatal: early EOF" };
+      const relay = { repository: "acme/relay", failure: "the clone timed out" };
+
+      yield* recordHostWorkspaceSeedFailures(host, [monolith], Duration.hours(1));
+      yield* recordHostWorkspaceSeedFailures(host, [relay], KEPT_FOR);
+
+      const [key = "", ...rest] = yield* use((client) => client.keys(`*${host.deviceId}*`));
+      expect(rest).toEqual([]);
+
+      const [first = 0, second = 0] = yield* use((client) =>
+        client.hpttl(key, [monolith.repository, relay.repository]),
+      );
+
+      expect(first).toBeGreaterThan(Duration.toMillis("59 minutes"));
+      expect(first).toBeLessThanOrEqual(Duration.toMillis("1 hour"));
+      expect(second).toBeGreaterThan(Duration.toMillis("23 hours"));
+      expect(second).toBeLessThanOrEqual(Duration.toMillis(KEPT_FOR));
+
+      yield* use((client) => client.hpexpireat(key, monolith.repository, 1));
+      expect(yield* hostWorkspaceSeedFailures(host)).toEqual([relay]);
+    }),
+  );
+
+  it.effect("keep one Mac's or workspace's failures apart from another's", () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const host = yield* openHost(owner);
+      const failure = { repository: "acme/relay", failure: "fatal: early EOF" };
+
+      const others = [
+        { ...host, deviceId: (yield* openHost(owner)).deviceId },
+        { ...host, organizationId: yield* openWorkspace(owner) },
+        { ...host, userId: other },
+      ];
+
+      yield* Effect.forEach([host, ...others], (key) =>
+        recordHostWorkspaceSeedFailures(key, [failure], KEPT_FOR),
+      );
+      yield* recordHostWorkspaceSeedPublished({
+        ...host,
+        generation: 1,
+        base: "seed-1.raw",
+        repositories: ["acme/relay"],
+        sizeBytes: 1_000,
+        imageDigest: "sha256:pinned",
+        at: BUILT,
+      });
+
+      expect(yield* hostWorkspaceSeedFailures(host)).toEqual([]);
+      expect(yield* Effect.forEach(others, hostWorkspaceSeedFailures)).toEqual([
+        [failure],
+        [failure],
+        [failure],
+      ]);
+    }),
   );
 });

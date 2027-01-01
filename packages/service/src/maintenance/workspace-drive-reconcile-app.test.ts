@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { recordWorkspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { turns } from "@repo/database/schemas/storage";
 import {
@@ -59,6 +60,7 @@ it.layer(getTestDB())("the daily reconcile of workspace drives", (it) => {
 
         const services = Layer.mergeAll(
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+          Layer.succeed(Redis, yield* Redis),
           Layer.succeed(Database, yield* Database),
           Layer.succeed(HostedEnvironment, {
             ...noHostedEnvironment,

@@ -4,7 +4,10 @@ import { ACT_KIND } from "../acts.js";
 import { OWN_TRANSCRIPT } from "../app-state.js";
 import { liveReadQuery } from "./live-read-query.js";
 
-export function transcriptQuery(transcript: AgentTranscriptKey | undefined) {
+export function transcriptQuery(
+  transcript: AgentTranscriptKey | undefined,
+  { rests }: { readonly rests?: true } = {},
+) {
   return liveReadQuery(
     LIVE_READ.TRANSCRIPT,
     transcript === undefined
@@ -16,6 +19,7 @@ export function transcriptQuery(transcript: AgentTranscriptKey | undefined) {
             retry: ACT_KIND.AGENTS_TRANSCRIPT_RETRY,
             key: transcript,
           },
+          ...(rests && { rests }),
         },
   );
 }

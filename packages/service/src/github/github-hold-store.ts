@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import {
   holdGitHubIdentity,
   liftGitHubRateHold,
@@ -27,20 +27,19 @@ function rowKeyOf(scope: GitHubRateScope): string {
 
 const failed = (cause: unknown) => new GitHubHoldStoreFailure({ cause });
 
-export const githubHoldStoreLayer: Layer.Layer<GitHubHoldStore, never, DatabaseServices> =
-  Layer.effect(
-    GitHubHoldStore,
-    Effect.gen(function* () {
-      const database = yield* Effect.context<DatabaseServices>();
+export const githubHoldStoreLayer: Layer.Layer<GitHubHoldStore, never, Redis> = Layer.effect(
+  GitHubHoldStore,
+  Effect.gen(function* () {
+    const redis = yield* Redis;
 
-      const stored = <A, E>(effect: Effect.Effect<A, E, DatabaseServices>) =>
-        effect.pipe(Effect.provideContext(database), Effect.mapError(failed));
+    const stored = <A, E>(effect: Effect.Effect<A, E, Redis>) =>
+      effect.pipe(Effect.provideService(Redis, redis), Effect.mapError(failed));
 
-      return GitHubHoldStore.of({
-        read: (scope) => stored(readGitHubRateHold(rowKeyOf(scope))),
-        hold: (scope, now, waits, forgottenBefore) =>
-          stored(holdGitHubIdentity(rowKeyOf(scope), now, waits, forgottenBefore)),
-        lift: (scope, now) => stored(liftGitHubRateHold(rowKeyOf(scope), now)),
-      });
-    }),
-  );
+    return GitHubHoldStore.of({
+      read: (scope) => stored(readGitHubRateHold(rowKeyOf(scope))),
+      hold: (scope, now, waits, forgottenBefore) =>
+        stored(holdGitHubIdentity(rowKeyOf(scope), now, waits, forgottenBefore)),
+      lift: (scope, now) => stored(liftGitHubRateHold(rowKeyOf(scope), now)),
+    });
+  }),
+);

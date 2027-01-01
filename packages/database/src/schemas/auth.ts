@@ -1,5 +1,4 @@
 import {
-  bigint,
   boolean,
   index,
   integer,
@@ -9,6 +8,12 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { GithubApprovalRequestJson } from "../github-approval-request-json.js";
+import type {
+  MemberPreferencesJson,
+  OrganizationSettingsJson,
+  UserPreferencesJson,
+} from "../preferences-json.js";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -30,6 +35,7 @@ export const user = pgTable("user", {
   banExpires: timestamptz("ban_expires"),
   supportAccessUntil: timestamptz("support_access_until"),
   timeZone: text("time_zone"),
+  preferences: jsonb("preferences").$type<UserPreferencesJson>().notNull().default({}),
 });
 
 export const session = pgTable(
@@ -286,13 +292,6 @@ export const oauthClientAssertion = pgTable("oauth_client_assertion", {
   expiresAt: timestamptz("expires_at").notNull(),
 });
 
-export const rateLimit = pgTable("rate_limit", {
-  id: text("id").primaryKey(),
-  key: text("key").notNull().unique(),
-  count: integer("count").notNull(),
-  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
-});
-
 export const organization = pgTable("organization", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -300,6 +299,12 @@ export const organization = pgTable("organization", {
   logo: text("logo"),
   createdAt: timestamptz("created_at").notNull(),
   metadata: text("metadata"),
+  settings: jsonb("settings").$type<OrganizationSettingsJson>().notNull().default({}),
+  personalUserId: text("personal_user_id")
+    .unique()
+    .references(() => user.id, { onDelete: "set null" }),
+  lastTaskNumber: integer("last_task_number").notNull().default(0),
+  githubApprovalRequest: jsonb("github_approval_request").$type<GithubApprovalRequestJson | null>(),
 });
 
 export const member = pgTable(
@@ -314,6 +319,7 @@ export const member = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").default("member").notNull(),
     createdAt: timestamptz("created_at").notNull(),
+    preferences: jsonb("preferences").$type<MemberPreferencesJson>().notNull().default({}),
   },
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),

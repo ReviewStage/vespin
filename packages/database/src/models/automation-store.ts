@@ -61,11 +61,10 @@ import { findRowOption, findRows, type RowOf, type SelectedRow } from "../core/r
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
-import { memberPresence } from "../schemas/presence.js";
 import { conversations, turns } from "../schemas/storage.js";
+import { AGENT_BOOT } from "./agent-boot-columns.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -640,20 +639,20 @@ const findDailyRuns = SqlSchema.findAll({
         sql`, `,
       )})`;
 
-      const bootStarting = sql`${agentBootTable.phase} in (${sql.join(
+      const bootStarting = sql`${AGENT_BOOT.PHASE} in (${sql.join(
         [BOOT_PHASE.STARTING, BOOT_PHASE.BUILDING, BOOT_PHASE.HANDING_OFF].map(
           (each) => sql`${each}`,
         ),
         sql`, `,
       )})`;
 
-      const bootFailed = eq(agentBootTable.phase, BOOT_PHASE.FAILED);
+      const bootFailed = eq(AGENT_BOOT.PHASE, BOOT_PHASE.FAILED);
 
       const startupGraceEnd = sql`${agentTable.createdAt} + (${STARTING_GRACE_MILLIS} * interval '1 millisecond')`;
 
-      const withinGrace = and(isNull(agentBootTable.phase), sql`now() < ${startupGraceEnd}`);
+      const withinGrace = and(isNull(AGENT_BOOT.PHASE), sql`now() < ${startupGraceEnd}`);
 
-      const pastGrace = and(isNull(agentBootTable.phase), sql`now() >= ${startupGraceEnd}`);
+      const pastGrace = and(isNull(AGENT_BOOT.PHASE), sql`now() >= ${startupGraceEnd}`);
 
       const startedActive = and(runStarted(automationRun), not(handedOn));
 
@@ -702,7 +701,6 @@ const findDailyRuns = SqlSchema.findAll({
           agentTable,
           and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(db.userId)),
         )
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .leftJoinLateral(latestTurn, sql`true`)
         .where(
           and(
@@ -913,7 +911,7 @@ const archivableAgentColumns = {
   conversationId: agentTable.conversationId,
   createdAt: agentTable.createdAt,
   brief: AGENT_BRIEF_OF_ROW,
-  boot: agentBootTable.phase,
+  boot: AGENT_BOOT.PHASE,
   archivedAt: agentTable.archivedAt,
   conversationSeq: conversations.nextMessageSeq,
   runAgents: sql<number>`(${queryBuilder
@@ -953,7 +951,6 @@ const findRunArchivableAgentsOf = SqlSchema.findAll({
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(agentTable, eq(agentTable.automationRunId, automationRun.id))
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             archivableAgent,
@@ -1910,26 +1907,10 @@ export function pauseFailingAutomation(
   );
 }
 
-const recentlyActive = (activeSince: Date) =>
-  exists(
-    queryBuilder
-      .select({ one: memberPresence.userId })
-      .from(memberPresence)
-      .where(
-        and(
-          eq(memberPresence.userId, automation.userId),
-          or(
-            gte(memberPresence.lastActiveAt, activeSince),
-            gte(memberPresence.lastMessagedAt, activeSince),
-          ),
-        ),
-      ),
-  );
-
 const writeIdlePaused = findRows({
-  Request: Schema.Struct({ id: Schema.String, activeSince: Schema.Date, now: Schema.Date }),
+  Request: Schema.Struct({ id: Schema.String, createdBy: Schema.Date, now: Schema.Date }),
   decode: AUTOMATION_ROW_DECODERS,
-  execute: ({ id, activeSince, now }) =>
+  execute: ({ id, createdBy, now }) =>
     Database.use((db) =>
       db
         .update(automation)
@@ -1943,8 +1924,7 @@ const writeIdlePaused = findRows({
           and(
             eq(automation.id, id),
             eq(automation.enabled, true),
-            lte(automation.createdAt, activeSince),
-            not(recentlyActive(activeSince)),
+            lte(automation.createdAt, createdBy),
           ),
         )
         .returning(AUTOMATION_COLUMNS),
@@ -1953,10 +1933,10 @@ const writeIdlePaused = findRows({
 
 export function pauseIdleAutomation(
   automationId: string,
-  activeSince: Date,
+  createdBy: Date,
 ): TaskStoreEffect<Option.Option<Automation>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeIdlePaused({ id: automationId, activeSince, now }), (rows) =>
+    Effect.map(writeIdlePaused({ id: automationId, createdBy, now }), (rows) =>
       Option.fromUndefinedOr(rows[0]),
     ),
   );
@@ -1987,22 +1967,15 @@ const writeIdleResumed = findRows({
   Request: Schema.Struct({
     id: Schema.String,
     nextRunAt: Schema.NullOr(Schema.Date),
-    activeSince: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
   decode: AUTOMATION_ROW_DECODERS,
-  execute: ({ id, nextRunAt, activeSince, now }) =>
+  execute: ({ id, nextRunAt, now }) =>
     Database.use((db) =>
       db
         .update(automation)
         .set({ enabled: true, pausedFor: null, nextRunAt, updatedAt: now })
-        .where(
-          and(
-            eq(automation.id, id),
-            eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE),
-            activeSince === null ? undefined : recentlyActive(activeSince),
-          ),
-        )
+        .where(and(eq(automation.id, id), eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE)))
         .returning(AUTOMATION_COLUMNS),
     ),
 });
@@ -2010,10 +1983,9 @@ const writeIdleResumed = findRows({
 export function resumeIdleAutomation(
   automationId: string,
   nextRunAt: Date | null,
-  activeSince: Date | null = null,
 ): TaskStoreEffect<Option.Option<Automation>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, activeSince, now }), (rows) =>
+    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, now }), (rows) =>
       Option.fromUndefinedOr(rows[0]),
     ),
   );

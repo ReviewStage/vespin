@@ -24,6 +24,7 @@ import {
   INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
+  INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
@@ -85,6 +86,7 @@ import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.
 import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
+import { newestToastAction, newestToastSays } from "../testing/toast.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -1057,6 +1059,190 @@ test("Mail heads a thread with its subject, draws no place strip, and its toolba
   expect(rows()).toHaveLength(2);
 });
 
+async function openMail(): Promise<void> {
+  const visit = await drawAppWindow();
+  lookAway(true);
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+  lookAway(false);
+  await settleWindow();
+}
+
+function mailRows(): readonly HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
+  ];
+}
+
+async function openMailThread(title: string): Promise<void> {
+  const row = mailRows().find((each) => each.textContent?.includes(title));
+
+  act(() => row?.querySelector("button")?.click());
+  await settleWindow();
+}
+
+function mailToolbar(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('section[aria-label="Mail"] button')].flatMap(
+    (button) =>
+      button.closest('[class*="mail-bar"]') !== null && button.textContent
+        ? [button.textContent]
+        : [],
+  );
+}
+
+function mailDismiss(): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>(".mail-thread button")].find(
+    (button) => button.textContent === "Dismiss",
+  );
+}
+
+async function pressKey(key: string): Promise<void> {
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+  });
+  await settleWindow();
+}
+
+test("Mail on a thread with no open ask offers Mark unread and Later, turns U between unread and read, and leaves E without an act", async () => {
+  handInbox([SUBJECT, BUTTON], [], true, TASKS);
+  showMail();
+  const marked: boolean[] = [];
+  const closed: string[] = [];
+  const nodded: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      marked.push(unread);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead([SUBJECT, { ...BUTTON, unread }]),
+      }));
+
+      return { id: itemId, unread };
+    },
+    [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }) => {
+      closed.push(itemId);
+
+      return { item: settled(BUTTON), taken: true };
+    },
+    [ACT_KIND.AGENTS_INBOX_ANSWER]: async ({ itemId }) => {
+      nodded.push(itemId);
+
+      return { item: BUTTON, taken: true };
+    },
+  });
+
+  await openMail();
+  await openMailThread(BUTTON.title);
+
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeUndefined();
+  expect(marked, "opening the thread reads it").toEqual([false]);
+
+  await pressKey("e");
+
+  expect({ closed, nodded, marked }).toEqual({ closed: [], nodded: [], marked: [false] });
+  expect(mailRows()).toHaveLength(2);
+  expect(mailToolbar(), "E leaves the thread open").toEqual(["Mark unread", "Later"]);
+
+  await pressKey("u");
+
+  expect(marked).toEqual([false, true]);
+  expect(mailToolbar(), "the thread stays open, unread").toEqual(["Mark read", "Later"]);
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(false);
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+});
+
+test("Mail on an open ask offers the same toolbar as any thread, and U turns it between unread and read", async () => {
+  handInbox([SENDER, BUTTON], [], true, TASKS);
+  showMail();
+  const marked: boolean[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      marked.push(unread);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead([{ ...SENDER, unread }, BUTTON]),
+      }));
+
+      return { id: itemId, unread };
+    },
+  });
+
+  await openMail();
+  await openMailThread(SENDER.title);
+
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(true);
+  expect(mailToolbar(), "the ask stays open, unread").toEqual(["Mark read", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(false);
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+});
+
+test.each(["E", "Dismiss"])(
+  "%s on an open ask in Mail closes it unanswered, and Undo puts its thread back",
+  async (way) => {
+    handInbox([SENDER, BUTTON], [], true, TASKS);
+    showMail();
+    const closed: { readonly itemId: string; readonly clientKey: string }[] = [];
+    const takenBack: { readonly itemId: string; readonly clientKey: string }[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId, clientKey }) => {
+        closed.push({ itemId, clientKey });
+
+        return { item: settled(SENDER), taken: true };
+      },
+      [ACT_KIND.AGENTS_INBOX_TAKE_BACK]: async ({ itemId, clientKey }) => {
+        takenBack.push({ itemId, clientKey });
+
+        return { item: SENDER, outcome: INBOX_TAKE_BACK.TAKEN };
+      },
+    });
+
+    await openMail();
+    await openMailThread(SENDER.title);
+
+    if (way === "E") await pressKey("e");
+    else act(() => mailDismiss()?.click());
+
+    await settleWindow();
+
+    expect(closed.map(({ itemId }) => itemId)).toEqual([SENDER.id]);
+    expect(mailRows().map((row) => row.textContent?.includes(BUTTON.title))).toEqual([true]);
+    expect(mailDismiss(), "the thread below opens").toBeUndefined();
+    expect(newestToastSays()).toContain("Dismissed");
+    expect(newestToastSays()).toContain(SENDER.title);
+
+    const undo = newestToastAction();
+
+    expect(undo?.textContent).toBe("Undo");
+    act(() => undo?.click());
+    await settleWindow();
+
+    expect(takenBack).toEqual(closed);
+    expect(mailRows().some((row) => row.textContent?.includes(SENDER.title))).toBe(true);
+  },
+);
+
 test("Mail on a Manager's Inbox tab opens one of its threads and steps to the next, on the Manager's page", async () => {
   const manager = {
     ...MANAGER,
@@ -1353,7 +1539,7 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
 test.each([
   { on: "the card on show", steps: [] },
   { on: "a card stepped back to", steps: ["Skip", "Previous card"] },
-])("an answer or a reply sent on $on in Focus leaves it up until Done", async ({ steps }) => {
+])("an answer or a reply sent on $on in Focus leaves it up until Mark read", async ({ steps }) => {
   handInbox([SENDER, BUTTON]);
   const sent: string[] = [];
   const closed: string[] = [];
@@ -1432,7 +1618,7 @@ test.each([
   expect(sent).toEqual([SENDER.id]);
   expect(stack().textContent, "the answered card stays up").toContain(ASKED_WORDS);
 
-  pressOn("Done");
+  pressOn("Mark read");
   await comesUp(BUTTON.title);
   expect(stack().textContent).not.toContain(ASKED_WORDS);
 
@@ -1443,9 +1629,138 @@ test.each([
   expect(stack().textContent, "the card replied to stays up").toContain(BUTTON.title);
   expect(closed, "a send closes nothing").toEqual([]);
 
-  pressOn("Done");
+  pressOn("Mark read");
   await vi.waitFor(() => expect(document.body.textContent).toContain("All caught up"));
-  expect(closed).toEqual([BUTTON.id]);
+  expect(closed, "Mark read closes nothing").toEqual([]);
+});
+
+function focusStack(): HTMLElement {
+  const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+  assert.ok(stack, "Focus draws its card");
+
+  return stack;
+}
+
+function focusActs(): readonly (string | null)[] {
+  return [...focusStack().querySelectorAll(".ui-card-stack-acts button")].map(
+    (button) => button.textContent,
+  );
+}
+
+function pressFocusAct(name: string): void {
+  const press = [...focusStack().querySelectorAll<HTMLElement>(".ui-card-stack-acts button")].find(
+    (button) => button.textContent === name,
+  );
+
+  assert.ok(press, `Focus offers ${name}`);
+  act(() => press.click());
+}
+
+async function openFocus(): Promise<void> {
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await layAppState(() => ({ [LIVE_READ.LATER]: { [READER]: { rows: [] } } }));
+  await settleWindow();
+  await openView("Focus");
+}
+
+test.each(["E", "Mark read"])(
+  "%s on a thread with no open ask in Focus reads it and goes to the next card, closing nothing",
+  async (way) => {
+    handInbox([BUTTON, SUBJECT]);
+    const read: string[] = [];
+    const closed: string[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+        if (!unread) read.push(itemId);
+
+        return { id: itemId, unread };
+      },
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }) => {
+        closed.push(itemId);
+
+        return { item: settled(BUTTON), taken: true };
+      },
+    });
+
+    await openFocus();
+
+    expect(focusStack().textContent).toContain(BUTTON.title);
+    expect(focusActs()).toEqual(["Skip", "Mark read", "Later"]);
+    read.length = 0;
+
+    if (way === "E") await pressKey("e");
+    else pressFocusAct(way);
+
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(SUBJECT.title));
+    expect(read).toContain(BUTTON.id);
+    expect(closed).toEqual([]);
+  },
+);
+
+test.each(["E", "Dismiss ask"])(
+  "%s on an open ask in Focus closes it unanswered, and Undo puts its card back",
+  async (way) => {
+    handInbox([SENDER, BUTTON]);
+    const closed: { readonly itemId: string; readonly clientKey: string }[] = [];
+    const takenBack: { readonly itemId: string; readonly clientKey: string }[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId, clientKey }) => {
+        closed.push({ itemId, clientKey });
+
+        return { item: settled(SENDER), taken: true };
+      },
+      [ACT_KIND.AGENTS_INBOX_TAKE_BACK]: async ({ itemId, clientKey }) => {
+        takenBack.push({ itemId, clientKey });
+
+        return { item: SENDER, outcome: INBOX_TAKE_BACK.TAKEN };
+      },
+    });
+
+    await openFocus();
+
+    expect(focusStack().textContent).toContain(ASKED_WORDS);
+    expect(focusActs()).toEqual(["Skip", "Later", "Dismiss ask"]);
+
+    if (way === "E") await pressKey("e");
+    else pressFocusAct(way);
+
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(BUTTON.title));
+    await vi.waitFor(() => expect(newestToastSays()).toContain("Dismissed"));
+    expect(closed.map(({ itemId }) => itemId)).toEqual([SENDER.id]);
+
+    const undo = newestToastAction();
+
+    expect(undo?.textContent).toBe("Undo");
+    act(() => undo?.click());
+    await settleWindow();
+    expect(takenBack).toEqual(closed);
+
+    pressFocusAct("Skip");
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(ASKED_WORDS));
+    expect(focusActs()).toEqual(["Skip", "Later", "Dismiss ask"]);
+  },
+);
+
+test("Focus's shortcut sheet names what E does on an ask and on any other thread", async () => {
+  handInbox([SENDER]);
+  await openFocus();
+  act(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "?", code: "Slash", shiftKey: true, bubbles: true }),
+    );
+  });
+  await settleWindow();
+
+  const sheet = document.querySelector('[role="dialog"]')?.textContent;
+
+  expect(sheet).toContain("Dismiss askE");
+  expect(sheet).toContain("Mark read and go to the next cardE");
+  expect(sheet).toContain("Mark as read or unreadU");
+  expect(sheet).not.toContain("Done and go");
 });
 
 test("a phone's Catch up counts what is left, sends the picked answer from its foot, and keeps Feed and Later in its menu", async () => {
@@ -1512,7 +1827,7 @@ test.each([
     multiple: true,
     picked: ["news@acme.dev", "team@acme.dev"],
   },
-  { room: "wide window", width: 1280, act: "Done", multiple: false, picked: [] },
+  { room: "wide window", width: 1280, act: "Dismiss ask", multiple: false, picked: [] },
 ])(
   "Catch up on a $room starts a decision (multiple: $multiple) on $picked, and keeps what the reader picks or types instead",
   async ({ width, act: foot, multiple, picked }) => {
