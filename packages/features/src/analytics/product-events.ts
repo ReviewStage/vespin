@@ -59,6 +59,9 @@ export const PRODUCT_EVENT = {
   KEPT_OPEN: "kept:open",
   KEPT_SIZE: "kept:size",
   CLIENT_SWITCH_HELD: "client_switch:held",
+  SYNC_DISCONNECT: "sync:disconnect",
+  SYNC_RECONNECT: "sync:reconnect",
+  SYNC_CATCHUP_FALLBACK: "sync:catchup_fallback",
   SETUP_STEP: "setup:step",
   COMMAND_PALETTE_PICK: "command_palette:pick",
   MENTION_PICKER_PICK: "mention_picker:pick",
@@ -167,6 +170,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   FOOTPRINT_MB: "footprint_mb",
   EVICTED_KINDS: "evicted_kinds",
   QUEUED_WRITES: "queued_writes",
+  OFFLINE_SECONDS: "offline_seconds",
+  CATCHUP_FALLBACK_REASON: "catchup_fallback_reason",
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
@@ -429,6 +434,18 @@ const rungElapsedSeconds = rungOf(PRODUCT_ELAPSED_SECONDS, PRODUCT_ELAPSED_SECON
 
 export const productElapsedSeconds = (milliseconds: number) =>
   rungElapsedSeconds(milliseconds / 1000);
+
+export const PRODUCT_CATCHUP_FALLBACK_REASON = {
+  STALLED: "stalled",
+  ANSWERED_WHOLE: "answered_whole",
+  LIST_REPLACED: "list_replaced",
+  UNANSWERED: "unanswered",
+  ROWS_REFUSED: "rows_refused",
+  BROKEN: "broken",
+} as const;
+
+export type ProductCatchupFallbackReason =
+  (typeof PRODUCT_CATCHUP_FALLBACK_REASON)[keyof typeof PRODUCT_CATCHUP_FALLBACK_REASON];
 
 const PRODUCT_UPTIME_SECONDS = {
   UNDER_A_MINUTE: 0,
@@ -1211,6 +1228,10 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: footprintMegabytesSchema,
   [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: sessionCountSchema,
+  [PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS]: elapsedSecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.CATCHUP_FALLBACK_REASON]: Schema.Literals(
+    Object.values(PRODUCT_CATCHUP_FALLBACK_REASON),
+  ),
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Schema.Literals(Object.values(PRODUCT_ROW_KIND)),
   [PRODUCT_EVENT_PROPERTY.DROPPED]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberSchema,
@@ -1421,6 +1442,12 @@ const PRODUCT_EVENT_PROPERTIES = {
   ],
   [PRODUCT_EVENT.KEPT_SIZE]: [PRODUCT_EVENT_PROPERTY.KEPT_MB, PRODUCT_EVENT_PROPERTY.EVICTED_KINDS],
   [PRODUCT_EVENT.CLIENT_SWITCH_HELD]: [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES],
+  [PRODUCT_EVENT.SYNC_DISCONNECT]: [],
+  [PRODUCT_EVENT.SYNC_RECONNECT]: [
+    PRODUCT_EVENT_PROPERTY.ATTEMPT,
+    PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS,
+  ],
+  [PRODUCT_EVENT.SYNC_CATCHUP_FALLBACK]: [PRODUCT_EVENT_PROPERTY.CATCHUP_FALLBACK_REASON],
   [PRODUCT_EVENT.SETUP_STEP]: [
     PRODUCT_EVENT_PROPERTY.SETUP_STEP,
     PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME,

@@ -1,4 +1,10 @@
 import { type CallCredential, readServiceAnswer, webSocketOrigin } from "@repo/features";
+import {
+  PRODUCT_EVENT,
+  productElapsedSeconds,
+  productSessionCountBucket,
+  type RecordProductEvent,
+} from "@repo/features/analytics";
 import { type ClientIdentity, clientHeaders } from "@repo/features/client-identity";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import {
@@ -177,6 +183,7 @@ export interface LiveSocketOptions {
   readonly serviceBaseUrl: string;
   readonly client: ClientIdentity;
   readonly stale: Stream.Stream<void>;
+  readonly recordProductEvent: RecordProductEvent;
 }
 
 function openingOutcome(
@@ -245,6 +252,32 @@ export function liveSocketClient(
     let connection: Connection = NO_CONNECTION;
     let fellBackAt: bigint | undefined;
     let nextId = 0;
+    let connected = false;
+    let outage: { readonly since: bigint; attempts: number } | undefined;
+
+    const disconnected = Effect.map(Clock.monotonicTimeNanos, (since) => {
+      if (!connected) return;
+      connected = false;
+      outage = { since, attempts: 0 };
+      options.recordProductEvent(PRODUCT_EVENT.SYNC_DISCONNECT, {});
+    });
+
+    const reconnected = Effect.gen(function* () {
+      connected = true;
+
+      if (outage === undefined) return;
+      const { since, attempts } = outage;
+      outage = undefined;
+      options.recordProductEvent(PRODUCT_EVENT.SYNC_RECONNECT, {
+        attempt: productSessionCountBucket(attempts),
+        offline_seconds: productElapsedSeconds(yield* millisSince(since)),
+      });
+    });
+
+    const lost = (standing: StandingSocket) =>
+      !standing.ended && connection.kind === CONNECTION.OPEN && connection.standing === standing
+        ? disconnected
+        : Effect.void;
 
     const end = (standing: StandingSocket) =>
       Effect.gen(function* () {
@@ -271,6 +304,8 @@ export function liveSocketClient(
             code: closeCodeOf(arrival.close),
             ended_here: standing.ended,
           });
+
+          return lost(standing);
         }
 
         if (!("text" in arrival)) return Effect.void;
@@ -336,6 +371,7 @@ export function liveSocketClient(
 
     const openNext = (opening: Connection) =>
       Effect.gen(function* () {
+        if (outage !== undefined) outage.attempts += 1;
         const opened = yield* open;
 
         if (connection !== opening) {
@@ -346,6 +382,7 @@ export function liveSocketClient(
 
         if (opened !== undefined) {
           connection = { kind: CONNECTION.OPEN, standing: opened };
+          yield* reconnected;
 
           if (fellBackAt !== undefined) {
             telemetry.distribution(
@@ -359,6 +396,7 @@ export function liveSocketClient(
           return;
         }
 
+        yield* disconnected;
         const now = yield* Clock.currentTimeMillis;
         connection = {
           kind: CONNECTION.HTTP,
@@ -455,6 +493,7 @@ export function liveSocketClient(
             orElse: () =>
               Effect.gen(function* () {
                 telemetry.count(LIVE_SOCKET_METRIC.STALLS, 1, { held });
+                yield* lost(standing);
                 yield* end(standing);
 
                 return yield* Effect.fail(new SocketStalled());
