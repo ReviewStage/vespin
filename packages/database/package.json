@@ -90,6 +90,7 @@
     "./models/memory-recall-store": "./src/models/memory-recall-store.js",
     "./models/manager-everyone-store": "./src/models/manager-everyone-store.js",
     "./models/manager-member-store": "./src/models/manager-member-store.js",
+    "./models/manager-working-state": "./src/models/manager-working-state.js",
     "./models/memory-store": "./src/models/memory-store.js",
     "./models/native-call-keys": "./src/models/native-call-keys.js",
     "./models/native-projection-store": "./src/models/native-projection-store.js",

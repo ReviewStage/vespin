@@ -80,6 +80,7 @@ export const TurnHandedSchema = Schema.Struct({
   prefixWorkingStyle: Schema.optionalKey(Schema.String),
   prefixTokens: Schema.optionalKey(PrefixTokensSchema),
   toldPrompt: Schema.optionalKey(Schema.Boolean),
+  compacted: Schema.optionalKey(Schema.Boolean),
   experiments: Schema.optionalKey(
     Schema.Struct({
       descriptionsOn: Schema.optionalKey(Schema.Boolean),
@@ -154,6 +155,7 @@ export function handedToFreshSession(handed: TurnHanded): TurnHanded {
 
 export function handedAfterCompaction(handed: TurnHanded): TurnHanded {
   return {
+    compacted: true,
     ...(handed.spoken === true ? { spoken: true } : undefined),
     ...(handed.reactedAt === undefined ? undefined : { reactedAt: handed.reactedAt }),
     ...(handed.resized === undefined ? undefined : { resized: handed.resized }),
