@@ -28,6 +28,7 @@ import {
   Tracer,
 } from "effect";
 import { HttpMiddleware, HttpRouter, HttpServerRequest } from "effect/http";
+import { queueDeliverySpan } from "../queues/queue-delivery.js";
 
 export const SENTRY_ENVIRONMENT = {
   DSN: "SENTRY_DSN",
@@ -81,6 +82,7 @@ const SEND_ROOT_SPAN = {
   MESSAGES_QUEUE: "messages.queue",
   START_AGENT: "web/startAgent",
   STEER_AGENT: "web/steerAgent",
+  SLACK_INBOUND_DELIVERY: queueDeliverySpan("slack-inbound"),
 } as const;
 
 const SEND_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(Object.values(SEND_ROOT_SPAN));
@@ -90,6 +92,8 @@ const LOW_VOLUME_ROOT_SPAN = {
   GITHUB_WEBHOOK_ENDPOINT: "web/githubWebhookEndpoint",
   GITHUB_DELIVERY_READS: "web/githubDeliveryReads",
   CONSUME_DUE_CHECK: "web/consumeDueCheckMessage",
+  GITHUB_READS_DELIVERY: queueDeliverySpan("github-delivery-reads"),
+  DUE_CHECK_DELIVERY: queueDeliverySpan("due-checks"),
 } as const;
 
 const LOW_VOLUME_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(
