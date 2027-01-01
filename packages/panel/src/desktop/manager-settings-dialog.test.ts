@@ -539,6 +539,8 @@ test("a manager's photo is previewed from its own route and deleted only once co
       "data:image/webp;base64,AAAA",
     ),
   );
+  expect(document.querySelector<HTMLElement>(".ph-mask img")?.style.filter).toBe("");
+  expect(document.querySelector(".ph-mask")?.parentElement?.children).toHaveLength(1);
   expect(sent).toEqual([
     {
       kind: ACT_KIND.AGENTS_PICTURE,
