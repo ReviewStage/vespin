@@ -72,6 +72,18 @@ describe("a drafted MCP server's call", () => {
   });
 });
 
+describe("a working board call", () => {
+  it.each([
+    { tool: AGENT_TOOL.READ_WORKING_BOARD, input: {} },
+    { tool: AGENT_TOOL.UPDATE_WORKING_BOARD, input: { body: "- Seat limits" } },
+  ])("is named $tool in its header", ({ tool, input }) => {
+    expect(toolCallView({ tool, input, output: undefined })).toMatchObject({
+      kind: CALL_KIND.OTHER,
+      subject: tool,
+    });
+  });
+});
+
 describe("a shown page's link", () => {
   const shown = toolTarget({
     tool: AGENT_TOOL.SHOW_PAGE,
