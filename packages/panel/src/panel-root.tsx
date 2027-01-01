@@ -7,12 +7,15 @@ import type { ReactNode } from "react";
 import { appPlatform } from "./app-platform.js";
 import { PanelHostData } from "./host-data.js";
 import { queryClient } from "./query-client.js";
+import { appStateIn } from "./use-app-state.js";
+import { startSessionReplay } from "./use-startup-work.js";
 
-function recordFailedChanged(failed: boolean): void {
+function countFailure(): void {
   appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.APP_ERROR_BOUNDARY, {
     surface: PRODUCT_SURFACE.PANEL,
-    recovered: !failed,
+    recovered: false,
   });
+  startSessionReplay(appStateIn(queryClient));
 }
 
 export function PanelRoot({
@@ -31,7 +34,7 @@ export function PanelRoot({
       failure={failure}
       room={RELOAD_ROOM.WINDOW}
       onReload={onReload}
-      onFailedChanged={recordFailedChanged}
+      onFailed={countFailure}
     >
       <PanelHostData client={queryClient} taskList={taskList}>
         <CloseKeysContext value={commandKeys(APP_COMMAND.CLOSE_TAB)}>{children}</CloseKeysContext>

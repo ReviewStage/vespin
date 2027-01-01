@@ -8,6 +8,7 @@ import type { AppStateDelivery } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { agentSuggestionQuery, useRead, useShellState } from "@repo/host/react";
 import type { ShellState } from "@repo/host/read-transport";
+import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import { act, createElement, Fragment, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -153,24 +154,31 @@ test("a panel whose first document never arrived still draws", () => {
   expect(container.textContent).toBe("Drawn");
 });
 
-test("a panel that fails is counted, and counted as recovered only once Reload draws it again", () => {
+test("a panel that fails on its first draw is counted, and starts the client that sends the count", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const counted: unknown[] = [];
+  const told: unknown[] = [];
   uninstallPlatform = fakeAppPlatform({
-    recordSurfaceEvent: (name, properties) => void counted.push({ name, properties }),
+    recordSurfaceEvent: (name, properties) => void told.push({ name, properties }),
+    applySessionReplay: ({ accountId }) => void told.push({ startedFor: accountId }),
   });
-  fakeAppBridge({});
+  fakeAppBridge({
+    requestAppState: () =>
+      Promise.resolve({
+        ...FIRST,
+        settings: appSettingsWire(settingsView({ usageData: true })),
+        sessionReplay: { permitted: true, halted: false, accountId: "user-dana" },
+      }),
+    onAppState: () => () => undefined,
+  });
   const following = followAppState(queryClient);
   stopFollowing = following.stop;
-  const container = document.createElement("div");
-  let broken = true;
+  await following.written;
 
-  function Surface(): string {
-    if (broken) throw new Error("/Users/dana/secret.ts could not be read");
-
-    return "Drawn";
+  function Surface(): null {
+    throw new Error("/Users/dana/secret.ts could not be read");
   }
 
+  const container = document.createElement("div");
   root = createRoot(container);
   act(() =>
     root?.render(
@@ -183,23 +191,12 @@ test("a panel that fails is counted, and counted as recovered only once Reload d
     ),
   );
 
-  const failed = {
-    name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
-    properties: { surface: "panel", recovered: false },
-  };
-
-  const reload = () => act(() => container.querySelector("button")?.click());
-  expect(counted).toEqual([failed]);
-
-  reload();
-  expect(counted).toEqual([failed, failed]);
-
-  broken = false;
-  reload();
-  expect(container.textContent).toBe("Drawn");
-  expect(counted).toEqual([
-    failed,
-    failed,
-    { ...failed, properties: { surface: "panel", recovered: true } },
+  expect(container.textContent).toContain("The panel failed.");
+  expect(told).toEqual([
+    {
+      name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
+      properties: { surface: "panel", recovered: false },
+    },
+    { startedFor: "user-dana" },
   ]);
 });

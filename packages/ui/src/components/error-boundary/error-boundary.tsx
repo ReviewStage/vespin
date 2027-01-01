@@ -63,7 +63,7 @@ interface ErrorBoundaryProps {
   readonly failure?: string | undefined;
   readonly room?: ReloadRoom | undefined;
   readonly onReload?: (() => void) | undefined;
-  readonly onFailedChanged?: ((failed: boolean) => void) | undefined;
+  readonly onFailed?: (() => void) | undefined;
   readonly children?: ReactNode;
 }
 
@@ -79,11 +79,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   override componentDidCatch(): void {
-    this.props.onFailedChanged?.(true);
-  }
-
-  override componentDidUpdate(_: ErrorBoundaryProps, before: ErrorBoundaryState): void {
-    if (before.failed && !this.state.failed) this.props.onFailedChanged?.(false);
+    this.props.onFailed?.();
   }
 
   reload = (): void => {
