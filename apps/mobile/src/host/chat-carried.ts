@@ -2,17 +2,26 @@ import type { AccountSql, SqlStatement } from "@repo/host/account-sql";
 import { CHAT_KEPT_READ, DEVICE_STORED } from "@repo/host/device-stored";
 import { OTHER_DATABASE } from "@repo/host/other-database";
 import type { StoredKind } from "@repo/sync";
+import { ENTITY_KIND } from "@repo/sync/store-contract";
 import type { AccountTable } from "./account-schema.js";
 
-interface CarriedKind {
+type ChatEntity =
+  | typeof ENTITY_KIND.MESSAGE
+  | typeof ENTITY_KIND.TURN
+  | typeof ENTITY_KIND.TRANSCRIPT_HEAD
+  | typeof ENTITY_KIND.MANAGER_THREAD;
+
+export interface ChatKind {
+  readonly kind: ChatEntity;
   readonly stored: StoredKind;
   readonly read: string;
   readonly table: AccountTable;
   readonly columns: Readonly<Record<string, string>>;
 }
 
-const CHAT_KINDS: readonly CarriedKind[] = [
+export const CHAT_KINDS: readonly ChatKind[] = [
   {
+    kind: ENTITY_KIND.MESSAGE,
     stored: DEVICE_STORED.MESSAGE,
     read: CHAT_KEPT_READ.MESSAGES,
     table: "messages",
@@ -30,18 +39,21 @@ const CHAT_KINDS: readonly CarriedKind[] = [
     },
   },
   {
+    kind: ENTITY_KIND.TURN,
     stored: DEVICE_STORED.TURN,
     read: CHAT_KEPT_READ.TURNS,
     table: "turns",
     columns: { id: "id", agent_id: "agentId", call: "call", seq: "seq" },
   },
   {
+    kind: ENTITY_KIND.TRANSCRIPT_HEAD,
     stored: DEVICE_STORED.TRANSCRIPT_HEAD,
     read: CHAT_KEPT_READ.TRANSCRIPT_HEADS,
     table: "transcript_heads",
     columns: { id: "id" },
   },
   {
+    kind: ENTITY_KIND.MANAGER_THREAD,
     stored: DEVICE_STORED.MANAGER_THREAD,
     read: CHAT_KEPT_READ.MANAGER_THREADS,
     table: "manager_threads",
@@ -57,7 +69,7 @@ const CARRIED_NOW = "INSERT INTO main.meta (key, value) VALUES (?, '1')";
 
 async function kindCarried(
   sql: AccountSql,
-  { stored, read, table, columns }: CarriedKind,
+  { stored, read, table, columns }: ChatKind,
   other: string | undefined,
 ): Promise<readonly SqlStatement[]> {
   const from = other === undefined ? "main" : OTHER_DATABASE;
@@ -108,4 +120,8 @@ export async function chatCarriedOver(sql: AccountSql, other?: string): Promise<
   }
 
   await sql.batch([...statements, { sql: CARRIED_NOW, params: [CARRIED_KEY] }], other);
+}
+
+export async function chatLeftBehind(sql: AccountSql): Promise<void> {
+  await sql.batch([{ sql: CARRIED_NOW, params: [CARRIED_KEY] }]);
 }

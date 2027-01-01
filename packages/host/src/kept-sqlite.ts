@@ -1,3 +1,4 @@
+import type { KeepCollection, StoredKind } from "@repo/sync";
 import {
   createSQLiteCorePersistenceAdapter,
   DEFAULT_APPLIED_TX_PRUNE_MAX_ROWS,
@@ -8,6 +9,8 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
+
+export type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
 
 const MEBIBYTE = 1024 * 1024;
 
@@ -356,6 +359,20 @@ export async function keptStoreInMade(
   };
 }
 
+export function collectionKeptOn(
+  { name }: StoredKind,
+  adapter: PersistenceAdapter,
+  coordinator: SingleProcessCoordinator = new SingleProcessCoordinator(),
+): KeepCollection {
+  return (config) =>
+    persistedCollectionOptions({
+      ...config,
+      id: name,
+      persistence: { adapter, coordinator },
+      syncMode: "on-demand",
+    });
+}
+
 export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsDatabase {
   const coordinator = new SingleProcessCoordinator();
 
@@ -363,12 +380,7 @@ export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsData
     keep: (stored) => (config) => {
       store.opened(stored.name).catch(() => undefined);
 
-      return persistedCollectionOptions({
-        ...config,
-        id: stored.name,
-        persistence: { adapter: store.adapterAt(stored.version), coordinator },
-        syncMode: "on-demand",
-      });
+      return collectionKeptOn(stored, store.adapterAt(stored.version), coordinator)(config);
     },
     close: store.close,
     generations: store.generations,

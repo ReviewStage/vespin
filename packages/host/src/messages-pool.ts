@@ -260,7 +260,8 @@ interface LaidWindow {
 
 interface DrawnWindow {
   readonly key: ThreadKey;
-  readonly paged: (rows: readonly PooledMessage[]) => void;
+  readonly reaches: (rows: readonly PooledMessage[]) => boolean;
+  readonly grow: () => void;
   readonly revealed: Effect.Effect<boolean>;
 }
 
@@ -1782,6 +1783,7 @@ function pageLanded(
     Effect.suspend((): Effect.Effect<Page> => {
       if (countOf(stood.generations, key) !== generation) return Effect.succeed(PAGE.STALE);
       owe(stood, key);
+      const reached = [...stood.drawns].filter((drawn) => drawn.reaches(answered));
 
       return Effect.map(
         Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
@@ -1792,7 +1794,7 @@ function pageLanded(
           }),
         ),
         () => {
-          for (const drawn of stood.drawns) drawn.paged(answered);
+          for (const drawn of reached) drawn.grow();
 
           return answered.length >= WHOLE_WINDOW || gapsOf(stood.marks, key).length > 0
             ? PAGE.MORE
@@ -1877,11 +1879,12 @@ function drawnWidening(
 
     const drawn: DrawnWindow = {
       key,
-      paged: (rows) => {
+      reaches: (rows) => {
         const lowest = lowestSeq(rows.filter((row) => inThread(key, row)));
 
-        if (lowest !== undefined && lowered(lowest)) Queue.offerUnsafe(grows, undefined);
+        return lowest !== undefined && lowered(lowest);
       },
+      grow: () => void Queue.offerUnsafe(grows, undefined),
       revealed,
     };
 
