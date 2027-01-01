@@ -38,5 +38,5 @@ function drawnWord(word: string): string {
 }
 
 export function inlineCodeWords(code: string): string {
-  return `${code.split(" ").map(drawnWord).join(" ")}${NO_BREAK}`;
+  return `${NO_BREAK}${code.split(" ").map(drawnWord).join(" ")}${NO_BREAK}`;
 }

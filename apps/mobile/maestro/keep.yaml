@@ -57,7 +57,7 @@ env:
       ELEMENT: ".*was asked too.*"
       ABOVE: composer-field
 - assertVisible: "The recording is under this.*"
-- longPressOn: "The recording is under this.*"
+- tapOn: "The recording is under this.*"
 - assertVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: keep-message-menu

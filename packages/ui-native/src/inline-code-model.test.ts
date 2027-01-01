@@ -29,10 +29,10 @@ describe("inlineCodeWords", () => {
   });
 
   it("keeps the dashes of a flag too long to stay whole on its first letter", () => {
-    expect(inlineCodeWords(`--${"a".repeat(30)}`)).toMatch(/^-\u2060-\u2060a\u200Ba\u200B/u);
+    expect(inlineCodeWords(`--${"a".repeat(30)}`)).toMatch(/^\u2060-\u2060-\u2060a\u200Ba\u200B/u);
   });
 
-  it("keeps a flag's dashes on its name and the closing pad on the last word", () => {
-    expect(inlineCodeWords("-p")).toBe("-\u2060p\u2060");
+  it("keeps a flag's dashes on its name and each pad on the word beside it", () => {
+    expect(inlineCodeWords("-p")).toBe("\u2060-\u2060p\u2060");
   });
 });

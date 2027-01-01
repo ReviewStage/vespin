@@ -18,7 +18,7 @@ env:
     centerElement: true
     timeout: 60000
 - waitForAnimationToEnd
-- tapOn: "\\s?\\(edited\\)"
+- tapOn: "\\W*\\(edited\\)"
 - extendedWaitUntil:
     visible: "Edit history"
     timeout: 10000

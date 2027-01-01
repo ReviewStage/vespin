@@ -5,8 +5,11 @@ import { LaunchRefused } from "../machine/agent-machine.js";
 import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   bootFailureOf,
+  bootRetriedByItself,
   cloudSandboxUnavailable,
+  FIRST_BOOT_ATTEMPT,
   launchRefusalsOf,
+  mayTakeAgain,
   namedOutcome,
 } from "./runner-failure.js";
 
@@ -55,4 +58,14 @@ it("leaves a cloud sandbox outage unnamed", () => {
   expect(bootFailureOf(failure)).toBe(BOOT_FAILURE.MACHINE_UNAVAILABLE);
   expect(namedOutcome(failure)).toBe(false);
   expect(cloudSandboxUnavailable(failure)).toBe(true);
+});
+
+it("never retries or boots again a sandbox its provider locked, and still reports it", () => {
+  const failure = new SandboxUnavailable({ retryable: false, locked: true });
+  const bootFailure = bootFailureOf(failure);
+
+  expect(mayTakeAgain(failure)).toBe(false);
+  expect(bootFailure).toBe(BOOT_FAILURE.SANDBOX_REFUSED);
+  expect(bootRetriedByItself({ attempt: FIRST_BOOT_ATTEMPT, failure: bootFailure })).toBe(false);
+  expect(namedOutcome(failure)).toBe(false);
 });
