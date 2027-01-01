@@ -13,6 +13,7 @@ import { codePieces } from "./code-runs-model.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
+import { useRowInset } from "./layout-margin.js";
 import { NativeAvatar, NativeManagerFace } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeMachineMark, NativeWorkingMark } from "./native-marks.js";
@@ -144,22 +145,41 @@ export function automationLastLine({
   return [manager.name, standingWords].filter((words) => words !== undefined).join(" · ");
 }
 
-function useFormPlace(plain: LeadColumn, marked = true) {
+const CARD_LOOK = {
+  RAIL: {
+    column: LEAD_COLUMN.RAIL,
+    horizontal: ROW_INSET.CARD_HORIZONTAL,
+    vertical: ROW_INSET.CARD_VERTICAL,
+    goes: false,
+  },
+  FORM: { column: LEAD_COLUMN.FORM, horizontal: SPACE.S5, vertical: SPACE.S4, goes: true },
+} as const;
+
+type CardLook = (typeof CARD_LOOK)[keyof typeof CARD_LOOK];
+
+function useFormPlace(plain: LeadColumn, marked = true, card: CardLook = CARD_LOOK.RAIL) {
+  const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
   const home = useOnHomeColumn();
-  const column = grouped ? LEAD_COLUMN.RAIL : home ? ROW_HEAD_LOOK.AGENTS.column : plain;
+  const column = grouped ? card.column : home ? ROW_HEAD_LOOK.AGENTS.column : plain;
   const lead = useScaledSize(column.width);
-  const pastLead = grouped ? 0 : column.gutter + lead - LEAD_COLUMN.ROW.span;
+
+  const pastLead = grouped
+    ? card.horizontal + lead + SPACE_OFF_GRID.S2_5 - inset.cardText
+    : column.gutter + lead - LEAD_COLUMN.ROW.span;
 
   return {
+    grouped,
     home,
     lead,
+    goes: grouped ? card.goes : !home,
     frame: {
       dot: false,
       column,
       indent: marked ? pastLead : pastLead - lead - SPACE_OFF_GRID.S2_5,
       rule: !home,
-      vertical: home ? ROW_HEAD_LOOK.AGENTS.vertical : ROW_INSET.VERTICAL,
+      cardHorizontal: card.horizontal,
+      vertical: grouped ? card.vertical : home ? ROW_HEAD_LOOK.AGENTS.vertical : ROW_INSET.VERTICAL,
     },
   };
 }
@@ -175,7 +195,6 @@ function FormRowBody({
   readonly end: ReactNode;
   readonly goes: boolean;
 }) {
-  const grouped = useContext(RowGroupedContext);
   const home = useOnHomeColumn();
   const stacked = useAccessibilitySize();
 
@@ -187,14 +206,14 @@ function FormRowBody({
         {stacked ? end : null}
       </View>
       {stacked ? null : end}
-      {grouped || home || !goes ? null : <NativeGoesMark goes={PUSH_ROW_GOES.PAGE} />}
+      {goes ? <NativeGoesMark goes={PUSH_ROW_GOES.PAGE} /> : null}
     </View>
   );
 }
 
 export function NativeMemberRow({ id, name, line, picture, role, onOpen }: MemberRowProps) {
   const colors = useColors();
-  const { lead, frame } = useFormPlace(LEAD_COLUMN.FACE);
+  const { lead, goes, frame } = useFormPlace(LEAD_COLUMN.FACE);
 
   return (
     <NativeRowFrame
@@ -204,7 +223,7 @@ export function NativeMemberRow({ id, name, line, picture, role, onOpen }: Membe
       heard={{ label: name, value: [line, role] }}
       row={
         <FormRowBody
-          goes
+          goes={goes}
           lead={<NativeAvatar name={name} picture={picture} size={lead} />}
           words={
             <>
@@ -263,8 +282,19 @@ export function NativeAutomationRow({
   const colors = useColors();
   const stacked = useAccessibilitySize();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
-  const { home, lead: width, frame } = useFormPlace(LEAD_COLUMN.FORM);
+
+  const {
+    grouped,
+    home,
+    lead: width,
+    goes,
+    frame,
+  } = useFormPlace(LEAD_COLUMN.FORM, true, CARD_LOOK.FORM);
+
   const lines = stacked ? undefined : home ? 1 : 2;
+
+  const wordsGap = grouped ? SPACE_OFF_GRID.S1_5 : home ? SPACE_OFF_GRID.S0_5 : SPACE.S1;
+
   const lastLine = automationLastLine({ manager, standingWords });
   const failed = standing === AUTOMATION_RUN_STANDING.FAILED;
   const removal = remove === undefined ? [] : [remove];
@@ -281,14 +311,14 @@ export function NativeAutomationRow({
       heard={{ label: title, value: [line, lastLine, when] }}
       row={
         <FormRowBody
-          goes={onPress !== undefined}
+          goes={goes && onPress !== undefined}
           lead={
             <View style={[styles.lead, { width }]}>
               <AutomationLead standing={standing} symbol={symbol} mark={mark} />
             </View>
           }
           words={
-            <View style={{ gap: home ? SPACE_OFF_GRID.S0_5 : SPACE.S1 }}>
+            <View style={{ gap: wordsGap }}>
               <RowWords
                 size={ROLE_SIZE.ROW_TITLE}
                 ink={faded ? colors.TEXT_MUTED : colors.TEXT}
@@ -369,7 +399,7 @@ export function NativeNoteRow({
   const colors = useColors();
   const pressed = onPress ?? edit?.onPress;
   const marked = harness !== undefined || mark !== undefined || symbol !== undefined;
-  const { lead: width, frame } = useFormPlace(LEAD_COLUMN.FORM, marked);
+  const { lead: width, goes, frame } = useFormPlace(LEAD_COLUMN.FORM, marked);
 
   return (
     <NativeRowFrame
@@ -380,7 +410,7 @@ export function NativeNoteRow({
       heard={{ label: words, value: [detail, line ?? status?.words] }}
       row={
         <FormRowBody
-          goes={pressed !== undefined}
+          goes={goes && pressed !== undefined}
           lead={
             marked ? (
               <View style={[styles.lead, { width }]}>
