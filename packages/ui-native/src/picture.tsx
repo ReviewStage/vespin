@@ -64,7 +64,7 @@ export function Picture({
   const acts = useKeptActs(kept);
   const lead = useLeadActs();
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
+  const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption, ref);
 
   const known = source === null ? undefined : (size ?? natural);
   const frame = tileAspect === undefined ? mediaFrame(known, bounds) : undefined;

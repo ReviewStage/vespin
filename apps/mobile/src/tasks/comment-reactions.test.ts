@@ -7,7 +7,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { expect, it } from "vitest";
-import { commentMarks, commentReactParams } from "./comment-reactions.js";
+import { commentMarks, commentReactParams, threadOfComment } from "./comment-reactions.js";
 
 const DEAN = { userId: "user-dean", name: "Dean" };
 
@@ -73,4 +73,14 @@ it.each([true, false])("sends the emoji beside the act, so it draws at once: %s"
     },
     emoji: WAVE.emoji,
   });
+});
+
+it("reacts to a picture's comment by its thread alone, with no task named", () => {
+  const other = { ...thread, id: "other", entries: [{ ...entry, id: "elsewhere" }] };
+
+  expect(threadOfComment([other, thread], "plain")?.id).toBe("thread");
+  expect(threadOfComment([other], "plain")).toBeUndefined();
+  expect(
+    commentReactParams(undefined, "thread", { messageId: "plain", reacted: true, ...WAVE }),
+  ).not.toHaveProperty("taskId");
 });

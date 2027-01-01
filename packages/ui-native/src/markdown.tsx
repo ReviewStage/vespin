@@ -111,6 +111,7 @@ import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { datePreview } from "./row-preview-model.js";
+import { commentedMedia } from "./thread-media-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -582,7 +583,8 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
   const picture = drawing.wordPicture(name);
   const source = usePictureRef(picture?.source);
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(source == null ? source : pictureUri(source), name, drawn);
+  const uri = source == null ? source : pictureUri(source);
+  const show = usePictureView(uri, name, drawn, undefined, picture?.source);
   const unread = source === null;
   const onPress = unread ? picture?.onRetry : show;
   const markSize = ROLE_SIZE.ROW_LINE * fontScale;
@@ -836,6 +838,7 @@ function collectOpenings(
                     title: run.name,
                     subtitle: undefined,
                     caption: undefined,
+                    media: commentedMedia(ref, run.name),
                   },
                 ],
                 0,

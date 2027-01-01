@@ -4,6 +4,7 @@ import {
   type PictureSourceParams,
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
+import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
@@ -17,6 +18,8 @@ const PARTIAL_PREFIX = ".partial-";
 const PATH_PARTS = /[/\\:]/gu;
 
 const UNNAMED = "file";
+
+const COMMENT_FILES_FOLDER = "comment-file";
 
 const DATA_ADDRESS = /^data:([^;,]+);base64,/u;
 
@@ -96,6 +99,18 @@ function servedType(headers: Readonly<Record<string, string>>): string | undefin
   return mediaTypeOf(entry?.[1]);
 }
 
+async function writtenBytes(
+  folder: Directory,
+  contentType: string,
+  base64: string,
+  name: string | undefined,
+): Promise<File> {
+  const file = new File(folder, nameOf(contentType, name));
+  await file.write(base64, { encoding: "base64" });
+
+  return file;
+}
+
 async function writtenFromData(
   folder: Directory,
   address: string,
@@ -104,10 +119,8 @@ async function writtenFromData(
   const data = DATA_ADDRESS.exec(address);
 
   if (data?.[1] === undefined) throw new FileUnread();
-  const file = new File(folder, nameOf(data[1], name));
-  await file.write(address.slice(data[0].length), { encoding: "base64" });
 
-  return file;
+  return writtenBytes(folder, data[1], address.slice(data[0].length), name);
 }
 
 async function downloaded(view: Exclude<PictureSourceView, { failure: unknown }>, partial: File) {
@@ -203,6 +216,27 @@ async function readServiceFile(
 
     if (left.exists) left.delete();
   }
+}
+
+export async function commentFile(
+  acts: ReturnType<typeof useHostActs>,
+  fileId: string,
+  name: string,
+): Promise<ServiceFile> {
+  const folder = new Directory(Paths.cache, FILES_FOLDER, COMMENT_FILES_FOLDER, fileId);
+  const kept = keptIn(folder);
+
+  if (kept !== undefined) return { uri: kept.uri, contentType: kept.type, bytes: kept.size };
+  const read = await acts[ACT_KIND.TASKS_COMMENT_FILE_READ]({ fileId });
+
+  if ("failure" in read) {
+    throw read.failure === TASK_CALL_FAILURE.NOT_FOUND ? new FileGone() : new FileUnread();
+  }
+
+  folder.create({ intermediates: true, idempotent: true });
+  const file = await writtenBytes(folder, read.contentType, read.base64, name);
+
+  return { uri: file.uri, contentType: read.contentType, bytes: file.size };
 }
 
 export function forgetServiceFiles(): void {

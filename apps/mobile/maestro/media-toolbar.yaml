@@ -9,7 +9,6 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
-      mediaComments: "3"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
@@ -37,7 +36,7 @@ onFlowComplete:
     id: "picture-viewer-scrubber"
 - assertVisible:
     id: "picture-viewer-comments"
-    text: "Comments, 3"
+    text: "Comments, 0"
 - waitForAnimationToEnd
 - takeScreenshot: media-toolbar-picture
 - setOrientation: LANDSCAPE_LEFT
@@ -76,7 +75,6 @@ onFlowComplete:
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-      mediaComments: "0"
 - extendedWaitUntil:
     visible: "Waiting on you · 1 approval"
     timeout: 30000

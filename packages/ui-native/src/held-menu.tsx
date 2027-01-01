@@ -34,6 +34,7 @@ import { LongPressMenu } from "./long-press-menu.js";
 import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeText as Text } from "./native-text.js";
+import type { PictureRef } from "./picture-ref-model.js";
 import { OwnPresses, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import {
@@ -44,6 +45,8 @@ import {
 } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import {
+  type CommentedMedia,
+  commentedMedia,
   type ListedPicture,
   NO_PLACE,
   originWords,
@@ -269,13 +272,14 @@ export function usePictureView(
   name: string,
   drawn: ThumbnailRef,
   caption?: string | undefined,
+  ref?: PictureRef | null | undefined,
 ): (() => void) | undefined {
   const viewed = useMemo(
     () => (source == null ? undefined : { kind: VIEWED_KIND.PICTURE, source, headers: undefined }),
     [source],
   );
 
-  const view = useMediaView(viewed, name, drawn, caption);
+  const view = useMediaView(viewed, name, drawn, caption, ref);
 
   return view === undefined ? undefined : () => view();
 }
@@ -285,6 +289,7 @@ export function useMediaView(
   name: string,
   drawn: ThumbnailRef,
   caption?: string | undefined,
+  ref?: PictureRef | null | undefined,
 ): ((startSeconds?: number) => void) | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
@@ -296,6 +301,12 @@ export function useMediaView(
   const markInkLight = rawMark?.ink?.light;
   const markInkDark = rawMark?.ink?.dark;
   const markEmoji = rawMark?.emoji;
+  const mediaId = commentedMedia(ref, name)?.id;
+
+  const media = useMemo<CommentedMedia | undefined>(
+    () => (mediaId === undefined ? undefined : { id: mediaId, name }),
+    [mediaId, name],
+  );
 
   const mark = useMemo<TitleMark | undefined>(() => {
     if (markAsset === undefined) return undefined;
@@ -315,7 +326,7 @@ export function useMediaView(
 
     const standing: SetMember = {
       row,
-      picture: { ...viewed, title, subtitle, caption, mark },
+      picture: { ...viewed, title, subtitle, caption, mark, media },
       drawn,
     };
 
@@ -324,7 +335,7 @@ export function useMediaView(
     return () => {
       set.members.delete(standing);
     };
-  }, [set, row, viewed, title, subtitle, caption, mark, drawn]);
+  }, [set, row, viewed, title, subtitle, caption, mark, media, drawn]);
 
   if (keeping === undefined || viewed === undefined) return undefined;
 
@@ -333,7 +344,12 @@ export function useMediaView(
     const pressed = members.find((each) => each.drawn === drawn);
 
     if (pressed === undefined) {
-      const alone = { row, picture: { ...viewed, title, subtitle, caption, mark }, drawn };
+      const alone = {
+        row,
+        picture: { ...viewed, title, subtitle, caption, mark, media },
+        drawn,
+      };
+
       void viewAmong(keeping, [alone], undefined, alone, startSeconds);
 
       return;

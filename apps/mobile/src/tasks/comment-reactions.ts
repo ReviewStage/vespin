@@ -20,13 +20,24 @@ export function commentMarks(
     : { messageId: entry.id, reactions: commentReactionCounts(entry.reactions ?? [], readerId) };
 }
 
+export function threadOfComment(
+  threads: readonly DescriptionCommentThread[],
+  entryId: string,
+): DescriptionCommentThread | undefined {
+  return threads.find((thread) => threadComments(thread).some((each) => each.id === entryId));
+}
+
+export function taskNamed(taskId: string | undefined): { readonly taskId?: string } {
+  return taskId === undefined ? {} : { taskId };
+}
+
 export function commentReactParams(
-  taskId: string,
+  taskId: string | undefined,
   threadId: string,
   { messageId, kind, reacted, emoji }: ManagerChatReactionPress,
 ): TasksCommentActParams {
   return {
-    taskId,
+    ...taskNamed(taskId),
     threadId,
     action: { action: DESCRIPTION_COMMENT_ACTION.REACT, entry: messageId, kind, reacted },
     ...(emoji === undefined ? undefined : { emoji }),
