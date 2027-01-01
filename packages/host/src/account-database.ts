@@ -428,7 +428,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
   return {
     rows: accountRows(sql),
     queues: accountQueues(sql),
-    held: accountHeldKept(sql),
+    held: accountHeldKept(sql, telemetry),
     words: async () => {
       try {
         await earlier.words(sql);

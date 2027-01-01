@@ -10,7 +10,13 @@ import { openURL } from "expo-linking";
 import { setBadgeCountAsync } from "expo-notifications";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
-import { keepHostLine, keepMemoryWarning, keepRelayStep, sqliteTold } from "../crash-reports.js";
+import {
+  keepHostLine,
+  keepMemoryWarning,
+  keepRelayStep,
+  sqliteTold,
+  tagNetwork,
+} from "../crash-reports.js";
 import {
   protectedDataAvailable,
   protectionOf,
@@ -21,9 +27,11 @@ import { keptOpenBegunOn } from "../kept-open.js";
 import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
+import { onNetworkContextChanged } from "../network-context.js";
 import { sessionContext } from "../session-context.js";
-import { captureAppEvent, flagOnAtLaunch } from "../session-replay.js";
+import { captureAppEvent, flagOnAtLaunch, showNetwork } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
+import { keepAuthEvent } from "./auth-crumbs.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
 import { deviceZone } from "./device-zone.js";
@@ -81,6 +89,16 @@ export function onNetworkChanged(listener: (online: boolean) => void): () => voi
   const offline = launchOffline();
 
   return NetInfo.addEventListener((state) => listener(!offline && state.isConnected !== false));
+}
+
+export function followNetworkContext(): () => void {
+  return onNetworkContextChanged(
+    (listener) => NetInfo.addEventListener(listener),
+    (context) => {
+      tagNetwork(context);
+      showNetwork(context);
+    },
+  );
 }
 
 const renewalWindow: AccountRenewalWindow = {
@@ -151,5 +169,6 @@ export function deviceSeams(): DeviceSeams {
     ),
     keepLine: keepHostLine,
     renewalWindow,
+    watchAuth: keepAuthEvent,
   };
 }

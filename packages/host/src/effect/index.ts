@@ -61,6 +61,7 @@ export {
   LoopbackListener,
   type LoopStallsSeam,
   MirrorPlatform,
+  PlatformAuthWatch,
   PlatformEventCapture,
   PlatformLoopStalls,
   PlatformMemoryWarnings,

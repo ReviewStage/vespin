@@ -1,5 +1,6 @@
 import { defineMetric, METRIC_KIND, METRIC_UNIT, SyncTelemetry } from "@repo/sync";
 import { Context, Effect, Exit, Option } from "effect";
+import type { HeldSwept } from "./held-read-sweep.js";
 import { type SqliteErrorCode, sqliteErrorCodeOf } from "./sqlite-error-code.js";
 
 const SLOW_QUERY_MS = 50;
@@ -116,6 +117,10 @@ export interface KeptFilesMeasured extends KeptFileSizes {
 export const TAB_STORE = { ROWS: "rows", HELD: "held", QUEUES: "queues" } as const;
 
 export type TabStore = (typeof TAB_STORE)[keyof typeof TAB_STORE];
+
+export const HELD_STORE = { LOCAL: "local", ACCOUNT: "account", TAB: "tab" } as const;
+
+type HeldStore = (typeof HELD_STORE)[keyof typeof HELD_STORE];
 
 export const LOCK_ASK = { EARLY: "early", WRITER: "writer", FORGET: "forget" } as const;
 
@@ -244,6 +249,27 @@ const LOCK_WAIT = defineMetric({
   attributes: { ask: Object.values(LOCK_ASK) },
 });
 
+const BY_HELD_STORE = { store: Object.values(HELD_STORE) } as const;
+
+const HELD_SWEEP = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.held_read.sweep",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: BY_HELD_STORE,
+});
+
+const HELD_SWEEP_CHARACTERS = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.held_read.sweep_characters",
+  attributes: BY_HELD_STORE,
+});
+
+const HELD_SWEEP_EVICTED = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.held_read.sweep_evicted",
+  attributes: BY_HELD_STORE,
+});
+
 export interface Timing {
   readonly milliseconds: number;
   readonly outcome: StorageOutcome;
@@ -286,6 +312,7 @@ export interface StorageTelemetry {
   readonly tabOpened: (store: TabStore, timing: Timing) => void;
   readonly tabTransacted: (store: TabStore, mode: IDBTransactionMode, timing: Timing) => void;
   readonly lockWaited: (ask: LockAsk, milliseconds: number) => void;
+  readonly heldSwept: (store: HeldStore, swept: HeldSwept) => void;
 }
 
 const LEADING_WORD = /^\s*([a-z]+)/iu;
@@ -378,6 +405,11 @@ export function storageTelemetryIn(services: Context.Context<never>): StorageTel
         sink.count(IDB_ERROR, 1, { store, operation: "transaction", name: domExceptionOf(cause) });
     },
     lockWaited: (ask, milliseconds) => sink.distribution(LOCK_WAIT, milliseconds, { ask }),
+    heldSwept: (store, { milliseconds, characters, evicted }) => {
+      sink.distribution(HELD_SWEEP, milliseconds, { store });
+      sink.distribution(HELD_SWEEP_CHARACTERS, characters, { store });
+      sink.distribution(HELD_SWEEP_EVICTED, evicted, { store });
+    },
   };
 }
 

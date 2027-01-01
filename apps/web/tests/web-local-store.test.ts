@@ -756,31 +756,47 @@ const heldRoom = (on: Browser) =>
       }),
   );
 
-it.effect("stays within the held reads' room without sizing every kept answer at each write", () =>
-  Effect.gen(function* () {
-    const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
-    const on = browser();
-    const { held } = yield* tabOpened(on);
-    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
-    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
-    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+it.effect(
+  "stays within the held reads' room without sizing every kept answer at each write, and measures each sweep by counts alone",
+  () => {
+    const recording = recordingTelemetry();
 
-    for (let key = 0; key < writes; key += 1) {
-      yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
-      const room = yield* heldRoom(on);
-      assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
-    }
+    return Effect.gen(function* () {
+      const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
+      const on = browser();
+      const { held } = yield* tabOpened(on);
+      const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+      const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+      const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
 
-    assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
-    assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
+      for (let key = 0; key < writes; key += 1) {
+        yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
+        const room = yield* heldRoom(on);
+        assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
+      }
 
-    const scans = cursors.mock.calls.filter(
-      ([range, direction]) => range === null && direction !== "prev",
-    ).length;
+      assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
+      assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
 
-    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
-    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
-  }),
+      const scans = cursors.mock.calls.filter(
+        ([range, direction]) => range === null && direction !== "prev",
+      ).length;
+
+      const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+      assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
+
+      const swept = recording.of("storage.held_read.sweep_characters");
+      const evicted = recording.of("storage.held_read.sweep_evicted");
+      assert.equal(recording.of("storage.held_read.sweep").length, scans);
+      assert.deepEqual(swept[0], { value: json.length, store: "tab" });
+      assert.deepEqual(evicted[0], { value: 0, store: "tab" });
+      assert.equal(
+        evicted.reduce((total, { value }) => total + value, 0),
+        writes - (yield* heldRoom(on)) / json.length,
+      );
+      assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+    }).pipe(Effect.provide(recording.layer));
+  },
 );
 
 it.effect(

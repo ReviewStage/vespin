@@ -37,6 +37,8 @@ import {
   PRODUCT_SETTING_VALUE,
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
+  PRODUCT_SWITCH_KIND,
+  PRODUCT_SWITCH_OUTCOME,
   PRODUCT_TASK_AFTER,
   PRODUCT_UPDATE_GATE_STEP,
   productAttachmentSize,
@@ -504,6 +506,34 @@ test("the iOS app's memory footprint travels as megabytes on a rung, never the r
   );
 });
 
+test("a token renewal travels its outcome and its time on a rung, never raw and never a word of its own", () => {
+  const renewal = {
+    name: PRODUCT_EVENT.ACCOUNT_RENEWAL,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME]: "ok",
+      [PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS]: 0.4,
+    },
+  };
+
+  assert.deepEqual(
+    productEventFromWire({
+      ...renewal,
+      properties: { ...renewal.properties, refresh_token: "secret" },
+    }),
+    renewal,
+  );
+
+  for (const wrong of [
+    { [PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS]: 0.437 },
+    { [PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME]: "invalid_grant: secret" },
+  ])
+    assert.equal(
+      productEventFromWire({ ...renewal, properties: { ...renewal.properties, ...wrong } }),
+      undefined,
+    );
+});
+
 test("a held client switch travels only a rung of how many writes were queued", () => {
   const held = {
     name: PRODUCT_EVENT.CLIENT_SWITCH_HELD,
@@ -516,6 +546,43 @@ test("a held client switch travels only a rung of how many writes were queued", 
     productEventFromWire({ ...held, properties: { [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: 3 } }),
     undefined,
   );
+});
+
+test("a switch travels its closed kind, outcome, duration rung, and build, never a name, slug, email, or id", () => {
+  const ended = {
+    name: PRODUCT_EVENT.SWITCH_END,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.SWITCH_KIND]: PRODUCT_SWITCH_KIND.WORKSPACE,
+      [PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME]: PRODUCT_SWITCH_OUTCOME.OK,
+      [PRODUCT_EVENT_PROPERTY.SWITCH_MS]: 300,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+    },
+  };
+
+  const naming = {
+    workspaceId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    workspace_name: "Acme Rockets",
+    slug: "acme-rockets",
+    email: "dana@example.com",
+  };
+
+  assert.deepEqual(productEventFromWire(ended), ended);
+  assert.deepEqual(
+    productEventFromWire({ ...ended, properties: { ...ended.properties, ...naming } }),
+    ended,
+  );
+
+  for (const refused of [
+    { [PRODUCT_EVENT_PROPERTY.SWITCH_KIND]: "Acme Rockets" },
+    { [PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME]: "dana@example.com" },
+    { [PRODUCT_EVENT_PROPERTY.SWITCH_MS]: 312.5 },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...ended, properties: { ...ended.properties, ...refused } }),
+      undefined,
+    );
+  }
 });
 
 test("a sync outage travels as rungs and a catch-up fallback as a listed reason, and nothing else travels with them", () => {
@@ -1039,6 +1106,51 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
       },
     },
+  );
+
+  for (const order of Object.values(PRODUCT_OPEN_ORDER)) {
+    const event = {
+      name: PRODUCT_EVENT.TAB_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.HOME,
+        [PRODUCT_EVENT_PROPERTY.BUSY_MS]: 0,
+        [PRODUCT_EVENT_PROPERTY.START_MS]: 100,
+        [PRODUCT_EVENT_PROPERTY.STAND_MS]: 200,
+        [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: order,
+      },
+    };
+
+    assert.deepEqual(productEventFromWire(event), event);
+  }
+
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.TASK,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+        id: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+        route: "/tasks/4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.TASK,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED,
+      at: AT,
+      properties: { [PRODUCT_EVENT_PROPERTY.SURFACE]: "tasks/[id]" },
+    }),
+    undefined,
   );
   assert.deepEqual(
     productEventFromWire({
