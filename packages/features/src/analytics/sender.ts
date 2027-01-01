@@ -12,6 +12,7 @@ import {
   type ProductClientPlatform,
   type ProductEvent,
   type ProductEventBuild,
+  type ProductEventMachine,
   type ProductEventName,
   type ProductEventPropertiesFor,
   productEventFromWire,
@@ -54,6 +55,7 @@ export interface RecordedDayStore {
 interface QueuedEvent {
   readonly event: ProductEvent;
   readonly account?: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly recorded?: RecordedDay;
   readonly retried?: boolean;
 }
@@ -65,6 +67,8 @@ export interface ProductEventSenderOptions {
   appVersion: string;
   packaged: boolean;
   platform: ProductClientPlatform;
+  machine?: ProductEventMachine | undefined;
+  workspaceId?: (() => string | undefined) | undefined;
   sends: boolean;
   capture?: ((event: ProductEvent) => void) | undefined;
   httpClient?: Layer.Layer<HttpClient.HttpClient>;
@@ -78,6 +82,7 @@ export class ProductEventSender {
   readonly #client: Layer.Layer<HttpClient.HttpClient>;
   readonly #appVersion: string;
   readonly #build: ProductEventBuild;
+  readonly #workspaceId: () => string | undefined;
   readonly #sends: boolean;
   readonly #capture: ((event: ProductEvent) => void) | undefined;
   readonly #now: () => number;
@@ -116,7 +121,9 @@ export class ProductEventSender {
         : { [PRODUCT_EVENT_BUILD_FIELD.APP_VERSION]: options.appVersion }),
       [PRODUCT_EVENT_BUILD_FIELD.PACKAGED]: options.packaged,
       [PRODUCT_EVENT_BUILD_FIELD.PLATFORM]: options.platform,
+      ...options.machine,
     };
+    this.#workspaceId = options.workspaceId ?? (() => undefined);
     this.#sends = options.sends;
     this.#capture = options.capture;
     this.#now = options.now ?? Date.now;
@@ -218,7 +225,12 @@ export class ProductEventSender {
     }
 
     const account = recorded?.account ?? this.#knownHolder;
-    this.#queue.push({ event, account, ...(recorded ? { recorded } : undefined) });
+    this.#queue.push({
+      event,
+      account,
+      workspaceId: this.#workspaceId(),
+      ...(recorded ? { recorded } : undefined),
+    });
     this.#trimQueue();
   }
 
@@ -230,7 +242,15 @@ export class ProductEventSender {
       this.#holdUnder(holder);
       const queued = this.#ownCounts(this.#queue.splice(0, PRODUCT_EVENT_BATCH_LIMIT), holder);
 
-      if (queued.length > 0) yield* this.#send(queued);
+      const shown = this.#workspaceId();
+      const workspaceOf = (event: QueuedEvent) => event.workspaceId ?? shown;
+
+      for (const workspaceId of new Set(queued.map(workspaceOf))) {
+        yield* this.#send(
+          queued.filter((event) => workspaceOf(event) === workspaceId),
+          workspaceId,
+        );
+      }
     });
   }
 
@@ -256,13 +276,17 @@ export class ProductEventSender {
     });
   }
 
-  #send(queued: QueuedEvent[]): Effect.Effect<void, never, HttpClient.HttpClient> {
+  #send(
+    queued: QueuedEvent[],
+    workspaceId: string | undefined,
+  ): Effect.Effect<void, never, HttpClient.HttpClient> {
     return Effect.suspend(() =>
       Effect.flatMap(
         Effect.match(
           askHosted(this.#hosted.events.record, {
             events: queued.map(({ event }) => event),
             build: this.#build,
+            ...(workspaceId === undefined ? undefined : { workspaceId }),
           }),
           {
             onFailure: (failure) =>
