@@ -71,6 +71,7 @@ export const PRODUCT_EVENT = {
   DICTATION_END: "dictation:end",
   OTA_STEP: "ota:step",
   SEND_RESULT: "send:result",
+  SWITCH_END: "switch:end",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -108,6 +109,7 @@ export const PRODUCT_SURFACE_EVENT = {
   PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
   OTA_STEP: PRODUCT_EVENT.OTA_STEP,
   SEND_RESULT: PRODUCT_EVENT.SEND_RESULT,
+  SWITCH_END: PRODUCT_EVENT.SWITCH_END,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -257,6 +259,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   SEND_KIND: "send_kind",
   SEND_OUTCOME: "send_outcome",
   SEND_MS: "send_ms",
+  SWITCH_KIND: "switch_kind",
+  SWITCH_OUTCOME: "switch_outcome",
+  SWITCH_MS: "switch_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -615,6 +620,22 @@ export const PRODUCT_SEND_OUTCOME = {
 } as const;
 
 export type ProductSendOutcome = (typeof PRODUCT_SEND_OUTCOME)[keyof typeof PRODUCT_SEND_OUTCOME];
+
+export const PRODUCT_SWITCH_KIND = {
+  WORKSPACE: "workspace",
+  ACCOUNT: "account",
+} as const;
+
+export type ProductSwitchKind = (typeof PRODUCT_SWITCH_KIND)[keyof typeof PRODUCT_SWITCH_KIND];
+
+export const PRODUCT_SWITCH_OUTCOME = {
+  OK: "ok",
+  CANCELED: "canceled",
+  FAILED: "failed",
+} as const;
+
+export type ProductSwitchOutcome =
+  (typeof PRODUCT_SWITCH_OUTCOME)[keyof typeof PRODUCT_SWITCH_OUTCOME];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1305,6 +1326,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SEND_KIND]: Schema.Literals(Object.values(PRODUCT_SEND_KIND)),
   [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SEND_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.SWITCH_KIND]: Schema.Literals(Object.values(PRODUCT_SWITCH_KIND)),
+  [PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SWITCH_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.SWITCH_MS]: drawnMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1477,6 +1501,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SEND_OUTCOME,
     PRODUCT_EVENT_PROPERTY.SEND_MS,
   ],
+  [PRODUCT_EVENT.SWITCH_END]: [
+    PRODUCT_EVENT_PROPERTY.SWITCH_KIND,
+    PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.SWITCH_MS,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1612,6 +1641,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
   [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
   [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.SWITCH_END]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =
