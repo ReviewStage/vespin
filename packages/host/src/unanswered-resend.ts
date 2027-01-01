@@ -35,6 +35,7 @@ type Untaken<Answer> = Extract<Answer, { readonly failure: unknown }>;
 export interface ResendGuards<Answer> {
   readonly write: QueuedWriteName;
   readonly still: () => boolean;
+  readonly resending?: Effect.Effect<void>;
   readonly waiting?: (answer: Untaken<Answer>) => Effect.Effect<void>;
 }
 
@@ -77,6 +78,7 @@ export function sentUntilAnswered<Answer extends object>(
       }
 
       telemetry.count(RESEND_ATTEMPTS, 1, attributes);
+      yield* guards.resending ?? Effect.void;
       answer = yield* attempt;
       wait = Duration.min(Duration.times(wait, 2), RESEND.LONGEST_WAIT);
     }

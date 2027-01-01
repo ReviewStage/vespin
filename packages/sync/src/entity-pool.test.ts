@@ -2030,6 +2030,33 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "a write that resends within its own send is timed from the resend the service took",
+  () =>
+    Effect.gen(function* () {
+      const telemetry = recordingTelemetry();
+      const pool = yield* Effect.provideService(entityPool(ENDLESS), SyncTelemetry, telemetry.sink);
+
+      const rename = countedRename((_row, { resending }) =>
+        Effect.sleep(Duration.seconds(2)).pipe(
+          Effect.andThen(resending),
+          Effect.andThen(Effect.sleep(Duration.millis(30))),
+          Effect.as({ answer: "renamed", txid: undefined }),
+        ),
+      );
+
+      const write = yield* Effect.forkChild(pool.write(rename, TRIAGE));
+      yield* settled;
+      yield* TestClock.adjust(Duration.millis(2_030));
+      yield* Fiber.join(write);
+
+      const valuesOf = (name: string) => telemetry.of(name).map(({ value }) => value);
+      assert.deepEqual(valuesOf("sync.outbox.enqueue_to_send"), [2_000]);
+      assert.deepEqual(valuesOf("sync.outbox.send_to_ack"), [30]);
+      assert.deepEqual(valuesOf("sync.outbox.retries"), [1]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("a write that joins a waiting one is counted, and a name off the list is not sent", () =>
   Effect.gen(function* () {
     const telemetry = recordingTelemetry();

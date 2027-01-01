@@ -35,6 +35,7 @@ it.effect.each(CASES)("a send that $ends counts its resends and whether they ran
   Effect.gen(function* () {
     const telemetry = recordingTelemetry();
     const sends = { times: 0 };
+    const resending = { told: 0 };
 
     const attempt = Effect.sync(() => {
       sends.times += 1;
@@ -45,6 +46,9 @@ it.effect.each(CASES)("a send that $ends counts its resends and whether they ran
     const sending = yield* sentUntilAnswered(attempt, {
       write: WRITE,
       still: () => !("still" in given),
+      resending: Effect.sync(() => {
+        resending.told += 1;
+      }),
     }).pipe(Effect.provideService(SyncTelemetry, telemetry.sink), Effect.forkChild);
 
     yield* TestClock.adjust(Duration.minutes(11));
@@ -52,6 +56,7 @@ it.effect.each(CASES)("a send that $ends counts its resends and whether they ran
 
     const attributes = { write: WRITE };
     assert.equal(sends.times, given.attempts + 1);
+    assert.equal(resending.told, given.attempts);
     assert.deepEqual(
       telemetry.of("sync.resend.attempts"),
       Array.from({ length: given.attempts }, () => ({

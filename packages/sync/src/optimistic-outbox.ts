@@ -654,7 +654,12 @@ export function written<Row extends object, Change, Input, Answer>(
         joinable.now = false;
         joinable.sent = true;
 
-        const send = declaration.send(current.input, { key, waited });
+        const send = declaration.send(current.input, {
+          key,
+          waited,
+          resending: timing.sending(true),
+        });
+
         const resumed = restored === undefined ? send : outbox?.resumed?.(restored, send);
 
         return Effect.andThen(timing.sending(again), resumed ?? send).pipe(

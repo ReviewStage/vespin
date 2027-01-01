@@ -277,6 +277,7 @@ export interface QueuedWrite<Input, Answer> {
 export interface Sent {
   readonly key: string;
   readonly waited: boolean;
+  readonly resending: Effect.Effect<void>;
 }
 
 export interface QueuedEntry {

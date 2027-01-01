@@ -648,7 +648,7 @@ export function agentQueues(
             ? queueChanged((queue) => queuedWith(queue, input))
             : (outbox) => ({ ...outbox, sending: sendingWith(outbox.sending, sendingOf(input)) }),
         }),
-        send: (input, { waited }) =>
+        send: (input, { waited, resending }) =>
           Effect.gen(function* () {
             const {
               params: {
@@ -709,6 +709,7 @@ export function agentQueues(
               ? yield* sends.message(agentId, request)
               : yield* sentUntilAnswered(sends.message(agentId, request), {
                   write: AGENT_MESSAGE_QUEUED_WRITE,
+                  resending,
                   still: () => sender === accountId(),
                   waiting: (unanswered) =>
                     refusedChanged(
