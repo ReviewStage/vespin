@@ -49,6 +49,7 @@ import {
   USER_VERSION,
 } from "./local-tables.js";
 import { OTHER_DATABASE } from "./other-database.js";
+import { SQLITE_STORE, storageTelemetry, timed, timedEffect } from "./storage-telemetry.js";
 
 const ACCOUNT_DATABASE_REPORT = {
   DAMAGED: "host.accountDatabase.damaged",
@@ -364,7 +365,12 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
 ): Effect.fn.Return<AccountStoreOpened, LocalDatabaseFailed, Scope.Scope> {
   const hashes = yield* keptHashes;
 
-  const opening = Effect.tryPromise({ try: open, catch: (cause) => cause });
+  const telemetry = yield* storageTelemetry;
+
+  const opening = Effect.tryPromise({
+    try: () => timed(open, (timing) => telemetry.opened(SQLITE_STORE.ACCOUNT, timing)),
+    catch: (cause) => cause,
+  });
 
   const closed = (database: AccountDatabase) =>
     Effect.promise(() => database.close().catch(() => undefined));
@@ -372,7 +378,9 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
   const ready = (salvaged: QueuesLeft | undefined) =>
     Effect.acquireRelease(
       Effect.flatMap(opening, (database) =>
-        tablesReady(database.sql, hashes, earlier, salvaged).pipe(
+        timedEffect(tablesReady(database.sql, hashes, earlier, salvaged), (timing) =>
+          telemetry.migrated(SQLITE_STORE.ACCOUNT, timing),
+        ).pipe(
           Effect.onError(() => closed(database)),
           Effect.as(database),
         ),

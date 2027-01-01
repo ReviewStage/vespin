@@ -1,3 +1,6 @@
+import { PRODUCT_TASK_AFTER } from "@repo/features/analytics";
+import { noteTaskStep } from "./task-steps.js";
+
 interface StartupPerformance {
   readonly rnStartupTiming?: { readonly startTime?: number | null };
 }
@@ -26,6 +29,8 @@ export const LAUNCH_PHASE = {
 } as const;
 
 export type LaunchPhase = (typeof LAUNCH_PHASE)[keyof typeof LAUNCH_PHASE];
+
+const PREWARMED_NATIVE_MS = 20_000;
 
 let stood: { readonly ms: number | undefined } | undefined;
 
@@ -59,6 +64,7 @@ export function noteHostStarting(): void {
 
 export function noteDelivered(): void {
   delivered += 1;
+  noteTaskStep(PRODUCT_TASK_AFTER.DELIVERY, performance.now());
 }
 
 export function launchDelivered(): number {
@@ -92,6 +98,12 @@ export function launchStartedAt(): number | undefined {
   const since = sinceLaunch();
 
   return since === undefined ? undefined : Date.now() - since;
+}
+
+export function nativeLaunchMs(processAt: number, startedAt: number): number | undefined {
+  const native = Math.max(0, startedAt - processAt);
+
+  return native < PREWARMED_NATIVE_MS ? native : undefined;
 }
 
 export function launchPhaseNoted(phase: LaunchPhase): boolean {

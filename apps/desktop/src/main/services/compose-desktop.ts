@@ -50,7 +50,7 @@ import { type HostLink, hostInMain, hostInUtilityProcess, hostLink } from "./des
 import { keychain } from "./keychain-service";
 import { launchSteps } from "./launch-steps";
 import { watchLaunchGate } from "./launch-trace";
-import { mainLoopStalls } from "./main-loop-stalls";
+import { mainLoopStalls, mainSleeps } from "./main-loop-stalls";
 import { createNativeNode, type NativeNode } from "./native-node";
 import { initialShellSlices, ShellStore } from "./shell-store";
 import {
@@ -182,6 +182,7 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
         state,
         host: {
           fullScreen: (id, fullScreen) => askHost((host) => host.windowMoved({ id, fullScreen })),
+          suspended: (suspended) => askHost((host) => host.suspended(suspended)),
           woke: (woken) => askHost((host) => host.woke(woken)),
           tasksPage: (page) =>
             Effect.promise(async () => {
@@ -333,6 +334,7 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
       const inMain = hostInMain({
         scripts: utilityScripts(config.resourceDirectory),
         loopStalls: mainLoopStalls,
+        sleeps: mainSleeps,
         tracer: mainSentryTracer,
         errorReporting: mainErrorReporting,
         followReports: () => Effect.void,

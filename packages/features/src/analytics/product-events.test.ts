@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
 import {
+  PRODUCT_CONTROL,
   PRODUCT_EVENT,
   PRODUCT_EVENT_PROPERTY,
   PRODUCT_EXPERIMENT,
@@ -22,9 +24,12 @@ import {
   PRODUCT_SETTING_VALUE,
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
+  PRODUCT_TASK_AFTER,
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productEventMachineOf,
+  productFootprintMegabytes,
   productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
@@ -34,6 +39,7 @@ import {
   productOpenMilliseconds,
   productResumeCounted,
   productReturnHeld,
+  productScreen,
   productUptimeSeconds,
 } from "./product-events.js";
 
@@ -342,6 +348,31 @@ test("a kept store's size travels as megabytes on a rung and its evictions as a 
   );
 });
 
+test("the iOS app's memory footprint travels as megabytes on a rung, never the raw reading", () => {
+  assert.equal(productFootprintMegabytes(49.9), 0);
+  assert.equal(productFootprintMegabytes(287.4), 250);
+  assert.equal(productFootprintMegabytes(9000), 3000);
+
+  const footprint = {
+    name: PRODUCT_EVENT.APP_FOOTPRINT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: 250,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
+      [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 7200,
+    },
+  };
+
+  assert.deepEqual(productEventFromWire(footprint), footprint);
+  assert.equal(
+    productEventFromWire({
+      ...footprint,
+      properties: { ...footprint.properties, [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: 287.4 },
+    }),
+    undefined,
+  );
+});
+
 test("a held client switch travels only a rung of how many writes were queued", () => {
   const held = {
     name: PRODUCT_EVENT.CLIENT_SWITCH_HELD,
@@ -433,6 +464,34 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
     }),
     { name: PRODUCT_EVENT.RESUME_LOAD, at: AT, properties: resume },
   );
+});
+
+test("a steady stretch's load travels its held time by what came before it, on rungs, and nothing else", () => {
+  const steady = {
+    [PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS]: 600,
+    [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: 30,
+    [PRODUCT_EVENT_PROPERTY.LONG_TASK_MS]: 5000,
+    [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: 1000,
+    [PRODUCT_EVENT_PROPERTY.LONGEST_AFTER]: PRODUCT_TASK_AFTER.DELIVERY,
+    [PRODUCT_EVENT_PROPERTY.TAP_TASK_MS]: 500,
+    [PRODUCT_EVENT_PROPERTY.KEY_TASK_MS]: 0,
+    [PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS]: 2000,
+    [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "199",
+  };
+
+  const read = (properties: WireRecord) =>
+    productEventFromWire({ name: PRODUCT_EVENT.STEADY_LOAD, at: AT, properties });
+
+  assert.deepEqual(read({ ...steady, words: "Ship it" }), {
+    name: PRODUCT_EVENT.STEADY_LOAD,
+    at: AT,
+    properties: steady,
+  });
+  assert.equal(
+    read({ ...steady, [PRODUCT_EVENT_PROPERTY.LONGEST_AFTER]: "the Inbox thread" }),
+    undefined,
+  );
+  assert.equal(read({ ...steady, [PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS]: 2345 }), undefined);
 });
 
 test("a reply's wait to stand in its thread travels on a rung, with what it carried, never its words or the raw time", () => {
@@ -544,6 +603,45 @@ test("a tap's lag may add the update it ran and its time since launch on a rung,
     productEventFromWire(tap({ [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 10_800 })),
     undefined,
   );
+});
+
+test("a tap's lag, its paint, and a menu say where by route template and control, never an id or words", () => {
+  const where = {
+    [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]/thread/[root]",
+    [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.THREAD,
+    [PRODUCT_EVENT_PROPERTY.CONTROL]: PRODUCT_CONTROL.ROW,
+  };
+
+  const events = [
+    { name: PRODUCT_EVENT.TAP_LAG, properties: { [PRODUCT_EVENT_PROPERTY.LAG_MS]: 16 } },
+    { name: PRODUCT_EVENT.TAP_PAINT, properties: { [PRODUCT_EVENT_PROPERTY.PAINT_MS]: 50 } },
+    { name: PRODUCT_EVENT.MENU_SHOWN, properties: { [PRODUCT_EVENT_PROPERTY.MENU_MS]: 300 } },
+  ];
+
+  for (const { name, properties } of events) {
+    const tagged = (added: Readonly<Record<string, string>>) => ({
+      name,
+      at: AT,
+      properties: { ...properties, ...where, ...added },
+    });
+
+    assert.deepEqual(productEventFromWire(tagged({})), tagged({}));
+
+    for (const screen of ["/agents/4b1c6f0e-2f0a", "/tasks/Ship it", "tasks"]) {
+      assert.equal(productScreen(screen), undefined);
+      assert.equal(
+        productEventFromWire(tagged({ [PRODUCT_EVENT_PROPERTY.SCREEN]: screen })),
+        undefined,
+      );
+    }
+
+    assert.equal(
+      productEventFromWire(tagged({ [PRODUCT_EVENT_PROPERTY.CONTROL]: "Send to Ada" })),
+      undefined,
+    );
+  }
+
+  assert.equal(productScreen("/"), "/");
 });
 
 test("a page's open travels its waits on rungs with its kind and order, never which page or the raw time", () => {
@@ -738,6 +836,20 @@ test("a batch's build is read as strictly as an event's, and is never a reason t
     {},
   );
   assert.deepEqual(productEventBuildFromWire({ events: [] }), {});
+
+  const machine = { os: "darwin", os_arch: "arm64" };
+  assert.deepEqual(productEventBuildFromWire({ events: [], build: machine }), machine);
+
+  for (const open of [{ os: "Ada's Mac" }, { os_arch: "ada-laptop" }]) {
+    assert.deepEqual(productEventBuildFromWire({ events: [], build: open }), {});
+  }
+});
+
+test("a machine is named by its OS and architecture only where both are on the closed lists", () => {
+  assert.deepEqual(productEventMachineOf("darwin", "arm64"), { os: "darwin", os_arch: "arm64" });
+  assert.deepEqual(productEventMachineOf("linux", "x64"), { os: "linux", os_arch: "x64" });
+  assert.equal(productEventMachineOf("win32", "x64"), undefined);
+  assert.equal(productEventMachineOf("darwin", "ppc64"), undefined);
 });
 
 test("a standing chip's wait to draw its change travels on a rung, with which chip it was, never the value it took", () => {

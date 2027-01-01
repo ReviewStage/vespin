@@ -1,3 +1,5 @@
+import { type StorageTelemetry, type TabStore, timed } from "../storage-telemetry.js";
+
 const STORE_PREFIX = "vespin.local";
 
 export const DATABASE_VERSION = 1;
@@ -101,7 +103,13 @@ function committed(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-export async function inTransaction<T>(
+export interface TabDatabase {
+  readonly connection: IDBDatabase;
+  readonly store: TabStore;
+  readonly telemetry: StorageTelemetry;
+}
+
+async function transacted<T>(
   database: IDBDatabase,
   stores: readonly string[],
   mode: IDBTransactionMode,
@@ -124,6 +132,18 @@ export async function inTransaction<T>(
     await done.catch(() => undefined);
     throw cause;
   }
+}
+
+export function inTransaction<T>(
+  { connection, store, telemetry }: TabDatabase,
+  stores: readonly string[],
+  mode: IDBTransactionMode,
+  step: (transaction: IDBTransaction) => Promise<T>,
+): Promise<T> {
+  return timed(
+    () => transacted(connection, stores, mode, step),
+    (timing) => telemetry.tabTransacted(store, mode, timing),
+  );
 }
 
 export function upgraded(database: IDBDatabase): void {
@@ -167,14 +187,23 @@ export function queuesUpgraded(database: IDBDatabase): void {
   if (!stands(QUEUE_STORE.META)) database.createObjectStore(QUEUE_STORE.META, { keyPath: "key" });
 }
 
-export function opened(
+export async function opened(
   databases: IDBFactory,
   name: string,
   version: number,
   upgrade: (database: IDBDatabase) => void,
-): Promise<IDBDatabase> {
-  const request = databases.open(name, version);
-  request.onupgradeneeded = () => upgrade(request.result);
+  store: TabStore,
+  telemetry: StorageTelemetry,
+): Promise<TabDatabase> {
+  const connection = await timed(
+    async () => {
+      const request = databases.open(name, version);
+      request.onupgradeneeded = () => upgrade(request.result);
 
-  return requested(request);
+      return requested(request);
+    },
+    (timing) => telemetry.tabOpened(store, timing),
+  );
+
+  return { connection, store, telemetry };
 }

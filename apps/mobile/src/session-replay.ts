@@ -16,6 +16,7 @@ import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
 import { useAppState } from "./host/use-app-state.js";
+import { OTA_CHANNEL, OTA_UPDATE_ID } from "./installed-build.js";
 import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import { LAUNCH_PHASE, launchPhaseReached } from "./launch-phases.js";
 import {
@@ -117,7 +118,12 @@ const UNVERSIONED = "0.0.0";
 const follower =
   replay === undefined
     ? undefined
-    : replayFollower(replay, Constants.expoConfig?.version ?? UNVERSIONED, reportReplayFailure);
+    : replayFollower(
+        replay,
+        Constants.expoConfig?.version ?? UNVERSIONED,
+        { ota_update_id: OTA_UPDATE_ID ?? null, ota_channel: OTA_CHANNEL ?? null },
+        reportReplayFailure,
+      );
 
 export function captureAppEvent(event: ProductEvent): void {
   follower?.capture(event);

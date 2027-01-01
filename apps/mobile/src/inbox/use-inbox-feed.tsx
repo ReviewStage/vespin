@@ -1,8 +1,5 @@
-import type { ListedAgent } from "@repo/features/agent-wire";
 import { agentAsksWaiting, catchUpAsks } from "@repo/features/catch-up-model";
-import type { InboxRow } from "@repo/features/inbox-digest";
-import { type FeedEntry, feedEntriesKept, inboxFeedEntries } from "@repo/features/inbox-feed-model";
-import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
+import { feedEntriesKept, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   HELD_STANDING,
@@ -14,14 +11,20 @@ import { INBOX_WHOLE } from "@repo/host/inbox-rows";
 import { useInboxItemsRetry as useHostInboxItemsRetry } from "@repo/host/react";
 import { useMinute } from "@repo/ui-native";
 
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useChosenInbox } from "./inbox-groups.js";
 import { useInboxStanding } from "./inbox-standing.js";
+import {
+  type FeedEntriesRead,
+  SharedFeedProvider,
+  useSharedFeedAnswer,
+  useSharedFeedOf,
+} from "./shared-feed.js";
 import { useManagerThreads } from "./use-manager-threads.js";
 
-type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
+type PhoneFeedEntry = FeedEntriesRead["entries"][number];
 
 const NO_AGENTS: readonly never[] = [];
 
@@ -29,14 +32,6 @@ export interface InboxFeedRead {
   readonly standing: HeldStanding;
   readonly retry: () => void;
   readonly retryThreads: (() => void) | undefined;
-}
-
-interface FeedEntriesRead {
-  readonly entries: readonly PhoneFeedEntry[];
-  readonly groupsRead: boolean;
-  readonly threads: HeldStanding;
-  readonly retryThreads: () => void;
-  readonly readerId: string | undefined;
 }
 
 function useFeedEntries(): FeedEntriesRead {
@@ -75,18 +70,8 @@ function useEntriesKept(entries: readonly PhoneFeedEntry[]): readonly PhoneFeedE
   return kept;
 }
 
-const SharedFeed = createContext<FeedEntriesRead | undefined>(undefined);
-
 export function InboxFeedProvider({ children }: { readonly children: ReactNode }) {
-  return <SharedFeed value={useFeedEntries()}>{children}</SharedFeed>;
-}
-
-function useSharedFeed(): FeedEntriesRead {
-  const shared = useContext(SharedFeed);
-
-  if (shared === undefined) throw new Error("The Inbox feed is read outside InboxFeedProvider.");
-
-  return shared;
+  return <SharedFeedProvider useFeed={useFeedEntries}>{children}</SharedFeedProvider>;
 }
 
 interface InboxNeedsYouRead {
@@ -136,32 +121,38 @@ function useInboxFeedRead({
 }
 
 export function useInboxNeedsYou(): InboxNeedsYouRead {
-  const feed = useSharedFeed();
-  const { entries } = feed;
-  const { inbox, read } = useInboxFeedRead(feed);
-  const landed = standingHolds(inbox) && feed.threads !== HELD_STANDING.NEVER;
+  const entries = useSharedFeedOf((feed) => feed.entries);
+  const groupsRead = useSharedFeedOf((feed) => feed.groupsRead);
+  const threads = useSharedFeedOf((feed) => feed.threads);
+  const retryThreads = useSharedFeedOf((feed) => feed.retryThreads);
+  const { inbox, read } = useInboxFeedRead({ groupsRead, threads, retryThreads });
+  const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
 
   return useMemo(() => ({ entries, landed, read }), [entries, landed, read]);
 }
 
 export function useCatchUpCount(): number | undefined {
-  const { entries, groupsRead, threads, readerId } = useSharedFeed();
+  const groupsRead = useSharedFeedOf((feed) => feed.groupsRead);
+  const threads = useSharedFeedOf((feed) => feed.threads);
   const inbox = useInboxStanding(groupsRead);
   const landed = groupsRead && standingHolds(inbox) && standingHolds(threads);
   const now = useMinute();
 
-  return useMemo(
-    () => (landed ? catchUpAsks(entries, readerId, now).length : undefined),
-    [landed, entries, readerId, now],
+  return useSharedFeedAnswer(
+    useCallback(
+      (entries, readerId) => (landed ? catchUpAsks(entries, readerId, now).length : undefined),
+      [landed, now],
+    ),
   );
 }
 
 export function useAgentAsksWaiting(agentId: string): number {
-  const { entries, readerId } = useSharedFeed();
   const now = useMinute();
 
-  return useMemo(
-    () => agentAsksWaiting(entries, agentId, readerId, now),
-    [entries, agentId, readerId, now],
+  return useSharedFeedAnswer(
+    useCallback(
+      (entries, readerId) => agentAsksWaiting(entries, agentId, readerId, now),
+      [agentId, now],
+    ),
   );
 }

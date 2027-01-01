@@ -27,6 +27,16 @@ interface MinidumpHint {
   readonly attachments?: readonly Pick<Attachment, "attachmentType">[];
 }
 
+interface TransactionSpanText {
+  readonly description?: string;
+  readonly data?: object;
+}
+
+interface TransactionText {
+  readonly contexts?: { readonly trace?: { readonly data?: object } };
+  readonly spans?: readonly TransactionSpanText[];
+}
+
 interface SpanText {
   readonly name: string;
   readonly attributes: object;
@@ -165,13 +175,45 @@ export const SPANS_NAMING_ACCESS_TOKENS: IgnoredSpan[] = BEARER_PARAMETERS.flatM
   ...STARTING_ADDRESS_ATTRIBUTES.map((name) => ({ attributes: { [name]: parameter } })),
 ]);
 
-export function spanWithoutAccessTokens<Span extends SpanText>(span: Span): Span {
-  const scrubbed = Object.entries(scrubbedAttributes(span.attributes));
+function attributesWithoutAccessTokens<Attributes extends object>(
+  attributes: Attributes,
+): Attributes {
+  const scrubbed = Object.entries(scrubbedAttributes(attributes));
 
   // SAFETY: each attribute keeps its name, and a value is replaced only by a string, as Sentry's own attributes allow.
+  return Object.fromEntries(scrubbed.map(attributeWithoutAccessToken)) as Attributes;
+}
+
+export function spanWithoutAccessTokens<Span extends SpanText>(span: Span): Span {
   return {
     ...span,
     name: nameWithoutAccessToken(span.name),
-    attributes: Object.fromEntries(scrubbed.map(attributeWithoutAccessToken)),
-  } as Span;
+    attributes: attributesWithoutAccessTokens(span.attributes),
+  };
+}
+
+export function transactionWithoutAccessTokens<Transaction extends TransactionText>(
+  transaction: Transaction,
+): Transaction {
+  const { contexts, spans } = transaction;
+  const trace = contexts?.trace;
+
+  return {
+    ...transaction,
+    ...(trace?.data && {
+      contexts: {
+        ...contexts,
+        trace: { ...trace, data: attributesWithoutAccessTokens(trace.data) },
+      },
+    }),
+    ...(spans && {
+      spans: spans.map((span) => ({
+        ...span,
+        ...(span.description !== undefined && {
+          description: nameWithoutAccessToken(span.description),
+        }),
+        ...(span.data && { data: attributesWithoutAccessTokens(span.data) }),
+      })),
+    }),
+  };
 }

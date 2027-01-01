@@ -6,7 +6,7 @@ import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { PixelRatio, Text, useColorScheme, View } from "react-native";
 import { BRAND_MARK_ASSET } from "./brand-mark.js";
-import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
+import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
@@ -30,20 +30,6 @@ import { type BrandColors, toneColor } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { tileHue } from "./workspace-tile-model.js";
 
-const NO_MARKS: ChipMarkOf = () => undefined;
-
-const ChipMarkContext = createContext<ChipMarkOf>(NO_MARKS);
-
-export function ChipMarkProvider({
-  markOf,
-  children,
-}: {
-  readonly markOf: ChipMarkOf;
-  readonly children: ReactNode;
-}) {
-  return <ChipMarkContext value={markOf}>{children}</ChipMarkContext>;
-}
-
 export type UseAskedAppIcon = (app: string | undefined) => string | undefined;
 
 const noAskedIcon: UseAskedAppIcon = () => undefined;
@@ -58,10 +44,6 @@ export function AppIconAskProvider({
   readonly children: ReactNode;
 }) {
   return <AppIconAskContext value={useAsked}>{children}</AppIconAskContext>;
-}
-
-export function useChipMarkOf(): ChipMarkOf {
-  return useContext(ChipMarkContext);
 }
 
 export function ChipSymbol({

@@ -9,7 +9,7 @@ import {
 } from "expo-audio";
 import { useNavigation } from "expo-router";
 import { useEffect, useRef } from "react";
-import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
+import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import { useCallStands } from "./voice-call.js";
 
 function sampleAddress(voice: LiveVoice): string {

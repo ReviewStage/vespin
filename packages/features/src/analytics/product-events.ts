@@ -1,4 +1,11 @@
-import { isRecord, type UnparsedWireValue, type WireRecord, wireUuidSchema } from "@repo/wire";
+import {
+  DEVICE_ARCH,
+  isRecord,
+  type UnparsedWireValue,
+  type WireRecord,
+  wireUuidSchema,
+} from "@repo/wire";
+import { DEVICE_PLATFORM } from "@repo/wire/agents";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
 import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
@@ -32,18 +39,21 @@ export const PRODUCT_EVENT = {
   MIRROR_READY: "mirror:ready",
   APP_READY: "app:ready",
   APP_NOT_READY: "app:not_ready",
+  APP_FOOTPRINT: "app:footprint",
   ROWS_DROPPED: "rows:dropped",
   REPLY_DRAWN: "reply:drawn",
   OPEN_DRAWN: "open:drawn",
   TAB_DRAWN: "tab:drawn",
   RESUME_LOAD: "resume:load",
   LAUNCH_LOAD: "launch:load",
+  STEADY_LOAD: "steady:load",
   PAGE_SHOWN: "page:shown",
   PICTURE_SHOWN: "picture:shown",
   STANDING_DRAWN: "standing:drawn",
   ATTACHMENT_TOO_LARGE: "attachment:too_large",
   PULL_REQUEST_DRAWN: "pull_request:drawn",
   TAP_LAG: "tap:lag",
+  TAP_PAINT: "tap:paint",
   KEY_LAG: "key:lag",
   MENU_SHOWN: "menu:shown",
   KEPT_OPEN: "kept:open",
@@ -56,6 +66,7 @@ export const PRODUCT_EVENT = {
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
+  PUSH_DEVICE_STEP: "push_device:step",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -67,17 +78,20 @@ export const PRODUCT_SURFACE_EVENT = {
   SURFACE_OPEN: PRODUCT_EVENT.SURFACE_OPEN,
   APP_READY: PRODUCT_EVENT.APP_READY,
   APP_NOT_READY: PRODUCT_EVENT.APP_NOT_READY,
+  APP_FOOTPRINT: PRODUCT_EVENT.APP_FOOTPRINT,
   REPLY_DRAWN: PRODUCT_EVENT.REPLY_DRAWN,
   OPEN_DRAWN: PRODUCT_EVENT.OPEN_DRAWN,
   TAB_DRAWN: PRODUCT_EVENT.TAB_DRAWN,
   RESUME_LOAD: PRODUCT_EVENT.RESUME_LOAD,
   LAUNCH_LOAD: PRODUCT_EVENT.LAUNCH_LOAD,
+  STEADY_LOAD: PRODUCT_EVENT.STEADY_LOAD,
   PAGE_SHOWN: PRODUCT_EVENT.PAGE_SHOWN,
   PICTURE_SHOWN: PRODUCT_EVENT.PICTURE_SHOWN,
   STANDING_DRAWN: PRODUCT_EVENT.STANDING_DRAWN,
   ATTACHMENT_TOO_LARGE: PRODUCT_EVENT.ATTACHMENT_TOO_LARGE,
   PULL_REQUEST_DRAWN: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
   TAP_LAG: PRODUCT_EVENT.TAP_LAG,
+  TAP_PAINT: PRODUCT_EVENT.TAP_PAINT,
   KEY_LAG: PRODUCT_EVENT.KEY_LAG,
   MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
   KEPT_OPEN: PRODUCT_EVENT.KEPT_OPEN,
@@ -146,6 +160,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   INBOX_THREADS: "inbox_threads",
   KEPT_STORE: "kept_store",
   KEPT_MB: "kept_mb",
+  FOOTPRINT_MB: "footprint_mb",
   EVICTED_KINDS: "evicted_kinds",
   QUEUED_WRITES: "queued_writes",
   ROW_KIND: "row_kind",
@@ -187,6 +202,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   CHAT_MESSAGES: "chat_messages",
   TRANSCRIPT_MESSAGES: "transcript_messages",
   LONGEST_TASK_MS: "longest_task_ms",
+  LONGEST_AFTER: "longest_after",
+  TAP_TASK_MS: "tap_task_ms",
+  KEY_TASK_MS: "key_task_ms",
+  DELIVERY_TASK_MS: "delivery_task_ms",
   AWAY_SECONDS: "away_seconds",
   PULL_REQUEST_MS: "pull_request_ms",
   CHECKS_MS: "checks_ms",
@@ -194,6 +213,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   HEADING_FROM: "heading_from",
   OPENED_FROM: "opened_from",
   LAG_MS: "lag_ms",
+  PAINT_MS: "paint_ms",
+  SCREEN: "screen",
+  CONTROL: "control",
   LONGEST_LAG_MS: "longest_lag_ms",
   KEYS: "keys",
   KEY_SURFACE: "key_surface",
@@ -217,6 +239,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
   PUSH_KIND: "push_kind",
+  PUSH_STEP: "push_step",
+  PUSH_OUTCOME: "push_outcome",
+  PUSH_STEP_MS: "push_step_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -521,6 +546,19 @@ export const PRODUCT_PUSH_KIND = {
 
 export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
 
+export const PRODUCT_PUSH_STEP = {
+  TOKEN_READ: "token_read",
+  REGISTER: "register",
+  UNREGISTER: "unregister",
+} as const;
+
+export type ProductPushStep = (typeof PRODUCT_PUSH_STEP)[keyof typeof PRODUCT_PUSH_STEP];
+
+export const PRODUCT_PUSH_OUTCOME = {
+  DONE: "done",
+  FAILED: "failed",
+} as const;
+
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
   INBOX: "inbox",
@@ -763,6 +801,30 @@ const rungKeptMegabytes = rungOf(PRODUCT_KEPT_MEGABYTES, PRODUCT_KEPT_MEGABYTES.
 
 export const productKeptMegabytes = (bytes: number) => rungKeptMegabytes(bytes / 1_000_000);
 
+const PRODUCT_FOOTPRINT_MEGABYTES = {
+  UNDER_50: 0,
+  MB_50: 50,
+  MB_100: 100,
+  MB_150: 150,
+  MB_200: 200,
+  MB_250: 250,
+  MB_300: 300,
+  MB_400: 400,
+  MB_500: 500,
+  MB_600: 600,
+  MB_800: 800,
+  MB_1000: 1000,
+  MB_1250: 1250,
+  MB_1500: 1500,
+  MB_2000: 2000,
+  MB_3000: 3000,
+} as const;
+
+export const productFootprintMegabytes = rungOf(
+  PRODUCT_FOOTPRINT_MEGABYTES,
+  PRODUCT_FOOTPRINT_MEGABYTES.UNDER_50,
+);
+
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
   return leftAt >= launchWindowEnd;
 }
@@ -847,6 +909,15 @@ export const PRODUCT_LOAD_WINDOW = {
 
 export type ProductLoadWindow = (typeof PRODUCT_LOAD_WINDOW)[keyof typeof PRODUCT_LOAD_WINDOW];
 
+export const PRODUCT_TASK_AFTER = {
+  TAP: "tap",
+  KEY: "key",
+  DELIVERY: "delivery",
+  NONE: "none",
+} as const;
+
+export type ProductTaskAfter = (typeof PRODUCT_TASK_AFTER)[keyof typeof PRODUCT_TASK_AFTER];
+
 export const PRODUCT_OPEN_ORDER = {
   FIRST: "first",
   LATER: "later",
@@ -876,6 +947,17 @@ export const PRODUCT_OPENED_FROM = {
 } as const;
 
 export type ProductOpenedFrom = (typeof PRODUCT_OPENED_FROM)[keyof typeof PRODUCT_OPENED_FROM];
+
+export const PRODUCT_CONTROL = { ...PRODUCT_OPENED_FROM, MENU: "menu" } as const;
+
+export type ProductControl = (typeof PRODUCT_CONTROL)[keyof typeof PRODUCT_CONTROL];
+
+const SCREEN_TEMPLATE_PATTERN =
+  /^\/(?:(?:[a-z]+(?:-[a-z]+)*|\[[a-zA-Z]+\])(?:\/(?:[a-z]+(?:-[a-z]+)*|\[[a-zA-Z]+\]))*)?$/;
+
+export function productScreen(template: string): string | undefined {
+  return SCREEN_TEMPLATE_PATTERN.test(template) ? template : undefined;
+}
 
 export const PRODUCT_KEY_SURFACE = {
   THREAD_REPLY: "thread_reply",
@@ -993,11 +1075,15 @@ const threadCountSchema = Schema.Literals(Object.values(PRODUCT_THREAD_COUNT));
 
 const keptMegabytesSchema = Schema.Literals(Object.values(PRODUCT_KEPT_MEGABYTES));
 
+const footprintMegabytesSchema = Schema.Literals(Object.values(PRODUCT_FOOTPRINT_MEGABYTES));
+
 const loadCountSchema = Schema.Literals(Object.values(PRODUCT_LOAD_COUNT));
 
 const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
 
 const lagMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LAG_MS));
+
+const screenSchema = Schema.String.check(Schema.isPattern(SCREEN_TEMPLATE_PATTERN));
 
 const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE));
 
@@ -1071,6 +1157,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountSchema,
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: Schema.Literals(Object.values(PRODUCT_KEPT_STORE)),
   [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesSchema,
+  [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: footprintMegabytesSchema,
   [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Schema.Literals(Object.values(PRODUCT_ROW_KIND)),
@@ -1112,6 +1199,10 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: loadCountSchema,
   [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: loadCountSchema,
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.LONGEST_AFTER]: Schema.Literals(Object.values(PRODUCT_TASK_AFTER)),
+  [PRODUCT_EVENT_PROPERTY.TAP_TASK_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.KEY_TASK_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: elapsedSecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: openMillisecondsSchema,
@@ -1119,6 +1210,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Schema.Literals(Object.values(PRODUCT_HEADING_FROM)),
   [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: Schema.Literals(Object.values(PRODUCT_OPENED_FROM)),
   [PRODUCT_EVENT_PROPERTY.LAG_MS]: lagMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.PAINT_MS]: lagMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.SCREEN]: screenSchema,
+  [PRODUCT_EVENT_PROPERTY.CONTROL]: Schema.Literals(Object.values(PRODUCT_CONTROL)),
   [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: lagMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.KEYS]: loadCountSchema,
   [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: Schema.Literals(Object.values(PRODUCT_KEY_SURFACE)),
@@ -1131,6 +1225,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
   [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1191,6 +1288,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.TASKS_READ,
     PRODUCT_EVENT_PROPERTY.WORKSPACES_READ,
   ],
+  [PRODUCT_EVENT.APP_FOOTPRINT]: [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB],
   [PRODUCT_EVENT.ROWS_DROPPED]: [PRODUCT_EVENT_PROPERTY.ROW_KIND, PRODUCT_EVENT_PROPERTY.DROPPED],
   [PRODUCT_EVENT.REPLY_DRAWN]: [PRODUCT_EVENT_PROPERTY.DRAWN_MS, PRODUCT_EVENT_PROPERTY.REPLY_KIND],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
@@ -1220,6 +1318,16 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.AWAY_SECONDS,
     PRODUCT_EVENT_PROPERTY.LOAD_WINDOW,
   ],
+  [PRODUCT_EVENT.STEADY_LOAD]: [
+    PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.LONG_TASKS,
+    PRODUCT_EVENT_PROPERTY.LONG_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.LONGEST_AFTER,
+    PRODUCT_EVENT_PROPERTY.TAP_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.KEY_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS,
+  ],
   [PRODUCT_EVENT.PAGE_SHOWN]: [
     PRODUCT_EVENT_PROPERTY.READ_MS,
     PRODUCT_EVENT_PROPERTY.SHOWN_MS,
@@ -1241,6 +1349,7 @@ const PRODUCT_EVENT_PROPERTIES = {
   ],
   [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [PRODUCT_EVENT_PROPERTY.HEADING_FROM],
   [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.LAG_MS],
+  [PRODUCT_EVENT.TAP_PAINT]: [PRODUCT_EVENT_PROPERTY.PAINT_MS],
   [PRODUCT_EVENT.KEY_LAG]: [
     PRODUCT_EVENT_PROPERTY.KEYS,
     PRODUCT_EVENT_PROPERTY.LAG_MS,
@@ -1278,6 +1387,11 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
   [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
+  [PRODUCT_EVENT.PUSH_DEVICE_STEP]: [
+    PRODUCT_EVENT_PROPERTY.PUSH_STEP,
+    PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1343,6 +1457,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.LANDING,
     PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH,
   ],
+  [PRODUCT_EVENT.APP_FOOTPRINT]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
+    PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+  ],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.BUSY_MS,
@@ -1357,6 +1476,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.TAB_DRAWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.LAUNCH_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.RESUME_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.STEADY_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.PAGE_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [
     PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS,
@@ -1374,6 +1494,17 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
     PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+    PRODUCT_EVENT_PROPERTY.SURFACE,
+    PRODUCT_EVENT_PROPERTY.CONTROL,
+  ],
+  [PRODUCT_EVENT.TAP_PAINT]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
+    PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+    PRODUCT_EVENT_PROPERTY.SURFACE,
+    PRODUCT_EVENT_PROPERTY.CONTROL,
   ],
   [PRODUCT_EVENT.KEY_LAG]: [
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
@@ -1381,7 +1512,12 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
     PRODUCT_EVENT_PROPERTY.KEY_SURFACE,
   ],
-  [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.MENU_SHOWN]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+    PRODUCT_EVENT_PROPERTY.SURFACE,
+    PRODUCT_EVENT_PROPERTY.CONTROL,
+  ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
@@ -1512,7 +1648,29 @@ export const PRODUCT_EVENT_BUILD_FIELD = {
   APP_VERSION: PRODUCT_EVENT_PROPERTY.APP_VERSION,
   PACKAGED: "packaged",
   PLATFORM: "platform",
+  OS: "os",
+  OS_ARCH: "os_arch",
 } as const;
+
+const productEventMachineFields = {
+  [PRODUCT_EVENT_BUILD_FIELD.OS]: Schema.Literals(Object.values(DEVICE_PLATFORM)),
+  [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: Schema.Literals(Object.values(DEVICE_ARCH)),
+};
+
+const productEventMachineSchema = Schema.Struct(productEventMachineFields);
+
+export type ProductEventMachine = typeof productEventMachineSchema.Type;
+
+const decodeProductEventMachine = Schema.decodeUnknownOption(productEventMachineSchema);
+
+export function productEventMachineOf(os: string, arch: string): ProductEventMachine | undefined {
+  return Option.getOrUndefined(
+    decodeProductEventMachine({
+      [PRODUCT_EVENT_BUILD_FIELD.OS]: os,
+      [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: arch,
+    }),
+  );
+}
 
 const ProductEventBuildSchema = Schema.Struct({
   [PRODUCT_EVENT_BUILD_FIELD.APP_VERSION]: Schema.optionalKey(
@@ -1524,6 +1682,12 @@ const ProductEventBuildSchema = Schema.Struct({
   [PRODUCT_EVENT_BUILD_FIELD.PLATFORM]: Schema.optionalKey(
     Schema.Literals([PRODUCT_PLATFORM.DESKTOP, PRODUCT_PLATFORM.WEB, PRODUCT_PLATFORM.IOS]),
   ),
+  [PRODUCT_EVENT_BUILD_FIELD.OS]: Schema.optionalKey(
+    productEventMachineFields[PRODUCT_EVENT_BUILD_FIELD.OS],
+  ),
+  [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: Schema.optionalKey(
+    productEventMachineFields[PRODUCT_EVENT_BUILD_FIELD.OS_ARCH],
+  ),
 });
 
 export type ProductEventBuild = typeof ProductEventBuildSchema.Type;
@@ -1534,6 +1698,14 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
   if (!isRecord(value)) return {};
 
   return Option.getOrElse(decodeProductEventBuild(value.build), () => ({}));
+}
+
+const decodeProductEventWorkspace = Schema.decodeUnknownOption(
+  Schema.Struct({ workspaceId: Schema.NonEmptyString }),
+);
+
+export function productEventWorkspaceFromWire(value: UnparsedWireValue): string | undefined {
+  return Option.getOrUndefined(decodeProductEventWorkspace(value))?.workspaceId;
 }
 
 export type RecordProductEvent = <Name extends ProductEventName>(

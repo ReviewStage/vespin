@@ -3,6 +3,7 @@ import { ServiceReach } from "@repo/features";
 import type {
   ProductClientPlatform,
   ProductEvent,
+  ProductEventMachine,
   ProductLaunchedIn,
 } from "@repo/features/analytics";
 import type {
@@ -47,6 +48,7 @@ export interface AppIdentityFacts {
   readonly appVersion: string;
   readonly packaged: boolean;
   readonly platform: ProductClientPlatform;
+  readonly machine?: ProductEventMachine | undefined;
   readonly deviceZone?: () => string;
   readonly launchedIn?: ProductLaunchedIn;
 }

@@ -120,7 +120,7 @@ import {
   ThreadPage,
   taskLead,
   threadPreview,
-  useChipMarkOf,
+  useChipMark,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -605,7 +605,7 @@ export function useThreadDrawn(
   } = agentLabelOf(useShownAgent(item.agentId), managerNames);
 
   const pictureOf = useMemberPictures();
-  const agentMark = useChipMarkOf()({ kind: ENTITY_KIND.AGENT, agentId: item.agentId });
+  const agentMark = useChipMark({ kind: ENTITY_KIND.AGENT, agentId: item.agentId });
 
   const writerManager =
     agentMark?.kind === CHIP_MARK.MANAGER ? { face: agentMark.face, working: false } : undefined;

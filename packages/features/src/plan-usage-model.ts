@@ -1,4 +1,10 @@
-import type { PlanUsage, ProviderKeysAnswer, SubscriptionKeySummary } from "./provider-key-wire.js";
+import { isGeminiWindow } from "@repo/agent-runner/agy-usage-windows";
+import {
+  type PlanUsage,
+  PROVIDER_KEY_KIND,
+  type ProviderKeysAnswer,
+  type SubscriptionKeySummary,
+} from "./provider-key-wire.js";
 import { agoText } from "./time-format.js";
 
 export interface PlanUsageRow {
@@ -76,11 +82,16 @@ function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
 }
 
 export function fullestPercent(plan: SubscriptionKeySummary, now: number): number | undefined {
-  const used = planWindows(plan).flatMap(({ model, resetsAt, usedPercent }) => {
-    if (model !== undefined) return [];
+  const counts =
+    plan.kind === PROVIDER_KEY_KIND.GEMINI_PLAN
+      ? isGeminiWindow
+      : (window: PlanUsage) => window.model === undefined;
 
-    return [resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent];
-  });
+  const used = planWindows(plan)
+    .filter(counts)
+    .map(({ resetsAt, usedPercent }) =>
+      resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent,
+    );
 
   return used.length === 0 ? undefined : Math.max(...used);
 }

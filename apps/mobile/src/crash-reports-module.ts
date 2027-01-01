@@ -6,6 +6,7 @@ declare class CrashReportsModule extends NativeModule {
   installedBuildNumber(): string | null;
   installedFromTestFlight(): boolean;
   processStartedAt(): number | null;
+  physFootprintMegabytes(): number | null;
   nextFrameShownAt(): Promise<number>;
 }
 

@@ -8,7 +8,6 @@ import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SERVICE_ORIGIN } from "../host/compose-mobile.js";
 import { APP_VERSION, useHostActs } from "../host/host-provider.js";
 import {
   LAUNCH_LIVE_ACTIVITY,
@@ -16,6 +15,7 @@ import {
   launchLiveActivity,
   launchStubsAuthServer,
 } from "../host/launch-arguments.js";
+import { SERVICE_ORIGIN } from "../host/service-origin.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { useOnSignOut } from "../use-on-sign-out.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";

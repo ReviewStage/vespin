@@ -39,6 +39,13 @@ import {
   USER_VERSION,
 } from "./local-tables.js";
 import { ATTACHED, DETACHED, OTHER_DATABASE } from "./other-database.js";
+import {
+  SQLITE_STORE,
+  type StorageTelemetry,
+  storageTelemetry,
+  timed,
+  timedNow,
+} from "./storage-telemetry.js";
 
 const ACCOUNTS_FOLDER = "accounts";
 
@@ -147,7 +154,7 @@ export const KEPT_KINDS = { EVERY: "every" } as const;
 export type KeptKinds = ReadonlySet<StoredKind["name"]> | typeof KEPT_KINDS.EVERY;
 
 export interface KeptCollectionsDriver {
-  readonly open: (file: string) => Promise<KeptCollectionsDatabase>;
+  readonly open: (file: string, telemetry?: StorageTelemetry) => Promise<KeptCollectionsDatabase>;
   readonly kept: KeptKinds;
   readonly heldRows?: number | undefined;
 }
@@ -165,7 +172,7 @@ export const keepsInboxWords = (kept: KeptKinds) =>
 export interface AccountDatabaseDriver {
   readonly chosen: () => Promise<boolean>;
   readonly replacesLocal?: true;
-  readonly open: (file: string) => Promise<AccountDatabase>;
+  readonly open: (file: string, telemetry?: StorageTelemetry) => Promise<AccountDatabase>;
 }
 
 export interface LocalDatabaseDriverSeam {
@@ -347,6 +354,7 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
   const folder = yield* accountFolder(stateRoot, accountId);
   const file = path.join(folder, DATABASE_FILE);
   const hashes = yield* keptHashes;
+  const telemetry = yield* storageTelemetry;
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
   yield* folderMade(folder).pipe(Effect.andThen(filePlaced(file)), Effect.mapError(failed));
@@ -354,10 +362,16 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
   const connection = yield* Effect.acquireRelease(
     Effect.try({
       try: () => {
-        const connection = driver.open(file);
+        const connection = timedNow(
+          () => driver.open(file),
+          (timing) => telemetry.opened(SQLITE_STORE.LOCAL, timing),
+        );
 
         try {
-          prepared(connection, hashes);
+          timedNow(
+            () => prepared(connection, hashes),
+            (timing) => telemetry.migrated(SQLITE_STORE.LOCAL, timing),
+          );
         } catch (cause) {
           connection.close();
           throw cause;
@@ -564,13 +578,21 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   };
 
   const file = yield* placedFile(COLLECTIONS_FILE);
+  const telemetry = yield* storageTelemetry;
 
   const wordsFile = keepsInboxWords(collections.kept)
     ? yield* placedFile(WORDS_FILE).pipe(Effect.option)
     : Option.none<string>();
 
   const kept = yield* keptCollectionsAt(
-    collections,
+    {
+      ...collections,
+      open: (place) =>
+        timed(
+          () => collections.open(place, telemetry),
+          (timing) => telemetry.opened(SQLITE_STORE.COLLECTIONS, timing),
+        ),
+    },
     file,
     accountId,
     Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },

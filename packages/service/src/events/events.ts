@@ -12,6 +12,7 @@ import {
   type ProductEventBuild,
   productEventBatchFromWire,
   productEventBuildFromWire,
+  productEventWorkspaceFromWire,
   text as trimmedText,
   type UnparsedWireValue,
 } from "../core.js";
@@ -60,9 +61,13 @@ export interface EventsOptions {
 
 function batchWorkspaceOf(
   userId: string,
+  named: string | undefined,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const memberOf = yield* memberWorkspaceIds(userId);
+
+    if (named !== undefined) return memberOf.includes(named) ? named : undefined;
+
     const personal = Option.getOrUndefined(yield* personalWorkspaceOf(userId));
     const shared = memberOf.filter((workspaceId) => workspaceId !== personal);
 
@@ -157,7 +162,10 @@ export function recordEvents(
 
     const person = Option.getOrUndefined(read);
 
-    const workspaceId = yield* batchWorkspaceOf(userId).pipe(
+    const workspaceId = yield* batchWorkspaceOf(
+      userId,
+      productEventWorkspaceFromWire(payload),
+    ).pipe(
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed((): string | undefined => undefined),
     );
