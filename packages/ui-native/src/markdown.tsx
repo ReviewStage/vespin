@@ -106,7 +106,7 @@ import {
   pictureUri,
   usePictureRef,
 } from "./picture-source.js";
-import { OwnPresses, Press } from "./press.js";
+import { OwnPresses, Press, ScrolledRowPress } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
@@ -225,6 +225,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS_OFF_GRID.BLOCK,
     overflow: "hidden",
   },
+  tableLines: { flexGrow: 1 },
+  tablePress: { flexGrow: 1, flexDirection: "row" },
   fade: { position: "absolute", top: 0, bottom: 0, width: EDGE_FADE, pointerEvents: "none" },
   row: { flexDirection: "row" },
   cell: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingVertical: SPACE_OFF_GRID.S1_5 },
@@ -1273,51 +1275,53 @@ function TableView({ block, drawing }: TableViewProps) {
 
   return (
     <View style={[styles.table, { borderColor: colors.CHIP_EDGE }]}>
-      <SidewaysScroll>
-        <View>
-          {block.rows.map((row, rowAt) => (
-            <View
-              key={rowAt}
-              style={[
-                styles.row,
-                rowAt === 0
-                  ? { backgroundColor: colors.WELL }
-                  : { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.CHIP_EDGE },
-              ]}
-            >
-              {row.map((cell, columnAt) => (
-                <View
-                  key={columnAt}
-                  ref={(cell: HostInstance | null) => {
-                    const key = cellKey(rowAt, columnAt);
+      <SidewaysScroll lines={styles.tableLines}>
+        <ScrolledRowPress style={styles.tablePress}>
+          <View>
+            {block.rows.map((row, rowAt) => (
+              <View
+                key={rowAt}
+                style={[
+                  styles.row,
+                  rowAt === 0
+                    ? { backgroundColor: colors.WELL }
+                    : { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.CHIP_EDGE },
+                ]}
+              >
+                {row.map((cell, columnAt) => (
+                  <View
+                    key={columnAt}
+                    ref={(cell: HostInstance | null) => {
+                      const key = cellKey(rowAt, columnAt);
 
-                    if (cell === null) cells.current.delete(key);
-                    else cells.current.set(key, cell);
-                  }}
-                  collapsable={false}
-                  style={[
-                    styles.cell,
-                    {
-                      minWidth: COLUMN_WIDTH.MIN * fontScale,
-                      maxWidth: COLUMN_WIDTH.MAX * fontScale,
-                    },
-                    (widths[columnAt] ?? 0) > 0 ? { width: widths[columnAt] } : {},
-                  ]}
-                >
-                  <Line
-                    runs={cell}
-                    drawing={drawing}
-                    style={{
-                      fontSize: ROLE_SIZE.ROW_LINE,
-                      textAlign: TEXT_ALIGN[block.align[columnAt] ?? COLUMN_ALIGN.START],
-                      ...(rowAt === 0 && { fontWeight: "600", color: colors.TEXT }),
+                      if (cell === null) cells.current.delete(key);
+                      else cells.current.set(key, cell);
                     }}
-                  />
-                </View>
-              ))}
-            </View>
-          ))}
-        </View>
+                    collapsable={false}
+                    style={[
+                      styles.cell,
+                      {
+                        minWidth: COLUMN_WIDTH.MIN * fontScale,
+                        maxWidth: COLUMN_WIDTH.MAX * fontScale,
+                      },
+                      (widths[columnAt] ?? 0) > 0 ? { width: widths[columnAt] } : {},
+                    ]}
+                  >
+                    <Line
+                      runs={cell}
+                      drawing={drawing}
+                      style={{
+                        fontSize: ROLE_SIZE.ROW_LINE,
+                        textAlign: TEXT_ALIGN[block.align[columnAt] ?? COLUMN_ALIGN.START],
+                        ...(rowAt === 0 && { fontWeight: "600", color: colors.TEXT }),
+                      }}
+                    />
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+        </ScrolledRowPress>
       </SidewaysScroll>
     </View>
   );

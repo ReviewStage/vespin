@@ -1,0 +1,37 @@
+appId: dev.vespin.ios
+tags: [manager-chat, messages]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-top
+      agent: d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192
+- extendedWaitUntil:
+    visible: "Check-in 30: .*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Check-in 26: .*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Invitations"
+- takeScreenshot: manager-chat-table
+- swipe:
+    from:
+      text: "Nightly import"
+    direction: LEFT
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "Thread"
+- assertVisible: "Check-in 26: .*"
+- assertNotVisible: "Invitations"
+- takeScreenshot: manager-chat-table-scrolled
+- tapOn: "Your review"
+- extendedWaitUntil:
+    visible: "Thread"
+    timeout: 10000
+- takeScreenshot: manager-chat-table-tapped

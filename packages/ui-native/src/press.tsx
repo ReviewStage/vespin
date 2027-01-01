@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { createContext, type ReactNode, type Ref, useContext } from "react";
 import {
   type HostInstance,
   Pressable,
@@ -21,6 +21,8 @@ export const HOLD_IS_NOT_A_TAP = () => undefined;
 
 const KEEPS_ITS_PRESSES = () => true;
 
+const RowPressDoor = createContext<(() => void) | undefined>(undefined);
+
 export function Press({
   style,
   ...props
@@ -39,12 +41,17 @@ export function Press({
 
 export function RowPress({
   onPress,
+  style,
   children,
 }: {
   readonly onPress: (() => void) | undefined;
+  readonly style?: StyleProp<ViewStyle> | undefined;
   readonly children: ReactNode;
 }) {
-  const heldStyle = ({ pressed }: PressableStateCallbackType) => (pressed ? PRESSED : undefined);
+  const heldStyle = ({ pressed }: PressableStateCallbackType) => [
+    style,
+    pressed ? PRESSED : undefined,
+  ];
 
   return (
     <Pressable
@@ -56,8 +63,26 @@ export function RowPress({
       onPress={onPress}
       style={heldStyle}
     >
-      {children}
+      <RowPressDoor value={onPress}>{children}</RowPressDoor>
     </Pressable>
+  );
+}
+
+export function ScrolledRowPress({
+  style,
+  children,
+}: {
+  readonly style?: StyleProp<ViewStyle> | undefined;
+  readonly children: ReactNode;
+}) {
+  const onPress = useContext(RowPressDoor);
+
+  if (onPress === undefined) return <View style={style}>{children}</View>;
+
+  return (
+    <RowPress onPress={onPress} style={style}>
+      {children}
+    </RowPress>
   );
 }
 
@@ -70,7 +95,7 @@ export function OwnPresses({
 }) {
   return (
     <View style={style} onStartShouldSetResponder={KEEPS_ITS_PRESSES}>
-      {children}
+      <RowPressDoor value={undefined}>{children}</RowPressDoor>
     </View>
   );
 }
