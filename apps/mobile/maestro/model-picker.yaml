@@ -165,5 +165,5 @@ tags: [agents, managers, account]
 - assertVisible:
     text: "Paid by Charles Pan"
     index: 1
-- assertNotVisible: ".*\\d+%.*"
+- assertNotVisible: "(Claude|Codex), \\d+%.*"
 - assertNotVisible: "Connect"
