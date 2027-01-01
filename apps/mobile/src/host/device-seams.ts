@@ -27,6 +27,7 @@ import { keptOpenBegunOn } from "../kept-open.js";
 import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
+import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
 import { onNetworkContextChanged } from "../network-context.js";
 import { sessionContext } from "../session-context.js";
 import { captureAppEvent, flagOnAtLaunch, showNetwork } from "../session-replay.js";
@@ -41,7 +42,7 @@ import { keptFilesProtected } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
 import { launchOffline } from "./launch-arguments.js";
 import { memoryWarningsOver } from "./memory-warning.js";
-import { relaySocketTelling } from "./relay-socket.js";
+import { RELAY_STEP, type RelayStep, relaySocketTelling } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
 import { timedOpen, timedOpenAsync } from "./sqlite-timing.js";
 
@@ -126,6 +127,12 @@ function setBadgeCount(count: number): void {
   );
 }
 
+function relayStepTold(told: RelayStep): void {
+  keepRelayStep(told);
+
+  if (told.live && told.step === RELAY_STEP.CONNECTED) noteLiveStep(LIVE_STEP.CONNECTED);
+}
+
 export function deviceSeams(): DeviceSeams {
   const launchedIn = launchBeganAway() ? PRODUCT_LAUNCHED_IN.BACKGROUND : PRODUCT_LAUNCHED_IN.FRONT;
 
@@ -145,7 +152,7 @@ export function deviceSeams(): DeviceSeams {
       await openSignInSheet(url, landing);
     },
     openSheet: openSheetUntilClosed,
-    openSocket: relaySocketTelling(keepRelayStep),
+    openSocket: relaySocketTelling(relayStepTold),
     launchedIn,
     onAppActiveChanged,
     onMemoryWarning,

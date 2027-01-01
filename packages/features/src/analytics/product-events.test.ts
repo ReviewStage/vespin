@@ -749,6 +749,28 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
     }),
     { name: PRODUCT_EVENT.RESUME_LOAD, at: AT, properties: resume },
   );
+
+  const timed = {
+    ...resume,
+    [PRODUCT_EVENT_PROPERTY.RECONNECT_MS]: productLagMilliseconds(640),
+    [PRODUCT_EVENT_PROPERTY.FRESH_MS]: productLagMilliseconds(1_240),
+  };
+
+  assert.deepEqual(
+    productEventFromWire({ name: PRODUCT_EVENT.RESUME_LOAD, at: AT, properties: timed }),
+    { name: PRODUCT_EVENT.RESUME_LOAD, at: AT, properties: timed },
+  );
+
+  for (const property of [PRODUCT_EVENT_PROPERTY.RECONNECT_MS, PRODUCT_EVENT_PROPERTY.FRESH_MS]) {
+    assert.equal(
+      productEventFromWire({
+        name: PRODUCT_EVENT.RESUME_LOAD,
+        at: AT,
+        properties: { ...timed, [property]: 1_240 },
+      }),
+      undefined,
+    );
+  }
 });
 
 test("a steady stretch's load travels its held time by what came before it, on rungs, and nothing else", () => {
