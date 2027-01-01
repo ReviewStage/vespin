@@ -2551,7 +2551,7 @@ export function ManagerTaskRow({
       usageHold={usageHoldOf(agent.turn)}
       link={link}
       {...acts}
-      preview={preview}
+      preview={preview?.()}
       onDrop={onDrop}
       agentsFold={nest.fold}
       depth={nest.depth}

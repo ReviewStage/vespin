@@ -42,18 +42,11 @@ describe("chipCardIds", () => {
 });
 
 describe("managerRowPreview", () => {
-  it("is absent for an agent with no face", () => {
-    expect(managerRowPreview(MANAGER, MANAGER_FACTS)).toBeUndefined();
-  });
-
   it("names who started it only where others share the workspace", () => {
-    const faced: ListedAgent = {
-      ...MANAGER,
-      face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE },
-    };
+    const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
 
-    expect(managerRowPreview(faced, MANAGER_FACTS)).toMatchObject({ startedBy: undefined });
-    expect(managerRowPreview(faced, { ...MANAGER_FACTS, shared: true })).toMatchObject({
+    expect(managerRowPreview(MANAGER, face, MANAGER_FACTS)).toMatchObject({ startedBy: undefined });
+    expect(managerRowPreview(MANAGER, face, { ...MANAGER_FACTS, shared: true })).toMatchObject({
       startedBy: { name: "Ada", you: true, at: 1 },
     });
   });

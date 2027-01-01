@@ -3,6 +3,7 @@ import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
+import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerCardCount } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -104,16 +105,15 @@ export function agentRowPreview(
 
 export function managerRowPreview(
   agent: ListedAgent,
+  face: ManagerFace,
   facts: {
     readonly name: string;
     readonly readerId: string | undefined;
     readonly shared: boolean;
     readonly counts: readonly ManagerCardCount[];
   },
-): RowPreview | undefined {
-  const { face, startedBy: by } = agent;
-
-  if (face === undefined) return undefined;
+): RowPreview {
+  const { startedBy: by } = agent;
   const you = by !== undefined && by.userId === facts.readerId;
 
   return managerPreview({

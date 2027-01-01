@@ -30,9 +30,11 @@ import {
   useTaskRow,
 } from "./task-windows.js";
 
+type PreviewNow = () => RowPreview;
+
 const NO_IDS: readonly string[] = [];
 
-export function useManagerRowPreview(agent: ListedAgent | undefined): RowPreview | undefined {
+export function useManagerRowPreview(agent: ListedAgent | undefined): PreviewNow | undefined {
   const agentId = agent?.id;
   const workspaceId = agent?.workspaceId;
   const managerNames = useManagerNames();
@@ -49,7 +51,9 @@ export function useManagerRowPreview(agent: ListedAgent | undefined): RowPreview
   const shared = (workspaces.find((each) => each.id === workspaceId)?.memberCount ?? 1) > 1;
 
   return useMemo(() => {
-    if (agent === undefined) return undefined;
+    const face = agent?.face;
+
+    if (agent === undefined || face === undefined) return undefined;
 
     const counts = managerCardCounts({
       managerId: agent.id,
@@ -61,16 +65,13 @@ export function useManagerRowPreview(agent: ListedAgent | undefined): RowPreview
       waiting,
     });
 
-    return managerRowPreview(agent, {
-      name: managerNames.nameOf(agent),
-      readerId,
-      shared,
-      counts,
-    });
+    const name = managerNames.nameOf(agent);
+
+    return () => managerRowPreview(agent, face, { name, readerId, shared, counts });
   }, [agent, managerNames, started, pullRequests, waiting, readerId, shared]);
 }
 
-function useTaskChipPreview(task: TaskSummary | undefined): RowPreview | undefined {
+function useTaskChipPreview(task: TaskSummary | undefined): PreviewNow | undefined {
   const taskId = task?.id;
   const ids = useMemo(() => (taskId === undefined ? NO_IDS : [taskId]), [taskId]);
   const agents = useAgentsOnTasks(ids, false);
@@ -81,19 +82,20 @@ function useTaskChipPreview(task: TaskSummary | undefined): RowPreview | undefin
     () =>
       task === undefined
         ? undefined
-        : taskRowPreview(
-            task,
-            workspaces.find((each) => each.id === task.workspaceId),
-            {
-              waiting: byTask.get(task.id) ?? 0,
-              agents: inAgentListOrder(agents, (agent) => agent),
-            },
-          ),
+        : () =>
+            taskRowPreview(
+              task,
+              workspaces.find((each) => each.id === task.workspaceId),
+              {
+                waiting: byTask.get(task.id) ?? 0,
+                agents: inAgentListOrder(agents, (agent) => agent),
+              },
+            ),
     [task, workspaces, byTask, agents],
   );
 }
 
-function useAgentChipPreview(agent: ListedAgent | undefined): RowPreview | undefined {
+function useAgentChipPreview(agent: ListedAgent | undefined): PreviewNow | undefined {
   const managerNames = useManagerNames();
   const task = useTaskRow(agent?.taskId ?? undefined);
   const pullRequest = useAgentPullRequestRow(agent?.id)?.pullRequest;
@@ -103,19 +105,20 @@ function useAgentChipPreview(agent: ListedAgent | undefined): RowPreview | undef
     () =>
       agent === undefined
         ? undefined
-        : agentRowPreview(agent, {
-            name: managerNames.nameOf(agent),
-            task,
-            waiting: byAgent.get(agent.id) ?? 0,
-            pullRequest,
-            runsOnGlyph:
-              agent.machine === AGENT_MACHINE.DEVICE ? undefined : runsOnGlyph({ cloud: true }),
-          }),
+        : () =>
+            agentRowPreview(agent, {
+              name: managerNames.nameOf(agent),
+              task,
+              waiting: byAgent.get(agent.id) ?? 0,
+              pullRequest,
+              runsOnGlyph:
+                agent.machine === AGENT_MACHINE.DEVICE ? undefined : runsOnGlyph({ cloud: true }),
+            }),
     [agent, managerNames, task, byAgent, pullRequest],
   );
 }
 
-function useThreadChipPreview(itemId: string | undefined): RowPreview | undefined {
+function useThreadChipPreview(itemId: string | undefined): PreviewNow | undefined {
   const item = useInboxRow(itemId);
   const links = useRowLinkNames(item);
   const managerNames = useManagerNames();
@@ -125,17 +128,18 @@ function useThreadChipPreview(itemId: string | undefined): RowPreview | undefine
   const readerId = useAppState(selectInboxReader);
 
   return useMemo(() => {
-    if (item === undefined) return undefined;
+    if (item === undefined || (item.taskId !== null && task === undefined)) return undefined;
     const { name: agentName, harness } = agentLabelOf(agent, managerNames);
 
-    return inboxRowPreview(item, {
-      title: storedTitle(item.title, links),
-      task: task ?? { name: agentName },
-      agentName,
-      harness,
-      readerId,
-      pictureOf: (userId) => (userId === undefined ? undefined : member(userId)?.picture),
-    });
+    return () =>
+      inboxRowPreview(item, {
+        title: storedTitle(item.title, links),
+        task: task ?? { name: agentName },
+        agentName,
+        harness,
+        readerId,
+        pictureOf: (userId) => (userId === undefined ? undefined : member(userId)?.picture),
+      });
   }, [item, links, managerNames, agent, task, member, readerId]);
 }
 
@@ -152,5 +156,5 @@ export function useChipCard(
   const ofThread = useThreadChipPreview(itemId);
   const preview = ofTask ?? ofManager ?? ofAgent ?? ofThread;
 
-  return useMemo(() => (preview === undefined ? undefined : { preview: () => preview }), [preview]);
+  return useMemo(() => (preview === undefined ? undefined : { preview }), [preview]);
 }
