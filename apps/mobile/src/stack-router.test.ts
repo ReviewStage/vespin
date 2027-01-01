@@ -4,6 +4,7 @@ import type {
   Router,
   RouterConfigOptions,
 } from "expo-router";
+import { StackRouter } from "expo-router/build/react-navigation/routers/StackRouter";
 import { describe, expect, it } from "vitest";
 import { keepPick } from "./split-picks.js";
 import { deduplicatePushRouter, isDuplicatePush } from "./stack-router.js";
@@ -403,6 +404,36 @@ describe("deduplicatePushRouter", () => {
 
     expect(isDuplicatePush(state, pushAction("(tabs)", {}))).toBe(false);
   });
+
+  it.each(["PUSH", "NAVIGATE", "REPLACE"])(
+    "returns to the tabs under open sheets when %s names them or the index",
+    (type) => {
+      const routeNames = ["index", "(tabs)", "settings", "invite-people"];
+      const options = { routeNames, routeGetIdList: {} };
+      // SAFETY: the test sends the stack only the navigation actions it types.
+      const stack = StackRouter({}) as Router<StackState, NavigationAction>;
+      const router = deduplicatePushRouter(stack);
+
+      const home = { key: "tabs-0", name: "(tabs)", params: { screen: "home" } };
+
+      const state = stackState(
+        [home, { key: "settings-1", name: "settings" }, { key: "invite-2", name: "invite-people" }],
+        { routeNames },
+      );
+
+      const opened = (name: string, params?: Record<string, string>) =>
+        router.getStateForAction?.(state, { type, payload: { name, params } }, options);
+
+      const returned = (params: Record<string, string>) =>
+        expect.objectContaining({
+          state: { ...state, index: 0, routes: [{ ...home, params }] },
+          affectedRouteKey: "tabs-0",
+        });
+
+      expect(opened("(tabs)", { screen: "chat" })).toEqual(returned({ screen: "chat" }));
+      expect(opened("index")).toEqual(returned(home.params));
+    },
+  );
 
   it("ignores non-PUSH actions, preloaded routes past index, and actions for other stacks", () => {
     const state = stackState(
