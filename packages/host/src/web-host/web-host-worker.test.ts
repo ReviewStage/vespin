@@ -155,7 +155,7 @@ function launched({
 
   const line = channel();
   const acts = channel();
-  let uncaught: ((cause: unknown) => void) | undefined;
+  let uncaught: Parameters<Parameters<typeof runWebHostWorker>[0]["onUncaught"]>[0] | undefined;
 
   runWebHostWorker({
     end: line.port2,
@@ -408,10 +408,10 @@ describe("a tab's host in its worker", () => {
     assert.ok(!stored().includes("ada@example.com") && !stored().includes("ada's task"));
   });
 
-  it("hands the page what nothing in the worker caught", async () => {
+  it("hands the page what nothing in the worker caught, as its only report once the host stands", async () => {
     const tab = launched({ session: undefined, early: true });
     await tab.started;
-    tab.throwUncaught(new TypeError("lost"));
+    assert.deepEqual(tab.throwUncaught(new TypeError("lost")), { pageAwaitsStart: false });
 
     await vi.waitFor(() =>
       assert.deepEqual(

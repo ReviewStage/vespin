@@ -41,6 +41,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { bootReadTimes } from "./boot-read-times";
 import { sampleJsHeap } from "./js-heap";
 import { EXTENSION_SCHEMES, type WebSentry, type WebSentryBuild } from "./web-sentry";
+import { reportWebVitals } from "./web-vitals";
 
 type Client = NonNullable<ReturnType<typeof getClient>>;
 
@@ -51,6 +52,7 @@ const SPAN_ORIGIN = "sentry.origin";
 const ROUTE = "route";
 const PAGELOAD_ORIGIN = "auto.pageload.browser";
 const PANEL_SPAN_OP = "ui.panel";
+const HYDRATION_METRIC = "web.hydration_ms";
 
 function routeName(pathname: string): string {
   const link = readLink(`${LINK_ORIGIN}${pathname}`);
@@ -122,6 +124,7 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
   }
 
   sampleJsHeap();
+  reportWebVitals(routeName(location.pathname));
 
   return {
     metrics,
@@ -136,6 +139,12 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
       sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report),
     traceSend: sentrySendTracer({ startNewTrace, startSpan, getTraceData }),
     recordSpan: (span) => {
+      if (span.name === PANEL_SPAN.WINDOW_FIRST_PAINT) {
+        metrics.distribution(HYDRATION_METRIC, span.endedAt - span.startedAt, {
+          unit: "millisecond",
+        });
+      }
+
       longFrames.afterReported(() => {
         startNewTrace(() => {
           const recorded = startInactiveSpan({

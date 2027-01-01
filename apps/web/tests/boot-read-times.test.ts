@@ -62,8 +62,8 @@ test("the document's timing, its entry chunk and stylesheet with whether each ca
     timing("/api/live/sidebar", "fetch", 1236, 1450),
   ];
 
-  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation" ? [DOCUMENT] : resources,
+  vi.spyOn(performance, "getEntriesByType").mockImplementation(
+    vi.fn().mockImplementation((type: string) => (type === "navigation" ? [DOCUMENT] : resources)),
   );
   performance.mark("vespin.boot.panel_loaded", { startTime: 1302.6 });
 
