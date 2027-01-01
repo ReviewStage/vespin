@@ -60,22 +60,30 @@ const SESSION_REPLAY_CONFIG = {
 
 type BeforeSend = Extract<PostHogOptions["before_send"], CallableFunction>;
 
-const withoutLaunchLink: BeforeSend = (event) => {
-  const { url: _, ...properties } = event.properties ?? {};
+const LIFECYCLE_EVENT = /^Application /;
 
-  return { ...event, properties };
-};
+const sharedWithoutLaunchLink =
+  (sharesUsage: () => boolean): BeforeSend =>
+  (event) => {
+    if (LIFECYCLE_EVENT.test(event.event) && !sharesUsage()) return null;
 
-export const REPLAY_CLIENT_OPTIONS = {
-  host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
-  defaultOptIn: false,
-  captureAppLifecycleEvents: true,
-  before_send: withoutLaunchLink,
-  disableSurveys: true,
-  personProfiles: "always",
-  enableSessionReplay: true,
-  sessionReplayConfig: SESSION_REPLAY_CONFIG,
-} as const satisfies PostHogOptions;
+    const { url: _, ...properties } = event.properties ?? {};
+
+    return { ...event, properties };
+  };
+
+export function replayClientOptions(sharesUsage: () => boolean) {
+  return {
+    host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
+    defaultOptIn: false,
+    captureAppLifecycleEvents: true,
+    before_send: sharedWithoutLaunchLink(sharesUsage),
+    disableSurveys: true,
+    personProfiles: "always",
+    enableSessionReplay: true,
+    sessionReplayConfig: SESSION_REPLAY_CONFIG,
+  } as const satisfies PostHogOptions;
+}
 
 const WORKSPACE_GROUP_TYPE = "workspace";
 

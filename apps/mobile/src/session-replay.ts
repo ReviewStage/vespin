@@ -20,8 +20,8 @@ import { LAUNCH_PHASE, launchPhaseReached } from "./launch-phases.js";
 import type { NetworkContext } from "./network-context.js";
 import {
   type FollowedAccount,
-  REPLAY_CLIENT_OPTIONS,
   recordsReplay,
+  replayClientOptions,
   replayFollower,
   screenNameOf,
 } from "./replay-account.js";
@@ -60,6 +60,8 @@ function recordedBuild(): PostHogBuild | undefined {
   return records ? build : undefined;
 }
 
+const sharesUsage = () => crashReportsModule.sharesUsageData();
+
 const recorded = recordedBuild();
 
 let opened: PostHog | undefined;
@@ -70,10 +72,12 @@ async function openReplay(build: PostHogBuild): Promise<PostHog> {
     requestIdleCallback(() => resolve(), { timeout: OPEN_IDLE_TIMEOUT_MS });
   });
 
+  const options = replayClientOptions(sharesUsage);
+
   const client = new PostHog(build.projectApiKey, {
-    ...REPLAY_CLIENT_OPTIONS,
+    ...options,
     sessionReplayConfig: {
-      ...REPLAY_CLIENT_OPTIONS.sessionReplayConfig,
+      ...options.sessionReplayConfig,
       sampleRate: crashReportsModule.installedFromTestFlight()
         ? SESSION_REPLAY_SAMPLE_RATE.TESTFLIGHT
         : SESSION_REPLAY_SAMPLE_RATE.APP_STORE,
@@ -117,7 +121,7 @@ const follower =
         Constants.expoConfig?.version ?? UNVERSIONED,
         { ota_update_id: OTA_UPDATE_ID ?? null, ota_channel: OTA_CHANNEL ?? null },
         reportReplayFailure,
-        () => crashReportsModule.sharesUsageData(),
+        sharesUsage,
       );
 
 export function captureAppEvent(event: ProductEvent): void {

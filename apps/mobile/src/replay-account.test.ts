@@ -7,10 +7,10 @@ import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
 import {
   type FollowedAccount,
-  REPLAY_CLIENT_OPTIONS,
   type ReplayClient,
   type RunningBundle,
   recordsReplay,
+  replayClientOptions,
   replayFollower,
   screenNameOf,
 } from "./replay-account.js";
@@ -724,9 +724,9 @@ describe("recordsReplay", () => {
   });
 });
 
-describe("REPLAY_CLIENT_OPTIONS", () => {
+describe("replayClientOptions", () => {
   it("counts app opens, and records no log and no network request, whose whole address PostHog would keep", () => {
-    expect(REPLAY_CLIENT_OPTIONS).toEqual({
+    expect(replayClientOptions(SHARES)).toEqual({
       host: "https://vespin.dev/k7x2",
       defaultOptIn: false,
       captureAppLifecycleEvents: true,
@@ -756,9 +756,18 @@ describe("REPLAY_CLIENT_OPTIONS", () => {
       },
     };
 
-    expect(REPLAY_CLIENT_OPTIONS.before_send(opened)).toEqual({
+    expect(replayClientOptions(SHARES).before_send(opened)).toEqual({
       event: "Application Opened",
       properties: { from_background: false, $app_build: "112" },
     });
+  });
+
+  it("sends no lifecycle event once usage data is off, and still sends a beta opt-in", () => {
+    const { before_send } = replayClientOptions(() => false);
+    const enrolled = { event: "$feature_enrollment_update", properties: { $feature_flag: "beta" } };
+
+    expect(before_send({ event: "Application Opened", properties: {} })).toBeNull();
+    expect(before_send({ event: "Application Backgrounded", properties: {} })).toBeNull();
+    expect(before_send(enrolled)).toEqual(enrolled);
   });
 });
