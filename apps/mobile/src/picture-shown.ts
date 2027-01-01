@@ -1,5 +1,6 @@
 import {
   PRODUCT_SURFACE_EVENT,
+  type ProductPictureCache,
   type ProductPictureFrom,
   type ProductPictureKind,
   productOpenMilliseconds,
@@ -11,7 +12,8 @@ import { useHostCount } from "./host/host-provider.js";
 import { APP_BUILD } from "./installed-build.js";
 
 interface PictureShownMore {
-  readonly bytes?: number | undefined;
+  readonly cache?: ProductPictureCache | undefined;
+  readonly bytes?: number | Promise<number | undefined> | undefined;
   readonly sourcedAt?: number | undefined;
   readonly loadedAt?: number | undefined;
 }
@@ -29,23 +31,26 @@ export function usePictureShownCount(kind: ProductPictureKind): PictureShown {
     (from, askedAt, more) => {
       if (AppState.currentState !== "active") return;
       const now = performance.now();
-      const bytes = more?.bytes;
+      const cache = more?.cache;
       const sourcedAt = more?.sourcedAt;
       const loadedAt = more?.loadedAt;
 
-      count(PRODUCT_SURFACE_EVENT.PICTURE_SHOWN, {
-        read_ms: productOpenMilliseconds((loadedAt ?? now) - askedAt),
-        picture_from: from,
-        picture_kind: kind,
-        ...(bytes === undefined ? undefined : { picture_bytes: productPictureBytes(bytes) }),
-        ...(sourcedAt === undefined
-          ? undefined
-          : { source_ms: productOpenMilliseconds(Math.max(0, sourcedAt - askedAt)) }),
-        ...(loadedAt === undefined
-          ? undefined
-          : { display_ms: productOpenMilliseconds(now - askedAt) }),
-        ...APP_BUILD,
-      });
+      void Promise.resolve(more?.bytes).then((bytes) =>
+        count(PRODUCT_SURFACE_EVENT.PICTURE_SHOWN, {
+          read_ms: productOpenMilliseconds((loadedAt ?? now) - askedAt),
+          picture_from: from,
+          picture_kind: kind,
+          ...(cache === undefined ? undefined : { picture_cache: cache }),
+          ...(bytes === undefined ? undefined : { picture_bytes: productPictureBytes(bytes) }),
+          ...(sourcedAt === undefined
+            ? undefined
+            : { source_ms: productOpenMilliseconds(Math.max(0, sourcedAt - askedAt)) }),
+          ...(loadedAt === undefined
+            ? undefined
+            : { display_ms: productOpenMilliseconds(now - askedAt) }),
+          ...APP_BUILD,
+        }),
+      );
     },
     [count, kind],
   );

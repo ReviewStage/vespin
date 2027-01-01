@@ -17,7 +17,13 @@ import { SqlClient } from "effect/sql";
 import { WorkspaceDriveBuilds } from "../agents/workspace-drive.js";
 import { HostedEnvironment } from "../environment.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
-import { WORKSPACE_DRIVE_RECONCILE_PATH } from "./maintenance-bounds.js";
+import { cronRunOf, sentCronRun } from "../testing/sent-cron-runs.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
+import {
+  CRON_JOB,
+  WORKSPACE_DRIVE_RECONCILE,
+  WORKSPACE_DRIVE_RECONCILE_PATH,
+} from "./maintenance-bounds.js";
 import { workspaceDriveReconcileApp } from "./workspace-drive-reconcile-app.js";
 
 const CRON_SECRET = "cron-secret-drives";
@@ -56,6 +62,7 @@ it.layer(getTestDB())("the daily reconcile of workspace drives", (it) => {
     () =>
       Effect.gen(function* () {
         const opened = yield* Effect.replicateEffect(activeWorkspaceOpened, ACTIVE_WORKSPACES);
+        const sentry = recordingSentry();
         const startsAt = new Map<string, number>();
 
         const services = Layer.mergeAll(
@@ -86,9 +93,12 @@ it.layer(getTestDB())("the daily reconcile of workspace drives", (it) => {
               headers: { authorization: `Bearer ${CRON_SECRET}` },
             }),
           ),
-        );
+        ).pipe(Effect.provide(sentry.layer));
 
         expect(response.status).toBe(200);
+        expect(sentCronRun(sentry)).toEqual(
+          cronRunOf(CRON_JOB.WORKSPACE_DRIVES, WORKSPACE_DRIVE_RECONCILE.CRONTAB, "ok"),
+        );
         expect([...startsAt.keys()]).toEqual(expect.arrayContaining(opened));
 
         const starts = [...startsAt.values()];

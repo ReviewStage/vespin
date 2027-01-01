@@ -8,5 +8,6 @@ import "./src/away-from-front.js";
 import "./src/input-lag.js";
 import "./src/launch-load.js";
 import "./src/notifications.js";
+import "./src/ota-step-count.js";
 import "./src/taps.js";
 import "expo-router/entry";

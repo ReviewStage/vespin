@@ -43,8 +43,9 @@ import {
   useLinkHoldMenu,
   usePullRequestHoldPreview,
 } from "./chip-hold.js";
-import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
-import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
+import { ChipMarkView, ChipSymbol } from "./chip-mark.js";
+import { type ChipMark, entityFound } from "./chip-mark-model.js";
+import { useChipMark } from "./chip-marks-held.js";
 import { type ChipNamed, useChipNames } from "./chip-names.js";
 import { chipStanding } from "./chip-standing-model.js";
 import { type ChipWithin, chipWithin } from "./chip-within-model.js";
@@ -295,7 +296,6 @@ interface Drawing {
   readonly videoAt: (written: string) => MarkdownVideo | undefined;
   readonly fileAt: (written: string) => MarkdownFile | undefined;
   readonly headings: boolean;
-  readonly markOf: ChipMarkOf;
   readonly heardNamed: (chip: MarkdownChip) => string | undefined;
   readonly onNamed: (chip: MarkdownChip, heard: string) => void;
   readonly wordPicture: (name: string) => MarkdownWordPicture | undefined;
@@ -429,9 +429,11 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
 
   const preview = pullRequestPreview ?? cardPreview;
 
+  const heldMark = useChipMark(named.of);
+
   const mark =
     standing === undefined && named.of !== undefined && !closed
-      ? (named.mark ?? drawing.markOf(named.of))
+      ? (named.mark ?? heldMark)
       : undefined;
 
   return {
@@ -1966,7 +1968,6 @@ function MarkdownInWindow({
   window: { fontScale, width },
 }: MarkdownProps & { readonly window: ScaledSize }) {
   const colors = useColors();
-  const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   const row = useRecycledRow();
 
@@ -2028,7 +2029,6 @@ function MarkdownInWindow({
     videoAt,
     fileAt,
     headings,
-    markOf,
     heardNamed: (chip) => named.chips.get(chip),
     onNamed,
     wordPicture,

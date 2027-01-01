@@ -453,6 +453,7 @@ const SENTRY_LAUNCH_OPTIONS = {
   release: `${BUNDLE_IDENTIFIER}@${VERSION}+${BUILD_NUMBER}`,
   dist: BUILD_NUMBER,
   enableNetworkBreadcrumbs: false,
+  enableMetricKit: true,
 } as const;
 
 const SPLASH = {
