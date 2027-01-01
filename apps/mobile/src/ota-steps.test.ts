@@ -87,6 +87,7 @@ it("counts an update's first launch once, and a launch that fell back as failed"
     otaApplyStep({
       updateId,
       isEmergencyLaunch,
+      emergencyLaunchReason: null,
       kept,
       keep: (launched) => {
         kept = launched;
@@ -100,4 +101,50 @@ it("counts an update's first launch once, and a launch that fell back as failed"
   expect(launch("first")).toBeUndefined();
   expect(launch("second")).toBe("done");
   expect(launch(undefined)).toBeUndefined();
+});
+
+it("counts a fresh install's emergency launch with its reason and build, never its words", () => {
+  const secret = "/var/mobile/Containers/main.jsbundle?token=secret";
+
+  const launch = (emergencyLaunchReason: string | null) => {
+    const step = otaApplyStep({
+      updateId: undefined,
+      isEmergencyLaunch: true,
+      emergencyLaunchReason,
+      kept: undefined,
+      keep: () => expect.unreachable("an emergency launch is not kept"),
+    });
+
+    if (step !== undefined) told.push({ ...step, app_build: "412" });
+  };
+
+  const reasons = [
+    [
+      `The expo-updates system is disabled due to an error during initialization: ${secret}`,
+      "initialization",
+    ],
+    [
+      `Failed to launch embedded or launchable update: No launchable updates found in database: ${secret}`,
+      "no_launchable_update",
+    ],
+    [`Launch asset not found for update ${secret}`, "bundle"],
+    [`Failed to parse manifest JSON: ${secret}`, "manifest"],
+    [`Could not write downloaded asset file to path ${secret}`, "asset"],
+    [`HTTP response error 500: ${secret}`, "http"],
+    [`Unknown error: ${secret}`, "unknown"],
+    [secret, "unknown"],
+    [null, "unknown"],
+  ] as const;
+
+  for (const [words] of reasons) launch(words);
+
+  expect(told).toEqual(
+    reasons.map(([, reason]) => ({
+      ota_step: "apply",
+      ota_outcome: "failed",
+      ota_emergency_reason: reason,
+      app_build: "412",
+    })),
+  );
+  expect(JSON.stringify(told)).not.toMatch(/secret|\/var/);
 });

@@ -311,6 +311,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   OTA_STEP: "ota_step",
   OTA_OUTCOME: "ota_outcome",
   OTA_STEP_MS: "ota_step_ms",
+  OTA_EMERGENCY_REASON: "ota_emergency_reason",
   SEND_KIND: "send_kind",
   SEND_OUTCOME: "send_outcome",
   SEND_MS: "send_ms",
@@ -722,6 +723,19 @@ export const PRODUCT_OTA_OUTCOME = {
   DONE: "done",
   FAILED: "failed",
 } as const;
+
+export const PRODUCT_OTA_EMERGENCY_REASON = {
+  INITIALIZATION: "initialization",
+  NO_LAUNCHABLE_UPDATE: "no_launchable_update",
+  BUNDLE: "bundle",
+  MANIFEST: "manifest",
+  ASSET: "asset",
+  HTTP: "http",
+  UNKNOWN: "unknown",
+} as const;
+
+export type ProductOtaEmergencyReason =
+  (typeof PRODUCT_OTA_EMERGENCY_REASON)[keyof typeof PRODUCT_OTA_EMERGENCY_REASON];
 
 export const PRODUCT_SEND_KIND = {
   AGENT_MESSAGE: "agent_message",
@@ -1539,6 +1553,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.OTA_STEP]: Schema.Literals(Object.values(PRODUCT_OTA_STEP)),
   [PRODUCT_EVENT_PROPERTY.OTA_OUTCOME]: Schema.Literals(Object.values(PRODUCT_OTA_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.OTA_EMERGENCY_REASON]: Schema.Literals(
+    Object.values(PRODUCT_OTA_EMERGENCY_REASON),
+  ),
   [PRODUCT_EVENT_PROPERTY.SEND_KIND]: Schema.Literals(Object.values(PRODUCT_SEND_KIND)),
   [PRODUCT_EVENT_PROPERTY.SEND_PHASE]: Schema.Literals(Object.values(PRODUCT_SEND_PHASE)),
   [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
@@ -1944,7 +1961,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
-  [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.OTA_STEP]: [
+    PRODUCT_EVENT_PROPERTY.OTA_STEP_MS,
+    PRODUCT_EVENT_PROPERTY.OTA_EMERGENCY_REASON,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
   [PRODUCT_EVENT.SWITCH_END]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
