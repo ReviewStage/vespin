@@ -512,3 +512,28 @@ it.effect("a stalled socket is an outage, and one closed here to rotate or reope
     }),
   ),
 );
+
+it.effect.each([
+  ["a refused credential is no outage", 401, []],
+  ["an unavailable service is one", 503, [["sync:disconnect", {}]]],
+] as const)("when a rotating socket's replacement is refused, %s", ([, refused, expected]) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { relay, poll, counted } = yield* subject;
+
+      yield* Fiber.join(yield* poll);
+      const first = yield* relay.opened;
+      yield* first.reading;
+      yield* TestClock.adjust("725 seconds");
+
+      relay.answers.push({ refused }, { refused });
+      const rotating = yield* poll;
+      const ask = yield* first.asked;
+      yield* first.answer(ask.id, 200, "{}");
+      yield* Fiber.join(rotating);
+      yield* settled;
+
+      expect(counted).toEqual(expected);
+    }),
+  ),
+);

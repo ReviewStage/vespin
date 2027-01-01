@@ -345,7 +345,7 @@ export function liveSocketClient(
       if (!("socket" in opened)) {
         yield* Scope.close(socketScope, Exit.void);
 
-        return undefined;
+        return { credentialRefused: "refused" in opened && opened.refused === UNAUTHORIZED };
       }
 
       const standing: StandingSocket = {
@@ -359,7 +359,7 @@ export function liveSocketClient(
       standings.add(standing);
       yield* Effect.forkIn(read(standing), scope);
 
-      return standing;
+      return { standing };
     });
 
     const askable = (standing: StandingSocket | undefined, now: number) =>
@@ -375,13 +375,13 @@ export function liveSocketClient(
         const opened = yield* open;
 
         if (connection !== opening) {
-          if (opened !== undefined) yield* end(opened);
+          if ("standing" in opened) yield* end(opened.standing);
 
           return;
         }
 
-        if (opened !== undefined) {
-          connection = { kind: CONNECTION.OPEN, standing: opened };
+        if ("standing" in opened) {
+          connection = { kind: CONNECTION.OPEN, standing: opened.standing };
           yield* reconnected;
 
           if (fellBackAt !== undefined) {
@@ -396,7 +396,7 @@ export function liveSocketClient(
           return;
         }
 
-        yield* disconnected;
+        if (!opened.credentialRefused) yield* disconnected;
         const now = yield* Clock.currentTimeMillis;
         connection = {
           kind: CONNECTION.HTTP,
