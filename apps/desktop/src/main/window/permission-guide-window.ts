@@ -23,6 +23,7 @@ import {
 } from "electron";
 import type { PermissionGuideHelper, SettingsWindow } from "../native/permission-guide-helper";
 import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
+import { type ReportRendererGone, rendererGone, WINDOW_KIND } from "./renderer-gone";
 
 const GUIDE_WIDTH = 400;
 const GUIDE_HEIGHTS = { first: 560, least: 320, most: 860 } as const;
@@ -41,6 +42,7 @@ export interface PermissionArt {
 }
 
 export interface PermissionGuideOptions {
+  reportRendererGone: ReportRendererGone;
   runMode: RunMode;
   preloadPath: string;
   rendererHtmlPath: string;
@@ -347,8 +349,12 @@ export class PermissionGuideWindow {
     window.on("moved", () => {
       if (this.#placed !== undefined) this.#settleThenCoach();
     });
-    window.webContents.on("render-process-gone", () => {
-      if (window === this.#window) this.close();
+    window.webContents.on("render-process-gone", (_event, details) => {
+      if (window !== this.#window) return;
+      this.#options.reportRendererGone(
+        rendererGone(WINDOW_KIND.PERMISSION_GUIDE, window.webContents, details),
+      );
+      this.close();
     });
     void window.loadFile(this.#options.rendererHtmlPath);
 
