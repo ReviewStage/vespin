@@ -54,8 +54,8 @@ export function useOpenPlansAndKeys(): () => void {
   return () => router.push(SETTINGS_ROUTE.PLANS_AND_KEYS, { withAnchor: true });
 }
 
-export function useFreshKeys(shown: boolean): void {
-  const { retry } = useAgentKeys(false);
+export function useFreshKeys(shown: boolean, workspaceId?: string | undefined): void {
+  const { retry } = useAgentKeys(false, workspaceId);
 
   useEffect(() => {
     if (shown) retry();

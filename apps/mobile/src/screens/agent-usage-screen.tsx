@@ -38,7 +38,7 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
   const unread = read?.rows?.word === undefined;
   const { context, cost } = useAgentUsage(agentId, agent) ?? {};
   const { paying, models } = useAgentModelPick(agentId, agent);
-  useFreshKeys(paying.own);
+  useFreshKeys(paying.own, agent?.workspaceId);
 
   return (
     <>
