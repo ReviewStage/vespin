@@ -182,7 +182,7 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
         state,
         host: {
           fullScreen: (id, fullScreen) => askHost((host) => host.windowMoved({ id, fullScreen })),
-          suspended: () => askHost((host) => host.suspended()),
+          suspended: (suspended) => askHost((host) => host.suspended(suspended)),
           woke: (woken) => askHost((host) => host.woke(woken)),
           tasksPage: (page) =>
             Effect.promise(async () => {

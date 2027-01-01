@@ -20,6 +20,7 @@ import {
 } from "@repo/host/appearance";
 import { PUSH } from "@repo/host/contract";
 import type { DesktopService } from "@repo/host/desktop-service";
+import { stallClockMs } from "@repo/host/main-stall";
 import { sharePicking, systemPickerAnswers } from "@repo/host/share-picking";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
@@ -81,7 +82,7 @@ type CoachFlow = (typeof COACH_FLOW)[keyof typeof COACH_FLOW];
 
 interface WindowHost {
   readonly fullScreen: (windowId: number, fullScreen: boolean) => void;
-  readonly suspended: () => void;
+  readonly suspended: (suspended: { readonly at: number }) => void;
   readonly woke: (woken: { readonly slept: boolean }) => void;
   readonly tasksPage: (page: TasksPageParams) => Effect.Effect<TasksPageAnswer>;
 }
@@ -410,7 +411,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     host.woke({ slept: false });
   };
 
-  const handleSuspend = (): void => host.suspended();
+  const handleSuspend = (): void => host.suspended({ at: stallClockMs() });
 
   const handleResume = (): void => {
     handleDisplayChange();

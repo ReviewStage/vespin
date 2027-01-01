@@ -183,6 +183,8 @@ export const watchStalls = ({
 
     const settled = (stall: MainStall) => {
       settling.delete(stall);
+
+      if (sleeps.sleptWithin(stall)) return;
       report(stall, collections.within(stall));
     };
 

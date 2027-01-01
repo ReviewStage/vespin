@@ -13,6 +13,8 @@ const LONG_BLOCK_MS = 600;
 
 const SETTLED_MS = 600;
 
+const LATE_WORD_MS = 150;
+
 const APP_VERSION = "1.2.3";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -89,6 +91,17 @@ describe("hostStallReports", () => {
     blockTheLoop(LONG_BLOCK_MS);
     await wait(SETTLED_MS);
     mainSleeps.resumed(stallClockMs());
+
+    expect(sentry.metrics.distribution).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing for a slept-through stall when word of the sleep arrives after it", async () => {
+    const suspendedAt = stallClockMs();
+    blockTheLoop(LONG_BLOCK_MS);
+    await wait(LATE_WORD_MS);
+    mainSleeps.suspended(suspendedAt);
+    mainSleeps.resumed(stallClockMs());
+    await wait(SETTLED_MS);
 
     expect(sentry.metrics.distribution).not.toHaveBeenCalled();
   });

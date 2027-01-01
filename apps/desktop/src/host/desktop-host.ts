@@ -317,7 +317,7 @@ const standingHost = Effect.fnUntraced(function* (opening: Opening) {
       void run(SubscriptionRef.set(online, found));
     },
     focused: focus.moved,
-    suspended: () => place.sleeps.suspended(stallClockMs()),
+    suspended: ({ at }) => place.sleeps.suspended(at),
     woke: ({ slept }) => {
       if (slept) {
         place.sleeps.resumed(stallClockMs());
