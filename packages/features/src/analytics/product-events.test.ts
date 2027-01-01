@@ -883,6 +883,51 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
+
+  for (const order of Object.values(PRODUCT_OPEN_ORDER)) {
+    const event = {
+      name: PRODUCT_EVENT.TAB_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.HOME,
+        [PRODUCT_EVENT_PROPERTY.BUSY_MS]: 0,
+        [PRODUCT_EVENT_PROPERTY.START_MS]: 100,
+        [PRODUCT_EVENT_PROPERTY.STAND_MS]: 200,
+        [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: order,
+      },
+    };
+
+    assert.deepEqual(productEventFromWire(event), event);
+  }
+
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.TASK,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+        id: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+        route: "/tasks/4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.TASK,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED,
+      at: AT,
+      properties: { [PRODUCT_EVENT_PROPERTY.SURFACE]: "tasks/[id]" },
+    }),
+    undefined,
+  );
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PAGE_SHOWN,

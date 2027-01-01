@@ -91,6 +91,7 @@ export {
   type ProductMentionSource,
   type ProductOpenedFrom,
   type ProductOpenMilliseconds,
+  type ProductOpenOrder,
   type ProductPaletteFilter,
   type ProductPaletteKind,
   type ProductPermissionResult,
