@@ -9,6 +9,8 @@ import { selectPullRequestsOnGitHub } from "@repo/host/app-state-reads";
 import { openURL } from "expo-linking";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
+import { tellDroppedOpen } from "./dropped-open-count.js";
+import { tappedLinkDropped } from "./dropped-opens.js";
 import { appState } from "./host/use-app-state.js";
 import { handHostConnect } from "./host-connect-link.js";
 import { useOnTabHeld } from "./inbox/use-held-route.js";
@@ -84,8 +86,10 @@ export function useOpenLink(
         pullRequestsOnGitHubNow() ? undefined : workspaceId,
       );
 
-      if (route === undefined) openInSafari(address);
-      else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route), ON_TAB_ANCHORED);
+      if (route === undefined) {
+        tellDroppedOpen(tappedLinkDropped(address));
+        openInSafari(address);
+      } else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route), ON_TAB_ANCHORED);
       else router.push(onTab(route), ON_TAB_ANCHORED);
     },
     [router, onTab, workspaceId, opens],

@@ -12,6 +12,8 @@ import { readShownLink } from "@repo/features/link-grammar";
 import { openURL } from "expo-linking";
 import { router } from "expo-router";
 import { askChief } from "../agents/chief-ask.js";
+import { tellDroppedOpen } from "../dropped-open-count.js";
+import { deepLinkDropped, UNREADABLE_LINK } from "../dropped-opens.js";
 import { askLandTasksRead, landsTasksRead } from "../host/land-tasks-read-link.js";
 import { launchHoldsTasksRead } from "../host/launch-arguments.js";
 import { appState } from "../host/use-app-state.js";
@@ -79,7 +81,11 @@ export function redirectSystemPath({
 
     const read = readShownLink(path);
 
-    if (read === undefined && !WEB_ADDRESS.test(path)) return onOwnTab(path, initial);
+    if (read === undefined && !WEB_ADDRESS.test(path)) {
+      tellDroppedOpen(deepLinkDropped(path));
+
+      return onOwnTab(path, initial);
+    }
 
     const route =
       read !== undefined && "workspace" in read
@@ -87,11 +93,13 @@ export function redirectSystemPath({
         : undefined;
 
     if (route !== undefined) return onOwnTab(route, initial);
+    tellDroppedOpen(deepLinkDropped(path));
     openURL(path).catch((cause: unknown) => console.error("The link did not open.", cause));
 
     return initial ? HOME : null;
   } catch (error) {
     console.error("The link could not be read.", error);
+    tellDroppedOpen(UNREADABLE_LINK);
 
     return initial ? HOME : null;
   }

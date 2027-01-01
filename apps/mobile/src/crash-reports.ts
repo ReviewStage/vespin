@@ -61,6 +61,7 @@ import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
+import { type DroppedOpen, droppedOpenCrumb } from "./dropped-opens.js";
 import type { DroppedPushCrumb } from "./dropped-pushes.js";
 import type { KeychainOperation } from "./host/keychain-step.js";
 import {
@@ -77,6 +78,7 @@ import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-bu
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { NetworkContext } from "./network-context.js";
+import type { NetworkCrumb } from "./network-transitions.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushOpenEnd } from "./push-open.js";
@@ -550,7 +552,15 @@ export function keepUpdateGateStep(step: ProductUpdateGateStep): void {
   addBreadcrumb({ category: "update_gate", level: "info", message: step });
 }
 
+export function keepDroppedOpen(dropped: DroppedOpen): void {
+  addBreadcrumb(droppedOpenCrumb(dropped));
+}
+
 export function keepDroppedPushCrumb(crumb: DroppedPushCrumb): void {
+  addBreadcrumb(crumb);
+}
+
+export function keepNetworkCrumb(crumb: NetworkCrumb): void {
   addBreadcrumb(crumb);
 }
 

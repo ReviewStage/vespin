@@ -89,12 +89,14 @@ export const PRODUCT_EVENT = {
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
+  OPEN_DROPPED: "open:dropped",
   NAVIGATION_PUSH_DROPPED: "navigation:push_dropped",
   PUSH_DEVICE_STEP: "push_device:step",
   DICTATION_END: "dictation:end",
   OTA_STEP: "ota:step",
   SEND_RESULT: "send:result",
   SWITCH_END: "switch:end",
+  NETWORK_TRANSITION: "network:transition",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -306,6 +308,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
   PUSH_KIND: "push_kind",
+  DROP_SOURCE: "drop_source",
+  DROP_REASON: "drop_reason",
   PUSH_LAUNCH: "push_launch",
   PUSH_ACTION: "push_action",
   PUSH_READY_MS: "push_ready_ms",
@@ -324,6 +328,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   SWITCH_KIND: "switch_kind",
   SWITCH_OUTCOME: "switch_outcome",
   SWITCH_MS: "switch_ms",
+  NETWORK_TRANSITION: "network_transition",
+  NETWORK_FROM: "network_from",
+  NETWORK_TO: "network_to",
+  ONLINE_RECONNECT_MS: "online_reconnect_ms",
   SEND_PHASE: "send_phase",
 } as const;
 
@@ -674,9 +682,26 @@ export const PRODUCT_PUSH_KIND = {
   POST: "post",
   RUN_FAILED: "run_failed",
   REMINDER: "reminder",
+  SETTLED: "settled",
 } as const;
 
 export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
+
+export const PRODUCT_DROP_SOURCE = {
+  PUSH: "push",
+  DEEP_LINK: "deep_link",
+} as const;
+
+export type ProductDropSource = (typeof PRODUCT_DROP_SOURCE)[keyof typeof PRODUCT_DROP_SOURCE];
+
+export const PRODUCT_DROP_REASON = {
+  UNRECOGNIZED: "unrecognized",
+  INVALID: "invalid",
+  STALE: "stale",
+  FALLBACK: "fallback",
+} as const;
+
+export type ProductDropReason = (typeof PRODUCT_DROP_REASON)[keyof typeof PRODUCT_DROP_REASON];
 
 export const PRODUCT_PUSH_LAUNCH = {
   COLD: "cold",
@@ -787,6 +812,26 @@ export const PRODUCT_SWITCH_OUTCOME = {
 
 export type ProductSwitchOutcome =
   (typeof PRODUCT_SWITCH_OUTCOME)[keyof typeof PRODUCT_SWITCH_OUTCOME];
+
+export const PRODUCT_NETWORK_TYPE = {
+  UNKNOWN: "unknown",
+  NONE: "none",
+  CELLULAR: "cellular",
+  WIFI: "wifi",
+  BLUETOOTH: "bluetooth",
+  ETHERNET: "ethernet",
+  WIMAX: "wimax",
+  VPN: "vpn",
+  OTHER: "other",
+} as const;
+
+export type ProductNetworkType = (typeof PRODUCT_NETWORK_TYPE)[keyof typeof PRODUCT_NETWORK_TYPE];
+
+export const PRODUCT_NETWORK_TRANSITION = {
+  OFFLINE: "offline",
+  ONLINE: "online",
+  SWITCH: "switch",
+} as const;
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1361,6 +1406,8 @@ const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
 
 const lagMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LAG_MS));
 
+const networkTypeSchema = Schema.Literals(Object.values(PRODUCT_NETWORK_TYPE));
+
 const screenSchema = Schema.String.check(Schema.isPattern(SCREEN_TEMPLATE_PATTERN));
 
 const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE));
@@ -1549,6 +1596,8 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
   [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
+  [PRODUCT_EVENT_PROPERTY.DROP_SOURCE]: Schema.Literals(Object.values(PRODUCT_DROP_SOURCE)),
+  [PRODUCT_EVENT_PROPERTY.DROP_REASON]: Schema.Literals(Object.values(PRODUCT_DROP_REASON)),
   [PRODUCT_EVENT_PROPERTY.PUSH_LAUNCH]: Schema.Literals(Object.values(PRODUCT_PUSH_LAUNCH)),
   [PRODUCT_EVENT_PROPERTY.PUSH_ACTION]: Schema.Literals(Object.values(PRODUCT_PUSH_ACTION)),
   [PRODUCT_EVENT_PROPERTY.PUSH_READY_MS]: openMillisecondsSchema,
@@ -1572,6 +1621,12 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SWITCH_KIND]: Schema.Literals(Object.values(PRODUCT_SWITCH_KIND)),
   [PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SWITCH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SWITCH_MS]: drawnMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION]: Schema.Literals(
+    Object.values(PRODUCT_NETWORK_TRANSITION),
+  ),
+  [PRODUCT_EVENT_PROPERTY.NETWORK_FROM]: networkTypeSchema,
+  [PRODUCT_EVENT_PROPERTY.NETWORK_TO]: networkTypeSchema,
+  [PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1785,6 +1840,10 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
   [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
+  [PRODUCT_EVENT.OPEN_DROPPED]: [
+    PRODUCT_EVENT_PROPERTY.DROP_SOURCE,
+    PRODUCT_EVENT_PROPERTY.DROP_REASON,
+  ],
   [PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED]: [],
   [PRODUCT_EVENT.PUSH_DEVICE_STEP]: [
     PRODUCT_EVENT_PROPERTY.PUSH_STEP,
@@ -1802,6 +1861,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SWITCH_KIND,
     PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME,
     PRODUCT_EVENT_PROPERTY.SWITCH_MS,
+  ],
+  [PRODUCT_EVENT.NETWORK_TRANSITION]: [
+    PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION,
+    PRODUCT_EVENT_PROPERTY.NETWORK_FROM,
+    PRODUCT_EVENT_PROPERTY.NETWORK_TO,
   ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
@@ -1963,6 +2027,10 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SURFACE,
     PRODUCT_EVENT_PROPERTY.CONTROL,
   ],
+  [PRODUCT_EVENT.OPEN_DROPPED]: [
+    PRODUCT_EVENT_PROPERTY.PUSH_KIND,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
   [PRODUCT_EVENT.KEPT_OPEN]: [
     PRODUCT_EVENT_PROPERTY.FILE_PROTECTION,
     PRODUCT_EVENT_PROPERTY.PROTECTED_DATA,
@@ -1997,6 +2065,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.SWITCH_END]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.NETWORK_TRANSITION]: [
+    PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS,
+    PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =

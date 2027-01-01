@@ -1,20 +1,9 @@
 import type { NetInfoState } from "@react-native-community/netinfo";
+import { PRODUCT_NETWORK_TYPE } from "@repo/features/analytics";
 import { Schema } from "effect";
 
 export const NetworkContextSchema = Schema.Struct({
-  network_type: Schema.NullOr(
-    Schema.Literals([
-      "unknown",
-      "none",
-      "cellular",
-      "wifi",
-      "bluetooth",
-      "ethernet",
-      "wimax",
-      "vpn",
-      "other",
-    ]),
-  ),
+  network_type: Schema.NullOr(Schema.Literals(Object.values(PRODUCT_NETWORK_TYPE))),
   cellular_generation: Schema.NullOr(Schema.Literals(["2g", "3g", "4g", "5g"])),
   internet_reachable: Schema.NullOr(Schema.Boolean),
   connection_expensive: Schema.NullOr(Schema.Boolean),
