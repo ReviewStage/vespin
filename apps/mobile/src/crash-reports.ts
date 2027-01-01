@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import {
   eventWithoutAccessTokens,
+  requestWithoutSecrets,
   transactionWithoutAccessTokens,
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
@@ -177,7 +178,8 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     enableNetworkBreadcrumbs: false,
     enableMetricKit: true,
     beforeBreadcrumb: (breadcrumb) => {
-      const kept = withoutAccessTokens(breadcrumb);
+      const request = requestWithoutSecrets(breadcrumb);
+      const kept = request && withoutAccessTokens(request);
 
       return kept && tapWithoutWords(kept);
     },
