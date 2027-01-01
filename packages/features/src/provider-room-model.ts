@@ -240,14 +240,12 @@ export function planRings(
   now: number,
 ): readonly PlanRing[] {
   return HARNESSES_DRAWN.flatMap((provider) => {
-    const read = plansOf(answer, provider).flatMap((plan) => {
-      const usedPercent = fullestPercent(plan, now);
+    const plans = plansOf(answer, provider).filter((plan) => PAYING_STATUSES.includes(plan.status));
+    const plan = plans.find((one) => hasRoom(one, now)) ?? plans[0];
+    const usedPercent = plan === undefined ? undefined : fullestPercent(plan, now);
 
-      return usedPercent === undefined || !PAYING_STATUSES.includes(plan.status)
-        ? []
-        : [{ provider, usedPercent, full: !hasRoom(plan, now) }];
-    });
-
-    return read.find((ring) => !ring.full) ?? read[0] ?? [];
+    return plan === undefined || usedPercent === undefined
+      ? []
+      : [{ provider, usedPercent, full: !hasRoom(plan, now) }];
   });
 }

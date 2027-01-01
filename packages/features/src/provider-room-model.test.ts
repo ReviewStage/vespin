@@ -240,6 +240,10 @@ describe("planRings", () => {
     expect(rings(CAPPED)).toEqual([{ provider: ANTHROPIC, usedPercent: 85, full: true }]);
   });
 
+  it("draws no full ring while a plan with no reading yet has room", () => {
+    expect(rings(CAPPED, plan("new", { position: 3 }))).toEqual([]);
+  });
+
   it("leaves out a plan signed out or with no reading yet", () => {
     expect(rings({ ...SIGNED_OUT, ...used(40, SOON) }, plan("new"))).toEqual([]);
   });
