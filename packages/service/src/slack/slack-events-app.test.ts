@@ -126,6 +126,8 @@ import {
   integrationConnectOf,
 } from "../testing/integration-connect.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { countedWebhooks, timedWebhooks } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
@@ -1322,6 +1324,30 @@ it.layer(SUITE)("our Slack route", (it) => {
         body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
       });
       assert.deepEqual(pressed, { status: HOSTED_HTTP_STATUS.OK, body: {} });
+
+      const sentry = recordingSentry();
+      const resent = managerRequest(agentId, "events", event);
+      resent.headers.set("x-slack-retry-num", "1");
+
+      yield* Effect.all([
+        answer(bot, slackEvent(event)),
+        answerManager(bot, resent),
+        answerManager(bot, managerRequest(agentId, "interactivity", { type: "block_actions" })),
+        answerManager(bot, managerRequest(agentId, "events", event, SIGNING_SECRET)),
+      ]).pipe(Effect.provide(sentry.layer));
+
+      assert.deepEqual(countedWebhooks(sentry), [
+        ["slack", "ok"],
+        ["slack", "duplicate"],
+        ["slack", "ok"],
+        ["slack", "invalid_signature"],
+      ]);
+      assert.deepEqual(timedWebhooks(sentry), Array(4).fill("slack"));
+      const sent = JSON.stringify(sentry.sent);
+
+      for (const held of [SIGNING_SECRET, MANAGER_SIGNING_SECRET, event.event_id]) {
+        assert.ok(!sent.includes(held), "nothing a delivery carries is sent");
+      }
     }),
   );
 

@@ -96,6 +96,8 @@ import {
 } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { countedWebhooks, timedWebhooks } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import {
   agentWakeOf,
   checksCompletedWakeOf,
@@ -526,13 +528,25 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
       const deliveryId = randomUUID();
 
-      const send = () =>
-        answer(github, SECRET, delivery("issues", opened, { secret: SECRET }, deliveryId));
+      const send = (secret = SECRET) =>
+        answer(github, SECRET, delivery("issues", opened, { secret }, deliveryId));
+
+      const sentry = recordingSentry();
+
+      const answers = yield* Effect.all([send(), send(), send("not-the-secret")]).pipe(
+        Effect.provide(sentry.layer),
+      );
 
       assert.deepEqual(
-        [(yield* send()).status, (yield* send()).status],
-        [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
+        answers.map(({ status }) => status),
+        [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.UNAUTHORIZED],
       );
+      assert.deepEqual(countedWebhooks(sentry), [
+        ["github", "ok"],
+        ["github", "ok"],
+        ["github", "invalid_signature"],
+      ]);
+      assert.deepEqual(timedWebhooks(sentry), Array(3).fill("github"));
       assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
     }),
   );
