@@ -88,10 +88,21 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation, Struct } from "effect";
+import {
+  Data,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Schema,
+  SchemaTransformation,
+  Struct,
+} from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { Redis } from "../core/redis.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
@@ -1631,6 +1642,43 @@ const updateAgentStep = SqlSchema.void({
     ),
 });
 
+const LIVE_STEP_TTL = Duration.days(7);
+
+type LiveStepOwner = Pick<Agent, "id" | "userId">;
+
+const liveStepKey = ({ id, userId }: LiveStepOwner) => `agent-live-step:${userId}:${id}`;
+
+const decodeLiveStep = Schema.decodeUnknownEffect(Schema.NullOr(AgentStepColumnSchema));
+
+const findLiveStep = (agent: LiveStepOwner) =>
+  Effect.gen(function* () {
+    const { use } = yield* Redis;
+    const kept = yield* use((client) => client.get(liveStepKey(agent)));
+
+    return yield* decodeLiveStep(kept);
+  });
+
+const newestStep = (agent: LiveStepOwner, kept: StoredAgentStep | null) =>
+  findLiveStep(agent).pipe(
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`an agent's live step could not be read: ${failure._tag}`), null),
+    ),
+    Effect.map((live) => (live === null || (kept !== null && kept.at > live.at) ? kept : live)),
+  );
+
+const findOwnedStep = (db: ScopedDatabase) =>
+  findRowOption({
+    Request: Schema.String,
+    decode: { lastStep: Schema.NullOr(AgentStepColumnSchema) },
+    execute: (agentId) =>
+      db
+        .selectAgents(
+          { ownerId: agentTable.userId, lastStep: agentTable.lastStep },
+          ownedAgent(agentId),
+        )
+        .limit(1),
+  });
+
 const updateAgentCompaction = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, at: Schema.Date }),
   execute: ({ userId, agentId, at }) =>
@@ -1650,6 +1698,7 @@ const findAgentContext = findRowOption({
     Database.use((db) =>
       db
         .select({
+          ownerId: agentTable.userId,
           model: agentTable.model,
           contextWindow: agentTable.contextWindow,
           lastStep: agentTable.lastStep,
@@ -4091,6 +4140,27 @@ export function recordAgentStep(
   return updateAgentStep({ userId, agentId, lastStep });
 }
 
+export function recordAgentLiveStep(
+  agent: LiveStepOwner,
+  step: StoredAgentStep,
+): AgentStoreEffect<void> {
+  return Effect.flatMap(Redis, ({ use }) =>
+    use((client) => client.set(liveStepKey(agent), step, { px: Duration.toMillis(LIVE_STEP_TTL) })),
+  ).pipe(Effect.asVoid);
+}
+
+export function keepAgentLiveStep(db: ScopedDatabase, id: string): AgentStoreEffect<void> {
+  return Effect.gen(function* () {
+    const row = yield* findOwnedStep(db)(id);
+
+    if (Option.isNone(row) || row.value.ownerId === null) return;
+    const { ownerId, lastStep } = row.value;
+    const newest = yield* newestStep({ id, userId: ownerId }, lastStep);
+
+    if (newest !== lastStep) yield* db.updateAgents({ lastStep: newest }, ownedAgent(id));
+  });
+}
+
 export function recordAgentCompaction(
   userId: string,
   agentId: string,
@@ -4103,7 +4173,17 @@ export function readAgentContext(
   userId: string,
   agentId: string,
 ): AgentStoreEffect<Option.Option<AgentContextRow>> {
-  return findAgentContext({ userId, agentId });
+  return Effect.gen(function* () {
+    const row = yield* findAgentContext({ userId, agentId });
+
+    if (Option.isNone(row) || row.value.ownerId === null) return row;
+    const { ownerId, lastStep } = row.value;
+
+    return Option.some({
+      ...row.value,
+      lastStep: yield* newestStep({ id: agentId, userId: ownerId }, lastStep),
+    });
+  });
 }
 
 export interface AgentDelegation extends ModelChoice {
