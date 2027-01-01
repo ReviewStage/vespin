@@ -78,7 +78,7 @@ interface AppProcessesService {
   readonly windows: () => readonly SampledWindow[];
 }
 
-const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
+export const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
   defaultValue: () => ({
     metrics: () => app.getAppMetrics(),
     windows: () => BrowserWindow.getAllWindows(),
@@ -225,6 +225,15 @@ export function followResponsiveness(
   });
 }
 
+const lastWorkingSets = new WeakMap<FollowedPage, number>();
+
+export function takeWorkingSet(page: FollowedPage): number | undefined {
+  const workingSetBytes = lastWorkingSets.get(page);
+  lastWorkingSets.delete(page);
+
+  return workingSetBytes;
+}
+
 export function sampleWindowMemory(
   crossed: (crossing: WorkingSetCrossing) => void,
 ): Effect.Effect<void> {
@@ -239,7 +248,10 @@ export function sampleWindowMemory(
         const page = window.webContents;
         const workingSetBytes = workingSetOf(processes, page.getOSProcessId());
 
-        if (workingSetBytes === undefined || workingSetBytes <= WORKING_SET_BOUND_BYTES) continue;
+        if (workingSetBytes === undefined) continue;
+        lastWorkingSets.set(page, workingSetBytes);
+
+        if (workingSetBytes <= WORKING_SET_BOUND_BYTES) continue;
         now.add(page.id);
 
         if (!over.has(page.id)) crossed({ document: documentOf(page), workingSetBytes });
