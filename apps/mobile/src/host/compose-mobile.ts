@@ -8,6 +8,7 @@ import {
   type ProductLaunchedIn,
   type RecordSurfaceEvent,
 } from "@repo/features/analytics";
+import type { WatchAuth } from "@repo/features/auth-watch";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
@@ -68,6 +69,7 @@ import {
   type KeepIssuedToken,
   OAUTH_ACCOUNT_CLIENT,
   oauthVaultAccountSourceLayerFor,
+  PlatformAuthWatch,
   PlatformEventCapture,
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
@@ -154,6 +156,7 @@ export interface DeviceSeams {
   readonly onMemoryWarning?: (listener: () => void) => () => void;
   readonly tokenVault: TokenVault;
   readonly renewalWindow?: AccountRenewalWindow;
+  readonly watchAuth?: WatchAuth;
   readonly authSession: AuthSession;
   readonly keepShareToken: KeepIssuedToken;
   readonly setBadgeCount: (count: number) => void;
@@ -193,6 +196,9 @@ function accountSeams(device: DeviceSeams) {
     device.renewalWindow === undefined
       ? Layer.empty
       : Layer.succeed(PlatformRenewalWindow, device.renewalWindow),
+    device.watchAuth === undefined
+      ? Layer.empty
+      : Layer.succeed(PlatformAuthWatch, device.watchAuth),
     Layer.succeed(SignInConsent, {
       open: authSessionConsent({
         callbackUrl: IOS_OAUTH_CALLBACK_URL,

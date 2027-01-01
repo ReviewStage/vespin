@@ -1,6 +1,7 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
 import type { ProductPushStep } from "@repo/features/analytics";
+import { type AuthEvent, authCrumb } from "@repo/features/auth-watch";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import {
@@ -415,6 +416,10 @@ export function keepHostLine(message: string): void {
       },
     });
   }
+}
+
+export function keepAuthEvent(event: AuthEvent): void {
+  addBreadcrumb(authCrumb(event));
 }
 
 function keepSlowSqlite({ statement, mode, ms, code }: SqliteTiming): void {

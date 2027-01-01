@@ -10,7 +10,7 @@ import { openURL } from "expo-linking";
 import { setBadgeCountAsync } from "expo-notifications";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
-import { keepHostLine, sqliteTold } from "../crash-reports.js";
+import { keepAuthEvent, keepHostLine, sqliteTold } from "../crash-reports.js";
 import { protectUntilFirstUnlock } from "../file-protection-module.js";
 import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
@@ -139,5 +139,6 @@ export function deviceSeams(): DeviceSeams {
     ),
     keepLine: keepHostLine,
     renewalWindow,
+    watchAuth: keepAuthEvent,
   };
 }

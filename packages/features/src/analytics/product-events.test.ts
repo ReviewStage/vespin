@@ -376,6 +376,34 @@ test("the iOS app's memory footprint travels as megabytes on a rung, never the r
   );
 });
 
+test("a token renewal travels its outcome and its time on a rung, never raw and never a word of its own", () => {
+  const renewal = {
+    name: PRODUCT_EVENT.ACCOUNT_RENEWAL,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME]: "ok",
+      [PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS]: 0.4,
+    },
+  };
+
+  assert.deepEqual(
+    productEventFromWire({
+      ...renewal,
+      properties: { ...renewal.properties, refresh_token: "secret" },
+    }),
+    renewal,
+  );
+
+  for (const wrong of [
+    { [PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS]: 0.437 },
+    { [PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME]: "invalid_grant: secret" },
+  ])
+    assert.equal(
+      productEventFromWire({ ...renewal, properties: { ...renewal.properties, ...wrong } }),
+      undefined,
+    );
+});
+
 test("a held client switch travels only a rung of how many writes were queued", () => {
   const held = {
     name: PRODUCT_EVENT.CLIENT_SWITCH_HELD,

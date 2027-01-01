@@ -1,5 +1,6 @@
 import type { AccountProvider, AccountSnapshot } from "@repo/credentials/snapshot";
 import type { AccountToken, CallCredential } from "@repo/features";
+import type { WatchAuth } from "@repo/features/auth-watch";
 import { Data, type Effect, type Scope, type Stream } from "effect";
 import type { RunMode } from "./run-mode.js";
 import type { SecretCipher, SettingsStore, TokenVault } from "./settings-store.js";
@@ -20,6 +21,7 @@ export interface AccountSourceHost {
   readonly openExternal: (url: string) => Promise<void>;
   readonly startCapabilities: Effect.Effect<void>;
   readonly stopCapabilities: Effect.Effect<void>;
+  readonly watchAuth?: WatchAuth | undefined;
 }
 
 export interface AccountSession {

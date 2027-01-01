@@ -8,6 +8,7 @@ import {
 import { DEVICE_PLATFORM } from "@repo/wire/agents";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
 import { Option, Record, Schema, SchemaGetter } from "effect";
+import { AUTH_RENEWAL_OUTCOME, AUTH_RETRY_OUTCOME, FORCED_SIGN_OUT_REASON } from "../auth-watch.js";
 import { readHostVersion } from "../host-wire.js";
 import type { MentionOfferKind } from "../mention-offer.js";
 import { MIRROR_FAILURE, MIRROR_STEP } from "../mirror-steps.js";
@@ -24,6 +25,9 @@ export const PRODUCT_EVENT = {
   APP_DAY_ACTIVE: "app:day_active",
   ACCOUNT_SIGN_IN: "account:sign_in",
   ACCOUNT_ACTION: "account:action",
+  ACCOUNT_RENEWAL: "account:renewal",
+  ACCOUNT_RETRY: "account:retry",
+  ACCOUNT_FORCED_SIGN_OUT: "account:forced_sign_out",
   PANEL_TAB_CHANGE: "panel:tab_change",
   SETTINGS_VIEW_OPEN: "settings:view_open",
   SETTINGS_RESET: "settings:reset",
@@ -115,6 +119,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   APP_VERSION: "app_version",
   IMAGE_COUNT: "image_count",
   ACCOUNT_ACTION: "account_action",
+  RENEWAL_OUTCOME: "renewal_outcome",
+  RENEWAL_SECONDS: "renewal_seconds",
+  RETRY_OUTCOME: "retry_outcome",
+  FORCED_SIGN_OUT_REASON: "forced_sign_out_reason",
   UPDATE_ACTION: "update_action",
   UPDATE_FAILURE: "update_failure",
   PANEL_TAB: "panel_tab",
@@ -1154,6 +1162,12 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.APP_VERSION]: buildVersionSchema,
   [PRODUCT_EVENT_PROPERTY.IMAGE_COUNT]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.ACCOUNT_ACTION]: Schema.Literals(Object.values(PRODUCT_ACCOUNT_ACTION)),
+  [PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME]: Schema.Literals(Object.values(AUTH_RENEWAL_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS]: launchSecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.RETRY_OUTCOME]: Schema.Literals(Object.values(AUTH_RETRY_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON]: Schema.Literals(
+    Object.values(FORCED_SIGN_OUT_REASON),
+  ),
   [PRODUCT_EVENT_PROPERTY.UPDATE_ACTION]: Schema.Literals(Object.values(PRODUCT_UPDATE_ACTION)),
   [PRODUCT_EVENT_PROPERTY.UPDATE_FAILURE]: Schema.Literals(Object.values(PRODUCT_UPDATE_FAILURE)),
   [PRODUCT_EVENT_PROPERTY.PANEL_TAB]: Schema.Literals(Object.values(PRODUCT_PANEL_TAB)),
@@ -1308,6 +1322,12 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.APP_DAY_ACTIVE]: [PRODUCT_EVENT_PROPERTY.APP_VERSION],
   [PRODUCT_EVENT.ACCOUNT_SIGN_IN]: [],
   [PRODUCT_EVENT.ACCOUNT_ACTION]: [PRODUCT_EVENT_PROPERTY.ACCOUNT_ACTION],
+  [PRODUCT_EVENT.ACCOUNT_RENEWAL]: [
+    PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS,
+  ],
+  [PRODUCT_EVENT.ACCOUNT_RETRY]: [PRODUCT_EVENT_PROPERTY.RETRY_OUTCOME],
+  [PRODUCT_EVENT.ACCOUNT_FORCED_SIGN_OUT]: [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON],
   [PRODUCT_EVENT.PANEL_TAB_CHANGE]: [PRODUCT_EVENT_PROPERTY.PANEL_TAB],
   [PRODUCT_EVENT.SETTINGS_VIEW_OPEN]: [PRODUCT_EVENT_PROPERTY.SETTINGS_VIEW],
   [PRODUCT_EVENT.SETTINGS_RESET]: [],
