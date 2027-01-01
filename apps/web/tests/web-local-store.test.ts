@@ -923,8 +923,9 @@ it.effect("counts the one database a tab could not open, then the tab's own stor
   Effect.gen(function* () {
     const directory = yield* temporaryDirectoryScoped("web-kept-");
 
-    const held = (path: string) =>
-      path.endsWith("a.sqlite") ? Promise.reject(new Error("database is locked")) : undefined;
+    const held = async (path: string) => {
+      if (path.endsWith("a.sqlite")) throw new Error("database is locked");
+    };
 
     const openings = yield* openingsOf(
       webLocalStore({
