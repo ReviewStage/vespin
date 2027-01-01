@@ -241,7 +241,6 @@
     "./schemas/task-page": "./src/schemas/task-page.js",
     "./schemas/description-revision": "./src/schemas/description-revision.js",
     "./schemas/account-sound": "./src/schemas/account-sound.js",
-    "./schemas/mac-app-icon": "./src/schemas/mac-app-icon.js",
     "./schemas/github-pull-request-move": "./src/schemas/github-pull-request-move.js",
     "./schemas/github-repository": "./src/schemas/github-repository.js",
     "./schemas/task-section": "./src/schemas/task-section.js",

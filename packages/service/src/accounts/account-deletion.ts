@@ -17,6 +17,7 @@ import {
   deleteReadStateOfGoneInboxItems,
   inboxItemIdsWhere,
 } from "@repo/database/models/inbox-item-delete";
+import { forgetMacAppIcons } from "@repo/database/models/mac-app-icon-store";
 import { forgetPresence } from "@repo/database/models/presence-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
@@ -144,6 +145,11 @@ export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountD
     yield* deleteReadStateOfGoneInboxItems(pending.inboxItemIds).pipe(
       Effect.catch((failure) =>
         Effect.logError("The account's deletion left its Inbox items' read marks", failure),
+      ),
+    );
+    yield* forgetMacAppIcons(yield* memberDb(userId)).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The account's deletion left its Mac app icons standing", failure),
       ),
     );
     yield* attachmentBlobPurgeNudged;

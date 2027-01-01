@@ -12,6 +12,11 @@ import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
+import {
+  keepMacAppIcon,
+  MAC_APP_ICON_STANDING,
+  readMacAppIcon,
+} from "@repo/database/models/mac-app-icon-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { readLastActive, stampPresence } from "@repo/database/models/presence-store";
 import {
@@ -664,6 +669,12 @@ it.effect(
         yield* stampPresence(ada.id);
         yield* stampPresence(grace.id);
 
+        for (const { id } of [ada, grace])
+          yield* keepMacAppIcon(id, "com.apple.Safari", {
+            standing: MAC_APP_ICON_STANDING.DRAWN,
+            iconPng: "iVBORw0KGgo=",
+          });
+
         const deleted = yield* route.post("delete-user", {}, ada.cookie);
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
 
@@ -733,6 +744,8 @@ it.effect(
         );
         assert.ok(Option.isNone(yield* readLastActive(ada.id)));
         assert.ok(Option.isSome(yield* readLastActive(grace.id)));
+        assert.ok(Option.isNone(yield* readMacAppIcon(ada.id, "com.apple.Safari")));
+        assert.ok(Option.isSome(yield* readMacAppIcon(grace.id, "com.apple.Safari")));
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
