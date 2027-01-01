@@ -356,6 +356,10 @@ function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   );
 }
 
+export function messageGap(opens: boolean): number {
+  return opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP;
+}
+
 export function MessageRow({
   name,
   heard,
@@ -385,7 +389,7 @@ export function MessageRow({
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly onOpenSender?: (() => void) | undefined;
   readonly senderTestId?: string | undefined;
-  readonly gap?: number | undefined;
+  readonly gap: number;
   readonly stamp?: string | undefined;
   readonly mark?: ReactNode | undefined;
   readonly via?: WriteVia | undefined;
@@ -468,7 +472,7 @@ export function MessageRow({
   const due = reminded !== undefined && messageMarkDue(reminded);
 
   const above = {
-    paddingTop: gap ?? (opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP),
+    paddingTop: gap,
   } as const;
 
   return (

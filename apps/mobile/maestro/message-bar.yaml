@@ -129,6 +129,15 @@ env:
 - assertVisible:
     id: "message-bar-more"
 - takeScreenshot: message-bar-pinned-scrolled
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 60%"
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible:
+    id: "message-bar-more"
+- takeScreenshot: message-bar-long-top
 - repeat:
     times: 7
     commands:

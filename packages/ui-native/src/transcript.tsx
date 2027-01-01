@@ -130,6 +130,7 @@ import {
   MESSAGE_SEAT,
   type MessageFaces,
   MessageRow,
+  messageGap,
   SenderFace,
   SenderPress,
 } from "./message-row.js";
@@ -698,6 +699,7 @@ function ChannelSaid({
   const threadAct = menu.lead;
 
   const origin = channelOrigin(item, sender, faces);
+  const opens = !item.joinsAbove;
 
   const message = (
     <MessageRow
@@ -706,7 +708,8 @@ function ChannelSaid({
       settled={item.settled}
       waiting={waiting}
       address={sender.address}
-      opens={!item.joinsAbove}
+      opens={opens}
+      gap={0}
       stamp={item.stamp}
       mark={slackMarkOf(item.slack, drawing)}
       via={item.via}
@@ -854,7 +857,7 @@ function ChannelSaid({
     (item.pictures ?? []).length + (item.files ?? []).length + (item.shown ?? []).length === 0;
 
   return (
-    <View style={styles.message}>
+    <View style={[styles.message, { paddingTop: messageGap(opens) }]}>
       <MessageRowBar
         words={inboxReply?.words ?? item.words}
         at={item.at}
@@ -2341,7 +2344,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
         styles.bubbleRow,
         side,
         {
-          paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
+          paddingTop: messageGap(opens),
         },
       ]}
     >
@@ -2439,6 +2442,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
   const undelivered = drawing.undelivered?.(item.place.row);
   const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
+  const [selecting, setSelecting] = useRecycledRowState(false);
 
   if (item.card !== undefined) {
     return (
@@ -2466,80 +2470,102 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
   const userId = item.received ? item.by : undefined;
   const width = rowWidth(drawing.column) - MESSAGE_SEAT;
 
+  const wordless = (item.drawn ?? item.words).trim() === "";
+  const link = drawing.messageLink?.(item.place.row);
+  const more = drawing.messageMore?.(item) ?? [];
+  const groups = drawing.messageGroups?.(item) ?? [];
+
+  const message = (
+    <MessageRow
+      name={name ?? ""}
+      face={
+        <SaidFace
+          item={item}
+          name={name ?? ""}
+          userId={userId}
+          writers={writers}
+          size={MARK_SIZE.CHAT_FACE}
+        />
+      }
+      address={item.senderAddress}
+      opens={opens}
+      gap={0}
+      waiting={waiting}
+      stamp={item.stamp}
+      via={item.via}
+      subject={subject === undefined ? undefined : <LineSubject head={subject} drawing={drawing} />}
+      onOpenLink={drawing.onOpenLink}
+    >
+      {item.from === undefined ? null : (
+        <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
+      )}
+      {item.head === undefined || subject !== undefined ? null : (
+        <LineHead
+          head={item.head}
+          sender={opens ? undefined : item.sender}
+          senderAddress={item.senderAddress}
+          drawing={drawing}
+        />
+      )}
+      {carried}
+      {wordless ? (
+        undeliveredUnder
+      ) : (
+        <MessageMenu
+          words={item.words}
+          at={item.at}
+          link={link}
+          more={more}
+          groups={groups}
+          piece={{ on: selecting, set: setSelecting }}
+          undelivered={undelivered}
+          foot={undeliveredUnder}
+          hugs={width}
+        >
+          <View>
+            <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
+              <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
+                <Markdown
+                  words={item.drawn ?? item.words}
+                  look={MARKDOWN_LOOK.CONVERSATION}
+                  typed
+                  quoteHolder={quoteHolderOf(drawing, item.agentLine)}
+                  hugged
+                  repository={drawing.repository}
+                  onOpenLink={drawing.onOpenLink}
+                  width={width}
+                  stripBleed={MESSAGE_BLEED}
+                  wordPictures={item.wordPictures}
+                  wordPicture={(picture) => wordPictureOf(drawing, item.wordPictures?.get(picture))}
+                />
+              </PictureOriginProvider>
+            </MessageWords>
+          </View>
+        </MessageMenu>
+      )}
+      {item.body === undefined ? null : <OriginBody body={item.body} />}
+      <GivenReactions given={item.given} drawing={drawing} />
+    </MessageRow>
+  );
+
   return (
-    <View style={styles.message}>
-      <MessageRow
-        name={name ?? ""}
-        face={
-          <SaidFace
-            item={item}
-            name={name ?? ""}
-            userId={userId}
-            writers={writers}
-            size={MARK_SIZE.CHAT_FACE}
-          />
-        }
-        address={item.senderAddress}
-        opens={opens}
-        waiting={waiting}
-        stamp={item.stamp}
-        via={item.via}
-        subject={
-          subject === undefined ? undefined : <LineSubject head={subject} drawing={drawing} />
-        }
-        onOpenLink={drawing.onOpenLink}
-      >
-        {item.from === undefined ? null : (
-          <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
-        )}
-        {item.head === undefined || subject !== undefined ? null : (
-          <LineHead
-            head={item.head}
-            sender={opens ? undefined : item.sender}
-            senderAddress={item.senderAddress}
-            drawing={drawing}
-          />
-        )}
-        {carried}
-        {(item.drawn ?? item.words).trim() === "" ? (
-          undeliveredUnder
-        ) : (
-          <MessageMenu
-            words={item.words}
-            at={item.at}
-            link={drawing.messageLink?.(item.place.row)}
-            more={drawing.messageMore?.(item)}
-            groups={drawing.messageGroups?.(item)}
-            undelivered={undelivered}
-            foot={undeliveredUnder}
-            hugs={width}
-          >
-            <View>
-              <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
-                <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
-                  <Markdown
-                    words={item.drawn ?? item.words}
-                    look={MARKDOWN_LOOK.CONVERSATION}
-                    typed
-                    quoteHolder={quoteHolderOf(drawing, item.agentLine)}
-                    hugged
-                    repository={drawing.repository}
-                    onOpenLink={drawing.onOpenLink}
-                    width={width}
-                    stripBleed={MESSAGE_BLEED}
-                    wordPictures={item.wordPictures}
-                    wordPicture={(picture) =>
-                      wordPictureOf(drawing, item.wordPictures?.get(picture))
-                    }
-                  />
-                </PictureOriginProvider>
-              </MessageWords>
-            </View>
-          </MessageMenu>
-        )}
-        {item.body === undefined ? null : <OriginBody body={item.body} />}
-        <GivenReactions given={item.given} drawing={drawing} />
-      </MessageRow>
+    <View style={[styles.message, { paddingTop: messageGap(opens) }]}>
+      {wordless ? (
+        message
+      ) : (
+        <MessageRowBar
+          words={item.words}
+          at={item.at}
+          link={link}
+          more={more}
+          groups={groups}
+          undelivered={undelivered}
+          selecting={selecting}
+          onSelectText={() => setSelecting(true)}
+        >
+          {message}
+        </MessageRowBar>
+      )}
     </View>
   );
 }
