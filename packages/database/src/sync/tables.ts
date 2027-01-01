@@ -34,7 +34,7 @@ import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
-import { memory, memoryRecall } from "../schemas/memory.js";
+import { memory } from "../schemas/memory.js";
 import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
 import { readState } from "../schemas/read-state.js";
@@ -816,10 +816,6 @@ export const memorySync = defineSyncTable(memory, {
   ignore: [memory.search],
 });
 
-export const memoryRecallSync = defineSyncTable(memoryRecall, {
-  topics: [{ kind: TOPIC.MEMORY, column: memoryRecall.organizationId }],
-});
-
 export const integrationInstallationSync = defineSyncTable(integrationInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: integrationInstallation.organizationId }],
 });
@@ -1019,7 +1015,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentBrowserTabSync,
   githubPullRequestMoveSync,
   memorySync,
-  memoryRecallSync,
   installedSkillSync,
   workspaceEnvironmentVariableSync,
   integrationInstallationSync,
