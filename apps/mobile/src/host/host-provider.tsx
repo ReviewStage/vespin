@@ -24,6 +24,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AppState } from "react-native";
+import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import {
   hearLaunchPhases,
@@ -186,6 +187,7 @@ async function launchOptions(): Promise<MobileHostStartOptions> {
 
   const base = {
     errorReporting: crashReportsErrorReporting,
+    watchActs: attachmentTelemetry.watchUploads,
     fixture: launchFixtureProfile(),
     fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,

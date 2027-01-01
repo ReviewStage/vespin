@@ -282,6 +282,7 @@ import {
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
 import { useAfterPushTransition } from "../push-stood.js";
+import { useAgentSendDrawnCount } from "../reply-drawn.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
@@ -1056,6 +1057,7 @@ const AgentConversation = memo(function AgentConversation({
   const paged = useOlderChatPages(id, heldPage);
   const chatWindow = useChatWindow(id, paged.chat, paged.older, [message]);
   const chatPage = chatWindow.chat;
+  useAgentSendDrawnCount(id, undefined, chat ? chatPage : transcript);
 
   const drawsNewest = chat
     ? chatHeld.standing === HELD_STANDING.LIVE
