@@ -5,7 +5,7 @@ import {
   type AutomationCreateParams,
   type AutomationView,
 } from "@repo/features/automation-view";
-import type { AutomationSummary } from "@repo/features/automation-wire";
+import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { AUTOMATION_DELETE_REFUSAL_WORDS } from "@repo/features/automation-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -118,4 +118,21 @@ export function useAutomations(workspaceId: string | undefined) {
   );
 
   return { read, reload, create, change, toggle };
+}
+
+export function useManagerAutomations(workspaceId: string | undefined, managerId: string) {
+  const { read, reload } = useAutomations(workspaceId);
+
+  const aimed = useMemo<AutomationsRead>(() => {
+    if (read === undefined || "failure" in read) return read;
+
+    return {
+      automations: read.automations.filter(
+        ({ target }) =>
+          target?.kind === AUTOMATION_TARGET.SAME_AGENT && target.agentId === managerId,
+      ),
+    };
+  }, [read, managerId]);
+
+  return { read: aimed, reload };
 }
