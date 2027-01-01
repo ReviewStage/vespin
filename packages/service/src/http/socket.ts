@@ -1,6 +1,6 @@
 import { type Cause, Deferred, Effect, Option, Queue, type Scope, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
-import type { WebSocket } from "ws";
+import { WebSocket } from "ws";
 
 export const SOCKET_CLOSE_CODE = {
   NORMAL: 1000,
@@ -17,7 +17,10 @@ export interface VoiceSocket {
   readonly close: (code: number, reason?: string | undefined) => Effect.Effect<void>;
 }
 
-export function voiceSocket(socket: WebSocket): Effect.Effect<VoiceSocket, never, Scope.Scope> {
+export function voiceSocket(
+  socket: WebSocket,
+  dropped: Effect.Effect<void> = Effect.void,
+): Effect.Effect<VoiceSocket, never, Scope.Scope> {
   return Effect.gen(function* () {
     const platform = yield* Socket.fromWebSocket(
       Effect.acquireRelease(
@@ -67,8 +70,12 @@ export function voiceSocket(socket: WebSocket): Effect.Effect<VoiceSocket, never
     );
     yield* Deferred.await(standing);
 
-    const write = (chunk: string | Uint8Array | Socket.CloseEvent): Effect.Effect<void> =>
-      Effect.suspend(() => (reading ? Effect.ignore(writer.write(chunk)) : Effect.void));
+    const send = (chunk: string | Uint8Array): Effect.Effect<void> =>
+      Effect.suspend(() =>
+        reading && socket.readyState === WebSocket.OPEN
+          ? Effect.catch(writer.write(chunk), () => dropped)
+          : dropped,
+      );
 
     return {
       next: Queue.take(inbound).pipe(
@@ -76,8 +83,11 @@ export function voiceSocket(socket: WebSocket): Effect.Effect<VoiceSocket, never
         Effect.catchTag("Done", () => Effect.succeed(Option.none<VoiceFrame>())),
       ),
       frames: Stream.fromQueue(inbound),
-      send: (frame) => write("text" in frame ? frame.text : frame.bytes),
-      close: (code, reason) => write(new Socket.CloseEvent(code, reason)),
+      send: (frame) => send("text" in frame ? frame.text : frame.bytes),
+      close: (code, reason) =>
+        Effect.suspend(() =>
+          reading ? Effect.ignore(writer.write(new Socket.CloseEvent(code, reason))) : Effect.void,
+        ),
     };
   });
 }
