@@ -264,6 +264,7 @@ const PROCESS_DEFINES = {
   ...signingModeDefine(process.env),
   ...projectKeyDefine(process.env),
   ...appFlavorDefine(process.env),
+  STALL_WATCH_WORKER: JSON.stringify(stallWatchWorkerText),
 };
 
 await Promise.all([
@@ -277,10 +278,7 @@ await Promise.all([
     target: "node22",
     external: ["electron"],
     minify: true,
-    define: {
-      ...PROCESS_DEFINES,
-      STALL_WATCH_WORKER: JSON.stringify(stallWatchWorkerText),
-    },
+    define: PROCESS_DEFINES,
     sourcemap: "external",
     logLevel: "info",
   }),

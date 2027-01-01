@@ -81,6 +81,7 @@ type CoachFlow = (typeof COACH_FLOW)[keyof typeof COACH_FLOW];
 
 interface WindowHost {
   readonly fullScreen: (windowId: number, fullScreen: boolean) => void;
+  readonly suspended: () => void;
   readonly woke: (woken: { readonly slept: boolean }) => void;
   readonly tasksPage: (page: TasksPageParams) => Effect.Effect<TasksPageAnswer>;
 }
@@ -409,6 +410,8 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     host.woke({ slept: false });
   };
 
+  const handleSuspend = (): void => host.suspended();
+
   const handleResume = (): void => {
     handleDisplayChange();
     host.woke({ slept: true });
@@ -493,6 +496,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.on("display-added", handleDisplayChange);
       screen.on("display-removed", handleDisplayChange);
       screen.on("display-metrics-changed", handleDisplayChange);
+      powerMonitor.on("suspend", handleSuspend);
       powerMonitor.on("resume", handleResume);
       powerMonitor.on("unlock-screen", handleUnlock);
       powerMonitor.on("user-did-become-active", handleDisplayChange);
@@ -507,6 +511,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.removeListener("display-added", handleDisplayChange);
       screen.removeListener("display-removed", handleDisplayChange);
       screen.removeListener("display-metrics-changed", handleDisplayChange);
+      powerMonitor.removeListener("suspend", handleSuspend);
       powerMonitor.removeListener("resume", handleResume);
       powerMonitor.removeListener("unlock-screen", handleUnlock);
       powerMonitor.removeListener("user-did-become-active", handleDisplayChange);
