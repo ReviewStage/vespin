@@ -20,6 +20,7 @@ import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { ADDRESS, type Address } from "../places/pressed-address.js";
 import { OpenAddressesHere } from "../tasks/use-open-link.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { tasksControl } from "../testing/tasks-control.js";
@@ -155,15 +156,25 @@ async function drawOverview(listed: ListedTasksView) {
     ...container.querySelectorAll<HTMLElement>(`section[aria-label="${label}"] .ui-list-row`),
   ];
 
-  const press = (label: string, words: string) => {
+  const buttonOf = (label: string, words: string) => {
     const row = rows(label).find((each) => each.textContent?.includes(words));
     const button = row?.querySelector<HTMLElement>("button");
 
     if (button == null) throw new Error(`No ${words} row is drawn under ${label}.`);
-    act(() => button.click());
+
+    return button;
   };
 
-  return { container, rows, press, onShowAgent, onSelect, openHere };
+  const press = (label: string, words: string) => act(() => buttonOf(label, words).click());
+
+  const middlePress = (label: string, words: string) =>
+    act(() => {
+      buttonOf(label, words).dispatchEvent(
+        new MouseEvent("auxclick", { bubbles: true, button: 1 }),
+      );
+    });
+
+  return { container, rows, press, middlePress, onShowAgent, onSelect, openHere };
 }
 
 test("lists working agents first, open tasks before done ones, and each pull request by number and title", async () => {
@@ -194,6 +205,23 @@ test("a row opens its agent, its task, or its pull request", async () => {
     kind: ADDRESS.PULL_REQUEST,
     number: PULL_REQUEST.number,
   });
+});
+
+test("a middle press opens a task in a browser tab and a pull request on GitHub", async () => {
+  const openInTab = vi.fn();
+  const openGitHub = vi.fn();
+  onTestFinished(fakeAppPlatform({ ...QUIET_PANEL, openInTab, openGitHub }));
+  const { middlePress, onSelect, openHere } = await drawOverview(LISTED);
+
+  middlePress("Tasks", "Cut the branch");
+  expect(openInTab).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining(encodeURIComponent(DONE_TASK.id)),
+  );
+
+  middlePress("Pull requests", "#4242");
+  expect(openGitHub).toHaveBeenCalledExactlyOnceWith(PULL_REQUEST.url);
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(openHere).not.toHaveBeenCalled();
 });
 
 test("names what a manager has none of, without listing another manager's work", async () => {

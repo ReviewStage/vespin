@@ -22,12 +22,14 @@ import {
 import { ICON_SIZE } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { appPlatform } from "../app-platform.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { pullRequestNumberLabel } from "../tasks/agent-model.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
+import { openTaskInTab } from "../tasks/task-menu-items.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -110,19 +112,14 @@ function AgentRow({
   );
 }
 
-function TaskLine({
-  task,
-  onOpen,
-}: {
-  task: TaskSummary;
-  onOpen: (taskId: string) => void;
-}): React.JSX.Element {
+function TaskLine({ task, tasks }: { task: TaskSummary; tasks: TasksControl }): React.JSX.Element {
   return (
     <ListRow
       leading={<TaskStatusGlyph status={task.status ?? TASK_STATUS.TODO} />}
       title={<OneLine words={task.name}>{task.name}</OneLine>}
       titleReplayMasked
-      onPress={() => onOpen(task.id)}
+      onPress={() => tasks.onSelect(task.id)}
+      onOpenInTab={openTaskInTab(tasks.workspaces, task)}
     />
   );
 }
@@ -150,6 +147,7 @@ function PullRequestLine({
       }
       linkHref={pullRequest.url}
       onPress={() => openLink(pullRequest.url)}
+      onOpenInTab={() => appPlatform().openGitHub(pullRequest.url)}
     />
   );
 }
@@ -181,7 +179,7 @@ export function ManagerSidebarOverview({
             )}
           </OverviewList>
           <OverviewList section="TASKS" rows={[...overview.openTasks, ...overview.doneThisWeek]}>
-            {(task) => <TaskLine key={task.id} task={task} onOpen={tasks.onSelect} />}
+            {(task) => <TaskLine key={task.id} task={task} tasks={tasks} />}
           </OverviewList>
           <OverviewList section="PULL_REQUESTS" rows={overview.pullRequests}>
             {(each) => <PullRequestLine key={each.agent.id} each={each} />}
