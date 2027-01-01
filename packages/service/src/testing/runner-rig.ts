@@ -73,6 +73,7 @@ export interface Launched {
   readonly bearer: string;
   readonly launch: number;
   readonly firstSequence: number;
+  readonly resume: string | undefined;
   readonly ahead: readonly string[];
   readonly texts: readonly string[];
   readonly whole: readonly string[];
@@ -119,6 +120,8 @@ export const resentOf = (line: InputLine): readonly boolean[] =>
 export const launchNamed = (config: RunnerConfig) =>
   Number(new URL(config.eventsUrl).searchParams.get(LAUNCH_QUERY));
 
+export const resumedBy = (config: RunnerConfig) => ("resume" in config ? config.resume : undefined);
+
 const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
     const config = yield* launchConfig(command, readRunnerConfig);
@@ -144,6 +147,7 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
       bearer,
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      resume: resumedBy(config),
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       whole: lines.flatMap(wholeOf),
