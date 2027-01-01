@@ -1153,7 +1153,14 @@ function OwnAgentPage({
     [MANAGER_SIDEBAR_TAB.AUTOMATIONS]: () => (
       <ManagerSidebarAutomations tasks={tasks} managerId={agent.id} />
     ),
-    [MANAGER_SIDEBAR_TAB.SETTINGS]: () => <ManagerSidebarSettings onOpen={editInstructions} />,
+    [MANAGER_SIDEBAR_TAB.SETTINGS]: () => (
+      <ManagerSidebarSettings
+        agent={agent}
+        agents={agents}
+        shown={tasks.shown}
+        instructionsDraft={held.instructionsDraft}
+      />
+    ),
     [MANAGER_SIDEBAR_OPENED.PINNED]: () => pinsBody,
     [MANAGER_SIDEBAR_OPENED.THREAD]: () => threadPane,
     [MANAGER_SIDEBAR_OPENED.PANEL]: () => panelBody,

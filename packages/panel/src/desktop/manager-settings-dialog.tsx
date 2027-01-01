@@ -2,6 +2,7 @@ import type { AgentSummary } from "@repo/features/agent-wire";
 import { loadingWords } from "@repo/features/words";
 import { SettingsDialog, SpinnerRegion, useKeptShown, whileKeptShown } from "@repo/ui";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
+import type { Store } from "@tanstack/react-store";
 import { useEffect, useState } from "react";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { MenuAction } from "./action-menu.js";
@@ -38,6 +39,8 @@ export interface ManagerSettingsBodyProps {
   readonly section: ManagerSettingsSection;
   readonly onClose: () => void;
   readonly page: ManagerSettingsPage;
+  readonly beneath?: React.ReactNode;
+  readonly instructionsDraft?: Store<string | undefined> | undefined;
 }
 
 export function useManagerSettingsDialog(

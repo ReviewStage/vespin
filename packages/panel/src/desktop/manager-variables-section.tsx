@@ -22,7 +22,7 @@ import { rejectedWith } from "../settings/instant-writes.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 
 const SECTION_WORDS: VariablesWords = {
-  saved: "Saved. The Manager picks it up from its next message.",
+  saved: "Saved. The manager picks it up from its next message.",
   secretDetail: MANAGER_VARIABLES_WORDS.SECRET_DETAIL,
   configDetail: MANAGER_VARIABLES_WORDS.CONFIG_DETAIL,
   sealBody: MANAGER_VARIABLES_WORDS.SEAL_BODY,
