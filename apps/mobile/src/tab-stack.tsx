@@ -22,6 +22,7 @@ import { threadRouteBar } from "./screens/inbox-screens.js";
 import { useAppSidebar } from "./sidebar-shown.js";
 import { useShowSidebarAct } from "./split-columns.js";
 import { deduplicatePushRouter } from "./stack-router.js";
+import { useTransitionCount } from "./transition-count.js";
 
 const COVERED_SCREENS_REST = 2;
 
@@ -49,6 +50,8 @@ const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
   [TAB_ROOT.SEARCH, IOS_PLACE_WORDS.SEARCH],
   [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
 ]);
+
+const NO_SHEETS: ReadonlySet<string> = new Set();
 
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
@@ -126,6 +129,7 @@ export function TabStack() {
   const appSidebar = useAppSidebar();
   const pagesLead = useShowSidebarAct();
   const { left, right } = useSafeAreaInsets();
+  const transitions = useTransitionCount(NO_SHEETS);
 
   const screenOptions = useCallback<StackScreenOptions>(
     ({ route }) => ({
@@ -165,6 +169,7 @@ export function TabStack() {
       activityEnabled={COVERED_SCREENS_REST}
       screenLayout={appSidebar ? leadingTitleLayout : insetLayout}
       screenOptions={screenOptions}
+      {...transitions}
     >
       {agentRouteBar(agentBarReads)}
       {threadRouteBar()}

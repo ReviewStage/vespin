@@ -97,6 +97,7 @@ export const PRODUCT_EVENT = {
   SEND_RESULT: "send:result",
   SWITCH_END: "switch:end",
   NETWORK_TRANSITION: "network:transition",
+  SCREEN_TRANSITION: "screen:transition",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -138,6 +139,7 @@ export const PRODUCT_SURFACE_EVENT = {
   OTA_STEP: PRODUCT_EVENT.OTA_STEP,
   SEND_RESULT: PRODUCT_EVENT.SEND_RESULT,
   SWITCH_END: PRODUCT_EVENT.SWITCH_END,
+  SCREEN_TRANSITION: PRODUCT_EVENT.SCREEN_TRANSITION,
   UPDATE_GATE_STEP: PRODUCT_EVENT.UPDATE_GATE_STEP,
 } as const;
 
@@ -332,6 +334,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   NETWORK_FROM: "network_from",
   NETWORK_TO: "network_to",
   ONLINE_RECONNECT_MS: "online_reconnect_ms",
+  TRANSITION_KIND: "transition_kind",
+  TRANSITION_OUTCOME: "transition_outcome",
+  TRANSITION_MS: "transition_ms",
   SEND_PHASE: "send_phase",
 } as const;
 
@@ -832,6 +837,24 @@ export const PRODUCT_NETWORK_TRANSITION = {
   ONLINE: "online",
   SWITCH: "switch",
 } as const;
+
+export const PRODUCT_TRANSITION_KIND = {
+  SHEET_OPEN: "sheet_open",
+  SHEET_CLOSE: "sheet_close",
+  BACK: "back",
+} as const;
+
+export type ProductTransitionKind =
+  (typeof PRODUCT_TRANSITION_KIND)[keyof typeof PRODUCT_TRANSITION_KIND];
+
+export const PRODUCT_TRANSITION_OUTCOME = {
+  COMPLETED: "completed",
+  CANCELED: "canceled",
+  STALLED: "stalled",
+} as const;
+
+export type ProductTransitionOutcome =
+  (typeof PRODUCT_TRANSITION_OUTCOME)[keyof typeof PRODUCT_TRANSITION_OUTCOME];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1627,6 +1650,11 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.NETWORK_FROM]: networkTypeSchema,
   [PRODUCT_EVENT_PROPERTY.NETWORK_TO]: networkTypeSchema,
   [PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.TRANSITION_KIND]: Schema.Literals(Object.values(PRODUCT_TRANSITION_KIND)),
+  [PRODUCT_EVENT_PROPERTY.TRANSITION_OUTCOME]: Schema.Literals(
+    Object.values(PRODUCT_TRANSITION_OUTCOME),
+  ),
+  [PRODUCT_EVENT_PROPERTY.TRANSITION_MS]: lagMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1867,6 +1895,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.NETWORK_FROM,
     PRODUCT_EVENT_PROPERTY.NETWORK_TO,
   ],
+  [PRODUCT_EVENT.SCREEN_TRANSITION]: [
+    PRODUCT_EVENT_PROPERTY.TRANSITION_KIND,
+    PRODUCT_EVENT_PROPERTY.TRANSITION_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.TRANSITION_MS,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -2068,6 +2101,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.NETWORK_TRANSITION]: [
     PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS,
     PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
+  [PRODUCT_EVENT.SCREEN_TRANSITION]: [
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+    PRODUCT_EVENT_PROPERTY.SURFACE,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
