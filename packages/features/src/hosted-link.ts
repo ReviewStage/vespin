@@ -48,6 +48,7 @@ import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import type { Merged } from "./hosted-failure.js";
 import { type LIVE_POLL, LIVE_READ_HOLD } from "./live-wire.js";
 import {
+  SENTRY_TRACE_PATTERN,
   SENTRY_TRACES_SAMPLE_RATE,
   type SendTrace,
   SentSendTrace,
@@ -102,8 +103,6 @@ interface HostedLinkContext {
   readonly idempotencyKey?: string;
   readonly trace?: SendTrace;
 }
-
-const SENTRY_TRACE_PATTERN = /^([0-9a-f]{32})-([0-9a-f]{16})-([01])$/;
 
 function sendParent(trace: SendTrace): Tracer.ExternalSpan | undefined {
   const named = SENTRY_TRACE_PATTERN.exec(trace.sentryTrace.trim());
