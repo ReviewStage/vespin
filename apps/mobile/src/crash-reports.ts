@@ -50,6 +50,7 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
@@ -71,6 +72,7 @@ const MECHANISM = {
   HOST: { type: "auto.ios.host_start", handled: false },
   SIGN_IN: { type: "auto.ios.sign_in", handled: true },
   RENEWAL: { type: "auto.ios.renewal", handled: true },
+  SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
   PUSH: { type: "auto.ios.push_device", handled: true },
 } as const;
@@ -99,6 +101,8 @@ const LAUNCH_LONG_TASK = {
 } as const;
 
 const LAUNCH_END_ATTRIBUTE = "launch.end";
+
+const SQLITE_OP = "db.query";
 
 const TEST_REPORT_WORDS = `A test report from ${PRODUCT_NAME}'s iOS app (-sentryTest js)`;
 
@@ -358,6 +362,34 @@ export function keepHostLine(message: string): void {
     });
   }
 }
+
+function keepSlowSqlite({ statement, mode, ms, code }: SqliteTiming): void {
+  const endedAt = Date.now();
+  const data = { mode, duration_ms: ms, ...(code === undefined ? undefined : { code }) };
+
+  addBreadcrumb({ category: "sqlite.slow", level: "warning", message: statement, data });
+  startInactiveSpan({
+    name: statement,
+    op: SQLITE_OP,
+    startTime: (endedAt - ms) / 1000,
+    onlyIfParent: true,
+    attributes: { "db.system.name": "sqlite", ...data },
+  }).end(endedAt / 1000);
+}
+
+function reportBusySqlite({ statement, mode, ms, code }: SqliteTiming): void {
+  captureException(new Error(`SQLite was busy: ${statement}`), {
+    mechanism: MECHANISM.SQLITE,
+    captureContext: {
+      level: "warning",
+      fingerprint: ["ios.sqlite_busy", statement],
+      tags: { sqlite_statement: statement, sqlite_mode: mode },
+      extra: { duration_ms: ms, code },
+    },
+  });
+}
+
+export const sqliteTold: SqliteTold = { slow: keepSlowSqlite, busy: reportBusySqlite };
 
 export function reportShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);
