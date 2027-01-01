@@ -102,7 +102,11 @@ export {
   useShownChatBackground,
 } from "./chat-background.js";
 
-export { ChatBackgroundRow } from "./chat-background-row.js";
+export {
+  CHAT_BACKGROUND,
+  ChatBackgroundRow,
+  type ChatBackgroundShown,
+} from "./chat-background-row.js";
 
 export {
   type ChatMessageMenu,

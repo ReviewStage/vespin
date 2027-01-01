@@ -526,6 +526,42 @@ export function PushRow({
 
 const ROW_PICTURE_SIDE = MARK_SIZE.ROW_PICTURE;
 
+export function PictureRowFace({
+  label,
+  picture,
+  detail,
+  mark,
+}: {
+  readonly label: string;
+  readonly picture?: ((side: number) => ReactElement) | undefined;
+  readonly detail?: string | undefined;
+  readonly mark?: ReactElement | undefined;
+}) {
+  const colors = useColors();
+  const side = useScaledSize(ROW_PICTURE_SIDE);
+
+  return (
+    <HStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+    >
+      <WordsAndEnd
+        words={<Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>}
+        end={
+          picture === undefined ? (
+            detail === undefined ? null : (
+              <Text modifiers={[foregroundStyle(VALUE_INK)]}>{detail}</Text>
+            )
+          ) : (
+            picture(side)
+          )
+        }
+      />
+      {mark}
+    </HStack>
+  );
+}
+
 export function PictureRow({
   label,
   picture,
@@ -543,9 +579,6 @@ export function PictureRow({
   readonly onPress: () => void;
   readonly testId?: string | undefined;
 }) {
-  const colors = useColors();
-  const side = useScaledSize(ROW_PICTURE_SIDE);
-
   return (
     <PressedRow
       label={label}
@@ -554,24 +587,12 @@ export function PictureRow({
       testId={testId}
       disabled={off}
     >
-      <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
-        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
-      >
-        <WordsAndEnd
-          words={<Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>}
-          end={
-            picture === undefined ? (
-              detail === undefined ? null : (
-                <Text modifiers={[foregroundStyle(VALUE_INK)]}>{detail}</Text>
-              )
-            ) : (
-              picture(side)
-            )
-          }
-        />
-        <GoesMark goes={PUSH_ROW_GOES.PAGE} />
-      </HStack>
+      <PictureRowFace
+        label={label}
+        picture={picture}
+        detail={detail}
+        mark={<GoesMark goes={PUSH_ROW_GOES.PAGE} />}
+      />
     </PressedRow>
   );
 }
@@ -1477,7 +1498,7 @@ export function FollowerRow({ name, id, picture, role, machines, heard }: Follow
   );
 }
 
-function RowActs({ acts }: { readonly acts: readonly MenuRowAct[] }) {
+export function RowActs({ acts }: { readonly acts: readonly MenuRowAct[] }) {
   const colors = useColors();
 
   return acts.map((act) => (
