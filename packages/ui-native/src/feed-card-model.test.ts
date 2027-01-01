@@ -245,7 +245,15 @@ it("keeps the feed's rows mounted as a focused field starts holding the feed's p
   expect(before.maintainVisibleContentPosition.disabled).toBe(true);
   expect(after.maintainVisibleContentPosition.disabled).toBe(false);
   expect(before.overrideProps.maintainVisibleContentPosition).toBeDefined();
-  expect(after.overrideProps).toBe(before.overrideProps);
+  expect(after.overrideProps.maintainVisibleContentPosition).toBeDefined();
+});
+
+it("anchors natively on FlashList's scroll anchor only while the place is held", () => {
+  const nativeAnchor = (holds: boolean) =>
+    feedPlaceHeld(holds).overrideProps.maintainVisibleContentPosition.minIndexForVisible;
+
+  expect(nativeAnchor(true)).toBe(0);
+  expect(nativeAnchor(false)).toBeGreaterThan(1000);
 });
 
 describe("a card's box held clear of the keyboard", () => {
