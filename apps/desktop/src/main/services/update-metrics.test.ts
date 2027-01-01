@@ -119,19 +119,26 @@ test("a failure names only its stage and class, once, and never its message", as
 test("an install is sent before the app hands off, and one that does not restart is told", async () => {
   const { updater, events, distribution, flush, pass } = timed();
 
-  updater.installing(INSTALL_MODE.ASKED);
-  pass(800);
-  await updater.handingOff();
+  const install = vi.fn(() => expect(flush).toHaveBeenCalledOnce());
+
+  await updater.handOff({
+    mode: INSTALL_MODE.ASKED,
+    beforeRestart: async () => pass(800),
+    install,
+  });
   expect(distribution.mock.calls).toEqual([
     sent("desktop.update.install", 800, "handed_off", "asked"),
   ]);
-  expect(flush).toHaveBeenCalledOnce();
+  expect(install).toHaveBeenCalledOnce();
 
   pass(200);
   events.onError("Failed to copy bundle");
 
-  updater.installing(INSTALL_MODE.IDLE);
-  await updater.handingOff();
+  await updater.handOff({
+    mode: INSTALL_MODE.IDLE,
+    beforeRestart: async () => undefined,
+    install: () => undefined,
+  });
   pass(60_000);
   await updater.stalled();
 
@@ -142,6 +149,33 @@ test("an install is sent before the app hands off, and one that does not restart
     sent("desktop.update.install", 0, "handed_off", "idle"),
     sent("desktop.update.install", 60_000, "stalled", "idle"),
   ]);
+});
+
+test("an install goes ahead when its metric cannot be sent", async () => {
+  const { updater, flush } = timed();
+  const install = vi.fn();
+  flush.mockRejectedValueOnce(new Error("Sentry is out of reach"));
+
+  await expect(
+    updater.handOff({ mode: INSTALL_MODE.ASKED, beforeRestart: async () => undefined, install }),
+  ).rejects.toThrow("Sentry is out of reach");
+  expect(install).toHaveBeenCalledOnce();
+});
+
+test("an install that fails while a refresh is in flight is told as the install", async () => {
+  const { updater, events, distribution, pass } = timed();
+
+  await updater.engine.checkForUpdates();
+  await updater.handOff({
+    mode: INSTALL_MODE.ASKED,
+    beforeRestart: async () => undefined,
+    install: () => undefined,
+  });
+  distribution.mockClear();
+  pass(200);
+  events.onError("Failed to copy bundle");
+
+  expect(distribution.mock.calls).toEqual([sent("desktop.update.install", 200, "failed", "asked")]);
 });
 
 test("a download the Mac slept through is not timed", async () => {

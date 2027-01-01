@@ -125,7 +125,6 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
     const quitAndInstall = (mode: InstallMode) => {
       if (updater === undefined) return;
       const { engine } = updater;
-      updater.installing(mode);
 
       if (mode === INSTALL_MODE.IDLE) {
         recordProductEvent(PRODUCT_EVENT.UPDATE_ACTION, {
@@ -135,9 +134,7 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
 
       const update = service.snapshot();
 
-      const handedOff = dependencies.beforeRestart().finally(() => updater.handingOff());
-
-      void handedOff.finally(() => {
+      const install = () => {
         if (mode !== INSTALL_MODE.IDLE) {
           engine.quitAndInstall(mode);
 
@@ -154,7 +151,9 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
           markQuietRelaunch(config.stateRoot, config.appVersion, config.report);
           void updater.stalled().finally(() => dependencies.relaunch());
         }, IDLE_INSTALL_RELAUNCH_MS);
-      });
+      };
+
+      void updater.handOff({ mode, beforeRestart: dependencies.beforeRestart, install });
     };
 
     const service = yield* UpdateService.make({

@@ -41,10 +41,15 @@ interface UpdateMetricsOptions {
   readonly appVersion: string;
 }
 
+interface HandOff {
+  readonly mode: InstallMode;
+  readonly beforeRestart: () => Promise<void>;
+  readonly install: () => void;
+}
+
 export interface TimedUpdater {
   readonly engine: UpdaterEngine;
-  readonly installing: (mode: InstallMode) => void;
-  readonly handingOff: () => Promise<void>;
+  readonly handOff: (handOff: HandOff) => Promise<void>;
   readonly stalled: () => Promise<void>;
 }
 
@@ -109,8 +114,8 @@ export function timedUpdater(
       ? UPDATE_OUTCOME.UNREACHABLE
       : UPDATE_OUTCOME.FAILED;
 
-    if (fetching === undefined) settleInstall(outcome);
-    else settle(fetching.metric, outcome);
+    if (installing !== undefined) settleInstall(outcome);
+    else if (fetching !== undefined) settle(fetching.metric, outcome);
   };
 
   return {
@@ -150,18 +155,17 @@ export function timedUpdater(
         return engine.checkForUpdates();
       },
     },
-    installing: (mode) => {
-      installing = { mode, startedAt: now() };
-    },
-    handingOff: async () => {
-      if (installing === undefined) return;
-      record(
-        UPDATE_METRIC.INSTALL,
-        installing.startedAt,
-        UPDATE_OUTCOME.HANDED_OFF,
-        installing.mode,
-      );
-      await sentry.flush(QUIT_FLUSH_MS);
+    handOff: ({ mode, beforeRestart, install }) => {
+      const startedAt = now();
+      installing = { mode, startedAt };
+
+      const sent = beforeRestart().finally(() => {
+        record(UPDATE_METRIC.INSTALL, startedAt, UPDATE_OUTCOME.HANDED_OFF, mode);
+
+        return sentry.flush(QUIT_FLUSH_MS);
+      });
+
+      return sent.finally(install);
     },
     stalled: async () => {
       settleInstall(UPDATE_OUTCOME.STALLED);
