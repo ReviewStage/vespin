@@ -7,6 +7,7 @@ import {
   ImageNotReady,
   isRefusedForGood,
   isSandboxError,
+  isSandboxLocked,
   SANDBOX_CALL,
   type SandboxCall,
   SandboxGone,
@@ -108,6 +109,8 @@ export function sandboxFailed(failure: { readonly _tag: string }): boolean {
 
 export function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
+
+  if (isSandboxLocked(failure)) return false;
 
   if (isRefusedForGood(failure) || runtimeRefusalOf(failure) !== undefined) return true;
 

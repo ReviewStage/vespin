@@ -41,6 +41,7 @@ import {
   layersInOrder,
 } from "@repo/host/effect";
 import type { KeptStoreRequest } from "@repo/host/kept-sqlite-remote";
+import { type MainSleeps, stallClockMs } from "@repo/host/main-stall";
 import { type PortTable, portTable, servePortTable, told } from "@repo/host/port-table";
 import { startedEarly } from "@repo/host/process-asking";
 import { effectServiceLayer } from "@repo/host/service-layer";
@@ -78,6 +79,7 @@ import type { HostPort } from "./window-line";
 export interface HostPlace {
   readonly scripts: SpawnHostScript;
   readonly loopStalls: LoopStallsSeam;
+  readonly sleeps: MainSleeps;
   readonly tracer: Tracer.Tracer;
   readonly errorReporting: Layer.Layer<never>;
   readonly followReports: (state: AppStateStore) => Effect.Effect<void, never, Scope.Scope>;
@@ -315,8 +317,10 @@ const standingHost = Effect.fnUntraced(function* (opening: Opening) {
       void run(SubscriptionRef.set(online, found));
     },
     focused: focus.moved,
+    suspended: ({ at }) => place.sleeps.suspended(at),
     woke: ({ slept }) => {
       if (slept) {
+        place.sleeps.resumed(stallClockMs());
         hostedConnection.reconnect();
         void run(operator.host.terminalWake());
         void run(operator.acts.HOSTS_PRESENCE_FOLLOW.retry(undefined));

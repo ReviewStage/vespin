@@ -19,10 +19,11 @@ import {
   readBodyBytesEffect,
 } from "../http/http-effect.js";
 import { webhookJob } from "../intake/webhook-ingress.js";
+import { WEBHOOK_PROVIDER, webhookMeasured } from "../intake/webhook-metrics.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { AutomationCadence, cadenceOrUnavailable } from "./automation-cadence.js";
 
-const SOURCE = "automation";
+const SOURCE = WEBHOOK_PROVIDER.AUTOMATION;
 
 const PATH = "/api/automations/webhook";
 
@@ -114,7 +115,9 @@ export function automationWebhookApp(): WebRoutes<DatabaseServices> {
     HttpRouter.add(
       ANY_METHOD,
       PATH,
-      hostedRefusing(webhookEndpoint().pipe(runAsSystem(webhookJob(SOURCE)))),
+      hostedRefusing(
+        webhookEndpoint().pipe(runAsSystem(webhookJob(SOURCE)), webhookMeasured(SOURCE)),
+      ),
     ),
     hostedNotFoundRoute,
   );

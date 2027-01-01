@@ -23,6 +23,7 @@ import {
 } from "@repo/host/kept-sqlite";
 import { KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
+import { recordingTelemetry } from "@repo/host/testing/recording-telemetry";
 import {
   type AccountMemory,
   type CollectionsDisk,
@@ -390,8 +391,8 @@ it.effect("closes the words store with the account when nothing was searched", (
 
     const disk: CollectionsDisk = {
       ...onDisk,
-      words: async (path) => {
-        const words = await onDisk.words?.(path);
+      words: async (path, telemetry) => {
+        const words = await onDisk.words?.(path, telemetry);
         assert.ok(words !== undefined);
         live += 1;
 
@@ -429,8 +430,8 @@ it.effect(
 
       const disk: CollectionsDisk = {
         ...onDisk,
-        open: (path) =>
-          onDisk.open(path).then(
+        open: (path, telemetry) =>
+          onDisk.open(path, telemetry).then(
             (database) => {
               setImmediate(() => Deferred.doneUnsafe(opened, Effect.void));
 
@@ -1224,3 +1225,132 @@ it.effect("reads the tab's own stores in a second tab, which cannot open the one
     assert.equal(yield* second.rows.loaded(TASK_LIST), undefined);
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect("times the tab's databases and its lock by store, never by account", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const on = browser();
+
+    const locks: TabLocks = {
+      request: (name, options, granted) => {
+        now += 30;
+
+        return on.locks.request(name, options, granted);
+      },
+    };
+
+    const tab = yield* tabOpened({ ...on, locks });
+    yield* tab.answered(wholeAnswer([FIRST], "1"));
+
+    assert.deepEqual(recording.named("storage.lock.wait"), [
+      { name: "storage.lock.wait", value: 30, attributes: { ask: "writer" } },
+    ]);
+    assert.deepEqual(
+      recording
+        .named("storage.idb.open")
+        .map(({ attributes }) => attributes)
+        .sort((one, other) => String(one.store).localeCompare(String(other.store))),
+      ["held", "queues", "rows"].map((store) => ({ store, outcome: "ok" })),
+    );
+    assert.deepEqual(recording.named("storage.idb.transaction").at(-1)?.attributes, {
+      store: "rows",
+      mode: "readwrite",
+      outcome: "ok",
+    });
+    assert.deepEqual(recording.named("storage.idb.error"), []);
+    assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+  }).pipe(Effect.provide(recording.layer));
+});
+
+it.effect("counts a failed open and a failed transaction by the exception's known name", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    const on = browser();
+    const tab = yield* tabOpened(on);
+
+    for (const name of ["QuotaExceededError", "user-dana's own error"]) {
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementationOnce(() => {
+        throw new DOMException("user-dana's row", name);
+      });
+      yield* tab.loaded;
+    }
+
+    vi.spyOn(IDBFactory.prototype, "open").mockImplementationOnce(() => {
+      throw new DOMException("user-dana's store", "VersionError");
+    });
+    yield* Effect.exit(Effect.scoped(webLocalStore(on).open(ACCOUNT)));
+
+    assert.deepEqual(
+      recording.named("storage.idb.error").map(({ value, attributes }) => [value, attributes]),
+      [
+        [1, { store: "rows", operation: "transaction", name: "QuotaExceededError" }],
+        [1, { store: "rows", operation: "transaction", name: "other" }],
+        [1, { store: "rows", operation: "open", name: "VersionError" }],
+      ],
+    );
+    assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+  }).pipe(Effect.provide(recording.layer));
+});
+
+it.effect(
+  "times the opens that look for an account's earlier stores, an absent one no error",
+  () => {
+    const recording = recordingTelemetry();
+
+    return Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+
+      yield* webLocalStore({
+        ...browser(),
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory), memoryOf().memory, FREE),
+        accountDatabase: true,
+      }).open(ACCOUNT);
+
+      const opens = recording.named("storage.idb.open");
+      assert.ok(opens.length > 0);
+      assert.ok(
+        opens.every(({ attributes }) => attributes.store === "rows" && attributes.outcome === "ok"),
+      );
+      assert.deepEqual(recording.named("storage.idb.error"), []);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeFileSystem.layer, recording.layer)));
+  },
+);
+
+it.effect("times the lock look an early open waits on before the store stands", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    const { databases, keyRange, locks } = browser();
+    const looked = Promise.withResolvers<void>();
+    const { memory } = memoryOf();
+    memory.setItem("app.kept.account", ACCOUNT);
+
+    const query = async () => {
+      looked.resolve();
+
+      return { held: [{ name: `vespin.local:${ACCOUNT}` }] };
+    };
+
+    vi.stubGlobal("indexedDB", databases);
+    vi.stubGlobal("IDBKeyRange", keyRange);
+    vi.stubGlobal("navigator", {
+      locks: { ...locks, query },
+      storage: { getDirectory: () => Promise.resolve({}) },
+    });
+
+    const built = yield* Layer.build(webStoreLayer(memory));
+    yield* Context.getUnsafe(built, LocalStoreBackend).keepsOnDisk;
+    yield* Effect.promise(() => looked.promise);
+    yield* Effect.promise(() => Promise.resolve());
+
+    assert.deepEqual(
+      recording.named("storage.lock.wait").map(({ attributes }) => attributes),
+      [{ ask: "early" }],
+    );
+  }).pipe(Effect.provide(recording.layer));
+});

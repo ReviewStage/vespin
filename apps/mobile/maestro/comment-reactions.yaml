@@ -33,7 +33,9 @@ env:
 - assertVisible: "Charles Pan reacted with :tada:"
 - waitForAnimationToEnd
 - takeScreenshot: comment-reactions-toggled
-- longPressOn: "Yes: Resend stands beside each expired invite.*"
+- tapOn: "Yes: Resend stands beside each expired invite.*"
+- tapOn:
+    id: "message-bar-more"
 - assertVisible: "Thumbs up"
 - assertVisible: "Copy link"
 - waitForAnimationToEnd

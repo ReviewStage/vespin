@@ -384,6 +384,7 @@ function FeedMessageRow({
         <PictureOriginProvider origin={messageOrigin(message)}>
           <MessageBody
             message={{
+              id: message.id,
               words: message.words,
               typed: true,
               media: message.media ?? NO_MEDIA,

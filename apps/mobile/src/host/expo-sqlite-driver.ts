@@ -36,7 +36,7 @@ const WRITER_PRAGMAS = "PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;
 
 const READER_PRAGMAS = "PRAGMA busy_timeout = 50; PRAGMA query_only = ON;";
 
-interface ExpoDatabase {
+export interface ExpoDatabase {
   readonly execSync: (source: string) => void;
   readonly runSync: (source: string, params: BindValues) => void;
   readonly getAllSync: (source: string, params: BindValues) => readonly LocalDatabaseRow[];
@@ -44,7 +44,11 @@ interface ExpoDatabase {
   readonly closeSync: () => void;
 }
 
-type OpenDatabase = (databaseName: string, options: undefined, directory: string) => ExpoDatabase;
+export type OpenDatabase = (
+  databaseName: string,
+  options: undefined,
+  directory: string,
+) => ExpoDatabase;
 
 function openAt(openDatabase: OpenDatabase, file: string): LocalDatabaseConnection {
   const { name, folder } = placed(file);

@@ -10,7 +10,7 @@ import { openURL } from "expo-linking";
 import { setBadgeCountAsync } from "expo-notifications";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
-import { keepHostLine } from "../crash-reports.js";
+import { keepHostLine, sqliteTold } from "../crash-reports.js";
 import { protectUntilFirstUnlock } from "../file-protection-module.js";
 import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
@@ -27,6 +27,7 @@ import { keychainTokens } from "./keychain-tokens.js";
 import { launchOffline } from "./launch-arguments.js";
 import { openRelaySocket } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
+import { timedOpen, timedOpenAsync } from "./sqlite-timing.js";
 
 const RENEWAL_HOLD = "account-renewal";
 
@@ -126,8 +127,11 @@ export function deviceSeams(): DeviceSeams {
     keepShareToken,
     setBadgeCount,
     localDatabaseDriver: keptFilesProtected(
-      expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged, () =>
-        Promise.resolve(flagOnAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE)),
+      expoSqliteDriver(
+        timedOpen(openDatabaseSync, sqliteTold),
+        timedOpenAsync(openDatabaseAsync, sqliteTold),
+        onAwayChanged,
+        () => Promise.resolve(flagOnAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE)),
       ),
       protectUntilFirstUnlock,
       keptOpenBegun,

@@ -60,6 +60,8 @@ import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
+import { ManagerBackgroundSection } from "../agents/manager-background-section.js";
+import { MANAGER_SETTINGS_FOCUS } from "../agents/manager-menu.js";
 import {
   ModelPlanSection,
   menuModelOptions,
@@ -571,7 +573,8 @@ function UsageSection({
 
 export function ManagerSettingsScreen() {
   const connect = useOpenPlansAndKeys();
-  const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
+  const { agent: agentId = "", focus } = useLocalSearchParams<{ agent: string; focus?: string }>();
+  const toInstructions = focus === MANAGER_SETTINGS_FOCUS.INSTRUCTIONS;
   const leave = useCloseSheet();
   const read = useShownAgentRead(agentId);
   const { standing, retry } = read;
@@ -617,7 +620,13 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm>
+        <SettingsForm
+          opensOn={
+            toInstructions
+              ? { row: INSTRUCTIONS_FIELD_ID, ready: agent !== undefined && kept !== undefined }
+              : undefined
+          }
+        >
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (
@@ -653,6 +662,7 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              <ManagerBackgroundSection agent={agent} settled={settled} />
               <ListSection title={WORDS.MODEL} footer={model.note} footerTone={FOOTER_TONE.FAILURE}>
                 <ModelMenuRow
                   models={model.models}
@@ -692,6 +702,8 @@ export function ManagerSettingsScreen() {
                     words={instructing}
                     onWords={setInstructing}
                     maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                    autoFocus={toInstructions}
+                    rowId={INSTRUCTIONS_FIELD_ID}
                     testId={INSTRUCTIONS_FIELD_ID}
                   />
                 ) : instructions.failed ? (

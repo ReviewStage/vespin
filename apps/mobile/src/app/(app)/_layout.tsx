@@ -41,6 +41,7 @@ import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
+import { useFootprintCount } from "../../memory-footprint.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
@@ -53,9 +54,11 @@ import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
+import { ShownScreenKeeper } from "../../shown-screen-keeper.js";
 import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
 import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
+import { useSteadyLoadCount } from "../../steady-load.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
@@ -136,7 +139,9 @@ function RootKept({
   useAppNotReadyCount(signedIn && !updateNeeded);
   useLaunchLoadCount();
   useResumeLoadCount();
+  useSteadyLoadCount();
   useInputLagCount();
+  useFootprintCount();
   useKeptOpenCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
@@ -334,6 +339,7 @@ export default function GuardedScreens() {
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
       <InboxWidgetKeeper signedIn={signedIn} />
+      <ShownScreenKeeper />
       <SessionReplayKeeper />
     </>
   );

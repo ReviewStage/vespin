@@ -50,7 +50,7 @@ const PICTURE_QUALITY = 0.8;
 
 const LIBRARY_VIDEO_PRESET = VideoExportPreset.H264_640x480;
 
-const PICKER_FAILED = "Photos couldn't be opened. Try again.";
+export const PICKER_FAILED = "Photos couldn't be opened. Try again.";
 const CAMERA_FAILED = "The camera couldn't be opened. Try again.";
 const FILES_FAILED = "Files couldn't be opened. Try again.";
 

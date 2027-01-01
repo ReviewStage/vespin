@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS, type AccountProvider } from "@repo/credentials/snapshot";
+import { PRODUCT_LANDING, type ProductLanding } from "@repo/features/analytics";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -62,6 +63,7 @@ import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/pa
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { useAutomationsPlace } from "../automations-route.js";
+import { useBootGate } from "../boot-funnel.js";
 import { CallCardDock } from "../call/standing-call.js";
 import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
@@ -929,6 +931,23 @@ export function useShellPlaces(): ShellPlacesInput {
   return places;
 }
 
+function useBootLanding(tasks: TasksControl, inboxOpen: boolean): ProductLanding {
+  const chief = useChiefOfStaff(
+    tasks.workspace?.id,
+    tasks.me,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  ).agent;
+
+  if (inboxOpen) return PRODUCT_LANDING.INBOX;
+
+  if (tasks.atHome) return PRODUCT_LANDING.HOME;
+
+  return chief !== undefined && tasks.agentView.agentId === chief.id
+    ? PRODUCT_LANDING.CHIEF
+    : PRODUCT_LANDING.OTHER;
+}
+
 export function DesktopShell({
   gates,
   tab,
@@ -974,6 +993,13 @@ export function DesktopShell({
   const { place } = useWindowPlace();
   const inboxOpen = useInboxView(tasks).open;
   const inAutomations = useAutomationsPlace().open;
+  const landing = useBootLanding(tasks, inboxOpen);
+  useBootGate({
+    gated,
+    left: beforeApp && !gated,
+    signedIn: account.status === ACCOUNT_STATUS.SIGNED_IN,
+    landing,
+  });
   const inboxKept = usePageKept(inboxOpen, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
   const focusHolder = useSettingsFocusHolder(tab === APP_PANEL_TAB.SETTINGS);

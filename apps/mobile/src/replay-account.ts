@@ -15,6 +15,7 @@ export type ReplayClient = Pick<
   | "identify"
   | "screen"
   | "group"
+  | "register"
   | "capture"
   | "optedOut"
   | "setPersonPropertiesForFlags"
@@ -25,6 +26,11 @@ export interface FollowedAccount {
   readonly accountId: string;
   readonly sharing: boolean;
 }
+
+export type RunningBundle = {
+  readonly ota_update_id: string | null;
+  readonly ota_channel: string | null;
+};
 
 export interface ReplayFollower {
   readonly follow: (account: FollowedAccount | undefined) => Promise<void>;
@@ -74,6 +80,7 @@ function forgetAccount(client: ReplayClient): void {
 async function followAccount(
   client: ReplayClient,
   account: FollowedAccount | undefined,
+  bundle: RunningBundle,
   isLatest: () => boolean,
 ): Promise<boolean | undefined> {
   if (!isLatest()) return undefined;
@@ -90,6 +97,7 @@ async function followAccount(
 
   if (switched) forgetAccount(client);
 
+  await client.register(bundle);
   await (sharing ? client.optIn() : client.optOut());
 
   if (!isLatest()) return undefined;
@@ -103,6 +111,7 @@ async function followAccount(
 export function replayFollower(
   opening: Promise<ReplayClient>,
   appVersion: string,
+  bundle: RunningBundle,
   reportFailure: (cause: unknown) => void,
 ): ReplayFollower {
   let following = Promise.resolve();
@@ -163,7 +172,7 @@ export function replayFollower(
       sentScreen = undefined;
 
       return after(async (client) => {
-        const followed = await followAccount(client, account, isLatest);
+        const followed = await followAccount(client, account, bundle, isLatest);
 
         if (followed === undefined || !isLatest()) return;
         optedIn = followed ? client : undefined;

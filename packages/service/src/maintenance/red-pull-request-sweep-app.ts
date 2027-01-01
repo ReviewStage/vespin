@@ -28,6 +28,7 @@ import {
   redPullRequestsByManager,
   redPullRequestsText,
 } from "../github/red-pull-requests.js";
+import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import type { WebRoutes } from "../route.js";
 import { sweptConflictingPullRequests } from "./conflicting-pull-request-sweep.js";
 import {
@@ -36,6 +37,14 @@ import {
   RED_PULL_REQUEST_SWEEP,
 } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
+
+const RED_PULL_REQUESTS_MONITOR: CronMonitor = {
+  slug: CRON_JOB.RED_PULL_REQUESTS,
+  crontab: RED_PULL_REQUEST_SWEEP.CRONTAB,
+  maxRuntimeMinutes: 5,
+  checkInMarginMinutes: 5,
+  failuresBeforeIssue: 1,
+};
 
 function candidateKey(candidate: RedPullRequestCandidate): string {
   return JSON.stringify([
@@ -244,7 +253,9 @@ const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests
 export function redPullRequestSweepApp(): WebRoutes<
   DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
+  const monitor = sentryCronCheckIns(RED_PULL_REQUESTS_MONITOR);
+
   return scheduledCallApp(MAINTENANCE_RED_PULL_REQUESTS_PATH, CRON_JOB.RED_PULL_REQUESTS, () =>
-    sweptRedPullRequests(),
+    monitor.run(sweptRedPullRequests()),
   );
 }

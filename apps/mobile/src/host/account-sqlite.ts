@@ -10,6 +10,8 @@ import {
 import { type AccountDatabase, type KeptReadNow, parked } from "@repo/host/local-database";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { META_TABLE, STORED_VERSIONS, schemaStatements } from "./account-schema.js";
+import { chatCarriedOver, chatLeftBehind } from "./chat-carried.js";
+import { chatInTables } from "./chat-tables.js";
 import {
   asyncPrimitives,
   bindValues,
@@ -89,6 +91,26 @@ export async function openAccountSqlite(
     evenAway,
   );
 
+  const tablesOver = (holding: Holding): SyncedTables => ({
+    read: (sql, params = []) =>
+      database.use(({ reader, inTurn }) =>
+        reader === undefined
+          ? inTurn((writer) => writer.all(sql, params))
+          : primitivesOver(reader).all(sql, params),
+      ),
+    write: (statements) =>
+      holding((writer) => inOneTransaction(writer, () => ranEach(writer, statements))),
+    writeOver: (held, statements) =>
+      holding(async (writer) => {
+        const rows: (readonly SqliteRow[])[] = [];
+
+        for (const { sql: query, params = [] } of held) rows.push(await writer.all(query, params));
+        await inOneTransaction(writer, () => ranEach(writer, statements));
+
+        return rows;
+      }),
+  });
+
   noteLaunchPhase(LAUNCH_PHASE.LOCAL);
 
   return {
@@ -99,28 +121,22 @@ export async function openAccountSqlite(
 
       return { ...keptCollectionsOver(store), readNow, parking: database };
     },
+    chat: async (collectionsFile, uncarried) => {
+      await schemaMade(evenAway);
+
+      try {
+        await chatCarriedOver(account.sql, collectionsFile);
+      } catch (cause) {
+        await uncarried(cause);
+        await chatLeftBehind(account.sql);
+      }
+
+      return chatInTables(tablesOver(inFront), readNow);
+    },
     synced: async () => {
       await schemaMade(evenAway);
 
-      return {
-        read: (sql, params = []) =>
-          database.use(({ reader, inTurn }) =>
-            reader === undefined
-              ? inTurn((writer) => writer.all(sql, params))
-              : primitivesOver(reader).all(sql, params),
-          ),
-        write: account.sql.batch,
-        writeOver: (held, statements) =>
-          evenAway(async (writer) => {
-            const rows: (readonly SqliteRow[])[] = [];
-
-            for (const { sql: query, params = [] } of held)
-              rows.push(await writer.all(query, params));
-            await inOneTransaction(writer, () => ranEach(writer, statements));
-
-            return rows;
-          }),
-      };
+      return tablesOver(evenAway);
     },
     parking: database,
     close: account.close,

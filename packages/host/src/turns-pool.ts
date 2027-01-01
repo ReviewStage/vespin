@@ -640,6 +640,10 @@ function overlaidOf(
   };
 }
 
+function onlyRegrows(was: Overlay, { window }: WindowRows): boolean {
+  return window.every((row) => was.rows.has(row.id));
+}
+
 function marksMoved(was: TurnMarks, now: TurnMarks): boolean {
   return (
     was.opened.length !== now.opened.length ||
@@ -824,14 +828,19 @@ export function turnsPool(
               unwritten,
             } = overlaidOf(wasOverlay, rows, pooledOf(transcript, messages), past);
 
-            const kept = yield* heldOf(held.collection, transcript);
+            const gaps = was?.gaps ?? [];
 
-            const landing = cappedOf(
-              kept,
-              answered,
-              landingOf(kept, was?.gaps ?? [], rows.window, past),
-              keptOf(transcript),
-            );
+            const landing =
+              past && answered.length === 0 && onlyRegrows(wasOverlay, rows)
+                ? { rows: [], gone: [], gaps }
+                : yield* Effect.map(heldOf(held.collection, transcript), (kept) =>
+                    cappedOf(
+                      kept,
+                      answered,
+                      landingOf(kept, gaps, rows.window, past),
+                      keptOf(transcript),
+                    ),
+                  );
 
             if (messages.length !== rows.window.length) following.behind = true;
             const cursor = following.behind || overlay.rows.size > 0 ? was?.cursor : next;

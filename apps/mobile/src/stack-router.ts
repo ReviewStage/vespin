@@ -3,6 +3,12 @@ import type { NativeStackNavigatorProps, NavigationAction, NavigationState } fro
 import { pickOf } from "./split-picks.js";
 
 const PUSH_ACTION = "PUSH";
+const POP_TO_ACTION = "POP_TO";
+const TABS_ROUTE = "(tabs)";
+const INDEX_ROUTE = "index";
+
+const OPENING_ACTIONS: ReadonlySet<string> = new Set([PUSH_ACTION, "NAVIGATE", "REPLACE"]);
+
 const INTERNAL_PARAM_PREFIX = "__internal_";
 const AGENTS_ROOT = "agents/index";
 const AGENT_ROUTE = "agents/[id]/index";
@@ -160,6 +166,25 @@ function openAgentParams(state: NavigationState, action: NavigationAction): Para
     : undefined;
 }
 
+function returnToTabs<Action extends NavigationAction>(
+  state: NavigationState,
+  action: Action,
+): Action {
+  if (!OPENING_ACTIONS.has(action.type)) return action;
+
+  const name = shallowRouteOf(action.payload)?.name;
+
+  if (name !== TABS_ROUTE && name !== INDEX_ROUTE) return action;
+
+  const tabs = state.routes.slice(0, state.index + 1).find((route) => route.name === TABS_ROUTE);
+
+  if (tabs === undefined) return action;
+
+  const payload = name === TABS_ROUTE ? action.payload : { name: TABS_ROUTE, params: tabs.params };
+
+  return { ...action, type: POP_TO_ACTION, payload };
+}
+
 export const deduplicatePushRouter: StackRouterOverride = (original) => ({
   getStateForAction(state, action, options) {
     const top = state.routes[state.index];
@@ -176,6 +201,6 @@ export const deduplicatePushRouter: StackRouterOverride = (original) => ({
       return { state, affectedRouteKey: top.key };
     }
 
-    return original.getStateForAction(state, action, options);
+    return original.getStateForAction(state, returnToTabs(state, action), options);
   },
 });

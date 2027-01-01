@@ -10,7 +10,6 @@ import {
 } from "@repo/features/analytics";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
-import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
 import {
@@ -104,6 +103,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
 import { onLandTasksRead } from "./land-tasks-read-link.js";
 import type { FixtureScenario } from "./launch-arguments.js";
+import { SERVICE_ORIGIN } from "./service-origin.js";
 
 const LANDED_CHAT_EVERY = "10 seconds";
 
@@ -120,8 +120,6 @@ const LANDED_ROWS = 80;
 const FLIPPED_MARKS_EVERY = "3 seconds";
 
 const FLIPPED_MARKS = 40;
-
-export const SERVICE_ORIGIN = process.env.EXPO_PUBLIC_SERVICE_ORIGIN ?? LINK_ORIGIN;
 
 const APP_SCREENS = Symbol("app screens");
 

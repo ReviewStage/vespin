@@ -1,0 +1,349 @@
+import { defineMetric, METRIC_KIND, METRIC_UNIT, SyncTelemetry } from "@repo/sync";
+import { Context, Effect, Exit, Option } from "effect";
+
+const SLOW_QUERY_MS = 50;
+
+const OTHER = "other";
+
+const STORAGE_OUTCOME = { OK: "ok", FAILED: "failed" } as const;
+
+type StorageOutcome = (typeof STORAGE_OUTCOME)[keyof typeof STORAGE_OUTCOME];
+
+const OUTCOMES = Object.values(STORAGE_OUTCOME);
+
+const SQL_OPERATIONS = [
+  "select",
+  "insert",
+  "update",
+  "delete",
+  "with",
+  "create",
+  "drop",
+  "alter",
+  "pragma",
+  "begin",
+  "commit",
+  "rollback",
+  "savepoint",
+  "release",
+  "attach",
+  "detach",
+  OTHER,
+] as const;
+
+const COLLECTION_ROWS = "collection_rows";
+
+const COLLECTION_TOMBSTONES = "collection_tombstones";
+
+const SQL_TABLES = [
+  "row",
+  "held",
+  "cursor",
+  "held_read",
+  "outbox",
+  "refused",
+  "draft",
+  "meta",
+  "message_words",
+  "kind_opened",
+  "applied_tx",
+  "cache_generation",
+  "cache_generation_claim",
+  "cache_generation_sequence",
+  "collection_expected_keys",
+  "collection_metadata",
+  "collection_registry",
+  "collection_reset_epoch",
+  "collection_version",
+  "leader_term",
+  "persisted_index_registry",
+  "sqlite_master",
+  COLLECTION_ROWS,
+  COLLECTION_TOMBSTONES,
+  OTHER,
+] as const;
+
+export const SQLITE_TURN = {
+  EXEC: "exec",
+  QUERY: "query",
+  RUN: "run",
+  READ_TRANSACTION: "readTransaction",
+  TRANSACTION: "transaction",
+} as const;
+
+export type SqliteTurn = (typeof SQLITE_TURN)[keyof typeof SQLITE_TURN];
+
+export const SQLITE_STORE = {
+  LOCAL: "local",
+  ACCOUNT: "account",
+  COLLECTIONS: "collections",
+  WORDS: "words",
+} as const;
+
+type SqliteStore = (typeof SQLITE_STORE)[keyof typeof SQLITE_STORE];
+
+export const TAB_STORE = { ROWS: "rows", HELD: "held", QUEUES: "queues" } as const;
+
+export type TabStore = (typeof TAB_STORE)[keyof typeof TAB_STORE];
+
+export const LOCK_ASK = { EARLY: "early", WRITER: "writer", FORGET: "forget" } as const;
+
+export type LockAsk = (typeof LOCK_ASK)[keyof typeof LOCK_ASK];
+
+const DOM_EXCEPTIONS = [
+  "AbortError",
+  "ConstraintError",
+  "DataCloneError",
+  "DataError",
+  "InvalidAccessError",
+  "InvalidStateError",
+  "NotFoundError",
+  "NotReadableError",
+  "OperationError",
+  "QuotaExceededError",
+  "ReadOnlyError",
+  "SecurityError",
+  "TimeoutError",
+  "TransactionInactiveError",
+  "UnknownError",
+  "VersionError",
+  OTHER,
+] as const;
+
+const SQLITE_QUERY = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.query",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { operation: SQL_OPERATIONS, table: SQL_TABLES },
+});
+
+const SQLITE_QUEUE_WAIT = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.queue_wait",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { operation: Object.values(SQLITE_TURN) },
+});
+
+const SQLITE_QUEUE_RUN = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.queue_run",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { operation: Object.values(SQLITE_TURN) },
+});
+
+const SQLITE_OPEN = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.open",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { store: Object.values(SQLITE_STORE), outcome: OUTCOMES },
+});
+
+const SQLITE_MIGRATION = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.migration",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { store: Object.values(SQLITE_STORE), outcome: OUTCOMES },
+});
+
+const SQLITE_VACUUM = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.vacuum",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { outcome: OUTCOMES },
+});
+
+const IDB_OPEN = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.idb.open",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { store: Object.values(TAB_STORE), outcome: OUTCOMES },
+});
+
+const IDB_TRANSACTION = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.idb.transaction",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: {
+    store: Object.values(TAB_STORE),
+    mode: ["readonly", "readwrite", "versionchange"],
+    outcome: OUTCOMES,
+  },
+});
+
+const IDB_ERROR = defineMetric({
+  kind: METRIC_KIND.COUNTER,
+  name: "storage.idb.error",
+  attributes: {
+    store: Object.values(TAB_STORE),
+    operation: ["open", "transaction"],
+    name: DOM_EXCEPTIONS,
+  },
+});
+
+const LOCK_WAIT = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.lock.wait",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { ask: Object.values(LOCK_ASK) },
+});
+
+export interface Timing {
+  readonly milliseconds: number;
+  readonly outcome: StorageOutcome;
+  readonly cause?: unknown;
+}
+
+export interface StorageTelemetry {
+  readonly queried: (sql: string, milliseconds: number) => void;
+  readonly queueWaited: (turn: SqliteTurn, milliseconds: number) => void;
+  readonly queueRan: (turn: SqliteTurn, milliseconds: number) => void;
+  readonly opened: (store: SqliteStore, timing: Timing) => void;
+  readonly migrated: (store: SqliteStore, timing: Timing) => void;
+  readonly vacuumed: (timing: Timing) => void;
+  readonly tabOpened: (store: TabStore, timing: Timing) => void;
+  readonly tabTransacted: (store: TabStore, mode: IDBTransactionMode, timing: Timing) => void;
+  readonly lockWaited: (ask: LockAsk, milliseconds: number) => void;
+}
+
+const LEADING_WORD = /^\s*([a-z]+)/iu;
+
+const FIRST_TABLE =
+  /\b(?:FROM|INTO|UPDATE|TABLE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:\w+\.)?["`]?(\w+)/iu;
+
+const COLLECTION_TABLE = /^([ct])_[a-z0-9]+_[a-z0-9]+$/u;
+
+function namedIn<const Name extends string>(names: readonly Name[], name: string | undefined) {
+  return names.find((known) => known === name);
+}
+
+function tableOf(sql: string): (typeof SQL_TABLES)[number] {
+  const name = FIRST_TABLE.exec(sql)?.[1];
+  const known = namedIn(SQL_TABLES, name);
+
+  if (known !== undefined || name === undefined) return known ?? OTHER;
+  const kind = COLLECTION_TABLE.exec(name)?.[1];
+
+  if (kind === undefined) return OTHER;
+
+  return kind === "c" ? COLLECTION_ROWS : COLLECTION_TOMBSTONES;
+}
+
+function statementOf(sql: string) {
+  const word = LEADING_WORD.exec(sql)?.[1]?.toLowerCase();
+
+  return { operation: namedIn(SQL_OPERATIONS, word) ?? OTHER, table: tableOf(sql) };
+}
+
+function domExceptionOf(cause: unknown): (typeof DOM_EXCEPTIONS)[number] {
+  return (cause instanceof DOMException ? namedIn(DOM_EXCEPTIONS, cause.name) : undefined) ?? OTHER;
+}
+
+export function storageTelemetryIn(services: Context.Context<never>): StorageTelemetry {
+  const sink = Context.get(services, SyncTelemetry);
+  const fork = Effect.runForkWith(services);
+
+  return {
+    queried: (sql, milliseconds) => {
+      const statement = statementOf(sql);
+
+      sink.distribution(SQLITE_QUERY, milliseconds, statement);
+
+      if (milliseconds > SLOW_QUERY_MS) {
+        fork(
+          Effect.logWarning("a SQLite query was slow").pipe(
+            Effect.annotateLogs({ ...statement, milliseconds }),
+          ),
+        );
+      }
+    },
+    queueWaited: (operation, milliseconds) =>
+      sink.distribution(SQLITE_QUEUE_WAIT, milliseconds, { operation }),
+    queueRan: (operation, milliseconds) =>
+      sink.distribution(SQLITE_QUEUE_RUN, milliseconds, { operation }),
+    opened: (store, { milliseconds, outcome }) =>
+      sink.distribution(SQLITE_OPEN, milliseconds, { store, outcome }),
+    migrated: (store, { milliseconds, outcome }) =>
+      sink.distribution(SQLITE_MIGRATION, milliseconds, { store, outcome }),
+    vacuumed: ({ milliseconds, outcome }) =>
+      sink.distribution(SQLITE_VACUUM, milliseconds, { outcome }),
+    tabOpened: (store, { milliseconds, outcome, cause }) => {
+      sink.distribution(IDB_OPEN, milliseconds, { store, outcome });
+
+      if (outcome === STORAGE_OUTCOME.FAILED)
+        sink.count(IDB_ERROR, 1, { store, operation: "open", name: domExceptionOf(cause) });
+    },
+    tabTransacted: (store, mode, { milliseconds, outcome, cause }) => {
+      sink.distribution(IDB_TRANSACTION, milliseconds, { store, mode, outcome });
+
+      if (outcome === STORAGE_OUTCOME.FAILED)
+        sink.count(IDB_ERROR, 1, { store, operation: "transaction", name: domExceptionOf(cause) });
+    },
+    lockWaited: (ask, milliseconds) => sink.distribution(LOCK_WAIT, milliseconds, { ask }),
+  };
+}
+
+export const storageTelemetry: Effect.Effect<StorageTelemetry> = Effect.map(
+  Effect.context<never>(),
+  storageTelemetryIn,
+);
+
+const succeededSince = (started: number): Timing => ({
+  milliseconds: performance.now() - started,
+  outcome: STORAGE_OUTCOME.OK,
+});
+
+const failedSince = (started: number, cause: unknown): Timing => ({
+  milliseconds: performance.now() - started,
+  outcome: STORAGE_OUTCOME.FAILED,
+  cause,
+});
+
+export function timedNow<A>(step: () => A, told: (timing: Timing) => void): A {
+  const started = performance.now();
+  let answer: A;
+
+  try {
+    answer = step();
+  } catch (cause) {
+    told(failedSince(started, cause));
+    throw cause;
+  }
+
+  told(succeededSince(started));
+
+  return answer;
+}
+
+export async function timed<A>(step: () => Promise<A>, told: (timing: Timing) => void): Promise<A> {
+  const started = performance.now();
+  let answer: A;
+
+  try {
+    answer = await step();
+  } catch (cause) {
+    told(failedSince(started, cause));
+    throw cause;
+  }
+
+  told(succeededSince(started));
+
+  return answer;
+}
+
+export const timedEffect = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  told: (timing: Timing) => void,
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    const started = performance.now();
+
+    return Effect.onExit(effect, (exit) =>
+      Effect.sync(() =>
+        told(
+          Exit.isSuccess(exit)
+            ? succeededSince(started)
+            : failedSince(started, Option.getOrUndefined(Exit.findErrorOption(exit))),
+        ),
+      ),
+    );
+  });

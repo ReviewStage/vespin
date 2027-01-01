@@ -2,6 +2,12 @@ import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
+import {
+  BOOT_STAGE,
+  hiddenSinceNavigation,
+  installBootFunnel,
+  noteBootStage,
+} from "@repo/panel/boot-funnel";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import {
@@ -43,13 +49,6 @@ function reportCaught(cause: unknown): void {
   reportError(cause);
 }
 
-function hiddenSinceNavigation(): boolean {
-  return (
-    document.visibilityState !== "visible" ||
-    performance.getEntriesByType("visibility-state").some((entry) => entry.name === "hidden")
-  );
-}
-
 function timeTabFromNavigation(hiddenBeforePanel: boolean): () => void {
   if (hiddenBeforePanel || hiddenSinceNavigation()) {
     leaveWindowSpans();
@@ -82,6 +81,7 @@ export function startWebPanel(
   sentry: WebSentryReports,
   hiddenBeforePanel: boolean,
 ): WebPanel {
+  const evaluatedAt = performance.now();
   const router = createPanelRouter(history, queryClient);
   let chunksIn = false;
   void loadRouteChunksAt(router, history.location.pathname).then(() => {
@@ -98,12 +98,17 @@ export function startWebPanel(
     const bridge = await web.bridge(actPort());
     installed.push(installAppBridge(withLoadLink(bridge, history)));
     installed.push(installAppPlatform(web.platform));
+    installed.push(
+      installBootFunnel({ client: queryClient, evaluatedAt, hiddenBefore: hiddenBeforePanel }),
+    );
+    noteBootStage(BOOT_STAGE.STARTED);
     installed.push(installShownFailureReporter(sentry.reportShownFailure, queryClient));
     installed.push(installSendTracer(sentry.traceSend));
     installed.push(installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.WEB));
     const following = followAppState(queryClient);
     installed.push(following.stop);
     await following.written;
+    noteBootStage(BOOT_STAGE.STANDING);
 
     return following.taskList;
   };

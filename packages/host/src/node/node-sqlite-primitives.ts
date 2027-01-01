@@ -1,6 +1,7 @@
 import type { StatementSync } from "node:sqlite";
 import { LRUCache } from "lru-cache";
 import type { SqlitePrimitives, SqliteRow } from "../kept-sqlite.js";
+import type { StorageTelemetry } from "../storage-telemetry.js";
 
 const PREPARED_STATEMENTS_KEPT = 100;
 
@@ -17,10 +18,7 @@ export function nodeSqlite(): typeof import("node:sqlite") {
   return sqlite;
 }
 
-export function nodeSqlitePrimitives(
-  file: string,
-  timed: (milliseconds: number) => void = () => undefined,
-): SqlitePrimitives {
+export function nodeSqlitePrimitives(file: string, telemetry?: StorageTelemetry): SqlitePrimitives {
   const database = new (nodeSqlite().DatabaseSync)(file);
 
   const statements = new LRUCache<string, StatementSync>({
@@ -28,27 +26,28 @@ export function nodeSqlitePrimitives(
     memoMethod: (sql) => database.prepare(sql),
   });
 
-  const call = <T>(step: () => T): T => {
+  const call = <T>(sql: string, step: () => T): T => {
     const started = performance.now();
 
     try {
       return step();
     } finally {
-      timed(performance.now() - started);
+      telemetry?.queried(sql, performance.now() - started);
     }
   };
 
   return {
+    telemetry,
     exec: async (sql) => {
-      call(() => database.exec(sql));
+      call(sql, () => database.exec(sql));
     },
-    all: async (sql, params) => readAs(call(() => statements.memo(sql).all(...params))),
+    all: async (sql, params) => readAs(call(sql, () => statements.memo(sql).all(...params))),
     run: async (sql, params) => {
-      call(() => statements.memo(sql).run(...params));
+      call(sql, () => statements.memo(sql).run(...params));
     },
     close: async () => {
       statements.clear();
-      call(() => database.close());
+      database.close();
     },
   };
 }

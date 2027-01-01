@@ -96,7 +96,7 @@ onFlowComplete:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Agents"
-      - assertVisible: "Pinned(, [0-9]+)?"
+      - assertVisible: "Chief of Staff|Pinned(, [0-9]+)?"
       - assertVisible: "New agent"
       - takeScreenshot: landscape-task-turned
       - setOrientation: PORTRAIT

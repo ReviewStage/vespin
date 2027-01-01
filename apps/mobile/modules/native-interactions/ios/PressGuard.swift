@@ -19,6 +19,14 @@ func cancelReactPresses(above view: UIView?) {
 }
 
 @MainActor
+func sharesLayer(_ touch: UITouch, with view: UIView) -> Bool {
+  guard let window = view.window, let touched = touch.view,
+    let layer = window.subviews.first(where: { view.isDescendant(of: $0) })
+  else { return true }
+  return touched === window || touched.isDescendant(of: layer)
+}
+
+@MainActor
 final class MenuHoldGuard: NSObject, UIGestureRecognizerDelegate {
   private static var key: UInt8 = 0
 
