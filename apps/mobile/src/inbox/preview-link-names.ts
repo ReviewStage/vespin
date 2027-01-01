@@ -14,6 +14,8 @@ import { useAppState } from "../host/use-app-state.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentRowsOf, useTaskRowsOf, useTaskWindow } from "../tasks/task-windows.js";
 
+const NO_PLACES: readonly ReadLink[] = [];
+
 const NONE: ReadonlyMap<string, string> = new Map();
 
 interface LineIds {
@@ -89,9 +91,12 @@ function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefi
   }, [places, byId, byNumber, agentRows, personalNames, ids.people, member, workspaces]);
 }
 
-export function useRowLinkNames(item: InboxRow): PlainLinkNames | undefined {
+export function useRowLinkNames(item: InboxRow | undefined): PlainLinkNames | undefined {
   const places = useMemo(
-    () => [...placesSpelledIn(item.title), ...inboxPreviewPlaces(item)],
+    () =>
+      item === undefined
+        ? NO_PLACES
+        : [...placesSpelledIn(item.title), ...inboxPreviewPlaces(item)],
     [item],
   );
 

@@ -9,7 +9,7 @@ import { type LinkDestination, linkOf, pullRequestAddressOf } from "@repo/featur
 import { heldChipName } from "@repo/features/place-chip-model";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
-import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
+import { useHoldPreview, useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
@@ -20,7 +20,6 @@ import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { GLYPH } from "./glyph.js";
 import { useLinkStanding } from "./link-standings.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press } from "./press.js";
 import { pullRequestChipLook } from "./pull-request-chip-model.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { toneColor, useColors } from "./tokens/colors.js";
@@ -89,40 +88,48 @@ export function PlaceLinkChip({
   const word = entityWordHeard(entity.kind, label);
   const heard = word === undefined ? label : `${word} ${label}`;
 
-  const chip = (
-    <Press
-      accessibilityRole={closed ? "text" : "link"}
-      accessibilityLabel={heard}
-      onPress={() => onOpenLink(href)}
-      disabled={closed}
-      style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
-    >
-      {mark === undefined ? (
-        <ChipSymbol
-          glyph={closed ? GLYPH.CLOSED_CHIP : ENTITY_GLYPH[entity.kind]}
-          size={MARK_SIZE.INLINE_GLYPH}
-          color={colors.TEXT_MUTED}
-        />
-      ) : (
-        <ChipMarkView mark={mark} size={MARK_SIZE.INLINE_GLYPH} colors={colors} />
-      )}
-      <ReplayPrivate style={styles.masked}>
-        <Text
-          numberOfLines={stacked ? undefined : 1}
-          style={[styles.label, { color: closed ? colors.TEXT_MUTED : colors.TEXT }]}
-        >
-          {label}
-        </Text>
-      </ReplayPrivate>
-    </Press>
-  );
+  const onOpen = () => onOpenLink(href);
+  const onPress = closed ? undefined : onOpen;
+  const menu = useLinkHoldMenu(href, onPress);
+  const card = useHoldPreview(named.card?.preview(label), onOpen);
+  const preview = closed ? undefined : card;
 
-  return closed ? (
-    <ContextMenu groups={closedChipMenu(entity.kind)} title={label} corner={RADIUS.S}>
-      {chip}
+  return (
+    <ContextMenu
+      key={href}
+      groups={closed ? closedChipMenu(entity.kind) : menu}
+      title={preview === undefined ? label : undefined}
+      preview={preview}
+      corner={RADIUS.S}
+      style={styles.held}
+      onPress={onPress}
+    >
+      <View
+        accessible
+        accessibilityRole={closed ? "text" : "link"}
+        accessibilityLabel={heard}
+        onAccessibilityTap={onPress}
+        style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
+      >
+        {mark === undefined ? (
+          <ChipSymbol
+            glyph={closed ? GLYPH.CLOSED_CHIP : ENTITY_GLYPH[entity.kind]}
+            size={MARK_SIZE.INLINE_GLYPH}
+            color={colors.TEXT_MUTED}
+          />
+        ) : (
+          <ChipMarkView mark={mark} size={MARK_SIZE.INLINE_GLYPH} colors={colors} />
+        )}
+        <ReplayPrivate style={styles.masked}>
+          <Text
+            numberOfLines={stacked ? undefined : 1}
+            style={[styles.label, { color: closed ? colors.TEXT_MUTED : colors.TEXT }]}
+          >
+            {label}
+          </Text>
+        </ReplayPrivate>
+      </View>
     </ContextMenu>
-  ) : (
-    chip
   );
 }
 

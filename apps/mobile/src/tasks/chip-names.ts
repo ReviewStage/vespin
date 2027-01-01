@@ -53,6 +53,7 @@ import { useMemberMachines } from "../member-machines.js";
 import { useHeldMembers, useMemberFaces } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useLinkWorkspaceId } from "./link-workspace.js";
+import { useChipCard } from "./row-previews.js";
 import { useAgentRow, useTaskRow } from "./task-windows.js";
 import { useFoundTask } from "./use-found-task.js";
 
@@ -241,6 +242,8 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
   const machine = useNamedMachine(namedMachineOf(entity));
   const mark = automationMark ?? machine.mark;
+  const rowCard = useChipCard(entity, { task, agent });
+  const card = machine.card ?? rowCard;
   const reach = useEntityReach(entity, workspace);
 
   useEffect(() => {
@@ -252,7 +255,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
     const unnamed = [taskName, agentNamed, person, page].every((name) => name === undefined);
 
     if (unnamed) {
-      return { names: undefined, foundTaskId, reach, ...machine, mark };
+      return { names: undefined, foundTaskId, reach, ...machine, mark, card };
     }
 
     return {
@@ -269,6 +272,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
       reach,
       ...machine,
       mark,
+      card,
     };
   }, [
     ids.taskId,
@@ -283,5 +287,6 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
     mark,
     reach,
     machine,
+    card,
   ]);
 }
