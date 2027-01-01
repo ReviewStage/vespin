@@ -1956,6 +1956,9 @@ importers:
       '@sentry/profiling-node':
         specifier: 'catalog:'
         version: 11.9.0
+      '@upstash/ratelimit':
+        specifier: 'catalog:'
+        version: 2.2.4(@upstash/redis@1.41.1)
       '@vercel/blob':
         specifier: 'catalog:'
         version: 2.9.0

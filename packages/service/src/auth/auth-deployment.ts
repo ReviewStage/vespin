@@ -8,6 +8,11 @@ export const DEPLOYMENT_ENVIRONMENT = {
   DEVELOPMENT: "development",
 } as const;
 
+const DEPLOYED: ReadonlySet<string | undefined> = new Set([
+  DEPLOYMENT_ENVIRONMENT.PRODUCTION,
+  DEPLOYMENT_ENVIRONMENT.PREVIEW,
+]);
+
 export const AUTH_DEPLOYMENT_ENVIRONMENT = {
   ENVIRONMENT: "VERCEL_ENV",
   DEPLOYMENT_HOST: "VERCEL_URL",
@@ -40,6 +45,7 @@ const WEB_ORIGIN_SCHEMES = ["https://", "http://"] as const;
 const PROXIED_ORIGINS = ["https://vespin-*-stage-review.vercel.app", LOCAL_AUTH_URL] as const;
 
 export interface AuthDeployment {
+  rateLimited: boolean;
   baseURL: string;
   ownOrigins: string[];
   trustedOrigins: string[];
@@ -149,6 +155,7 @@ export function authDeployment(variables: Record<string, string | undefined>): A
   const [previewBaseURL, ...previewAliases] = previewOrigins;
 
   return {
+    rateLimited: DEPLOYED.has(variables[AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT]),
     baseURL: previewBaseURL ?? productionURL ?? LOCAL_AUTH_URL,
     ownOrigins: ownOriginsOf(
       variables[AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT],

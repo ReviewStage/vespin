@@ -2,6 +2,7 @@ import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { electron } from "@better-auth/electron";
 import { oauthProvider } from "@better-auth/oauth-provider";
+import { redisFromEnvironment } from "@repo/database/core/redis";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -14,7 +15,7 @@ import {
   oAuthProxy,
   organization,
 } from "better-auth/plugins";
-import { Redacted } from "effect";
+import { ManagedRuntime, Redacted } from "effect";
 import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
 import { authDatabaseHooks, authOrganizationHooks } from "./auth-counts.js";
 import { authDatabase, authDatabaseAdapter } from "./auth-database.js";
@@ -28,7 +29,6 @@ import {
   ACCOUNT_TOKEN_STORAGE,
   ADMIN_OPTIONS,
   AUTH_BASE_PATH,
-  AUTH_RATE_LIMIT,
   accountDeletion,
   CLIENT_ADDRESS_HEADERS,
   DESKTOP_SESSION,
@@ -49,6 +49,7 @@ import {
   USER_FIELDS,
   workspaceDeletion,
 } from "./auth-policy.js";
+import { redisRateLimitStorage } from "./auth-rate-limit.js";
 import { CLI_OAUTH_CLIENT, DESKTOP_OAUTH_CLIENT, IOS_OAUTH_CLIENT } from "./oauth-clients.js";
 import { OFFLINE_TOKEN_ROTATION, offlineTokensOutliveSession } from "./offline-tokens.js";
 import { supportAccess } from "./support-access.js";
@@ -138,6 +139,8 @@ const AUTH_PLUGINS: AuthPlugins = [
   supportAccess(),
 ];
 
+const redis = ManagedRuntime.make(redisFromEnvironment);
+
 export const auth = betterAuth({
   appName: PRODUCT_NAME,
   baseURL: deployment.baseURL,
@@ -153,7 +156,10 @@ export const auth = betterAuth({
     deleteUser: accountDeletion((): OrganizationDeletionApi => auth.api, accountDeletionSteps),
   },
   session: SESSION_COOKIE_CACHE,
-  rateLimit: AUTH_RATE_LIMIT,
+  rateLimit: {
+    enabled: deployment.rateLimited,
+    customStorage: redisRateLimitStorage((effect) => redis.runPromise(effect)),
+  },
   advanced: { ipAddress: { ipAddressHeaders: [...CLIENT_ADDRESS_HEADERS] } },
   disabledPaths: [...DISABLED_AUTH_PATHS],
   socialProviders: socialProviders(secrets),
