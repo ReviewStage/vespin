@@ -31,6 +31,7 @@ import { onNetworkContextChanged } from "../network-context.js";
 import { sessionContext } from "../session-context.js";
 import { captureAppEvent, flagOnAtLaunch, showNetwork } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
+import { keepAuthEvent } from "./auth-crumbs.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
 import { deviceZone } from "./device-zone.js";
@@ -168,5 +169,6 @@ export function deviceSeams(): DeviceSeams {
     ),
     keepLine: keepHostLine,
     renewalWindow,
+    watchAuth: keepAuthEvent,
   };
 }
