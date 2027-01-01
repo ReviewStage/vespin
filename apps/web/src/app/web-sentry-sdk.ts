@@ -8,6 +8,7 @@ import {
   spanWithoutAccessTokens,
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
+import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
 import { sentryTracesSampler } from "@repo/features/sentry-tracing";
 import { SENTRY_TUNNEL } from "@repo/features/sentry-tunnel";
 import { usageDataTransportOptions } from "@repo/features/sentry-usage-data";
@@ -28,6 +29,8 @@ import {
   logger,
   makeBrowserOfflineTransport,
   makeFetchTransport,
+  metrics,
+  spanToJSON,
   startBrowserTracingPageLoadSpan,
   startInactiveSpan,
   startNewTrace,
@@ -108,7 +111,14 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
   });
   const client = getClient();
 
-  if (client !== undefined) nameByRoute(client);
+  const longFrames = observeLongFrames({ platform: "web", distribution: metrics.distribution });
+
+  if (client !== undefined) {
+    nameByRoute(client);
+    client.on("spanEnd", (span) => {
+      nameInteractionLongFrames(longFrames, span, spanToJSON(span));
+    });
+  }
 
   return {
     reportBlankTab: (error) => {
@@ -122,20 +132,27 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
       sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report),
     traceSend: sentrySendTracer({ startNewTrace, startSpan, getTraceData }),
     recordSpan: (span) => {
-      startNewTrace(() => {
-        startInactiveSpan({
-          name: span.name,
-          op: PANEL_SPAN_OP,
-          startTime: new Date(span.startedAt),
-          parentSpan: null,
-          attributes:
-            span.name === PANEL_SPAN.WINDOW_FIRST_USABLE
-              ? {
-                  ...span.attributes(),
-                  ...bootReadTimes(span.endedAt - Date.now() + performance.now()),
-                }
-              : span.attributes(),
-        }).end(new Date(span.endedAt));
+      longFrames.afterReported(() => {
+        startNewTrace(() => {
+          const recorded = startInactiveSpan({
+            name: span.name,
+            op: PANEL_SPAN_OP,
+            startTime: new Date(span.startedAt),
+            parentSpan: null,
+          });
+
+          if (recorded.isRecording()) {
+            recorded.setAttributes({
+              ...span.attributes(),
+              ...(span.name === PANEL_SPAN.WINDOW_FIRST_USABLE
+                ? bootReadTimes(span.endedAt - Date.now() + performance.now())
+                : undefined),
+              ...longFrames.of(span.startedAt, span.endedAt),
+            });
+          }
+
+          recorded.end(new Date(span.endedAt));
+        });
       });
     },
   };
