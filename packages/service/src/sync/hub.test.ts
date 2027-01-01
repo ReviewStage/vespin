@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
 import { Context, Duration, Effect, Fiber, Layer, Queue, Stream } from "effect";
-import { ConnectionError, SqlError, UnknownError } from "effect/sql/SqlError";
+import { AuthorizationError, ConnectionError, SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { sentMetrics } from "../testing/sent-metrics.js";
 import { sentTelemetry } from "../testing/sent-telemetry.js";
@@ -91,7 +91,7 @@ it.effect(
 );
 
 it.effect(
-  "a listener connection that is reaped or drops is reopened and logged, not reported",
+  "a listener reopens after any failure, and reports only one that is not a lost connection",
   () =>
     Effect.gen(function* () {
       const reaped = new SqlError({
@@ -102,11 +102,18 @@ it.effect(
         reason: new ConnectionError({ cause: new Error("dropped") }),
       });
 
+      const denied = new SqlError({
+        reason: new AuthorizationError({
+          cause: Object.assign(new Error("denied"), { code: "42501" }),
+        }),
+      });
+
       const standing = { payloads: Stream.never, notify: () => Effect.succeed(0) };
 
       const connections = [
         { ...standing, payloads: Stream.fail(reaped) },
         { ...standing, notify: () => Effect.fail(dropped) },
+        { ...standing, notify: () => Effect.fail(denied) },
       ];
 
       let opened = 0;
@@ -120,18 +127,20 @@ it.effect(
           Effect.gen(function* () {
             const built = yield* Layer.build(syncHub.pipe(Layer.provide(losingListener)));
             yield* Context.get(built, Sync).watch([[TOPIC.TASK, "task-1"]], Duration.hours(1));
-            yield* TestClock.adjust(Duration.seconds(15));
+            yield* TestClock.adjust(Duration.seconds(30));
           }),
         ),
       );
 
-      expect(opened).toBe(3);
+      expect(opened).toBe(4);
       expect(seen.warnings).toEqual(
         expect.arrayContaining([
           { message: expect.stringContaining("SqlError: UnknownError (code 57P05)") },
           { message: expect.stringContaining("SqlError: ConnectionError (cause Error)") },
         ]),
       );
-      expect(seen.events).toEqual([]);
+      expect(seen.events.map(({ extra }) => extra)).toMatchObject([
+        { cause: "SqlError: AuthorizationError", code: "42501" },
+      ]);
     }),
 );

@@ -11,6 +11,7 @@ import {
   type SyncTopic,
   type TopicKind,
 } from "@repo/database/sync/notification";
+import { failureCode } from "@repo/runtime/effect";
 import * as Sentry from "@sentry/effect";
 import {
   Clock,
@@ -30,7 +31,7 @@ import {
 } from "effect";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { databaseUnpooledUrl } from "../db/index.js";
-import { storeFailureWords } from "../http/store-failure.js";
+import { logStoreFailure, storeFailureWords } from "../http/store-failure.js";
 import { clockWatch, Sync, type SyncService, type SyncWatch } from "./watch.js";
 
 const LISTENER = {
@@ -39,6 +40,8 @@ const LISTENER = {
   CONFIRM: Duration.seconds(2),
   REAPED: Duration.seconds(45),
 } as const;
+
+const IDLE_SESSION_TIMEOUT = "57P05";
 
 const COALESCE = Duration.millis(100);
 
@@ -275,8 +278,15 @@ const unopened = (listening: Listening, error: ListenerUnopened) =>
       });
   });
 
-const connectionFailureLogged = (failure: SqlError | Schema.SchemaError) =>
-  Effect.logWarning(`sync: the listener's connection failed: ${storeFailureWords(failure)}`);
+const isConnectionLoss = (failure: SqlError | Schema.SchemaError) =>
+  Predicate.isTagged(failure, "SqlError") &&
+  (Predicate.isTagged(failure.reason, "ConnectionError") ||
+    Option.contains(failureCode(failure), IDLE_SESSION_TIMEOUT));
+
+const listenerFailureLogged = (failure: SqlError | Schema.SchemaError) =>
+  isConnectionLoss(failure)
+    ? Effect.logWarning(`sync: the listener's connection was lost: ${storeFailureWords(failure)}`)
+    : logStoreFailure(failure);
 
 const beat = (
   listening: SyncListening,
@@ -293,7 +303,7 @@ const beat = (
       yield* Metric.update(SYNC_METRIC.QUEUE_USAGE, usage);
       yield* Deferred.await(arrived);
     }).pipe(
-      Effect.tapError(connectionFailureLogged),
+      Effect.tapError(listenerFailureLogged),
       Effect.timeoutOption(within),
       Effect.map(Option.isSome),
       Effect.orElseSucceed(() => false),
@@ -327,7 +337,7 @@ const heard = (
       Effect.andThen(stir(hub)),
     ),
   ).pipe(
-    Effect.tapError(connectionFailureLogged),
+    Effect.tapError(listenerFailureLogged),
     Effect.ignore,
     Effect.andThen(Effect.fail(new ListenerLost({ loss: LOSS.DROPPED }))),
   );
