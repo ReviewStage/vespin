@@ -121,7 +121,9 @@ export function followNetworkContext(): () => void {
 function relayStepTold(told: RelayStep): void {
   keepRelayStep(told);
 
-  if (told.live && told.step === RELAY_STEP.CONNECTED) transitions.reconnected();
+  if (!told.live || told.step !== RELAY_STEP.CONNECTED) return;
+  noteLiveStep(LIVE_STEP.CONNECTED);
+  transitions.reconnected();
 }
 
 const renewalWindow: AccountRenewalWindow = {
@@ -147,12 +149,6 @@ function setBadgeCount(count: number): void {
   setBadgeCountAsync(count).catch((cause: unknown) =>
     console.error("The app icon's badge was not set.", cause),
   );
-}
-
-function relayStepTold(told: RelayStep): void {
-  keepRelayStep(told);
-
-  if (told.live && told.step === RELAY_STEP.CONNECTED) noteLiveStep(LIVE_STEP.CONNECTED);
 }
 
 export function deviceSeams(): DeviceSeams {
