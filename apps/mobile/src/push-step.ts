@@ -29,14 +29,14 @@ function isRefusal<Answer>(answer: Answer): answer is Answer & Refusal {
   return Predicate.hasProperty(answer, "failure") && Predicate.isString(answer.failure);
 }
 
-function failureWithoutToken(step: ProductPushStep, cause: unknown): PushFailure {
+export function failureWithoutToken(attempt: string, cause: unknown): PushFailure {
   const said = cause instanceof Error ? `${cause.name}: ${cause.message}` : "no error was given";
 
   const code =
     Predicate.hasProperty(cause, "code") && Predicate.isString(cause.code) ? cause.code : THROWN;
 
   return {
-    error: new Error(redactCredentials(`The push step ${step} failed. ${said}`)),
+    error: new Error(redactCredentials(`${attempt} failed. ${said}`)),
     code: redactCredentials(code),
     level: "error",
   };
@@ -71,7 +71,7 @@ export function pushSteps({ report, capture }: PushStepSeams) {
     try {
       answer = await run();
     } catch (cause) {
-      settled(failureWithoutToken(step, cause));
+      settled(failureWithoutToken(`The push step ${step}`, cause));
 
       return undefined;
     }
