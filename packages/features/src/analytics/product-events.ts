@@ -67,6 +67,7 @@ export const PRODUCT_EVENT = {
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
   PUSH_DEVICE_STEP: "push_device:step",
+  DICTATION_END: "dictation:end",
   OTA_STEP: "ota:step",
   SEND_RESULT: "send:result",
 } as const;
@@ -247,6 +248,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   PUSH_STEP: "push_step",
   PUSH_OUTCOME: "push_outcome",
   PUSH_STEP_MS: "push_step_ms",
+  DICTATION_OUTCOME: "dictation_outcome",
+  TRANSCRIBE_MS: "transcribe_ms",
   OTA_STEP: "ota_step",
   OTA_OUTCOME: "ota_outcome",
   OTA_STEP_MS: "ota_step_ms",
@@ -569,6 +572,17 @@ export const PRODUCT_PUSH_OUTCOME = {
   DONE: "done",
   FAILED: "failed",
 } as const;
+
+export const PRODUCT_DICTATION_OUTCOME = {
+  WORDS: "words",
+  NO_WORDS: "no_words",
+  MICROPHONE_DENIED: "microphone_denied",
+  MICROPHONE_FAILED: "microphone_failed",
+  FAILED: "failed",
+} as const;
+
+export type ProductDictationOutcome =
+  (typeof PRODUCT_DICTATION_OUTCOME)[keyof typeof PRODUCT_DICTATION_OUTCOME];
 
 export const PRODUCT_OTA_STEP = {
   CHECK: "check",
@@ -1280,6 +1294,10 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
   [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.DICTATION_OUTCOME]: Schema.Literals(
+    Object.values(PRODUCT_DICTATION_OUTCOME),
+  ),
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS]: lagMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.OTA_STEP]: Schema.Literals(Object.values(PRODUCT_OTA_STEP)),
   [PRODUCT_EVENT_PROPERTY.OTA_OUTCOME]: Schema.Literals(Object.values(PRODUCT_OTA_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS]: loadMillisecondsSchema,
@@ -1450,6 +1468,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
     PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
   ],
+  [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.DICTATION_OUTCOME],
   [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP, PRODUCT_EVENT_PROPERTY.OTA_OUTCOME],
   [PRODUCT_EVENT.SEND_RESULT]: [
     PRODUCT_EVENT_PROPERTY.SEND_KIND,
@@ -1584,6 +1603,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.CONTROL,
   ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
+  [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
   [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
