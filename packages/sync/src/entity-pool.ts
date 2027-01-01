@@ -44,6 +44,7 @@ import {
   written,
 } from "./optimistic-outbox.js";
 import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
+import type { SendTrace } from "./send-trace.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -285,12 +286,7 @@ export interface QueuedEntry {
   readonly key: string;
   readonly input: unknown;
   readonly laidAt: number;
-  readonly trace?: QueuedTrace | undefined;
-}
-
-export interface QueuedTrace {
-  readonly sentryTrace: string;
-  readonly baggage?: string | undefined;
+  readonly trace?: SendTrace | undefined;
 }
 
 export interface BesideChange<Row extends object, Change, Input, Answer> {
@@ -339,10 +335,6 @@ export interface OutboxStore {
   readonly added: (entry: QueuedEntry) => Effect.Effect<void>;
   readonly removed: (entry: QueuedEntry) => Effect.Effect<void>;
   readonly replaced: (entry: QueuedEntry) => Effect.Effect<void>;
-  readonly resumed?: <Answer>(
-    entry: QueuedEntry,
-    send: Effect.Effect<Answer>,
-  ) => Effect.Effect<Answer>;
 }
 
 export interface NewestRows<Field extends string = string> {

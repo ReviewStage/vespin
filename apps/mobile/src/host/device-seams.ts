@@ -11,9 +11,13 @@ import { setBadgeCountAsync } from "expo-notifications";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
 import { keepHostLine, keepMemoryWarning, keepRelayStep, sqliteTold } from "../crash-reports.js";
-import { protectUntilFirstUnlock } from "../file-protection-module.js";
+import {
+  protectedDataAvailable,
+  protectionOf,
+  protectUntilFirstUnlock,
+} from "../file-protection-module.js";
 import { APP_BUILD, OTA_UPDATE_ID } from "../installed-build.js";
-import { keptOpenBegun } from "../kept-open.js";
+import { keptOpenBegunOn } from "../kept-open.js";
 import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
@@ -105,6 +109,8 @@ function setBadgeCount(count: number): void {
 }
 
 export function deviceSeams(): DeviceSeams {
+  const launchedIn = launchBeganAway() ? PRODUCT_LAUNCHED_IN.BACKGROUND : PRODUCT_LAUNCHED_IN.FRONT;
+
   return {
     fileSystem: expoFileSystem({ File, Directory }),
     captureEvent: captureAppEvent,
@@ -121,7 +127,7 @@ export function deviceSeams(): DeviceSeams {
     },
     openSheet: openSheetUntilClosed,
     openSocket: relaySocketTelling(keepRelayStep),
-    launchedIn: launchBeganAway() ? PRODUCT_LAUNCHED_IN.BACKGROUND : PRODUCT_LAUNCHED_IN.FRONT,
+    launchedIn,
     onAppActiveChanged,
     onMemoryWarning,
     foregroundClock,
@@ -138,7 +144,7 @@ export function deviceSeams(): DeviceSeams {
         () => Promise.resolve(flagOnAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE)),
       ),
       protectUntilFirstUnlock,
-      keptOpenBegun,
+      keptOpenBegunOn({ launchedIn, protectedDataAvailable, protectionOf }),
       requestIdleCallback,
     ),
     keepLine: keepHostLine,

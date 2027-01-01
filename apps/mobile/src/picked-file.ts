@@ -3,7 +3,11 @@ import {
   type AgentAttachmentType,
   agentAttachmentTypeOf,
 } from "@repo/features/agent-wire";
-import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
+import {
+  ATTACHMENT_REFUSAL,
+  ATTACHMENT_REFUSAL_REASON,
+  type AttachmentRefused,
+} from "@repo/features/attachment-bounds";
 import { SIGNATURE_BYTES } from "@repo/features/image-signature";
 import { sniffMediaType } from "@repo/features/media-signature";
 
@@ -28,26 +32,34 @@ export interface ReadVideo {
   readonly name: string | undefined;
 }
 
-export interface RefusedFile {
-  readonly refusal: string;
+export function unreadableFile(name: string): AttachmentRefused {
+  return {
+    refusal: ATTACHMENT_REFUSAL.UNREADABLE(name),
+    reason: ATTACHMENT_REFUSAL_REASON.UNREADABLE,
+  };
 }
 
 export async function readPickedBytes(
   { name, size, base64 }: PickedFile,
   maxBytes: number,
-): Promise<{ readonly data: string } | RefusedFile> {
-  if (size > maxBytes) return { refusal: ATTACHMENT_REFUSAL.TOO_LARGE(name) };
+): Promise<{ readonly data: string } | AttachmentRefused> {
+  if (size > maxBytes) {
+    return {
+      refusal: ATTACHMENT_REFUSAL.TOO_LARGE(name),
+      reason: ATTACHMENT_REFUSAL_REASON.TOO_LARGE,
+    };
+  }
 
-  if (size <= 0) return { refusal: ATTACHMENT_REFUSAL.UNREADABLE(name) };
+  if (size <= 0) return unreadableFile(name);
 
   try {
     const data = await base64();
 
-    return data === "" ? { refusal: ATTACHMENT_REFUSAL.UNREADABLE(name) } : { data };
+    return data === "" ? unreadableFile(name) : { data };
   } catch (cause: unknown) {
     console.error("A picked file was not read.", cause);
 
-    return { refusal: ATTACHMENT_REFUSAL.UNREADABLE(name) };
+    return unreadableFile(name);
   }
 }
 
@@ -60,7 +72,7 @@ function videoTypeOf(data: string, mimeType: string | undefined): AgentAttachmen
 export async function readPickedVideo(
   video: PickedVideo,
   maxBytes: number,
-): Promise<ReadVideo | RefusedFile> {
+): Promise<ReadVideo | AttachmentRefused> {
   const read = await readPickedBytes({ ...video, name: video.name ?? UNNAMED_VIDEO }, maxBytes);
 
   return "refusal" in read
