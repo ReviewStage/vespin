@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { it, vi } from "@effect/vitest";
+import { it } from "@effect/vitest";
 import { SENTRY_TUNNEL } from "@repo/features/sentry-tunnel";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { sentryTunnelApp } from "./sentry-tunnel-app.js";
@@ -16,8 +16,6 @@ function envelopeOf(bytes: number): string {
 
 it.effect("a busy tab's profile reaches Sentry, and a body past the tunnel's limit does not", () =>
   Effect.gen(function* () {
-    vi.stubEnv("SENTRY_DSN", DSN);
-    yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
     const forwarded: [url: string, bytes: number | undefined][] = [];
 
     const sentry = HttpClient.make((request) =>
@@ -31,7 +29,12 @@ it.effect("a busy tab's profile reaches Sentry, and a body past the tunnel's lim
 
     const { handler, dispose } = HttpRouter.toWebHandler(
       sentryTunnelApp().pipe(
-        HttpRouter.provideRequest(Layer.succeed(HttpClient.HttpClient, sentry)),
+        HttpRouter.provideRequest(
+          Layer.merge(
+            Layer.succeed(HttpClient.HttpClient, sentry),
+            ConfigProvider.layer(ConfigProvider.fromUnknown({ SENTRY_DSN: DSN })),
+          ),
+        ),
       ),
       { disableLogger: true },
     );
