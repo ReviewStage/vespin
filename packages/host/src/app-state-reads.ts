@@ -444,10 +444,6 @@ function heldById<T>(held: readonly T[]): ReadonlyMap<string, T> {
   return byId;
 }
 
-function isPlainArray<T>(value: T): value is T & readonly unknown[] {
-  return Arr.isArray(value) && value.length === Object.keys(value).length;
-}
-
 function isObject<T>(value: T): value is T & object {
   return Predicate.isObjectOrArray(value);
 }
@@ -459,73 +455,121 @@ function isPlainObject<T>(value: T): value is T & ReadonlyRecord<string, unknown
   return prototype === Object.prototype || prototype === null;
 }
 
-export function shareAppState<T>(held: T, next: T, depth = 0): T {
-  if (held === next) return next;
+function sharedItem<Held, Next>(held: Held, next: Next, depth: number): Held | Next {
+  return isObject(held) && isObject(next) ? shareAppState<Held | Next>(held, next, depth) : next;
+}
 
-  if (depth > SHARE_DEPTH) return next;
-  const array = isPlainArray(held) && isPlainArray(next);
-
-  if (!array && !(isPlainObject(held) && isPlainObject(next))) return next;
-
-  if (!array && itemId(held) !== itemId(next)) return next;
-  // SAFETY: both are plain arrays or plain objects, each read by its own keys.
-  const before = held as ReadonlyRecord<string, unknown>;
-  // SAFETY: both are plain arrays or plain objects, each read by its own keys.
-  const after = next as ReadonlyRecord<string, unknown>;
-  const heldSize = array ? held.length : Object.keys(before).length;
-  const nextKeys = array ? undefined : Object.keys(after);
-  // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
-  const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
+function sharedList(
+  held: readonly unknown[],
+  next: readonly unknown[],
+  depth: number,
+): readonly unknown[] {
   let partners: ReadonlyMap<string, unknown> | undefined;
   let members: ReadonlySet<unknown> | undefined;
-  const parts: unknown[] = [];
-  let keptHeld = 0;
-  let keptNext = 0;
+  let parts: unknown[] | undefined;
+  let keptNext = true;
 
-  for (let at = 0; at < nextSize; at++) {
-    const key = nextKeys?.[at] ?? at;
-    const nextItem = after[key];
-    const placed = before[key];
-    const id = !array || placed === nextItem ? undefined : itemId(nextItem);
-    const moved = id !== undefined && itemId(placed) !== id;
+  for (let at = 0; at < next.length; at++) {
+    const nextItem = next[at];
+    const placed = held[at];
+    let shared = nextItem;
 
-    if (moved) {
-      // SAFETY: `id` is found only where `array` holds, so `held` is a plain array.
-      partners ??= heldById(held as readonly unknown[]);
+    if (placed !== nextItem && isObject(nextItem)) {
+      const id = itemId(nextItem);
+
+      if (id !== undefined) {
+        const moved = itemId(placed) !== id;
+
+        if (moved) partners ??= heldById(held);
+        shared = sharedItem(moved ? partners?.get(id) : placed, nextItem, depth);
+      } else if (members?.has(nextItem) !== true) {
+        shared = sharedItem(placed, nextItem, depth);
+
+        if (members === undefined && shared !== placed) {
+          members = new Set(held);
+
+          if (members.has(nextItem)) shared = nextItem;
+        }
+      }
     }
 
-    const heldItem = moved ? partners?.get(id) : placed;
+    if (shared !== nextItem) keptNext = false;
 
-    const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
+    if (at >= held.length || shared !== placed) parts ??= held.slice(0, at);
+    parts?.push(shared);
+  }
 
-    if (unplaced) {
-      members ??= new Set(held);
+  if (parts === undefined && next.length === held.length) return held;
+
+  if (keptNext) return next;
+
+  return parts ?? held.slice(0, next.length);
+}
+
+type Fields = ReadonlyRecord<string, unknown>;
+
+function fieldsReused(held: Fields, next: Fields, until?: string): [string, unknown][] {
+  const reused: [string, unknown][] = [];
+
+  for (const key in next) {
+    if (key === until) break;
+
+    if (Object.hasOwn(next, key) && held[key] !== next[key]) reused.push([key, held[key]]);
+  }
+
+  return reused;
+}
+
+function sharedRecord(held: Fields, next: Fields, depth: number): Fields {
+  let fields: [string, unknown][] | undefined;
+  let unmatched = 0;
+  let unchanged = true;
+  let reused = false;
+
+  for (const key in held) if (Object.hasOwn(held, key)) unmatched += 1;
+
+  for (const key in next) {
+    if (!Object.hasOwn(next, key)) continue;
+    const nextItem = next[key];
+    const placed = held[key];
+    const stood = Object.hasOwn(held, key);
+    const shared = placed === nextItem ? nextItem : sharedItem(placed, nextItem, depth);
+
+    if (stood) unmatched -= 1;
+
+    if (unchanged && !(stood && shared === placed)) {
+      unchanged = false;
+
+      if (reused) fields = fieldsReused(held, next, key);
     }
 
-    const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
+    if (shared === nextItem) continue;
+    reused = true;
 
-    const shared =
-      known || !isObject(heldItem) || !isObject(nextItem)
-        ? nextItem
-        : shareAppState(heldItem, nextItem, depth + 1);
-
-    parts.push(shared);
-
-    if (shared === placed && (array ? at < heldSize : Object.hasOwn(before, key))) keptHeld++;
-
-    if (shared === nextItem) keptNext++;
+    if (unchanged) continue;
+    fields ??= [];
+    fields.push([key, shared]);
   }
 
-  if (keptHeld === heldSize && nextSize === heldSize) {
-    return held;
+  if (unchanged && unmatched === 0) return held;
+
+  if (!reused) return next;
+
+  return { ...next, ...Object.fromEntries(fields ?? fieldsReused(held, next)) };
+}
+
+export function shareAppState<T>(held: T, next: T, depth = 0): T {
+  if (held === next || depth > SHARE_DEPTH) return next;
+
+  if (Arr.isArray(held) && Arr.isArray(next)) {
+    // SAFETY: the list answered is `held`, `next`, or one equal to `next` built of their items.
+    return sharedList(held, next, depth + 1) as T;
   }
 
-  if (keptNext === nextSize) return next;
+  if (!isPlainObject(held) || !isPlainObject(next) || itemId(held) !== itemId(next)) return next;
 
-  // SAFETY: the copy is `next`'s shape, by its keys in its order, each part `next`'s or one equal to it.
-  return (
-    array ? parts : Object.fromEntries(nextKeys?.map((key, at) => [key, parts[at]]) ?? [])
-  ) as T;
+  // SAFETY: the record answered is `held`, `next`, or one equal to `next` built of their fields.
+  return sharedRecord(held, next, depth + 1) as T;
 }
 
 export function answerKeeper<T>(): (next: T) => T {
