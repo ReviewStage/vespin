@@ -70,6 +70,7 @@ import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
+import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
@@ -77,10 +78,6 @@ const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.B
 type SentryBuild = typeof SentryBuildSchema.Type;
 
 const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
-
-const BUILD_NUMBER_TAG = "build_number";
-
-const OTA_UPDATE_TAG = "ota_update_id";
 
 const MEMORY_CONTEXT = "memory_footprint";
 
@@ -154,6 +151,11 @@ const reportable = sentryReportingEnabled(launchFixtureProfile() === undefined, 
 let standing = reportable && crashReportsModule.sharesUsageData();
 
 let namedAccountId: string | undefined;
+
+const sentry = sentryStart(
+  { init, setTag, setUser },
+  { buildNumber: INSTALLED_BUILD_NUMBER, otaUpdateId: OTA_UPDATE_ID },
+);
 
 function releaseOptions(): Pick<NonNullable<Parameters<typeof init>[0]>, "release" | "dist"> {
   if (OTA_UPDATE_ID !== undefined) return { dist: OTA_UPDATE_ID };
@@ -248,13 +250,7 @@ function traceScreensAfterLaunch(): void {
 }
 
 function startCrashReports(): void {
-  const buildNumber = INSTALLED_BUILD_NUMBER;
-
-  init(sentryOptions(standing, true));
-
-  if (OTA_UPDATE_ID !== undefined) setTag(OTA_UPDATE_TAG, OTA_UPDATE_ID);
-
-  if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
+  sentry.atLaunch(sentryOptions(standing, true));
 
   if (standing && AppState.currentState !== "background") extendAppStart();
 
@@ -273,7 +269,7 @@ function shareCrashReports(shares: boolean): void {
   standing = shares;
 
   if (shares) {
-    init({ ...sentryOptions(true, false), onReady: () => setUser(sentryUser(namedAccountId)) });
+    sentry.onOptIn(sentryOptions(true, false), () => namedAccountId);
     traceScreens();
   } else void close();
 }
