@@ -7,8 +7,7 @@ Effective date: January 1, 2027
 Stage Inc., a Delaware corporation ("we," "us," or "our"), operates the
 vespin.dev website, the Vespin Mac, web, and iOS apps, and the hosted service
 behind them (collectively, the "Service"). Vespin is a shared workspace for
-your team and its coding agents. This Privacy Policy explains how we collect,
-use, disclose, and safeguard your information when you use the Service.
+your team and its coding agents.
 
 By using the Service, you agree to the collection and use of information in
 accordance with this policy.
