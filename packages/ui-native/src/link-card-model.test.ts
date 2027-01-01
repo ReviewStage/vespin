@@ -52,6 +52,7 @@ function factsOf(words: string, read?: LinkStanding) {
 describe("linkCardFacts", () => {
   it("titles a pull request's card with its title, over its number, state, and line counts", () => {
     expect(factsOf(`[@#131](${PULL})`, standingAt(PULL, PULL_ROWS))).toEqual({
+      key: "#131",
       line: "#131 · Merged",
       title: "Resend an expired invite",
       lines: { additions: 208, deletions: 41 },
@@ -63,6 +64,7 @@ describe("linkCardFacts", () => {
     const comment = `${PULL}#discussion_r1893`;
 
     expect(factsOf(comment, standingAt(PULL, PULL_ROWS))).toMatchObject({
+      key: "Comment on #131",
       line: "Comment on #131 · Merged",
       title: "Resend an expired invite",
     });
@@ -71,12 +73,18 @@ describe("linkCardFacts", () => {
   it("titles an issue's card with its title and says the title once", () => {
     const { heard, ...drawn } = factsOf(`[@#119](${ISSUE})`, standingAt(ISSUE, ISSUE_ROWS));
 
-    expect(drawn).toEqual({ line: "#119 · Open", title: "Withdraw an invite", lines: undefined });
+    expect(drawn).toEqual({
+      key: "#119",
+      line: "#119 · Open",
+      title: "Withdraw an invite",
+      lines: undefined,
+    });
     expect(heard.split("Withdraw an invite")).toHaveLength(2);
   });
 
   it("draws what a pull request's link says until its standing is read", () => {
     expect(factsOf(`[@#131 Resend an invite](${PULL})`)).toMatchObject({
+      key: "#131",
       line: "#131",
       title: "Resend an invite",
     });

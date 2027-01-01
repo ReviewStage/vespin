@@ -111,6 +111,7 @@ import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { datePreview } from "./row-preview-model.js";
+import { SELECTABLE_ID, type SelectableId, WORDS_END } from "./selectable-ids.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -181,10 +182,6 @@ type FirstLine = {
 };
 
 type OnFirstLine = ((line: FirstLine) => void) | undefined;
-
-const SELECTABLE_ID = "selectable-words";
-
-const WORDS_END = "\u2063";
 
 const ROW_TINT_ALPHA = "24";
 
@@ -300,7 +297,7 @@ interface Drawing {
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
   readonly loneCards: boolean;
   readonly quoteHolder: LinkedMessageKey | undefined;
-  readonly selectableId: string | undefined;
+  readonly selectableId: SelectableId | undefined;
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
@@ -491,7 +488,7 @@ function MentionChip({
           )}
           <ReplayPrivate style={styles.chipName}>
             <Text
-              nativeID={SELECTABLE_ID}
+              nativeID={SELECTABLE_ID.WORDS}
               numberOfLines={1}
               style={{
                 flexShrink: 1,
@@ -524,6 +521,7 @@ function MentionCard({
       <LinkCard
         mark={lead(glyph)}
         facts={linkCardFacts(chip, { name, heard }, read)}
+        selectable={drawing.selectableId !== undefined}
         onOpen={onPress}
       />
     </ContextMenu>
@@ -633,7 +631,7 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
           </View>
         )}
         <Text
-          nativeID={SELECTABLE_ID}
+          nativeID={SELECTABLE_ID.WORDS}
           numberOfLines={1}
           style={{
             flexShrink: 1,
@@ -1262,6 +1260,7 @@ const NO_WIDTHS: readonly number[] = [];
 
 function TableView({ block, drawing }: TableViewProps) {
   const { colors, fontScale } = drawing;
+  const selectableId = drawing.selectableId && SELECTABLE_ID.CELL;
   const cells = useRef(new Map<string, HostInstance>());
 
   const [widths, setWidths] = useRecycledRowState<readonly number[]>(NO_WIDTHS, [block, fontScale]);
@@ -1316,7 +1315,7 @@ function TableView({ block, drawing }: TableViewProps) {
                 >
                   <Line
                     runs={cell}
-                    drawing={drawing}
+                    drawing={{ ...drawing, selectableId }}
                     style={{
                       fontSize: ROLE_SIZE.ROW_LINE,
                       textAlign: TEXT_ALIGN[block.align[columnAt] ?? COLUMN_ALIGN.START],
@@ -2023,7 +2022,7 @@ function MarkdownInWindow({
     stripBleed,
     loneCards: linkCards,
     quoteHolder,
-    selectableId: quoted ? undefined : SELECTABLE_ID,
+    selectableId: quoted ? undefined : SELECTABLE_ID.WORDS,
   };
 
   const measure = (event: LayoutChangeEvent) => {

@@ -4,7 +4,15 @@ private let attachmentCharacter = "\u{FFFC}"
 
 private let unseenCharacters: Set<Character> = ["\u{200B}", "\u{2060}"]
 
-private let selectableId = "selectable-words"
+private let wordsId = "selectable-words"
+
+private let cellId = "selectable-cell"
+
+private let cardId = "selectable-card"
+
+private let cardKeyId = "selectable-card-key"
+
+private let wordJoiner = "\u{2060}"
 
 private let wordsEnd = "\u{2063}"
 
@@ -56,6 +64,16 @@ private func paragraphText(_ view: UIView) -> NSAttributedString? {
 }
 
 @MainActor
+private func paragraphId(_ view: UIView) -> String? {
+  property("nativeId", of: view) as? String
+}
+
+private func beforeWordsEnd(_ text: String) -> String {
+  let end = (text as NSString).range(of: wordsEnd).location
+  return end == NSNotFound ? text : (text as NSString).substring(to: end)
+}
+
+@MainActor
 private func wordsFrame(in view: UIView) -> CGRect {
   guard let drawn = property("contentView", of: view) as? UIView,
     let frame = property("drawingFrame", of: drawn) as? CGRect
@@ -76,6 +94,7 @@ private final class Passage {
   let joint: String
   let length: Int
   let frame: CGRect
+  let cardKey: String?
   weak var sideways: UIScrollView?
   var start = 0
   private var named: [Int: String] = [:]
@@ -93,9 +112,9 @@ private final class Passage {
     self.view = view
     self.joint = joint
     frame = wordsFrame(in: view)
+    cardKey = paragraphId(view) == cardId ? Passage.key(besides: view) : nil
     storage = NSTextStorage(attributedString: text)
-    let end = (text.string as NSString).range(of: wordsEnd).location
-    length = end == NSNotFound ? text.length : end
+    length = (beforeWordsEnd(text.string) as NSString).length
     container = NSTextContainer(size: frame.size)
     container.lineFragmentPadding = 0
     container.lineBreakMode = .byClipping
@@ -105,34 +124,42 @@ private final class Passage {
     nameChips(in: view)
   }
 
-  var shown: String { (storage.string as NSString).substring(to: length) }
+  private static func key(besides title: UIView) -> String {
+    guard let card = title.superview,
+      let view = paragraphs(under: card, ids: [cardKeyId]).first, let key = paragraphText(view)
+    else { return "" }
+    return beforeWordsEnd(key.string) + " "
+  }
 
   private func nameChips(in view: UIView) {
-    var names = Passage.paragraphs(under: view, opening: true).map { paragraphText($0)?.string ?? "" }[...]
+    var names = Passage.paragraphs(under: view, ids: [wordsId], opening: true)
+      .map { paragraphText($0)?.string ?? "" }[...]
     storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
       guard value != nil else { return }
       for place in range.location..<NSMaxRange(range) { named[place] = names.popFirst() }
     }
   }
 
-  static func paragraphs(under view: UIView, opening: Bool = false) -> [UIView] {
+  static func paragraphs(
+    under view: UIView, ids: Set<String> = [wordsId, cellId], opening: Bool = false
+  ) -> [UIView] {
     guard let paragraphClass else { return [] }
     return view.subviews.flatMap { child -> [UIView] in
       if child.isHidden || child.alpha < 0.01 { return [] }
       if child.isKind(of: paragraphClass) {
-        return property("nativeId", of: child) as? String == selectableId ? [child] : []
+        return paragraphId(child).map { ids.contains($0) } == true ? [child] : []
       }
       if !opening, child is ContextMenuView || !child.accessibilityTraits.isDisjoint(with: [.button, .link]) {
-        return []
+        return paragraphs(under: child, ids: ids.contains(wordsId) ? [cardId] : ids, opening: true)
       }
-      return paragraphs(under: child, opening: opening)
+      return paragraphs(under: child, ids: ids, opening: opening)
     }
   }
 
-  static func joint(from above: CGRect?, to box: CGRect) -> String {
+  static func joint(from above: CGRect?, to box: CGRect, cells: Bool) -> String {
     guard let above else { return "\n\n" }
-    if box.minY < above.midY { return " " }
-    return box.minY - above.maxY < tightGap ? "\n" : "\n\n"
+    if box.minY < above.midY { return cells ? "\t" : " " }
+    return cells || box.minY - above.maxY < UIFontMetrics.default.scaledValue(for: tightGap) ? "\n" : "\n\n"
   }
 
   private func inWords(_ point: CGPoint) -> CGPoint {
@@ -159,12 +186,14 @@ private final class Passage {
     var fraction: CGFloat = 0
     let index = manager.characterIndex(
       for: point, in: container, fractionOfDistanceBetweenInsertionPoints: &fraction)
+    if cardKey != nil { return index < length / 2 ? 0 : length }
     let whole = (storage.string as NSString).rangeOfComposedCharacterSequence(at: min(index, length - 1))
     return min(fraction > 0.5 ? NSMaxRange(whole) : whole.location, length)
   }
 
   func word(at viewPoint: CGPoint, chips: Bool = false) -> NSRange? {
     guard length > 0 else { return nil }
+    if cardKey != nil { return chips ? NSRange(location: 0, length: length) : nil }
     let point = inWords(viewPoint)
     let index = min(manager.characterIndex(
       for: point, in: container, fractionOfDistanceBetweenInsertionPoints: nil), length - 1)
@@ -207,16 +236,21 @@ private final class Passage {
       x: frame.minX + (atEnd ? box.maxX : box.minX) - 1, y: frame.minY + box.minY, width: 2, height: box.height)
   }
 
-  func copied(_ range: NSRange) -> String {
+  func copied(_ range: NSRange, chipMark: String = "") -> String {
+    guard range.length > 0 else { return "" }
+    let words = storage.string as NSString
+    if let cardKey { return chipMark + cardKey + words.substring(to: length) + chipMark }
     var copied = ""
-    (storage.string as NSString).enumerateSubstrings(
+    words.enumerateSubstrings(
       in: range, options: .byComposedCharacterSequences
     ) { character, place, _, _ in
       guard let character else { return }
       if character == attachmentCharacter {
-        copied += self.named[place.location] ?? ""
+        copied += chipMark + (self.named[place.location] ?? "") + chipMark
       } else if character == "\u{00A0}" {
-        copied += " "
+        let first = max(0, place.location - 1)
+        let beside = NSRange(location: first, length: min(words.length, NSMaxRange(place) + 1) - first)
+        if !words.substring(with: beside).contains(wordJoiner) { copied += " " }
       } else {
         copied += character.filter { !unseenCharacters.contains($0) }
       }
@@ -505,13 +539,19 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
       let part = parts[host.row, default: 0]
       parts[host.row] = part + 1
       var above: CGRect?
+      var aboveIsCell = false
+      var emptyCells = ""
       for view in Passage.paragraphs(under: host) {
-        guard let text = paragraphText(view), text.length > 0 else { continue }
         let box = convert(view.bounds, from: view)
+        let isCell = paragraphId(view) == cellId
+        let joint = emptyCells + Passage.joint(from: above, to: box, cells: isCell && aboveIsCell)
+        guard let text = paragraphText(view), text.length > 0 else {
+          if isCell { (above, aboveIsCell, emptyCells) = (box, true, joint) }
+          continue
+        }
         let place = places[host.row, default: 0]
         places[host.row] = place + 1
-        let joint = Passage.joint(from: above, to: box)
-        above = box
+        (above, aboveIsCell, emptyCells) = (box, isCell, "")
 
         let read = passages.first { $0.row == host.row && $0.place == place }
         if let read, read.view === view, read.frame == wordsFrame(in: view),
@@ -594,8 +634,9 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
     let box = pickedBox()
     guard !box.isNull else { return }
     pickedWords.hold(copied(picked), over: box)
-    editMenu.presentEditMenu(
-      with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: box.width / 2, y: 0)))
+    let menu = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: box.width / 2, y: 0))
+    menu.preferredArrowDirection = .down
+    editMenu.presentEditMenu(with: menu)
   }
 
   private func pick(_ from: Spot, _ to: Spot) {
@@ -814,12 +855,21 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
       guard part.length > 0 else { return nil }
       return [
         "markdown": first.markdown,
-        "shown": message.map(\.shown).joined(separator: "\n"),
-        "from": part.location - first.start,
-        "to": NSMaxRange(part) - first.start,
+        "shown": shown(message, to: last.end),
+        "from": (shown(message, to: part.location) as NSString).length,
+        "to": (shown(message, to: NSMaxRange(part)) as NSString).length,
       ]
     }
     host.onCopyMarkdown(["parts": parts])
+  }
+
+  private func shown(_ message: [Passage], to offset: Int) -> String {
+    message.filter { $0.start < offset }
+      .map {
+        $0.copied(
+          NSRange(location: 0, length: min($0.length, offset - $0.start)), chipMark: attachmentCharacter)
+      }
+      .joined(separator: "\n")
   }
 
   private func wholeRange() -> NSRange {

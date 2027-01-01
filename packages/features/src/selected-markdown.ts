@@ -1,8 +1,17 @@
 import { diffChars } from "diff";
-import type { Code, Html, InlineCode, Nodes, Text } from "mdast";
+import type { Code, Html, Image, InlineCode, Nodes, Text } from "mdast";
 import { markdownTree } from "./markdown-tree.js";
 
-const UNSEEN = /[\s\u200B\u2060\u2063]/u;
+const UNSEEN = /[\s\u200B\u2060\u2063\uFFFC]/u;
+
+const CHIP = /\uFFFC[^\uFFFC]*\uFFFC/gu;
+
+const CHIP_SOURCE: ReadonlySet<Nodes["type"]> = new Set([
+  "link",
+  "linkReference",
+  "inlineCode",
+  "image",
+]);
 
 const CODE_OPENING = { code: /^[`~]{3,}[^\n]*\n/, inlineCode: /^`+/ } as const;
 
@@ -13,6 +22,7 @@ const INLINE: ReadonlySet<Nodes["type"]> = new Set([
   "link",
   "linkReference",
   "inlineCode",
+  "image",
 ]);
 
 export interface MarkdownSelection {
@@ -47,8 +57,10 @@ function endOf(node: Nodes): number {
   return node.position?.end.offset ?? 0;
 }
 
-function valueStart(markdown: string, node: Text | Html | InlineCode | Code): number {
+function valueStart(markdown: string, node: Text | Html | Image | InlineCode | Code): number {
   if (node.type === "text" || node.type === "html") return startOf(node);
+
+  if (node.type === "image") return startOf(node) + "![".length;
   const opening = CODE_OPENING[node.type].exec(markdown.slice(startOf(node), endOf(node)));
 
   return startOf(node) + (opening?.[0].length ?? 0);
@@ -67,12 +79,14 @@ function readWords(markdown: string, seen: string): ReadWords {
       node.type === "text" ||
       node.type === "inlineCode" ||
       node.type === "code" ||
-      (node.type === "html" && seen.includes(seenWords(node.value)))
+      (node.type === "html" && seen.includes(seenWords(node.value))) ||
+      (node.type === "image" && node.alt && seen.includes(seenWords(node.alt)))
     ) {
+      const value = node.type === "image" ? (node.alt ?? "") : node.value;
       let at = valueStart(markdown, node);
 
-      for (let index = 0; index < node.value.length; index += 1) {
-        const letter = node.value.charAt(index);
+      for (let index = 0; index < value.length; index += 1) {
+        const letter = value.charAt(index);
 
         if (UNSEEN.test(letter)) continue;
         const found = markdown.indexOf(letter, at);
@@ -145,6 +159,29 @@ function innerEnd(node: Nodes, letters: readonly Letter[], { last }: Span): numb
   return child === undefined ? (letters[last]?.end ?? endOf(node)) : endOf(child);
 }
 
+function chipSpan(
+  shown: string,
+  place: number,
+  drawn: readonly (number | undefined)[],
+  { letters, spans }: ReadWords,
+): Span | undefined {
+  const chip = [...shown.matchAll(CHIP)].find(
+    ({ index, 0: words }) => index <= place && place < index + words.length,
+  );
+
+  if (chip === undefined) return undefined;
+
+  return drawn
+    .slice(chip.index, chip.index + chip[0].length)
+    .map((letter) =>
+      letter === undefined
+        ? undefined
+        : letters[letter]?.path.findLast((node) => CHIP_SOURCE.has(node.type)),
+    )
+    .map((node) => (node === undefined ? undefined : spans.get(node)))
+    .find((span) => span !== undefined);
+}
+
 export function selectedMarkdown({ markdown, shown, from, to }: MarkdownSelection): string {
   const picked = seenPlaces(shown, from, to);
   const [firstShown] = picked;
@@ -155,16 +192,18 @@ export function selectedMarkdown({ markdown, shown, from, to }: MarkdownSelectio
   if (seenPlaces(shown, 0, from).length === 0 && seenPlaces(shown, to, shown.length).length === 0)
     return markdown;
 
-  const { text, letters, spans } = readWords(markdown, seenWords(shown));
+  const read = readWords(markdown, seenWords(shown));
+  const { text, letters, spans } = read;
   const drawn = drawnLetters(shown, text);
   const before = drawn.slice(0, firstShown).findLast((letter) => letter !== undefined) ?? -1;
   const after = drawn.slice(lastShown + 1).find((letter) => letter !== undefined) ?? letters.length;
-  const start = drawn[firstShown] ?? before + 1;
-  const end = drawn[lastShown] ?? after - 1;
+  const start = chipSpan(shown, firstShown, drawn, read)?.first ?? drawn[firstShown] ?? before + 1;
+  const end = chipSpan(shown, lastShown, drawn, read)?.last ?? drawn[lastShown] ?? after - 1;
   const first = letters[start];
   const last = letters[end];
 
-  if (first === undefined || last === undefined || start > end) return shown.slice(from, to);
+  if (first === undefined || last === undefined || start > end)
+    return shown.slice(from, to).replaceAll("\uFFFC", "");
 
   const block = first.path.findLast((node) => !INLINE.has(node.type) && node.type !== "text");
   const holdsBlock = block !== undefined && end >= (spans.get(block)?.last ?? 0);
@@ -175,11 +214,11 @@ export function selectedMarkdown({ markdown, shown, from, to }: MarkdownSelectio
   for (const node of first.path) {
     const span = spans.get(node);
 
-    if (span === undefined || node.type === "text" || node.type === "tableCell") continue;
+    if (span === undefined || node.type === "text") continue;
 
     const opens =
       INLINE.has(node.type) ||
-      (holdsBlock && start === span.first) ||
+      (holdsBlock && start === span.first && (node.type !== "tableCell" || end > span.last)) ||
       (node.type === "code" && end > span.last);
 
     if (!opens) continue;
@@ -196,7 +235,8 @@ export function selectedMarkdown({ markdown, shown, from, to }: MarkdownSelectio
     const closes =
       INLINE.has(node.type) ||
       (node.type === "code" && end === span.last && start <= span.first) ||
-      (node.type === "code" && start < span.first);
+      (node.type === "code" && start < span.first) ||
+      (node.type === "tableCell" && end === span.last && start < span.first);
 
     if (closes) closing = markdown.slice(innerEnd(node, letters, span), endOf(node)) + closing;
   }

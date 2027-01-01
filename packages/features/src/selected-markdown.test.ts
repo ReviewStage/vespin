@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { selectedMarkdown } from "./selected-markdown.js";
 
-const CHIP = "\uFFFC";
+function chip(name: string): string {
+  return `\uFFFC${name}\uFFFC`;
+}
 
 function selected(markdown: string, shown: string, words: string): string {
   const from = shown.indexOf(words);
@@ -12,7 +14,7 @@ function selected(markdown: string, shown: string, words: string): string {
 describe("selectedMarkdown", () => {
   it("gives the source as it was written when every word is selected", () => {
     const markdown = "## Plan\n\n* **Ship** it\n* Tell [@Ana](https://vespin.dev/a/person/1)\n";
-    const shown = `Plan\nShip it\nTell ${CHIP}`;
+    const shown = `Plan\nShip it\nTell ${chip("Ana")}`;
 
     expect(selected(markdown, shown, shown)).toBe(markdown);
   });
@@ -61,12 +63,66 @@ describe("selectedMarkdown", () => {
     expect(selected(markdown, shown, words)).toBe(expected);
   });
 
-  it("keeps a chip's link, which shows as one character", () => {
+  it("keeps the whole link of a chip", () => {
     const markdown = "Ask [@Charles Pan](https://vespin.dev/stage/person/1) to look, then merge.";
 
-    expect(selected(markdown, `Ask ${CHIP} to look, then merge.`, `${CHIP} to look`)).toBe(
-      "[@Charles Pan](https://vespin.dev/stage/person/1) to look",
+    expect(
+      selected(
+        markdown,
+        `Ask ${chip("Charles Pan")} to look, then merge.`,
+        `${chip("Charles Pan")} to look`,
+      ),
+    ).toBe("[@Charles Pan](https://vespin.dev/stage/person/1) to look");
+  });
+
+  it("tells chips side by side apart", () => {
+    const first = "[@#128 Resend an invite](https://github.com/acme/app/pull/128)";
+    const second = "[@#131](https://github.com/acme/app/pull/131)";
+    const shown = `${chip("#128")} ${chip("#131")} are up`;
+
+    expect(selected(`${first} ${second} are up`, shown, chip("#128"))).toBe(first);
+    expect(selected(`${first} ${second} are up`, shown, chip("#131"))).toBe(second);
+    expect(
+      selected(`- ${first}\n- ${second}`, `${chip("#128")}\n${chip("#131")}`, chip("#131")),
+    ).toBe(`- ${second}`);
+  });
+
+  it("keeps a chip whose live name its link does not say", () => {
+    const markdown = "See [@task](https://vespin.dev/acme/task/7) first.";
+
+    expect(selected(markdown, `See ${chip("QQ")} first.`, chip("QQ"))).toBe(
+      "[@task](https://vespin.dev/acme/task/7)",
     );
+  });
+
+  it("keeps a picture named in a line", () => {
+    const markdown = "Look at ![shot.png](https://x.dev/shot.png) now";
+
+    expect(selected(markdown, `Look at ${chip("shot.png")} now`, `${chip("shot.png")} now`)).toBe(
+      "![shot.png](https://x.dev/shot.png) now",
+    );
+  });
+
+  it("keeps the link of a card after words", () => {
+    const link = "[@#128](https://github.com/acme/app/pull/128)";
+
+    expect(
+      selected(
+        `It is up:\n\n${link}`,
+        `It is up:\n${chip("#128 Resend an invite")}`,
+        `up:\n${chip("#128 Resend an invite")}`,
+      ),
+    ).toBe(`up:\n\n${link}`);
+  });
+
+  it("keeps a table that is selected whole", () => {
+    const table = "| Flow | Result |\n| --- | --- |\n| invite | passed |";
+    const shown = "Ran:\nFlow\nResult\ninvite\npassed\nDone";
+
+    expect(
+      selected(`Ran:\n\n${table}\n\nDone`, shown, "Ran:\nFlow\nResult\ninvite\npassed"),
+    ).toMatch(/^Ran:\n\n\| Flow \| Result \|\n\| --- \| --- \|\n\| invite \| passed/);
+    expect(selected(`Ran:\n\n${table}\n\nDone`, shown, "Flow\nResult\ninvite\npassed")).toBe(table);
   });
 
   it("keeps the mark of each heading and item it holds whole", () => {
