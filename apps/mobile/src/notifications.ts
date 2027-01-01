@@ -1,5 +1,5 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import { PRODUCT_PUSH_LAUNCH, PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import {
   INBOX_PUSH_ACTION,
   INBOX_PUSH_PRESS,
@@ -17,22 +17,34 @@ import {
   clearLastNotificationResponse,
   dismissAllNotificationsAsync,
   type NotificationAction,
+  type NotificationResponse,
   setBadgeCountAsync,
   setNotificationCategoryAsync,
   setNotificationHandler,
   useLastNotificationResponse,
 } from "expo-notifications";
 import { useRouter } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
+import { appReturnsModule } from "./app-returns-module.js";
+import { recordPushOpen } from "./crash-reports.js";
 import { tellDroppedOpen } from "./dropped-open-count.js";
 import { PUSH_KIND_COUNTED, pushDropped } from "./dropped-opens.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { refusedWords } from "./inbox/refused-words.js";
 import { useOnTabHeld } from "./inbox/use-held-route.js";
 import { pressFromNotification } from "./inbox/use-thread-answer.js";
+import { APP_BUILD } from "./installed-build.js";
 import { foregroundNotificationBehavior } from "./notification-behavior.js";
 import { ON_TAB_ANCHORED } from "./open-link.js";
+import {
+  beginPushOpen,
+  cancelPushOpen,
+  pushActionOf,
+  pushOpenCounted,
+  pushTapCounted,
+  pushTappedAt,
+} from "./push-open.js";
 import { useWrite } from "./use-write.js";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -86,6 +98,7 @@ export function useInboxNotifications(signedIn: boolean): void {
   const write = useWrite();
   const count = useHostCount();
   const response = useLastNotificationResponse();
+  const atLaunch = useRef<NotificationResponse | null | undefined>(undefined);
 
   useEffect(() => {
     void Object.entries(CATEGORY_ACTIONS).reduce(
@@ -100,6 +113,12 @@ export function useInboxNotifications(signedIn: boolean): void {
       Promise.resolve(),
     );
   }, []);
+
+  useEffect(() => {
+    if (atLaunch.current === undefined) atLaunch.current = response;
+  }, [response]);
+
+  useEffect(() => (signedIn ? cancelPushOpen : undefined), [signedIn]);
 
   useEffect(() => {
     if (!signedIn || response === undefined || response === null) return;
@@ -124,7 +143,14 @@ export function useInboxNotifications(signedIn: boolean): void {
       return;
     }
 
-    count(PRODUCT_SURFACE_EVENT.PUSH_OPEN, { push_kind: PUSH_KIND_COUNTED[push.kind] });
+    const launch =
+      response === atLaunch.current ? PRODUCT_PUSH_LAUNCH.COLD : PRODUCT_PUSH_LAUNCH.WARM;
+
+    const tap = {
+      kind: PUSH_KIND_COUNTED[push.kind],
+      launch,
+      action: pushActionOf(response.actionIdentifier, opened.press),
+    };
 
     const handlePress = (press: InboxPushPress) => {
       switch (press.kind) {
@@ -193,7 +219,21 @@ export function useInboxNotifications(signedIn: boolean): void {
 
     if (opened.press !== undefined) handlePress(opened.press);
 
-    if (opened.route !== undefined) router.push(onTab(opened.route), ON_TAB_ANCHORED);
+    if (opened.route === undefined) {
+      count(PRODUCT_SURFACE_EVENT.PUSH_OPEN, { ...pushTapCounted(tap), ...APP_BUILD });
+
+      return;
+    }
+
+    const route = onTab(opened.route);
+    beginPushOpen(
+      { ...tap, startedAt: pushTappedAt(launch, appReturnsModule.lastReturn()), route },
+      (ended) => {
+        count(PRODUCT_SURFACE_EVENT.PUSH_OPEN, { ...pushOpenCounted(ended), ...APP_BUILD });
+        recordPushOpen(ended);
+      },
+    );
+    router.push(route, ON_TAB_ANCHORED);
   }, [signedIn, response, router, onTab, acts, write, count]);
 }
 

@@ -127,6 +127,7 @@ import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import { inboxRowsSource } from "./inbox-rows.js";
 import { type KeepingSession, keepingSessions } from "./keeping-sessions.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
+import { type CountKeptOpening, KeptOpenings, keptOpeningCount } from "./kept-openings.js";
 import { keptSizeProperties } from "./kept-size-event.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
@@ -330,6 +331,11 @@ const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(functi
   yield* Effect.ignore(fileSystem.remove(`${file}.tmp`, { force: true }));
 });
 
+const KEPT_OPENS_COUNTED_BY_HOST_ON: ReadonlySet<ClientIdentity["platform"]> = new Set([
+  CLIENT_PLATFORM.DESKTOP,
+  CLIENT_PLATFORM.WEB,
+]);
+
 const BADGE_DRAWN_ON: ReadonlySet<string> = new Set([CLIENT_PLATFORM.DESKTOP, CLIENT_PLATFORM.WEB]);
 
 export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
@@ -397,6 +403,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const http = (yield* ServiceCallWatch)(socketAware);
 
     const countFallback = catchupFallbackCount(settings.recordProductEvent);
+
+    const countKeptOpening: CountKeptOpening = KEPT_OPENS_COUNTED_BY_HOST_ON.has(identity.platform)
+      ? keptOpeningCount(settings.recordProductEvent)
+      : () => undefined;
 
     const served = <A, E, R>(composing: Effect.Effect<A, E, R>) =>
       composing.pipe(
@@ -1096,17 +1106,19 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         if (signedInId === undefined || local === undefined) return false;
         inboxKeeping = inboxKeepingOf(local.keepsInbox, onDisk);
 
-        const waiting = yield* local.open(signedInId, agents.refused, {
-          drawn: listDrawn,
-          sized: (size) =>
-            Effect.sync(() =>
-              settings.recordProductEvent(
-                PRODUCT_EVENT.KEPT_SIZE,
-                keptSizeProperties(size, identity.appBuild),
+        const waiting = yield* local
+          .open(signedInId, agents.refused, {
+            drawn: listDrawn,
+            sized: (size) =>
+              Effect.sync(() =>
+                settings.recordProductEvent(
+                  PRODUCT_EVENT.KEPT_SIZE,
+                  keptSizeProperties(size, identity.appBuild),
+                ),
               ),
-            ),
-          warm: warmFirstOpened,
-        });
+            warm: warmFirstOpened,
+          })
+          .pipe(Effect.provideService(KeptOpenings, countKeptOpening));
 
         if (waiting === undefined || !stillSignedIn()) return false;
         yield* tasks.draftsOpened;

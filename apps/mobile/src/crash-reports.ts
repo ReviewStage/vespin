@@ -80,6 +80,7 @@ import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launc
 import type { NetworkContext } from "./network-context.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
+import type { PushOpenEnd } from "./push-open.js";
 import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
@@ -141,6 +142,14 @@ const RESUME_ATTRIBUTE = {
   AWAY_SECONDS: "resume.away_seconds",
   SCREEN: "resume.screen",
   SURFACE: "resume.surface",
+} as const;
+
+const PUSH_OPEN = { op: "app.push_open", name: "Notification tap to screen" } as const;
+
+const PUSH_OPEN_ATTRIBUTE = {
+  KIND: "push.kind",
+  LAUNCH: "push.launch",
+  ACTION: "push.action",
 } as const;
 
 const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
@@ -386,6 +395,34 @@ export function recordSurfaceOpen(
     parentSpan: null,
     forceTransaction: true,
     attributes: { ...attributes },
+  });
+
+  span.setStatus(
+    status === SURFACE_OPEN_STATUS.OK
+      ? { code: SPAN_STATUS_CODE.OK }
+      : { code: SPAN_STATUS_CODE.ERROR, message: status },
+  );
+  span.end(endedAt / 1000);
+}
+
+export function recordPushOpen({
+  kind,
+  launch,
+  action,
+  startedAt,
+  endedAt,
+  status,
+}: PushOpenEnd): void {
+  const span = startInactiveSpan({
+    ...PUSH_OPEN,
+    startTime: startedAt / 1000,
+    parentSpan: null,
+    forceTransaction: true,
+    attributes: {
+      [PUSH_OPEN_ATTRIBUTE.KIND]: kind,
+      [PUSH_OPEN_ATTRIBUTE.LAUNCH]: launch,
+      [PUSH_OPEN_ATTRIBUTE.ACTION]: action,
+    },
   });
 
   span.setStatus(

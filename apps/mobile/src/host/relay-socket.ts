@@ -1,3 +1,4 @@
+import { LIVE_SOCKET } from "@repo/features/live-wire";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import { openTerminalSocketOver } from "@repo/host/effect";
 
@@ -14,6 +15,7 @@ export const RELAY_STEP = { CONNECTED: "connected", CLOSED: "closed", ERROR: "er
 export interface RelayStep {
   readonly step: (typeof RELAY_STEP)[keyof typeof RELAY_STEP];
   readonly expected: boolean;
+  readonly live: boolean;
   readonly data: {
     readonly socket: number;
     readonly connect_ms?: number;
@@ -38,6 +40,7 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
     // SAFETY: the global is React Native's own `WebSocket`, which takes the headers option the DOM's declaration does not name.
     const Socket = WebSocket as ReactNativeWebSocket;
     const endpoint = endpointOf(url);
+    const live = new URL(url).pathname === LIVE_SOCKET.PATH;
     const startedAt = Date.now();
     const opened = new Socket(url, null, { headers });
     const socket = ++sockets;
@@ -51,6 +54,7 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
       tell({
         step: RELAY_STEP.CONNECTED,
         expected: true,
+        live,
         data: {
           socket,
           connect_ms: openedAt - startedAt,
@@ -59,7 +63,7 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
       });
     });
     opened.addEventListener("error", () =>
-      tell({ step: RELAY_STEP.ERROR, expected: false, data: { socket } }),
+      tell({ step: RELAY_STEP.ERROR, expected: false, live, data: { socket } }),
     );
     opened.addEventListener("close", ({ code }) => {
       const closedAt = Date.now();
@@ -70,6 +74,7 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
       tell({
         step: RELAY_STEP.CLOSED,
         expected,
+        live,
         data: {
           socket,
           code,
