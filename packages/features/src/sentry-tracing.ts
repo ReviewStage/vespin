@@ -1,5 +1,6 @@
 import type { TracesSamplerSamplingContext } from "@sentry/core";
 import { Context, Predicate } from "effect";
+import { escapePattern } from "./text-escape.js";
 
 export const SENTRY_TRACES_SAMPLE_RATE = 0.1;
 
@@ -12,6 +13,10 @@ const SENTRY_IPC_URL_PREFIX = "sentry-ipc://";
 
 export function sentryTracesRequest(url: string): boolean {
   return !url.toLowerCase().startsWith(SENTRY_IPC_URL_PREFIX);
+}
+
+export function apiTracePropagationTargets(origin: string): RegExp[] {
+  return [new RegExp(`^${escapePattern(origin)}/api(?=/)`, "u")];
 }
 
 export const SENTRY_SEND_SPAN = {
@@ -69,6 +74,8 @@ export function sentryTracesSampler({
 }: TracesSamplerSamplingContext): number {
   return KEPT_SPAN_NAMES.has(name) ? 1 : inheritOrSampleWith(SENTRY_TRACES_SAMPLE_RATE);
 }
+
+export const SENTRY_TRACE_PATTERN = /^([0-9a-f]{32})-([0-9a-f]{16})-([01])$/;
 
 export interface SendTrace {
   readonly sentryTrace: string;

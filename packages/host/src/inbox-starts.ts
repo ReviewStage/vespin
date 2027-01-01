@@ -13,6 +13,7 @@ import {
   type EntityPool,
   type FieldChange,
   fieldKind,
+  type QueuedWriteName,
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
@@ -29,7 +30,7 @@ import {
 const INBOX_START_QUEUED = {
   OUT: "agents.inboxStart",
   ROW: "agents.inboxStartRow",
-} as const;
+} as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 const QUEUED_NAMES: ReadonlySet<string> = new Set(Object.values(INBOX_START_QUEUED));
 

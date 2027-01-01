@@ -9,7 +9,7 @@ import {
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
 import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
-import { sentryTracesSampler } from "@repo/features/sentry-tracing";
+import { apiTracePropagationTargets, sentryTracesSampler } from "@repo/features/sentry-tracing";
 import { SENTRY_TUNNEL } from "@repo/features/sentry-tunnel";
 import { usageDataTransportOptions } from "@repo/features/sentry-usage-data";
 import { sendShownFailure } from "@repo/features/shown-failure";
@@ -103,6 +103,7 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
     ],
     denyUrls: Array.from(EXTENSION_SCHEMES, (scheme) => `${scheme}:`),
     tracesSampler: sentryTracesSampler,
+    tracePropagationTargets: apiTracePropagationTargets(location.origin),
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: (event) =>
       eventWithoutAccessTokens(eventNamingAccount(event, accountId(queryClient))),

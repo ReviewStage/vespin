@@ -20,6 +20,7 @@ import {
   Queue,
   Schema,
   Stream,
+  Tracer,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -37,6 +38,7 @@ const scriptedSocket = Effect.gen(function* () {
   const read = yield* Deferred.make<void>();
   const closed = yield* Deferred.make<void>();
   const state = { closed: false };
+  const frames: string[] = [];
 
   const opening: TerminalSocketOpening = {
     socket: {
@@ -45,12 +47,16 @@ const scriptedSocket = Effect.gen(function* () {
       ),
       send: (frame) =>
         "text" in frame
-          ? Effect.asVoid(
-              Queue.offer(
-                asked,
-                Schema.decodeUnknownSync(liveSocketAskSchema)(JSON.parse(frame.text)),
-              ),
-            )
+          ? Effect.suspend(() => {
+              frames.push(frame.text);
+
+              return Effect.asVoid(
+                Queue.offer(
+                  asked,
+                  Schema.decodeUnknownSync(liveSocketAskSchema)(JSON.parse(frame.text)),
+                ),
+              );
+            })
           : Effect.void,
     },
   };
@@ -58,6 +64,7 @@ const scriptedSocket = Effect.gen(function* () {
   return {
     opening,
     state,
+    frames,
     reading: Deferred.await(read),
     closed: Deferred.await(closed),
     asked: Queue.take(asked),
@@ -359,6 +366,64 @@ it.effect(
           { value: 1, code: 1000, ended_here: true },
           { value: 1, code: 1006, ended_here: false },
         ]);
+      }),
+    ),
+);
+
+it.effect(
+  "an ask carries the trace of the read that made it, a send's own before the read's span, and no other header",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, client, poll } = yield* subject;
+        yield* Fiber.join(yield* poll);
+        const socket = yield* relay.opened;
+        yield* socket.reading;
+
+        const sent = {
+          sentryTrace: "771a43a4192642f0b136d5159a501700-b7ad6b7169203331-1",
+          baggage: "sentry-trace_id=771a43a4192642f0b136d5159a501700,sentry-sampled=true",
+        };
+
+        const pressed = yield* Effect.forkChild(
+          client.execute(
+            HttpClientRequest.get(TASKS_POLL, {
+              headers: {
+                "sentry-trace": sent.sentryTrace,
+                baggage: sent.baggage,
+                authorization: "Bearer private-token",
+                cookie: "session=private-cookie",
+              },
+            }),
+          ),
+        );
+
+        const ask = yield* socket.asked;
+        yield* socket.answer(ask.id, 200, "{}");
+        yield* Fiber.join(pressed);
+        expect(JSON.parse(socket.frames[0] ?? "")).toStrictEqual({
+          id: ask.id,
+          path: "/api/live/tasks?userId=user-1&poll=true&after=d1",
+          trace: sent,
+        });
+
+        const reading = yield* Effect.forkChild(
+          Effect.withSpan(client.execute(HttpClientRequest.get(TASKS_POLL)), "read", {
+            parent: Tracer.externalSpan({
+              traceId: "0af7651916cd43dd8448eb211c80319c",
+              spanId: "00f067aa0ba902b7",
+              sampled: false,
+            }),
+          }),
+        );
+
+        const plain = yield* socket.asked;
+        yield* socket.answer(plain.id, 200, "{}");
+        yield* Fiber.join(reading);
+        expect(plain.trace?.sentryTrace).toMatch(
+          /^0af7651916cd43dd8448eb211c80319c-[0-9a-f]{16}-0$/,
+        );
+        expect(plain.trace?.baggage).toBeUndefined();
       }),
     ),
 );

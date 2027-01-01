@@ -236,8 +236,8 @@ catalogs:
       specifier: 1.64.1
       version: 1.64.1
     posthog-js:
-      specifier: 1.418.17
-      version: 1.418.17
+      specifier: 1.458.8
+      version: 1.458.8
     react:
       specifier: 19.2.8
       version: 19.2.8
@@ -328,8 +328,8 @@ overrides:
   preact-render-to-string@>=6.0.0 <6.8.1: 6.8.4
   prosemirror-view@>=1.42.0 <1.42.9: 1.42.9
   qs@>=6.16.0 <6.16.2: 6.16.3
-  seroval@>=1.9.0 <1.9.12: 1.9.12
   seroval-plugins@>=1.9.0 <1.9.4: 1.9.4
+  seroval@>=1.9.0 <1.9.12: 1.9.12
   smol-toml@<1.9.0: 1.9.1
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
   srvx@>=1.0.0 <1.0.9: 1.0.11
@@ -670,7 +670,7 @@ importers:
         version: 1.1.0
       posthog-js:
         specifier: 'catalog:'
-        version: 1.418.17(preact-render-to-string@6.8.4)
+        version: 1.458.8(@types/react@19.2.18)(preact-render-to-string@6.8.4)(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1048,7 +1048,7 @@ importers:
         version: 8.23.1
       posthog-js:
         specifier: 'catalog:'
-        version: 1.418.17(preact-render-to-string@6.8.4)
+        version: 1.458.8(@types/react@19.2.18)(preact-render-to-string@6.8.4)(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1662,6 +1662,9 @@ importers:
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
+      '@sentry/core':
+        specifier: 11.9.0
+        version: 11.9.0
       '@tanstack/react-db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.10(react@19.2.8)(typescript@7.0.2)
@@ -1754,7 +1757,7 @@ importers:
         version: 7.83.0(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
       posthog-js:
         specifier: 'catalog:'
-        version: 1.418.17(preact-render-to-string@6.8.4)
+        version: 1.458.8(@types/react@19.2.18)(preact-render-to-string@6.8.4)(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -5326,12 +5329,6 @@ packages:
   '@posthog/browser-common@0.16.19':
     resolution: {integrity: sha512-8xPcP87fhasNOA3Vn5PE6G16bqEXUHVCierRpYbiyoMnOpRUH7N/AejrggucFK+VyKqJ9HJGUjqW0IEP+Y28Ew==}
 
-  '@posthog/browser-common@0.5.2':
-    resolution: {integrity: sha512-8GvfEshFdeKIccuy3kpp6mDBxawQtRamMYRCwzy1r1ixLKQVLAGs3afhOf6r75yp59ZQBi5mtXQgUJ2Jz8eHuw==}
-
-  '@posthog/core@1.71.5':
-    resolution: {integrity: sha512-Pb4naVWUO6EwdlB1PkBp0sQxQVCTFPCYD1uHIktlIOWbsiwxz85KyHjrGMaj80evf6H4dC7IJXXMQMXi0jInSQ==}
-
   '@posthog/core@1.74.0':
     resolution: {integrity: sha512-QQpSwEfm7rV/ZLx+/u73T42FBfzGsbqH6A5KixApnWm6qFvfssSSTHq9kCM87s5FsYUw0R02NllrWsCrSqPLcQ==}
 
@@ -5362,9 +5359,6 @@ packages:
     peerDependencies:
       react: '*'
       react-native: '>=0.75'
-
-  '@posthog/types@1.428.1':
-    resolution: {integrity: sha512-Aq35UVDX/fUIlsfIYtau18Rn10ZCcNy9fEwkED6GfsvCjYn+VGE1EtXj/qZN+3RmBkltBxRAzNw2XTXgxuXD7Q==}
 
   '@posthog/types@1.430.2':
     resolution: {integrity: sha512-lArG9BNKELOS0nf2POs5muxeouUjc8ZkLx/Dy5dVk0dLoL5v8UygaySyGfMdTlw9GsbLRspNVw+0Ctz86rYwCA==}
@@ -11206,8 +11200,16 @@ packages:
     resolution: {integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==}
     engines: {node: '>=0.10.0'}
 
-  posthog-js@1.418.17:
-    resolution: {integrity: sha512-CP5CxuMcEcJtX4RkBfcwMvrt3jsvyu1UWm2nKCqnlhQp/ejrlz6JADT9vCwq+IZjhC9n4WPiPvmyj//ZrBYZHA==}
+  posthog-js@1.458.8:
+    resolution: {integrity: sha512-h7f7l+j9ZpiOhmPuufwHTtLBeWoJLhtla9T9P4D0moJ6ciHNcBWay/s0rF5uWaNxo0h/L2tbmMbrmJIroFm0lw==}
+    peerDependencies:
+      '@types/react': '>=16.8.0'
+      react: '>=16.8.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react:
+        optional: true
 
   posthog-node@6.15.0:
     resolution: {integrity: sha512-l2yM3ZWUfTvmh1ElgDYzIpiHqsyPSuy/LJJd9u2K/dIMNJ1+hzdfOkFtUFNSP1IclQItan34TFe1juiaxUPWbA==}
@@ -12678,11 +12680,8 @@ packages:
   web-tree-sitter@0.26.13:
     resolution: {integrity: sha512-5bUZ7vbQ1kcondet96wzP974+JfCZDeQ7bTpacICm2nnvHpa5cO0ByRsoMcAhUP+743vpkb4m0BFlVSm+Ye9VA==}
 
-  web-vitals@5.3.0:
-    resolution: {integrity: sha512-q6LWsLatGYZp5VGBIOvbTj6JBV2nOmC8KvWztXBmwJcfFAzhwKwbOxhUH306XY3CcaZDUlSmSuNPBsCn0bFu+g==}
-
-  web-vitals@6.0.0:
-    resolution: {integrity: sha512-Guaibvy/+uNtL6Bsu4jmMJGzuSl91oeRH5iO9pPRbYftnFUr3yqT1TUNX/OE4o9HexuEMU3Kb/Wg7iKhlffZUA==}
+  web-vitals@6.2.1:
+    resolution: {integrity: sha512-rLcLXA2sx6+9dE88NHFubwTtGxpK4yYBLj6qHPdFoCaLr0cXGb4efOqtKLlm4loGA4OEKHIQKMKzZkKyOh5ctw==}
 
   web-vitals@6.2.3:
     resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
@@ -15527,15 +15526,6 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
-  '@posthog/browser-common@0.5.2':
-    dependencies:
-      '@posthog/core': 1.74.0
-      '@posthog/types': 1.430.2
-
-  '@posthog/core@1.71.5':
-    dependencies:
-      '@posthog/types': 1.430.2
-
   '@posthog/core@1.74.0':
     dependencies:
       '@posthog/types': 1.430.2
@@ -15567,8 +15557,6 @@ snapshots:
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
-
-  '@posthog/types@1.428.1': {}
 
   '@posthog/types@1.430.2': {}
 
@@ -22007,18 +21995,21 @@ snapshots:
     dependencies:
       xtend: 4.0.2
 
-  posthog-js@1.418.17(preact-render-to-string@6.8.4):
+  posthog-js@1.458.8(@types/react@19.2.18)(preact-render-to-string@6.8.4)(react@19.2.8):
     dependencies:
-      '@posthog/browser-common': 0.5.2
-      '@posthog/core': 1.71.5
-      '@posthog/types': 1.428.1
+      '@posthog/browser-common': 0.16.19(preact-render-to-string@6.8.4)
+      '@posthog/core': 1.75.0
+      '@posthog/types': 1.430.2
       core-js: 3.50.0
       dompurify: 3.5.1
       fflate: 0.4.9
       preact: 10.29.8(preact-render-to-string@6.8.4)
       query-selector-shadow-dom: 1.0.1
-      web-vitals: 5.3.0
-      web-vitals-soft-navs: web-vitals@6.0.0
+      web-vitals: 6.2.3
+      web-vitals-soft-navs: web-vitals@6.2.1
+    optionalDependencies:
+      '@types/react': 19.2.18
+      react: 19.2.8
     transitivePeerDependencies:
       - preact-render-to-string
 
@@ -23582,9 +23573,7 @@ snapshots:
 
   web-tree-sitter@0.26.13: {}
 
-  web-vitals@5.3.0: {}
-
-  web-vitals@6.0.0: {}
+  web-vitals@6.2.1: {}
 
   web-vitals@6.2.3: {}
 

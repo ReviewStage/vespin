@@ -35,6 +35,12 @@ export const warmPictureFile = pictures.warm;
 
 export const readPictureAhead = pictures.readAhead;
 
+export async function keptPictureBytes(uri: string): Promise<number | undefined> {
+  const file = await warmPictureFile(uri);
+
+  return file === undefined ? undefined : new File(file).size;
+}
+
 async function sourceOf(
   acts: ReturnType<typeof useHostActs>,
   picture: PictureSourceParams,
