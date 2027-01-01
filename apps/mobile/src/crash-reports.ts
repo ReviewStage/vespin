@@ -119,6 +119,8 @@ const LAUNCH_END_ATTRIBUTE = "launch.end";
 
 const SQLITE_OP = "db.query";
 
+const PROFILES_SAMPLE_RATE = { LAUNCH: 1, AFTER_LAUNCH: 0.1 } as const;
+
 const TEST_REPORT_WORDS = `A test report from ${PRODUCT_NAME}'s iOS app (-sentryTest js)`;
 
 const decodeSentryBuild = Schema.decodeUnknownOption(SentryBuildSchema);
@@ -172,7 +174,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     beforeSendTransaction: (transaction) =>
       transactionWithoutAccessTokens(transactionWithoutRouteKeys(transaction)),
     tracesSampleRate: 1,
-    ...(launch ? { profilesSampleRate: 1 } : undefined),
+    profilesSampleRate: launch ? PROFILES_SAMPLE_RATE.LAUNCH : PROFILES_SAMPLE_RATE.AFTER_LAUNCH,
     enableUserInteractionTracing: true,
     integrations: (defaults) => [
       ...defaults.flatMap((integration) => {
@@ -205,7 +207,7 @@ let screensTraced = false;
 function traceScreens(): void {
   const options = getClient<ReactNativeClient>()?.getOptions();
 
-  if (options) options.profilesSampleRate = 0;
+  if (options) options.profilesSampleRate = PROFILES_SAMPLE_RATE.AFTER_LAUNCH;
 
   if (screensTraced) return;
   screensTraced = true;
