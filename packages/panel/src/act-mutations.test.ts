@@ -132,7 +132,7 @@ test("each act that sends words counts as the kind the service counts it", async
   ]);
 });
 
-test("an acknowledgement counts as queued when the outbox answered it, and refused when another answer stood", async () => {
+test("an acknowledgment counts as queued when the outbox answered it, and refused when another answer stood", async () => {
   const nod = { itemId: ID, revision: 1, reply: "acknowledged", clientKey: ID } as const;
   await sent(ACT_KIND.AGENTS_INBOX_ANSWER, nod, () => Promise.resolve({ item: {}, taken: true }));
   await sent(ACT_KIND.AGENTS_INBOX_ANSWER, nod, () => Promise.resolve({ item: {}, taken: false }));

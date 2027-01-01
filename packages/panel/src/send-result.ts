@@ -109,9 +109,10 @@ export function countedSend<Kind extends PortActKind>(
   const state = appStateIn(client);
 
   if (state !== undefined && !selectConnected(state)) {
+    const sending = send();
     count(PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED);
 
-    return send();
+    return sending;
   }
 
   return send().then(
