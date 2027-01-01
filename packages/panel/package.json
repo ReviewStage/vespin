@@ -49,6 +49,7 @@
     "./manager-face.css": "./src/styles/manager-face.css",
     "./markdown-landing": "./src/markdown-landing.js",
     "./panel-router": "./src/panel-router.js",
+    "./boot-funnel": "./src/boot-funnel.js",
     "./panel-spans": "./src/panel-spans.js",
     "./surface-open-span": "./src/surface-open-span.js",
     "./places/link-places": "./src/places/link-places.js",

@@ -54,6 +54,7 @@ import { LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
+import { useBootRows } from "../boot-funnel.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { inviteFromDemo } from "../demo-invite.js";
 import { selectDemoRun } from "../demo-run.js";
@@ -597,6 +598,7 @@ function SidebarColumn({
   const [carrying, setCarrying] = useState(false);
   const overlay = useFloatingSidebar(sidebar);
   useFirstUsableSpan(tasks);
+  useBootRows(tasks.listStanding);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const scrollPlace = useCallback(() => sidebar.scroll, [sidebar.scroll]);

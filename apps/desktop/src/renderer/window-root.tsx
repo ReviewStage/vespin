@@ -5,6 +5,7 @@ import { portTable, told } from "@repo/host/port-table";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
+import { BOOT_STAGE, installBootFunnel, noteBootStage } from "@repo/panel/boot-funnel";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import {
@@ -60,6 +61,8 @@ export function mountWindow(
   installAppBridge(bridge);
   installAppPlatform(DESKTOP_PLATFORM);
 
+  if (timing.timesStart) installBootFunnel({ client: queryClient });
+
   const sentry = startDesktopSentry();
   installPanelSpanRecorder(sentry.recordSpan);
   installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.DESKTOP);
@@ -84,11 +87,13 @@ export function mountWindow(
 
     try {
       await pushes.opened;
+      noteBootStage(BOOT_STAGE.STARTED);
 
       const following = followAppState(queryClient);
       stopFollowing = following.stop;
       taskList = following.taskList;
       await following.written;
+      noteBootStage(BOOT_STAGE.STANDING);
 
       forgetRendererClientSignedOut(queryClient);
     } catch (error) {
