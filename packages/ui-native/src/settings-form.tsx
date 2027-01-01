@@ -52,6 +52,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { AUTOMATION_RUN_STANDING } from "@repo/features/automation-list-model";
+import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ConnectAgent } from "@repo/features/write-via";
@@ -89,6 +90,7 @@ import {
   ConnectAppMark,
   FailedMark,
   HarnessMark,
+  IntegrationMark,
   MANAGER_FACE_SEAT,
   MachineMark,
   ManagerFace,
@@ -470,13 +472,23 @@ type PushRowProps = {
   readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly symbol?: Glyph | undefined;
+  readonly provider?: IntegrationProvider | undefined;
   readonly detail?: string | undefined;
   readonly goes: PushRowGoes;
   readonly onPress: () => void;
   readonly testId?: string | undefined;
 };
 
-export function PushRow({ ground, label, symbol, detail, goes, onPress, testId }: PushRowProps) {
+export function PushRow({
+  ground,
+  label,
+  symbol,
+  provider,
+  detail,
+  goes,
+  onPress,
+  testId,
+}: PushRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
@@ -486,7 +498,11 @@ export function PushRow({ ground, label, symbol, detail, goes, onPress, testId }
         spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
       >
-        {symbol === undefined ? null : (
+        {provider !== undefined ? (
+          <RowLead>
+            <IntegrationMark provider={provider} size={leadSize} ink={colors.TEXT_MUTED} />
+          </RowLead>
+        ) : symbol === undefined ? null : (
           <RowLead>
             <Image {...glyphImage(symbol)} size={leadSize} color={colors.TEXT_MUTED} />
           </RowLead>
