@@ -1,6 +1,5 @@
 import {
   ADMIN_UNANSWERED,
-  adminFavoriteParamsSchema,
   adminReadAnswerSchema,
   adminReadParamsSchema,
 } from "@repo/features/admin-wire";
@@ -59,7 +58,6 @@ import {
   tasksPictureKeepParamsSchema,
   tasksPictureParamsSchema,
   tasksPinParamsSchema,
-  tasksPinRepositoryParamsSchema,
   tasksRemoveFollowerParamsSchema,
   tasksRenameParamsSchema,
   tasksRepositoriesParamsSchema,
@@ -208,14 +206,6 @@ export const TASKS_ACTS = declaredActs({
     door: ACT.ROW_WRITE,
     unanswered: false,
   }),
-  TASKS_PIN_REPOSITORY: hostAct({
-    input: tasksPinRepositoryParamsSchema,
-    output: EffectSchema.Boolean,
-    refusal: "Could not pin that repository on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-    unanswered: false,
-  }),
   TASKS_WRITE_SECTION: hostAct({
     input: tasksWriteSectionParamsSchema,
     output: EffectSchema.Boolean,
@@ -329,14 +319,6 @@ export const TASKS_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.READ,
     unanswered: ADMIN_READ_UNANSWERED,
-  }),
-  ADMIN_FAVORITE: hostAct({
-    input: adminFavoriteParamsSchema,
-    output: EffectSchema.Boolean,
-    refusal: "Could not star that account on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: false,
   }),
   GITHUB_DISCONNECT: hostAct({
     input: EffectSchema.Undefined,

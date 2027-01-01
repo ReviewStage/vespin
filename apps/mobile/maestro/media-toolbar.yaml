@@ -1,0 +1,109 @@
+appId: dev.vespin.ios
+tags: [media]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      mediaComments: "3"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Pick any"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd
+- tapOn:
+    text: "The dock at rest"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-image"
+    timeout: 10000
+- assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
+    id: "picture-viewer-scrubber"
+- assertVisible:
+    id: "picture-viewer-comments"
+    text: "Comments, 3"
+- waitForAnimationToEnd
+- takeScreenshot: media-toolbar-picture
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
+    id: "picture-viewer-comments"
+- takeScreenshot: media-toolbar-picture-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- swipe:
+    direction: LEFT
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-video"
+    timeout: 10000
+- tapOn:
+    id: "picture-viewer-play"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-timeline"
+- assertVisible:
+    id: "picture-viewer-share"
+- takeScreenshot: media-toolbar-video-in-set
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-timeline"
+- assertVisible:
+    id: "picture-viewer-share"
+- takeScreenshot: media-toolbar-video-in-set-landscape
+- setOrientation: PORTRAIT
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+      mediaComments: "0"
+- extendedWaitUntil:
+    visible: "Waiting on you · 1 approval"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Accepting an invite, \\d+:\\d\\d"
+      BELOW: "Build teammate invitations"
+- extendedWaitUntil:
+    visible:
+      id: "video-player"
+    timeout: 30000
+- tapOn:
+    id: "video-player"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-video"
+    timeout: 10000
+- tapOn:
+    id: "picture-viewer-play"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-comments"
+    text: "Comments, 0"
+- takeScreenshot: media-toolbar-video-no-comments
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-timeline"
+- takeScreenshot: media-toolbar-video-no-comments-landscape

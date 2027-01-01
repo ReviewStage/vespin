@@ -21,6 +21,7 @@ export type ProviderRefusal =
       readonly code: AnsweredCode;
       readonly retryable: boolean;
       readonly limit?: string;
+      readonly rateLimited?: true;
       readonly retryAfterSeconds?: number;
     }
   | {
@@ -149,7 +150,7 @@ function planLimitOf(
 function rateLimitRefusal(cause: unknown): ProviderRefusal {
   const told = Option.getOrUndefined(retryAfterOf(cause));
 
-  return { ...refused(REFUSAL.UNAVAILABLE, true), ...told };
+  return { code: REFUSAL.UNAVAILABLE, retryable: true, rateLimited: true, ...told };
 }
 
 function statusRefusal(status: number, said: string, retryable: boolean): ProviderRefusal {

@@ -81,6 +81,7 @@ import type {
 } from "./manager-settings-dialog.js";
 import { MANAGER_SETTINGS, MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { ManagerSharingSection } from "./manager-sharing-section.js";
+import { ManagerUsageSection } from "./manager-usage-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
@@ -727,6 +728,21 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
   );
 }
 
+function UsageOfManager({
+  agent,
+  onClose,
+}: {
+  agent: SettingsManager;
+  onClose: () => void;
+}): React.JSX.Element {
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
+
+  if (workspace === undefined) return <Spinner delay label={loadingWords("usage")} />;
+
+  return <ManagerUsageSection workspace={workspace} manager={agent} onClose={onClose} />;
+}
+
 export function ManagerSettingsBody({
   agent,
   agents,
@@ -793,6 +809,9 @@ export function ManagerSettingsBody({
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT && !unread ? (
         <ManagerVariablesSection agentId={agent.id} workspaceId={workspaceId} />
+      ) : null}
+      {section === MANAGER_SETTINGS_SECTION.USAGE && !unread ? (
+        <UsageOfManager agent={manager} onClose={onClose} />
       ) : null}
     </>
   );

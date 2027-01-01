@@ -21,12 +21,14 @@ export function billingTokensQuery(
   member?: string | undefined,
   provider?: ModelProvider | undefined,
   managerAgentId?: string | undefined,
+  includeAgents = true,
 ) {
   const asked = {
     ...rangeAsked(workspaceId, range),
     ...(member === undefined ? undefined : { userId: member }),
     ...(provider === undefined ? undefined : { provider }),
     ...(managerAgentId === undefined ? undefined : { managerAgentId }),
+    ...(includeAgents ? undefined : { includeAgents }),
   };
 
   return queryOptions({
@@ -39,6 +41,7 @@ export function billingTokensQuery(
       member ?? null,
       provider ?? null,
       managerAgentId ?? null,
+      includeAgents,
       asked.timeZone,
     ],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_TOKENS, asked),
@@ -48,7 +51,8 @@ export function billingTokensQuery(
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[5] === (member ?? null) &&
       previousQuery?.queryKey[6] === (provider ?? null) &&
-      previousQuery?.queryKey[7] === (managerAgentId ?? null)
+      previousQuery?.queryKey[7] === (managerAgentId ?? null) &&
+      previousQuery?.queryKey[8] === includeAgents
         ? previousData
         : undefined,
   });

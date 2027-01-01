@@ -1,19 +1,22 @@
+import { hashKey } from "@tanstack/react-query";
 import {
   createContext,
   createElement,
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
 import type { AppHostRead, AppHostReads } from "../app-state.js";
-import type { HeldRead } from "../held-read.js";
+import { type HeldRead, heldRead } from "../held-read.js";
 import type {
   HostReadTransport,
   LiveReadName,
   LiveReadSource,
+  ReadSource,
   RetriedFollow,
   ShellState,
   TaskListPart,
@@ -22,7 +25,12 @@ import type {
 import type { ReadWindow } from "../read-window.js";
 import type { RowGroupOf } from "../task-list-row-readers.js";
 import { type LiveReadQuery, liveReadNameOf } from "./live-read-query.js";
-import { type LiveReadHeld, useHeldOver, useSameQuery } from "./live-reads.js";
+import {
+  type LiveReadHeld,
+  useHeldBeforeReleased,
+  useHeldOver,
+  useSameQuery,
+} from "./live-reads.js";
 import { useTaskListGroupsRead, useTaskListRow, useTaskListRowsOf } from "./task-list.js";
 
 const HostReadContext = createContext<HostReadTransport | undefined>(undefined);
@@ -69,18 +77,29 @@ const NOTHING_ASKED: LiveReadSource<never> = {
   retry: () => Promise.resolve(),
 };
 
+function sourceOf<Read extends LiveReadName>(
+  transport: HostReadTransport,
+  query: LiveReadQuery<Read>,
+): LiveReadSource<AppHostReads[Read]> {
+  return query.asked === undefined
+    ? NOTHING_ASKED
+    : transport.liveRead(liveReadNameOf(query), query.asked);
+}
+
+export function useLiveReadSource(): <Read extends LiveReadName>(
+  query: LiveReadQuery<Read>,
+) => LiveReadSource<AppHostReads[Read]> {
+  const transport = useHostRead();
+
+  return useCallback((query) => sourceOf(transport, query), [transport]);
+}
+
 function useSource<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
 ): LiveReadSource<AppHostReads[Read]> {
   const transport = useHostRead();
 
-  return useMemo(
-    () =>
-      query.asked === undefined
-        ? NOTHING_ASKED
-        : transport.liveRead(liveReadNameOf(query), query.asked),
-    [transport, query],
-  );
+  return useMemo(() => sourceOf(transport, query), [transport, query]);
 }
 
 function useSourceRead<Read extends LiveReadName>(
@@ -102,6 +121,57 @@ export function useRead<Read extends LiveReadName>(
   const query = useSameQuery(asked);
 
   return useSourceRead(query, useSource(query));
+}
+
+export function useReadHold<Read extends LiveReadName>(asked: LiveReadQuery<Read>): void {
+  const source = useSource(useSameQuery(asked));
+
+  useEffect(() => source.subscribe(() => undefined), [source]);
+}
+
+function sourcesTogether<Rows>(
+  sources: readonly LiveReadSource<Rows>[],
+): ReadSource<readonly (AppHostRead<Rows> | undefined)[]> {
+  let held: readonly (AppHostRead<Rows> | undefined)[] = [];
+
+  return {
+    snapshot: () => {
+      const now = sources.map((source) => source.snapshot());
+
+      if (now.length !== held.length || now.some((read, at) => read !== held[at])) held = now;
+
+      return held;
+    },
+    subscribe: (listener) => {
+      const releases = sources.map((source) => source.subscribe(listener));
+
+      return () => {
+        for (const release of releases) release();
+      };
+    },
+  };
+}
+
+export function useReads<Read extends LiveReadName>(
+  asked: readonly LiveReadQuery<Read>[],
+): readonly HeldRead<AppHostReads[Read]>[] {
+  const transport = useHostRead();
+  const { queries } = useSameQuery({ key: hashKey(asked.map(({ key }) => key)), queries: asked });
+
+  const sources = useMemo(
+    () => queries.map((query) => sourceOf(transport, query)),
+    [transport, queries],
+  );
+
+  useHeldBeforeReleased(
+    useCallback(() => sources.map((source) => source.subscribe(() => undefined)), [sources]),
+  );
+
+  const together = useMemo(() => sourcesTogether(sources), [sources]);
+
+  const reads = useSyncExternalStore(together.subscribe, together.snapshot, together.snapshot);
+
+  return useMemo(() => reads.map((read) => heldRead(read)), [reads]);
 }
 
 export function useTransportLiveRead<Read extends LiveReadName>(

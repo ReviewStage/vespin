@@ -1,6 +1,6 @@
 import type { WorkspaceTokenRepository } from "@repo/features/github-repositories-wire";
 import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
-import { tokenRepositoriesQuery, useLiveRead } from "../live-reads.js";
+import { tokenRepositoriesQuery, useTransportLiveRead } from "@repo/host/react";
 
 export const TOKEN_REPOSITORIES_READ = {
   READING: "reading",
@@ -31,7 +31,7 @@ function tokenRepositoriesReadOf(
 const NONE_LISTED: readonly WorkspaceTokenRepository[] = [];
 
 export function useTokenRepositories(workspaceId: string): TokenRepositories {
-  const { held, retry, retrying } = useLiveRead(tokenRepositoriesQuery(workspaceId));
+  const { held, retry, retrying } = useTransportLiveRead(tokenRepositoriesQuery(workspaceId));
 
   return {
     read: tokenRepositoriesReadOf(held),

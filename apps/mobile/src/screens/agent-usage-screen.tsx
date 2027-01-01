@@ -15,7 +15,9 @@ import {
 } from "@repo/ui-native";
 import { useState } from "react";
 import { useHandedAgent } from "../agents/handed-agent.js";
+import { AllPlanSections, useFreshKeys, useOpenPlansAndKeys } from "../agents/model-plan.js";
 import { useAgentTranscript, useShownAgent, useTranscriptRetry } from "../agents/use-agent.js";
+import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useAgentUsage } from "../agents/use-agent-usage.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { SheetBar } from "../sheet-bar.js";
@@ -30,10 +32,13 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
   const now = useMinute();
   const handed = useHandedAgent(agentId);
   const agent = useShownAgent(agentId) ?? handed;
+  const connect = useOpenPlansAndKeys(agent?.workspaceId);
   const read = useAgentTranscript(agentId);
   const retry = useTranscriptRetry(agentId);
   const unread = read?.rows?.word === undefined;
   const { context, cost } = useAgentUsage(agentId, agent) ?? {};
+  const { paying, models } = useAgentModelPick(agentId, agent);
+  useFreshKeys(paying.own, agent?.workspaceId);
 
   return (
     <>
@@ -66,6 +71,13 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
               ))}
             </ListSection>
           )}
+          <AllPlanSections
+            workspaceId={agent?.workspaceId}
+            paying={paying}
+            models={models}
+            ground={ROW_GROUND.SYSTEM}
+            onConnect={connect}
+          />
         </SettingsForm>
       </Screen>
     </>

@@ -1539,7 +1539,7 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
 test.each([
   { on: "the card on show", steps: [] },
   { on: "a card stepped back to", steps: ["Skip", "Previous card"] },
-])("an answer or a reply sent on $on in Focus leaves it up until Done", async ({ steps }) => {
+])("an answer or a reply sent on $on in Focus leaves it up until Mark read", async ({ steps }) => {
   handInbox([SENDER, BUTTON]);
   const sent: string[] = [];
   const closed: string[] = [];
@@ -1618,7 +1618,7 @@ test.each([
   expect(sent).toEqual([SENDER.id]);
   expect(stack().textContent, "the answered card stays up").toContain(ASKED_WORDS);
 
-  pressOn("Done");
+  pressOn("Mark read");
   await comesUp(BUTTON.title);
   expect(stack().textContent).not.toContain(ASKED_WORDS);
 
@@ -1629,9 +1629,138 @@ test.each([
   expect(stack().textContent, "the card replied to stays up").toContain(BUTTON.title);
   expect(closed, "a send closes nothing").toEqual([]);
 
-  pressOn("Done");
+  pressOn("Mark read");
   await vi.waitFor(() => expect(document.body.textContent).toContain("All caught up"));
-  expect(closed).toEqual([BUTTON.id]);
+  expect(closed, "Mark read closes nothing").toEqual([]);
+});
+
+function focusStack(): HTMLElement {
+  const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+  assert.ok(stack, "Focus draws its card");
+
+  return stack;
+}
+
+function focusActs(): readonly (string | null)[] {
+  return [...focusStack().querySelectorAll(".ui-card-stack-acts button")].map(
+    (button) => button.textContent,
+  );
+}
+
+function pressFocusAct(name: string): void {
+  const press = [...focusStack().querySelectorAll<HTMLElement>(".ui-card-stack-acts button")].find(
+    (button) => button.textContent === name,
+  );
+
+  assert.ok(press, `Focus offers ${name}`);
+  act(() => press.click());
+}
+
+async function openFocus(): Promise<void> {
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await layAppState(() => ({ [LIVE_READ.LATER]: { [READER]: { rows: [] } } }));
+  await settleWindow();
+  await openView("Focus");
+}
+
+test.each(["E", "Mark read"])(
+  "%s on a thread with no open ask in Focus reads it and goes to the next card, closing nothing",
+  async (way) => {
+    handInbox([BUTTON, SUBJECT]);
+    const read: string[] = [];
+    const closed: string[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+        if (!unread) read.push(itemId);
+
+        return { id: itemId, unread };
+      },
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }) => {
+        closed.push(itemId);
+
+        return { item: settled(BUTTON), taken: true };
+      },
+    });
+
+    await openFocus();
+
+    expect(focusStack().textContent).toContain(BUTTON.title);
+    expect(focusActs()).toEqual(["Skip", "Mark read", "Later"]);
+    read.length = 0;
+
+    if (way === "E") await pressKey("e");
+    else pressFocusAct(way);
+
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(SUBJECT.title));
+    expect(read).toContain(BUTTON.id);
+    expect(closed).toEqual([]);
+  },
+);
+
+test.each(["E", "Dismiss ask"])(
+  "%s on an open ask in Focus closes it unanswered, and Undo puts its card back",
+  async (way) => {
+    handInbox([SENDER, BUTTON]);
+    const closed: { readonly itemId: string; readonly clientKey: string }[] = [];
+    const takenBack: { readonly itemId: string; readonly clientKey: string }[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId, clientKey }) => {
+        closed.push({ itemId, clientKey });
+
+        return { item: settled(SENDER), taken: true };
+      },
+      [ACT_KIND.AGENTS_INBOX_TAKE_BACK]: async ({ itemId, clientKey }) => {
+        takenBack.push({ itemId, clientKey });
+
+        return { item: SENDER, outcome: INBOX_TAKE_BACK.TAKEN };
+      },
+    });
+
+    await openFocus();
+
+    expect(focusStack().textContent).toContain(ASKED_WORDS);
+    expect(focusActs()).toEqual(["Skip", "Later", "Dismiss ask"]);
+
+    if (way === "E") await pressKey("e");
+    else pressFocusAct(way);
+
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(BUTTON.title));
+    await vi.waitFor(() => expect(newestToastSays()).toContain("Dismissed"));
+    expect(closed.map(({ itemId }) => itemId)).toEqual([SENDER.id]);
+
+    const undo = newestToastAction();
+
+    expect(undo?.textContent).toBe("Undo");
+    act(() => undo?.click());
+    await settleWindow();
+    expect(takenBack).toEqual(closed);
+
+    pressFocusAct("Skip");
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(ASKED_WORDS));
+    expect(focusActs()).toEqual(["Skip", "Later", "Dismiss ask"]);
+  },
+);
+
+test("Focus's shortcut sheet names what E does on an ask and on any other thread", async () => {
+  handInbox([SENDER]);
+  await openFocus();
+  act(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "?", code: "Slash", shiftKey: true, bubbles: true }),
+    );
+  });
+  await settleWindow();
+
+  const sheet = document.querySelector('[role="dialog"]')?.textContent;
+
+  expect(sheet).toContain("Dismiss askE");
+  expect(sheet).toContain("Mark read and go to the next cardE");
+  expect(sheet).toContain("Mark as read or unreadU");
+  expect(sheet).not.toContain("Done and go");
 });
 
 test("a phone's Catch up counts what is left, sends the picked answer from its foot, and keeps Feed and Later in its menu", async () => {
@@ -1698,7 +1827,7 @@ test.each([
     multiple: true,
     picked: ["news@acme.dev", "team@acme.dev"],
   },
-  { room: "wide window", width: 1280, act: "Done", multiple: false, picked: [] },
+  { room: "wide window", width: 1280, act: "Dismiss ask", multiple: false, picked: [] },
 ])(
   "Catch up on a $room starts a decision (multiple: $multiple) on $picked, and keeps what the reader picks or types instead",
   async ({ width, act: foot, multiple, picked }) => {

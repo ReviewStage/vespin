@@ -191,7 +191,6 @@ export interface AdminUserListRow extends AdminAccountFace {
   activeDays: number;
   lastActiveDay: string | null;
   lastSeenAt: number | null;
-  favorite: boolean;
 }
 
 export interface AdminUserList {

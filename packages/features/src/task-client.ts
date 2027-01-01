@@ -81,8 +81,6 @@ import {
   type DescriptionRevisionAnswer,
   type DescriptionRevisionsAnswer,
   type HeldTaskListAnswer,
-  type RepositoryPinsWritten,
-  repositoryPinRequestSchema,
   TASK_LIST_ARCHIVED,
   TASK_SKILLS_INSTALLED,
   type Task,
@@ -977,27 +975,6 @@ export class HostedTaskClient {
         },
       ),
       (changed) => ("failure" in changed ? changed : writtenOf(changed)),
-    );
-  }
-
-  pinRepository(
-    repository: string,
-    pinned: boolean,
-    key?: string,
-  ): Effect.Effect<
-    TaskCallResult<RepositoryPinsWritten, WriteUntaken>,
-    never,
-    HttpClient.HttpClient
-  > {
-    const asked = Result.getOrUndefined(
-      readEither(repositoryPinRequestSchema)({ repository, pinned }),
-    );
-
-    if (asked === undefined) return Effect.succeed(UNTRAVELED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.repositoryPins.set, asked, keyedReading(key)),
-      (pinned) => ("failure" in pinned ? untakenAs(pinned) : succeeded(pinned)),
     );
   }
 

@@ -716,7 +716,6 @@ export function stagedAdminUsers(query: Query, now: number): AdminUserList {
       activeDays: Math.min(windowDays, Math.round((person.activeDays * windowDays) / 30)),
       lastActiveDay: dayKey(lastSeenOf(person, now)),
       lastSeenAt: lastSeenOf(person, now),
-      favorite: person.id === "user-charles",
     })),
   };
 }

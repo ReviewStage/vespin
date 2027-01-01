@@ -37,7 +37,6 @@ import { pageCommentOperations } from "@repo/wire/page-comments";
 import { pullRequestChapterOperations } from "@repo/wire/pull-request-chapters";
 import { pullRequestOperations } from "@repo/wire/pull-requests";
 import { pushDeviceOperations } from "@repo/wire/push-devices";
-import { repositoryPinOperations } from "@repo/wire/repository-pins";
 import { sentOperations } from "@repo/wire/sent";
 import { slackConfigTokenOperations } from "@repo/wire/slack-config-token";
 import { slackManagerAppOperations } from "@repo/wire/slack-manager-app";
@@ -68,7 +67,6 @@ type HostedOperations = OperationTable<
     ...typeof taskFileOperations,
     ...typeof taskFollowerOperations,
     ...typeof taskSectionOperations,
-    ...typeof repositoryPinOperations,
     ...typeof workspaceOperations,
     ...typeof workspaceInvitationOperations,
     ...typeof workspaceEnvironmentOperations,
@@ -125,7 +123,6 @@ export const hostedOperations: HostedOperations = defineOperations([
   ...taskFileOperations,
   ...taskFollowerOperations,
   ...taskSectionOperations,
-  ...repositoryPinOperations,
   ...workspaceOperations,
   ...workspaceInvitationOperations,
   ...workspaceEnvironmentOperations,

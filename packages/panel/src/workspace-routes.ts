@@ -1,15 +1,15 @@
 import { DRAFTS_TAB, type DraftsTab } from "@repo/features/drafts-sent-model";
 import { machineOfFragment } from "@repo/features/link-grammar";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceAutomationsQuery } from "@repo/host/react";
 import { type SettingsView, settingsViewNamed } from "@repo/settings/settings-views";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useAdminView } from "./admin/admin-route.js";
 import type { AdminView } from "./admin/routing.js";
 import { useAutomationsPlace } from "./automations-route.js";
 import { type InboxRoute, useInboxRoute } from "./inbox-route.js";
-import { automationsQuery } from "./live-reads.js";
 import { placeParamsOf } from "./places/place-params.js";
 import { type PersonLanding, useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
 import {
@@ -284,10 +284,9 @@ export function useRoutedViews(): RoutedViews {
       ? undefined
       : workspaceOfSlug(access.workspaces, automations.standingIn)?.id;
 
-  const automationName = useQuery({
-    ...automationsQuery(automationsOf),
-    select: (listed) => listed.find((each) => each.id === editing?.automationId)?.name,
-  }).data;
+  const automationName = heldValue(useRead(workspaceAutomationsQuery(automationsOf)))?.find(
+    (each) => each.id === editing?.automationId,
+  )?.name;
 
   return {
     board: open,

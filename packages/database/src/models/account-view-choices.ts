@@ -3,8 +3,8 @@ import {
   type ViewChoiceKey,
   type ViewChoiceWritten,
 } from "@repo/features/view-choice-wire";
-import { type WireValue, WireValueSchema } from "@repo/wire";
-import { and, eq, isNull, type SQL } from "drizzle-orm";
+import type { WireValue } from "@repo/wire";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -15,7 +15,8 @@ import {
 } from "../core/query.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
-import { accountViewChoice } from "../schemas/account-view-choice.js";
+import { jsonMerged, StoredViewChoiceSchema } from "../preferences-json.js";
+import { user } from "../schemas/auth.js";
 import { isWorkspaceMember } from "./workspace-store.js";
 
 type ViewChoiceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -33,43 +34,38 @@ const PlaceSchema = Schema.Struct({
   organizationId: Schema.NullOr(Schema.String),
 });
 
-function placed({ userId, key, organizationId }: typeof PlaceSchema.Type): SQL | undefined {
-  return and(
-    eq(accountViewChoice.userId, userId),
-    eq(accountViewChoice.key, key),
-    organizationId === null
-      ? isNull(accountViewChoice.organizationId)
-      : eq(accountViewChoice.organizationId, organizationId),
-  );
+function choicesPath(organizationId: string | null): readonly string[] {
+  return organizationId === null
+    ? ["viewChoices", "account"]
+    : ["viewChoices", "workspaces", organizationId];
 }
 
-const updateChoice = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...PlaceSchema.fields, value: WireValueSchema, now: Schema.Date }),
-  Result: TxidRowSchema,
-  execute: ({ value, now, ...place }) =>
-    Database.use((db) =>
-      db
-        .update(accountViewChoice)
-        .set({ value, updatedAt: now })
-        .where(placed(place))
-        .returning(TXID_RETURNING),
-    ),
-});
+function pathArray(path: readonly string[]): SQL {
+  return sql`array[${sql.join(
+    path.map((step) => sql`${step}`),
+    sql`, `,
+  )}]::text[]`;
+}
 
-const insertChoice = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    ...PlaceSchema.fields,
-    id: Schema.String,
-    value: WireValueSchema,
-    now: Schema.Date,
-  }),
+function preferencesWithout(path: readonly string[]): SQL {
+  return sql`${user.preferences} #- ${pathArray(path)}`;
+}
+
+function preferencesHold(path: readonly string[]): SQL {
+  return sql`${user.preferences} #> ${pathArray(path)} is not null`;
+}
+
+const mergeChoice = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...PlaceSchema.fields, choice: StoredViewChoiceSchema }),
   Result: TxidRowSchema,
-  execute: ({ id, userId, key, organizationId, value, now }) =>
+  execute: ({ userId, key, organizationId, choice }) =>
     Database.use((db) =>
       db
-        .insert(accountViewChoice)
-        .values({ id, userId, key, organizationId, value, updatedAt: now })
-        .onConflictDoNothing()
+        .update(user)
+        .set({
+          preferences: jsonMerged(user.preferences, choicesPath(organizationId), { [key]: choice }),
+        })
+        .where(eq(user.id, userId))
         .returning(TXID_RETURNING),
     ),
 });
@@ -77,10 +73,31 @@ const insertChoice = SqlSchema.findOneOption({
 const deleteChoice = SqlSchema.findOneOption({
   Request: PlaceSchema,
   Result: TxidRowSchema,
-  execute: (place) =>
-    Database.use((db) =>
-      db.delete(accountViewChoice).where(placed(place)).returning(TXID_RETURNING),
-    ),
+  execute: ({ userId, key, organizationId }) => {
+    const path = [...choicesPath(organizationId), key];
+
+    return Database.use((db) =>
+      db
+        .update(user)
+        .set({ preferences: preferencesWithout(path) })
+        .where(and(eq(user.id, userId), preferencesHold(path)))
+        .returning(TXID_RETURNING),
+    );
+  },
+});
+
+export const deleteWorkspaceViewChoices = SqlSchema.void({
+  Request: Schema.String,
+  execute: (organizationId) => {
+    const path = choicesPath(organizationId);
+
+    return Database.use((db) =>
+      db
+        .update(user)
+        .set({ preferences: preferencesWithout(path) })
+        .where(preferencesHold(path)),
+    );
+  },
 });
 
 export function writeViewChoice(
@@ -106,17 +123,9 @@ export function writeViewChoice(
         );
       }
 
-      const now = yield* DateTime.nowAsDate;
-      const written = { ...place, value, now };
+      const updatedAt = yield* DateTime.nowAsDate;
 
-      const kept = yield* updateChoice(written);
-
-      if (Option.isSome(kept)) return kept;
-      const made = yield* insertChoice({ ...written, id });
-
-      if (Option.isSome(made)) return made;
-
-      return yield* updateChoice(written);
+      return yield* mergeChoice({ ...place, choice: { id, value, updatedAt } });
     }),
   );
 }

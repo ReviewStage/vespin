@@ -21,7 +21,7 @@ import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
 import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { readState } from "../schemas/read-state.js";
 import { task } from "../schemas/task.js";
 import { type AttachmentBody, attachmentBodyFields, attachmentBodyOf } from "./attachment-body.js";
 import { findReachableTask, lockOpenDescriptionText } from "./comment-task-reach.js";
@@ -99,7 +99,7 @@ const findMediaCommentCounts = SqlSchema.findAll({
           unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(db.userId))
+        .leftJoin(readState, readerMarkOn(db.userId))
         .where(
           and(
             eq(descriptionCommentThread.taskId, taskId),

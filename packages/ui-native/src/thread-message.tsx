@@ -18,6 +18,7 @@ import { GLYPH } from "./glyph.js";
 import {
   type HeldAct,
   MessageMenu,
+  MessageRowBar,
   MessageWords,
   type PictureOrigin,
   PictureOriginProvider,
@@ -28,6 +29,7 @@ import {
   type MarkdownVideo,
   type MarkdownWordPicture,
 } from "./markdown.js";
+import { markdownMedia } from "./markdown-media-model.js";
 import type { Face } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
@@ -42,12 +44,14 @@ import { NativeText } from "./native-text.js";
 import { Picture } from "./picture.js";
 import { MESSAGE_BLEED, PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { ReactionPillChips } from "./reaction-chips.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { messageHeadHeard } from "./thread-items-model.js";
+import { type RowMedia, VIEWED_KIND } from "./thread-media-model.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -157,7 +161,9 @@ export type ThreadMessage = {
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
+  readonly answeredMedia?: readonly RowMedia[] | undefined;
   readonly held?: ReactNode | undefined;
+  readonly heldMedia?: readonly RowMedia[] | undefined;
   readonly settled?: string | undefined;
   readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
@@ -328,6 +334,7 @@ export type MessageParts = Pick<
   ThreadMessage,
   | "stamp"
   | "answered"
+  | "answeredMedia"
   | "values"
   | "words"
   | "typed"
@@ -477,6 +484,51 @@ export function messageOrigin({ writer, at }: Pick<ThreadMessage, "writer" | "at
   };
 }
 
+function carriedMedia(media: ThreadMedia): readonly RowMedia[] {
+  switch (media.kind) {
+    case THREAD_MEDIA.PICTURE: {
+      const { source, alt, caption } = media;
+
+      return [{ kind: VIEWED_KIND.PICTURE, source, name: alt, caption }];
+    }
+
+    case THREAD_MEDIA.VIDEO:
+      return [{ kind: VIEWED_KIND.VIDEO, source: media.source, name: media.label }];
+    case THREAD_MEDIA.AUDIO:
+    case THREAD_MEDIA.FILE:
+      return [];
+  }
+}
+
+export function messageMedia(
+  message: Pick<
+    ThreadMessage,
+    "answeredMedia" | "heldMedia" | "media" | "words" | "typed" | "wordPictures" | "wordPicture"
+  >,
+  drawing: Pick<ThreadDrawing, "repository" | "githubWords" | "pictureSource" | "videoAt">,
+): readonly RowMedia[] {
+  return [
+    ...(message.answeredMedia ?? []),
+    ...message.media.flatMap(carriedMedia),
+    ...markdownMedia(
+      message.words,
+      {
+        repository: drawing.repository ?? null,
+        typed: message.typed,
+        quoteLines: true,
+        githubWords: drawing.githubWords,
+        pictures: message.wordPictures,
+      },
+      {
+        pictureSource: drawing.pictureSource,
+        videoAt: drawing.videoAt,
+        wordPicture: message.wordPicture,
+      },
+    ),
+    ...(message.heldMedia ?? []),
+  ];
+}
+
 export function ThreadMessageRow({
   message,
   opens,
@@ -492,62 +544,86 @@ export function ThreadMessageRow({
   useAgeWhile(message.at, true);
   const { writer, undelivered, made = [], reactions = [] } = message;
   const { workspaceStepOf } = drawing;
+  const [selecting, setSelecting] = useRecycledRowState(false);
 
   return (
-    <MessageRow
-      name={writer.name}
-      heard={messageHeadHeard(message, Date.now())}
-      face={<WriterFace writer={writer} />}
-      opens={opens}
-      gap={0}
-      stamp={sinceText(message.at, Date.now())}
-      mark={message.pending === true ? <NativePendingTag /> : undefined}
-      via={writer.agent ? undefined : writer.via}
-      settled={message.settles}
-      waiting={undelivered === undefined ? message.waiting : undefined}
-      reminded={message.reminded}
-      onOpenSender={writer.onOpen}
-      senderTestId={WRITER_ID}
+    <MessageRowBar
+      words={message.words}
+      at={message.at}
+      link={message.link}
+      more={message.more ?? []}
+      groups={message.menu ?? []}
+      undelivered={undelivered}
+      selecting={selecting}
+      onSelectText={() => setSelecting(true)}
     >
-      <MessageMenu
-        words={message.words}
-        at={message.at}
-        link={message.link}
-        more={message.more}
-        groups={message.menu}
-        width={width}
-        undelivered={undelivered}
-        foot={
-          undelivered === undefined ? undefined : (
-            <View style={styles.undelivered}>
-              <NativeUndeliveredMark line={undelivered} />
-            </View>
-          )
-        }
+      <MessageRow
+        name={writer.name}
+        heard={messageHeadHeard(message, Date.now())}
+        face={<WriterFace writer={writer} />}
+        opens={opens}
+        gap={0}
+        stamp={sinceText(message.at, Date.now())}
+        mark={message.pending === true ? <NativePendingTag /> : undefined}
+        via={writer.agent ? undefined : writer.via}
+        settled={message.settles}
+        waiting={undelivered === undefined ? message.waiting : undefined}
+        reminded={message.reminded}
+        onOpenSender={writer.onOpen}
+        senderTestId={WRITER_ID}
       >
-        <View style={styles.said}>
-          <MessageAnswer message={message} />
-          <PictureOriginProvider origin={messageOrigin(message)}>
-            <MessageBody message={message} drawing={drawing} width={width} bleed={MESSAGE_BLEED} />
-          </PictureOriginProvider>
-          {message.held}
-          {message.settled === undefined ? null : (
-            <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
-          )}
-          {message.edited === true ? (
-            <NativeText style={[styles.edited, { color: colors.TEXT_MUTED }]}>
-              {EDITED_WORDS}
-            </NativeText>
-          ) : null}
-        </View>
-      </MessageMenu>
-      <ReactionPillChips pills={reactions} />
-      {made.length === 0 || workspaceStepOf === undefined ? null : (
-        <ReplayPrivate>
-          <MessageMadeChips made={made} stepOf={workspaceStepOf} onOpenLink={drawing.onOpenLink} />
-        </ReplayPrivate>
-      )}
-    </MessageRow>
+        <MessageMenu
+          words={message.words}
+          at={message.at}
+          link={message.link}
+          more={message.more}
+          groups={message.menu}
+          width={width}
+          undelivered={undelivered}
+          piece={{ on: selecting, set: setSelecting }}
+          foot={
+            undelivered === undefined ? undefined : (
+              <View style={styles.undelivered}>
+                <NativeUndeliveredMark line={undelivered} />
+              </View>
+            )
+          }
+        >
+          <View style={styles.said}>
+            <MessageAnswer message={message} />
+            <PictureOriginProvider origin={messageOrigin(message)}>
+              <MessageBody
+                message={message}
+                drawing={drawing}
+                width={width}
+                bleed={MESSAGE_BLEED}
+              />
+            </PictureOriginProvider>
+            {message.held === undefined ? null : <OwnPresses>{message.held}</OwnPresses>}
+            {message.settled === undefined ? null : (
+              <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+            )}
+            {message.edited === true ? (
+              <NativeText style={[styles.edited, { color: colors.TEXT_MUTED }]}>
+                {EDITED_WORDS}
+              </NativeText>
+            ) : null}
+          </View>
+        </MessageMenu>
+        <ReactionPillChips pills={reactions} />
+        {made.length === 0 || workspaceStepOf === undefined ? null : (
+          <OwnPresses>
+            <ReplayPrivate>
+              <MessageMadeChips
+                made={made}
+                stepOf={workspaceStepOf}
+                onOpenLink={drawing.onOpenLink}
+              />
+            </ReplayPrivate>
+          </OwnPresses>
+        )}
+      </MessageRow>
+    </MessageRowBar>
   );
 }
 

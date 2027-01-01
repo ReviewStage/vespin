@@ -4,10 +4,9 @@ import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
-import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -73,11 +72,7 @@ test("the message an agent was started from is found in the device's chat and th
 
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
   await settleQueries();
 

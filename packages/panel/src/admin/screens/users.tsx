@@ -19,19 +19,14 @@ import {
   Text,
 } from "@repo/ui";
 import { ACCOUNTS_SORT_KEY, type AccountsDetailColumn } from "@repo/ui/accounts-sort";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ACCOUNTS_TABLE_MIN_WIDTH,
   AccountsTable,
   AccountsTableSkeleton,
 } from "../accounts-table/accounts-table.js";
 import { useAdminDoors } from "../admin-doors.js";
-import {
-  adminUsersQuery,
-  useAdminRead,
-  useAdminSignOut,
-  useFavoriteMutation,
-} from "../admin-queries.js";
+import { adminUsersQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -86,20 +81,13 @@ function UsersSections({
   searched,
   windowDays,
   onOpenAccount,
-  onToggleFavorite,
 }: {
   list: AdminUserList | undefined;
   rows: readonly AdminUserListRow[];
   searched: boolean;
   windowDays: number;
   onOpenAccount: (id: string) => void;
-  onToggleFavorite: (id: string, favorite: boolean) => void;
 }): React.JSX.Element {
-  const favorite = useMemo(
-    () => ({ starred: (row: AdminUserListRow) => row.favorite, onToggle: onToggleFavorite }),
-    [onToggleFavorite],
-  );
-
   const roster = {
     windowDays: list?.windowDays ?? windowDays,
     minWidth: ACCOUNTS_TABLE_MIN_WIDTH.ROSTER,
@@ -107,7 +95,6 @@ function UsersSections({
     detailColumns: ROSTER_DETAIL_COLUMNS,
     trailingColumns: ROSTER_TRAILING_COLUMNS,
     sortable: true,
-    favorite,
   };
 
   const truncatedTo =
@@ -148,7 +135,7 @@ export function UsersScreen({
   AdminWindowChoice & {
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
-  const { reads, address } = useAdminDoors();
+  const { address } = useAdminDoors();
   const [query, setQuery] = useState(() => address?.search() ?? "");
 
   const changeQuery = (typed: string) => {
@@ -163,11 +150,6 @@ export function UsersScreen({
   const { read, gate } = useAdminRead((reads) => adminUsersQuery(reads, asked));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
-
-  const favorite = useFavoriteMutation(reads);
-
-  const toggleFavorite = (id: string, starred: boolean) =>
-    favorite.mutate({ id, favorite: starred });
 
   const page = (
     content: Pick<
@@ -225,7 +207,6 @@ export function UsersScreen({
               searched={false}
               windowDays={windowDays}
               onOpenAccount={onOpenAccount}
-              onToggleFavorite={toggleFavorite}
             />
           </PageSections>
         ),
@@ -257,7 +238,6 @@ export function UsersScreen({
             searched={tokens.length > 0 || list.search !== undefined}
             windowDays={windowDays}
             onOpenAccount={onOpenAccount}
-            onToggleFavorite={toggleFavorite}
           />,
         ),
       });

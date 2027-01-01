@@ -16,6 +16,7 @@ import {
   type AgentSummary,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import type { BillingTokensAnswer } from "@repo/features/billing-wire";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   INTEGRATION_PROVIDER,
@@ -34,7 +35,9 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { KeptPane } from "@repo/ui";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { MANAGER_BACKGROUND_KIND, MANAGER_PHOTO_REFUSAL } from "@repo/wire/agents";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
@@ -45,6 +48,7 @@ import type { AgentActAnswer } from "../act.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
+import { OpenSettingsProvider } from "../open-settings.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
@@ -535,6 +539,8 @@ test("a manager's photo is previewed from its own route and deleted only once co
       "data:image/webp;base64,AAAA",
     ),
   );
+  expect(document.querySelector<HTMLElement>(".ph-mask img")?.style.filter).toBe("");
+  expect(document.querySelector(".ph-mask")?.parentElement?.children).toHaveLength(1);
   expect(sent).toEqual([
     {
       kind: ACT_KIND.AGENTS_PICTURE,
@@ -1164,4 +1170,128 @@ test("a Manager's settings change its permission mode among those its harness ta
 
   draw({});
   expect(permissionsField()).toBeNull();
+});
+
+function managerTokens(managerAgentId: string | undefined, chatOnly: boolean): BillingTokensAnswer {
+  const tokens = chatOnly ? 400_000 : 2_400_000;
+
+  return {
+    month: "2026-12",
+    from: "2026-11-08",
+    to: "2026-12-07",
+    months: ["2026-12"],
+    generatedAt: Date.parse("2026-12-07T15:00:00Z"),
+    days: [
+      { day: "2026-12-07", userId: "user-reader", model: "anthropic/claude-opus-5.5", tokens },
+    ],
+    repositories: [],
+    agents: [],
+    rows: [],
+    managers:
+      managerAgentId !== MANAGER.id
+        ? []
+        : [
+            {
+              agentId: MANAGER.id,
+              title: MANAGER.title,
+              userId: "user-reader",
+              agents: chatOnly ? 1 : 8,
+              inputTokens: tokens,
+              outputTokens: 0,
+              cachedInputTokens: 0,
+              unpricedTokens: chatOnly ? 0 : 300_000,
+              listPriceMicroUsd: chatOnly ? 1_200_000 : 7_830_000,
+            },
+          ],
+  };
+}
+
+test("a Manager's Usage settings show the reader's own last 30 days, masked, with or without its agents, and open them in Settings", async () => {
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> =>
+      Promise.resolve(
+        request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: managerTokens(
+                request.payload.managerAgentId,
+                request.payload.includeAgents === false,
+              ),
+            }
+          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
+  });
+
+  const member: Workspace = {
+    id: MANAGER_PAGE.workspaceId,
+    name: "Acme",
+    role: WORKSPACE_ROLE.MEMBER,
+    github: null,
+  };
+
+  handState(
+    {},
+    {
+      tasks: {
+        ...stateWith({}, {}).tasks,
+        workspaces: [member],
+        workspacesStatus: TASKS_READ.READY,
+      },
+    },
+  );
+
+  const opened = vi.fn();
+  const onClose = vi.fn();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(
+          OpenSettingsProvider,
+          { value: opened },
+          createElement(ManagerSettingsBody, {
+            agent: MANAGER,
+            agents: AGENTS,
+            acts: ACTS,
+            section: MANAGER_SETTINGS_SECTION.USAGE,
+            onClose,
+            page: settingsPage(""),
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const included = "2.4M tokens · ~$7.83 · 300K unpriced";
+  await vi.waitFor(() => expect(document.body.textContent).toContain(included));
+  expect(document.body.textContent).toContain("Your last 30 days");
+  expect(document.body.textContent).toContain(
+    "Counts this manager's chat and the agents it started.",
+  );
+
+  const totals = [...document.querySelectorAll("*")].findLast(
+    (each) => each.textContent === included,
+  );
+
+  expect(totals?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+
+  const toggle = document.querySelector<HTMLElement>(
+    '[role="switch"][aria-label="Include agents"]',
+  );
+
+  expect(toggle?.getAttribute("aria-checked")).toBe("true");
+  act(() => toggle?.click());
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain("400K tokens · ~$1.20"));
+  expect(document.body.textContent).toContain("Counts this manager's chat only.");
+  expect(document.body.textContent).not.toContain(included);
+
+  act(() => buttonNamed("Open in Settings")?.click());
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(opened).toHaveBeenCalledWith({
+    page: SETTINGS_VIEW.USAGE,
+    workspaceId: MANAGER_PAGE.workspaceId,
+    usageManager: { agentId: MANAGER.id, title: MANAGER.title },
+  });
 });

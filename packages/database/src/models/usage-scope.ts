@@ -13,6 +13,7 @@ import { agentVisibleTo, agentWithheldFrom } from "./workspace-store.js";
 export const UsageScopeSchema = Schema.Struct({
   member: Schema.NullOr(Schema.String),
   managerId: Schema.NullOr(Schema.String),
+  includeAgents: Schema.Boolean,
 });
 
 export type UsageScope = typeof UsageScopeSchema.Type;
@@ -25,12 +26,20 @@ export const JOINS_USAGE_MANAGER = and(
   sql`${usageManager.id} = case when ${agentTable.kind} = ${AGENT_KIND.MANAGER} then ${agentTable.id} else ${agentTable.startedByAgentId} end`,
 );
 
-function underManager(viewer: WorkspaceDatabase, managerId: string): SQL | undefined {
+function underManager(
+  viewer: WorkspaceDatabase,
+  managerId: string,
+  includeAgents: boolean,
+): SQL | undefined {
+  const itself = and(eq(agentTable.id, managerId), eq(agentTable.kind, AGENT_KIND.MANAGER));
+
   return and(
-    or(
-      and(eq(agentTable.id, managerId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
-      and(eq(agentTable.startedByAgentId, managerId), ne(agentTable.kind, AGENT_KIND.MANAGER)),
-    ),
+    includeAgents
+      ? or(
+          itself,
+          and(eq(agentTable.startedByAgentId, managerId), ne(agentTable.kind, AGENT_KIND.MANAGER)),
+        )
+      : itself,
     not(agentWithheldFrom(viewer)),
   );
 }
@@ -39,7 +48,9 @@ export function agentsInUsageScope(viewer: WorkspaceDatabase, scope: UsageScope)
   return and(
     eq(agentTable.organizationId, viewer.workspace.id),
     scope.member === null ? undefined : eq(agentTable.userId, scope.member),
-    scope.managerId === null ? undefined : underManager(viewer, scope.managerId),
+    scope.managerId === null
+      ? undefined
+      : underManager(viewer, scope.managerId, scope.includeAgents),
   );
 }
 

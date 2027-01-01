@@ -88,15 +88,25 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation, Struct } from "effect";
+import {
+  Data,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Schema,
+  SchemaTransformation,
+  Struct,
+} from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { Redis } from "../core/redis.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
-import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
+import { CURRENT_TXID } from "../core/txid.js";
 import {
-  agentDelegationTable,
   agentTable,
   type StoredAgentStep,
   type StoredArchive,
@@ -105,7 +115,6 @@ import {
   type StoredPullRequest,
   type StoredStartedFrom,
 } from "../schemas/agent.js";
-import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { attachment } from "../schemas/attachment.js";
@@ -118,12 +127,14 @@ import { task } from "../schemas/task.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
+  ConversationDelegationSchema,
   type ConversationRuntime,
   MANAGER_MEMBER_ROLE,
   MESSAGE_SENDER,
   messageSenderSchema,
   NATIVE_RUNTIMES,
 } from "../storage-vocabulary.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
@@ -133,9 +144,15 @@ import {
   storedAttachmentColumns,
 } from "./attachment-body.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
+import {
+  deletingCommentThreads,
+  threadsInAgentInbox,
+  threadsInConversations,
+} from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import type { ServedPicture } from "./conversation-pictures.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { deleteFollowers } from "./follower-rows.js";
 import {
   HANDED_SWITCH_KEY,
   keptSwitchKeys,
@@ -143,6 +160,7 @@ import {
   switchPendingSql,
 } from "./handed-switch.js";
 import { AGENT_HOME_BRANCH, AGENT_HOME_REPOSITORY } from "./home-repository.js";
+import { deletingInboxItems } from "./inbox-item-delete.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
 import { openToEveryone } from "./manager-everyone-store.js";
 import { pickManagerFace } from "./manager-faces.js";
@@ -162,8 +180,11 @@ import {
   PRIMARY_POSITION,
   PRIMARY_REPOSITORY,
 } from "./primary-repository.js";
+import { deleteReadStateForAgents } from "./read-state.js";
+import { deleteSectionEntries } from "./section-entry-rows.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import { startedTurn } from "./turn-standing.js";
+import { deletePinsOn, writePin } from "./user-pin-store.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
@@ -1621,6 +1642,43 @@ const updateAgentStep = SqlSchema.void({
     ),
 });
 
+const LIVE_STEP_TTL = Duration.days(7);
+
+type LiveStepOwner = Pick<Agent, "id" | "userId">;
+
+const liveStepKey = ({ id, userId }: LiveStepOwner) => `agent-live-step:${userId}:${id}`;
+
+const decodeLiveStep = Schema.decodeUnknownEffect(Schema.NullOr(AgentStepColumnSchema));
+
+const findLiveStep = (agent: LiveStepOwner) =>
+  Effect.gen(function* () {
+    const { use } = yield* Redis;
+    const kept = yield* use((client) => client.get(liveStepKey(agent)));
+
+    return yield* decodeLiveStep(kept);
+  });
+
+const newestStep = (agent: LiveStepOwner, kept: StoredAgentStep | null) =>
+  findLiveStep(agent).pipe(
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`an agent's live step could not be read: ${failure._tag}`), null),
+    ),
+    Effect.map((live) => (live === null || (kept !== null && kept.at > live.at) ? kept : live)),
+  );
+
+const findOwnedStep = (db: ScopedDatabase) =>
+  findRowOption({
+    Request: Schema.String,
+    decode: { lastStep: Schema.NullOr(AgentStepColumnSchema) },
+    execute: (agentId) =>
+      db
+        .selectAgents(
+          { ownerId: agentTable.userId, lastStep: agentTable.lastStep },
+          ownedAgent(agentId),
+        )
+        .limit(1),
+  });
+
 const updateAgentCompaction = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, at: Schema.Date }),
   execute: ({ userId, agentId, at }) =>
@@ -1640,6 +1698,7 @@ const findAgentContext = findRowOption({
     Database.use((db) =>
       db
         .select({
+          ownerId: agentTable.userId,
           model: agentTable.model,
           contextWindow: agentTable.contextWindow,
           lastStep: agentTable.lastStep,
@@ -2585,52 +2644,6 @@ const findVisibleAgentsByIdPrefix = findRows({
     ),
 });
 
-const insertAgentPin = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, now: Schema.Date }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(agentPin)
-        .values({ userId, agentId: agentId, pinnedAt: now })
-        .onConflictDoNothing()
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const placeAgentPin = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    agentId: Schema.String,
-    position: Schema.String,
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, position, now }) =>
-    Database.use((db) =>
-      db
-        .insert(agentPin)
-        .values({ userId, agentId: agentId, position, pinnedAt: now })
-        .onConflictDoUpdate({
-          target: [agentPin.userId, agentPin.agentId],
-          set: { position },
-        })
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const deleteAgentPin = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentPin)
-        .where(and(eq(agentPin.userId, userId), eq(agentPin.agentId, agentId)))
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
 const AGENT_HEADER_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -2709,12 +2722,6 @@ const deleteReachedAgentRow = SqlSchema.findAll({
     db
       .deleteAgents(eq(agentTable.id, agentId))
       .returning({ conversationId: agentTable.conversationId, txid: CURRENT_TXID }),
-});
-
-const deleteConversationRow = SqlSchema.void({
-  Request: Schema.String,
-  execute: (conversationId) =>
-    Database.use((db) => db.delete(conversations).where(eq(conversations.id, conversationId))),
 });
 
 export function createAgent(
@@ -2855,10 +2862,17 @@ export function createAgent(
 export function discardAgent(userId: string, agentId: string): AgentStoreEffect<boolean> {
   return deletingAttachments(
     Effect.gen(function* () {
-      const [deleted] = yield* deleteAgentRow({ userId, agentId });
+      const [deleted] = yield* deletingCommentThreads(
+        threadsInAgentInbox({ id: agentId }),
+        deletingInboxItems(eq(inboxItem.agentId, agentId), deleteAgentRow({ userId, agentId })),
+      );
 
       if (deleted === undefined) return false;
-      yield* deleteConversationRow(deleted.conversationId);
+      yield* deleteSectionEntries({ agentIds: [agentId] });
+      yield* deleteFollowers({ agentIds: [agentId] });
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
+      yield* deleteReadStateForAgents([agentId]);
+      yield* deleteConversations([deleted.conversationId]);
 
       return true;
     }),
@@ -2898,9 +2912,22 @@ export function deleteAgent<R = never>(
 
       if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
       yield* guard.beforeDelete([agent.value.conversationId]);
-      const [deleted] = yield* deletingAttachments(deleteReachedAgentRow({ db, agentId }));
+
+      const [deleted] = yield* deletingAttachments(
+        deletingCommentThreads(
+          threadsInConversations([agent.value.conversationId]),
+          deletingInboxItems(
+            eq(inboxItem.agentId, agentId),
+            deleteReachedAgentRow({ db, agentId }),
+          ),
+        ),
+      );
 
       if (deleted === undefined) return Option.none();
+      yield* deleteSectionEntries({ agentIds: [agentId] });
+      yield* deleteFollowers({ agentIds: [agentId] });
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
+      yield* deleteReadStateForAgents([agentId]);
       yield* deleteConversations([deleted.conversationId]);
 
       return Option.some({ txid: deleted.txid });
@@ -3779,11 +3806,7 @@ export function pinAgentCommitted(
     if (Option.isNone(found)) return Option.none();
     const now = yield* DateTime.nowAsDate;
 
-    const written = !pinned
-      ? yield* deleteAgentPin({ userId: db.userId, agentId })
-      : position === undefined
-        ? yield* insertAgentPin({ userId: db.userId, agentId, now })
-        : yield* placeAgentPin({ userId: db.userId, agentId, position, now });
+    const written = yield* writePin(db, USER_PIN_TARGET.AGENT, agentId, { pinned, position, now });
 
     const txid = Option.getOrUndefined(written)?.txid;
 
@@ -4117,6 +4140,27 @@ export function recordAgentStep(
   return updateAgentStep({ userId, agentId, lastStep });
 }
 
+export function recordAgentLiveStep(
+  agent: LiveStepOwner,
+  step: StoredAgentStep,
+): AgentStoreEffect<void> {
+  return Effect.flatMap(Redis, ({ use }) =>
+    use((client) => client.set(liveStepKey(agent), step, { px: Duration.toMillis(LIVE_STEP_TTL) })),
+  ).pipe(Effect.asVoid);
+}
+
+export function keepAgentLiveStep(db: ScopedDatabase, id: string): AgentStoreEffect<void> {
+  return Effect.gen(function* () {
+    const row = yield* findOwnedStep(db)(id);
+
+    if (Option.isNone(row) || row.value.ownerId === null) return;
+    const { ownerId, lastStep } = row.value;
+    const newest = yield* newestStep({ id, userId: ownerId }, lastStep);
+
+    if (newest !== lastStep) yield* db.updateAgents({ lastStep: newest }, ownedAgent(id));
+  });
+}
+
 export function recordAgentCompaction(
   userId: string,
   agentId: string,
@@ -4129,39 +4173,41 @@ export function readAgentContext(
   userId: string,
   agentId: string,
 ): AgentStoreEffect<Option.Option<AgentContextRow>> {
-  return findAgentContext({ userId, agentId });
+  return Effect.gen(function* () {
+    const row = yield* findAgentContext({ userId, agentId });
+
+    if (Option.isNone(row) || row.value.ownerId === null) return row;
+    const { ownerId, lastStep } = row.value;
+
+    return Option.some({
+      ...row.value,
+      lastStep: yield* newestStep({ id: agentId, userId: ownerId }, lastStep),
+    });
+  });
 }
 
 export interface AgentDelegation extends ModelChoice {
   readonly createdAt: Date;
 }
 
-const findDelegation = SqlSchema.findOneOption({
+const findDelegation = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     parentConversationId: Schema.String,
     childConversationId: Schema.String,
   }),
-  Result: Schema.Struct({
-    model: Schema.String,
-    effort: Schema.String,
-    createdAt: InstantColumnSchema,
-  }),
+  decode: { delegation: ConversationDelegationSchema },
   execute: ({ userId, parentConversationId, childConversationId }) =>
     Database.use((db) =>
       db
-        .select({
-          model: agentDelegationTable.model,
-          effort: agentDelegationTable.effort,
-          createdAt: conversations.createdAt,
-        })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .select({ delegation: conversations.delegation, createdAt: conversations.createdAt })
+        .from(conversations)
         .where(
           and(
-            eq(agentDelegationTable.childConversationId, childConversationId),
+            eq(conversations.id, childConversationId),
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
+            isNotNull(conversations.delegation),
           ),
         ),
     ),
@@ -4171,34 +4217,33 @@ export function readDelegation(
   parent: ConversationTarget,
   childConversationId: string,
 ): AgentStoreEffect<Option.Option<AgentDelegation>> {
-  return findDelegation({
-    userId: parent.userId,
-    parentConversationId: parent.conversationId,
-    childConversationId,
-  });
+  return Effect.map(
+    findDelegation({
+      userId: parent.userId,
+      parentConversationId: parent.conversationId,
+      childConversationId,
+    }),
+    Option.map(({ delegation: { model, effort }, createdAt }) => ({ model, effort, createdAt })),
+  );
 }
 
-const findDelegationStarts = SqlSchema.findAll({
+const findDelegationStarts = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     parentConversationId: Schema.String,
     childConversationIds: Schema.Array(Schema.String),
   }),
-  Result: Schema.Struct({ childConversationId: Schema.String, createdAt: InstantColumnSchema }),
   execute: ({ userId, parentConversationId, childConversationIds }) =>
     Database.use((db) =>
       db
-        .select({
-          childConversationId: agentDelegationTable.childConversationId,
-          createdAt: conversations.createdAt,
-        })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .select({ childConversationId: conversations.id, createdAt: conversations.createdAt })
+        .from(conversations)
         .where(
           and(
-            inArray(agentDelegationTable.childConversationId, [...childConversationIds]),
+            inArray(conversations.id, [...childConversationIds]),
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
+            isNotNull(conversations.delegation),
           ),
         ),
     ),
@@ -4408,32 +4453,27 @@ export interface DelegationRecord {
   readonly createdAt: Date;
 }
 
-const findDelegations = SqlSchema.findAll({
+const DELEGATION_CALL_ID = sql<string>`${conversations.delegation} ->> 'callId'`;
+
+const findDelegations = findRows({
   Request: Schema.Struct({ userId: Schema.String, parentConversationId: Schema.String }),
-  Result: Schema.Struct({
-    callId: Schema.String,
-    childConversationId: Schema.String,
-    model: Schema.String,
-    effort: Schema.String,
-    createdAt: InstantColumnSchema,
-  }),
+  decode: {
+    delegation: Schema.Struct({ ...ConversationDelegationSchema.fields, callId: Schema.String }),
+  },
   execute: ({ userId, parentConversationId }) =>
     Database.use((db) =>
       db
         .select({
-          callId: agentDelegationTable.callId,
-          childConversationId: agentDelegationTable.childConversationId,
-          model: agentDelegationTable.model,
-          effort: agentDelegationTable.effort,
+          childConversationId: conversations.id,
+          delegation: conversations.delegation,
           createdAt: conversations.createdAt,
         })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .from(conversations)
         .where(
           and(
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
-            isNotNull(agentDelegationTable.callId),
+            isNotNull(DELEGATION_CALL_ID),
           ),
         )
         .orderBy(asc(conversations.createdAt)),
@@ -4443,7 +4483,10 @@ const findDelegations = SqlSchema.findAll({
 export function delegationsOf(
   parent: ConversationTarget,
 ): AgentStoreEffect<readonly DelegationRecord[]> {
-  return findDelegations({ userId: parent.userId, parentConversationId: parent.conversationId });
+  return Effect.map(
+    findDelegations({ userId: parent.userId, parentConversationId: parent.conversationId }),
+    (rows) => rows.map(({ delegation, ...row }) => ({ ...row, ...delegation })),
+  );
 }
 
 const findDelegationTitles = SqlSchema.findAll({
@@ -4452,14 +4495,13 @@ const findDelegationTitles = SqlSchema.findAll({
   execute: ({ userId, parentConversationId }) =>
     Database.use((db) =>
       db
-        .select({ callId: agentDelegationTable.callId, title: conversations.title })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .select({ callId: DELEGATION_CALL_ID, title: conversations.title })
+        .from(conversations)
         .where(
           and(
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
-            isNotNull(agentDelegationTable.callId),
+            isNotNull(DELEGATION_CALL_ID),
             isNotNull(conversations.title),
           ),
         )

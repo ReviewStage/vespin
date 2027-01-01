@@ -18,15 +18,7 @@ import {
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Match } from "effect";
-import {
-  type MouseEvent,
-  type ReactNode,
-  type Ref,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import {
   Table,
   TableBody,
@@ -39,7 +31,7 @@ import { SORT_DIRECTION } from "../../sort-direction.js";
 import { CARD_PADDING, Card } from "../card/card.js";
 import { Inline, JUSTIFY } from "../layout/layout.js";
 import { usePageScroll } from "../page-frame/page-scroll.js";
-import { SKELETON_KIND, Skeleton } from "../skeleton/skeleton.js";
+import { Skeleton } from "../skeleton/skeleton.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { sizeWhileShown } from "../virtual-rows/virtual-rows.js";
 import { SortHeading } from "./sort-heading.js";
@@ -50,7 +42,6 @@ export const DATA_TABLE_COLUMN_KIND = {
   TEXT: "text",
   PROSE: "prose",
   NUMERIC: "numeric",
-  MARK: "mark",
 } as const;
 
 type DataTableColumnKind = (typeof DATA_TABLE_COLUMN_KIND)[keyof typeof DATA_TABLE_COLUMN_KIND];
@@ -88,7 +79,7 @@ export const createDataTableColumnHelper = createAppColumnHelper;
 export type DataTableColumns<Row extends RowData> = TableOptions<DataTableFeatures, Row>["columns"];
 
 const CELL_KIND =
-  "data-[kind=numeric]:text-end data-[kind=numeric]:tabular-nums data-[kind=mark]:w-0 data-[kind=mark]:pe-0 data-[kind=prose]:w-full data-[kind=prose]:min-w-data-table-prose data-[kind=prose]:whitespace-normal data-[kind=prose]:wrap-break-word";
+  "data-[kind=numeric]:text-end data-[kind=numeric]:tabular-nums data-[kind=prose]:w-full data-[kind=prose]:min-w-data-table-prose data-[kind=prose]:whitespace-normal data-[kind=prose]:wrap-break-word";
 
 const TABLE_MIN_WIDTH =
   "data-[min-width=narrow]:min-w-data-table-narrow data-[min-width=medium]:min-w-data-table-medium data-[min-width=wide]:min-w-data-table-wide";
@@ -134,16 +125,6 @@ function DataTableHeading<Row extends RowData>({
   header: Header<DataTableFeatures, Row, unknown>;
 }): React.JSX.Element {
   const kind = columnKind(header.column);
-
-  if (kind === DATA_TABLE_COLUMN_KIND.MARK) {
-    return (
-      <TableHead className={CELL_KIND} data-kind={kind}>
-        <span className="ui-visually-hidden">
-          <FlexRender header={header} />
-        </span>
-      </TableHead>
-    );
-  }
 
   const sorted = header.column.getIsSorted();
 
@@ -233,7 +214,6 @@ export function DataTable<Row extends RowData>({
   empty,
   minWidth = DATA_TABLE_MIN_WIDTH.CONTENT,
   initialSorting = NO_SORTING,
-  leadingSorting = NO_SORTING,
   onSortingChange,
   onRowPress,
 }: {
@@ -244,12 +224,10 @@ export function DataTable<Row extends RowData>({
   empty: ReactNode;
   minWidth?: DataTableMinWidth;
   initialSorting?: SortingState | undefined;
-  leadingSorting?: SortingState | undefined;
   onSortingChange?: ((sorting: SortingState) => void) | undefined;
   onRowPress?: ((row: Row) => void) | undefined;
 }): React.JSX.Element {
-  const [chosen, setChosen] = useState<SortingState>(initialSorting);
-  const sorting = useMemo(() => [...leadingSorting, ...chosen], [leadingSorting, chosen]);
+  const [sorting, setSorting] = useState<SortingState>(initialSorting);
 
   const table = useAppTable({
     columns,
@@ -257,11 +235,9 @@ export function DataTable<Row extends RowData>({
     getRowId,
     state: { sorting },
     onSortingChange: (updater: Updater<SortingState>) => {
-      const next = functionalUpdate(updater, sorting).filter(
-        (sort) => !leadingSorting.some((leading) => leading.id === sort.id),
-      );
+      const next = functionalUpdate(updater, sorting);
 
-      setChosen(next);
+      setSorting(next);
       onSortingChange?.(next);
     },
   });
@@ -431,8 +407,6 @@ function DataTableCellSkeleton({ kind }: { kind: DataTableColumnKind }): React.J
           <Skeleton width={SKELETON_FIGURE_WIDTH} />
         </Inline>
       );
-    case DATA_TABLE_COLUMN_KIND.MARK:
-      return <Skeleton kind={SKELETON_KIND.CIRCLE} />;
     default:
       return <Skeleton width={SKELETON_TEXT_WIDTH} />;
   }

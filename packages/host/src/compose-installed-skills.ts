@@ -243,10 +243,12 @@ function composed(
     ),
     INSTALLED_SKILLS_FOLLOW: {
       hold: ({ workspaceId }) => skills.hold(workspaceId),
+      live: ({ workspaceId }) => skills.live(workspaceId),
       retry: ({ workspaceId }) => skills.retry(workspaceId),
     },
     INSTALLED_SKILL_CONTENT_FOLLOW: {
       hold: (key) => contents.hold(new SkillContentKey(key)),
+      live: (key) => contents.live(new SkillContentKey(key)),
       retry: (key) => contents.retry(new SkillContentKey(key)),
     },
   };

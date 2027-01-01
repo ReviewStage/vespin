@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -14,14 +14,13 @@ import { MESSAGE_SEARCH_SORT, messageSearchWords } from "@repo/features/message-
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, inArray } from "drizzle-orm";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Exit, Option, Redacted, Result, Schema, Stream } from "effect";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
-import { agentEnvironmentVariable } from "../../schemas/agent-environment-variable.js";
-import { agentFollower } from "../../schemas/agent-follower.js";
 import { member, user } from "../../schemas/auth.js";
 import { automation, automationRun } from "../../schemas/automation.js";
+import { follower } from "../../schemas/follower.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { managerEveryone } from "../../schemas/manager-everyone.js";
@@ -29,10 +28,10 @@ import { managerMember } from "../../schemas/manager-member.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task as taskTable } from "../../schemas/task.js";
 import { taskBlock } from "../../schemas/task-block.js";
-import { taskFollower } from "../../schemas/task-follower.js";
 import { taskPageVersion } from "../../schemas/task-page.js";
+import { workspaceEnvironmentVariable } from "../../schemas/workspace-environment-variable.js";
 import { SHORTLIST_SUBJECT } from "../../shortlist-vocabulary.js";
-import { MANAGER_MEMBER_ROLE } from "../../storage-vocabulary.js";
+import { FOLLOWER_TARGET, MANAGER_MEMBER_ROLE } from "../../storage-vocabulary.js";
 import { SyncListener } from "../../sync/listener.js";
 import { SyncNotificationSchema, TOPIC } from "../../sync/notification.js";
 import {
@@ -91,6 +90,8 @@ import {
 } from "../manager-member-store.js";
 import { searchMessages } from "../message-search.js";
 import { removeWorkspaceMember } from "../organization-store.js";
+import { parseKeyRing, sealWorkspaceVariable } from "../provider-key-seal.js";
+import { listEveryWorkspaceVariable, rewrapWorkspaceVariableRow } from "../sealed-secret-rows.js";
 import {
   createShortlistItem,
   listShortlist,
@@ -104,6 +105,13 @@ import { readTaskCounts } from "../task-counts.js";
 import { listTaskFollowers } from "../task-follower-store.js";
 import { readPageById, writePage } from "../task-pages.js";
 import { listTaskOutlines, listTasks, readTask, setTaskParent } from "../task-store.js";
+import {
+  listWorkspaceVariables,
+  openWorkspaceConfigsFor,
+  openWorkspaceEnvironmentNamingSecrets,
+  removeWorkspaceVariable,
+  setWorkspaceVariables,
+} from "../workspace-environment-store.js";
 import { itemVisibleTo, visibleManagerIds } from "../workspace-store.js";
 
 const SECRET_WORD = "zanzibar";
@@ -176,9 +184,9 @@ const storedNames = (managerId: string) =>
   Effect.map(
     Database.use((db) =>
       db
-        .select({ name: agentEnvironmentVariable.name })
-        .from(agentEnvironmentVariable)
-        .where(eq(agentEnvironmentVariable.agentId, managerId)),
+        .select({ name: workspaceEnvironmentVariable.name })
+        .from(workspaceEnvironmentVariable)
+        .where(eq(workspaceEnvironmentVariable.agentId, managerId)),
     ),
     (rows) => rows.map(({ name }) => name),
   );
@@ -465,7 +473,11 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const { db, manager, creator, invited, others, task } = yield* openPrivateWork;
           yield* updateTask(creator, task.id, { assigneeId: invited });
-          yield* db.insert(agentFollower).values({ agentId: manager.id, userId: invited });
+          yield* db.insert(follower).values({
+            targetKind: FOLLOWER_TARGET.AGENT,
+            targetId: manager.id,
+            userId: invited,
+          });
 
           for (const userId of others) {
             expect(
@@ -486,12 +498,7 @@ it.layer(getTestDB())(
               .from(taskTable)
               .where(eq(taskTable.id, task.id)),
           ).toEqual([{ assignee: null }]);
-          expect(
-            yield* db.select().from(taskFollower).where(eq(taskFollower.userId, invited)),
-          ).toEqual([]);
-          expect(
-            yield* db.select().from(agentFollower).where(eq(agentFollower.userId, invited)),
-          ).toEqual([]);
+          expect(yield* db.select().from(follower).where(eq(follower.userId, invited))).toEqual([]);
         }),
       );
 
@@ -604,6 +611,116 @@ it.layer(getTestDB())(
           expect(yield* savedBy(stranger, shared.id, "PLANTED")).toBe(false);
           expect(yield* savedBy(owner, chief.id)).toBe(false);
         }),
+      );
+
+      it.effect(
+        "no workspace query reads, opens, or changes a variable a Manager holds, and it goes with the Manager alone",
+        () =>
+          Effect.gen(function* () {
+            const { workspace, manager, creator, others } = yield* openTeam;
+            const [workspaceOwner = ""] = others;
+            const db = yield* Database;
+            const owned = yield* workspaceDb(workspaceOwner, workspace, WORKSPACE_ROLE.OWNER);
+
+            const ring = Result.getOrThrow(
+              parseKeyRing(Redacted.make(`1:${randomBytes(32).toString("base64")}`)),
+            );
+
+            const sealed = (name: string, value: string) =>
+              sealWorkspaceVariable(
+                ring,
+                { organizationId: workspace, name },
+                Redacted.make(value),
+              );
+
+            const saved = (value: string) =>
+              setWorkspaceVariables(
+                owned,
+                [{ name: "REGION", sealed: sealed("REGION", value) }],
+                false,
+                new Date(0),
+              );
+
+            const other = yield* openPrivateManager(creator, workspace);
+
+            const heldBy = (agentId: string, name: string) => ({
+              organizationId: workspace,
+              agentId,
+              name,
+              ...sealed(name, "private"),
+              secret: false,
+            });
+
+            const held = yield* db
+              .insert(workspaceEnvironmentVariable)
+              .values([
+                heldBy(manager.id, "BANK"),
+                heldBy(manager.id, "REGION"),
+                heldBy(other.id, "REGION"),
+              ])
+              .returning();
+
+            const heldNow = db
+              .select()
+              .from(workspaceEnvironmentVariable)
+              .where(inArray(workspaceEnvironmentVariable.agentId, [manager.id, other.id]));
+
+            const twice = yield* Effect.exit(
+              db.insert(workspaceEnvironmentVariable).values(heldBy(manager.id, "REGION")),
+            );
+
+            expect(Exit.isFailure(twice)).toBe(true);
+
+            yield* saved("us-east-1");
+            yield* saved("eu-west-1");
+
+            const names = (rows: readonly { readonly name: string }[]) =>
+              rows.map(({ name }) => name);
+
+            expect(names(yield* listWorkspaceVariables(workspace))).toEqual(["REGION"]);
+            expect(yield* openWorkspaceEnvironmentNamingSecrets(ring, workspace)).toEqual({
+              environment: { REGION: "eu-west-1" },
+              secrets: [],
+            });
+
+            for (const userId of [creator, ...others]) {
+              const member = yield* memberDb(userId);
+
+              expect(yield* openWorkspaceConfigsFor(ring, member, workspace)).toEqual([
+                { name: "REGION", value: "eu-west-1" },
+              ]);
+            }
+
+            const rewrapped = (yield* listEveryWorkspaceVariable()).filter(
+              ({ organizationId }) => organizationId === workspace,
+            );
+
+            expect(names(rewrapped)).toEqual(["REGION"]);
+            expect(
+              yield* rewrapWorkspaceVariableRow(
+                {
+                  organizationId: workspace,
+                  name: "REGION",
+                  keyVersion: 1,
+                  sealedDataKey: held[1]?.sealedDataKey ?? "",
+                },
+                { keyVersion: 2, sealedDataKey: "moved" },
+              ),
+            ).toBe(false);
+            expect(yield* removeWorkspaceVariable(owned, "BANK")).toBe(false);
+            expect(yield* removeWorkspaceVariable(owned, "REGION")).toBe(true);
+            expect(yield* listWorkspaceVariables(workspace)).toEqual([]);
+
+            const byId = (rows: readonly (typeof held)[number][]) =>
+              rows.toSorted((one, two) => one.id.localeCompare(two.id));
+
+            expect(byId(yield* heldNow)).toEqual(byId(held));
+
+            yield* saved("us-east-1");
+            yield* deleteAgent(yield* memberDb(creator), manager.id, removed);
+            expect((yield* heldNow).map(({ agentId }) => agentId)).toEqual([other.id]);
+            expect(names(yield* listWorkspaceVariables(workspace))).toEqual(["REGION"]);
+          }),
       );
 
       it.effect("secrets outlive a member who leaves, and go with the last one", () =>

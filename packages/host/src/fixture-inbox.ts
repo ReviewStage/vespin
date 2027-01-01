@@ -50,6 +50,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_FAILURE,
   AGENT_KIND,
+  AGENT_PAYER,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentCredentialSource,
@@ -381,7 +382,7 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
+import { fixtureChanges } from "./fixture-pull-requests.js";
 import {
   fixtureReleaseTranscript,
   RELEASE_FLAKE_CHECK,
@@ -3895,6 +3896,22 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const ALERTS_MANAGER_TRANSCRIPT: AppTranscript = {
+  messages: [],
+  cursor: "1:0",
+  word: {
+    status: AGENT_STATUS.COMPLETED,
+    runStartedAt: LANDED - 3 * DAY,
+    title: "Alerts manager",
+    caughtUp: true,
+    payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+    switchReach: {
+      paidProviders: [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI, MODEL_PROVIDER.GOOGLE],
+    },
+  },
+  pages: 1,
+};
+
 const DOCS_MANAGER_NAME = "Docs manager";
 
 const DOCS_PLAN_MESSAGE = "d0c5a1b2";
@@ -4830,6 +4847,10 @@ function stagedTranscripts(
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
     },
+    [AGENT.ALERTS_MANAGER]: {
+      ...held[AGENT.ALERTS_MANAGER],
+      [OWN_TRANSCRIPT]: { rows: ALERTS_MANAGER_TRANSCRIPT },
+    },
     [FIXTURE_LIMITED_MANAGER_ID]: {
       ...held[FIXTURE_LIMITED_MANAGER_ID],
       [OWN_TRANSCRIPT]: { rows: LIMITED_MANAGER_TRANSCRIPT },
@@ -5175,6 +5196,8 @@ const CODEX_WINDOWS: ContextWindows = {
   longOutputPriceFactor: 1.5,
 };
 
+const GROK_WINDOWS: ContextWindows = { standardTokens: 256_000, longTokens: 1_000_000 };
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -5233,11 +5256,11 @@ const MODELS: ModelsAnswer = {
     listedModel("openai/gpt-6-luna", "GPT-6 Luna"),
     listedModel("openai/gpt-6.1-terra", "GPT-6.1 Terra"),
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
-    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
-    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
+    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", { featured: true }),
+    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon", { featured: true }),
     listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
     listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
-    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true, contextWindows: GROK_WINDOWS }),
     listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
     listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
     listedModel("cursor/muse-wonder", "Muse Wonder"),
@@ -7758,7 +7781,6 @@ const ANSWERS: StagedAnswers = {
     base64: FIXTURE_PICTURE_PNG,
   }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
-  [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
     ports: [3000, 5173],

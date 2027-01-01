@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  macListeningSince,
-  queueMachineCommand,
-} from "@repo/database/models/machine-command-store";
+import { Redis } from "@repo/database/core/redis";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { queueMachineCommand } from "@repo/database/models/machine-command-store";
+import { accountListening } from "@repo/database/models/machine-listeners";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { MACHINE_COMMAND_KIND, type MachineCommand } from "@repo/features/machine-command-wire";
@@ -71,6 +71,7 @@ const bytes = (incoming: Request) =>
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
     );
 
@@ -88,7 +89,7 @@ const bytes = (incoming: Request) =>
       }),
     });
 
-    // SAFETY: the procedures yield the database and the clock alone, which is all a test provides of the web runtime's services.
+    // SAFETY: the procedures yield the database, Redis, and the clock alone, which is all a test provides of the web runtime's services.
     const webServices = context as Context.Context<WebServices>;
     const response = yield* Effect.promise(() => handle(incoming, webServices));
 
@@ -162,7 +163,6 @@ it.layer(getTestDB())("a command run on the developer's Mac", (it) => {
       Effect.gen(function* () {
         yield* account("user-listens");
         yield* account("user-silent");
-        const since = new Date(yield* Clock.currentTimeMillis);
 
         assert.deepEqual(
           yield* bytes(
@@ -180,8 +180,8 @@ it.layer(getTestDB())("a command run on the developer's Mac", (it) => {
             text: '{"listening":true}',
           },
         );
-        assert.equal(yield* macListeningSince("user-listens", since), true);
-        assert.equal(yield* macListeningSince("user-silent", since), false);
+        assert.equal(yield* accountListening(yield* memberDb("user-listens")), true);
+        assert.equal(yield* accountListening(yield* memberDb("user-silent")), false);
       }),
   );
 });

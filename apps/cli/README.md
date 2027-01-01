@@ -44,7 +44,7 @@ vespin api GET /api/workspaces     # call any procedure of the hosted API
 vespin --help                      # every command, each with examples
 ```
 
-Output is a table at a terminal and JSON when piped or with `--json`, and the
+Output is text at a terminal and JSON when piped or with `--json`, and the
 exit code says how a command ended: 0 ok, 1 refused, 2 usage, 3 sign-in,
 4 network or server, 5 an agent's turn failed or was stopped, 6 timed out
 waiting.

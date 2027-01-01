@@ -1,5 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import type { AgentLiveRow as AgentRow, TaskListLiveRows } from "@repo/features/task-list-live";
 import type { PoolKindRows } from "@repo/host/pool-rows";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@repo/sync";
 import { inboxBadgeStore } from "@repo/sync/inbox-badge-store";
 import {
+  AGENT_VIEWPORT,
   ENTITY_KIND,
   type EntityKind,
   type EntityRows,
@@ -32,10 +34,11 @@ import {
 } from "@repo/sync/testing/store-contract";
 import { Effect } from "effect";
 import { expect, expectTypeOf } from "vitest";
-import { openAccountSqlite } from "./account-sqlite.js";
-import { protectedOpen } from "./file-protection.js";
 import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
 import { sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
+import { syncedAccountOpened } from "./synced-account.js";
+
+type PlanRow = TaskListLiveRows["tasks"][number];
 
 const KINDS: Readonly<Record<EntityKind, { readonly name: string }>> = {
   turn: { name: "turn" },
@@ -46,25 +49,16 @@ const KINDS: Readonly<Record<EntityKind, { readonly name: string }>> = {
   transcript_head: { name: "transcript_head" },
   inbox_thread: { name: "inbox_thread" },
   inbox_message: { name: "inbox_message" },
+  task_record: { name: "task_record" },
+  comment_thread: { name: "comment_thread" },
+  page: { name: "page" },
+  revision: { name: "revision" },
 };
 
 const opened = Effect.gen(function* () {
   const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
 
-  const database = yield* Effect.acquireRelease(
-    Effect.promise(() =>
-      openAccountSqlite(
-        nodeOpenDatabaseAsync,
-        protectedOpen(
-          (paths) => paths.length,
-          (work) => work(),
-        ),
-        `${root}/account.sqlite`,
-      ),
-    ),
-    (account) => Effect.promise(account.close),
-  );
-
+  const database = yield* syncedAccountOpened(nodeOpenDatabaseAsync, `${root}/account.sqlite`);
   const heard: Parameters<InvalidationBus["emit"]>[0][] = [];
 
   const store = sqliteRowStore<ContractRows>({
@@ -74,12 +68,16 @@ const opened = Effect.gen(function* () {
     hostColumns: {
       turn: () => ({}),
       message: () => ({}),
-      plan: ({ createdAt }) => ({ updated_at: createdAt }),
-      agent: () => ({ kind: "coder" }),
+      plan: () => ({}),
+      agent: () => ({}),
       manager_thread: () => ({}),
       transcript_head: () => ({}),
       inbox_thread: () => ({}),
       inbox_message: (row) => ({ words: contractWordsOf(row) }),
+      task_record: () => ({}),
+      comment_thread: () => ({}),
+      page: () => ({}),
+      revision: () => ({}),
     },
   });
 
@@ -94,6 +92,7 @@ const message = (id: string, change: Partial<MessageColumns> = {}): MessageColum
   id,
   agentId: "a1",
   itemId: null,
+  chatId: null,
   threadRoot: null,
   topLevel: true,
   seq: 1,
@@ -193,7 +192,7 @@ it.effect("a plan that settles wakes the open plans it left, and a reset wakes e
   Effect.gen(function* () {
     const { heard, store } = yield* opened;
 
-    const plan = { id: "p1", workspaceId: "w1", status: "todo", createdAt: 1 };
+    const plan = { id: "p1", workspaceId: "w1", status: "todo", createdAt: 1, updatedAt: 1 };
 
     const open = viewportScopeId({
       kind: ENTITY_KIND.PLAN,
@@ -205,14 +204,58 @@ it.effect("a plan that settles wakes the open plans it left, and a reset wakes e
     yield* store.commit([
       { kind: ENTITY_KIND.PLAN, upserts: [{ ...plan, status: "done" }], deletes: [] },
     ]);
-    expect(heard.splice(0).map(({ scopes }) => scopes)).toEqual([
-      new Set([rowScopeId("p1"), open]),
+    const [settled] = heard.splice(0);
+    expect(settled?.scopes).toContain(open);
+    yield* store.commit([
+      { kind: ENTITY_KIND.PLAN, upserts: [{ ...plan, status: "done", updatedAt: 2 }], deletes: [] },
     ]);
+    expect(heard.splice(0)[0]?.scopes).not.toContain(open);
 
     yield* store.reset;
     expect(heard.map(({ kind, scopes }) => ({ kind, scopes }))).toEqual(
       Object.values(KINDS).map((kind) => ({ kind, scopes: EVERY_SCOPE })),
     );
+  }),
+);
+
+it.effect("an agent no longer working for a member wakes the member's agents, as it was held", () =>
+  Effect.gen(function* () {
+    const { heard, store } = yield* opened;
+    const kind = ENTITY_KIND.AGENT;
+
+    const row = {
+      id: "a1",
+      workspaceId: "w1",
+      taskId: null,
+      archivedAt: null,
+      createdAt: 1,
+      starterId: "u9",
+    };
+
+    const workingFor = (userId: string) =>
+      viewportScopeId({
+        kind,
+        where: { by: AGENT_VIEWPORT.WORKING_FOR, userId, workspaceId: "w1" },
+      });
+
+    const askedIn = viewportScopeId({
+      kind,
+      where: { by: AGENT_VIEWPORT.ASKED_IN, agentId: "m1" },
+    });
+
+    yield* store.commit([
+      {
+        kind,
+        upserts: [{ ...row, worksFor: ["u1"], fromMessage: { agentId: "m1" } }],
+        deletes: [],
+      },
+    ]);
+    heard.length = 0;
+    yield* store.commit([{ kind, upserts: [{ ...row, worksFor: ["u2"] }], deletes: [] }]);
+
+    const woken = heard.flatMap(({ scopes }) => [...scopes]);
+    expect(woken).toEqual(expect.arrayContaining([workingFor("u1"), workingFor("u2"), askedIn]));
+    expect(woken).not.toContain(workingFor("u9"));
   }),
 );
 
@@ -276,7 +319,17 @@ it.effect("an Inbox message written wakes its thread and the search", () =>
   }),
 );
 
-it("takes the Inbox rows the host holds", () => {
+it("takes the rows the host holds", () => {
+  expectTypeOf<PoolKindRows["message"]>().toExtend<EntityRows["message"]>();
+  expectTypeOf<PoolKindRows["turn"]>().toExtend<EntityRows["turn"]>();
+  expectTypeOf<PoolKindRows["managerThread"]>().toExtend<EntityRows["manager_thread"]>();
+  expectTypeOf<PoolKindRows["transcriptHead"]>().toExtend<EntityRows["transcript_head"]>();
+  expectTypeOf<PlanRow>().toExtend<EntityRows["plan"]>();
+  expectTypeOf<AgentRow>().toExtend<EntityRows["agent"]>();
+  expectTypeOf<PoolKindRows["taskRecord"]>().toExtend<EntityRows["task_record"]>();
+  expectTypeOf<PoolKindRows["commentThread"]>().toExtend<EntityRows["comment_thread"]>();
+  expectTypeOf<PoolKindRows["page"]>().toExtend<EntityRows["page"]>();
+  expectTypeOf<PoolKindRows["revision"]>().toExtend<EntityRows["revision"]>();
   expectTypeOf<PoolKindRows["inboxThread"]>().toExtend<EntityRows["inbox_thread"]>();
   expectTypeOf<PoolKindRows["inboxMessage"]>().toExtend<EntityRows["inbox_message"]>();
 });

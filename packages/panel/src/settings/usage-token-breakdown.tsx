@@ -11,6 +11,7 @@ import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mentio
 import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
 import {
   BUTTON_SIZE,
@@ -41,13 +42,15 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { billingActivityQuery } from "../billing.js";
+import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { ChoiceRow } from "./choice-row.js";
+import { IncludeAgentsRow, USAGE_OF } from "./include-agents-row.js";
+import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import {
   NoFilteredUsage,
@@ -98,6 +101,7 @@ const WORDS = {
   UNTITLED_MANAGER: "Untitled manager",
   NONE: "No tokens",
   READING: "tokens",
+  MANAGERS_READ_FAILED: "Couldn't load usage by manager.",
   merged: (count: number) => `${formatCount(count)} merged`,
   unpriced: (tokens: number) => `${formatCompact(tokens)} unpriced`,
   cached: (share: string) => `${share} cached`,
@@ -317,6 +321,7 @@ function managerLines(
   answer: BillingTokensAnswer,
   named: Named,
   member: string | undefined,
+  includeAgents: boolean,
 ): readonly ShareLine[] {
   return (answer.managers ?? []).map((row) => ({
     key: row.agentId,
@@ -332,7 +337,7 @@ function managerLines(
         />
       ),
     detail: detailOf([
-      countWords(row.agents, TERM.AGENT, { grouped: true }),
+      includeAgents ? countWords(row.agents, TERM.AGENT, { grouped: true }) : undefined,
       row.privateWork === true && member === undefined ? named.nameOf?.(row.userId) : undefined,
       cachedWords(row),
       row.unpricedTokens === 0 ? undefined : WORDS.unpriced(row.unpricedTokens),
@@ -367,7 +372,7 @@ function memberLines(
 }
 
 function linesOf(
-  breakdown: Breakdown,
+  breakdown: Exclude<Breakdown, typeof BREAKDOWN.MANAGER>,
   answer: BillingTokensAnswer,
   rows: readonly TokenRow[],
   activity: BillingActivityAnswer | undefined,
@@ -381,8 +386,6 @@ function linesOf(
       return repositoryLines(answer, activity, named.pictures);
     case BREAKDOWN.SOURCE:
       return sourceLines(answer);
-    case BREAKDOWN.MANAGER:
-      return managerLines(answer, named, member);
     case BREAKDOWN.AGENT:
       return agentLines(answer, named, member);
     case BREAKDOWN.MEMBER:
@@ -454,6 +457,63 @@ function NoTokensRow({
   );
 }
 
+function ManagerRows({
+  workspaceId,
+  range,
+  manages,
+  member,
+  provider,
+  named,
+  against,
+  total,
+  includeAgents,
+  onIncludeAgents,
+}: {
+  workspaceId: string;
+  range: DayRange;
+  manages: boolean;
+  member: string | undefined;
+  provider: ModelProvider | undefined;
+  named: Named;
+  against: DayRange;
+  total: number;
+  includeAgents: boolean;
+  onIncludeAgents: (included: boolean) => void;
+}): React.JSX.Element {
+  const read = useQuery(
+    billingTokensQuery(workspaceId, range, manages, member, provider, undefined, includeAgents),
+  );
+
+  const data = read.data !== undefined && sameRange(read.data, against) ? read.data : undefined;
+  const lines = data === undefined ? [] : managerLines(data, named, member, includeAgents);
+
+  return (
+    <>
+      <IncludeAgentsRow
+        of={USAGE_OF.MANAGERS}
+        included={includeAgents}
+        onChange={onIncludeAgents}
+      />
+      {data === undefined ? (
+        read.isError ? (
+          <ReadFailed
+            line={WORDS.MANAGERS_READ_FAILED}
+            surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+            error={read.error}
+            onRetry={() => void read.refetch()}
+          />
+        ) : (
+          <UsageTokenBreakdownSkeleton />
+        )
+      ) : lines.length === 0 ? (
+        <NoTokensRow names={{}} />
+      ) : (
+        lines.map((line) => <ShareRow key={line.key} line={line} total={total} />)
+      )}
+    </>
+  );
+}
+
 export function UsageTokenBreakdown({
   workspaceId,
   workspaceStep,
@@ -465,6 +525,8 @@ export function UsageTokenBreakdown({
   providerName,
   manager,
   managerName,
+  includeAgents,
+  onIncludeAgents,
   answer,
   nameOf,
   onResetFilters,
@@ -479,18 +541,28 @@ export function UsageTokenBreakdown({
   providerName?: string | undefined;
   manager?: string | undefined;
   managerName?: string | undefined;
+  includeAgents: boolean;
+  onIncludeAgents: (included: boolean) => void;
   answer: BillingTokensAnswer | undefined;
   nameOf: ((userId: string) => string) | undefined;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
   const phone = usePhoneSettingsRows();
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
-  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member, manager));
+
+  const agentsCounted = manager === undefined || includeAgents;
+
+  const activity = useQuery({
+    ...billingActivityQuery(workspaceId, range, manages, member, manager),
+    enabled: agentsCounted,
+  });
+
   const pictures = useRepositoryPictures();
 
   if (answer === undefined) return <UsageTokenBreakdownSkeleton />;
 
   const activityRead =
+    agentsCounted &&
     provider === undefined &&
     activity.data !== undefined &&
     sameRange(activity.data, { from: answer.from, to: answer.to })
@@ -512,14 +584,12 @@ export function UsageTokenBreakdown({
       (member === undefined || row.userId === member) && matchesProvider(row.model, provider),
   );
 
-  const lines = linesOf(
-    breakdown,
-    answer,
-    rows,
-    activityRead,
-    { workspaceStep, nameOf, pictures },
-    member,
-  );
+  const named = { workspaceStep, nameOf, pictures };
+
+  const lines =
+    breakdown === BREAKDOWN.MANAGER
+      ? []
+      : linesOf(breakdown, answer, rows, activityRead, named, member);
 
   const total =
     breakdown === BREAKDOWN.SOURCE
@@ -552,7 +622,20 @@ export function UsageTokenBreakdown({
           onChange={setChosen}
         />
       ) : null}
-      {lines.length === 0 ? (
+      {breakdown === BREAKDOWN.MANAGER ? (
+        <ManagerRows
+          workspaceId={workspaceId}
+          range={range}
+          manages={manages}
+          member={member}
+          provider={provider}
+          named={named}
+          against={answer}
+          total={total}
+          includeAgents={includeAgents}
+          onIncludeAgents={onIncludeAgents}
+        />
+      ) : lines.length === 0 ? (
         <NoTokensRow
           names={{ memberName, managerName, providerName }}
           onResetFilters={onResetFilters}

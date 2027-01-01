@@ -400,3 +400,33 @@ test("pointing at a row's pull request asks the host to warm it, and leaving tak
 
   assert.deepEqual(pointed, [{ view }, {}]);
 });
+
+test("pointing at or focusing an agent's row asks the host to warm its task, and the open agent's row asks nothing", () => {
+  const pointed: ViewPointed[] = [];
+
+  fakeActPort({
+    [ACT_KIND.VIEW_WARM]: (payload) => {
+      pointed.push(payload);
+
+      return Promise.resolve();
+    },
+  });
+
+  const pointAt = (row: HTMLElement) => {
+    const press = row.querySelector(".ui-list-row-main") ?? assert.fail("no press");
+
+    act(() => {
+      press.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      press.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+      press.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      press.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+  };
+
+  pointAt(drawSidebarRow(OPEN));
+  const view = { kind: WARM_VIEW.TASK, taskId: `task-${OPEN.id}` };
+  assert.deepEqual(pointed.splice(0), [{ view }, {}, { view }, {}]);
+
+  pointAt(drawSidebarRow(OPEN, { current: true }));
+  assert.deepEqual(pointed, []);
+});

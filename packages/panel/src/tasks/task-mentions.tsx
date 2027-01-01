@@ -20,6 +20,8 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { renamedTask, type TaskNames } from "@repo/features/tasks-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { heldTaskQuery, useRead } from "@repo/host/react";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
   queryOptions,
@@ -42,7 +44,6 @@ import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useLinkWorkspace } from "../copy-link-item.js";
 import type { MentionNode } from "../description-editor/contract.js";
-import { heldTaskQuery } from "../live-reads.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import {
@@ -502,7 +503,7 @@ function useSavedDescriptionText(
   task: Pick<TaskSummary, "id" | "updatedAt"> | undefined,
   asked = true,
 ): string | undefined {
-  const held = useQuery({ ...heldTaskQuery(task?.id), enabled: false }).data;
+  const held = heldValue(useRead(heldTaskQuery(task?.id, { rests: true })));
   const openText = held !== undefined && "task" in held ? held.task.description.body : undefined;
   const reading = openText === undefined && asked ? task?.id : undefined;
   const savedAt = task?.updatedAt;

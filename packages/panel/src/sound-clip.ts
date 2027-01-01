@@ -140,7 +140,7 @@ export function chosenSound(
 }
 
 export function useSoundClipLoaded(): void {
-  const preferences = useAccountPreferences().data;
+  const preferences = useAccountPreferences();
   const finish = useAppStateSlice(selectFinishClipChosen) === true;
   const ask = useAppStateSlice(selectAskClipChosen) === true;
   const read = preferences !== undefined;

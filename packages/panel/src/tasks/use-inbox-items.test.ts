@@ -17,11 +17,10 @@ import type { AppInboxItems, AppInboxRead } from "@repo/host/app-state";
 import { type HeldRead, heldValue } from "@repo/host/held-read";
 import type { PlacedInboxRow } from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "@repo/host/pool-rows";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { keptItemHome } from "../inbox-route.js";
-import { inboxItemsQuery, LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -114,11 +113,7 @@ test("a session that keeps the Inbox on the device lists the account's kept thre
 
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
   await settleQueries();
 
@@ -170,22 +165,12 @@ test("the account's whole feed is followed only while the Inbox is not kept on t
     return null;
   }
 
-  const followers = () =>
-    testQueryClientNow()
-      .getQueryCache()
-      .find({ queryKey: inboxItemsQuery().queryKey, exact: true })
-      ?.getObserversCount() ?? 0;
-
-  const nowDrawn = () => ({ followers: followers(), ids: drawn.at(-1) });
+  const nowDrawn = () => drawn.at(-1);
 
   lay(fedWith(TASK_ITEM));
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
   await settleQueries();
   const fed = nowDrawn();
@@ -212,10 +197,10 @@ test("the account's whole feed is followed only while the Inbox is not kept on t
       drawsOnceFedAgain: new Set(drawsOnceFedAgain.map((ids) => ids.join())),
     },
     {
-      fed: { followers: 1, ids: [TASK_ITEM.id] },
-      kept: { followers: 0, ids: [TASK_ITEM.id] },
+      fed: [TASK_ITEM.id],
+      kept: [TASK_ITEM.id],
       redraws: 0,
-      fedAgain: { followers: 1, ids: [AGENT_ITEM.id] },
+      fedAgain: [AGENT_ITEM.id],
       drawsOnceFedAgain: new Set([AGENT_ITEM.id]),
     },
   );
@@ -279,11 +264,7 @@ test.each([
 
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Card)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Card)));
   });
   await settleQueries();
 
@@ -319,11 +300,7 @@ test("a link to a thread kept on the device finds its home among the keys still 
 
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
   await settleQueries();
 

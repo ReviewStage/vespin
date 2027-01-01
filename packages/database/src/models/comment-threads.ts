@@ -323,7 +323,7 @@ export function markCommentThread(
       if (Option.isNone(home)) return Option.none();
       const now = yield* DateTime.nowAsDate;
 
-      return Option.some(yield* commentThreadMarked(db.userId, threadId, mark, now));
+      return Option.some(yield* commentThreadMarked(db, threadId, mark, now));
     }),
   );
 }

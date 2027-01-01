@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomInt } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import {
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedFailures,
   recordHostWorkspaceSeedImage,
   recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
@@ -44,8 +46,6 @@ import {
   workspaceSeedBuildsStarted,
 } from "./host-workspace-seed.js";
 import { HostSandbox, hostSandboxOf } from "./machine/host-sandbox.js";
-
-const EPOCH = new Date(0);
 
 const PINNED = `sha256:${"ab".repeat(32)}`;
 
@@ -213,7 +213,7 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
           repositories: ["acme/relay", "acme/monolith"],
           sizeBytes: SEED_BYTES,
           imageDigest: PINNED,
-          at: EPOCH,
+          at: new Date(0),
         });
         yield* changed;
         yield* after.run;
@@ -266,6 +266,40 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
       expect(published).toEqual([base]);
       expect(copies()).toBe(copied);
       expect(yield* sandbox.service.get(builder.name)).toBeUndefined();
+    }),
+  );
+
+  it.effect("waits out a repository's failed copy before it starts again", () =>
+    Effect.gen(function* () {
+      const { key, services } = yield* openSeedingMac([], ownInstallation());
+      const asked: unknown[] = [];
+
+      const warmed = workspaceSeedBuildsStarted(key.organizationId).pipe(
+        Effect.provide(services),
+        Effect.provideService(HostSeedBuilds, {
+          started: (each) => Effect.sync(() => void asked.push(each)),
+        }),
+      );
+
+      yield* recordHostWorkspaceSeedPublished({
+        ...key,
+        generation: 1,
+        base: "seed-1.raw",
+        repositories: ["acme/relay"],
+        sizeBytes: SEED_BYTES,
+        imageDigest: PINNED,
+        at: new Date(0),
+      });
+
+      const failure = [{ repository: "Acme/Monolith", failure: "fatal: early EOF" }];
+      yield* recordHostWorkspaceSeedFailures(key, failure, Duration.hours(1));
+      yield* warmed;
+      expect(asked).toEqual([]);
+
+      yield* recordHostWorkspaceSeedFailures(key, failure, Duration.millis(1));
+      yield* Effect.promise(() => delay(20));
+      yield* warmed;
+      expect(asked).toEqual([key]);
     }),
   );
 
@@ -340,7 +374,7 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
           }),
         );
         assert.match(published[0] ?? "", /^ws-[0-9a-f]{32}-g1\.qcow2$/u);
-        assert.deepEqual(yield* hostWorkspaceSeedFailures(key, EPOCH), []);
+        assert.deepEqual(yield* hostWorkspaceSeedFailures(key), []);
         assert.deepEqual(
           sandbox.state.commands.flatMap((command) => (command.detached ? [command.ask.cwd] : [])),
           ["/seed"],
@@ -358,9 +392,10 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
         expect({
           repositories: Option.map(yield* hostWorkspaceSeed(key), (seed) => seed.repositories),
           published: published.length,
-          failures: (yield* hostWorkspaceSeedFailures(key, EPOCH)).map(
-            ({ repository, failure }) => ({ repository, failure }),
-          ),
+          failures: (yield* hostWorkspaceSeedFailures(key)).map(({ repository, failure }) => ({
+            repository,
+            failure,
+          })),
         }).toEqual({
           repositories: Option.some(["acme/relay"]),
           published: 1,
@@ -407,7 +442,7 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
           true,
         );
         expect(
-          (yield* hostWorkspaceSeedFailures(key, EPOCH)).find(
+          (yield* hostWorkspaceSeedFailures(key)).find(
             (each) => each.repository === "acme/monolith",
           )?.failure,
         ).toBe("the copy stopped making progress before it copied the repository");

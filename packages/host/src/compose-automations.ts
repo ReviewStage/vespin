@@ -980,6 +980,7 @@ function composed(
     AUTOMATIONS_WORKSPACE_RUNS_OLDER: olderWorkspaceRuns,
     AUTOMATIONS_FOLLOW: {
       hold: ({ kind, id }) => state.slices[kind].hold(id),
+      live: ({ kind, id }) => state.slices[kind].live(id),
       retry: ({ kind, id }) => state.slices[kind].retry(id),
     },
   };

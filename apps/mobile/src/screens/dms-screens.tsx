@@ -98,7 +98,6 @@ import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.j
 
 const AGENTS_WORDS = {
   TITLE: IOS_PLACE_WORDS.HOME,
-  ADD: "Add",
   NEW_MANAGER: "New manager",
   VIEW_OPTIONS: "View options",
   SORT_BY: "Sort by",
@@ -291,6 +290,7 @@ function sidebarViewOptions(
   reveal: RevealHold,
 ): BarMenu {
   const { label, symbol, choices } = acts.sortBy;
+  const { newSection } = acts;
 
   return {
     label: AGENTS_WORDS.VIEW_OPTIONS,
@@ -298,7 +298,10 @@ function sidebarViewOptions(
     choices: [],
     actions: [],
     submenus: [{ label, symbol, choices, actions: [] }],
-    groups: [{ items: foldAllActs(dms, list, reveal) }],
+    groups: [
+      { items: foldAllActs(dms, list, reveal) },
+      ...(newSection === undefined ? [] : [{ items: [newSection] }]),
+    ],
   };
 }
 
@@ -311,7 +314,11 @@ function listViewOptions(
   return {
     label: AGENTS_WORDS.VIEW_OPTIONS,
     symbol: GLYPH.OPTIONS,
-    groups: [[acts.sortBy], foldAllActs(dms, list, reveal)],
+    groups: [
+      [acts.sortBy],
+      foldAllActs(dms, list, reveal),
+      ...(acts.newSection === undefined ? [] : [[acts.newSection]]),
+    ],
   };
 }
 
@@ -334,10 +341,6 @@ function topOf(
       if (!open) reveal.onHold([agent.id]);
     },
   };
-}
-
-function headActs({ newManager, newSection }: HeadActs): readonly RowAction[] {
-  return [newManager, ...(newSection === undefined ? [] : [newSection])];
 }
 
 function agentGroups<Options>(
@@ -403,22 +406,16 @@ function agentGroups<Options>(
     folded: folds.managers,
     onFold: folds.onManagers,
     options: viewOptions(dms, list, acts, reveal),
-    add: {
-      label: AGENTS_WORDS.ADD,
-      acts: headActs(acts).map(({ label, symbol, onPress }) => ({
-        label,
-        symbol: symbol ?? GLYPH.ADD,
-        onPress,
-      })),
-    },
+    add: { label, acts: [act] },
     menu: [
-      headActs(acts),
+      [acts.newManager],
       [
         {
           label: AGENTS_WORDS.VIEW_OPTIONS,
           symbol: GLYPH.OPTIONS,
           choices: [],
           submenus: [acts.sortBy],
+          actions: acts.newSection === undefined ? [] : [acts.newSection],
         },
       ],
     ],

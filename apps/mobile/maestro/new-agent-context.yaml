@@ -1,0 +1,52 @@
+appId: dev.vespin.ios
+tags: [agents]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created"
+- scrollUntilVisible:
+    element: "New agent"
+    direction: DOWN
+- tapOn: "New agent"
+- assertVisible: "Ask to make changes"
+- waitForAnimationToEnd
+- tapOn: "Opus 5\\.6.*"
+- assertVisible: "Search models"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "More models"
+- tapOn: ".*Grok 4\\.7"
+- assertVisible:
+    text: ".*Grok 4\\.7.*"
+    selected: true
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "On 1M, prompts over 256K tokens cost more\\."
+- assertVisible: "Context"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-context
+- tapOn: "1M"
+- waitForAnimationToEnd
+- assertNotVisible: "space|[Dd]elete"
+- tapOn: "256K"
+- waitForAnimationToEnd
+- assertNotVisible: "1M"
+- assertVisible: "256K"
+- takeScreenshot: new-agent-context-standard

@@ -15,7 +15,13 @@ import {
   planPayerOfHarness,
 } from "./harness-spec.js";
 import { providerOf } from "./model-label.js";
-import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider, modelSpeedOf } from "./models-wire.js";
+import {
+  type CatalogModel,
+  MODEL_PROVIDER,
+  MODEL_SPEED,
+  type ModelProvider,
+  modelSpeedOf,
+} from "./models-wire.js";
 
 export interface RuntimeModelRule {
   readonly provider: ModelProvider | undefined;
@@ -150,6 +156,15 @@ export function runtimeModels<
       // SAFETY: only the two optional keys are left out, which `M` holds as optional.
       return [kept as M];
     });
+}
+
+export function withRunnableWindows(models: readonly CatalogModel[]): readonly CatalogModel[] {
+  return models.map((model) => {
+    if (HARNESS_SPEC[harnessOfProvider(model.provider)].runs.contextWindow) return model;
+    const { contextWindows: _windows, ...rest } = model;
+
+    return rest;
+  });
 }
 
 export interface SwitchReach {

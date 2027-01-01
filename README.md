@@ -26,33 +26,33 @@
 </p>
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/chief-of-staff-dark.e3145f9a2065.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: Dean Stratakos's requests with thread replies under them, and the Chief of Staff's report on Bug Fixer's nightly Sentry sweep">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/chief-of-staff-dark.a2ea8bd1e60b.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: Dean Stratakos's requests with thread replies under them, and the Chief of Staff's report on Bug Fixer's nightly Sentry sweep">
 </p>
 
 Vespin is a Slack-style workspace for coding agents, with long-lived managers
 and a built-in decision inbox. Ask your Chief of Staff for what you want. It
-delegates to Claude Code, Codex, and Antigravity in cloud sandboxes or on your
-own machines, and posts to your Inbox when something needs you.
+delegates to Claude Code, Codex, Antigravity, and Grok Build in cloud sandboxes
+or on your own machines, and posts to your Inbox when something needs you.
 
 ## Features
 
-### Chief of Staff and Managers
+### Chief of Staff and managers
 
 Every member has a Chief of Staff: one chat that turns requests into tasks,
 starts agents on them, and follows their progress. Managers are long-lived
 agents that each own an area of your codebase and remember it between tasks.
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/managers-dark.2f17faa8868b.png" alt="The Product Manager's Overview in dark mode: one question waiting on you, its agents with their pull requests, its open tasks, and the tasks done this week, with each Manager's face in the sidebar" width="800">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/managers-dark.69c3fa39ef42.png" alt="The Product manager's Overview in dark mode: its usage over the last 30 days, one question waiting on you, its agents with their pull requests, its open tasks, and the tasks done this week, with the managers listed in the sidebar" width="800">
 </p>
 
 ### Tasks
 
-Each task gets its own agent, branch, and pull request. Agents keep the task's
-description and sub-tasks current as they work.
+A task holds one piece of work: its description, sub-tasks, agents, and their
+pull requests. Agents keep the description and sub-tasks current as they work.
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/tasks-overview.750c7d19f16f.png" alt="A task called Teammate invitations with five sub-tasks, two done, and two cloud agents" width="800">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/tasks-overview.ce758281db80.png" alt="A task called Teammate invitations with five sub-tasks, two done, and two cloud agents" width="800">
 </p>
 
 ### Inbox
@@ -61,7 +61,7 @@ Agents post a thread to your Inbox when they need a decision, a to-do, or a
 review. Answer in place and the agent continues.
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/inbox-dark.ff864efd0562.png" alt="The Vespin Inbox in dark mode, in its Feed view: questions from coding agents waiting under Needs your call, the first asking whether to ship v0.64.0 tonight" width="800">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/inbox-dark.4f75bf58916c.png" alt="The Vespin Inbox in dark mode, in its Feed view: questions from coding agents waiting under Needs your call, the first asking whether to ship v0.64.0 tonight" width="800">
 </p>
 
 ## Supported agents
@@ -70,7 +70,7 @@ review. Answer in place and the agent continues.
 | --- | --- |
 | Claude Code | Claude plan or Anthropic API key |
 | Codex | ChatGPT plan or OpenAI API key |
-| Gemini | Google AI plan or Gemini API key |
+| Antigravity (Gemini) | Google AI plan or Gemini API key |
 | Grok Build | Grok Build API key |
 
 ## Installation
@@ -96,18 +96,18 @@ curl -fsSL https://vespin.dev/install.sh | sh
 
 Then sign in, connect an agent plan or API key and GitHub, and ask your Chief
 of Staff for a change. See [Install](https://vespin.dev/docs/install) and
-[Managers](https://vespin.dev/docs/managers).
+[managers](https://vespin.dev/docs/managers).
 
 ## Contributing
 
-Development requires Node.js 24 and the pnpm version pinned in `package.json`
-(`corepack enable`). The app runs on Apple silicon with macOS 14 or newer; the
-checks also run on Linux.
+Development requires Node.js 24 or newer and the pnpm version pinned in
+`package.json` (`corepack enable`). The app runs on Apple silicon with macOS 14
+or newer; the checks also run on Linux.
 
 ```sh
 ./scripts/bootstrap.sh             # install dependencies
 ./scripts/run.sh --fixture smoke   # run the desktop app on fixture data
-./scripts/check.sh                 # run every check CI runs
+./scripts/check.sh                 # run lint, type checks, and tests
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull requests, and

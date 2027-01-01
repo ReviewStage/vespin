@@ -38,7 +38,7 @@ const HOT_PATH_RULES: Readonly<
   },
   "no-query-status-gate": {
     rule: noQueryStatusGateRule,
-    code: 'import { inboxItemsQuery } from "../live-reads.js";\nconst { isPending } = useQuery(inboxItemsQuery(id));',
+    code: 'import { inboxItemsQuery } from "@repo/host/react";\nconst { isPending } = useQuery(inboxItemsQuery(id));',
     messageId: "gate",
   },
   "no-ui-overlay-or-draft": {

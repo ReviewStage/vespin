@@ -17,6 +17,7 @@ export const RUNNER_ENV = {
   API_KEY: "ANTHROPIC_API_KEY",
   OPENAI_API_KEY: "OPENAI_API_KEY",
   CURSOR_API_KEY: "CURSOR_API_KEY",
+  GROK_BUILD_API_KEY: "GROK_BUILD_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
   AGY_TOKEN: "APP_RUNNER_AGY_TOKEN",
   AGY_AUTH_STATE: "APP_RUNNER_AGY_AUTH_STATE",
@@ -40,6 +41,7 @@ export const PROVIDER_CREDENTIALS = [
   RUNNER_ENV.API_KEY,
   RUNNER_ENV.OPENAI_API_KEY,
   RUNNER_ENV.CURSOR_API_KEY,
+  RUNNER_ENV.GROK_BUILD_API_KEY,
   RUNNER_ENV.GEMINI_API_KEY,
 ] as const;
 
@@ -77,6 +79,12 @@ export function mcpServerRule(server: string): string {
 
 export function mcpToolPrefix(server: string): string {
   return `${mcpServerRule(server)}${MCP_TOOL_NAME.SEPARATOR}`;
+}
+
+const MCP_TOOL_PREFIX = /(?=(mcp__[\w-]*?__))/gu;
+
+export function mcpToolPrefixesIn(text: string): ReadonlySet<string> {
+  return new Set(Array.from(text.matchAll(MCP_TOOL_PREFIX), ([, prefix = ""]) => prefix));
 }
 
 export function mcpToolName(server: string, tool: string): string {

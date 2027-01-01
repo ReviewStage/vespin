@@ -4,9 +4,6 @@ import { exit } from "node:process";
 import { HOST_CAPABILITY } from "../src/index.js";
 import {
   APP_SHORTCUTS,
-  CHAPTERS_GROUP_TITLE,
-  CHAPTERS_KEYS,
-  CHAPTERS_SHORTCUTS,
   COMMAND_KEY,
   FILES_CHANGED_GROUP_TITLE,
   FILES_CHANGED_KEYS_LISTED,
@@ -114,16 +111,7 @@ function pageSource(): string {
     }),
   );
 
-  const chapters = section(
-    CHAPTERS_GROUP_TITLE,
-    CHAPTERS_KEYS.map((key): Row => {
-      const { label, chord } = CHAPTERS_SHORTCUTS[key];
-
-      return [label, kbd(chord)];
-    }),
-  );
-
-  return [HEAD, ...groups, writing, filesChanged, chapters].join("\n");
+  return [HEAD, ...groups, writing, filesChanged].join("\n");
 }
 
 const mode = process.argv[2];

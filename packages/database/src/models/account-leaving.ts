@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import type { AccountDatabase } from "../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { managerMember } from "../schemas/manager-member.js";
@@ -11,9 +12,16 @@ import { shortlistItem, shortlistItemManager } from "../schemas/shortlist.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { deletingCommentThreads, threadsOnTasks } from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
+import { deleteFollowers } from "./follower-rows.js";
+import { deletingInboxItems, inboxItemsOfTasks } from "./inbox-item-delete.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
+import { deleteReadStateForAgents, deleteReadStateForTargets } from "./read-state.js";
+import { deleteSectionEntries } from "./section-entry-rows.js";
+import { deletePinsOn } from "./user-pin-store.js";
 
 type LeavingEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -84,11 +92,11 @@ const findConversations = SqlSchema.findAll({
     managerIds: Schema.Array(Schema.String),
     taskIds: Schema.Array(Schema.String),
   }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, agentId: Schema.NullOr(Schema.String) }),
   execute: ({ userId, managerIds, taskIds }) =>
     Database.use((db) =>
       db
-        .select({ id: conversations.id })
+        .select({ id: conversations.id, agentId: agentTable.id })
         .from(conversations)
         .leftJoin(agentTable, eq(agentTable.conversationId, conversations.id))
         .where(
@@ -139,10 +147,20 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
     Effect.gen(function* () {
       const managerIds = idsOf(yield* findPersonalManagers(userId));
       const taskIds = idsOf(yield* findPrivateTasks(managerIds));
-      const conversationIds = idsOf(yield* findConversations({ userId, managerIds, taskIds }));
+      const found = yield* findConversations({ userId, managerIds, taskIds });
+      const agentIds = found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId]));
       yield* deleteShortlistItemsOf(managerIds);
-      yield* deleteTasks(taskIds);
-      yield* deleteConversations(conversationIds);
+      yield* deletingCommentThreads(
+        threadsOnTasks(taskIds),
+        deletingInboxItems(inboxItemsOfTasks(taskIds), deleteTasks(taskIds)),
+      );
+      yield* deleteConversations(idsOf(found));
+      yield* deleteSectionEntries({ taskIds, agentIds });
+      yield* deleteFollowers({ taskIds, agentIds });
+      yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
+      yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, taskIds);
+      yield* deleteReadStateForAgents(agentIds);
     }),
   );
 }

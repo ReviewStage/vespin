@@ -12,18 +12,18 @@ import {
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { conversationUsage } from "../schemas/conversation-usage.js";
+import { follower } from "../schemas/follower.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { nativeCallKey } from "../schemas/native-call-key.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
-import { taskFollower } from "../schemas/task-follower.js";
-import { MANAGER_MEMBER_ROLE } from "../storage-vocabulary.js";
+import { FOLLOWER_TARGET, MANAGER_MEMBER_ROLE } from "../storage-vocabulary.js";
+import { followerOf } from "./follower-rows.js";
 import { closeToEveryone, openToEveryone } from "./manager-everyone-store.js";
 import {
   agentReachableBy,
@@ -320,10 +320,7 @@ function tasksUnder(managerId: string) {
   return queryBuilder.select({ id: task.id }).from(task).where(eq(task.managerAgentId, managerId));
 }
 
-function outsider(
-  managerId: string,
-  userId: typeof agentFollower.userId | typeof taskFollower.userId | typeof task.assigneeId,
-): SQL {
+function outsider(managerId: string, userId: typeof follower.userId | typeof task.assigneeId): SQL {
   return not(
     exists(
       queryBuilder
@@ -339,9 +336,9 @@ const deleteOutsideFollowers = SqlSchema.void({
   execute: (managerId) =>
     Database.use((db) =>
       db
-        .delete(agentFollower)
+        .delete(follower)
         .where(
-          and(eq(agentFollower.agentId, managerId), outsider(managerId, agentFollower.userId)),
+          and(followerOf(FOLLOWER_TARGET.AGENT, managerId), outsider(managerId, follower.userId)),
         ),
     ),
 });
@@ -351,11 +348,12 @@ const deleteOutsideTaskFollowers = SqlSchema.void({
   execute: (managerId) =>
     Database.use((db) =>
       db
-        .delete(taskFollower)
+        .delete(follower)
         .where(
           and(
-            inArray(taskFollower.taskId, tasksUnder(managerId)),
-            outsider(managerId, taskFollower.userId),
+            eq(follower.targetKind, FOLLOWER_TARGET.TASK),
+            inArray(follower.targetId, tasksUnder(managerId)),
+            outsider(managerId, follower.userId),
           ),
         ),
     ),

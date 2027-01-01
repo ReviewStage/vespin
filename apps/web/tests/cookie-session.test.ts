@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { REDIS_ENVIRONMENT } from "@repo/database/core/redis";
 import { user } from "@repo/database/schemas/auth";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { auth } from "@repo/service/auth/auth";
@@ -50,6 +51,8 @@ const PATH_PARAMETER_ID = "3f0e6f5c-7d1a-4f6e-9a55-1b2c3d4e5f60";
 
 beforeEach(() => {
   vi.stubEnv("DATABASE_URL", PLACEHOLDER_DATABASE_URL);
+  vi.stubEnv(REDIS_ENVIRONMENT.URL, "http://127.0.0.1:6379");
+  vi.stubEnv(REDIS_ENVIRONMENT.TOKEN, "redis-placeholder");
   vi.stubEnv("VERCEL_ENV", "production");
   vi.stubEnv("BETTER_AUTH_URL", OWN_ORIGIN);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);

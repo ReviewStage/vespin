@@ -8,6 +8,7 @@ import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { closeBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
 import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
+import { queueAgentMessage } from "@repo/database/models/agent-queue-store";
 import { createAgent, renameAgentCommitted } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
@@ -19,7 +20,7 @@ import {
 } from "@repo/database/models/machine-command-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { storeWriter } from "@repo/database/models/writer";
-import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
+import { agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages } from "@repo/database/schemas/storage";
@@ -203,6 +204,19 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).queries.reactions?.rows,
           );
 
+        const queueOf = (agentId: string) =>
+          Effect.map(
+            askTranscript({ bearer: owner, agentId }),
+            ({ body }) =>
+              Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).queries.queueRevision
+                ?.rows,
+          );
+
+        assert.deepEqual(yield* queueOf(agent.id), [{ revision: 0 }]);
+        yield* queueAgentMessage(owner, agent.id, { id: randomUUID(), text: "Next" });
+        assert.deepEqual(yield* queueOf(agent.id), [{ revision: 1 }]);
+        assert.deepEqual(yield* queueOf(peer.id), [{ revision: 0 }]);
+
         assert.deepEqual(yield* reactionsOf(agent.id), []);
         yield* react("line-1", true);
 
@@ -314,10 +328,8 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           kind: CONVERSATION_KIND.CHILD,
           parentConversationId: agent.conversationId,
           title: "Run the tests",
+          delegation: { callId: "call-8", model: "m", effort: "high" },
         });
-        yield* db
-          .insert(agentDelegationTable)
-          .values({ childConversationId: delegated, callId: "call-8", model: "m", effort: "high" });
 
         const undelegated = yield* headOf(askTranscript({ ...asked, call: "call-7" }));
         const worker = yield* headOf(askTranscript({ ...asked, call: "call-8" }));
@@ -332,6 +344,12 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.equal(worker?.title, "Run the tests");
         assert.equal(worker?.payer, undefined);
         assert.equal(yield* headOf(unasked), undefined);
+
+        const { body } = yield* unasked;
+        assert.deepEqual(
+          Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).queries.workers?.rows,
+          [{ id: delegated, title: "Run the tests", callId: "call-8" }],
+        );
 
         const blank = yield* createAgent(owner, {
           taskId: task.id,
@@ -453,18 +471,14 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       const now = yield* Clock.currentTimeMillis;
       const id = childConversationId(agent.conversationId, "call-8");
 
-      return yield* Effect.andThen(
-        db.insert(conversations).values({
-          id,
-          userId: agent.userId,
-          kind: CONVERSATION_KIND.CHILD,
-          parentConversationId: agent.conversationId,
-          createdAt: new Date(now),
-        }),
-        db
-          .insert(agentDelegationTable)
-          .values({ childConversationId: id, callId: "call-8", model: "m", effort: "high" }),
-      );
+      return yield* db.insert(conversations).values({
+        id,
+        userId: agent.userId,
+        kind: CONVERSATION_KIND.CHILD,
+        parentConversationId: agent.conversationId,
+        createdAt: new Date(now),
+        delegation: { callId: "call-8", model: "m", effort: "high" },
+      });
     });
 
   const HEAD_MOVES = [

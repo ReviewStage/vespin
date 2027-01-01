@@ -28,15 +28,21 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
-import { BILLING_TOKEN_SOURCE, PRIVATE_WORK } from "@repo/features/billing-wire";
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingTokensAnswer,
+  PRIVATE_WORK,
+} from "@repo/features/billing-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
-import { Effect } from "effect";
+import { type Context, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import {
   billingActivity,
   billingBreakdown,
@@ -46,6 +52,7 @@ import {
   billingStatus,
   billingTokens,
 } from "./billing.js";
+import { billingProcedures } from "./billing-procedures.js";
 
 it.layer(getTestDB())("a workspace's billing", (it) => {
   it.effect(
@@ -810,7 +817,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
   );
 
   it.effect(
-    "rolls a manager's own and its workers' usage up under it, narrows to one manager, and gives away none the reader cannot open",
+    "rolls a manager's own and its agents' usage up under it, narrows to one manager or its own turns, and gives away none the reader cannot open",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
@@ -885,9 +892,11 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           userId: string,
           workspaceId: string,
           managerAgentId?: string,
+          includeAgents?: boolean,
         ) {
           return yield* billingTokens(yield* memberDb(userId), workspaceId, {
             ...(managerAgentId === undefined ? undefined : { managerAgentId }),
+            ...(includeAgents === undefined ? undefined : { includeAgents }),
           }).pipe(Effect.provide(catalog));
         });
 
@@ -937,31 +946,95 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [open.id, 4_300],
         ]);
 
-        const activity = yield* billingActivity(yield* memberDb(admin), acme, {
-          managerAgentId: open.id,
-        });
+        expect(yield* tokensFor(admin, acme, undefined, true)).toEqual(adminSees);
+        expect(yield* tokensFor(admin, acme, open.id, true)).toEqual(narrowed);
 
-        expect([
-          activity.agentsStarted,
-          activity.calendar.reduce((sum, row) => sum + row.agentsStarted, 0),
-        ]).toEqual([2, 2]);
+        const itself = {
+          ...opens,
+          agents: 1,
+          inputTokens: 1,
+          unpricedTokens: 0,
+          listPriceMicroUsd: 1_000,
+        };
+
+        const adminSeesChats = yield* tokensFor(admin, acme, undefined, false);
+
+        expect(
+          adminSeesChats.managers?.map((row) => [row.agentId, row.agents, row.inputTokens]),
+        ).toEqual([
+          [`private-work:${owner}`, 1, 50_000],
+          [open.id, 1, 1],
+        ]);
+        expect(adminSeesChats.rows).toEqual(adminSees.rows);
+
+        const chat = yield* tokensFor(admin, acme, open.id, false);
+        expect(chat.managers).toEqual([itself]);
+        expect(chat.agents.map((row) => row.agentId)).toEqual([open.id]);
+        expect(chat.rows.reduce((sum, row) => sum + row.inputTokens, 0)).toBe(1);
+
+        for (const [asked, started] of [
+          [{}, 2],
+          [{ includeAgents: true }, 2],
+          [{ includeAgents: false }, 0],
+        ] as const) {
+          const activity = yield* billingActivity(yield* memberDb(admin), acme, {
+            managerAgentId: open.id,
+            ...asked,
+          });
+
+          expect([
+            activity.agentsStarted,
+            activity.calendar.reduce((sum, row) => sum + row.agentsStarted, 0),
+          ]).toEqual([started, started]);
+        }
 
         for (const [reader, workspaceId, managerAgentId] of [
           [admin, acme, secret.id],
           [stranger, acme, open.id],
           [stranger, elsewhere, open.id],
         ] as const) {
-          expect(yield* Effect.flip(tokensFor(reader, workspaceId, managerAgentId))).toEqual(
-            HOSTED_REFUSAL.NOT_FOUND,
-          );
-          expect(
-            yield* Effect.flip(
-              billingActivity(yield* memberDb(reader), workspaceId, { managerAgentId }),
-            ),
-          ).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+          for (const includeAgents of [true, false]) {
+            expect(
+              yield* Effect.flip(tokensFor(reader, workspaceId, managerAgentId, includeAgents)),
+            ).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+            expect(
+              yield* Effect.flip(
+                billingActivity(yield* memberDb(reader), workspaceId, {
+                  managerAgentId,
+                  includeAgents,
+                }),
+              ),
+            ).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+          }
         }
 
         expect((yield* tokensFor(stranger, elsewhere)).managers).toEqual([]);
+
+        // SAFETY: the billing reads yield the database, the clock and the model catalog alone, which the test's own context holds.
+        const services = (yield* Effect.context<never>().pipe(
+          Effect.provide(catalog),
+        )) as Context.Context<WebServices>;
+
+        const handle = hostedFetchAsClient({
+          billing: billingProcedures({ resolveUserId: () => Effect.succeedSome(admin) }),
+        });
+
+        for (const [query, status, inputTokens] of [
+          ["", 200, 321],
+          ["&includeAgents=true", 200, 321],
+          ["&includeAgents=false", 200, 1],
+          ["&includeAgents=no", 400, undefined],
+        ] as const) {
+          const url = `https://app.test/api/workspaces/billing/tokens?workspaceId=${acme}&managerAgentId=${open.id}${query}`;
+          const response = yield* Effect.promise(() => handle(new Request(url), services));
+          expect(response.status).toBe(status);
+
+          if (inputTokens === undefined) continue;
+
+          // SAFETY: the route answers what its contract declares, which the test compares.
+          const body = (yield* Effect.promise(() => response.json())) as BillingTokensAnswer;
+          expect(body.managers?.map((row) => row.inputTokens)).toEqual([inputTokens]);
+        }
       }),
   );
 });

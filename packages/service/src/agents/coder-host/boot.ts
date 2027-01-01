@@ -148,7 +148,7 @@ const machineCameUp = (
 
       if (!Predicate.isString(came)) return yield* startAwaited(agent, came, attempt, sessionsFor);
 
-      if (came === MACHINE_UP.AWAITS_HOST) return;
+      if (came === MACHINE_UP.AWAITS_HOST || came === MACHINE_UP.BOOT_ENDED) return;
 
       if (came === MACHINE_UP.AWAITS_IMAGE) {
         return yield* agentBootAwaitsImage(agent.id, yield* DateTime.nowAsDate, attempt);

@@ -76,7 +76,6 @@ import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
 import { decodeGitHubDelivery, type GitHubDelivery } from "./github-delivery.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
 import { setInstallationStatus } from "./github-installations.js";
-import { actOnGitHubMention, githubMentionOf, type MentionServices } from "./github-mentions.js";
 import { GITHUB_WEBHOOK_EVENT, HANDLED_WEBHOOK_EVENTS } from "./github-webhook-event.js";
 
 const GITHUB_WEBHOOK_PATH = "/api/github/webhook";
@@ -407,22 +406,15 @@ interface DeliveryReadCounts {
   readonly told: number;
 }
 
-type DeliveryReadServices =
-  | DatabaseServices
-  | HttpClient.HttpClient
-  | GitHubApp
-  | SandboxRegistry
-  | MentionServices;
+type DeliveryReadServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry;
 
 const NOTHING_READ: DeliveryReadCounts = { read: 0, told: 0 };
 
 const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsReads")(function* (
   event: string,
   payload: UnparsedWireValue,
-  agentLogin: string | undefined,
   now: number,
 ): Effect.fn.Return<boolean, never, DatabaseServices> {
-  if ((yield* githubMentionOf(event, payload, agentLogin)) !== undefined) return true;
   const target = yield* deliveryTarget(event, payload);
 
   const wakes = [
@@ -465,8 +457,6 @@ const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(funct
   payload,
 }: DeliveryToRead): Effect.fn.Return<DeliveryReadCounts, HostedRefusal, DeliveryReadServices> {
   const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
-  const mention = yield* githubMentionOf(event, payload, agentLogin);
-  const taken = mention === undefined ? false : yield* actOnGitHubMention(mention);
 
   const target =
     (yield* deliveryTarget(event, payload)) ?? (yield* checksStartedOf(event, payload));
@@ -482,7 +472,7 @@ const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(funct
       ? Effect.succeed(0)
       : wakeAgents(sessionsForAccount, wake, deliveryId, agentLogin);
 
-  const told = yield* toldOf(taken ? undefined : yield* agentWakeOf(event, payload, now));
+  const told = yield* toldOf(yield* agentWakeOf(event, payload, now));
 
   if (told > 0) return { read, told };
 
@@ -650,7 +640,7 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
     queueGithubRuns(deliveryId, event, payload, agentLogin),
   );
 
-  if (!(yield* deliveryNeedsReads(event, payload, agentLogin, yield* Clock.currentTimeMillis))) {
+  if (!(yield* deliveryNeedsReads(event, payload, yield* Clock.currentTimeMillis))) {
     return hostedJsonResponse(200, { ...NOTHING_READ, queued });
   }
 
@@ -686,7 +676,7 @@ const deliveryEndpoint = webhookIngress<
   handle: actOnDelivery,
 }).pipe(Effect.withSpan("web/githubWebhookEndpoint"));
 
-export function githubWebhookApp(): WebRoutes<DeliveryReadServices> {
+export function githubWebhookApp(): WebRoutes<HostedEnvironment | DeliveryReadServices> {
   return Layer.mergeAll(
     Layer.unwrap(
       Effect.map(notedRepositories, (noted) =>

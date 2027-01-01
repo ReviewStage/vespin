@@ -49,8 +49,6 @@ const NO_TASKS: WorkspaceMentionReads["tasks"] = [];
 
 const NO_AUTOMATIONS: WorkspaceMentionReads["automations"] = [];
 
-const NO_MACHINES: WorkspaceMentionReads["machines"] = [];
-
 function useMentionWorkspace(workspaceId: string | undefined) {
   const workspaces = useAppState(selectWorkspaces);
 
@@ -65,6 +63,8 @@ export function usePeopleAndManagerMentions(
 ): WorkspaceMentionsRead | undefined {
   const { step, workspaceName } = useMentionWorkspace(workspaceId);
   const members = useListedMembers(workspaceId);
+
+  const machines = useMemberMachines(workspaceId);
 
   const managers = windowRows(useManagersRead(workspaceId));
 
@@ -84,12 +84,12 @@ export function usePeopleAndManagerMentions(
             tasks: NO_TASKS,
             threads: undefined,
             automations: NO_AUTOMATIONS,
-            machines: NO_MACHINES,
+            machines,
             models,
             personalNames,
             now: 0,
           }),
-    [workspaceId, step, workspaceName, members, managers, models, personalNames],
+    [workspaceId, step, workspaceName, members, managers, machines, models, personalNames],
   );
 }
 

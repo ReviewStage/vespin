@@ -17,6 +17,7 @@ import {
   managerMemberSync,
   memberSync,
   taskSync,
+  userSync,
 } from "@repo/database/sync/tables";
 import {
   getTestDB,
@@ -187,7 +188,7 @@ it("a workspace read is admitted by membership alone and never lost by a moved r
 });
 
 it.each([
-  [viewChoicesRead, [memberSync]],
+  [viewChoicesRead, [memberSync, userSync]],
   [sidebarRead, TASK_ADMISSION_TABLES],
 ] as const)(
   "$0.name asks no admission and is answered whole as its own rows' gates move",

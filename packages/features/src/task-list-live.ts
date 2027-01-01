@@ -803,7 +803,8 @@ export function listedAgentOf(
   pastGrace: boolean,
   continuedBy: ContinuedBy | undefined,
 ): ListedAgent {
-  const settledAt = turnOf(row) === undefined ? null : row.settledAt;
+  const { startedAt, settledAt } =
+    turnOf(row) === undefined ? { startedAt: null, settledAt: null } : row;
 
   return {
     ...agentSummaryOf(row, pastGrace, continuedBy),
@@ -813,6 +814,7 @@ export function listedAgentOf(
     repository: row.repository,
     ...(row.repositories === undefined ? undefined : { repositories: row.repositories }),
     ...(row.cwd == null ? undefined : { cwd: row.cwd }),
+    ...(startedAt === null ? undefined : { turnStartedAt: startedAt }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(row.milestones === undefined || row.milestones.length === 0
       ? undefined

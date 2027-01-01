@@ -11,10 +11,8 @@ import { Clock, Effect } from "effect";
 import { type HostedContext, hosted } from "../orpc/base.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
-import type { AdminViewer } from "./admin-access.js";
 import { type AdminCostOptions, handleAdminCost } from "./admin-cost.js";
 import { type AdminDayOptions, handleAdminDay } from "./admin-day.js";
-import { type AdminFavoriteOptions, handleAdminFavorite } from "./admin-favorite.js";
 import { type AdminMetricsOptions, handleAdminMetrics } from "./admin-metrics.js";
 import { type AdminReliabilityOptions, handleAdminReliability } from "./admin-reliability.js";
 import { type AdminUserOptions, handleAdminUser } from "./admin-user.js";
@@ -34,11 +32,9 @@ export interface AdminProcedureSeams {
   readWorkspaces: AdminWorkspacesOptions["readWorkspaces"];
   readWorkspace: AdminWorkspaceOptions["readWorkspace"];
   readReliability: AdminReliabilityOptions["readReliability"];
-  writeFavorite: AdminFavoriteOptions["writeFavorite"];
 }
 
 interface AdminRequest<Entry extends AnsweredOnce> {
-  readonly viewer: AdminViewer;
   readonly input: InferSchemaOutput<OperationInput<Entry>>;
 }
 
@@ -49,8 +45,8 @@ type AdminHandler<Entry extends AnsweredOnce> = (
 function handleAdmin<Entry extends AnsweredOnce>(operation: Entry, fn: AdminHandler<Entry>) {
   return implement(toProcedure(operation, declaredProcedure, HOSTED_ERRORS))
     .$context<HostedContext & AdminCaller>()
-    .effect(function* ({ context: { viewer }, input }) {
-      return yield* fn({ viewer, input });
+    .effect(function* ({ input }) {
+      return yield* fn({ input });
     });
 }
 
@@ -84,14 +80,6 @@ export function adminProcedures(seams: AdminProcedureSeams) {
     day: handleAdmin(hostedOperations["admin.day"], function* ({ input }) {
       return yield* handleAdminDay({ query: input, readDay: seams.readDay });
     }),
-    favorite: handleAdmin(hostedOperations["admin.favorite"], function* ({ viewer, input }) {
-      return yield* handleAdminFavorite({
-        favorite: true,
-        query: input.query,
-        viewer,
-        writeFavorite: seams.writeFavorite,
-      });
-    }),
     metrics: handleAdmin(hostedOperations["admin.metrics"], function* ({ input }) {
       return yield* handleAdminMetrics({ query: input, readMetrics: seams.readMetrics });
     }),
@@ -101,21 +89,12 @@ export function adminProcedures(seams: AdminProcedureSeams) {
         readReliability: seams.readReliability,
       });
     }),
-    unfavorite: handleAdmin(hostedOperations["admin.unfavorite"], function* ({ viewer, input }) {
-      return yield* handleAdminFavorite({
-        favorite: false,
-        query: input.query,
-        viewer,
-        writeFavorite: seams.writeFavorite,
-      });
-    }),
     user: handleAdmin(hostedOperations["admin.user"], function* ({ input }) {
       return yield* handleAdminUser({ query: input, readUser: seams.readUser });
     }),
-    users: handleAdmin(hostedOperations["admin.users"], function* ({ viewer, input }) {
+    users: handleAdmin(hostedOperations["admin.users"], function* ({ input }) {
       return yield* handleAdminUsers({
         query: input,
-        viewer,
         readUsers: seams.readUsers,
       });
     }),

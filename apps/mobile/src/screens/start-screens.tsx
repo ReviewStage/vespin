@@ -165,6 +165,7 @@ function startModelChoices(
     effort: pick.shown?.effort,
     onEffort: pick.pickEffort,
     speed: pick.speed,
+    context: pick.context,
   };
 }
 

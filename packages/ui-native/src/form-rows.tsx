@@ -21,6 +21,7 @@ import {
   datePickerStyle,
   disabled,
   frame,
+  id,
   keyboardType,
   lineLimit,
   listRowBackground,
@@ -62,6 +63,7 @@ type WordsFieldProps = {
   readonly initialWords?: string | undefined;
   readonly words?: string | undefined;
   readonly autoFocus?: boolean | undefined;
+  readonly rowId?: string | undefined;
   readonly testId?: string | undefined;
   readonly label?: string | undefined;
   readonly disabled?: boolean | undefined;
@@ -92,6 +94,7 @@ export function WordsField({
   initialWords = "",
   words,
   autoFocus = false,
+  rowId,
   testId,
   label,
   disabled = false,
@@ -125,6 +128,7 @@ export function WordsField({
     SwiftModifiers.disabled(disabled),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...(label === undefined ? [] : [accessibilityLabel(label)]),
+    ...(rowId === undefined ? [] : [id(rowId)]),
   ];
 
   if (look === WORDS_LOOK.SECRET) {

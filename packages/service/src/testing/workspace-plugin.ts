@@ -4,6 +4,7 @@ import {
   sqlClientOverPglite,
   syncListenerOverPglite,
 } from "@repo/database/testing";
+import { testRedis } from "@repo/database/testing/redis";
 import { betterAuth } from "better-auth";
 import { makeSignature } from "better-auth/crypto";
 import {
@@ -59,7 +60,10 @@ function workspaceAuth(client: Awaited<ReturnType<typeof openMigratedPglite>>) {
 }
 
 function workspaceDatabase(client: Awaited<ReturnType<typeof openMigratedPglite>>) {
-  return Layer.provideMerge(syncListenerOverPglite, sqlClientOverPglite(client));
+  return Layer.merge(
+    Layer.provideMerge(syncListenerOverPglite, sqlClientOverPglite(client)),
+    testRedis,
+  );
 }
 
 export interface WorkspacePlugin {

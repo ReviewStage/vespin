@@ -374,6 +374,7 @@ function tokenManagers(
   totals: readonly WorkspaceTokenTotal[],
   openable: readonly UsageManager[],
   offered: readonly OfferedModel[],
+  includeAgents: boolean,
 ): readonly TokenManager[] {
   const managers = new Map(openable.map((manager) => [manager.id, manager]));
   const byManager = new Map<string, TokenManager>();
@@ -381,6 +382,8 @@ function tokenManagers(
 
   for (const row of totals) {
     if (row.managerId === null) continue;
+
+    if (!includeAgents && row.agentId !== row.managerId) continue;
     const manager = row.withheld ? undefined : managers.get(row.managerId);
 
     const shown =
@@ -501,6 +504,7 @@ const usageScopeOf = Effect.fn("web/usageScopeOf")(function* (
   return {
     member: managesWorkspace(scoped.workspace) ? (asked.userId ?? null) : scoped.userId,
     managerId,
+    includeAgents: asked.includeAgents ?? true,
   };
 });
 
@@ -548,7 +552,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     repositories: tokenRepositories(filtered),
     sources: tokenSources(filtered),
     agents: topTokenAgents(filtered),
-    managers: tokenManagers(filtered, managers, offered),
+    managers: tokenManagers(filtered, managers, offered, scope.includeAgents),
     rows: mergedTokenRows(filtered.map((row) => pricedTokenRow(row, offered))),
     plans: tokenPlans(filtered, offered),
   };

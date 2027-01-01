@@ -124,7 +124,7 @@ it("follows one account's keys in one workspace, tries a failed read again, open
   expect(followed).not.toHaveBeenCalled();
 
   await act(async () => page.update(drawn({ accountId: "dana", workspaceId: "acme" })));
-  expect(followed.mock.calls).toEqual([[undefined]]);
+  expect(followed.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
 
   await write({ dana: { other: { rows: OTHER } }, raj: { acme: { rows: RAJ } } });
   expect(read?.held).toEqual({ standing: HELD_STANDING.NEVER });
@@ -135,12 +135,12 @@ it("follows one account's keys in one workspace, tries a failed read again, open
   });
   expect(read?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
   await act(async () => read?.retry());
-  expect(retried.mock.calls).toEqual([[undefined], [undefined]]);
+  expect(retried.mock.calls).toEqual([[{ workspaceId: "acme" }], [{ workspaceId: "acme" }]]);
   expect(stopped).not.toHaveBeenCalled();
 
   await act(async () => page.update(drawn({ accountId: "dana", workspaceId: "other" })));
   expect(read?.held).toEqual({ standing: HELD_STANDING.LIVE, value: OTHER });
-  expect(followed).toHaveBeenCalledTimes(2);
+  expect(followed.mock.calls).toEqual([[{ workspaceId: "acme" }], [{ workspaceId: "other" }]]);
   expect(stopped).toHaveBeenCalledOnce();
 
   await act(async () => page.update(drawn({ accountId: "raj", workspaceId: "acme" })));

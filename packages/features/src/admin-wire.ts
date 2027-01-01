@@ -2,7 +2,7 @@ import { HTTP_STATUS } from "@repo/wire";
 import { ADMIN_ROUTE_PATH } from "@repo/wire/admin";
 import { Schema as EffectSchema } from "effect";
 
-export { ADMIN_ERROR, ADMIN_QUERY, ADMIN_ROUTE_PATH, type AdminError } from "@repo/wire/admin";
+export { ADMIN_ERROR, ADMIN_QUERY, type AdminError } from "@repo/wire/admin";
 
 export const ADMIN_PAGE_PATH = "/admin";
 
@@ -202,8 +202,3 @@ export const adminReadAnswerSchema = EffectSchema.Union([
 ]);
 
 export type AdminReadAnswer = typeof adminReadAnswerSchema.Type;
-
-export const adminFavoriteParamsSchema = EffectSchema.Struct({
-  id: EffectSchema.NonEmptyString,
-  favorite: EffectSchema.Boolean,
-});

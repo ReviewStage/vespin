@@ -117,11 +117,10 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - scrollUntilVisible:
-          element: "3 replies.*"
-          direction: DOWN
-          centerElement: true
-          timeout: 10000
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 35%"
+          duration: 1200
       - waitForAnimationToEnd:
           timeout: 5000
 - tapOn: "3 replies.*"

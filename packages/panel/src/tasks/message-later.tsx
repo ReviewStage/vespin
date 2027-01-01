@@ -5,12 +5,12 @@ import type { LaterChangeParams } from "@repo/features/later-view";
 import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { HeldRead } from "@repo/host/held-read";
+import { type HeldRead, heldValue } from "@repo/host/held-read";
+import { laterQuery, useRead } from "@repo/host/react";
 import { useMinute } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { pressMutation } from "../act-mutations.js";
-import { laterQuery, useHeld } from "../live-reads.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { LATER_MARK, type LaterMark } from "./reminder-mark.js";
 
@@ -89,9 +89,7 @@ export function itemLaterSubject(itemId: string, messageId: string): LaterSubjec
 }
 
 function useLaterRows(): readonly LaterLiveRow[] | undefined {
-  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-
-  return useQuery(laterQuery(accountId)).data;
+  return heldValue(useLaterHeld());
 }
 
 function useLaterRemove() {
@@ -132,7 +130,7 @@ export function useDueLaterClear(): DueLaterClear {
 }
 
 export function useLaterHeld(): HeldRead<readonly LaterLiveRow[]> {
-  return useHeld(laterQuery(signedInAccountId(useAppStateSlice(selectAccount))));
+  return useRead(laterQuery(signedInAccountId(useAppStateSlice(selectAccount))));
 }
 
 function tellRefused(sent: Promise<object>, onRefused: (() => void) | undefined): void {

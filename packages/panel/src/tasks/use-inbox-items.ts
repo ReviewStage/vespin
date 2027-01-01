@@ -11,10 +11,10 @@ import {
   threadOfRows,
 } from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRow } from "@repo/host/pool-rows";
+import { inboxItemsQuery, useInboxItemsRetry, useRead } from "@repo/host/react";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { inboxItemsQuery, poolRowsQuery, retryLiveRead, useHeld } from "../live-reads.js";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo } from "react";
 import { usePoolRows } from "../pool-rows.js";
 import { appStateIn, useAppStateSlice } from "../use-app-state.js";
 
@@ -40,10 +40,31 @@ function heldOfWindow(window: ReadWindow<PlacedInboxRow>): HeldRead<AppInboxItem
   }
 }
 
-function followedBy(client: QueryClient, index: string, value: string): boolean {
-  const queryKey = [LIVE_READ.POOL_ROWS, POOL_KIND.INBOX_THREAD, index, value];
+const threadFollowers = new WeakMap<QueryClient, Map<string, number>>();
 
-  return client.getQueryCache().find({ queryKey, exact: true })?.isActive() === true;
+const followedKey = (index: string, value: string): string => JSON.stringify([index, value]);
+
+function followedBy(client: QueryClient, index: string, value: string): boolean {
+  return threadFollowers.get(client)?.has(followedKey(index, value)) === true;
+}
+
+function useThreadsFollowed(reach: InboxItemsReach, readerId: string | undefined): void {
+  const client = useQueryClient();
+
+  useEffect(() => {
+    if (readerId === undefined) return undefined;
+    const followers = threadFollowers.get(client) ?? new Map<string, number>();
+    threadFollowers.set(client, followers);
+    const key = followedKey(reach, readerId);
+    followers.set(key, (followers.get(key) ?? 0) + 1);
+
+    return () => {
+      const left = (followers.get(key) ?? 0) - 1;
+
+      if (left > 0) followers.set(key, left);
+      else followers.delete(key);
+    };
+  }, [client, reach, readerId]);
 }
 
 function followedRows(client: QueryClient, state: AppState): readonly (readonly PoolRow[])[] {
@@ -95,17 +116,19 @@ export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<Ap
   const stored = useAppStateSlice(selectInboxStored);
   const readerId = useAppStateSlice(selectInboxReader);
   const lean = stored === true;
-  const fed = useHeld(inboxItemsQuery(!lean));
+  const fed = useRead(inboxItemsQuery(!lean));
   const keptFor = lean && asked ? readerId : undefined;
   const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, keptFor);
-  useQuery({ ...poolRowsQuery(POOL_KIND.INBOX_THREAD, reach, keptFor), notifyOnChangeProps: [] });
+  useThreadsFollowed(reach, keptFor);
   const kept = useMemo(() => heldOfWindow(window), [window]);
 
   return lean ? kept : fed;
 }
 
-export function retryInboxItems(): void {
-  void retryLiveRead(inboxItemsQuery()).catch(() => undefined);
+export function useRetryInboxItems(): () => void {
+  const ask = useInboxItemsRetry();
+
+  return useCallback(() => void ask().catch(() => undefined), [ask]);
 }
 
 export function useKeptThread(item: InboxItem | undefined): InboxItem | undefined {

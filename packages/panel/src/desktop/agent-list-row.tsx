@@ -16,6 +16,7 @@ import {
   startedShown,
 } from "@repo/features/task-agents-model";
 import { isManager, managerChatUnread } from "@repo/features/workspace-managers-model";
+import { WARM_VIEW } from "@repo/host/warm-view";
 import {
   BUTTON_SIZE,
   IconButton,
@@ -66,6 +67,7 @@ import { useTaskUnread } from "../tasks/use-task-looks.js";
 import { Time } from "../time.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
+import { warmedOnIntent } from "../view-warming.js";
 import { rowMenu } from "./action-menu.js";
 import { useAgentActions } from "./agent-actions.js";
 import { useAgentRowMenu } from "./agent-row-menu.js";
@@ -279,6 +281,11 @@ export function AgentListRow({
 
   const unread = taskUnread ?? (!staged && (!current || markedUnread) && managerChatUnread(agent));
 
+  const intent =
+    current || agent.taskId === null
+      ? undefined
+      : warmedOnIntent({ kind: WARM_VIEW.TASK, taskId: agent.taskId });
+
   const hint = card === undefined || editing ? undefined : { Hint: RowHint, label: name };
 
   const row =
@@ -320,6 +327,7 @@ export function AgentListRow({
           muted={settled}
           hint={hint}
           onPress={editing ? undefined : onPress}
+          intent={intent}
           shortcut={shortcut}
           actionsAt={LIST_ROW_ACTIONS.HOVER}
           actions={
@@ -386,6 +394,7 @@ export function AgentListRow({
         current={current}
         hint={hint}
         onOpen={onPress}
+        intent={intent}
         pressRef={press}
         place={place}
         depth={depth}

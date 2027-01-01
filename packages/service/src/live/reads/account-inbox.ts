@@ -2,7 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { failedRunToldTo } from "@repo/database/models/automation-store";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { TOPIC } from "@repo/database/sync/notification";
-import { inboxItemReadSync, laterItemSync, threadReadSync } from "@repo/database/sync/tables";
+import { laterItemSync, readStateSync } from "@repo/database/sync/tables";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_INBOX_READ } from "@repo/features/inbox-live";
 import { LIVE_POLL } from "@repo/features/live-wire";
@@ -47,7 +47,7 @@ function failedRunsStatement(userId: string) {
 
 export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
   scope: { of: LIVE_SCOPE.ITEMS },
-  reads: [inboxItemReadSync, threadReadSync, laterItemSync, ...TASK_LIST_READS],
+  reads: [readStateSync, laterItemSync, ...TASK_LIST_READS],
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INBOX, userId]],
   serve: (_params, query) =>
     Effect.map(Clock.currentTimeMillis, (now) => ({

@@ -5,6 +5,8 @@ import { mergeViewportOverlay, type StandingWrite } from "../merge-viewport-over
 import {
   AGENT_VIEWPORT,
   type AgentColumns,
+  COMMENT_THREAD_VIEWPORT,
+  type CommentThreadColumns,
   ENTITY_KIND,
   type EntityRows,
   type EntityWriteBatch,
@@ -15,6 +17,8 @@ import {
   MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
   type MessageColumns,
+  PAGE_VIEWPORT,
+  type PageColumns,
   PLAN_VIEWPORT,
   type PlanColumns,
   type QueryEngine,
@@ -66,6 +70,7 @@ function message(id: string, change: Partial<MessageColumns>): MessageColumns {
     id,
     agentId: "a1",
     itemId: null,
+    chatId: null,
     threadRoot: null,
     topLevel: true,
     seq: 1,
@@ -76,11 +81,27 @@ function message(id: string, change: Partial<MessageColumns>): MessageColumns {
 }
 
 function plan(id: string, change: Partial<PlanColumns>): PlanColumns {
-  return { id, workspaceId: "w1", status: "todo", createdAt: 1, ...change };
+  return { id, workspaceId: "w1", status: "todo", createdAt: 1, updatedAt: 1, ...change };
 }
 
 function agent(id: string, change: Partial<AgentColumns>): AgentColumns {
-  return { id, workspaceId: "w1", taskId: null, archivedAt: null, createdAt: 1, ...change };
+  return {
+    id,
+    workspaceId: "w1",
+    taskId: null,
+    archivedAt: null,
+    createdAt: 1,
+    starterId: "u1",
+    ...change,
+  };
+}
+
+function commentThread(id: string, change: Partial<CommentThreadColumns>): CommentThreadColumns {
+  return { id, taskId: "p1", createdAt: 1, ...change };
+}
+
+function page(id: string, change: Partial<PageColumns>): PageColumns {
+  return { id, at: 1, ...change };
 }
 
 function inboxThread(id: string, change: Partial<InboxThreadColumns>): InboxThreadColumns {
@@ -325,6 +346,19 @@ export function storeContract<SubjectFailure>(
       }),
     );
 
+    verify("keeps a task's record and its revisions by the task's id", (kept) =>
+      Effect.gen(function* () {
+        for (const kind of [ENTITY_KIND.TASK_RECORD, ENTITY_KIND.REVISION] as const) {
+          yield* kept.store.commit([{ kind, upserts: [{ id: "p1" }, { id: "p2" }], deletes: [] }]);
+          yield* kept.store.commit([{ kind, upserts: [], deletes: ["p2"] }]);
+
+          expect(yield* kept.store.getByKeys(kind, ["p1", "p2"])).toEqual(
+            new Map([["p1", { id: "p1" }]]),
+          );
+        }
+      }),
+    );
+
     verify("empties a scope whose whole answer holds no row", (kept) =>
       Effect.gen(function* () {
         yield* kept.store.commit([upserted([turn(1)], 5n)]);
@@ -416,6 +450,40 @@ export function storeContract<SubjectFailure>(
           ["broadcast", "reply"],
         ]);
         expect(yield* pages({ by: MESSAGE_VIEWPORT.ITEM, itemId: "i1" })).toEqual([["item"]]);
+      }),
+    );
+
+    verify("draws a thread's root, an agent's asks, and the unsent Inbox replies", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.MESSAGE;
+        const asked = { itemId: "i1", item: { agentId: "a1" } };
+        const unsent = { seq: UNSEQUENCED, agentId: null };
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              message("root", { seq: 1, chatId: "r1" }),
+              message("reply", { seq: 2, chatId: "c2", threadRoot: "r1" }),
+              message("other-agent", { seq: 3, agentId: "a2", chatId: "r1" }),
+              message("ask", { ...asked, seq: 4, agentId: null }),
+              message("other-ask", { ...asked, seq: 5, item: { agentId: "a2" } }),
+              message("unsent", { ...unsent, itemId: "i1" }),
+              message("unsent-too", { ...unsent, itemId: "i2" }),
+              message("unsent-chat", { ...unsent, agentId: "a1" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const pages = (where: ViewportQuery<typeof kind>["where"]) =>
+          pagesOf(engine, { kind, where, limit: 1 });
+
+        expect(yield* pages({ by: MESSAGE_VIEWPORT.ROOT, agentId: "a1", root: "r1" })).toEqual([
+          ["root"],
+        ]);
+        expect(yield* pages({ by: MESSAGE_VIEWPORT.ASKED, agentId: "a1" })).toEqual([["ask"]]);
+        expect(yield* pages({ by: MESSAGE_VIEWPORT.UNSENT })).toEqual([["unsent-too"], ["unsent"]]);
       }),
     );
 
@@ -669,6 +737,140 @@ export function storeContract<SubjectFailure>(
           ["archived"],
           ["b"],
         ]);
+      }),
+    );
+
+    verify("pages plans two ways into a viewport once each, and counts them once", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.PLAN;
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              plan("owned", { createdAt: 1, ownerId: "u1", assigneeId: null }),
+              plan("assigned", { createdAt: 2, ownerId: "u2", assigneeId: "u1" }),
+              plan("both", { createdAt: 3, ownerId: "u1", assigneeId: "u1", workspaceId: "w2" }),
+              plan("given", { createdAt: 4, ownerId: "u1", assigneeId: "u2" }),
+              plan("neither", { createdAt: 5, ownerId: "u2" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const drawn = (workspaceId: string | undefined) => {
+          const where = { by: PLAN_VIEWPORT.PERSON, userId: "u1", workspaceId } as const;
+
+          return Effect.all([
+            pagesOf(engine, { kind, where, limit: 2 }),
+            engine.count({ kind, where }),
+          ]);
+        };
+
+        expect(yield* drawn(undefined)).toEqual([
+          [
+            ["given", "both"],
+            ["assigned", "owned"],
+          ],
+          4,
+        ]);
+        expect(yield* drawn("w1")).toEqual([[["given", "assigned"], ["owned"]], 3]);
+      }),
+    );
+
+    verify("draws the agents working for a member as each agent moves", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.AGENT;
+
+        const wrote = (row: AgentColumns, takenAt?: bigint) =>
+          store.commit([{ kind, upserts: [row], deletes: [], takenAt }]);
+
+        const workingFor = (userId: string) => {
+          const where = { by: AGENT_VIEWPORT.WORKING_FOR, userId, workspaceId: "w1" } as const;
+
+          return Effect.map(pagesOf(engine, { kind, where, limit: 1 }), (pages) => pages.flat());
+        };
+
+        yield* wrote(agent("started", { createdAt: 3 }), 5n);
+        yield* wrote(agent("shared", { createdAt: 2, worksFor: ["u2", "u1", "u2"] }), 5n);
+        yield* wrote(agent("no-one", { worksFor: [] }), 5n);
+        yield* wrote(agent("elsewhere", { workspaceId: "w2" }), 5n);
+        expect(yield* workingFor("u1")).toEqual(["shared", "started"]);
+        expect(yield* workingFor("u2")).toEqual(["shared"]);
+
+        yield* wrote(agent("shared", { createdAt: 2, worksFor: ["u3"] }), 4n);
+        expect(yield* workingFor("u3")).toEqual([]);
+
+        yield* wrote(agent("shared", { createdAt: 2, worksFor: ["u3"] }), 6n);
+        expect(yield* workingFor("u2")).toEqual([]);
+        expect(yield* workingFor("u3")).toEqual(["shared"]);
+
+        yield* wrote(agent("shared", { worksFor: ["u3"], archivedAt: 9 }), 7n);
+        expect(yield* workingFor("u3")).toEqual([]);
+
+        yield* store.commit([{ kind, upserts: [], deletes: ["started"] }]);
+        expect(yield* workingFor("u1")).toEqual([]);
+
+        yield* wrote(agent("again", {}));
+        yield* store.reset;
+        expect(yield* workingFor("u1")).toEqual([]);
+      }),
+    );
+
+    verify("draws a task's comments apart from its pages', oldest first", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.COMMENT_THREAD;
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              commentThread("later", { createdAt: 2 }),
+              commentThread("first", { createdAt: 1 }),
+              commentThread("on-page", { createdAt: 3, page: { id: "g1" } }),
+              commentThread("agent-page", { createdAt: 4, page: { id: "g1" }, taskId: null }),
+              commentThread("elsewhere", { taskId: "p2" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const pages = (where: ViewportQuery<typeof kind>["where"]) =>
+          pagesOf(engine, { kind, where, limit: 1 });
+
+        expect(yield* pages({ by: COMMENT_THREAD_VIEWPORT.TASK, taskId: "p1" })).toEqual([
+          ["first"],
+          ["later"],
+        ]);
+        expect(yield* pages({ by: COMMENT_THREAD_VIEWPORT.PAGE, pageId: "g1" })).toEqual([
+          ["on-page"],
+          ["agent-page"],
+        ]);
+      }),
+    );
+
+    verify("draws a task's pages and an agent's, the latest shown first", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.PAGE;
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              page("old", { at: 1, taskId: "p1" }),
+              page("new", { at: 2, taskId: "p1" }),
+              page("agent", { at: 3, agentId: "a1" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const pages = (where: ViewportQuery<typeof kind>["where"]) =>
+          pagesOf(engine, { kind, where, limit: 1 });
+
+        expect(yield* pages({ by: PAGE_VIEWPORT.TASK, taskId: "p1" })).toEqual([["new"], ["old"]]);
+        expect(yield* pages({ by: PAGE_VIEWPORT.AGENT, agentId: "a1" })).toEqual([["agent"]]);
       }),
     );
   });

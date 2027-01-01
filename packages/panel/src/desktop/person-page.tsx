@@ -41,6 +41,12 @@ import {
 } from "@repo/features/workspace-wire";
 import type { AppPersonPage } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  personMachinesQuery,
+  personPageQuery,
+  useRead,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -96,7 +102,6 @@ import { LinkWorkspaceProvider, linkItems } from "../copy-link-item.js";
 import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
-import { personMachinesQuery, personPageQuery, useHeld, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
@@ -669,7 +674,7 @@ interface PersonMachines {
 }
 
 function usePersonMachines(workspaceId: string | undefined, userId: string): PersonMachines {
-  const { held, retry: onRetry } = useLiveRead(personMachinesQuery(workspaceId, userId));
+  const { held, retry: onRetry } = useTransportLiveRead(personMachinesQuery(workspaceId, userId));
   const none = { machines: [], reading: false, failed: false, onRetry: () => undefined };
 
   if (workspaceId === undefined) return none;
@@ -912,7 +917,7 @@ function PersonColumn({
     taskIds: theirTaskIds,
   });
 
-  const heldPage = useHeld(personPageQuery(tasks.workspace?.id, userId));
+  const heldPage = useRead(personPageQuery(tasks.workspace?.id, userId));
 
   const { members, readerId, former, refused, retry } = useMemberDirectory();
   const member = members?.find((each) => each.userId === userId);
