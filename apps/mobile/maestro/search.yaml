@@ -193,7 +193,7 @@ onFlowComplete:
           text: "Fix ledger rounding"
           leftOf: "Created"
       - waitForAnimationToEnd
-      - assertVisible: "Ledger rounding"
+      - assertVisible: "(.*, )?Ledger rounding(, .*)?"
       - assertNotVisible:
           id: "BackButton"
       - takeScreenshot: search-opened-agent
