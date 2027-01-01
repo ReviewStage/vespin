@@ -46,6 +46,8 @@ import {
   PRODUCT_SWITCH_KIND,
   PRODUCT_SWITCH_OUTCOME,
   PRODUCT_TASK_AFTER,
+  PRODUCT_TRANSITION_KIND,
+  PRODUCT_TRANSITION_OUTCOME,
   PRODUCT_UPDATE_GATE_STEP,
   productAttachmentSize,
   productDrawnMilliseconds,
@@ -1650,4 +1652,44 @@ test("a notification's open travels as enums and a rung, and an older build's st
     productEventFromWire({ name: PRODUCT_EVENT.PUSH_OPEN, at: AT, properties: raw }),
     undefined,
   );
+});
+
+test("a screen's transition travels as enums, a rung, and a route template, never an id, title, or address", () => {
+  const ended = {
+    name: PRODUCT_EVENT.SCREEN_TRANSITION,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.TRANSITION_KIND]: PRODUCT_TRANSITION_KIND.BACK,
+      [PRODUCT_EVENT_PROPERTY.TRANSITION_OUTCOME]: PRODUCT_TRANSITION_OUTCOME.CANCELED,
+      [PRODUCT_EVENT_PROPERTY.TRANSITION_MS]: 400,
+      [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]/thread/[root]",
+      [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.THREAD,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+    },
+  };
+
+  const leaks = {
+    title: "Ship the payroll fix?",
+    agentId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    params: { message: "Yes, ship it" },
+  };
+
+  assert.deepEqual(productEventFromWire(ended), ended);
+  assert.deepEqual(
+    productEventFromWire({ ...ended, properties: { ...ended.properties, ...leaks } }),
+    ended,
+  );
+
+  for (const refused of [
+    { [PRODUCT_EVENT_PROPERTY.TRANSITION_KIND]: leaks.title },
+    { [PRODUCT_EVENT_PROPERTY.TRANSITION_OUTCOME]: leaks.title },
+    { [PRODUCT_EVENT_PROPERTY.TRANSITION_MS]: 412 },
+    { [PRODUCT_EVENT_PROPERTY.SCREEN]: `/agents/${leaks.agentId}` },
+    { [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]?message=secret" },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...ended, properties: { ...ended.properties, ...refused } }),
+      undefined,
+    );
+  }
 });
