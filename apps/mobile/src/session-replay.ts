@@ -131,7 +131,7 @@ export function captureAppEvent(event: ProductEvent): void {
 }
 
 export function showNetwork(context: NetworkContext): void {
-  void follower?.showNetwork(context);
+  follower?.showNetwork(context);
 }
 
 export function enrollInFeature(flag: string, on: boolean): void {

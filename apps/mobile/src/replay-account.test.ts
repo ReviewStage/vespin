@@ -286,7 +286,7 @@ describe("product events", () => {
     expect(device.superProperties).toEqual({ ota_update_id: null, ota_channel: "testflight" });
   });
 
-  it("names the network, again after a switch of account, and drops the 5G once on wifi", async () => {
+  it("names the network, again after a switch of account, and drops the 5G at once on wifi", async () => {
     const { opening, device, load } = lateLoadingClient({
       distinctId: "account-1",
       optedOut: false,
@@ -294,7 +294,7 @@ describe("product events", () => {
 
     const { follow, showNetwork } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
-    void showNetwork(ON_5G);
+    showNetwork(ON_5G);
     load();
     await follow(sharing("account-1"));
     expect(device.sessionProperties).toEqual(ON_5G);
@@ -302,7 +302,7 @@ describe("product events", () => {
     await follow(sharing("account-2"));
     expect(device.sessionProperties).toEqual(ON_5G);
 
-    await showNetwork(ON_WIFI);
+    showNetwork(ON_WIFI);
     expect(device.sessionProperties).toEqual(ON_WIFI);
   });
 
@@ -315,10 +315,10 @@ describe("product events", () => {
     const { follow, showNetwork } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     load();
-    await showNetwork(ON_5G);
+    showNetwork(ON_5G);
     await follow(sharing("account-1"));
     await follow({ accountId: "account-1", sharing: false });
-    await showNetwork(ON_WIFI);
+    showNetwork(ON_WIFI);
 
     expect(device.sessionProperties).toEqual(NO_NETWORK_CONTEXT);
   });

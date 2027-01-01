@@ -39,7 +39,7 @@ export interface ReplayFollower {
   readonly enroll: (flag: string, on: boolean) => Promise<void>;
   readonly showScreen: (name: string) => Promise<void>;
   readonly showWorkspace: (workspaceId: string | undefined) => Promise<void>;
-  readonly showNetwork: (context: NetworkContext) => Promise<void>;
+  readonly showNetwork: (context: NetworkContext) => void;
   readonly capture: (event: ProductEvent) => void;
   readonly dropWaiting: () => void;
 }
@@ -144,10 +144,6 @@ export function replayFollower(
     if (workspace !== undefined) optedIn?.group(WORKSPACE_GROUP_TYPE, workspace);
   };
 
-  const sendNetwork = async () => {
-    optedIn?.registerForSession(network);
-  };
-
   const send = (client: ReplayClient, { name, at, properties }: ProductEvent) => {
     client.capture(
       name,
@@ -217,8 +213,7 @@ export function replayFollower(
     },
     showNetwork: (context) => {
       network = context;
-
-      return after(sendNetwork);
+      optedIn?.registerForSession(context);
     },
     capture: (event) => {
       if (optedIn !== undefined) send(optedIn, event);
