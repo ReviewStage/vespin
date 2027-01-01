@@ -389,9 +389,15 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
     const mintedRepositories = () =>
       github.sent.filter(handedRepositoryMint).map((sent) => JSON.parse(sent.body).repositories);
 
+    const mintedContents = () =>
+      github.sent
+        .filter(handedRepositoryMint)
+        .map((sent) => JSON.parse(sent.body).permissions?.contents);
+
     return {
       send,
       mintedRepositories,
+      mintedContents,
       forwarded,
       logs,
       reports,
@@ -1028,6 +1034,31 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         expect(answer.status).toBe(200);
         expect(box.forwarded).toHaveLength(1);
         expect(Buffer.from(box.forwarded[0]?.body ?? new Uint8Array()).equals(sent)).toBe(true);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    { service: "git-upload-pack", contents: "read" },
+    { service: "git-receive-pack", contents: "write" },
+  ])("mints a $contents token for $service on the agent's own repository", (each) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const claims = {
+          session: `wrun_proxy_scope_${each.contents}`,
+          name: `agent-sandbox-proxy-scope-${each.contents}`,
+        };
+
+        const box = yield* proxyStanding({ sessionId: claims.session, name: claims.name });
+        const token = yield* tokenUnder(SESSION_SECRET, { ...claims, running: box.running });
+
+        const answer = yield* box.send(
+          `${GIT_PROXY_PATH}/Acme/Relay.git/info/refs?service=${each.service}`,
+          { headers: { authorization: `Bearer ${token}` } },
+        );
+
+        expect(answer.status).toBe(200);
+        expect(box.mintedContents()).toEqual([each.contents]);
       }),
     ),
   );
