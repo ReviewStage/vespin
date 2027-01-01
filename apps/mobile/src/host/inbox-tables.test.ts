@@ -21,7 +21,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool, ephemeral, NOT_KEPT, ROWS_IN_COLLECTION } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/react-db";
 import { Effect, Layer, type Scope } from "effect";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 import type { OpenDatabaseAsync } from "./expo-connections.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
 import { nodeOpenDatabase, nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
@@ -400,6 +400,7 @@ it.live(
       const root = yield* temporary;
       yield* launched(root, { oneFile: false }, ({ laid }) => laid(THREADS, [], CURSOR));
       const moved = thread(5, { updatedAt: 9_000, title: "moved" });
+      const edited = thread(299, { updatedAt: 9_001, title: "edited" });
 
       const last = yield* launched(root, { oneFile: false }, ({ threads, wholeRead }) =>
         Effect.gen(function* () {
@@ -408,7 +409,9 @@ it.live(
           const published = yield* wholeRead(() => {
             if (changed) return;
             changed = true;
-            Effect.runFork(threads.answer([moved], { gone: [uuid(6)], cursor: { at: "11" } }));
+            Effect.runFork(
+              threads.answer([moved, edited], { gone: [uuid(6)], cursor: { at: "11" } }),
+            );
           });
 
           return published.at(-1) ?? [];
@@ -417,7 +420,49 @@ it.live(
 
       expect(ids(last)).toEqual(ids(THREADS.filter(({ id }) => id !== uuid(6))));
       expect(last.find(({ id }) => id === moved.id)).toEqual(moved);
+      expect(last.find(({ id }) => id === edited.id)).toEqual(edited);
     }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.live("an Inbox whose page fails still follows changes, and reads on when next opened", () =>
+  Effect.gen(function* () {
+    const root = yield* temporary;
+    yield* launched(root, { oneFile: false }, ({ laid }) => laid(THREADS, [], CURSOR));
+    const failed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    yield* Effect.addFinalizer(() => Effect.sync(() => failed.mockRestore()));
+    let refuses = true;
+
+    const openAsync: OpenDatabaseAsync = async (name, options, directory) => {
+      const database = await nodeOpenDatabaseAsync(name, options, directory);
+
+      return {
+        ...database,
+        getAllAsync: async (source, params) => {
+          if (refuses && source.includes("(updated_at, id) <")) throw new Error("the disk refused");
+
+          return database.getAllAsync(source, params);
+        },
+      };
+    };
+
+    yield* launched(root, { oneFile: false, openAsync }, ({ source, threads }) =>
+      Effect.gen(function* () {
+        const whole = source.whole();
+        whole?.watch(() => undefined);
+        yield* Effect.promise(() => vi.waitFor(() => expect(failed).toHaveBeenCalledOnce()));
+
+        const posted = thread(400);
+        yield* threads.answer([posted], { gone: [], cursor: { at: "11" } });
+        expect(whole?.read()?.whole).toBe(false);
+        expect(ids(whole?.read()?.rows ?? [])).toEqual(ids([...THREADS.slice(-40), posted]));
+
+        refuses = false;
+        whole?.watch(() => undefined);
+        yield* Effect.promise(() => vi.waitFor(() => expect(whole?.read()?.whole).toBe(true)));
+        expect(ids(whole?.read()?.rows ?? [])).toEqual(ids([...THREADS, posted]));
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.live("a close while older pages read never publishes a short Inbox as whole", () =>

@@ -27,6 +27,7 @@ export function inboxWholeRows(
   const rows = new Map<string, PlacedInboxRow>();
   let unheard: (() => void) | undefined;
   let whole = false;
+  let reading = false;
   let drawn: InboxWholeRead | undefined;
 
   const stands = () => pool.standing(INBOX_THREAD)?.collection === collection;
@@ -66,6 +67,18 @@ export function inboxWholeRows(
     }
   };
 
+  const readOn = (pageOf: InboxThreadsPage) => {
+    reading = true;
+
+    readPages(pageOf)
+      .catch((cause: unknown) => {
+        console.error("The kept Inbox could not be read.", cause);
+      })
+      .finally(() => {
+        reading = false;
+      });
+  };
+
   const start = () => {
     unheard = pool.invalidations.subscribe(
       [{ kind: INBOX_THREAD, scopeId: INBOX_THREADS_SCOPE }],
@@ -79,15 +92,7 @@ export function inboxWholeRows(
 
     take(collection.keys());
 
-    if (page !== undefined) {
-      readPages(page).catch((cause: unknown) => {
-        console.error("The kept Inbox could not be read.", cause);
-        stop();
-      });
-
-      return;
-    }
-
+    if (page !== undefined) return;
     whole = true;
     publish();
   };
@@ -98,6 +103,8 @@ export function inboxWholeRows(
       listeners.add(heard);
 
       if (unheard === undefined) start();
+
+      if (page !== undefined && !whole && !reading) readOn(page);
 
       return () => {
         listeners.delete(heard);
