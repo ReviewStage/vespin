@@ -6,6 +6,7 @@ import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { Redis } from "../../core/redis.js";
 import { agentTable } from "../../schemas/agent.js";
 import { turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -23,6 +24,7 @@ import {
   claimedRedPullRequestNotice,
   openManagedPullRequestCandidates,
   redPullRequestCandidates,
+  releasedRedPullRequestNotice,
 } from "../red-pull-requests.js";
 
 const pullRequest = (
@@ -173,7 +175,6 @@ it.layer(getTestDB())("red pull request candidates", (it) => {
           organizationId: opened.organizationId,
           repository: "ACME/api",
           number: 10,
-          managerAgentId: opened.managerId,
           at: new Date("2026-12-15T09:00:00Z"),
         });
 
@@ -181,22 +182,93 @@ it.layer(getTestDB())("red pull request candidates", (it) => {
       }),
   );
 
-  it.effect("are claimed once a pull request a day, whatever the repository's case", () =>
+  it.effect("fill the limit past the pull requests already claimed that day", () =>
     Effect.gen(function* () {
       const opened = yield* openManagedTask;
+      const agent = yield* opened.agentOnTask();
+      const at = new Date("2026-12-17T14:00:00Z");
 
-      const claim = (repository: string, at: string) =>
-        claimedRedPullRequestNotice({
-          organizationId: opened.organizationId,
-          repository,
-          number: 9,
-          managerAgentId: opened.managerId,
-          at: new Date(at),
-        });
+      for (const number of [11, 12, 13, 14]) {
+        yield* openedPullRequest(opened.owner, agent, pullRequest(number));
+      }
 
-      expect(yield* claim("acme/api", "2026-12-15T14:00:00Z")).toBe(true);
-      expect(yield* claim("ACME/api", "2026-12-15T22:00:00Z")).toBe(false);
-      expect(yield* claim("acme/api", "2026-12-16T14:00:00Z")).toBe(true);
+      const everyone = yield* redPullRequestCandidates(at, 1_000);
+      const [last, ...claimed] = everyone.toReversed();
+      yield* Effect.forEach(claimed, (candidate) =>
+        claimedRedPullRequestNotice({ ...candidate, at }),
+      );
+
+      expect(claimed.length).toBeGreaterThanOrEqual(3);
+      expect(yield* redPullRequestCandidates(at, 1)).toEqual([last]);
+    }),
+  );
+});
+
+const notice = {
+  organizationId: "workspace-a",
+  repository: "acme/api",
+  number: 9,
+  at: new Date("2026-12-15T14:00:00Z"),
+};
+
+it.layer(getTestDB())("a red pull request notice", (it) => {
+  it.effect("is claimed once a pull request a day, whatever the repository's case", () =>
+    Effect.gen(function* () {
+      const later = { ...notice, repository: "ACME/api", at: new Date("2026-12-15T22:00:00Z") };
+
+      const claims = yield* Effect.all(
+        [notice, later, notice, later].map(claimedRedPullRequestNotice),
+        { concurrency: "unbounded" },
+      );
+
+      expect(claims.filter((claimed) => claimed)).toHaveLength(1);
+      expect(yield* claimedRedPullRequestNotice(notice)).toBe(false);
+    }),
+  );
+
+  it.effect("holds back no other workspace, repository, pull request or day", () =>
+    Effect.gen(function* () {
+      const first = { ...notice, organizationId: "workspace-b" };
+
+      const others = [
+        { ...first, organizationId: "workspace-c" },
+        { ...first, repository: "acme/web" },
+        { ...first, number: 10 },
+        { ...first, at: new Date("2026-12-16T00:00:00Z") },
+      ];
+
+      expect(yield* claimedRedPullRequestNotice(first)).toBe(true);
+      expect(yield* Effect.forEach(others, claimedRedPullRequestNotice)).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+
+      yield* releasedRedPullRequestNotice(first);
+      expect(yield* claimedRedPullRequestNotice(first)).toBe(true);
+      expect(yield* Effect.forEach(others, claimedRedPullRequestNotice)).toEqual([
+        false,
+        false,
+        false,
+        false,
+      ]);
+    }),
+  );
+
+  it.effect("is kept for 48 hours, then can be claimed again", () =>
+    Effect.gen(function* () {
+      const { use } = yield* Redis;
+      const kept = { ...notice, organizationId: "workspace-kept" };
+      expect(yield* claimedRedPullRequestNotice(kept)).toBe(true);
+      const [key = "", ...rest] = yield* use((client) => client.keys("*workspace-kept*"));
+      expect(rest).toEqual([]);
+      const seconds = yield* use((client) => client.ttl(key));
+      expect(seconds).toBeGreaterThan(172_700);
+      expect(seconds).toBeLessThanOrEqual(172_800);
+
+      yield* use((client) => client.pexpireat(key, 1));
+      expect(yield* claimedRedPullRequestNotice(kept)).toBe(true);
     }),
   );
 });
