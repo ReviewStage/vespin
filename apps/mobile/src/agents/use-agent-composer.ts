@@ -31,7 +31,7 @@ import {
   inlineAttachmentsOf,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
-import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
+import { PRODUCT_KEY_SURFACE, PRODUCT_SEND_KIND } from "@repo/features/analytics";
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
 import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
@@ -75,6 +75,8 @@ import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
+import { useSendTold } from "../reply-drawn.js";
+import { agentSendPlace, timedSend } from "../send-phases.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import {
   type AttachPresses,
@@ -248,6 +250,19 @@ export function useAgentComposer(
 ): AgentComposer {
   const acts = useHostActs();
   const write = useWrite();
+  const told = useSendTold();
+
+  const timed = (key: string, pictured: boolean, sends: () => Promise<boolean>) =>
+    timedSend(
+      told,
+      {
+        key,
+        place: agentSendPlace(agentId, thread),
+        sendKind: PRODUCT_SEND_KIND.AGENT_MESSAGE,
+        pictures: pictured,
+      },
+      sends,
+    );
 
   const enterQueues = useAppState(selectEnterQueues) ?? false;
 
@@ -532,30 +547,33 @@ export function useAgentComposer(
 
     heldSends.set(sentLineId(sent.id), sent);
 
-    const message = acts[ACT_KIND.AGENTS_MESSAGE]({
-      agentId,
-      text,
-      clientKey: sent.id,
-      ...attachments,
-      steers,
-      ...(taskId === undefined ? undefined : { taskId: taskId }),
-    });
+    void timed(sent.id, held.length > 0, () => {
+      const message = acts[ACT_KIND.AGENTS_MESSAGE]({
+        agentId,
+        text,
+        clientKey: sent.id,
+        ...attachments,
+        steers,
+        ...(taskId === undefined ? undefined : { taskId: taskId }),
+      });
 
-    onMessage?.(
-      message.then(
-        (answer) => !("failure" in answer),
-        () => false,
-      ),
-    );
-    write(() => message, {
-      ...saying,
-      inPlace: (words: string) => {
-        if (mounted.current) setNote(words);
-      },
-      done: () => letGo(sentLineId(sent.id)),
-      refused: (answer) =>
-        "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
-      unanswered: NOT_HEARD_BACK,
+      onMessage?.(
+        message.then(
+          (answer) => !("failure" in answer),
+          () => false,
+        ),
+      );
+
+      return write(() => message, {
+        ...saying,
+        inPlace: (words: string) => {
+          if (mounted.current) setNote(words);
+        },
+        done: () => letGo(sentLineId(sent.id)),
+        refused: (answer) =>
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
+      });
     });
 
     return true;
@@ -584,16 +602,18 @@ export function useAgentComposer(
 
   const sendChat = (sent: Sent, attachments: readonly AgentAttachment[] | undefined) => {
     heldSends.set(sent.id, sent);
-    void write(
-      () =>
-        acts[ACT_KIND.AGENTS_CHAT_SEND]({
-          agentId,
-          text: sent.words,
-          clientKey: sent.id,
-          ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
-          ...(thread === undefined ? undefined : { threadRoot: thread }),
-        }),
-      messageSaying(BUZZ.LIGHT, () => heldSends.delete(sent.id)),
+    void timed(sent.id, sent.pictures.length > 0, () =>
+      write(
+        () =>
+          acts[ACT_KIND.AGENTS_CHAT_SEND]({
+            agentId,
+            text: sent.words,
+            clientKey: sent.id,
+            ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
+            ...(thread === undefined ? undefined : { threadRoot: thread }),
+          }),
+        messageSaying(BUZZ.LIGHT, () => heldSends.delete(sent.id)),
+      ),
     ).then((went) => {
       if (went) donateSentManager();
     });
@@ -664,18 +684,20 @@ export function useAgentComposer(
     giveBackRewritten(stash);
 
     heldSends.set(sentLineId(sent.id), sent);
-    write(
-      () =>
-        acts[ACT_KIND.AGENTS_MESSAGE]({
-          agentId,
-          text,
-          clientKey: sent.id,
-          ...attachments,
-          steers: false,
-          rewinds: { messageId: stash.line.messageId },
-          ...(taskId === undefined ? undefined : { taskId }),
-        }),
-      messageSaying(BUZZ.LIGHT, () => letGo(sentLineId(sent.id))),
+    void timed(sent.id, held.length > 0, () =>
+      write(
+        () =>
+          acts[ACT_KIND.AGENTS_MESSAGE]({
+            agentId,
+            text,
+            clientKey: sent.id,
+            ...attachments,
+            steers: false,
+            rewinds: { messageId: stash.line.messageId },
+            ...(taskId === undefined ? undefined : { taskId }),
+          }),
+        messageSaying(BUZZ.LIGHT, () => letGo(sentLineId(sent.id))),
+      ),
     );
 
     return true;
@@ -697,17 +719,19 @@ export function useAgentComposer(
 
     if (line === undefined) return;
     setNote(undefined);
-    void sendChatAgain(
-      {
-        acts,
-        write,
-        refusedWords: (refused) => messageRefusalWords(refused, agent, readerId),
-        inPlace: (refusal) => {
-          if (mounted.current) setNote(refusal);
+    void timed(clientKey, (line.attachments ?? []).length > 0, () =>
+      sendChatAgain(
+        {
+          acts,
+          write,
+          refusedWords: (refused) => messageRefusalWords(refused, agent, readerId),
+          inPlace: (refusal) => {
+            if (mounted.current) setNote(refusal);
+          },
         },
-      },
-      agentId,
-      line,
+        agentId,
+        line,
+      ),
     ).then((went) => {
       if (went) donateSentManager();
     });
@@ -736,14 +760,16 @@ export function useAgentComposer(
     if (line === undefined || !undeliveredWhole(line)) return;
     const retried = retryOfLine({ ...line, attachments: heldFiles(lineId) }, { running: steers });
     setNote(undefined);
-    write(
-      () =>
-        acts[ACT_KIND.AGENTS_MESSAGE]({
-          agentId,
-          ...retried,
-          ...(taskId === undefined ? undefined : { taskId }),
-        }),
-      messageSaying(BUZZ.LIGHT, () => letGo(lineId)),
+    void timed(line.clientKey, (line.files ?? []).length > 0, () =>
+      write(
+        () =>
+          acts[ACT_KIND.AGENTS_MESSAGE]({
+            agentId,
+            ...retried,
+            ...(taskId === undefined ? undefined : { taskId }),
+          }),
+        messageSaying(BUZZ.LIGHT, () => letGo(lineId)),
+      ),
     );
   };
 

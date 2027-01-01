@@ -52,6 +52,7 @@ import {
   FAILURE_SURFACE,
   type FailureSurface,
 } from "@repo/features/shown-failure";
+import { SURFACE_KIND, type SurfaceKind } from "@repo/features/surface-open";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { LiveReadHeld } from "@repo/host/react";
@@ -173,6 +174,7 @@ import {
 import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { renderedAddresses, renderingText } from "../github-rendering.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
 import {
@@ -184,8 +186,10 @@ import {
   useShortcutTarget,
 } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { FIRST_DRAW, type FirstDraw } from "../surface-open-span.js";
 import { Time } from "../time.js";
 import { useToast } from "../toast.js";
+import { firstDrawOf, useSurfaceOpenSpan } from "../use-surface-open-span.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   AgentChangesTab,
@@ -263,6 +267,7 @@ import {
   type PullRequestSource,
   PullRequestSourceProvider,
   usePullRequestSourceOf,
+  writeScopeOf,
 } from "./pull-request-source.js";
 import { PullRequestStack } from "./pull-request-stack.js";
 import { useTaskTicks } from "./pull-request-task-ticks.js";
@@ -373,6 +378,7 @@ interface PartRead<A> {
     | { readonly failure: AgentCallFailure }
     | undefined;
   readonly out: boolean;
+  readonly first: FirstDraw | undefined;
   readonly ask: () => Promise<void>;
 }
 
@@ -380,13 +386,20 @@ function partRead<Answer>({ held, retry, retrying }: LiveReadHeld<Answer>) {
   const answer =
     heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, out: retrying || held.standing === HELD_STANDING.NEVER, ask: retry };
+  return {
+    answer,
+    out: retrying || held.standing === HELD_STANDING.NEVER,
+    first: firstDrawOf(held.standing),
+    ask: retry,
+  };
 }
 
 function useLastAnswered<Answer>(read: PartRead<Answer>): PartRead<Answer> {
   const [last, setLast] = useState(read.answer);
 
-  if (read.answer === undefined) return { ...read, answer: last };
+  if (read.answer === undefined) {
+    return { ...read, answer: last, first: last === undefined ? undefined : FIRST_DRAW.KEPT };
+  }
 
   if (read.answer !== last) setLast(read.answer);
 
@@ -2543,6 +2556,16 @@ function useConversationAnchors(input: {
   return { open, landing, kept };
 }
 
+const NO_SURFACES: readonly SurfaceKind[] = [];
+
+const PULL_REQUEST_SURFACES = [SURFACE_KIND.PULL_REQUEST] as const;
+
+const PULL_REQUEST_VIEW_SURFACES = {
+  [PULL_REQUEST_VIEW.CONVERSATION]: PULL_REQUEST_SURFACES,
+  [PULL_REQUEST_VIEW.CHECKS]: PULL_REQUEST_SURFACES,
+  [PULL_REQUEST_VIEW.FILES]: [SURFACE_KIND.CHANGES],
+} as const satisfies Record<PullRequestView, readonly SurfaceKind[]>;
+
 export function PullRequestTab({
   control,
   pullRequest,
@@ -2588,6 +2611,65 @@ interface PullRequestTabProps {
   file?: string | undefined;
   onView: (view: PullRequestView, file?: string) => void;
   onActions?: HandTabActions | undefined;
+}
+
+function usePullRequestOpenSpan({
+  view,
+  shown,
+  subject,
+  parts,
+  reads,
+  changes,
+  kept: keptEntries,
+}: {
+  view: PullRequestView;
+  shown: boolean;
+  subject: string;
+  parts: Pick<OverviewParts, "pullRequest" | "checks" | "conversation">;
+  reads: Record<"pullRequest" | "checks" | "conversation", Pick<PartRead<unknown>, "first">>;
+  changes: ChangesReads;
+  kept: ReadonlySet<string>;
+}): void {
+  const { filters } = useConversationFilters();
+  const onFiles = view === PULL_REQUEST_VIEW.FILES;
+  const onChecks = view === PULL_REQUEST_VIEW.CHECKS;
+  const checks = landed(parts.checks);
+  const conversation = landed(parts.conversation);
+
+  const drawn = onChecks
+    ? checks !== undefined
+    : landed(parts.pullRequest) !== undefined && conversation !== undefined;
+
+  const kept = onChecks
+    ? reads.checks.first !== FIRST_DRAW.LIVE
+    : [reads.pullRequest, reads.conversation].some(({ first }) => first !== FIRST_DRAW.LIVE);
+
+  const failed = onChecks
+    ? unread(parts.checks)
+    : unread(parts.pullRequest) || unread(parts.conversation);
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.PULL_REQUEST,
+    subject: `${subject} ${view}`,
+    shown: shown && !onFiles,
+    first: drawn ? (kept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE) : undefined,
+    failed,
+    rows: onChecks
+      ? (checks?.checks.length ?? 0)
+      : filteredConversation(conversation?.conversation ?? [], filters, keptEntries).length,
+  });
+
+  const { answer } = changes;
+  const changesFailed = answer !== undefined && "failure" in answer;
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.CHANGES,
+    subject,
+    shown: shown && onFiles,
+    first: answer === undefined || changesFailed ? undefined : changes.first,
+    failed: changesFailed,
+    rows: changes.pullRequest?.files.length ?? 0,
+  });
 }
 
 function PullRequestTabBody({
@@ -2790,6 +2872,16 @@ function PullRequestTabBody({
     [threadJumps.kept, anchors.kept].filter((each): each is string => each !== undefined),
   );
 
+  usePullRequestOpenSpan({
+    view,
+    shown,
+    subject: writeScopeOf(pullRequest),
+    parts,
+    reads: { pullRequest: pullRequestRead, checks: checksRead, conversation: conversationRead },
+    changes,
+    kept,
+  });
+
   const claimHeadRoom = useContext(PanelHeadRoomContext);
   const headRoom = phone ? undefined : claimHeadRoom;
 
@@ -2889,6 +2981,9 @@ function PullRequestTabBody({
     fileCount: published?.changedFiles,
   };
 
+  const viewSurfaces = (each: PullRequestView) =>
+    each === view ? PULL_REQUEST_VIEW_SURFACES[each] : NO_SURFACES;
+
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
       <ThreadJumpContext value={threadJumps.jumps}>
@@ -2938,18 +3033,20 @@ function PullRequestTabBody({
                   {...panelProps(PULL_REQUEST_VIEW.CONVERSATION)}
                   hidden={view !== PULL_REQUEST_VIEW.CONVERSATION}
                 >
-                  <ConversationView
-                    pictures={pictures}
-                    parts={parts}
-                    url={title?.url}
-                    comment={comment}
-                    kept={kept}
-                    landing={threadJumps.conversationLanding ?? anchors.landing}
-                    shown={view === PULL_REQUEST_VIEW.CONVERSATION}
-                    origin={{ pullRequest, openerId }}
-                    header={phone ? header : null}
-                    rows={phone ? <PushRows items={tabs.filter(pushes)} onView={onView} /> : null}
-                  />
+                  <PlaceholderScope surfaces={viewSurfaces(PULL_REQUEST_VIEW.CONVERSATION)}>
+                    <ConversationView
+                      pictures={pictures}
+                      parts={parts}
+                      url={title?.url}
+                      comment={comment}
+                      kept={kept}
+                      landing={threadJumps.conversationLanding ?? anchors.landing}
+                      shown={view === PULL_REQUEST_VIEW.CONVERSATION}
+                      origin={{ pullRequest, openerId }}
+                      header={phone ? header : null}
+                      rows={phone ? <PushRows items={tabs.filter(pushes)} onView={onView} /> : null}
+                    />
+                  </PlaceholderScope>
                 </Fill>
                 <Fill
                   className={VIEW_CLASS}
@@ -2962,11 +3059,13 @@ function PullRequestTabBody({
                     subject={url}
                     inset={DETAIL_PAGE_INSET.READING}
                   >
-                    <ChecksPart
-                      pictures={pictures}
-                      parts={parts}
-                      live={shown && view === PULL_REQUEST_VIEW.CHECKS}
-                    />
+                    <PlaceholderScope surfaces={viewSurfaces(PULL_REQUEST_VIEW.CHECKS)}>
+                      <ChecksPart
+                        pictures={pictures}
+                        parts={parts}
+                        live={shown && view === PULL_REQUEST_VIEW.CHECKS}
+                      />
+                    </PlaceholderScope>
                   </DetailPage>
                 </Fill>
               </>
@@ -2978,15 +3077,17 @@ function PullRequestTabBody({
             >
               <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
                 <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
-                  {phone ? (
-                    <PhoneChangedFiles
-                      {...filesTab}
-                      file={file}
-                      onFile={(path) => onView(PULL_REQUEST_VIEW.FILES, path)}
-                    />
-                  ) : (
-                    <AgentChangesTab {...filesTab} />
-                  )}
+                  <PlaceholderScope surfaces={viewSurfaces(PULL_REQUEST_VIEW.FILES)}>
+                    {phone ? (
+                      <PhoneChangedFiles
+                        {...filesTab}
+                        file={file}
+                        onFile={(path) => onView(PULL_REQUEST_VIEW.FILES, path)}
+                      />
+                    ) : (
+                      <AgentChangesTab {...filesTab} />
+                    )}
+                  </PlaceholderScope>
                 </HandTabActionsContext>
               </PendingSurfaceProvider>
             </Fill>

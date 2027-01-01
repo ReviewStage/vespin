@@ -133,6 +133,7 @@ it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue r
     "messages.queue",
     "web/startAgent",
     "web/steerAgent",
+    "web/queueDelivery/slack-inbound",
   ]) {
     expect(sampled(name)).toBe(1);
     expect(sampled(name, false)).toBe(1);
@@ -146,6 +147,8 @@ it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue r
     "web/githubWebhookEndpoint",
     "web/githubDeliveryReads",
     "web/consumeDueCheckMessage",
+    "web/queueDelivery/github-delivery-reads",
+    "web/queueDelivery/due-checks",
   ]) {
     expect(sampled(name)).toBe(0.001);
     expect(sampled(name, true)).toBe(0.001);
@@ -314,9 +317,7 @@ it.effect("a metric leaves without model content and with its addresses redacted
       }),
     ).pipe(Effect.provide(sentry.layer));
 
-    const [metric] = sentOfType(sentry.sent, "trace_metric").flatMap((item) =>
-      sentItems(item.text),
-    );
+    const metric = sentMetrics(sentry).find(({ name }) => name === "app.fixture");
 
     expect(metric?.attributes).toMatchObject({
       kind: { value: "kept" },
@@ -344,14 +345,14 @@ it.effect("a cron run reports how long it took under its slug and status", () =>
       yield* Fiber.join(run);
     }).pipe(Effect.provide(sentry.layer));
 
-    const [metric, ...others] = sentMetrics(sentry);
+    const durations = sentMetrics(sentry).filter(({ name }) => name === "app.cron.duration_ms");
 
-    expect(others).toEqual([]);
-    expect(metric).toMatchObject({
-      name: "app.cron.duration_ms",
-      value: 1_500,
-      unit: "millisecond",
-      attributes: { slug: { value: "fixture-cron" }, status: { value: "ok" } },
-    });
+    expect(durations).toMatchObject([
+      {
+        value: 1_500,
+        unit: "millisecond",
+        attributes: { slug: { value: "fixture-cron" }, status: { value: "ok" } },
+      },
+    ]);
   }),
 );

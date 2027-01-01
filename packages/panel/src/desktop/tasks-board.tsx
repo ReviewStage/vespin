@@ -114,6 +114,7 @@ import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { renameWrite } from "../rename-write.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useShortcutTargetOn } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -693,6 +694,7 @@ function TaskBoardColumnView({
         >
           <ScrollArea
             ref={scroller}
+            data-scroll-surface={SCROLL_SURFACE.TASKS_BOARD}
             size={narrow ? SCROLL_SIZE.FILL : SCROLL_SIZE.CONTENT}
             gutter={SCROLL_GUTTER.STABLE}
             overscroll={SCROLL_OVERSCROLL.CHAIN}

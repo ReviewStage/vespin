@@ -32,7 +32,7 @@ import {
   knownAsk,
 } from "@repo/features/inbox-list-model";
 import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
-import { iosAppRouteOf } from "@repo/features/ios-app-links";
+import { IOS_CATCH_UP_ROUTE, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
@@ -92,8 +92,10 @@ import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { useKeeping } from "../keeping.js";
 import { useLater } from "../later/use-later.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
+import { movePushOpen } from "../push-open.js";
 import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
+import { usePushTargetReady } from "../screen-open.js";
 import { appSidebarNow } from "../sidebar-shown.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -235,7 +237,7 @@ function DeckThreadCard({
   const leavingAs = useRef<PlannedLeave | undefined>(undefined);
   const draft = shownOf(seen, listed.item, useThreadDraft(stored).draft);
 
-  useReplyDrawnCount(listed.item.thread);
+  useReplyDrawnCount(listed.item);
 
   const chatPlace = useRef<ChatAskPlace | undefined>(undefined);
 
@@ -644,6 +646,8 @@ export function CatchUpScreen() {
 
   const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId, agentId);
 
+  usePushTargetReady(IOS_CATCH_UP_ROUTE, run !== undefined);
+
   const behindReady = useBehindReady();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
@@ -680,9 +684,10 @@ export function CatchUpScreen() {
   useEffect(() => {
     if (!missingStart || startId === undefined || redirected.current) return;
     redirected.current = true;
-    router.replace(
-      onOwnTab(heldRoute(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: startId }))),
-    );
+    const route = heldRoute(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: startId }));
+
+    movePushOpen(IOS_CATCH_UP_ROUTE, route);
+    router.replace(onOwnTab(route));
   }, [missingStart, startId, router, onOwnTab, heldRoute]);
 
   const doors = useMemo(

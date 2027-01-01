@@ -24,7 +24,16 @@ import type {
   WriteDeclaration,
   Written,
 } from "./entity-pool.js";
+import {
+  DEAD_LETTER,
+  deadLettered,
+  depthMoved,
+  writeCoalesced,
+  writeTiming,
+} from "./outbox-metrics.js";
 import { QUEUED_WRITE_REPLAYED_FOR_MS } from "./replay-age.js";
+import { SentSendTrace } from "./send-trace.js";
+import { SyncTelemetry, type SyncTelemetrySink } from "./telemetry.js";
 
 export const ROW_GONE: unique symbol = Symbol("the row is gone");
 
@@ -79,11 +88,11 @@ export interface OptimisticRows<Row extends object, Change> {
 
 const RETRIED = {
   KEPT: "kept",
-  REFUSED: "refused",
+  REFUSED: DEAD_LETTER.REFUSED,
   TOLD: "told",
   UNANSWERED: "unanswered",
   LET_GO: "let-go",
-  LAPSED: "lapsed",
+  LAPSED: DEAD_LETTER.LAPSED,
   BEHIND: "behind",
 } as const;
 
@@ -105,6 +114,7 @@ interface Joined {
 
 interface Queue {
   readonly options: PoolOptions | undefined;
+  readonly telemetry: SyncTelemetrySink;
   readonly confirming: FiberSet.FiberSet<void>;
   readonly lock: Semaphore.Semaphore;
   readonly moves: PubSub.PubSub<void>;
@@ -132,6 +142,7 @@ export function madeQueue(
   return Effect.gen(function* () {
     return {
       options,
+      telemetry: yield* SyncTelemetry,
       confirming: yield* FiberSet.make<void>(),
       lock: yield* Semaphore.make(1),
       moves: yield* PubSub.unbounded<void>(),
@@ -143,7 +154,10 @@ export function madeQueue(
 
 function movedTo(queue: Queue, waiting: readonly Waiting[]): Effect.Effect<void> {
   return Effect.suspend(() => {
+    const moved = waiting.length !== queue.waiting.length;
     queue.waiting = waiting;
+
+    if (moved) depthMoved(queue.telemetry, waiting.length);
 
     return Effect.asVoid(PubSub.publish(queue.moves, undefined));
   });
@@ -295,7 +309,10 @@ function lapsedAtRestore(queue: Queue, entry: QueuedEntry): Effect.Effect<void> 
   const outbox = queue.options?.store?.outbox;
   const removed = outbox === undefined ? Effect.void : outbox.removed(entry);
 
-  return Effect.andThen(removed, queue.options?.replayRefused ?? Effect.void);
+  return removed.pipe(
+    Effect.andThen(deadLettered(queue.telemetry, entry, DEAD_LETTER.LAPSED)),
+    Effect.andThen(queue.options?.replayRefused ?? Effect.void),
+  );
 }
 
 export function resent(queue: Queue): Effect.Effect<void> {
@@ -320,6 +337,7 @@ export function resent(queue: Queue): Effect.Effect<void> {
         );
 
         if (retried === RETRIED.REFUSED || retried === RETRIED.LAPSED) {
+          yield* deadLettered(queue.telemetry, next.entry, retried);
           yield* queue.options?.replayRefused ?? Effect.void;
         }
       }
@@ -433,6 +451,7 @@ export function written<Row extends object, Change, Input, Answer>(
 
   return Effect.gen(function* () {
     const { reset } = queue;
+    const trace = restored === undefined ? yield* SentSendTrace : restored.trace;
     const key = restored?.key ?? (queue.options?.mintKey ?? uuidv7)();
     const departed = () => Deferred.isDoneUnsafe(reset);
 
@@ -443,6 +462,12 @@ export function written<Row extends object, Change, Input, Answer>(
 
     const keys = [...new Set(declaration.keys(input))];
     const plan = declaration.queue;
+
+    const timing = writeTiming(
+      queue.telemetry,
+      plan?.name,
+      restored === undefined ? yield* Clock.monotonicTimeNanos : undefined,
+    );
 
     const asked =
       restored === undefined && plan?.coalesced !== undefined
@@ -627,12 +652,20 @@ export function written<Row extends object, Change, Input, Answer>(
 
     const attempt = (waited: boolean) =>
       Effect.suspend(() => {
+        const again = joinable.sent;
         joinable.now = false;
         joinable.sent = true;
 
-        const send = declaration.send(current.input, { key, waited });
+        const send = declaration.send(current.input, {
+          key,
+          waited,
+          resending: timing.sending(true),
+        });
 
-        return restored === undefined ? send : (outbox?.resumed?.(restored, send) ?? send);
+        return Effect.andThen(timing.sending(again), send).pipe(
+          Effect.provideService(SentSendTrace, trace),
+          Effect.tap((answered) => ("refused" in answered ? Effect.void : timing.acked)),
+        );
       });
 
     const sent = Effect.gen(function* () {
@@ -683,6 +716,7 @@ export function written<Row extends object, Change, Input, Answer>(
                 ),
               { concurrency: "unbounded", discard: true },
             );
+            yield* timing.reconciled;
 
             return rows.accepted();
           });
@@ -806,6 +840,7 @@ export function written<Row extends object, Change, Input, Answer>(
             if (encoded === undefined) return undefined;
             current.input = merged;
             waiting.entry = { ...kept, input: encoded };
+            writeCoalesced(queue.telemetry, plan.name);
 
             return {
               redrawn: Effect.gen(function* () {
@@ -890,14 +925,17 @@ export function written<Row extends object, Change, Input, Answer>(
               answered.unanswered === true &&
               plan !== undefined &&
               entry !== undefined &&
-              stillAsked() &&
-              room()
+              stillAsked()
             ) {
-              yield* waits(entry, plan.queued(input));
-              laid.now = true;
-              yield* answeredNow;
+              if (room()) {
+                yield* waits(entry, plan.queued(input));
+                laid.now = true;
+                yield* answeredNow;
 
-              return yield* heardAs(plan);
+                return yield* heardAs(plan);
+              }
+
+              yield* deadLettered(queue.telemetry, entry, DEAD_LETTER.OVERFLOW);
             }
 
             yield* takenBack(answered);

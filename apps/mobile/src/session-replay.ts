@@ -19,6 +19,7 @@ import { useAppState } from "./host/use-app-state.js";
 import { OTA_CHANNEL, OTA_UPDATE_ID } from "./installed-build.js";
 import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import { LAUNCH_PHASE, launchPhaseReached } from "./launch-phases.js";
+import type { NetworkContext } from "./network-context.js";
 import {
   type FollowedAccount,
   recordsReplay,
@@ -123,10 +124,15 @@ const follower =
         Constants.expoConfig?.version ?? UNVERSIONED,
         { ota_update_id: OTA_UPDATE_ID ?? null, ota_channel: OTA_CHANNEL ?? null },
         reportReplayFailure,
+        () => crashReportsModule.sharesUsageData(),
       );
 
 export function captureAppEvent(event: ProductEvent): void {
   follower?.capture(event);
+}
+
+export function showNetwork(context: NetworkContext): void {
+  follower?.showNetwork(context);
 }
 
 export function enrollInFeature(flag: string, on: boolean): void {

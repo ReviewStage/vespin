@@ -42,6 +42,7 @@ import {
 } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import { settleMachineCommandsAsks, settleSetupAsks } from "../inbox/setup-asks.js";
+import { RATE_LIMIT_SCOPE, rateLimitRejected } from "../observability/rejections.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { steerMemberWords } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -136,7 +137,10 @@ const foundOrRefused = <A>(guessed: HostPairingGuessed<A>) => {
     case HOST_PAIRING_GUESS.MISSED:
       return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     case HOST_PAIRING_GUESS.HELD:
-      return Effect.fail(hostPairingHeld(guessed.heldUntil.getTime()));
+      return Effect.andThen(
+        rateLimitRejected(RATE_LIMIT_SCOPE.HOST_PAIRING),
+        Effect.fail(hostPairingHeld(guessed.heldUntil.getTime())),
+      );
   }
 };
 

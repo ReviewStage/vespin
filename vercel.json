@@ -534,7 +534,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {
@@ -546,7 +547,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {
@@ -558,7 +560,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {
@@ -570,7 +573,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {

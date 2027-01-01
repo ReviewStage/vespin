@@ -43,6 +43,7 @@ import {
   IOS_NEW_AGENT_ROUTE,
   iosAgentRoute,
   iosAppRouteOf,
+  iosChatThreadRoute,
 } from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
@@ -279,11 +280,13 @@ import {
   usePullRequestsRead,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { movePushOpen } from "../push-open.js";
 import { useAfterPushTransition } from "../push-stood.js";
+import { useAgentSendDrawnCount } from "../reply-drawn.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
-import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
+import { FocusedPlaceholderScope, usePushTargetReady, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
@@ -1048,6 +1051,7 @@ const AgentConversation = memo(function AgentConversation({
   const paged = useOlderChatPages(id, heldPage);
   const chatWindow = useChatWindow(id, paged.chat, paged.older, [message]);
   const chatPage = chatWindow.chat;
+  useAgentSendDrawnCount(id, undefined, chat ? chatPage : transcript);
 
   const drawsNewest = chat
     ? chatHeld.standing === HELD_STANDING.LIVE
@@ -1623,6 +1627,8 @@ const AgentConversation = memo(function AgentConversation({
     [heldThreads, id, message, soughtRoot],
   );
 
+  usePushTargetReady(readOnly ? undefined : iosAgentRoute(id), readyShown && !seeking);
+
   const landedOn = useRef<string | undefined>(undefined);
 
   const landing =
@@ -1644,6 +1650,8 @@ const AgentConversation = memo(function AgentConversation({
         pathname: onOwnTab("/agents/[id]/thread/[root]"),
         params: { id, root: landingThread, message },
       };
+
+      movePushOpen(iosAgentRoute(id), iosChatThreadRoute(id, landingThread));
 
       if (landingNamed === undefined) router.replace(thread);
       else router.push(thread);

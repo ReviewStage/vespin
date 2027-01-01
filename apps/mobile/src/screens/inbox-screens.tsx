@@ -57,7 +57,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import {
   CHAT_ASK_FOCUS,
   type ChatAskPlace,
@@ -187,7 +187,9 @@ import { useLater } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
+import { movePushOpen } from "../push-open.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
+import { usePushTargetReady } from "../screen-open.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { STAYS_PAGE } from "../split-route.js";
 import { StackMenuBar, stackBarMenu } from "../stack-bar-menu.js";
@@ -993,7 +995,7 @@ function ThreadDetail({
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const appSidebar = useAppSidebar();
-  useReplyDrawnCount(listed.item.thread);
+  useReplyDrawnCount(listed.item);
   useInboxItemSeen(listed);
   useScreenActivity((all) => threadActivity(listed, all));
   const router = useRouter();
@@ -1244,6 +1246,7 @@ export function InboxThreadScreen() {
   const chatRoot = chat?.root;
   const chatPlaced = chat?.placed === true;
   const steppedAside = useRef(false);
+  const ownRoute = iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id });
   const homeAgent = useAgentRow(home?.agentId);
   const openingRoute = useOpeningRoute();
 
@@ -1256,8 +1259,9 @@ export function InboxThreadScreen() {
     useCallback(() => {
       if (homeRoute === undefined || steppedAside.current) return;
       steppedAside.current = true;
+      movePushOpen(ownRoute, homeRoute);
       router.replace(onOwnTab(homeRoute));
-    }, [homeRoute, onOwnTab, router]),
+    }, [homeRoute, onOwnTab, router, ownRoute]),
   );
 
   useFocusEffect(
@@ -1276,11 +1280,13 @@ export function InboxThreadScreen() {
         fromList ? CHAT_ASK_FOCUS.ASK : CHAT_ASK_FOCUS.MESSAGE,
       );
 
+      movePushOpen(ownRoute, iosChatThreadRoute(chatAgent, chatRoot ?? chatMessage));
       router.replace({ pathname: onOwnTab(pathname), params });
-    }, [chatAgent, chatMessage, chatRoot, chatPlaced, fromList, onOwnTab, router]),
+    }, [chatAgent, chatMessage, chatRoot, chatPlaced, fromList, onOwnTab, router, ownRoute]),
   );
 
   useSurfaceOpen(PRODUCT_SURFACE.THREAD, id);
+  usePushTargetReady(ownRoute, listed !== undefined && chat === undefined);
   useOpenDrawnCount(PRODUCT_SURFACE.THREAD, listed !== undefined);
 
   const draw = (steps: ThreadSteps) => (

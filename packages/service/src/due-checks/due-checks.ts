@@ -6,7 +6,12 @@ import { send } from "@vercel/queue";
 import { Cause, Clock, Context, Data, Duration, Effect, Layer, Option, Schema } from "effect";
 import { deliveredInProcess } from "../queues/in-process-delivery.js";
 import { publishesToVercel } from "../queues/publishes-to-vercel.js";
-import { QUEUE_ACKNOWLEDGED, type QueueAnswer, queueConsumer } from "../queues/queue-consumer.js";
+import {
+  QUEUE_ACKNOWLEDGED,
+  QUEUE_UNDECODABLE,
+  type QueueAnswer,
+  queueConsumer,
+} from "../queues/queue-consumer.js";
 import { DUE_CHECK } from "./due-check-bounds.js";
 import {
   DUE_CHECK_OUTCOME,
@@ -150,7 +155,7 @@ const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMes
   if (Option.isNone(decoded)) {
     yield* Effect.logError("a due-checks message did not decode; it is dropped");
 
-    return QUEUE_ACKNOWLEDGED;
+    return QUEUE_UNDECODABLE;
   }
 
   const { kind, id } = decoded.value;
@@ -204,7 +209,7 @@ function inProcessDueChecks(): DueChecksService {
         const until = now + Duration.toMillis(sent.retention);
         kept.set(sent.idempotencyKey, until);
         yield* deliveredInProcess({
-          job: DUE_CHECK.TOPIC,
+          queue: DUE_CHECK.TOPIC,
           consume: () => consumeDueCheck(message),
           delay: sent.delay,
           until,

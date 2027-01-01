@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/core";
 import { ServerRuntimeClient } from "@sentry/core/server";
 import { Effect } from "effect";
 import { sentryTelemetryLayer } from "./effect/index.js";
+import { type SentryMetrics, sentryMetricsOnceStarted } from "./sentry-telemetry.js";
 
 const OPENED = defineMetric({
   kind: METRIC_KIND.COUNTER,
@@ -78,4 +79,26 @@ it.effect("Sentry takes each metric with its unit and only its declared attribut
       ],
     );
   }).pipe(Effect.provide(sentryTelemetryLayer(Sentry.metrics))),
+);
+
+it.effect("metrics taken before Sentry starts are sent, in order, once it has", () =>
+  Effect.gen(function* () {
+    const sent: string[] = [];
+    const started = Promise.withResolvers<SentryMetrics>();
+    const metrics = sentryMetricsOnceStarted(started.promise);
+
+    metrics.count("first", 1, { attributes: {} });
+    metrics.distribution("second", 2, { attributes: {} });
+    assert.equal(sent.length, 0);
+
+    started.resolve({
+      count: (name) => sent.push(`count ${name}`),
+      gauge: (name) => sent.push(`gauge ${name}`),
+      distribution: (name) => sent.push(`distribution ${name}`),
+    });
+    yield* Effect.promise(() => started.promise);
+    yield* Effect.promise(() => Promise.resolve());
+    metrics.gauge("third", 3, { attributes: {} });
+    assert.deepEqual(sent, ["count first", "distribution second", "gauge third"]);
+  }),
 );

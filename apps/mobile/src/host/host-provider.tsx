@@ -24,6 +24,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AppState } from "react-native";
+import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import {
   hearLaunchPhases,
@@ -36,7 +37,12 @@ import {
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
 import { onAppActiveChanged } from "./app-active.js";
-import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
+import {
+  deviceSeams,
+  followNetworkContext,
+  hostStateRoot,
+  onNetworkChanged,
+} from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
 import { InboxRowsContext } from "./inbox-rows-context.js";
 import {
@@ -181,6 +187,7 @@ async function launchOptions(): Promise<MobileHostStartOptions> {
 
   const base = {
     errorReporting: crashReportsErrorReporting,
+    watchActs: attachmentTelemetry.watchUploads,
     fixture: launchFixtureProfile(),
     fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,
@@ -242,6 +249,7 @@ function indexWhenAnswered(following: FollowedAppStateInto): () => void {
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followOnline(onNetworkChanged), []);
+  useEffect(followNetworkContext, []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {

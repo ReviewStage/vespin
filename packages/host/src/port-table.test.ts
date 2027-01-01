@@ -52,3 +52,34 @@ it("rejects what is still waiting when the far end goes", async () => {
   port1.close();
   await waiting;
 });
+
+it("splits each call's round trip into the wait for its port and the work that answers it", async () => {
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const { port1, port2 } = new MessageChannel();
+  const timed = vi.fn();
+  const answers = portTable<Pick<Answers, "rename" | "fails">>(port2, timed);
+  const renamed = answers.rename({ name: "a member's words" });
+  await new Promise((resolve) => setImmediate(resolve));
+  now = 40;
+  servePortTable<Pick<Answers, "rename" | "fails">>(port1, {
+    rename: () => {
+      now += 30;
+
+      return { keys: [] };
+    },
+    fails: () => {
+      now += 5;
+      throw new Error("the token is abc");
+    },
+  });
+  await renamed;
+  await answers.fails().catch(() => undefined);
+
+  expect(timed.mock.calls).toEqual([
+    ["rename", { queueMs: 40, workMs: 30 }],
+    ["fails", { queueMs: 0, workMs: 5 }],
+  ]);
+  port1.close();
+});

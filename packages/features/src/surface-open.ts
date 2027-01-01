@@ -23,6 +23,14 @@ export const SURFACE_KIND = {
   HISTORY: "history",
   SIDEBAR: "sidebar",
   PERSON: "person",
+  SETTINGS: "settings",
+  ADMIN: "admin",
+  AUTOMATIONS: "automations",
+  CHANGES: "changes",
+  PULL_REQUEST: "pr",
+  TERMINAL: "terminal",
+  COMMAND_PALETTE: "command-palette",
+  INBOX_ITEM: "inbox-item",
 } as const;
 
 export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];

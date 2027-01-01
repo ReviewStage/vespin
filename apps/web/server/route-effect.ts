@@ -7,7 +7,7 @@ import type { WebServices } from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
 import { type Context, Layer } from "effect";
 import { HttpRouter } from "effect/http";
-import { webServicesWith } from "./runtime.js";
+import { runAfterResponse, webServicesWith } from "./runtime.js";
 
 type WebHandler = (request: Request) => Promise<Response>;
 
@@ -15,7 +15,7 @@ export function routeFromWebServices(
   handlerFor: (services: Context.Context<WebServices>) => WebHandler,
   beside?: Layer.Layer<NativeAgentSessions, never, WebServices>,
 ): Route {
-  const refuseCrossSite = cookieOriginGuard(process.env);
+  const refuseCrossSite = cookieOriginGuard(process.env, runAfterResponse);
   let building: Promise<WebHandler> | undefined;
 
   return {

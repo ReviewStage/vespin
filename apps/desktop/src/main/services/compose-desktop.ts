@@ -4,9 +4,11 @@ import { init } from "@posthog/electron/main";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { hostVmsWorking, smolvmPlaces } from "@repo/device/daemon";
 import { keptNotificationsAnswer } from "@repo/device/node";
+import { PRODUCT_EVENT } from "@repo/features/analytics";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { sharesUsageData } from "@repo/host/app-state";
 import { PUSH } from "@repo/host/contract";
+import { stallClockMs } from "@repo/host/main-stall";
 import {
   confirmingHold,
   type DesktopQuit,
@@ -27,6 +29,7 @@ import {
   dialog,
   MessageChannelMain,
   net,
+  powerMonitor,
   systemPreferences,
   type WebContents,
 } from "electron";
@@ -60,9 +63,13 @@ import {
   mainSentryTracer,
   type TelemetryService,
 } from "./telemetry-service";
+import { timedUpdater } from "./update-metrics";
 import { createUpdateServiceHost, type UpdateServiceHost } from "./update-service-host";
 import { utilityScripts } from "./utility-scripts";
+import { timeWakes } from "./wake-metrics";
 import { createWindowService, type WindowService } from "./window-service";
+
+const ANSWERS_AT_ONCE = "0";
 
 export interface DesktopServices {
   readonly config: DesktopConfig;
@@ -192,12 +199,21 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
             }),
         },
         run,
+        recordProductEvent: telemetry.recordProductEvent,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
         screenRecording: () =>
           config.platform !== "darwin" ||
           systemPreferences.getMediaAccessStatus("screen") === "granted",
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
+      });
+
+      yield* timeWakes({
+        power: powerMonitor,
+        windowAnswers: () =>
+          windows.panels.primaryPanel()?.webContents.executeJavaScript(ANSWERS_AT_ONCE),
+        metrics: Sentry.metrics,
+        appVersion: config.appVersion,
       });
 
       windowPushes.through({
@@ -291,7 +307,15 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
       const updates = yield* createUpdateServiceHost({
         config,
         recordProductEvent: telemetry.recordProductEvent,
-        engine: updateEngine,
+        updater:
+          updateEngine === undefined
+            ? undefined
+            : timedUpdater(updateEngine, {
+                sentry: Sentry,
+                sleeps: mainSleeps,
+                now: stallClockMs,
+                appVersion: config.appVersion,
+              }),
         beforeRestart: quit.teardown,
         askBeforeRestart: () => askFirst(LEAVE.RESTART),
         relaunch: () => {
@@ -377,6 +401,8 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
           config.report(lost.message);
           Sentry.captureException(lost);
         },
+        onLossSettled: (recovered) =>
+          telemetry.recordProductEvent(PRODUCT_EVENT.HOST_PROCESS_LOST, { recovered }),
         onRestarted: () => reloadLinedWindows(),
         onGaveUp: () => {
           const window = windows.panels.primaryPanel();

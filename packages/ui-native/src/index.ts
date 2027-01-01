@@ -254,6 +254,8 @@ export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
+export { type FaceLost, FaceLostProvider } from "./face-lost.js";
+
 export {
   createOfflineAlertGate,
   failureAlertWords,

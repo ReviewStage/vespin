@@ -10,14 +10,14 @@ interface SentMetric {
 
 const SDK_ATTRIBUTE = /^(?:sentry\.|server\.address$)/;
 
-const ownAttributes = (attributes: SentMetric["attributes"]) =>
+export const ownAttributes = (attributes: SentMetric["attributes"]) =>
   Object.fromEntries(
     Object.entries(attributes).flatMap(([name, { value }]) =>
       SDK_ATTRIBUTE.test(name) ? [] : [[name, value]],
     ),
   );
 
-export const sentTelemetry = Effect.fnUntraced(function* <E>(run: Effect.Effect<void, E>) {
+export const sentTelemetry = Effect.fnUntraced(function* <E, R>(run: Effect.Effect<void, E, R>) {
   const sentry = recordingSentry();
   const warnings: unknown[] = [];
 

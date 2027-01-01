@@ -1,8 +1,17 @@
 import { Effect, type Scope } from "effect";
-import { type CallCredential, resolvedCredential } from "./account-call.js";
+import { type CallCredential, resolvedCredential, retryOutcomeOf } from "./account-call.js";
+import { AUTH_RETRY_OUTCOME } from "./auth-watch.js";
 import type { OpenTerminalSocket, TerminalSocketOpening } from "./relay-socket.js";
 
 const UNAUTHORIZED = 401;
+
+const SWITCHING_PROTOCOLS = 101;
+
+function answeredStatus(opening: TerminalSocketOpening): number | undefined {
+  if ("socket" in opening) return SWITCHING_PROTOCOLS;
+
+  return "refused" in opening ? opening.refused : undefined;
+}
 
 function handshakeHeader(credential: CallCredential): Effect.Effect<string | undefined> {
   return Effect.flatMap(resolvedCredential(credential), (current) =>
@@ -28,8 +37,15 @@ export function openedUnderCredential(
     yield* Effect.ignore(current.renew?.() ?? Effect.void);
     const renewed = yield* handshakeHeader(credential);
 
-    if (renewed === undefined || renewed === header) return opening;
+    if (renewed === undefined || renewed === header) {
+      current.watchRetry?.(AUTH_RETRY_OUTCOME.NOT_RENEWED);
 
-    return yield* openSocket(address, { authorization: renewed });
+      return opening;
+    }
+
+    const retried = yield* openSocket(address, { authorization: renewed });
+    current.watchRetry?.(retryOutcomeOf(answeredStatus(retried)));
+
+    return retried;
   });
 }

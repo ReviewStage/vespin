@@ -1,6 +1,6 @@
 import { type NativeModule, requireNativeModule } from "expo";
 
-interface AppReturn {
+export interface AppReturn {
   readonly returns: number;
   readonly awayMs: number;
   readonly sinceMs: number;

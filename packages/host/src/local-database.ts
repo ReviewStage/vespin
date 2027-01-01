@@ -40,6 +40,8 @@ import {
 } from "./local-tables.js";
 import { ATTACHED, DETACHED, OTHER_DATABASE } from "./other-database.js";
 import {
+  type KeptFilesMeasured,
+  SQLITE_MIGRATION_NAME,
   SQLITE_STORE,
   type StorageTelemetry,
   storageTelemetry,
@@ -130,6 +132,7 @@ export interface AccountDatabase {
 export interface KeptStoreSize {
   readonly fileBytes: number;
   readonly evictedKinds: number;
+  readonly files?: KeptFilesMeasured | undefined;
 }
 
 export type KeptReadNow = (
@@ -370,7 +373,8 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
         try {
           timedNow(
             () => prepared(connection, hashes),
-            (timing) => telemetry.migrated(SQLITE_STORE.LOCAL, timing),
+            (timing) =>
+              telemetry.migrated(SQLITE_STORE.LOCAL, SQLITE_MIGRATION_NAME.TABLES, timing),
           );
         } catch (cause) {
           connection.close();
@@ -402,13 +406,22 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
 function storeSized(
   sized: (() => Promise<KeptStoreSize>) | undefined,
   accountId: string,
+  telemetry: StorageTelemetry,
 ): Effect.Effect<KeptStoreSize, LocalDatabaseFailed> | undefined {
   if (sized === undefined) return undefined;
 
   return Effect.tryPromise({
     try: sized,
     catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
-  });
+  }).pipe(
+    Effect.tap((size) =>
+      Effect.sync(() => {
+        telemetry.evicted(size);
+
+        if (size.files !== undefined) telemetry.filesMeasured(size.files);
+      }),
+    ),
+  );
 }
 
 function retiredCollectionsDropped(
@@ -472,6 +485,8 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   accountId: string,
   wordsAt?: KeptWordsPlace,
 ): Effect.fn.Return<KeptCollections, LocalDatabaseFailed, Scope.Scope> {
+  const telemetry = yield* storageTelemetry;
+
   const opened = yield* Effect.acquireRelease(
     Effect.tryPromise({
       try: () => {
@@ -506,7 +521,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
     settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
     parking: parkingOver([opened.parking, lazyWords]),
-    sized: storeSized(opened.sized, accountId),
+    sized: storeSized(opened.sized, accountId, telemetry),
   };
 });
 

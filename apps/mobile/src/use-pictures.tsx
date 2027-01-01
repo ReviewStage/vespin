@@ -41,11 +41,13 @@ import { cachedPicture, cachedPlayed } from "./cached-media.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useAppState } from "./host/use-app-state.js";
 import {
+  keptPictureBytes,
   knownPictureFile,
   pictureFile,
   readPictureAhead,
   warmPictureFile,
 } from "./picture-files.js";
+import { usePictureLost } from "./picture-lost.js";
 import { PICTURE_ORIGIN } from "./picture-origin.js";
 import { usePictureShownCount } from "./picture-shown.js";
 
@@ -260,6 +262,7 @@ export function PicturesProvider({
   const acts = useHostActs();
   const client = useQueryClient();
   const count = usePictureShownCount(kind);
+  const lost = usePictureLost(kind);
   const accountId = useAccountId();
 
   const held = useMemo<PicturesHeld>(
@@ -277,7 +280,7 @@ export function PicturesProvider({
   const events = useMemo<PictureEvents>(
     () => ({
       shown: (uri, cache, loadedAt) => {
-        void warmPictureFile(uri);
+        const bytes = keptPictureBytes(uri);
         const pictureId = held.byUri.get(uri);
         const askedAt = pictureId === undefined ? undefined : held.askedAt.get(pictureId);
 
@@ -291,8 +294,17 @@ export function PicturesProvider({
             ? PRODUCT_PICTURE_FROM.DOWNLOADED
             : PRODUCT_PICTURE_FROM.KEPT,
           askedAt,
-          { sourcedAt: held.sourcedAt.get(pictureId), loadedAt },
+          { cache, bytes, sourcedAt: held.sourcedAt.get(pictureId), loadedAt },
         );
+      },
+      lost: (uri, media, failure) => {
+        const pictureId = held.byUri.get(uri);
+
+        lost(pictureId ?? uri, {
+          media,
+          failure,
+          renews: pictureId !== undefined && !held.renewed.has(pictureId),
+        });
       },
       failed: (uri) => {
         const pictureId = held.byUri.get(uri);
@@ -314,7 +326,7 @@ export function PicturesProvider({
           );
       },
     }),
-    [acts, accountId, client, count, held],
+    [acts, accountId, client, count, held, lost],
   );
 
   return (

@@ -1,3 +1,8 @@
+import {
+  PRODUCT_EVENT,
+  type ProductDictationOutcome,
+  productLagMilliseconds,
+} from "@repo/features/analytics";
 import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
@@ -21,6 +26,7 @@ import {
 import { File } from "expo-file-system";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reportShownFailure } from "./crash-reports.js";
 import {
   createDictationAudioCoordinator,
   createDictationPermissionCache,
@@ -32,8 +38,11 @@ import {
   type DictationSession,
   type DictationSessionPhase,
 } from "./dictation-audio.js";
+import { DICTATION_STEP, type DictationStep, dictationFailureReport } from "./dictation-failure.js";
 import { useHostActs } from "./host/host-provider.js";
+import { appState } from "./host/use-app-state.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
+import { captureAppEvent } from "./session-replay.js";
 import { useCallStands } from "./voice-call.js";
 
 const DICTATION_NOTE = {
@@ -56,8 +65,22 @@ const RECORDING = {
 
 const AUTO_STOP_MS = DICTATION_BOUNDS.MAX_DURATION_MS - 1_000;
 
-function logged(what: string): (cause: unknown) => void {
-  return (cause) => console.error(`${what}.`, cause);
+function reportFailure(step: DictationStep, cause: unknown): void {
+  const report = dictationFailureReport(step, cause, appState.now());
+
+  console.error(`The dictation step ${step} failed.`, report.cause);
+  reportShownFailure(report);
+}
+
+function countEnd(outcome: ProductDictationOutcome, transcribeMs?: number): void {
+  captureAppEvent({
+    name: PRODUCT_EVENT.DICTATION_END,
+    at: Date.now(),
+    properties: {
+      dictation_outcome: outcome,
+      ...(transcribeMs !== undefined && { transcribe_ms: productLagMilliseconds(transcribeMs) }),
+    },
+  });
 }
 
 function dropClip(uri: string | null): void {
@@ -66,14 +89,14 @@ function dropClip(uri: string | null): void {
   try {
     new File(uri).delete();
   } catch (cause) {
-    logged("Failed to delete the dictation clip")(cause);
+    reportFailure(DICTATION_STEP.DELETE_CLIP, cause);
   }
 }
 
 const DICTATION_AUDIO_SEAM: DictationAudioSeam = {
   setAudioMode: setAudioModeAsync,
   setAudioActive: setIsAudioActiveAsync,
-  onError: (what, cause) => logged(what)(cause),
+  onError: reportFailure,
 };
 
 const dictationAudio = createDictationAudioCoordinator(DICTATION_AUDIO_SEAM);
@@ -161,7 +184,8 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       onWords: (heard) => onWordsRef.current(combinedDictationWords(held.current, heard)),
       onNote: setNote,
       onBuzz: (kind) => buzz(BUZZ_MAP[kind]),
-      onError: (what, cause) => logged(what)(cause),
+      onEnd: countEnd,
+      onError: reportFailure,
     });
 
     sessionRef.current = session;

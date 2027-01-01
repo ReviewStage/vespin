@@ -61,6 +61,7 @@ import {
 } from "../http/http-effect.js";
 import { callerTrace } from "../observability/caller-trace.js";
 import { exitRecorded } from "../observability/procedure-exit.js";
+import { RequestWorkspace } from "../observability/request-workspace.js";
 import type { WebServices } from "../runtime.js";
 import { LaneCaller, LookLane } from "../sync/lane.js";
 
@@ -152,7 +153,11 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
 
     const caller: LaneCaller["Service"] = { userId: Option.none() };
 
-    const spanned = Context.add(annotated, Tracer.ParentSpan, span);
+    const workspace: RequestWorkspace["Service"] = { span, workspaceId: Option.none() };
+
+    const spanned = Context.add(annotated, Tracer.ParentSpan, span).pipe(
+      Context.add(RequestWorkspace, workspace),
+    );
 
     const handedOn = next({
       context: {
@@ -176,6 +181,7 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
       span,
       held: heldOpen(called),
       userId: () => caller.userId,
+      workspaceId: () => workspace.workspaceId,
     }).pipe(Effect.provide(spanned));
   });
 });

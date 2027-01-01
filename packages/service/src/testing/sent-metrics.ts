@@ -15,6 +15,13 @@ export function sentMetrics({ sent }: RecordingSentry): readonly SentMetric[] {
 
 const SDK_ATTRIBUTE = /^(?:sentry\.|server\.address$)/;
 
+export const ownAttributes = (attributes: SentMetric["attributes"]) =>
+  Object.fromEntries(
+    Object.entries(attributes).flatMap(([key, attribute]) =>
+      SDK_ATTRIBUTE.test(key) ? [] : [[key, attribute.value]],
+    ),
+  );
+
 export function countedWebhooks(sentry: RecordingSentry) {
   return sentWebhookMetrics(sentry).flatMap(({ name, attributes }) =>
     name === "app.webhook.received" ? [[attributes.provider, attributes.outcome]] : [],
@@ -34,10 +41,6 @@ export function sentWebhookMetrics(sentry: RecordingSentry) {
       name,
       value,
       ...(unit === undefined ? undefined : { unit }),
-      attributes: Object.fromEntries(
-        Object.entries(attributes).flatMap(([key, attribute]) =>
-          SDK_ATTRIBUTE.test(key) ? [] : [[key, attribute.value]],
-        ),
-      ),
+      attributes: ownAttributes(attributes),
     }));
 }

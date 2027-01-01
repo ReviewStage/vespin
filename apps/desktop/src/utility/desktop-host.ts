@@ -7,9 +7,14 @@ import {
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
-import { sentryTracesSampler, spanWithLoopStall } from "@repo/features/sentry-tracing";
+import {
+  sentrySendSpansLayer,
+  sentryTracesSampler,
+  spanWithLoopStall,
+} from "@repo/features/sentry-tracing";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { sentryEnvironment } from "@repo/host/sentry-environment";
+import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import * as Sentry from "@sentry/electron/utility";
 import { Layer } from "effect";
 import { openDesktopHost } from "../host/desktop-host";
@@ -54,9 +59,12 @@ const post = openDesktopHost((facts) => {
     loopStalls: mainLoopStalls,
     sleeps: mainSleeps,
     tracer: sentryTracer(Sentry),
-    errorReporting: facts.runMode.sendsNetwork
-      ? Layer.merge(sentryReporterLayer(Sentry), hostStallReports(Sentry, facts.appVersion))
-      : sentryReporterLayer(Sentry),
+    errorReporting: Layer.mergeAll(
+      sentryReporterLayer(Sentry),
+      sentryTelemetryLayer(Sentry.metrics),
+      sentrySendSpansLayer(Sentry),
+      facts.runMode.sendsNetwork ? hostStallReports(Sentry, facts.appVersion) : Layer.empty,
+    ),
     followReports: (state) => followAccountInReports(Sentry, state.changes),
   };
 });

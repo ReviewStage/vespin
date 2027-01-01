@@ -13,6 +13,7 @@ import type {
 } from "@orpc/contract";
 import { createEffectClient, type EffectClient } from "@orpc/experimental-effect";
 import { OpenAPILink } from "@orpc/openapi/fetch";
+import { type SendTrace, SentSendTrace } from "@repo/sync/send-trace";
 import { HTTP_METHOD, HTTP_STATUS, type HttpMethod, type UnparsedWireValue } from "@repo/wire";
 import {
   Cause,
@@ -48,9 +49,10 @@ import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import type { Merged } from "./hosted-failure.js";
 import { type LIVE_POLL, LIVE_READ_HOLD } from "./live-wire.js";
 import {
+  SENTRY_HOST_SPAN,
+  SENTRY_TRACE_PATTERN,
   SENTRY_TRACES_SAMPLE_RATE,
-  type SendTrace,
-  SentSendTrace,
+  SendSpans,
   sendTraceHeaders,
 } from "./sentry-tracing.js";
 import {
@@ -86,8 +88,6 @@ const LONG_DEADLINE_MS = {
   [HOSTED_DEADLINE.PRESENCE]: MAC_PRESENCE.READ_TIMEOUT_MS,
 } as const satisfies Record<Exclude<HostedDeadline, typeof HOSTED_DEADLINE.USUAL>, number>;
 
-const HOSTED_ASK_SPAN = "hosted.ask";
-
 const UNDECLARED_CODE = "UNDECLARED";
 
 const NANOS_PER_MILLI = 1_000_000;
@@ -102,8 +102,6 @@ interface HostedLinkContext {
   readonly idempotencyKey?: string;
   readonly trace?: SendTrace;
 }
-
-const SENTRY_TRACE_PATTERN = /^([0-9a-f]{32})-([0-9a-f]{16})-([01])$/;
 
 function sendParent(trace: SendTrace): Tracer.ExternalSpan | undefined {
   const named = SENTRY_TRACE_PATTERN.exec(trace.sentryTrace.trim());
@@ -506,32 +504,44 @@ export function askHosted<Input, Output>(
 ): Effect.Effect<Output, HostedFailure, HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const sent = yield* SentSendTrace;
-    const parent = sent === undefined ? undefined : sendParent(sent);
-    const trace = parent === undefined ? undefined : sent;
-    const sampled = parent?.sampled ?? (yield* Random.next) < SENTRY_TRACES_SAMPLE_RATE;
+    const startSpan = yield* SendSpans;
 
-    const asked = Effect.gen(function* () {
-      const span = yield* Effect.orDie(Effect.currentSpan);
-      const services = yield* Effect.context<HttpClient.HttpClient>();
+    const asked = (trace: SendTrace | undefined) =>
+      Effect.gen(function* () {
+        const parent = trace === undefined ? undefined : sendParent(trace);
+        const sampled = parent?.sampled ?? (yield* Random.next) < SENTRY_TRACES_SAMPLE_RATE;
 
-      return yield* Effect.mapError(
-        procedure(input, {
-          context: {
-            services,
-            deadline,
-            ...(idempotencyKey === undefined ? undefined : { idempotencyKey }),
-            ...(trace === undefined ? undefined : { trace }),
-          },
-        }),
-        (error) => traced(hostedFailureOf(error), span.traceId),
-      );
-    });
+        const ask = Effect.gen(function* () {
+          const span = yield* Effect.orDie(Effect.currentSpan);
+          const services = yield* Effect.context<HttpClient.HttpClient>();
 
-    return yield* Effect.withSpan(asked, HOSTED_ASK_SPAN, {
-      kind: "client",
-      sampled,
-      ...(parent === undefined ? undefined : { parent }),
-    });
+          return yield* Effect.mapError(
+            procedure(input, {
+              context: {
+                services,
+                deadline,
+                ...(idempotencyKey === undefined ? undefined : { idempotencyKey }),
+                ...(trace === undefined ? undefined : { trace }),
+              },
+            }),
+            (error) => traced(hostedFailureOf(error), span.traceId),
+          );
+        });
+
+        return yield* Effect.withSpan(ask, SENTRY_HOST_SPAN.ASK, {
+          kind: "client",
+          sampled,
+          ...(parent === undefined ? undefined : { parent }),
+        });
+      });
+
+    if (sent === undefined || sendParent(sent) === undefined) return yield* asked(undefined);
+
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => startSpan(sent, SENTRY_HOST_SPAN.ASK)),
+      (span) => asked(span?.trace ?? sent),
+      (span, exit) => Effect.sync(() => span?.end(Exit.isFailure(exit))),
+    );
   });
 }
 

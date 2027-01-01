@@ -15,12 +15,11 @@ import {
   SLACK_CALL_DEADLINE,
   SLACK_CALL_OUTCOME,
   SLACK_METHOD,
+  SLACK_RATE_LIMITED,
   slackCallReading,
 } from "./slack-web-api.js";
 
 const ROTATE_AHEAD = Duration.minutes(5);
-
-const SLACK_RATE_LIMITED = "ratelimited";
 
 const RotatedSchema = Schema.Struct({
   token: Schema.String,

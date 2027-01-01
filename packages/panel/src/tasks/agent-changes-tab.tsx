@@ -83,6 +83,8 @@ import {
 import { failureShown, unreadShown } from "../failure-report.js";
 import { readServed } from "../source-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
+import type { FirstDraw } from "../surface-open-span.js";
+import { firstDrawOf } from "../use-surface-open-span.js";
 import { pullRequestChangesQueryOptions } from "./agent-reads.js";
 import {
   type ChangesList,
@@ -1464,13 +1466,14 @@ export interface ChangesReads {
   readonly answer: RepositoryChangesAnswerView | undefined;
   readonly refreshFailed: boolean;
   readonly out: boolean;
+  readonly first: FirstDraw | undefined;
   readonly ask: () => void;
   readonly count: number;
   readonly pullRequest: ChangesPullRequest;
   readonly viewedFiles: ViewedFiles;
 }
 
-type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "ask">;
+type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "first" | "ask">;
 
 function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead {
   const [asked, setAsked] = useState(false);
@@ -1497,11 +1500,11 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
 
   const answer = value ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, refreshFailed: false, out, ask };
+  return { answer, refreshFailed: false, out, first: firstDrawOf(held.standing), ask };
 }
 
 export function useChangesReads(source: PullRequestSource, shown: boolean): ChangesReads {
-  const { answer, refreshFailed, out, ask } = useHeldChanges(source, shown);
+  const { answer, refreshFailed, out, first, ask } = useHeldChanges(source, shown);
 
   const reads = useRef<{ readonly of: unknown; readonly count: number }>({
     of: undefined,
@@ -1520,6 +1523,7 @@ export function useChangesReads(source: PullRequestSource, shown: boolean): Chan
     answer,
     refreshFailed,
     out,
+    first,
     ask,
     count: reads.current.count,
     pullRequest,

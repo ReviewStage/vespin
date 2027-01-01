@@ -18,6 +18,7 @@ import {
 } from "../agents/tool-catalog/gates.js";
 import type { UnparsedWireValue } from "../core.js";
 import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import {
   DISCORD_TOOL_REFUSAL,
   runListDiscordChannels,
@@ -358,7 +359,21 @@ it.layer(getTestDB())("the Discord tools", (it) => {
 
         assert.equal(yield* reason(stale), DISCORD_TOOL_REFUSAL.NOT_READ);
         assert.deepEqual(stale.dropped, [CONNECTOR]);
-        assert.equal(yield* reason(limited), DISCORD_TOOL_REFUSAL.RATE_LIMITED);
+        let refusal: unknown;
+
+        const seen = yield* sentTelemetry(
+          Effect.flatMap(reason(limited), (said) =>
+            Effect.sync(() => {
+              refusal = said;
+            }),
+          ),
+        );
+
+        assert.equal(refusal, DISCORD_TOOL_REFUSAL.RATE_LIMITED);
+        assert.deepEqual(seen.metrics("app.rate_limit.rejected"), [
+          { value: 1, attributes: { scope: "discord" } },
+        ]);
+        assert.ok(!seen.text.includes(BOT_TOKEN));
         assert.deepEqual(limited.dropped, []);
         assert.equal(yield* reason(unreadable), DISCORD_TOOL_REFUSAL.UNREADABLE_ANSWER);
       }),
