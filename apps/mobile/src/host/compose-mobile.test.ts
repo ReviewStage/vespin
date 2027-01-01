@@ -5,6 +5,7 @@ import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { GATE_STEP, type GateStep } from "@repo/host";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
@@ -214,6 +215,49 @@ it.effect(
         expect((yield* threadsNow).find(({ rootId }) => rootId === thread)?.unread).toBe(false);
       }),
     ),
+);
+
+it.effect("draws an Inbox fixture task where its status, priority and assignee were set", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const root = yield* ownFolder;
+      const { acts, bridge } = yield* standingHost(root, RUN_PROFILE.INBOX);
+      const stateNow = Effect.promise(() => bridge.requestAppState());
+      const versionNow = Effect.map(stateNow, (state) => state.version);
+
+      const taskNow = Effect.map(stateNow, (state) =>
+        state.taskList?.tasks.find((task) => task.name === "Usage alerts"),
+      );
+
+      expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+      const staged = yield* taskNow;
+
+      if (staged === undefined) throw new Error("The Inbox fixture stages no Usage alerts task.");
+      const { id: taskId, assignee: _assignee, ...unassigned } = staged;
+
+      expect(staged.status).toBe(TASK_STATUS.TODO);
+
+      yield* Effect.promise(() =>
+        acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status: TASK_STATUS.DONE }),
+      );
+      yield* Effect.promise(() =>
+        acts[ACT_KIND.TASKS_SET_STANDING]({
+          taskId,
+          priority: TASK_PRIORITY.HIGH,
+          assigneeId: null,
+        }),
+      );
+
+      expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+      expect(yield* taskNow).toEqual({
+        ...unassigned,
+        id: taskId,
+        status: TASK_STATUS.DONE,
+        completedAt: expect.any(Number),
+        priority: TASK_PRIORITY.HIGH,
+      });
+    }),
+  ),
 );
 
 it.effect(
