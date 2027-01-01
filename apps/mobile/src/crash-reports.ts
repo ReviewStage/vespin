@@ -1,7 +1,6 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
 import type { ProductPushStep, ProductUpdateGateStep } from "@repo/features/analytics";
-import { type AuthEvent, authCrumb } from "@repo/features/auth-watch";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import {
@@ -539,10 +538,6 @@ export const sqliteTold: SqliteTold = {
   busy: reportBusySqlite,
   disk: sqliteReports.disk,
 };
-
-export function keepAuthEvent(event: AuthEvent): void {
-  addBreadcrumb(authCrumb(event));
-}
 
 export function reportShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);

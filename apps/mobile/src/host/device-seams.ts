@@ -10,13 +10,7 @@ import { openURL } from "expo-linking";
 import { setBadgeCountAsync } from "expo-notifications";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
-import {
-  keepAuthEvent,
-  keepHostLine,
-  keepMemoryWarning,
-  keepRelayStep,
-  sqliteTold,
-} from "../crash-reports.js";
+import { keepHostLine, keepMemoryWarning, keepRelayStep, sqliteTold } from "../crash-reports.js";
 import {
   protectedDataAvailable,
   protectionOf,
@@ -30,6 +24,7 @@ import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { sessionContext } from "../session-context.js";
 import { captureAppEvent, flagOnAtLaunch } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
+import { keepAuthEvent } from "./auth-crumbs.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
 import { deviceZone } from "./device-zone.js";
