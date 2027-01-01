@@ -18,7 +18,6 @@ import {
   inboxMessage,
   laterItem,
   liveActivity,
-  machineCommandDeviceListener,
   pushDevice,
   task,
   turns,
@@ -38,6 +37,7 @@ import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
@@ -96,11 +96,10 @@ const openSeenHost = Effect.gen(function* () {
   const db = yield* Database;
   const host = yield* openHost(yield* openAccount);
   const stale = new Date(NOW - DAY);
-  yield* db.update(device).set({ lastSeenAt: stale }).where(eq(device.id, host.deviceId));
   yield* db
-    .insert(machineCommandDeviceListener)
-    .values({ deviceId: host.deviceId, seenAt: stale })
-    .onConflictDoUpdate({ target: machineCommandDeviceListener.deviceId, set: { seenAt: stale } });
+    .update(device)
+    .set({ lastSeenAt: stale, commandMode: MACHINE_COMMAND_MODE.ASK })
+    .where(eq(device.id, host.deviceId));
 
   return host;
 });

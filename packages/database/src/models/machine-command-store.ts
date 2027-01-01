@@ -38,22 +38,18 @@ import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
-import { Database, queryBuilder } from "../core/query.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, user } from "../schemas/auth.js";
 import { automationRun } from "../schemas/automation.js";
 import { device } from "../schemas/device.js";
-import {
-  machineCommand,
-  machineCommandDeviceListener,
-  machineCommandListener,
-} from "../schemas/machine-command.js";
+import { machineCommand } from "../schemas/machine-command.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
-import { InstantColumnSchema } from "./columns.js";
 import { armCommandsAway, isDefaultMachine } from "./device-store.js";
+import { hearAccount, hearDevice } from "./machine-listeners.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { firstTaskReader, taskReadableBy } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
@@ -75,46 +71,13 @@ const ClaimedSchema = Schema.Struct({
   timeoutSeconds: Schema.Number,
 });
 
-const upsertListener = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(machineCommandListener)
-        .values({ userId, seenAt: now })
-        .onConflictDoUpdate({ target: machineCommandListener.userId, set: { seenAt: now } }),
-    ),
-});
-
-const upsertDeviceListener = SqlSchema.findAll({
-  Request: Schema.Struct({
-    db: MemberDatabaseSchema,
-    deviceId: Schema.String,
-    now: Schema.Date,
-    cpuPercent: Schema.NullOr(Schema.Number),
-    memoryPercent: Schema.NullOr(Schema.Number),
-  }),
-  Result: Schema.Struct({ inserted: Schema.Boolean }),
-  execute: ({ db, deviceId, now, cpuPercent, memoryPercent }) =>
-    Database.use((all) =>
-      all
-        .insert(machineCommandDeviceListener)
-        .select(
-          db.selectOwnDevices(
-            {
-              deviceId: sql<string>`${device.id}`.as("device_id"),
-              seenAt: sql<Date>`${now}::timestamptz`.as("seen_at"),
-              cpuPercent: sql<number | null>`${cpuPercent}::integer`.as("cpu_percent"),
-              memoryPercent: sql<number | null>`${memoryPercent}::integer`.as("memory_percent"),
-            },
-            eq(device.id, deviceId),
-          ),
-        )
-        .onConflictDoUpdate({
-          target: machineCommandDeviceListener.deviceId,
-          set: { seenAt: now, cpuPercent, memoryPercent },
-        })
-        .returning({ inserted: sql<boolean>`(${machineCommandDeviceListener}.xmax = 0)` }),
+const findOwnDevice = SqlSchema.findOneOption({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, deviceId: Schema.String }),
+  Result: Schema.Struct({ away: Schema.Boolean }),
+  execute: ({ db, deviceId }) =>
+    db.selectOwnDevices(
+      { away: sql<boolean>`${device.commandsAwayAt} is not null` },
+      eq(device.id, deviceId),
     ),
 });
 
@@ -128,20 +91,6 @@ const clearCommandsAway = SqlSchema.findAll({
         and(eq(device.id, deviceId), isNotNull(device.commandsAwayAt)),
       )
       .returning({ id: device.id }),
-});
-
-const findListener = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
-  Result: Schema.Struct({ userId: Schema.String }),
-  execute: ({ userId, since }) =>
-    Database.use((db) =>
-      db
-        .select({ userId: machineCommandListener.userId })
-        .from(machineCommandListener)
-        .where(
-          and(eq(machineCommandListener.userId, userId), gte(machineCommandListener.seenAt, since)),
-        ),
-    ),
 });
 
 const QueuedRowSchema = Schema.Struct({
@@ -541,7 +490,6 @@ const findCommandMachines = SqlSchema.findAll({
     commandMode: Schema.NullOr(Schema.Literals(Object.values(MACHINE_COMMAND_MODE))),
     computerUse: Schema.NullOr(Schema.Boolean),
     isDefault: Schema.Boolean,
-    seenAt: Schema.NullOr(InstantColumnSchema),
   }),
   execute: ({ userIds }) =>
     Database.use((db) =>
@@ -556,16 +504,11 @@ const findCommandMachines = SqlSchema.findAll({
           commandMode: device.commandMode,
           computerUse: device.computerUse,
           isDefault: isDefaultMachine,
-          seenAt: machineCommandDeviceListener.seenAt,
         })
         .from(device)
         .innerJoin(user, eq(user.id, device.userId))
-        .leftJoin(
-          machineCommandDeviceListener,
-          eq(machineCommandDeviceListener.deviceId, device.id),
-        )
         .where(and(inArray(device.userId, [...userIds]), isNull(device.removedAt)))
-        .orderBy(sql`${machineCommandDeviceListener.seenAt} desc nulls last`, asc(device.name)),
+        .orderBy(asc(device.name), asc(device.id)),
     ),
 });
 
@@ -583,33 +526,20 @@ export function markMachineListening(
   db: MemberDatabase,
   deviceId?: string,
   usage?: MachineUsage,
-): TaskStoreEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.andThen(
-      upsertListener({ userId: db.userId, now }),
-      deviceId === undefined
-        ? Effect.void
-        : Effect.gen(function* () {
-            const [listener] = yield* upsertDeviceListener({
-              db,
-              deviceId,
-              now,
-              cpuPercent: usage?.cpu ?? null,
-              memoryPercent: usage?.memory ?? null,
-            });
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    yield* hearAccount(db);
 
-            const cleared = yield* clearCommandsAway({ db, deviceId });
+    if (deviceId === undefined) return;
+    const own = yield* findOwnDevice({ db, deviceId });
 
-            if (listener?.inserted === true || cleared.length > 0) {
-              yield* armCommandsAway(deviceId, now);
-            }
-          }),
-    ),
-  );
-}
+    if (Option.isNone(own)) return;
+    const { wasListening } = yield* hearDevice(deviceId, now, usage);
+    const cleared = own.value.away ? yield* clearCommandsAway({ db, deviceId }) : [];
 
-export function macListeningSince(userId: string, since: Date): TaskStoreEffect<boolean> {
-  return Effect.map(findListener({ userId, since }), Option.isSome);
+    if (!wasListening || cleared.length > 0) yield* armCommandsAway(deviceId, now);
+  });
 }
 
 export function heardFromAnotherAccount(target: ConversationTarget): TaskStoreEffect<boolean> {
@@ -657,7 +587,6 @@ export interface CommandMachine {
   readonly commandMode: MachineCommandMode | null;
   readonly computerUse: boolean | null;
   readonly isDefault: boolean;
-  readonly seenAt: Date | null;
 }
 
 export function commandMachinesOf(
