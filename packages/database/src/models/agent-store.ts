@@ -149,6 +149,7 @@ import {
   switchPendingSql,
 } from "./handed-switch.js";
 import { AGENT_HOME_BRANCH, AGENT_HOME_REPOSITORY } from "./home-repository.js";
+import { deletingInboxItems } from "./inbox-item-delete.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
 import { openToEveryone } from "./manager-everyone-store.js";
 import { pickManagerFace } from "./manager-faces.js";
@@ -2814,7 +2815,7 @@ export function discardAgent(userId: string, agentId: string): AgentStoreEffect<
     Effect.gen(function* () {
       const [deleted] = yield* deletingCommentThreads(
         threadsInAgentInbox({ id: agentId }),
-        deleteAgentRow({ userId, agentId }),
+        deletingInboxItems(eq(inboxItem.agentId, agentId), deleteAgentRow({ userId, agentId })),
       );
 
       if (deleted === undefined) return false;
@@ -2866,7 +2867,10 @@ export function deleteAgent<R = never>(
       const [deleted] = yield* deletingAttachments(
         deletingCommentThreads(
           threadsInConversations([agent.value.conversationId]),
-          deleteReachedAgentRow({ db, agentId }),
+          deletingInboxItems(
+            eq(inboxItem.agentId, agentId),
+            deleteReachedAgentRow({ db, agentId }),
+          ),
         ),
       );
 

@@ -13,8 +13,14 @@ import {
   threadsInInboxOf,
 } from "@repo/database/models/comment-thread-delete";
 import { forgetGitHubApprovalRequester } from "@repo/database/models/github-approval-request-store";
+import {
+  deleteReadStateOfGoneInboxItems,
+  inboxItemIdsWhere,
+} from "@repo/database/models/inbox-item-delete";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import { eq } from "drizzle-orm";
 import { Clock, Effect, Redacted } from "effect";
 import type { HttpClient } from "effect/http";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -82,6 +88,7 @@ export interface AccountDeletionPending {
   readonly grants: readonly IntegrationConnectionRow[];
   readonly signIns: readonly SignInGrant[];
   readonly schedules: readonly { readonly id: string; readonly organizationId: string }[];
+  readonly inboxItemIds: readonly string[];
   readonly email: string | undefined;
   readonly commentThreadIds: readonly string[];
 }
@@ -96,11 +103,19 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
     const grants = yield* readEveryWorkspaceIntegrationConnection(userId);
     const signIns = yield* (yield* SignInRevocation).grantsOf(userId);
     const schedules = yield* accountScheduledAutomations(userId);
+    const inboxItemIds = yield* inboxItemIdsWhere(eq(inboxItem.userId, userId));
     const email = (yield* readAccountPerson(userId))?.email;
 
     const commentThreadIds = yield* commentThreadIdsWhere(threadsInInboxOf({ userId }));
 
-    return { grants, signIns, schedules, email, commentThreadIds } satisfies AccountDeletionPending;
+    return {
+      grants,
+      signIns,
+      schedules,
+      inboxItemIds,
+      email,
+      commentThreadIds,
+    } satisfies AccountDeletionPending;
   },
 );
 
@@ -125,6 +140,11 @@ export const accountAgentsLeft = /* @__PURE__ */ Effect.fn("web/accountAgentsLef
 export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountDeletion")(
   function* (userId: string, pending: AccountDeletionPending) {
     const signIns = yield* SignInRevocation;
+    yield* deleteReadStateOfGoneInboxItems(pending.inboxItemIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The account's deletion left its Inbox items' read marks", failure),
+      ),
+    );
     yield* attachmentBlobPurgeNudged;
     yield* forgetDeletedCommentThreads(pending.commentThreadIds).pipe(
       Effect.catch((failure) =>

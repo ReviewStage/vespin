@@ -10,7 +10,9 @@ import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { readReadState } from "@repo/database/models/read-state";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -67,6 +69,7 @@ import {
   type InboxSending,
   inboxSendingDrawn,
 } from "@repo/features/inbox-writes";
+import { unreadThroughOf } from "@repo/features/read-mark";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq, inArray } from "drizzle-orm";
@@ -98,6 +101,10 @@ import {
   type InboxItemWritten,
   inboxWaitingCount,
   markInboxItemRead,
+  markInboxItemSeen,
+  markInboxItemUnread,
+  markInboxItemUnreadFrom,
+  markInboxRead,
   memberAgentInboxItems,
   memberAgentInboxStamps,
   postInboxMessage,
@@ -106,9 +113,11 @@ import {
   readInboxItem,
   readInboxItemHome,
   remindInboxItem,
+  startInboxThread,
   taskInboxItems,
   withdrawInboxAnswer,
   withdrawInboxMessage,
+  withdrawInboxThread,
 } from "../../inbox/inbox-store.js";
 import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
@@ -349,6 +358,92 @@ const askStatusesOf = (agent: InboxAgent, key: string) =>
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
+  it.effect(
+    "a member's marks on an item are their own: read, unread, unread from a message, and a workspace read whole",
+    () =>
+      Effect.gen(function* () {
+        const { agent, workspaceId } = yield* openAgentIn;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const outsider = yield* openUser;
+        const first = yield* post(agent);
+        const second = yield* post(agent, { ...SETTINGS, key: "second" });
+        const elsewhere = yield* post((yield* openAgentIn).agent);
+        const own = yield* memberDb(agent.userId);
+        const theirs = yield* memberDb(teammate);
+
+        const markOf = (db: typeof own, id: string) =>
+          Effect.map(
+            readReadState(db, { kind: READ_STATE_TARGET.INBOX_ITEM, id }),
+            ({ readThrough, markedUnread }) => [readThrough?.getTime(), markedUnread],
+          );
+
+        const unreadOf = (db: typeof own) =>
+          Effect.map(taskInboxItems(db, agent.taskId ?? ""), (items) =>
+            items.filter(({ unread }) => unread).map(({ id }) => id),
+          );
+
+        const at = first.updatedAt;
+        yield* markInboxItemRead(own, first.id);
+        assert.deepEqual(yield* markOf(own, first.id), [at, false]);
+        assert.deepEqual(yield* unreadOf(own), [second.id]);
+        assert.deepEqual((yield* unreadOf(theirs)).toSorted(), [first.id, second.id].toSorted());
+
+        yield* markInboxItemUnread(own, first.id);
+        yield* markInboxItemSeen(own, first.id);
+        assert.deepEqual(yield* markOf(own, first.id), [at, true], "a glance keeps it unread");
+        yield* markInboxItemRead(own, first.id);
+        yield* markInboxItemUnreadFrom(own, first.id, first.thread?.[0]?.id ?? "");
+        const asked = first.thread?.[0]?.createdAt ?? 0;
+        assert.deepEqual(yield* markOf(own, first.id), [unreadThroughOf(asked), true]);
+
+        assert.equal((yield* markInboxRead(theirs, workspaceId)).marked, 2);
+        assert.equal((yield* markInboxRead(theirs, workspaceId)).marked, 0, "nothing left");
+        assert.deepEqual(yield* unreadOf(theirs), []);
+        assert.deepEqual((yield* unreadOf(own)).toSorted(), [first.id, second.id].toSorted());
+
+        const stranger = yield* memberDb(outsider);
+        assert.equal(yield* markInboxItemRead(stranger, first.id), false);
+        assert.equal(yield* markInboxItemUnread(stranger, first.id), false);
+        assert.equal((yield* markInboxRead(stranger, undefined)).marked, 0);
+        assert.deepEqual(yield* markOf(stranger, first.id), [undefined, false]);
+        assert.deepEqual(yield* markOf(theirs, elsewhere.id), [undefined, false]);
+      }),
+  );
+
+  it.effect("a thread withdrawn takes its marks, and one replied to keeps them", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      const db = yield* memberDb(agent.userId);
+      const [withdrawn, replied] = [randomUUID(), randomUUID()];
+
+      for (const id of [withdrawn, replied]) {
+        yield* startInboxThread(db, agent, {
+          id,
+          title: "Ship it?",
+          text: "Ship it?",
+          clientKey: id,
+        });
+      }
+
+      yield* postInboxMessage(db, replied, { text: "Wait", clientKey: randomUUID() });
+      yield* markInboxItemUnread(db, withdrawn);
+      yield* markInboxItemUnread(db, replied);
+
+      const markedUnread = Effect.forEach([withdrawn, replied], (id) =>
+        Effect.map(
+          readReadState(db, { kind: READ_STATE_TARGET.INBOX_ITEM, id }),
+          (mark) => mark.markedUnread,
+        ),
+      );
+
+      assert.deepEqual(yield* markedUnread, [true, true]);
+      yield* withdrawInboxThread(db, withdrawn, withdrawn);
+      yield* withdrawInboxThread(db, replied, replied);
+      assert.deepEqual(yield* markedUnread, [false, true]);
+    }),
+  );
+
   it.effect(
     "the account's items read teammates' items on shared tasks of two workspaces, and none of another workspace",
     () =>

@@ -847,6 +847,11 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
           { key: "standup", title: "Standup notes?", body: "Want them?" },
         );
         yield* markInboxItemRead(yield* memberDb(dana), itemId);
+        yield* markTargetRead(
+          yield* memberDb(dana),
+          { kind: READ_STATE_TARGET.AGENT, id: danas.id },
+          new Date(yield* Clock.currentTimeMillis),
+        );
         const moved = yield* askItems(dana, past);
 
         assert.deepEqual(
