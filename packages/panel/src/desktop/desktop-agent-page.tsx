@@ -7,6 +7,7 @@ import {
   listedAgentOfPage,
 } from "@repo/features/agent-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { agentHolder, type InboxHolderAgent } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
@@ -82,6 +83,7 @@ import {
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { readFailedShown } from "../failure-report.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
 import { useInboxMailThread } from "../inbox-route.js";
@@ -154,12 +156,25 @@ import { AgentPane } from "./main-tabs.js";
 import { managerMembersQuery, membersOf } from "./manager-members.js";
 import { ManagerOverview, useManagerOverviewHolds } from "./manager-overview.js";
 import {
+  MANAGER_SIDEBAR_OPENED,
+  MANAGER_SIDEBAR_TAB,
   type ManagerPageHeld,
   type ManagerPagesHeld,
   managerViewOf,
   showsThreadBeside,
 } from "./manager-page-held.js";
 import { MANAGER_SETTINGS } from "./manager-settings-section.js";
+import {
+  ManagerSidebar,
+  type ManagerSidebarBodies,
+  ManagerSidebarButtons,
+  type ManagerSidebarDoors,
+  sidebarTabOfView,
+  TranscriptBar,
+  useManagerSidebar,
+} from "./manager-sidebar.js";
+import { ManagerSidebarAutomations } from "./manager-sidebar-automations.js";
+import { ManagerSidebarSettings } from "./manager-sidebar-settings.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
 import { AgentDetails, AgentTitleMenu, DETAILS, inboxEntry } from "./phone-agent-head.js";
 import type { TaskHeadBack } from "./phone-head.js";
@@ -328,7 +343,9 @@ function OwnAgentHead({
   threads,
   onOpenPullRequest,
   instructions,
+  sidebar,
 }: {
+  sidebar: ManagerSidebarDoors | undefined;
   tasks: TasksControl;
   agents: AgentsControl;
   agent: ListedAgent;
@@ -401,7 +418,10 @@ function OwnAgentHead({
     <PlaceMore
       thing={AGENT_THING}
       shown={shown}
-      groups={() => agentMenu.groups(actions.subject, { onCopy, onOpenTerminal })}
+      groups={() => [
+        ...(sidebar?.transcript === undefined ? [] : [[sidebar.transcript]]),
+        ...agentMenu.groups(actions.subject, { onCopy, onOpenTerminal }),
+      ]}
     />
   );
 
@@ -448,6 +468,9 @@ function OwnAgentHead({
             <>
               <ListedAgentCallButton agent={agent} control={agents} />
               {more}
+              {sidebar === undefined ? null : (
+                <ManagerSidebarButtons managerId={agent.id} sidebar={sidebar} />
+              )}
             </>
           }
         />
@@ -585,6 +608,9 @@ function OwnAgentPage({
   const keptView = useSelector(held.view);
   const chosenView = managerViewOf(keptView, mailThread.thread);
   const setView = (next: ManagerView) => held.view.setState(() => next);
+  const sidebarOn = useFeatureFlag(FEATURE_FLAG.MANAGER_SIDEBAR) === true && tabbed;
+  const viewTabbed = tabbed && !sidebarOn;
+  const sidebar = useManagerSidebar({ on: sidebarOn, held, panel: sidePanel });
   const { behind } = useRoutedExits();
   const { history } = useRouter();
 
@@ -647,7 +673,19 @@ function OwnAgentPage({
     ? shownManagerView(chosenView, developer && tabbed)
     : MANAGER_VIEW.MESSAGES;
 
-  const view = tabbed ? managerViewOnInbox(heldView, inboxStanding) : heldView;
+  const sidebarView = sidebarOn ? sidebarTabOfView(heldView) : undefined;
+
+  const view =
+    sidebarView !== undefined
+      ? MANAGER_VIEW.MESSAGES
+      : tabbed
+        ? managerViewOnInbox(heldView, inboxStanding)
+        : heldView;
+
+  const { show: showInSidebar } = sidebar;
+  useLayoutEffect(() => {
+    if (sidebarView !== undefined) showInSidebar(sidebarView);
+  }, [sidebarView, showInSidebar]);
 
   const viewKept = keptView !== undefined;
 
@@ -749,13 +787,31 @@ function OwnAgentPage({
 
   const threadWidth = useSelector(held.threadWidth);
   const setThreadWidth = (width: number | undefined) => held.threadWidth.setState(() => width);
+  const sidebarThread = sidebar.tab === MANAGER_SIDEBAR_OPENED.THREAD;
+  const threadShown = !sidebarOn || (sidebar.open && sidebarThread);
 
   const threadDoors = useMemo(
     () =>
       tabbed
-        ? { open: besideThread, onOpen: ({ root }: OpenedThread) => setBesideThread(root) }
+        ? {
+            open: threadShown ? besideThread : undefined,
+            onOpen: ({ root }: OpenedThread) => {
+              setBesideThread(root);
+
+              if (sidebarOn) showInSidebar(MANAGER_SIDEBAR_OPENED.THREAD);
+            },
+          }
         : { open: shownThread, onOpen: openThread },
-    [tabbed, besideThread, setBesideThread, shownThread, openThread],
+    [
+      tabbed,
+      besideThread,
+      setBesideThread,
+      shownThread,
+      openThread,
+      threadShown,
+      sidebarOn,
+      showInSidebar,
+    ],
   );
 
   const summary =
@@ -769,13 +825,17 @@ function OwnAgentPage({
   }, [besideThread]);
 
   const split = useSideSplit({
-    open: tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
-    expanded: threadExpanded,
-    width: threadWidth,
+    open: sidebarOn
+      ? sidebar.open
+      : tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
+    expanded: sidebarOn
+      ? sidePanel.fullScreen || (sidebarThread && threadExpanded)
+      : threadExpanded,
+    width: sidebarOn ? sidebar.width : threadWidth,
     bounds: THREAD_PANE_WIDTH,
     mainMin: THREAD_PANE_CHAT_MIN,
-    label: THREAD_PANE_WORDS.RESIZE,
-    onResize: setThreadWidth,
+    label: sidebarOn ? "Resize panel" : THREAD_PANE_WORDS.RESIZE,
+    onResize: sidebarOn ? sidebar.onResize : setThreadWidth,
   });
 
   const viewFind = (
@@ -784,7 +844,7 @@ function OwnAgentPage({
       | typeof FIND_PAGE.MANAGER_OVERVIEW
       | typeof FIND_PAGE.MANAGER_PINS,
   ) => ({
-    active: tasks.shown && !sideFocused && !split.sideHeld,
+    active: tasks.shown && !sideFocused && split.sideHeld === sidebarOn,
     subject: { page, at: agent.id },
   });
 
@@ -793,7 +853,21 @@ function OwnAgentPage({
       tasks.onMessageRevealed(messageAsked.ask);
     }
 
+    if (sidebarOn) sidebar.leave(MANAGER_SIDEBAR_OPENED.THREAD);
     setBesideThread(undefined);
+  };
+
+  const closePanelTab = () => {
+    if (sidePanel.tab === undefined) return;
+    sidebar.leave(MANAGER_SIDEBAR_OPENED.PANEL);
+    sidePanel.onClose(sidePanel.tab);
+
+    if (sidePanel.strip.length === 1) sidePanel.onSetOpen(false);
+  };
+
+  const uncoverChat = () => {
+    if (sidebarOn) sidebar.onHide();
+    else setBesideThread(undefined);
   };
 
   const closeGone = (root: string) =>
@@ -814,20 +888,20 @@ function OwnAgentPage({
     if (view === MANAGER_VIEW.TRANSCRIPT && asksTranscriptLine(messageAsked, transcript)) return;
     setView(MANAGER_VIEW.MESSAGES);
 
-    if (!asksThread && threadAlone.current) setBesideThread(undefined);
+    if (!asksThread && threadAlone.current) uncoverChat();
   }, [askedAt]);
   const revealing = useRef(false);
   useDropsHanded(manager ? agent.id : undefined, () => {
     if (view !== MANAGER_VIEW.MESSAGES) {
       revealing.current = true;
       setView(MANAGER_VIEW.MESSAGES);
-    } else if (threadAlone.current) setBesideThread(undefined);
+    } else if (threadAlone.current) uncoverChat();
   });
   useLayoutEffect(() => {
     if (!revealing.current || view !== MANAGER_VIEW.MESSAGES) return;
     revealing.current = false;
 
-    if (split.alone) setBesideThread(undefined);
+    if (split.alone) uncoverChat();
   });
   useEffect(() => {
     const root = area.current;
@@ -879,14 +953,15 @@ function OwnAgentPage({
   }, [phone, alone, besideThread, tasks.shown]);
   useAppCommand(
     APP_COMMAND.CLOSE_THREAD,
-    split.open && tasks.shown && !sideFocused ? closeThread : undefined,
+    split.open && threadShown && tasks.shown && !sideFocused ? closeThread : undefined,
   );
 
   const threadPane =
     summary === undefined || besideThread === undefined ? null : (
       <ThreadPane
         tab={threadTab(besideThread, agent.id)}
-        alone={split.crowded}
+        alone={split.crowded && !sidebarOn}
+        seated={sidebarOn}
         findable={tasks.shown && !sideFocused && split.sideHeld}
         doneKey={
           <ThreadDoneKey
@@ -969,12 +1044,17 @@ function OwnAgentPage({
           </OptionKeysContext.Provider>
         );
 
-  const inboxViews =
-    manager && view === MANAGER_VIEW.INBOX ? (
-      <InboxViews choice={inboxView} open={tasks.shown} />
-    ) : undefined;
+  const inboxShown = sidebarOn
+    ? sidebar.tab === MANAGER_SIDEBAR_TAB.INBOX
+    : manager && view === MANAGER_VIEW.INBOX;
 
-  const viewTabs = tabbed ? (
+  const inboxViews = inboxShown ? <InboxViews choice={inboxView} open={tasks.shown} /> : undefined;
+
+  const viewTabs = sidebarOn ? (
+    view === MANAGER_VIEW.TRANSCRIPT ? (
+      <TranscriptBar onBack={() => setView(MANAGER_VIEW.MESSAGES)} />
+    ) : null
+  ) : tabbed ? (
     <PaneBar
       actions={inboxViews}
       middle={
@@ -993,6 +1073,84 @@ function OwnAgentPage({
     />
   ) : null;
 
+  const overviewBody = (
+    <ManagerOverview tasks={tasks} manager={agent} threads={threads} staged={staged} />
+  );
+
+  const pinsBody = (
+    <FindScope {...viewFind(FIND_PAGE.MANAGER_PINS)}>
+      <ManagerChatPinsTab
+        tasks={tasks}
+        agents={agents}
+        inbox={inbox}
+        holder={holder}
+        managerId={agent.id}
+        workspaceId={agent.workspaceId}
+        shown={tasks.shown && !sidePanel.fullScreen && (sidebarOn || !split.alone)}
+      />
+    </FindScope>
+  );
+
+  const inboxBody = (
+    <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
+      <ManagerInboxViews
+        choice={inboxView}
+        tasks={tasks}
+        agents={agents}
+        inbox={inbox}
+        holder={holder}
+        managerId={agent.id}
+        workspaceId={agent.workspaceId}
+        shown={tasks.shown && !sidePanel.fullScreen && (sidebarOn || !split.alone)}
+        focus={chosenThread}
+        keysAside={sideFocused || split.sideHeld !== sidebarOn}
+        onFeedKeys={() => setFocus(COLUMN.MAIN)}
+        mailThread={mailThread}
+      />
+    </FindScope>
+  );
+
+  const panelBody =
+    drawing.panel === undefined ? null : (
+      <ChosenPageAsk
+        thread={
+          besideThread === undefined ? undefined : { managerId: agent.id, root: besideThread }
+        }
+        readerId={tasks.me}
+      >
+        <SidePanel
+          {...drawing}
+          panel={drawing.panel}
+          seated={sidebarOn}
+          host={{
+            kind: SIDE_PANEL_HOST.AGENT,
+            agentId: agent.id,
+            repository,
+            phone: away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle },
+            thread,
+          }}
+          workspaceId={workspaceId}
+          agents={agents}
+          views={views}
+          shown={tasks.shown}
+          focused={sideFocused}
+          onOpenTarget={openTarget}
+        />
+      </ChosenPageAsk>
+    );
+
+  const sidebarBodies: ManagerSidebarBodies = {
+    [MANAGER_SIDEBAR_TAB.OVERVIEW]: () => (
+      <FindScope {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}>{overviewBody}</FindScope>
+    ),
+    [MANAGER_SIDEBAR_TAB.INBOX]: () => inboxBody,
+    [MANAGER_SIDEBAR_TAB.AUTOMATIONS]: () => <ManagerSidebarAutomations />,
+    [MANAGER_SIDEBAR_TAB.SETTINGS]: () => <ManagerSidebarSettings onOpen={editInstructions} />,
+    [MANAGER_SIDEBAR_OPENED.PINNED]: () => pinsBody,
+    [MANAGER_SIDEBAR_OPENED.THREAD]: () => threadPane,
+    [MANAGER_SIDEBAR_OPENED.PANEL]: () => panelBody,
+  };
+
   return (
     <OwnAgentPlaceProvider place={place} readerId={tasks.me}>
       <OpenSkillFileProvider value={openSkillFile}>
@@ -1001,7 +1159,7 @@ function OwnAgentPage({
             <div
               ref={holdArea}
               className="desktop-task relative flex min-h-0 flex-1"
-              data-panel-open={String(sidePanel.open)}
+              data-panel-open={String(sidePanel.open && !sidebarOn)}
             >
               <Fill
                 as={FILL_ELEMENT.SECTION}
@@ -1009,7 +1167,8 @@ function OwnAgentPage({
                 aria-label={label}
                 data-chat={chat ? "" : undefined}
                 data-background={background?.kind}
-                hidden={sidePanel.fullScreen}
+                data-sidebar={sidebarOn ? "" : undefined}
+                hidden={sidePanel.fullScreen && !sidebarOn}
               >
                 {background === undefined ? null : (
                   <ManagerChatBackground
@@ -1039,6 +1198,24 @@ function OwnAgentPage({
                     threads={threads}
                     onOpenPullRequest={openPullRequest}
                     instructions={instructions}
+                    sidebar={
+                      sidebarOn
+                        ? {
+                            open: sidebar.open,
+                            onToggle: sidebar.onToggle,
+                            pinnedShown:
+                              sidebar.open && sidebar.tab === MANAGER_SIDEBAR_OPENED.PINNED,
+                            onPinned: () => showInSidebar(MANAGER_SIDEBAR_OPENED.PINNED),
+                            transcript: developer
+                              ? {
+                                  label: MANAGER_VIEW_WORDS[MANAGER_VIEW.TRANSCRIPT],
+                                  icon: <GLYPH.TERMINAL />,
+                                  onSelect: () => setView(MANAGER_VIEW.TRANSCRIPT),
+                                }
+                              : undefined,
+                          }
+                        : undefined
+                    }
                   />
                 )}
                 {split.crowded ? viewTabs : null}
@@ -1046,7 +1223,21 @@ function OwnAgentPage({
                   split={split}
                   side={
                     <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
-                      {threadPane}
+                      {sidebarOn ? (
+                        <ManagerSidebar
+                          face={agent.face}
+                          name={label}
+                          sidebar={sidebar}
+                          needsYou={inboxStanding.needsYou}
+                          panelTab={sidePanel.tab}
+                          actions={inboxViews}
+                          bodies={sidebarBodies}
+                          onCloseThread={closeThread}
+                          onClosePanelTab={closePanelTab}
+                        />
+                      ) : (
+                        threadPane
+                      )}
                     </ThreadDoorsProvider>
                   }
                   main={
@@ -1055,53 +1246,23 @@ function OwnAgentPage({
                       {manager && view === MANAGER_VIEW.OVERVIEW ? (
                         <FindScope
                           {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}
-                          id={tabbed ? panels(view).panel : undefined}
-                          role={tabbed ? "tabpanel" : undefined}
-                          aria-labelledby={tabbed ? panels(view).tab : undefined}
+                          id={viewTabbed ? panels(view).panel : undefined}
+                          role={viewTabbed ? "tabpanel" : undefined}
+                          aria-labelledby={viewTabbed ? panels(view).tab : undefined}
                         >
-                          <ManagerOverview
-                            tasks={tasks}
-                            manager={agent}
-                            threads={threads}
-                            staged={staged}
-                          />
+                          {overviewBody}
                         </FindScope>
                       ) : (
                         <Fill
-                          id={tabbed ? panels(view).panel : undefined}
-                          role={tabbed ? "tabpanel" : undefined}
-                          aria-labelledby={tabbed ? panels(view).tab : undefined}
+                          id={viewTabbed ? panels(view).panel : undefined}
+                          role={viewTabbed ? "tabpanel" : undefined}
+                          aria-labelledby={viewTabbed ? panels(view).tab : undefined}
                         >
                           <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
                             {manager && view === MANAGER_VIEW.CHAT_PINS ? (
-                              <FindScope {...viewFind(FIND_PAGE.MANAGER_PINS)}>
-                                <ManagerChatPinsTab
-                                  tasks={tasks}
-                                  agents={agents}
-                                  inbox={inbox}
-                                  holder={holder}
-                                  managerId={agent.id}
-                                  workspaceId={agent.workspaceId}
-                                  shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                                />
-                              </FindScope>
+                              pinsBody
                             ) : manager && view === MANAGER_VIEW.INBOX ? (
-                              <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
-                                <ManagerInboxViews
-                                  choice={inboxView}
-                                  tasks={tasks}
-                                  agents={agents}
-                                  inbox={inbox}
-                                  holder={holder}
-                                  managerId={agent.id}
-                                  workspaceId={agent.workspaceId}
-                                  shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                                  focus={chosenThread}
-                                  keysAside={sideFocused || split.sideHeld}
-                                  onFeedKeys={() => setFocus(COLUMN.MAIN)}
-                                  mailThread={mailThread}
-                                />
-                              </FindScope>
+                              inboxBody
                             ) : (
                               <FindScope
                                 className="desktop-task-column flex min-h-0 min-w-0 flex-1 flex-col"
@@ -1140,37 +1301,7 @@ function OwnAgentPage({
                   }
                 />
               </Fill>
-              {drawing.panel === undefined ? null : (
-                <ChosenPageAsk
-                  thread={
-                    besideThread === undefined
-                      ? undefined
-                      : { managerId: agent.id, root: besideThread }
-                  }
-                  readerId={tasks.me}
-                >
-                  <SidePanel
-                    {...drawing}
-                    panel={drawing.panel}
-                    host={{
-                      kind: SIDE_PANEL_HOST.AGENT,
-                      agentId: agent.id,
-                      repository,
-                      phone:
-                        away === undefined
-                          ? undefined
-                          : { back: label, onBack: sidePanel.onToggle },
-                      thread,
-                    }}
-                    workspaceId={workspaceId}
-                    agents={agents}
-                    views={views}
-                    shown={tasks.shown}
-                    focused={sideFocused}
-                    onOpenTarget={openTarget}
-                  />
-                </ChosenPageAsk>
-              )}
+              {sidebarOn ? null : panelBody}
             </div>
           </AddressesOpenHere>
         </ManagerAsksProvider>

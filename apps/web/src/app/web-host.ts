@@ -1,3 +1,4 @@
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { LinkPlatform } from "@repo/features/link-open";
 import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
 import { WindowPushes } from "@repo/host/act-port";
@@ -117,7 +118,9 @@ export function composeWeb(
           const acts = new MessageChannel();
           yield* servesActs(acts.port2, new WindowPushes());
 
-          if (fixture !== undefined) installFlagClient(fixtureFlagClient());
+          if (fixture !== undefined) {
+            installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_SIDEBAR]));
+          }
 
           return {
             bridge: async () => made.bridge,

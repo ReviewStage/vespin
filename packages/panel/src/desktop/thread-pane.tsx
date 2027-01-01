@@ -52,9 +52,11 @@ export function ThreadPane({
   resolve,
   back,
   expand,
+  seated = false,
   onClose,
   children,
 }: {
+  seated?: boolean;
   tab: ThreadStripTab | InboxThreadStripTab;
   head?: ReactNode;
   alone: boolean;
@@ -94,17 +96,19 @@ export function ThreadPane({
             <>
               {resolve}
               {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
-              <Tooltip
-                label={THREAD_PANE_WORDS.CLOSE}
-                keys={commandKeys(APP_COMMAND.CLOSE_THREAD)}
-                fixedCopy
-              >
-                <IconButton
-                  icon={<GLYPH.CLOSE />}
+              {seated ? null : (
+                <Tooltip
                   label={THREAD_PANE_WORDS.CLOSE}
-                  onClick={onClose}
-                />
-              </Tooltip>
+                  keys={commandKeys(APP_COMMAND.CLOSE_THREAD)}
+                  fixedCopy
+                >
+                  <IconButton
+                    icon={<GLYPH.CLOSE />}
+                    label={THREAD_PANE_WORDS.CLOSE}
+                    onClick={onClose}
+                  />
+                </Tooltip>
+              )}
             </>
           }
         />

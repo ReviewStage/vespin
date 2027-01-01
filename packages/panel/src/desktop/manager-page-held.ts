@@ -22,10 +22,43 @@ export function showsThreadBeside(view: ManagerView): boolean {
   return view !== MANAGER_VIEW.OVERVIEW;
 }
 
+export const MANAGER_SIDEBAR_TAB = {
+  OVERVIEW: "overview",
+  INBOX: "inbox",
+  AUTOMATIONS: "automations",
+  SETTINGS: "settings",
+} as const;
+
+export type ManagerSidebarTab = (typeof MANAGER_SIDEBAR_TAB)[keyof typeof MANAGER_SIDEBAR_TAB];
+
+export const MANAGER_SIDEBAR_OPENED = {
+  PINNED: "pinned",
+  THREAD: "thread",
+  PANEL: "panel",
+} as const;
+
+export type ManagerSidebarOpened =
+  (typeof MANAGER_SIDEBAR_OPENED)[keyof typeof MANAGER_SIDEBAR_OPENED];
+
+export type ManagerSidebarShown = ManagerSidebarTab | ManagerSidebarOpened;
+
+export interface ManagerSidebarHeld {
+  readonly recent: readonly ManagerSidebarShown[];
+  readonly openedFor: ManagerSidebarShown | undefined;
+}
+
+export function withSidebarShown(
+  was: ManagerSidebarHeld,
+  ...shown: readonly ManagerSidebarShown[]
+): ManagerSidebarHeld {
+  return { ...was, recent: [...was.recent.filter((tab) => !shown.includes(tab)), ...shown] };
+}
+
 export class ManagerPageHeld {
   readonly view = new Store<ManagerView | undefined>(undefined);
   readonly inboxThread = new Store<string | undefined>(undefined);
   readonly besideThread = new Store<string | undefined>(undefined);
+  readonly sidebar = new Store<ManagerSidebarHeld>({ recent: [], openedFor: undefined });
   readonly threadWidth = new Store<number | undefined>(undefined);
   readonly chat = new ConversationPlace();
   readonly #threads = new Map<string, ConversationPlace>();
@@ -40,7 +73,15 @@ export class ManagerPageHeld {
   stand(step: ManagerStep): void {
     this.view.setState(() => step.view);
 
-    if (showsThreadBeside(step.view)) this.besideThread.setState(() => step.threads?.itemId);
+    if (!showsThreadBeside(step.view)) return;
+    const root = step.threads?.itemId;
+
+    if (root !== undefined && root !== this.besideThread.state) {
+      const { THREAD } = MANAGER_SIDEBAR_OPENED;
+      this.sidebar.setState((was) => ({ ...withSidebarShown(was, THREAD), openedFor: THREAD }));
+    }
+
+    this.besideThread.setState(() => root);
   }
 }
 
