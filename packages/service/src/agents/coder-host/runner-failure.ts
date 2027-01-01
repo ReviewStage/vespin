@@ -1,3 +1,4 @@
+import { RedisFailure } from "@repo/database/core/redis";
 import type { Agent } from "@repo/database/models/agent-store";
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
@@ -153,7 +154,11 @@ export function mayTakeAgain(failure: { readonly _tag: string }): boolean {
     return failure.call !== undefined && LAUNCH_GONE_CALLS.has(failure.call);
   }
 
-  return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
+  return (
+    failure instanceof SqlError ||
+    failure instanceof EffectDrizzleQueryError ||
+    failure instanceof RedisFailure
+  );
 }
 
 export function launchRetriesFor(

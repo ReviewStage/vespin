@@ -18,8 +18,6 @@ export * from "./agent-queue.js";
 
 export * from "./agent-repository.js";
 
-export * from "./agent-runner-lease.js";
-
 export * from "./agent-runner-record.js";
 
 export * from "./agent-sandbox.js";
@@ -125,8 +123,6 @@ export * from "./sandbox-owner.js";
 export * from "./sandbox-pool.js";
 
 export * from "./sandbox-release-tombstone.js";
-
-export * from "./sandbox-terminal-lease.js";
 
 export * from "./slack-config-token.js";
 
