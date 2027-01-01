@@ -90,7 +90,7 @@ onFlowComplete:
       - tapOn: "rounding"
 - eraseText
 - inputText: "charles"
-- assertVisible: "People"
+- assertVisible: "People(, [0-9]+)?"
 - assertVisible: "Charles Pan"
 - takeScreenshot: search-people
 - eraseText
@@ -208,7 +208,7 @@ onFlowComplete:
       - waitForAnimationToEnd
       - tapOn: "Charles Pan"
       - waitForAnimationToEnd
-      - assertVisible: "People"
+      - assertVisible: "People(, [0-9]+)?"
       - takeScreenshot: search-opened-person
       - tapOn: "charles"
       - eraseText
