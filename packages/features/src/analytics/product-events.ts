@@ -68,6 +68,7 @@ export const PRODUCT_EVENT = {
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
   PUSH_DEVICE_STEP: "push_device:step",
+  OTA_STEP: "ota:step",
   SEND_RESULT: "send:result",
 } as const;
 
@@ -104,6 +105,7 @@ export const PRODUCT_SURFACE_EVENT = {
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
   CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
   PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
+  OTA_STEP: PRODUCT_EVENT.OTA_STEP,
   SEND_RESULT: PRODUCT_EVENT.SEND_RESULT,
   UPDATE_GATE_STEP: PRODUCT_EVENT.UPDATE_GATE_STEP,
 } as const;
@@ -190,6 +192,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   SHOWN_MS: "shown_ms",
   PAGE_VERSION: "page_version",
   PICTURE_FROM: "picture_from",
+  PICTURE_CACHE: "picture_cache",
   PICTURE_KIND: "picture_kind",
   PICTURE_BYTES: "picture_bytes",
   SOURCE_MS: "source_ms",
@@ -247,6 +250,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   PUSH_STEP: "push_step",
   PUSH_OUTCOME: "push_outcome",
   PUSH_STEP_MS: "push_step_ms",
+  OTA_STEP: "ota_step",
+  OTA_OUTCOME: "ota_outcome",
+  OTA_STEP_MS: "ota_step_ms",
   SEND_KIND: "send_kind",
   SEND_OUTCOME: "send_outcome",
   SEND_MS: "send_ms",
@@ -571,6 +577,19 @@ export const PRODUCT_PUSH_STEP = {
 export type ProductPushStep = (typeof PRODUCT_PUSH_STEP)[keyof typeof PRODUCT_PUSH_STEP];
 
 export const PRODUCT_PUSH_OUTCOME = {
+  DONE: "done",
+  FAILED: "failed",
+} as const;
+
+export const PRODUCT_OTA_STEP = {
+  CHECK: "check",
+  DOWNLOAD: "download",
+  APPLY: "apply",
+} as const;
+
+export const PRODUCT_OTA_OUTCOME = {
+  NO_UPDATE: "no_update",
+  UPDATE_FOUND: "update_found",
   DONE: "done",
   FAILED: "failed",
 } as const;
@@ -1011,6 +1030,15 @@ export const PRODUCT_PICTURE_FROM = {
 
 export type ProductPictureFrom = (typeof PRODUCT_PICTURE_FROM)[keyof typeof PRODUCT_PICTURE_FROM];
 
+export const PRODUCT_PICTURE_CACHE = {
+  NONE: "none",
+  DISK: "disk",
+  MEMORY: "memory",
+} as const;
+
+export type ProductPictureCache =
+  (typeof PRODUCT_PICTURE_CACHE)[keyof typeof PRODUCT_PICTURE_CACHE];
+
 export const PRODUCT_PICTURE_KIND = {
   AGENT: "agent",
   INBOX: "inbox",
@@ -1220,6 +1248,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SHOWN_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PAGE_VERSION]: Schema.Literals(Object.values(PRODUCT_PAGE_VERSION)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: Schema.Literals(Object.values(PRODUCT_PICTURE_FROM)),
+  [PRODUCT_EVENT_PROPERTY.PICTURE_CACHE]: Schema.Literals(Object.values(PRODUCT_PICTURE_CACHE)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: Schema.Literals(Object.values(PRODUCT_PICTURE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: Schema.Literals(Object.values(PRODUCT_PICTURE_BYTES)),
   [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: openMillisecondsSchema,
@@ -1265,6 +1294,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
   [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.OTA_STEP]: Schema.Literals(Object.values(PRODUCT_OTA_STEP)),
+  [PRODUCT_EVENT_PROPERTY.OTA_OUTCOME]: Schema.Literals(Object.values(PRODUCT_OTA_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.SEND_KIND]: Schema.Literals(Object.values(PRODUCT_SEND_KIND)),
   [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SEND_MS]: loadMillisecondsSchema,
@@ -1433,6 +1465,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
     PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
   ],
+  [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP, PRODUCT_EVENT_PROPERTY.OTA_OUTCOME],
   [PRODUCT_EVENT.SEND_RESULT]: [
     PRODUCT_EVENT_PROPERTY.SEND_KIND,
     PRODUCT_EVENT_PROPERTY.SEND_OUTCOME,
@@ -1531,6 +1564,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.PICTURE_SHOWN]: [
+    PRODUCT_EVENT_PROPERTY.PICTURE_CACHE,
     PRODUCT_EVENT_PROPERTY.PICTURE_BYTES,
     PRODUCT_EVENT_PROPERTY.SOURCE_MS,
     PRODUCT_EVENT_PROPERTY.DISPLAY_MS,
@@ -1566,6 +1600,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
   [PRODUCT_EVENT.UPDATE_GATE_STEP]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =

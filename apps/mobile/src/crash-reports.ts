@@ -171,6 +171,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     environment: environmentOf(build),
     ...releaseOptions(),
     enableNetworkBreadcrumbs: false,
+    enableMetricKit: true,
     beforeBreadcrumb: (breadcrumb) => {
       const kept = withoutAccessTokens(breadcrumb);
 
