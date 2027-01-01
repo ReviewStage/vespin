@@ -23,8 +23,9 @@ import type { ReportAttributes } from "@repo/host/effect";
 import { stallClockMs } from "@repo/host/main-stall";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
+import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import * as Sentry from "@sentry/electron/main";
-import { Effect, Exit, type Layer, Schedule, Scope, Stream, type Tracer } from "effect";
+import { Effect, Exit, Layer, Schedule, Scope, Stream, type Tracer } from "effect";
 import { powerMonitor } from "electron";
 import { sentryTracer } from "../../process-sentry";
 import { reportStall, STALLED_PROCESS, watchStalls } from "../../process-stalls";
@@ -96,7 +97,10 @@ export const mainSentry: SentryCapture = {
   flush: Sentry.flush,
 };
 
-export const mainErrorReporting: Layer.Layer<never> = sentryReporterLayer(mainSentry);
+export const mainErrorReporting: Layer.Layer<never> = Layer.merge(
+  sentryReporterLayer(mainSentry),
+  sentryTelemetryLayer(Sentry.metrics),
+);
 
 export function followUsageDataInReports(
   state: ShellStore,

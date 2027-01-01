@@ -50,6 +50,7 @@
     "./share-picking": "./src/share-picking.js",
     "./sentry-environment": "./src/sentry-environment.js",
     "./sentry-line": "./src/sentry-line.js",
+    "./sentry-telemetry": "./src/sentry-telemetry.js",
     "./service-layer": "./src/service-layer.js",
     "./update-service": "./src/update-service.js",
     "./task-code": "./src/task-code.js",
