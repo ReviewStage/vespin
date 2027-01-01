@@ -37,7 +37,7 @@ const CHIEF_WIDE = {
     "| Relay | Flaky test | Its own checks | Three open | Retry limit | Monday | None | Every workspace |",
     "",
     "```ts",
-    'export const rollout = { invitations: 0.5, ledger: 0, relay: 1, startsOn: "Thursday", endsOn: "Monday" };',
+    "export const rollout = { invitations: 0.5, ledger: 0, relay: 1 };",
     "```",
   ].join("\n"),
 } as const;
