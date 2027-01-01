@@ -301,11 +301,14 @@ export function useMediaView(
   const markInkLight = rawMark?.ink?.light;
   const markInkDark = rawMark?.ink?.dark;
   const markEmoji = rawMark?.emoji;
-  const mediaId = commentedMedia(ref, name)?.id;
+  const { id: mediaId, name: mediaName } = commentedMedia(ref, name) ?? {};
 
   const media = useMemo<CommentedMedia | undefined>(
-    () => (mediaId === undefined ? undefined : { id: mediaId, name }),
-    [mediaId, name],
+    () =>
+      mediaId === undefined || mediaName === undefined
+        ? undefined
+        : { id: mediaId, name: mediaName },
+    [mediaId, mediaName],
   );
 
   const mark = useMemo<TitleMark | undefined>(() => {
