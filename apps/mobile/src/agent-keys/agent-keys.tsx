@@ -95,6 +95,7 @@ import {
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
+import { WORKSPACE_KEY } from "../agents/payer-words.js";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -103,6 +104,7 @@ import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { refusalOf, useWrite } from "../use-write.js";
+import { useKeysPlace } from "./keys-place.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
@@ -225,7 +227,7 @@ function useCredentialWrites(
 ): CredentialWrites {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
 
   return {
     rename: (credential, name) =>
@@ -264,7 +266,7 @@ interface ConnectionCopies {
 function useConnectionCopies(): ConnectionCopies {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
   const [copyingId, setCopyingId] = useState<string | undefined>(undefined);
 
   return {
@@ -319,7 +321,7 @@ function OtherWorkspaceConnections({
 function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
   const read = useAsyncAction<string>(() => CREDENTIAL_WORDS.REFRESH_USAGE_FAILED);
   const { run } = read;
   const { id, addedAt } = plan;
@@ -377,7 +379,7 @@ function PlanSection({
   readonly onAddKey: () => void;
   readonly onRemove: (removal: Removal) => void;
 }) {
-  const router = useRouter();
+  const { open } = useKeysPlace();
   const manageUsage = useManageChatGptUsage();
   const now = useMinute();
   const usage = usePlanUsageRead(plan);
@@ -393,7 +395,7 @@ function PlanSection({
 
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
-  const reconnect = () => router.push(planRoute(provider, plan.id));
+  const reconnect = () => open(planRoute(provider, plan.id));
 
   const fix = stands
     ? undefined
@@ -402,7 +404,7 @@ function PlanSection({
       : { label: planFixWords(provider, plan), onPress: reconnect };
 
   const openCap = () =>
-    router.push({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
+    open({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
 
   const menu: readonly MenuRowAct[] = [
     ...(readsPlanUsage(plan.kind) && !usage.busy
@@ -510,11 +512,11 @@ function KeyRow({
   readonly moves?: readonly MenuRowAct[];
   readonly onRemove: (removal: Removal) => void;
 }) {
-  const router = useRouter();
+  const { open } = useKeysPlace();
   const now = useMinute();
   const stands = keyStanding(held.status);
   const changes = manages && held.sending !== true;
-  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
+  const replace = () => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
 
   return (
     <>
@@ -564,7 +566,7 @@ function AddCredentialRow({
   readonly provider: CredentialProvider;
   readonly onAddKey: () => void;
 }) {
-  const router = useRouter();
+  const { open } = useKeysPlace();
   const testId = `add-credential-${provider}`;
 
   if (!keepsPlan(provider)) {
@@ -587,14 +589,14 @@ function AddCredentialRow({
       acts={[
         {
           label: `${CREDENTIAL_WORDS.ADD} ${HARNESS_PLAN[provider].planName}`,
-          onPress: () => router.push(planRoute(provider)),
+          onPress: () => open(planRoute(provider)),
         },
         { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey },
         ...(takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
           ? [
               {
                 label: CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT,
-                onPress: () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT)),
+                onPress: () => open(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT)),
               },
             ]
           : []),
@@ -604,27 +606,27 @@ function AddCredentialRow({
   );
 }
 
-function ProviderSections({
-  provider,
-  title,
-  answer,
-  offerReset,
-  onRemove,
-}: {
+interface ProviderSectionsProps {
   readonly provider: CredentialProvider;
   readonly title: string | undefined;
   readonly answer: AppProviderKeyList;
   readonly offerReset: (plan: SubscriptionKeySummary) => UsageLimitReset | undefined;
   readonly onRemove: (removal: Removal) => void;
-}) {
-  const router = useRouter();
+}
+
+function CredentialSections({
+  provider,
+  title,
+  answer,
+  offerReset,
+  onRemove,
+}: ProviderSectionsProps) {
+  const { open } = useKeysPlace();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
   const credentials = credentialsOf(plans, keysOf(answer, provider));
   const writes = useCredentialWrites(provider, credentials);
   const sending = credentials.some((one) => ("plan" in one ? one.plan : one.key).sending === true);
-
-  const addKey = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY));
 
   const renameAct = (credential: HeldCredential, name: string): MenuRowAct => ({
     label: CREDENTIAL_WORDS.RENAME,
@@ -656,40 +658,51 @@ function ProviderSections({
               ]),
         ];
 
+  return credentials.map((credential, at) =>
+    "key" in credential ? (
+      <ListSection key={credential.id} title={at === 0 ? title : undefined}>
+        <KeyRow
+          provider={provider}
+          held={credential.key}
+          rename={
+            credential.key.id === undefined
+              ? undefined
+              : renameAct(credential, apiKeyName(credential.key))
+          }
+          moves={moveActs(at)}
+          onRemove={onRemove}
+        />
+      </ListSection>
+    ) : keepsPlan(provider) ? (
+      <PlanSection
+        key={credential.id}
+        title={at === 0 ? title : undefined}
+        provider={provider}
+        plan={credential.plan}
+        name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
+        moves={moveActs(at)}
+        reset={offerReset(credential.plan)}
+        onRename={(name) => writes.rename(credential, name)}
+        onAddKey={() => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
+        onRemove={onRemove}
+      />
+    ) : null,
+  );
+}
+
+function ProviderSections(section: ProviderSectionsProps) {
+  const { provider, title, answer } = section;
+  const { open } = useKeysPlace();
+  const bare = plansOf(answer, provider).length + keysOf(answer, provider).length === 0;
+
   return (
     <>
-      {credentials.map((credential, at) =>
-        "key" in credential ? (
-          <ListSection key={credential.id} title={at === 0 ? title : undefined}>
-            <KeyRow
-              provider={provider}
-              held={credential.key}
-              rename={
-                credential.key.id === undefined
-                  ? undefined
-                  : renameAct(credential, apiKeyName(credential.key))
-              }
-              moves={moveActs(at)}
-              onRemove={onRemove}
-            />
-          </ListSection>
-        ) : keepsPlan(provider) ? (
-          <PlanSection
-            key={credential.id}
-            title={at === 0 ? title : undefined}
-            provider={provider}
-            plan={credential.plan}
-            name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
-            moves={moveActs(at)}
-            reset={offerReset(credential.plan)}
-            onRename={(name) => writes.rename(credential, name)}
-            onAddKey={addKey}
-            onRemove={onRemove}
-          />
-        ) : null,
-      )}
-      <ListSection title={credentials.length === 0 ? title : undefined}>
-        <AddCredentialRow provider={provider} onAddKey={addKey} />
+      <CredentialSections {...section} />
+      <ListSection title={bare ? title : undefined}>
+        <AddCredentialRow
+          provider={provider}
+          onAddKey={() => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
+        />
       </ListSection>
       <OtherWorkspaceConnections provider={provider} answer={answer} />
     </>
@@ -699,7 +712,7 @@ function ProviderSections({
 function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
   const [asked, setAsked] = useState<Removal | undefined>(undefined);
 
   const ask = (
@@ -736,7 +749,8 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
 }
 
 function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList) => ReactNode }) {
-  const { answer, failed, retry } = useAgentKeys();
+  const { workspaceId } = useKeysPlace();
+  const { answer, failed, retry } = useAgentKeys(true, workspaceId);
 
   if (answer !== undefined) return children(answer);
 
@@ -885,6 +899,48 @@ function CredentialsPage({
           </KeysRead>
         </SettingsForm>
       </Screen>
+      {removal.ask}
+      {resets.ask}
+    </>
+  );
+}
+
+export function ProviderUsageSections({
+  provider,
+  workspaceKeys,
+}: {
+  readonly provider: CredentialProvider;
+  readonly workspaceKeys: readonly ProviderKeySummary[];
+}) {
+  const { workspaceId } = useKeysPlace();
+  const removal = useAgentKeyRemoval();
+  const resets = useResetCreditSpend(workspaceId);
+
+  return (
+    <>
+      <KeysRead>
+        {(answer) => (
+          <CredentialSections
+            provider={provider}
+            title={undefined}
+            answer={answer}
+            offerReset={resets.offer}
+            onRemove={removal.remove}
+          />
+        )}
+      </KeysRead>
+      {workspaceKeys.map((key) => (
+        <ListSection key={key.id ?? key.hint}>
+          <KeyRow
+            provider={provider}
+            held={key}
+            name={WORKSPACE_KEY}
+            scope={PROVIDER_KEY_SCOPE.WORKSPACE}
+            manages={false}
+            onRemove={removal.remove}
+          />
+        </ListSection>
+      ))}
       {removal.ask}
       {resets.ask}
     </>

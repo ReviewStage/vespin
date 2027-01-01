@@ -102,9 +102,24 @@ tags: [agents, managers, account]
 - tapOn:
     id: "model-provider-openai"
 - assertVisible: "Codex usage"
-- assertVisible: "Manage usage in ChatGPT"
+- assertVisible: "Weekly"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-usage-codex
+- tapOn:
+    id: "BackButton"
+- tapOn: "GPT"
+- eraseText
+- inputText: "Opus"
+- tapOn:
+    id: "model-provider-anthropic"
+- assertVisible: "Claude usage"
+- tapOn: "Usage cap"
+- extendedWaitUntil:
+    visible: "Cap this plan"
+    timeout: 10000
+- assertNotVisible: "Claude usage"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-cap
 - launchApp:
     clearState: true
     arguments:

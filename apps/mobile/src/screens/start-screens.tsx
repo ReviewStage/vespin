@@ -445,6 +445,7 @@ export function NewAgentScreen({
   const provider = pick.shown === undefined ? undefined : providerOf(pick.shown.model);
 
   const plan = useSheetPlan({
+    workspaceId: taskWorkspace,
     paying: useStartPaying(taskWorkspace, provider, pick.device),
     models: pick.models,
     shown: modelsShown,

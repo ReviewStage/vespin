@@ -31,6 +31,7 @@ import {
   frame,
   lineLimit,
   listRowBackground,
+  listSectionSpacing,
   monospacedDigit,
   navigationBarTitleDisplayMode,
   navigationTitle,
@@ -61,6 +62,7 @@ import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useComposerHold } from "./composer-hold.js";
 import { EmptyState } from "./empty-state.js";
+import { font as brandFont } from "./font.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
@@ -149,6 +151,7 @@ export type ProviderStanding = {
   readonly tone: (typeof STANDING_TONE)[keyof typeof STANDING_TONE];
   readonly usedPercent?: number | undefined;
   readonly page?: ReactNode;
+  readonly onPress?: (() => void) | undefined;
 };
 
 export type ModelChoices = {
@@ -310,6 +313,7 @@ function HarnessHead({
   const colors = useColors();
   const stacked = useAccessibilitySize();
   const tone = standing?.tone ?? STANDING_TONE.NOTE;
+  const onPress = standing?.page === undefined ? standing?.onPress : onOpen;
 
   const ink = {
     [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
@@ -342,7 +346,7 @@ function HarnessHead({
       )}
       <Spacer />
       {stacked ? null : usage}
-      {standing?.page === undefined ? null : (
+      {onPress === undefined ? null : (
         <Image
           {...glyphImage(GLYPH.DISCLOSURE)}
           modifiers={[
@@ -354,11 +358,11 @@ function HarnessHead({
     </HStack>
   );
 
-  if (standing?.page === undefined) return row;
+  if (standing === undefined || onPress === undefined) return row;
 
   return (
     <SwiftUIButton
-      onPress={onOpen}
+      onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
         accessibilityLabel(`${title}, ${standing.words}`),
@@ -527,6 +531,9 @@ function ModelPage({
             scrollContentBackground("hidden"),
             scrollDismissesKeyboard("interactively"),
             softTopEdge(),
+            ...(search === undefined
+              ? [listSectionSpacing("compact"), brandFont({ textStyle: TYPE_ROLE.ROW_TITLE })]
+              : []),
           ]}
         >
           {children}
@@ -587,11 +594,22 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   const colors = useColors();
   const search = useModelSearch();
   const moreSearch = useModelSearch();
-  const [path, setPath] = useState<string[]>([]);
+  const [pushed, setPath] = useState<string[]>([]);
+  const [opened, setOpened] = useState<readonly ModelProvider[]>([]);
   const choosesEffort = efforts.length > 1;
 
   const more = moreModels(models);
-  const providers = [...new Set(models.map((option) => option.provider))];
+
+  const usagePages = opened.map((provider) => ({
+    provider,
+    page: props.standingOf?.(provider)?.page,
+  }));
+
+  const gone = usagePages.flatMap(({ provider, page }) =>
+    page === undefined ? [usagePage(provider)] : [],
+  );
+
+  const path = pushed.filter((page) => !gone.includes(page));
 
   const found = (query: string) => modelsByProvider(matchingModels(models, query));
 
@@ -608,7 +626,10 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
     setPath(pages);
   };
 
-  const openUsage = (provider: ModelProvider) => turnTo([...path, usagePage(provider)]);
+  const openUsage = (provider: ModelProvider) => {
+    setOpened((before) => [...new Set([...before, provider])]);
+    setPath([...path, usagePage(provider)]);
+  };
 
   return (
     <NavigationStack path={path} onPathChange={turnTo} modifiers={[tint(colors.TEXT)]}>
@@ -693,11 +714,9 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
           />
         </ModelPage>
       </NavigationDestination>
-      {providers.map((provider) => (
+      {usagePages.map(({ provider, page }) => (
         <NavigationDestination key={provider} value={usagePage(provider)}>
-          <ModelPage title={CHOICE_WORDS.USAGE_OF(harnessNameOf(provider))}>
-            {props.standingOf?.(provider)?.page}
-          </ModelPage>
+          <ModelPage title={CHOICE_WORDS.USAGE_OF(harnessNameOf(provider))}>{page}</ModelPage>
         </NavigationDestination>
       ))}
     </NavigationStack>
