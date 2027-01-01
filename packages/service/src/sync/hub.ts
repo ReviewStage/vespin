@@ -30,7 +30,7 @@ import {
 } from "effect";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { databaseUnpooledUrl } from "../db/index.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { storeFailureWords } from "../http/store-failure.js";
 import { clockWatch, Sync, type SyncService, type SyncWatch } from "./watch.js";
 
 const LISTENER = {
@@ -275,6 +275,9 @@ const unopened = (listening: Listening, error: ListenerUnopened) =>
       });
   });
 
+const connectionFailureLogged = (failure: SqlError | Schema.SchemaError) =>
+  Effect.logWarning(`sync: the listener's connection failed: ${storeFailureWords(failure)}`);
+
 const beat = (
   listening: SyncListening,
   beats: Map<string, Deferred.Deferred<void>>,
@@ -290,7 +293,7 @@ const beat = (
       yield* Metric.update(SYNC_METRIC.QUEUE_USAGE, usage);
       yield* Deferred.await(arrived);
     }).pipe(
-      Effect.tapError(logStoreFailure),
+      Effect.tapError(connectionFailureLogged),
       Effect.timeoutOption(within),
       Effect.map(Option.isSome),
       Effect.orElseSucceed(() => false),
@@ -324,7 +327,7 @@ const heard = (
       Effect.andThen(stir(hub)),
     ),
   ).pipe(
-    Effect.tapError(logStoreFailure),
+    Effect.tapError(connectionFailureLogged),
     Effect.ignore,
     Effect.andThen(Effect.fail(new ListenerLost({ loss: LOSS.DROPPED }))),
   );

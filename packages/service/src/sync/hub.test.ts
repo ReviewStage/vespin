@@ -2,8 +2,10 @@ import { expect, it } from "@effect/vitest";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
 import { Context, Duration, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { ConnectionError, SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { sentMetrics } from "../testing/sent-metrics.js";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { recordingSentry } from "../testing/sentry-transport.js";
 import { syncHub } from "./hub.js";
 import { Sync } from "./watch.js";
@@ -85,5 +87,51 @@ it.effect(
 
       expect(valuesOf("app.sync.watchers")).toEqual([1, 2, 1, 0]);
       expect(valuesOf("app.sync.topics")).toEqual([1, 3, 1, 0]);
+    }),
+);
+
+it.effect(
+  "a listener connection that is reaped or drops is reopened and logged, not reported",
+  () =>
+    Effect.gen(function* () {
+      const reaped = new SqlError({
+        reason: new UnknownError({ cause: Object.assign(new Error("reaped"), { code: "57P05" }) }),
+      });
+
+      const dropped = new SqlError({
+        reason: new ConnectionError({ cause: new Error("dropped") }),
+      });
+
+      const standing = { payloads: Stream.never, notify: () => Effect.succeed(0) };
+
+      const connections = [
+        { ...standing, payloads: Stream.fail(reaped) },
+        { ...standing, notify: () => Effect.fail(dropped) },
+      ];
+
+      let opened = 0;
+
+      const losingListener = Layer.succeed(SyncListener, {
+        listen: Effect.sync(() => connections[opened++] ?? standing),
+      });
+
+      const seen = yield* sentTelemetry(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const built = yield* Layer.build(syncHub.pipe(Layer.provide(losingListener)));
+            yield* Context.get(built, Sync).watch([[TOPIC.TASK, "task-1"]], Duration.hours(1));
+            yield* TestClock.adjust(Duration.seconds(15));
+          }),
+        ),
+      );
+
+      expect(opened).toBe(3);
+      expect(seen.warnings).toEqual(
+        expect.arrayContaining([
+          { message: expect.stringContaining("SqlError: UnknownError (code 57P05)") },
+          { message: expect.stringContaining("SqlError: ConnectionError (cause Error)") },
+        ]),
+      );
+      expect(seen.events).toEqual([]);
     }),
 );
