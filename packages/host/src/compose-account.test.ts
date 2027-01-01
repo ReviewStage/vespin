@@ -15,6 +15,7 @@ import {
 } from "@repo/features/auth-watch";
 import { PICTURE_OWNER, PICTURE_SOURCE_FAILURE } from "@repo/features/picture-source-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { HTTP_METHOD, HTTP_STATUS } from "@repo/wire";
 import { jsonResponse } from "@repo/wire/testing";
 import * as Sentry from "@sentry/core";
@@ -92,6 +93,7 @@ const signedInAccount = (input: {
   readonly machine: Layer.Layer<AppIdentity>;
   readonly screensInProcess?: boolean;
   readonly watched?: Layer.Layer<never>;
+  readonly usageData?: boolean;
 }) => desktopAccount({ ...input, consent: grantingConsent, signedIn: true });
 
 const desktopAccount = (input: {
@@ -101,6 +103,7 @@ const desktopAccount = (input: {
   readonly signedIn: boolean;
   readonly screensInProcess?: boolean;
   readonly watched?: Layer.Layer<never>;
+  readonly usageData?: boolean;
   readonly capabilities?: {
     readonly startCapabilities: Effect.Effect<void>;
     readonly stopCapabilities: Effect.Effect<void>;
@@ -143,11 +146,20 @@ const desktopAccount = (input: {
       );
     }
 
+    if (input.usageData !== undefined) {
+      yield* Effect.orDie(settings.store.set(APP_SETTING_SCHEMA.usageData.field, input.usageData));
+    }
+
     const account = yield* Effect.provide(composeAccount({ settings }), machine);
     yield* account.link({
       startCapabilities: Effect.void,
       stopCapabilities: Effect.void,
       ...input.capabilities,
+    });
+    yield* settings.link({
+      credential: account.session.credential,
+      readAccountKey: () => account.session.token.readAccountKey?.() ?? Effect.succeed(undefined),
+      confirmAccount: () => Effect.void,
     });
     yield* account.lifetime;
 
@@ -692,3 +704,108 @@ it.effect.each([
     );
   },
 );
+
+const FLUSHED_WITHIN = Duration.minutes(2);
+
+it.effect.each([
+  {
+    label: "a desktop sends its refused renewal, retry and forced sign-out once signed in again",
+    usageData: true,
+    sent: [
+      [PRODUCT_EVENT.ACCOUNT_RENEWAL, { renewal_outcome: AUTH_RENEWAL_OUTCOME.REFUSED }],
+      [
+        PRODUCT_EVENT.ACCOUNT_FORCED_SIGN_OUT,
+        { forced_sign_out_reason: FORCED_SIGN_OUT_REASON.GRANT_REFUSED },
+      ],
+      [PRODUCT_EVENT.ACCOUNT_RETRY, { retry_outcome: AUTH_RETRY_OUTCOME.NOT_RENEWED }],
+    ],
+  },
+  {
+    label: "a desktop that does not share usage data sends none of them",
+    usageData: false,
+    sent: [],
+  },
+])("$label", ({ usageData, sent }) => {
+  const batches: string[] = [];
+  let grant = () => refusedWith("invalid_grant", 400);
+  const account = answering({ grant: () => grant() });
+
+  const service: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+
+    if (!request.url.endsWith("/api/events")) return account(request);
+
+    if (request.headers.get("authorization") !== `Bearer ${PLANTED.ACCESS}`) return unauthorized();
+    batches.push(await request.text());
+
+    return new Response(null, { status: 204 });
+  };
+
+  return Effect.gen(function* () {
+    const desktop = yield* signedInAccount({
+      kernel: kernelIn(yield* temporaryDirectoryScoped("account-desktop-signed-out-")),
+      machine: Layer.succeed(AppIdentity, {
+        appVersion: "0.1.0",
+        packaged: true,
+        platform: PRODUCT_PLATFORM.DESKTOP,
+      }),
+      watched: Layer.empty,
+      usageData,
+    });
+
+    const changes = yield* desktop.session.changes;
+
+    const cleared = yield* changes.pipe(
+      Stream.filter(({ status }) => status === ACCOUNT_STATUS.SIGNED_OUT),
+      Stream.take(SIGN_OUT_CHANGES),
+      Stream.runDrain,
+      Effect.forkChild,
+    );
+
+    yield* settled(
+      yield* Effect.forkChild(
+        accountCall({ baseUrl: SERVICE_BASE_URL, credential: desktop.session.credential }).send({
+          method: HTTP_METHOD.GET,
+          path: "/api/tasks",
+        }),
+      ),
+    );
+    yield* Fiber.join(cleared);
+    assert.deepEqual(batches, []);
+
+    grant = () => grantedAs(PLANTED.ACCESS);
+    yield* settled(
+      yield* Effect.forkChild(
+        desktop.acts.ACCOUNT_BEGIN_SIGN_IN({ provider: ACCOUNT_PROVIDER.GITHUB }),
+      ),
+    );
+    assert.equal(desktop.session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
+    yield* settled(yield* Effect.forkChild(Effect.sleep(FLUSHED_WITHIN)));
+
+    const names = new Set<string>([
+      PRODUCT_EVENT.ACCOUNT_RENEWAL,
+      PRODUCT_EVENT.ACCOUNT_RETRY,
+      PRODUCT_EVENT.ACCOUNT_FORCED_SIGN_OUT,
+    ]);
+
+    assert.equal(batches.length > 0, usageData);
+
+    const events: ProductEvent[] = batches.flatMap((batch) => JSON.parse(batch).events);
+
+    assert.deepEqual(
+      events.flatMap(({ name, properties }) => {
+        const { renewal_seconds: _seconds, ...told } = properties;
+
+        return names.has(name) ? [[name, told]] : [];
+      }),
+      sent,
+    );
+
+    for (const secret of [...Object.values(PLANTED), "access-1", "refresh-1", "dev@example.com"])
+      assert.equal(batches.join().includes(secret), false, secret);
+  }).pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.provideService(FetchHttpClient.Fetch, service),
+    Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+  );
+});

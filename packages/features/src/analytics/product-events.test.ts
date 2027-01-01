@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
 import { ATTACHMENT_REFUSAL_REASON } from "../attachment-bounds.js";
+import { FORCED_SIGN_OUT_REASON } from "../auth-watch.js";
 import {
   PRODUCT_ATTACHMENT_KIND,
   PRODUCT_CATCHUP_FALLBACK_REASON,
@@ -537,6 +538,37 @@ test("a token renewal travels its outcome and its time on a rung, never raw and 
       productEventFromWire({ ...renewal, properties: { ...renewal.properties, ...wrong } }),
       undefined,
     );
+});
+
+test("a forced sign-out travels only its listed reason, never a token, email, id, or error", () => {
+  const signedOut = {
+    name: PRODUCT_EVENT.ACCOUNT_FORCED_SIGN_OUT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON]: FORCED_SIGN_OUT_REASON.SESSION_ENDED,
+    },
+  };
+
+  const naming = {
+    access_token: "secret",
+    cookie: "session=secret",
+    email: "dana@example.com",
+    accountId: "user-1",
+    workspaceId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    error: "invalid_grant: secret",
+  };
+
+  assert.deepEqual(
+    productEventFromWire({ ...signedOut, properties: { ...signedOut.properties, ...naming } }),
+    signedOut,
+  );
+  assert.equal(
+    productEventFromWire({
+      ...signedOut,
+      properties: { [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON]: naming.error },
+    }),
+    undefined,
+  );
 });
 
 test("a held client switch travels only a rung of how many writes were queued", () => {

@@ -109,13 +109,10 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     openExternal: (url) => kernel.openExternal(url),
     startCapabilities: Effect.flatMap(late.value, (links) => links.startCapabilities),
     stopCapabilities: Effect.flatMap(late.value, (links) => links.stopCapabilities),
-    watchAuth:
-      watch === undefined
-        ? undefined
-        : (event) => {
-            watch(event);
-            counted(event);
-          },
+    watchAuth: (event) => {
+      watch?.(event);
+      counted(event);
+    },
   });
 
   let previousAccount: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
