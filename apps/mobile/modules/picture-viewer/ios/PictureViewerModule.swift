@@ -1540,11 +1540,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     appeared = true
+    presentingViewController?.view.accessibilityElementsHidden = true
     reportShown()
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    if isBeingDismissed { presentingViewController?.view.accessibilityElementsHidden = false }
     sharing?.cancel()
   }
 
@@ -2308,7 +2310,7 @@ public final class PictureViewerModule: Module {
       shown.close { promise.resolve() }
     }.runOnQueue(.main)
 
-    AsyncFunction("show") { (pictures: [ShownPicture], index: Int) -> Bool in
+    AsyncFunction("show") { [weak self] (pictures: [ShownPicture], index: Int) -> Bool in
       guard pictures.indices.contains(index) else { return false }
 
       guard let window = keyWindow(), let presenter = topmost(window) else {

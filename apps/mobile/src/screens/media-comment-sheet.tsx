@@ -203,7 +203,7 @@ function MediaThreads({
           {
             ...first,
             after: undefined,
-            held: (
+            foot: (
               <CommentRepliesPress
                 count={threadComments(thread).length - 1}
                 onPress={() => onOpenThread(thread.id)}

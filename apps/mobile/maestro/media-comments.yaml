@@ -41,10 +41,12 @@ onFlowComplete:
 - takeScreenshot: media-comments-list-landscape
 - setOrientation: PORTRAIT
 - waitForAnimationToEnd
+- assertNotVisible: "Send a follow-up"
 - tapOn: "Reply"
 - assertVisible:
     id: "comment-thread-back"
 - assertVisible: "Resolve"
+- assertNotVisible: "Send a follow-up"
 - tapOn:
     id: "composer-field"
 - inputText: "Yes, and the date it was sent."
