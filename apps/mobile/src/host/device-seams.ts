@@ -28,6 +28,7 @@ import { keptOpenBegunOn } from "../kept-open.js";
 import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
+import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
 import { onNetworkContextChanged } from "../network-context.js";
 import { networkTransitions } from "../network-transitions.js";
 import { sessionContext } from "../session-context.js";
@@ -146,6 +147,12 @@ function setBadgeCount(count: number): void {
   setBadgeCountAsync(count).catch((cause: unknown) =>
     console.error("The app icon's badge was not set.", cause),
   );
+}
+
+function relayStepTold(told: RelayStep): void {
+  keepRelayStep(told);
+
+  if (told.live && told.step === RELAY_STEP.CONNECTED) noteLiveStep(LIVE_STEP.CONNECTED);
 }
 
 export function deviceSeams(): DeviceSeams {

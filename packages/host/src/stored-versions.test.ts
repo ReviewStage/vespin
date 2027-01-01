@@ -9,9 +9,9 @@ import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages
 import { pageLineSchema } from "@repo/features/page-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { taskSchema } from "@repo/features/task-wire";
-import type { StoredKind } from "@repo/sync";
+import { STORED_ROW_KINDS, type StoredKind } from "@repo/sync";
 import { Schema } from "effect";
-import { DEVICE_STORED } from "./device-stored.js";
+import { DEVICE_KEPT_KINDS, DEVICE_STORED } from "./device-stored.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { pooledRevisionsSchema } from "./revisions-kept.js";
@@ -94,4 +94,8 @@ it("a row kept at the version a stored kind reads from still fits its schema", (
       `A ${name} row kept at version ${readsFrom} no longer reads: raise the kind's readsFrom to its new version.`,
     );
   }
+});
+
+it("the pool's metrics name every kind a device stores, and no other", () => {
+  assert.deepEqual(new Set(STORED_ROW_KINDS), DEVICE_KEPT_KINDS);
 });

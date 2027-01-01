@@ -80,6 +80,7 @@ import type { NetworkContext } from "./network-context.js";
 import type { NetworkCrumb } from "./network-transitions.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
+import type { PushOpenEnd } from "./push-open.js";
 import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
@@ -93,6 +94,8 @@ type SentryBuild = typeof SentryBuildSchema.Type;
 const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
 
 const MEMORY_CONTEXT = "memory_footprint";
+
+const MOUNTED_SCREENS_CONTEXT = "mounted_screens";
 
 const MECHANISM = {
   SCREEN: { type: "auto.expo_router.error_boundary", handled: false },
@@ -139,6 +142,14 @@ const RESUME_ATTRIBUTE = {
   AWAY_SECONDS: "resume.away_seconds",
   SCREEN: "resume.screen",
   SURFACE: "resume.surface",
+} as const;
+
+const PUSH_OPEN = { op: "app.push_open", name: "Notification tap to screen" } as const;
+
+const PUSH_OPEN_ATTRIBUTE = {
+  KIND: "push.kind",
+  LAUNCH: "push.launch",
+  ACTION: "push.action",
 } as const;
 
 const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
@@ -394,6 +405,34 @@ export function recordSurfaceOpen(
   span.end(endedAt / 1000);
 }
 
+export function recordPushOpen({
+  kind,
+  launch,
+  action,
+  startedAt,
+  endedAt,
+  status,
+}: PushOpenEnd): void {
+  const span = startInactiveSpan({
+    ...PUSH_OPEN,
+    startTime: startedAt / 1000,
+    parentSpan: null,
+    forceTransaction: true,
+    attributes: {
+      [PUSH_OPEN_ATTRIBUTE.KIND]: kind,
+      [PUSH_OPEN_ATTRIBUTE.LAUNCH]: launch,
+      [PUSH_OPEN_ATTRIBUTE.ACTION]: action,
+    },
+  });
+
+  span.setStatus(
+    status === SURFACE_OPEN_STATUS.OK
+      ? { code: SPAN_STATUS_CODE.OK }
+      : { code: SPAN_STATUS_CODE.ERROR, message: status },
+  );
+  span.end(endedAt / 1000);
+}
+
 export function recordSwitch({ startedAt, endedAt, properties }: SwitchEnd): void {
   const span = startInactiveSpan({
     name: `${properties.switch_kind}.switch`,
@@ -442,6 +481,10 @@ export function recordResume({
 
 export function keepFootprint(megabytes: number): void {
   setContext(MEMORY_CONTEXT, { phys_footprint_mb: Math.round(megabytes) });
+}
+
+export function keepMountedScreens(screens: number): void {
+  setContext(MOUNTED_SCREENS_CONTEXT, { screens, ...APP_BUILD });
 }
 
 export function withTapTraces(Root: ComponentType): ComponentType {

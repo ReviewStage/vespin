@@ -6,6 +6,7 @@ import {
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { iosChatThreadRoute } from "@repo/features/ios-app-links";
 import { OPENED_ITEM } from "@repo/features/ios-chat-ask-route";
 import { askSeededChat } from "@repo/features/manager-chat-ask";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
@@ -137,7 +138,7 @@ import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useAgentSendDrawnCount } from "../reply-drawn.js";
-import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
+import { FocusedPlaceholderScope, usePushTargetReady, useScreenOpenSpan } from "../screen-open.js";
 import { LANDING_PARAM } from "../stack-router.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -666,6 +667,8 @@ export function ManagerThread({
       rows: drawnRead === undefined ? 0 : (threadMessagesOf(drawnRead)?.length ?? 0),
     },
   });
+
+  usePushTargetReady(iosChatThreadRoute(id, named), drawnRead !== undefined);
 
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
 

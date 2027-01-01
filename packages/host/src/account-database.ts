@@ -16,6 +16,7 @@ import {
 } from "./account-queues.js";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { accountHeldKept, type HeldKeptStore } from "./held-kept.js";
+import { keptResetCounted } from "./kept-openings.js";
 import type { Parking } from "./kept-parking.js";
 import type { SqlitePrimitives, SqliteValue } from "./kept-sqlite.js";
 import { type KeptWords, keptWordsIn, keptWordsOnceOpen } from "./kept-words.js";
@@ -405,6 +406,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       ).pipe(Effect.orElseSucceed(() => NOTHING_LEFT));
 
       yield* Effect.tryPromise(setAside);
+      yield* keptResetCounted;
 
       return yield* ready(salvaged);
     });
@@ -426,7 +428,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
   return {
     rows: accountRows(sql),
     queues: accountQueues(sql),
-    held: accountHeldKept(sql),
+    held: accountHeldKept(sql, telemetry),
     words: async () => {
       try {
         await earlier.words(sql);

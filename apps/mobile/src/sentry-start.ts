@@ -6,6 +6,11 @@ const BUILD_NUMBER_TAG = "build_number";
 
 const OTA_UPDATE_TAG = "ota_update_id";
 
+const VIEW_HIERARCHY_WITHOUT_IDENTIFIERS = {
+  attachViewHierarchy: true,
+  reportAccessibilityIdentifier: false,
+} as const;
+
 type SentryOptions = Parameters<typeof init>[0];
 
 interface SentryStarts {
@@ -45,12 +50,13 @@ export function sentryStart(
 
   return {
     atLaunch: (options) => {
-      sentry.init(options);
+      sentry.init({ ...options, ...VIEW_HIERARCHY_WITHOUT_IDENTIFIERS });
       tagBuild();
     },
     onOptIn: (options, accountId) => {
       sentry.init({
         ...options,
+        ...VIEW_HIERARCHY_WITHOUT_IDENTIFIERS,
         onReady: () => {
           tagBuild();
           sendNetwork();

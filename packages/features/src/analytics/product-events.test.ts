@@ -13,6 +13,8 @@ import {
   PRODUCT_EXPERIMENT_SCOPE,
   PRODUCT_FILE_PROTECTION,
   PRODUCT_HEADING_FROM,
+  PRODUCT_KEPT_FALLBACK,
+  PRODUCT_KEPT_OPEN_FAILURE,
   PRODUCT_KEPT_OPENED,
   PRODUCT_KEY_SURFACE,
   PRODUCT_LAUNCHED_IN,
@@ -31,6 +33,9 @@ import {
   PRODUCT_PICTURE_FROM,
   PRODUCT_PICTURE_KIND,
   PRODUCT_PROTECTED_DATA,
+  PRODUCT_PUSH_ACTION,
+  PRODUCT_PUSH_KIND,
+  PRODUCT_PUSH_LAUNCH,
   PRODUCT_REPLY_KIND,
   PRODUCT_SEND_KIND,
   PRODUCT_SEND_OUTCOME,
@@ -410,6 +415,41 @@ test("a kept store's open may say whether its launch began in front or in the ba
   assert.deepEqual(productEventFromWire(sent({ file: "/state/kept.sqlite" })), sent({}));
 });
 
+test("a kept store that did not open travels with a listed reason and fallback, and never a path, a query, an account, or an error's words", () => {
+  const failed = (properties: Readonly<Record<string, string>>) => ({
+    name: PRODUCT_EVENT.KEPT_OPEN,
+    at: AT,
+    properties: { [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: PRODUCT_KEPT_OPENED.FAILED, ...properties },
+  });
+
+  for (const reason of Object.values(PRODUCT_KEPT_OPEN_FAILURE)) {
+    for (const fallback of Object.values(PRODUCT_KEPT_FALLBACK)) {
+      const event = failed({
+        [PRODUCT_EVENT_PROPERTY.FAILURE_REASON]: reason,
+        [PRODUCT_EVENT_PROPERTY.FALLBACK]: fallback,
+      });
+
+      assert.deepEqual(
+        productEventFromWire({
+          ...event,
+          properties: {
+            ...event.properties,
+            path: "/state/accounts/user-dana/collections.sqlite",
+            sql: "SELECT * FROM row",
+            account: "user-dana",
+            error: "database is locked",
+          },
+        }),
+        event,
+      );
+    }
+  }
+
+  for (const property of [PRODUCT_EVENT_PROPERTY.FAILURE_REASON, PRODUCT_EVENT_PROPERTY.FALLBACK]) {
+    assert.equal(productEventFromWire(failed({ [property]: "database is locked" })), undefined);
+  }
+});
+
 test("a kept store's files travel on rungs with how its checkpoint went, never as raw bytes or a path", () => {
   assert.equal(productSidecarKilobytes(0), 0);
   assert.equal(productSidecarKilobytes(32 * 1024), 32);
@@ -754,6 +794,28 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
     }),
     { name: PRODUCT_EVENT.RESUME_LOAD, at: AT, properties: resume },
   );
+
+  const timed = {
+    ...resume,
+    [PRODUCT_EVENT_PROPERTY.RECONNECT_MS]: productLagMilliseconds(640),
+    [PRODUCT_EVENT_PROPERTY.FRESH_MS]: productLagMilliseconds(1_240),
+  };
+
+  assert.deepEqual(
+    productEventFromWire({ name: PRODUCT_EVENT.RESUME_LOAD, at: AT, properties: timed }),
+    { name: PRODUCT_EVENT.RESUME_LOAD, at: AT, properties: timed },
+  );
+
+  for (const property of [PRODUCT_EVENT_PROPERTY.RECONNECT_MS, PRODUCT_EVENT_PROPERTY.FRESH_MS]) {
+    assert.equal(
+      productEventFromWire({
+        name: PRODUCT_EVENT.RESUME_LOAD,
+        at: AT,
+        properties: { ...timed, [property]: 1_240 },
+      }),
+      undefined,
+    );
+  }
 });
 
 test("a steady stretch's load travels its held time by what came before it, on rungs, and nothing else", () => {
@@ -1436,4 +1498,48 @@ test("an attachment's events travel as enums and rungs, never a name, address, o
       assert.equal(productEventFromWire({ name, at: AT, properties: leaking }), undefined);
     }
   }
+});
+
+test("a notification's open travels as enums and a rung, and an older build's still reads", () => {
+  const leaks = {
+    title: "Ship the payroll fix?",
+    userText: "Yes, ship it",
+    itemId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    route: "/agents/4b1c6f0e/thread/9e1f",
+  };
+
+  const older = { [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: PRODUCT_PUSH_KIND.ASK };
+
+  const opens = [
+    older,
+    ...Object.values(PRODUCT_PUSH_LAUNCH).flatMap((launch) =>
+      Object.values(PRODUCT_PUSH_ACTION).map((action) => ({
+        ...older,
+        [PRODUCT_EVENT_PROPERTY.PUSH_LAUNCH]: launch,
+        [PRODUCT_EVENT_PROPERTY.PUSH_ACTION]: action,
+        [PRODUCT_EVENT_PROPERTY.PUSH_READY_MS]: productOpenMilliseconds(1_340),
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+      })),
+    ),
+  ];
+
+  for (const properties of opens) {
+    const event = { name: PRODUCT_EVENT.PUSH_OPEN, at: AT, properties };
+    assert.deepEqual(productEventFromWire(event), event);
+    assert.deepEqual(
+      productEventFromWire({ ...event, properties: { ...properties, ...leaks } }),
+      event,
+    );
+
+    for (const property of Object.keys(properties)) {
+      const leaking = { ...properties, [property]: leaks.title };
+      assert.equal(productEventFromWire({ ...event, properties: leaking }), undefined);
+    }
+  }
+
+  const raw = { ...older, [PRODUCT_EVENT_PROPERTY.PUSH_READY_MS]: 1_340 };
+  assert.equal(
+    productEventFromWire({ name: PRODUCT_EVENT.PUSH_OPEN, at: AT, properties: raw }),
+    undefined,
+  );
 });
