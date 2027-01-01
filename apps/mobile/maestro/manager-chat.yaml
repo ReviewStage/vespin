@@ -48,7 +48,8 @@ env:
 - takeScreenshot: manager-chat-message-menu
 - runFlow:
     file: subflows/dismiss.yaml
-- tapOn: "On it. The invitations agent has its pull request open.*"
+- assertVisible:
+    id: "message-bar-more"
 - tapOn: "Copy message"
 - waitForAnimationToEnd:
     timeout: 5000

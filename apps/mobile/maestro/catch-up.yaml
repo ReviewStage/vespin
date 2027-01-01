@@ -86,7 +86,8 @@ tags: [inbox]
 - takeScreenshot: catch-up-message-menu
 - runFlow:
     file: subflows/dismiss.yaml
-- tapOn: ".*withdrawing one deletes it.*"
+- assertVisible:
+    id: "message-bar-more"
 - tapOn: "Reply in thread"
 - extendedWaitUntil:
     visible:
