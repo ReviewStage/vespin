@@ -45,7 +45,7 @@ import { memory, memoryRecall } from "../schemas/memory.js";
 import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
-import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
+import { accountPreference } from "../schemas/preferences.js";
 import { readState } from "../schemas/read-state.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
@@ -577,11 +577,6 @@ export const accountPreferenceSync = defineSyncTable(accountPreference, {
   ignore: [accountPreference.updatedAt],
 });
 
-export const workspaceMemberPreferenceSync = defineSyncTable(workspaceMemberPreference, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: workspaceMemberPreference.userId }],
-  ignore: [workspaceMemberPreference.updatedAt],
-});
-
 export const accountSoundSync = defineSyncTable(accountSound, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountSound.userId }],
   ignore: [accountSound.bytes, accountSound.byteCount],
@@ -1062,7 +1057,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,
-  workspaceMemberPreferenceSync,
   accountSoundSync,
   accountSoundChoiceSync,
   accountViewChoiceSync,
