@@ -30,6 +30,11 @@ tags: [search]
       text: "Search messages for .merge."
     direction: UP
     timeout: 10000
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 50%"
+    duration: 400
+- waitForAnimationToEnd
 - takeScreenshot: search-messages-typing
 - tapOn: "Search messages for .merge."
 - extendedWaitUntil:
