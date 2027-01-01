@@ -10,8 +10,6 @@ export * from "./agent.js";
 
 export * from "./agent-approval.js";
 
-export * from "./agent-boot.js";
-
 export * from "./agent-browser-tab.js";
 
 export * from "./agent-desktop-driver.js";

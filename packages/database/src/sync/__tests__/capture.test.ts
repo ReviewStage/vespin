@@ -21,6 +21,7 @@ import {
   openAgentConversation,
   openInboxItem,
   openManagerAgent,
+  openTaskAgent,
   openWorkspace,
   startTask,
   syncDrift,
@@ -413,6 +414,26 @@ it.layer(getTestDB())("a task's stall", (it) => {
       yield* expectTopicsFire(
         sql`update task set stall_state = '{"nudges":1}'::jsonb where id = ${id}`,
         [],
+      );
+    }),
+  );
+});
+
+it.layer(getTestDB())("an agent's boot", (it) => {
+  it.effect("wakes its agent's, its task's, and its workspace's readers", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id: taskId, workspaceId } = yield* startTask(owner, { name: "Payroll" });
+      const agentId = yield* openTaskAgent(owner, workspaceId, taskId);
+
+      yield* expectTopicsFire(
+        sql`update agent set boot_state = '{"phase":"starting"}'::jsonb where id = ${agentId}`,
+        [
+          [TOPIC.AGENT, agentId],
+          [TOPIC.TASK, taskId],
+          [TOPIC.WORKSPACE, workspaceId],
+        ],
       );
     }),
   );

@@ -10,8 +10,8 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
+import { AGENT_BOOT } from "./agent-boot-columns.js";
 import type { HandedFile } from "./attached-file-parts.js";
 import { StoredAttachmentSchema } from "./attachment-body.js";
 import { LineSenderSchema } from "./line-sender.js";
@@ -212,9 +212,9 @@ const findBootPhase = SqlSchema.findAll({
   execute: ({ agentId }) =>
     Database.use((db) =>
       db
-        .select({ phase: agentBootTable.phase })
-        .from(agentBootTable)
-        .where(eq(agentBootTable.agentId, agentId)),
+        .select({ phase: AGENT_BOOT.PHASE })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), isNotNull(agentTable.bootState))),
     ),
 });
 

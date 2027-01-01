@@ -1,6 +1,7 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { joinedAgentScope } from "@repo/database/core/scope";
 import { memberQueries, type ScopedQueries } from "@repo/database/core/scoped-db";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
 import { REPOSITORIES_OF_AGENT } from "@repo/database/models/agent-repositories";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
@@ -31,7 +32,6 @@ import {
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentApproval } from "@repo/database/schemas/agent-approval";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -40,7 +40,6 @@ import { task } from "@repo/database/schemas/task";
 import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import {
   agentApprovalSync,
-  agentBootSync,
   agentMilestoneSync,
   agentPullRequestSync,
   agentReadSync,
@@ -365,7 +364,7 @@ export function agentsStatement(
         credentialSource: agentTable.credentialSource,
         pendingApprovals: PENDING_APPROVALS_OF_AGENT,
         sandboxState: SANDBOX_STATE_OF_AGENT,
-        bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,
+        bootPhase: sql<WireBootPhase | null>`case when ${AGENT_BOOT.PHASE} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${AGENT_BOOT.PHASE} end`,
         sandboxRunsUntil: SANDBOX_RUNS_UNTIL_OF_AGENT,
         markedUnread: sql<boolean>`coalesce(${agentRead.markedUnread}, false)`,
         notice: sql<
@@ -411,7 +410,6 @@ export function agentsStatement(
           ),
         )
         .leftJoin(device, eq(device.id, agentTable.deviceId))
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .leftJoinLateral(latest, sql`true`),
   );
 }
@@ -480,7 +478,6 @@ export const TASK_LIST_READS = [
   agentApprovalSync,
   originLinkSync,
   agentSandboxSync,
-  agentBootSync,
   automationSync,
   automationRunSync,
   userSync,

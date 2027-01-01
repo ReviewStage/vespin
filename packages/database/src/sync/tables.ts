@@ -5,7 +5,6 @@ import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
-import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentMilestone } from "../schemas/agent-milestone.js";
@@ -302,22 +301,6 @@ export const agentSandboxSync = defineSyncTable(agentSandboxTable, {
       through: agentTable,
       key: agentTable.id,
       by: agentSandboxTable.agentId,
-      topics: [
-        { kind: TOPIC.TASK, column: agentTable.taskId },
-        { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
-      ],
-    },
-  ],
-  log: LOG.EVERY,
-});
-
-export const agentBootSync = defineSyncTable(agentBootTable, {
-  topics: [
-    { kind: TOPIC.AGENT, column: agentBootTable.agentId },
-    {
-      through: agentTable,
-      key: agentTable.id,
-      by: agentBootTable.agentId,
       topics: [
         { kind: TOPIC.TASK, column: agentTable.taskId },
         { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
@@ -1095,7 +1078,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentRunnerRecordSync,
   agentQueueSync,
   agentSandboxSync,
-  agentBootSync,
   voiceCallSync,
   agentMessageReactionSync,
   managerChatReactionSync,

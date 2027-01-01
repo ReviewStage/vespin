@@ -27,7 +27,6 @@ import { readTask } from "@repo/database/models/task-store";
 import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
@@ -42,6 +41,7 @@ import {
   madeManagerInPlace,
   messagePinsOf,
   openWorkspace,
+  setAgentBoot,
   startTask,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
@@ -1561,18 +1561,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* madeManagerInPlace(agent.id);
         yield* joinWorkspace(task.workspaceId, other);
-        yield* db
-          .insert(agentBootTable)
-          .values({
-            agentId: agent.id,
-            phase: BOOT_PHASE.STARTING,
-            phaseAt: new Date(now),
-            deadlineAt: new Date(now + 60_000),
-          })
-          .onConflictDoUpdate({
-            target: agentBootTable.agentId,
-            set: { phase: BOOT_PHASE.STARTING },
-          });
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.STARTING,
+          phaseAt: new Date(now),
+          deadlineAt: new Date(now + 60_000),
+        });
 
         const id = randomUUID();
 

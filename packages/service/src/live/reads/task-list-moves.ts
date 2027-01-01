@@ -22,7 +22,6 @@ import { taskBlock } from "@repo/database/schemas/task-block";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentApprovalSync,
-  agentBootSync,
   agentMilestoneSync,
   agentPullRequestSync,
   agentReadSync,
@@ -111,7 +110,6 @@ function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
       ...moved.topics(agentApprovalSync, TOPIC.AGENT),
       ...moved.topics(originLinkSync, TOPIC.AGENT),
       ...moved.topics(agentSandboxSync, TOPIC.AGENT),
-      ...moved.topics(agentBootSync, TOPIC.AGENT),
       ...moved.topics(turnsSync, TOPIC.AGENT),
     ]),
     liveKeysIn(agentTable.conversationId, [

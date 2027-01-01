@@ -1,5 +1,6 @@
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
 import {
   PULL_REQUEST_IDENTITY,
@@ -16,7 +17,6 @@ import { utcDayKey } from "@repo/database/models/quota";
 import { agentPullRequest } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member, organization, session } from "@repo/database/schemas/auth";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -144,7 +144,7 @@ const AGENT_COLUMNS = {
   contextWindow: agentTable.contextWindow,
   pullRequestState: PULL_REQUEST_STATE_OF,
   brief: AGENT_BRIEF_OF_ROW,
-  boot: agentBootTable.phase,
+  boot: AGENT_BOOT.PHASE,
 };
 
 const findAgents = SqlSchema.findAll({
@@ -159,7 +159,6 @@ const findAgents = SqlSchema.findAll({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             eq(agentTable.userId, request.userId),

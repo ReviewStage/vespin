@@ -12,7 +12,6 @@ import {
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member as memberTable } from "@repo/database/schemas/auth";
 import {
   automationRun as automationRunTable,
@@ -28,6 +27,7 @@ import {
   openChiefOfStaff,
   openRunningTurn,
   openWorkspace,
+  setAgentBoot,
   startTask,
 } from "@repo/database/testing";
 import { automationPath, HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
@@ -1765,35 +1765,16 @@ it.layer(getTestDB())("the automation routes", (it) => {
 
         yield* Database.use((tx) => tx.delete(turns).where(eq(turns.userId, owner)));
 
-        yield* Database.use((tx) =>
-          tx
-            .insert(agentBootTable)
-            .values([
-              {
-                agentId: startingAgent.id,
-                phase: BOOT_PHASE.STARTING,
-                phaseAt: new Date(now),
-                deadlineAt,
-              },
-              {
-                agentId: bootFailedAgent.id,
-                phase: BOOT_PHASE.FAILED,
-                phaseAt: new Date(now),
-                deadlineAt,
-              },
-            ])
-            .onConflictDoUpdate({
-              target: agentBootTable.agentId,
-              set: { phase: BOOT_PHASE.FAILED },
-            }),
-        );
-
-        yield* Database.use((tx) =>
-          tx
-            .update(agentBootTable)
-            .set({ phase: BOOT_PHASE.STARTING })
-            .where(eq(agentBootTable.agentId, startingAgent.id)),
-        );
+        yield* setAgentBoot(startingAgent.id, {
+          phase: BOOT_PHASE.STARTING,
+          phaseAt: new Date(now),
+          deadlineAt,
+        });
+        yield* setAgentBoot(bootFailedAgent.id, {
+          phase: BOOT_PHASE.FAILED,
+          phaseAt: new Date(now),
+          deadlineAt,
+        });
 
         yield* Database.use((tx) =>
           tx.insert(turns).values([
