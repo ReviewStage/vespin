@@ -1,12 +1,14 @@
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import { FACE_KIND_LOST, pictureFailureOf } from "@repo/features/picture-failure";
 import { Image as Photo } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { PixelRatio, Text, useColorScheme, View } from "react-native";
 import { BRAND_MARK_ASSET } from "./brand-mark.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
+import { useFaceLost } from "./face-lost.js";
 import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
@@ -83,6 +85,7 @@ function PictureOverLetters({
   readonly letterScale: number;
 }) {
   const [failed, setFailed] = useState<string | undefined>(undefined);
+  const lost = useFaceLost();
   const shown = address !== undefined && address !== failed;
   const box = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
@@ -110,7 +113,10 @@ function PictureOverLetters({
           recyclingKey={address}
           contentFit="cover"
           accessible={false}
-          onError={() => setFailed(address)}
+          onError={({ error }) => {
+            lost(address, pictureFailureOf(error), FACE_KIND_LOST.AVATAR);
+            setFailed(address);
+          }}
           style={[box, { position: "absolute" }]}
         />
       ) : null}

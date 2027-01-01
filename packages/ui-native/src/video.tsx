@@ -1,4 +1,5 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
+import { PICTURE_MEDIA, pictureFailureOf } from "@repo/features/picture-failure";
 import {
   activeStepIndex,
   groupRecordingMarks,
@@ -8,7 +9,7 @@ import type { RecordingMark } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { useEvent } from "expo";
+import { useEvent, useEventListener } from "expo";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayer, type VideoSource, VideoView } from "expo-video";
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +32,7 @@ import { NativeText as Text } from "./native-text.js";
 import {
   type PictureRef,
   type PictureSource,
+  pictureUri,
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
@@ -153,6 +155,15 @@ function useRefusedOnce(source: PictureSource | null | undefined, failed: boolea
     told.current = address;
     events?.failed(address);
   }, [address, events, failed]);
+}
+
+function useTellsLost(player: VideoPlayer, source: PictureSource | null | undefined): void {
+  const events = usePictureEvents();
+
+  useEventListener(player, "statusChange", ({ status, error }) => {
+    if (status !== "error" || source == null) return;
+    events?.lost(pictureUri(source), PICTURE_MEDIA.VIDEO, pictureFailureOf(error?.message));
+  });
 }
 
 type VideoProps = {
@@ -372,6 +383,7 @@ function PlayingVideo({
 
   const natural = videoTrack?.size;
   const failed = status === "error";
+  useTellsLost(player, source);
   useRefusedOnce(source, failed);
   const length = useVideoLength(player);
 

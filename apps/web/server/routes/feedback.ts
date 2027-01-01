@@ -18,7 +18,7 @@ import { sentryLayer, sentryLogger, sentryReportedFetch } from "@repo/service/ob
 import type { Route } from "@repo/service/route";
 import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
 import { waitUntil } from "@vercel/functions";
-import { Layer, Logger, ManagedRuntime } from "effect";
+import { Effect, Layer, Logger, ManagedRuntime } from "effect";
 
 const RESEND_URL = "https://api.resend.com/emails";
 
@@ -43,6 +43,22 @@ const RATE_LIMIT = {
 };
 
 type FeedbackTelemetry = ManagedRuntime.ManagedRuntime<never, never>;
+
+const FEEDBACK_FAILURE = {
+  MAIL_UNREACHABLE: "mail_unreachable",
+  MAIL_REFUSED: "mail_refused",
+  SURVEY_UNREACHABLE: "survey_unreachable",
+  SURVEY_REFUSED: "survey_refused",
+} as const;
+
+type FeedbackFailure = (typeof FEEDBACK_FAILURE)[keyof typeof FEEDBACK_FAILURE];
+
+function feedbackFailed(reason: FeedbackFailure, status?: number): Effect.Effect<void> {
+  return Effect.annotateLogs(Effect.logError("feedback was not forwarded"), {
+    reason,
+    ...(status === undefined ? undefined : { status }),
+  });
+}
 
 interface SenderWindow {
   windowStart: number;
@@ -195,24 +211,30 @@ function surveyResponse(submission: FeedbackSubmission, source: FeedbackSource, 
 async function recordSurveyResponse(
   submission: FeedbackSubmission,
   source: FeedbackSource,
+  telemetry: FeedbackTelemetry,
 ): Promise<void> {
   const apiKey = process.env.POSTHOG_PROJECT_API_KEY?.trim();
 
   if (!apiKey) return;
   const host = process.env.POSTHOG_HOST?.trim() || POSTHOG_DEFAULT_HOST;
 
+  let response: Response;
+
   try {
-    const response = await fetch(new URL(POSTHOG_CAPTURE_PATH, host), {
+    response = await fetch(new URL(POSTHOG_CAPTURE_PATH, host), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(surveyResponse(submission, source, apiKey)),
       signal: AbortSignal.timeout(POSTHOG_TIMEOUT_MS),
     });
-
-    if (!response.ok)
-      console.error(`Feedback survey response failed with status ${response.status}`);
   } catch {
-    console.error("Feedback survey response did not reach PostHog");
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.SURVEY_UNREACHABLE));
+
+    return;
+  }
+
+  if (!response.ok) {
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.SURVEY_REFUSED, response.status));
   }
 }
 
@@ -305,18 +327,18 @@ async function deliverFeedback(request: Request, telemetry: FeedbackTelemetry): 
       signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
     });
   } catch {
-    console.error("Feedback forwarding did not reach the mail service");
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.MAIL_UNREACHABLE));
 
     return refused(502, "The mail service could not be reached.");
   }
 
   if (!response.ok) {
-    console.error(`Feedback forwarding failed with status ${response.status}`);
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.MAIL_REFUSED, response.status));
 
     return refused(502, "The mail service refused this submission.");
   }
 
-  await recordSurveyResponse(submission, source);
+  await recordSurveyResponse(submission, source, telemetry);
 
   return Response.json({ delivered: true });
 }
