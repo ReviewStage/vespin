@@ -1,5 +1,5 @@
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
-import { PRODUCT_PLATFORM } from "@repo/features/analytics";
+import { PRODUCT_PLATFORM, type ProductClientPlatform } from "@repo/features/analytics";
 import { noNetwork } from "@repo/wire/testing";
 import { ConfigProvider, Layer } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -21,6 +21,7 @@ export function machineOver(
   options: {
     readonly service?: Layer.Layer<HttpClient.HttpClient>;
     readonly openExternal?: OpenExternal;
+    readonly platform?: ProductClientPlatform;
   } = {},
 ) {
   return Layer.provideMerge(
@@ -34,7 +35,7 @@ export function machineOver(
       Layer.succeed(AppIdentity, {
         appVersion: "0.0.0-test",
         packaged: false,
-        platform: PRODUCT_PLATFORM.DESKTOP,
+        platform: options.platform ?? PRODUCT_PLATFORM.DESKTOP,
       }),
       Layer.succeed(Environment, ConfigProvider.fromEnvRecord({})),
       Layer.succeed(IdSource, { create: () => "id" }),

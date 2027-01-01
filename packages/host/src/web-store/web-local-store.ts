@@ -1,3 +1,4 @@
+import { PRODUCT_KEPT_OPEN_FAILURE } from "@repo/features/analytics";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
@@ -7,6 +8,7 @@ import {
   HELD_KEPT_CHARACTERS_SWEPT_TO,
   type HeldKeptStore,
 } from "../held-kept.js";
+import { keptInMemoryCounted, keptOpenFailureOf, keptUnopenedCounted } from "../kept-openings.js";
 import {
   KEEPS_INBOX,
   keepsInboxOf,
@@ -17,6 +19,7 @@ import {
   KEPT_ROWS_GENERATION_VALUE,
   type KeptKinds,
   keepsInboxWords,
+  keepsNoKind,
   keptRowStands,
   keptRowsBroken,
   keptRowsHash,
@@ -838,21 +841,29 @@ function whileUnheld(locks: TabLocks | undefined, telemetry: StorageTelemetry): 
   };
 }
 
+interface WriterLock {
+  readonly granted: boolean;
+  readonly heldElsewhere: boolean;
+  readonly release: () => void;
+}
+
 function writerLock(locks: TabLocks | undefined, name: string, telemetry: StorageTelemetry) {
   return Effect.acquireRelease(
     Effect.promise(
       () =>
-        new Promise<{ readonly granted: boolean; readonly release: () => void }>((resolve) => {
+        new Promise<WriterLock>((resolve) => {
           const held = Promise.withResolvers<void>();
           const release = () => held.resolve();
 
-          if (locks === undefined) return resolve({ granted: false, release });
+          const ungranted = () => resolve({ granted: false, heldElsewhere: false, release });
+
+          if (locks === undefined) return ungranted();
 
           requestedLock(locks, name, LOCK_ASK.WRITER, telemetry, (lock) => {
-            resolve({ granted: lock !== null, release });
+            resolve({ granted: lock !== null, heldElsewhere: lock === null, release });
 
             return lock === null ? undefined : held.promise;
-          }).catch(() => resolve({ granted: false, release }));
+          }).catch(ungranted);
         }),
     ),
     ({ release }) => Effect.sync(release),
@@ -967,6 +978,7 @@ const accountOpened = (
     setAside: files.removed,
     earlier: tabStoresLeft(databases, files, accountId, telemetry),
   }).pipe(
+    Effect.tapError((failure) => keptUnopenedCounted(keptOpenFailureOf(failure))),
     Effect.catch((failure) =>
       Effect.as(
         reportUnexpected(ACCOUNT_UNOPENED, { cause: failureKind(failure.cause) }, failure.cause),
@@ -1151,7 +1163,18 @@ export function webLocalStore({
           rows: tabRows(standing, keyRange, hash),
           held,
           queues,
-          collections: lock.granted ? webKeptCollections(disk, kept, accountId) : Effect.undefined,
+          collections: lock.granted
+            ? webKeptCollections(disk, kept, accountId)
+            : keepsNoKind(kept)
+              ? Effect.undefined
+              : Effect.as(
+                  keptInMemoryCounted(
+                    lock.heldElsewhere
+                      ? PRODUCT_KEPT_OPEN_FAILURE.LOCK_HELD
+                      : PRODUCT_KEPT_OPEN_FAILURE.OTHER,
+                  ),
+                  undefined,
+                ),
         };
       }),
     forget: (accountId) =>
