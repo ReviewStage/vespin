@@ -3153,6 +3153,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   answer: {
                     taskId: task.id,
                     ...(agent === undefined ? undefined : { agentStart: agent }),
+                    ...(txid === undefined ? undefined : { txid }),
                   },
                   txid,
                   ...(row === undefined ? undefined : { taken: { made: row } }),

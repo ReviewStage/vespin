@@ -943,7 +943,10 @@ it.effect(
       const service = fakeService([]);
       const { call } = yield* subject(service);
       yield* call("TASKS_REFRESH", undefined);
-      service.createAnswer = { ok: true, answer: { task: task(INVITES, "Rate limit", "", 10) } };
+      service.createAnswer = {
+        ok: true,
+        answer: { task: task(INVITES, "Rate limit", "", 10), txid: "7" },
+      };
 
       const asked = {
         name: "Rate limit",
@@ -957,8 +960,9 @@ it.effect(
         runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: "6f0c1d0e-6b1a-4d43-9a49-2b7b6f1f0a11" },
       } as const;
 
-      yield* call("TASKS_START", { ...asked, quiet: true });
+      const answered = yield* call("TASKS_START", { ...asked, quiet: true });
 
+      assert.deepEqual(answered, { taskId: INVITES, txid: "7" });
       assert.deepEqual(service.createRequests, [{ ...asked, id: INVITES }]);
     }),
 );
