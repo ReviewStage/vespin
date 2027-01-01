@@ -93,9 +93,9 @@ export function switchWatch() {
       if (switching === undefined || switching.framed) return;
 
       if (switching.workspaceId !== undefined && switching.workspaceId !== workspaceId) return;
-      const failed = reads.includes(PRODUCT_READ_STATE.FAILED);
 
-      if (!failed && reads.includes(PRODUCT_READ_STATE.OUT)) return;
+      if (reads.includes(PRODUCT_READ_STATE.OUT)) return;
+      const failed = reads.includes(PRODUCT_READ_STATE.FAILED);
       switching.framed = true;
       requestAnimationFrame(() => {
         if (current !== switching) return;

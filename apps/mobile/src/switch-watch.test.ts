@@ -138,11 +138,16 @@ it("fails a switch whose reads failed, and one never drawn by the cap", () => {
   workspacePressed(GLOBEX);
   drawn({ workspaceId: GLOBEX, reads: [OUT, FAILED] });
   drawFrame();
+  expect(ends).toEqual([]);
+
+  vi.advanceTimersByTime(500);
+  drawn({ workspaceId: GLOBEX, reads: [ANSWERED, FAILED] });
+  drawFrame();
 
   workspacePressed(INITECH);
   vi.advanceTimersByTime(SWITCH_CAP_MS);
   expect(outcomes()).toEqual([
-    ["workspace", "failed", 0],
+    ["workspace", "failed", 500],
     ["workspace", "failed", 5000],
   ]);
 });
