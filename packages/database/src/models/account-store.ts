@@ -1,41 +1,27 @@
 import { storedAgentChoice } from "@repo/features/account-preferences-live";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
-import { contextWindowSchema } from "@repo/features/agent-wire";
-import {
-  CHAPTERS_PICK_LIST,
-  type ChaptersPick,
-  chaptersModelFrom,
-} from "@repo/features/chapters-model-choice";
-import { LINK_OPEN_LIST, type LinkOpen } from "@repo/features/link-open";
+import { type ChaptersPick, chaptersModelFrom } from "@repo/features/chapters-model-choice";
+import type { LinkOpen } from "@repo/features/link-open";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { type LiveVoice, LiveVoiceSchema } from "@repo/features/voices";
+import type { LiveVoice } from "@repo/features/voices";
 import {
   type AccountPreferences,
-  AGENT_ENTER_LIST,
   type AgentEnter,
   accountPreferencesFromStored,
-  COMMIT_AUTHOR_LIST,
   type CommitAuthor,
-  DIFF_DISPLAY_FIELDS,
   type DiffDisplayField,
   type ExperimentChoices,
   experimentChoicesFrom,
   NO_EXPERIMENTS,
-  PERMISSION_MODE_LIST,
-  PULL_REQUEST_OPEN_LIST,
   type PullRequestOpen,
   SEEN_IDS_MAX,
-  SOUND_WHEN_LIST,
   type SoundWhen,
   seenIdsUnion,
-  WORKING_STYLE_LIST,
   type WorkingStyle,
 } from "@repo/settings";
-import { WireValueSchema } from "@repo/wire";
-import { COMPLETION_SOUNDS, type CompletionSound } from "@repo/wire/app-settings";
+import type { CompletionSound } from "@repo/wire/app-settings";
 import { and, eq, sql } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Record, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
   Database,
@@ -46,9 +32,13 @@ import {
 import { findRow, findRowOption, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
-import { jsonMerged, MemberPreferencesSchema } from "../preferences-json.js";
+import {
+  jsonMerged,
+  MemberPreferencesSchema,
+  type UserPreferences,
+  UserPreferencesSchema,
+} from "../preferences-json.js";
 import { member, user } from "../schemas/auth.js";
-import { accountPreference } from "../schemas/preferences.js";
 import { InstantColumnSchema } from "./columns.js";
 
 export const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
@@ -105,120 +95,65 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
 
 export type AccountSeamEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const DIFF_DISPLAY_COLUMNS = {
-  lineNumbers: accountPreference.lineNumbers,
-  wordWrap: accountPreference.wordWrap,
-  diffLayout: accountPreference.diffLayout,
-  diffIndicators: accountPreference.diffIndicators,
-  inlineDiff: accountPreference.inlineDiff,
-  diffBackgrounds: accountPreference.diffBackgrounds,
-  diffDarkTheme: accountPreference.diffDarkTheme,
-  diffLightTheme: accountPreference.diffLightTheme,
-  diffFont: accountPreference.diffFont,
-  diffLigatures: accountPreference.diffLigatures,
-  diffMinimizeComments: accountPreference.diffMinimizeComments,
-} as const satisfies { readonly [Field in DiffDisplayField]: AnyPgColumn };
+const PREFERENCE_COLUMNS = { preferences: user.preferences };
 
-const PREFERENCE_COLUMNS = {
-  linkOpen: accountPreference.linkOpen,
-  pullRequestOpen: accountPreference.pullRequestOpen,
-  agentEnter: accountPreference.agentEnter,
-  commitAuthor: accountPreference.commitAuthor,
-  agentPermissionMode: accountPreference.agentPermissionMode,
-  workingStyle: accountPreference.workingStyle,
-  setupFinished: accountPreference.setupFinished,
-  setupPlace: accountPreference.setupPlace,
-  soundWhen: accountPreference.soundWhen,
-  completionSound: accountPreference.completionSound,
-  askSound: accountPreference.askSound,
-  voice: accountPreference.voice,
-  turnNotifications: accountPreference.turnNotifications,
-  onboardingSurvey: accountPreference.onboardingSurvey,
-  introsSeen: accountPreference.introsSeen,
-  tipsSeen: accountPreference.tipsSeen,
-  githubWakesOff: accountPreference.githubWakesOff,
-  newAgentServersOff: accountPreference.newAgentServersOff,
-  workspaceOrder: accountPreference.workspaceOrder,
-  inbox: accountPreference.inbox,
-  developerMode: accountPreference.developerMode,
-  agentModel: accountPreference.agentModel,
-  agentEffort: accountPreference.agentEffort,
-  agentContextWindow: accountPreference.agentContextWindow,
-  chaptersModel: accountPreference.chaptersModel,
-  experiments: accountPreference.experiments,
-  updatedAt: accountPreference.updatedAt,
-  ...DIFF_DISPLAY_COLUMNS,
-};
+const PREFERENCE_DECODERS = { preferences: UserPreferencesSchema };
 
-const PREFERENCE_ROW_DECODERS = {
-  experiments: Schema.NullOr(WireValueSchema),
-};
+type StoredPreferences = Omit<UserPreferences, "viewChoices" | "allowedCommands">;
 
-type StoredPreferenceRow = RowOf<typeof findPreference>;
-
-type PreferenceRow = {
-  readonly [Column in keyof StoredPreferenceRow]: StoredPreferenceRow[Column] | null;
-};
-
-function diffDisplayOf(row: PreferenceRow): Partial<Record<DiffDisplayField, string | boolean>> {
-  return Object.fromEntries(
-    DIFF_DISPLAY_FIELDS.flatMap((field) => (row[field] === null ? [] : [[field, row[field]]])),
-  );
+interface KeptByOtherStores {
+  readonly viewChoices?: object;
+  readonly allowedCommands?: object;
 }
 
-function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
-  const introsSeen = seenIdsUnion(row.introsSeen ?? undefined, undefined);
-  const tipsSeen = seenIdsUnion(row.tipsSeen ?? undefined, undefined);
-
-  return {
-    preferences:
-      accountPreferencesFromStored({
-        ...(row.linkOpen ? { linkOpen: row.linkOpen } : undefined),
-        ...(row.pullRequestOpen ? { pullRequestOpen: row.pullRequestOpen } : undefined),
-        ...(row.agentEnter ? { agentEnter: row.agentEnter } : undefined),
-        ...(row.commitAuthor ? { commitAuthor: row.commitAuthor } : undefined),
-        ...(row.agentPermissionMode ? { agentPermissionMode: row.agentPermissionMode } : undefined),
-        ...(row.workingStyle ? { workingStyle: row.workingStyle } : undefined),
-        ...(row.setupFinished === null ? undefined : { setupFinished: row.setupFinished }),
-        ...(row.setupPlace ? { setupPlace: row.setupPlace } : undefined),
-        ...(row.soundWhen ? { soundWhen: row.soundWhen } : undefined),
-        ...(row.completionSound ? { completionSound: row.completionSound } : undefined),
-        ...(row.askSound ? { askSound: row.askSound } : undefined),
-        ...(row.voice ? { voice: row.voice } : undefined),
-        ...(row.turnNotifications === null
-          ? undefined
-          : { turnNotifications: row.turnNotifications }),
-        ...(row.onboardingSurvey ? { onboardingSurvey: row.onboardingSurvey } : undefined),
-        ...(introsSeen === undefined ? undefined : { introsSeen }),
-        ...(tipsSeen === undefined ? undefined : { tipsSeen }),
-        ...(row.githubWakesOff ? { githubWakesOff: row.githubWakesOff } : undefined),
-        ...(row.newAgentServersOff ? { newAgentServersOff: row.newAgentServersOff } : undefined),
-        ...(row.workspaceOrder ? { workspaceOrder: row.workspaceOrder } : undefined),
-        ...(row.inbox === null ? undefined : { inbox: row.inbox }),
-        ...(row.developerMode === null ? undefined : { developerMode: row.developerMode }),
-        ...diffDisplayOf(row),
-      }) ?? {},
-    agent: storedAgentChoice(row),
-    chaptersModel: chaptersModelFrom(row.chaptersModel),
-    experiments: experimentChoicesFrom(row.experiments ?? undefined) ?? NO_EXPERIMENTS,
-    updatedAt: row.updatedAt ?? undefined,
-  };
+function chosenOf({
+  viewChoices: _viewChoices,
+  allowedCommands: _allowedCommands,
+  ...chosen
+}: StoredPreferences & KeptByOtherStores): StoredPreferences | undefined {
+  return Object.keys(chosen).length === 0 ? undefined : chosen;
 }
 
 const findPreference = findRowOption({
   Request: Schema.String,
-  decode: PREFERENCE_ROW_DECODERS,
+  decode: PREFERENCE_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
-      db
-        .select(PREFERENCE_COLUMNS)
-        .from(accountPreference)
-        .where(eq(accountPreference.userId, userId))
-        .limit(1),
+      db.select(PREFERENCE_COLUMNS).from(user).where(eq(user.id, userId)).limit(1),
     ),
 });
 
 type MemberPreferences = typeof MemberPreferencesSchema.Type;
+
+const readChosen = (userId: string) =>
+  Effect.map(
+    findPreference(userId),
+    Option.match({ onNone: () => undefined, onSome: ({ preferences }) => chosenOf(preferences) }),
+  );
+
+function snapshotOf(
+  { updatedAt, introsSeen, tipsSeen, ...stored }: StoredPreferences,
+  memberPreferences: MemberPreferences,
+): AccountPreferencesRow {
+  const scoped = memberPreferenceOf(memberPreferences);
+  const { agentPermissionMode, workingStyle, voice } = scoped;
+
+  return {
+    preferences:
+      accountPreferencesFromStored({
+        ...stored,
+        introsSeen: seenIdsUnion(introsSeen, undefined) ?? null,
+        tipsSeen: seenIdsUnion(tipsSeen, undefined) ?? null,
+        agentPermissionMode,
+        workingStyle,
+        voice,
+      }) ?? {},
+    agent: storedAgentChoice(scoped),
+    chaptersModel: chaptersModelFrom(stored.chaptersModel),
+    experiments: experimentChoicesFrom(stored.experiments) ?? NO_EXPERIMENTS,
+    updatedAt,
+  };
+}
 
 const NO_MEMBER_PREFERENCE = {
   agentModel: null,
@@ -254,8 +189,8 @@ const findMemberPreference = findRowOption({
     ),
 });
 
-function accountWideOf(row: PreferenceRow): AccountWidePreferencesRow {
-  const { agent: _agent, ...snapshot } = snapshotOf({ ...row, ...NO_MEMBER_PREFERENCE });
+function accountWideOf(stored: StoredPreferences): AccountWidePreferencesRow {
+  const { agent: _agent, ...snapshot } = snapshotOf(stored, {});
 
   return snapshot;
 }
@@ -263,13 +198,10 @@ function accountWideOf(row: PreferenceRow): AccountWidePreferencesRow {
 export function readAccountPreferences(
   db: MemberDatabase,
 ): Effect.Effect<AccountWidePreferencesRow | undefined, StoreFailure, DatabaseServices> {
-  return Effect.map(
-    findPreference(db.userId),
-    Option.match({ onNone: () => undefined, onSome: accountWideOf }),
+  return Effect.map(readChosen(db.userId), (stored) =>
+    stored === undefined ? undefined : accountWideOf(stored),
   );
 }
-
-const EMPTY_PREFERENCE_ROW: PreferenceRow = Record.map(PREFERENCE_COLUMNS, () => null);
 
 export function readMemberPreferences(
   db: MemberDatabase,
@@ -278,18 +210,15 @@ export function readMemberPreferences(
   const { userId } = db;
 
   return Effect.map(
-    Effect.all([findPreference(userId), findMemberPreference({ userId, workspaceId })], {
+    Effect.all([readChosen(userId), findMemberPreference({ userId, workspaceId })], {
       concurrency: "unbounded",
     }),
-    ([account, scoped]) => {
+    ([stored, scoped]) => {
       const { preferences } = Option.getOrElse(scoped, () => NO_MEMBERSHIP);
 
-      return Option.isNone(account) && Object.keys(preferences).length === 0
+      return stored === undefined && Object.keys(preferences).length === 0
         ? undefined
-        : snapshotOf({
-            ...Option.getOrElse(account, () => EMPTY_PREFERENCE_ROW),
-            ...memberPreferenceOf(preferences),
-          });
+        : snapshotOf(stored ?? {}, preferences);
     },
   );
 }
@@ -365,99 +294,27 @@ export function readAccountCredit(
   return Effect.map(findCredit(db.userId), Option.getOrUndefined);
 }
 
-const PreferenceWriteSchema = Schema.Struct({
-  userId: Schema.String,
-  linkOpen: Schema.optionalKey(Schema.Literals(LINK_OPEN_LIST)),
-  pullRequestOpen: Schema.optionalKey(Schema.Literals(PULL_REQUEST_OPEN_LIST)),
-  agentEnter: Schema.optionalKey(Schema.Literals(AGENT_ENTER_LIST)),
-  commitAuthor: Schema.optionalKey(Schema.Literals(COMMIT_AUTHOR_LIST)),
-  agentPermissionMode: Schema.optionalKey(Schema.Literals(PERMISSION_MODE_LIST)),
-  workingStyle: Schema.optionalKey(Schema.Literals(WORKING_STYLE_LIST)),
-  setupFinished: Schema.optionalKey(Schema.Boolean),
-  setupPlace: Schema.optionalKey(Schema.String),
-  soundWhen: Schema.optionalKey(Schema.Literals(SOUND_WHEN_LIST)),
-  completionSound: Schema.optionalKey(Schema.Literals(COMPLETION_SOUNDS)),
-  askSound: Schema.optionalKey(Schema.Literals(COMPLETION_SOUNDS)),
-  voice: Schema.optionalKey(LiveVoiceSchema),
-  turnNotifications: Schema.optionalKey(Schema.Boolean),
-  onboardingSurvey: Schema.optionalKey(Schema.String),
-  introsSeen: Schema.optionalKey(Schema.String),
-  tipsSeen: Schema.optionalKey(Schema.String),
-  githubWakesOff: Schema.optionalKey(Schema.String),
-  newAgentServersOff: Schema.optionalKey(Schema.String),
-  workspaceOrder: Schema.optionalKey(Schema.String),
-  inbox: Schema.optionalKey(Schema.Boolean),
-  developerMode: Schema.optionalKey(Schema.Boolean),
-  lineNumbers: Schema.optionalKey(Schema.Boolean),
-  wordWrap: Schema.optionalKey(Schema.Boolean),
-  diffLayout: Schema.optionalKey(Schema.String),
-  diffIndicators: Schema.optionalKey(Schema.String),
-  inlineDiff: Schema.optionalKey(Schema.String),
-  diffBackgrounds: Schema.optionalKey(Schema.Boolean),
-  diffDarkTheme: Schema.optionalKey(Schema.String),
-  diffLightTheme: Schema.optionalKey(Schema.String),
-  diffFont: Schema.optionalKey(Schema.String),
-  diffLigatures: Schema.optionalKey(Schema.Boolean),
-  diffMinimizeComments: Schema.optionalKey(Schema.Boolean),
-  agent: Schema.optionalKey(
-    Schema.Struct({
-      model: Schema.String,
-      effort: Schema.String,
-      contextWindow: Schema.optionalKey(contextWindowSchema),
-    }),
-  ),
-  chaptersModel: Schema.optionalKey(Schema.Literals(CHAPTERS_PICK_LIST)),
-  experiments: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
-  updatedAt: Schema.optionalKey(Schema.Date),
-});
-
-type PreferenceWrite = typeof PreferenceWriteSchema.Type;
-
-function writtenColumns(write: PreferenceWrite) {
-  const { userId: _userId, agent, ...parts } = write;
-
-  return {
-    ...parts,
-    ...(agent === undefined
-      ? undefined
-      : {
-          agentModel: agent.model,
-          agentEffort: agent.effort,
-          agentContextWindow: agent.contextWindow ?? null,
-        }),
-  };
+function seenIdsUnionSql(key: "introsSeen" | "tipsSeen", written: string) {
+  return sql`jsonb_build_object(${key}::text, (select jsonb_agg(id order by id)::text from (select id from (select jsonb_array_elements_text(coalesce(${user.preferences} ->> ${key}::text, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as merged order by id limit ${SEEN_IDS_MAX}) as ids))`;
 }
 
-function seenIdsUnionSql(column: AnyPgColumn, written: string) {
-  return sql`(select jsonb_agg(id order by id)::text from (select id from (select jsonb_array_elements_text(coalesce(${column}, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as merged order by id limit ${SEEN_IDS_MAX}) as ids)`;
-}
+const mergePreference = findRow({
+  Request: Schema.Struct({ userId: Schema.String, write: UserPreferencesSchema }),
+  decode: PREFERENCE_DECODERS,
+  execute: ({ userId, write: { experiments, introsSeen, tipsSeen, ...keys } }) => {
+    const plain = jsonMerged(user.preferences, [], keys);
 
-const upsertPreference = findRow({
-  Request: PreferenceWriteSchema,
-  decode: PREFERENCE_ROW_DECODERS,
-  execute: (write) => {
-    const columns = writtenColumns(write);
-
-    const merged = {
-      ...columns,
-      ...(write.experiments === undefined
-        ? undefined
-        : {
-            experiments: sql`coalesce(${accountPreference.experiments}, '{}'::jsonb) || ${JSON.stringify(write.experiments)}::jsonb`,
-          }),
-      ...(write.introsSeen === undefined
-        ? undefined
-        : { introsSeen: seenIdsUnionSql(accountPreference.introsSeen, write.introsSeen) }),
-      ...(write.tipsSeen === undefined
-        ? undefined
-        : { tipsSeen: seenIdsUnionSql(accountPreference.tipsSeen, write.tipsSeen) }),
-    };
+    const merged = [
+      experiments === undefined ? plain : jsonMerged(plain, ["experiments"], experiments),
+      ...(introsSeen === undefined ? [] : [seenIdsUnionSql("introsSeen", introsSeen)]),
+      ...(tipsSeen === undefined ? [] : [seenIdsUnionSql("tipsSeen", tipsSeen)]),
+    ];
 
     return Database.use((db) =>
       db
-        .insert(accountPreference)
-        .values({ userId: write.userId, ...columns })
-        .onConflictDoUpdate({ target: accountPreference.userId, set: merged })
+        .update(user)
+        .set({ preferences: sql.join(merged, sql` || `) })
+        .where(eq(user.id, userId))
         .returning({ ...PREFERENCE_COLUMNS, txid: CURRENT_TXID }),
     );
   },
@@ -514,23 +371,22 @@ export function accountWideWrite(
     : undefined;
 }
 
-const keptAccountRow = (userId: string, write: AccountPreferencesWrite) =>
+const keptPreferences = (userId: string, write: AccountPreferencesWrite) =>
   Effect.gen(function* () {
     const updatedAt = yield* DateTime.nowAsDate;
 
-    const { preferences, ...parts } = write;
+    const { preferences, agent: _agent, ...parts } = write;
 
-    const stored: PreferenceWrite = {
+    const { preferences: stored, txid } = yield* mergePreference({
       userId,
-      ...parts,
-      ...(preferences === undefined ? undefined : { updatedAt }),
-    };
+      write: {
+        ...parts,
+        ...memberChoicesOf(write),
+        ...(preferences === undefined ? undefined : { updatedAt }),
+      },
+    }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
-    const row = yield* upsertPreference(stored).pipe(
-      Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-    );
-
-    return { row, updatedAt };
+    return { stored, txid, updatedAt };
   });
 
 export function writeAccountPreferences(
@@ -541,8 +397,8 @@ export function writeAccountPreferences(
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.map(keptAccountRow(db.userId, write), ({ row: { txid, ...row } }) => ({
-    ...accountWideOf(row),
+  return Effect.map(keptPreferences(db.userId, write), ({ stored, txid }) => ({
+    ...accountWideOf(stored),
     txid,
   }));
 }
@@ -556,7 +412,7 @@ export function writeMemberPreferences(
 
   return inTransaction(
     Effect.gen(function* () {
-      const { row, updatedAt } = yield* keptAccountRow(userId, write);
+      const { stored, txid, updatedAt } = yield* keptPreferences(userId, write);
 
       const choices = memberChoicesOf(write);
 
@@ -572,10 +428,8 @@ export function writeMemberPreferences(
               () => NO_MEMBERSHIP,
             );
 
-      const { txid, ...account } = row;
-
       return {
-        ...snapshotOf({ ...account, ...memberPreferenceOf(preferences) }),
+        ...snapshotOf(stored, preferences),
         txid,
       };
     }),

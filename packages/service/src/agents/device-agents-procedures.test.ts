@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { createAgent, latestTurnsOf } from "@repo/database/models/agent-store";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-sandboxes";
@@ -31,7 +32,8 @@ import { eq } from "drizzle-orm";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { HOST_VERSION } from "../auth/device-secret.js";
+import { vi } from "vitest";
+import { HOST_VERSION, hostSecretHash } from "../auth/device-secret.js";
 import { TURN_ORIGIN, TURN_STATUS } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import {
@@ -137,7 +139,7 @@ const answerOf = (incoming: Request, extra: Layer.Layer<never> = Layer.empty) =>
       hosts: hostsProcedures(seams),
     });
 
-    // SAFETY: the procedures yield the database, the clock, the environment, and the analytics alone, which is all a test provides of the web runtime's services.
+    // SAFETY: the procedures yield the database, Redis, the clock, the environment, and the analytics alone, which is all a test provides of the web runtime's services.
     const response = yield* Effect.promise(() =>
       handle(incoming, context as Context.Context<WebServices>),
     );
@@ -272,6 +274,11 @@ const agentOn = (userId: string, deviceId: string) =>
 function unusedCode(last: string) {
   return `BBBB-BBB${last}`;
 }
+
+const WINDOW = {
+  GUESSED_AT: Date.parse("2026-12-31T12:05:00Z"),
+  ENDS_AT: Date.parse("2026-12-31T12:15:00Z"),
+} as const;
 
 const SERVICES = Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMENT));
 
@@ -607,14 +614,38 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
       }),
   );
 
+  it.effect("a pairing keeps neither its poll secret nor the host's own in Redis", () =>
+    Effect.gen(function* () {
+      const owner = yield* account();
+      const { pollSecret, userCode } = yield* startedPairing;
+      yield* byCode(owner, PATH.PAIRING_APPROVE, userCode);
+      const { use } = yield* Redis;
+      const keys = yield* use((client) => client.keys("*"));
+      const session = `host-pairing:session:${hostSecretHash(pollSecret)}`;
+      const kept = yield* use((client) => client.hgetall(session));
+
+      assert.ok(kept !== null);
+      assert.ok(!JSON.stringify([keys, kept]).includes(pollSecret));
+      const handed = yield* pollPairing(pollSecret);
+      assert.equal(handed.status, HOSTED_HTTP_STATUS.OK);
+      assert.ok(handed.body.deviceSecret.startsWith(HOST_WIRE.DEVICE_SECRET_PREFIX));
+      assert.equal(yield* use((client) => client.exists(session)), 0);
+    }),
+  );
+
   it.effect(
-    "an account that named ten codes no pending pairing has is held, a pending code's read included, until its window ends fifteen minutes on, while another account is not",
+    "an account that named ten codes no pending pairing has, beside any number one has, is held, a pending code's read included, until its fifteen-minute window ends, while another account is not",
     () =>
       Effect.gen(function* () {
+        vi.useFakeTimers({ toFake: ["Date"], now: WINDOW.GUESSED_AT });
         const owner = yield* account();
         const other = yield* account();
         const { userCode } = yield* startedPairing;
-        const firstGuessAt = yield* Clock.currentTimeMillis;
+        const found = [];
+
+        for (let read = 0; read < 11; read += 1) {
+          found.push(yield* statusOf(request(owner, PATH.PAIRING, { body: { code: userCode } })));
+        }
 
         const misses = [];
 
@@ -630,7 +661,7 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
           request(other, PATH.PAIRING, { body: { code: userCode } }),
         );
 
-        yield* TestClock.adjust("15 minutes");
+        vi.setSystemTime(WINDOW.ENDS_AT);
         const fresh = yield* startedPairing;
 
         const after = yield* statusOf(
@@ -638,16 +669,20 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         );
 
         assert.deepEqual(
+          found,
+          Array.from({ length: 11 }, () => HOSTED_HTTP_STATUS.OK),
+        );
+        assert.deepEqual(
           misses,
           Array.from({ length: 10 }, () => HOSTED_HTTP_STATUS.NOT_FOUND),
         );
         assert.deepEqual(held, {
           status: HOSTED_HTTP_STATUS.TOO_MANY_REQUESTS,
-          body: { error: "host-pairing-held", heldUntil: firstGuessAt + 15 * 60 * 1_000 },
+          body: { error: "host-pairing-held", heldUntil: WINDOW.ENDS_AT },
         });
         assert.equal(othersRead, HOSTED_HTTP_STATUS.OK);
         assert.equal(after, HOSTED_HTTP_STATUS.OK);
-      }),
+      }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))),
   );
 
   it.effect(

@@ -197,15 +197,3 @@ export const turns = pgTable(
       ),
   ],
 );
-
-export const dispatchWaiters = pgTable(
-  "dispatch_waiters",
-  {
-    place: bigint("place", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => conversations.id, { onDelete: "cascade" }),
-    seenAt: timestamptz("seen_at").notNull().defaultNow(),
-  },
-  (table) => [index("dispatch_waiters_conversation_place").on(table.conversationId, table.place)],
-);

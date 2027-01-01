@@ -10,8 +10,7 @@ import {
   WORKSPACE_ROLE,
 } from "@repo/features/workspace-wire";
 import { isExperiment, isWorkspaceExperiment } from "@repo/settings";
-import { Clock, Duration, Effect } from "effect";
-import { ONLINE_WITHIN } from "../agents/machine-routing.js";
+import { Effect } from "effect";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -61,12 +60,8 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
     machines: handle(hostedOperations["workspaces.machines"], function* ({ input, db, userId }) {
       const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
 
-      const listenedSince = new Date(
-        (yield* Clock.currentTimeMillis) - Duration.toMillis(ONLINE_WITHIN),
-      );
-
       const machines = yield* hostedStoreOrUnavailable(
-        workspaceMachinesOf(userId, workspace.id, listenedSince, input.userId),
+        workspaceMachinesOf(userId, workspace.id, input.userId),
       );
 
       const running = yield* hostedStoreOrUnavailable(

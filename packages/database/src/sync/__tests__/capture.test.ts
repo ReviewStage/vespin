@@ -420,6 +420,21 @@ it.layer(getTestDB())("a task's stall", (it) => {
   );
 });
 
+it.layer(getTestDB())("an agent's wakeup", (it) => {
+  it.effect("wakes no reader when it is booked", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id } = yield* openManagerAgent(owner);
+
+      yield* expectTopicsFire(
+        sql`update agent set wakeup_due_at = now(), wakeup_state = '{"id":"booked"}'::jsonb where id = ${id}`,
+        [],
+      );
+    }),
+  );
+});
+
 it.layer(getTestDB())("an agent's boot", (it) => {
   it.effect("wakes its agent's, its task's, and its workspace's readers", () =>
     Effect.gen(function* () {

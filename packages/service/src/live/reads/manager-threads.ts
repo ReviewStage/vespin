@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { threadMark } from "@repo/database/models/thread-reads";
 import {
   agentVisibleTo,
   memberWorkspaceIds,
@@ -11,7 +12,6 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
-import { threadRead } from "@repo/database/schemas/thread-read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -21,8 +21,8 @@ import {
   laterItemSync,
   managerChatPinSync,
   managerChatReactionSync,
+  readStateSync,
   slackAgentThreadSync,
-  threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -49,7 +49,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
-import { filesStatement } from "../../inbox/inbox-store.js";
+import { filesStatement, markedThreadIds } from "../../inbox/inbox-store.js";
 import {
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
@@ -154,7 +154,7 @@ function threadColumns(userId: string) {
       mentionsUnread: threadMentionsUnread(userId),
       asksReader: threadAsksReader(userId),
       pinned: THREAD_PINNED,
-      markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
+      markedUnread: sql<boolean>`coalesce(${threadMark.markedUnread}, false)`,
       remindMessageId: threadReminderFor(userId).chatId,
       setAside: threadReminderFor(userId).setAside,
     },
@@ -163,7 +163,7 @@ function threadColumns(userId: string) {
       readThrough: THREAD_READ_THROUGH,
       remindAt: threadReminderFor(userId).remindAt,
       remindThrough: sql<Date | null>`null::timestamptz`,
-      doneThrough: outerJoined(threadRead.doneThrough),
+      doneThrough: outerJoined(threadMark.doneThrough),
     },
   };
 }
@@ -268,7 +268,7 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
     slackAgentThreadSync,
     attachmentSync,
     userSync,
-    threadReadSync,
+    readStateSync,
     laterItemSync,
     inboxItemSync,
   ],
@@ -289,7 +289,7 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
     slackAgentThreadSync,
     attachmentSync,
     userSync,
-    threadReadSync,
+    readStateSync,
     laterItemSync,
     inboxItemSync,
   ],
@@ -390,7 +390,7 @@ function repliedRootsOf(moved: SyncMoved) {
 function touchedRootsOf(moved: SyncMoved) {
   const marked = [
     liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId)),
-    sql`(${inboxMessage.threadRoot} is null and ${liveKeysIn(inboxMessage.chatId, moved.keys(threadReadSync, threadRead.threadId))})`,
+    sql`(${inboxMessage.threadRoot} is null and ${liveKeysIn(inboxMessage.chatId, markedThreadIds(moved))})`,
     sql`(${inboxMessage.threadRoot} is null and ${liveKeysIn(inboxMessage.agentId, moved.keys(agentSync, agentTable.id))})`,
   ];
 
@@ -473,7 +473,7 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
     slackAgentThreadSync,
     attachmentSync,
     userSync,
-    threadReadSync,
+    readStateSync,
     laterItemSync,
     inboxItemSync,
   ],
@@ -687,7 +687,7 @@ export const managerChatPinRowsRead = bindLiveRead(MANAGER_CHAT_PIN_ROWS_READ, {
     slackAgentThreadSync,
     attachmentSync,
     userSync,
-    threadReadSync,
+    readStateSync,
     laterItemSync,
     inboxItemSync,
   ],

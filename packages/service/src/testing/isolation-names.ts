@@ -110,7 +110,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["github.repositories", [REPOSITORIES, TOKEN_REPOSITORIES]],
   ["replaces", [MEMORIES]],
   ["server", [["custom_mcp_server", "name"]]],
-  ["account.id", [SOUNDS, MEMORIES, ["account_allowed_command", "id"]]],
+  ["account.id", [SOUNDS, MEMORIES]],
   ["admin.id", [PEOPLE, WORKSPACES]],
   ["hosts.id", [DEVICES, COMMANDS]],
   [

@@ -15,16 +15,17 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
-import {
-  conversations,
-  organization,
-  sandboxReleaseTombstoneTable,
-  sessionClaimTable,
-} from "@repo/database/schemas";
+import { conversations, organization, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  holdSessionElsewhere,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   PUT_AWAY,
   SANDBOX_STATUS,
@@ -62,8 +63,6 @@ const USED_AT = new Date("2026-12-01T12:00:00Z");
 const RECORDED_AT = new Date("2026-12-09T12:00:00Z");
 
 const DELETED_AT = new Date("2100-01-01T00:00:00Z").getTime();
-
-const CLAIM_HELD_UNTIL = new Date("2100-01-01T01:00:00Z");
 
 const HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
@@ -152,13 +151,6 @@ const workspaceRunning = (agentId: string, sessionId: string) =>
 
     return row.organizationId;
   });
-
-const sessionHeldElsewhere = (sessionId: string) =>
-  Database.use((db) =>
-    db
-      .insert(sessionClaimTable)
-      .values({ sessionId, holder: randomUUID(), heldUntil: CLAIM_HELD_UNTIL }),
-  );
 
 const released = (sandboxes: ReturnType<typeof memorySandbox>, now: number) =>
   releaseDeletedSandboxes(now).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
@@ -732,7 +724,7 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
       sandboxes.stand({ name: box });
       const agentId = yield* openAgent();
       const sessionId = yield* savedOn(agentId, box, savedAs);
-      yield* sessionHeldElsewhere(sessionId);
+      yield* holdSessionElsewhere(sessionId);
       yield* agentDeleted(agentId);
 
       yield* released(sandboxes, DELETED_AT);
@@ -755,7 +747,7 @@ it.layer(getTestDB())("a deleted workspace's sandboxes", (it) => {
       const box = `box_${randomUUID()}`;
       const sessionId = `wrun_${randomUUID()}`;
       sandboxes.stand({ name: box });
-      yield* sessionHeldElsewhere(sessionId);
+      yield* holdSessionElsewhere(sessionId);
 
       yield* deletedWithWorkspace(
         { sessionSandboxes: sessionSandboxesLayer, keepAwake: (work) => work },

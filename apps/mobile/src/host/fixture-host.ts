@@ -43,7 +43,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, type TaskSummary, taskStatusColumns } from "@repo/features/task-wire";
 import {
   COMMENT_SUBJECT,
   FOLLOWER_CALL_FAILURE,
@@ -53,6 +53,7 @@ import {
   TASK_CALL_FAILURE,
   TASKS_READ,
   type TaskListParts,
+  type TasksSetStandingParams,
   type TasksView,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -197,15 +198,64 @@ function markedTasksView(list: ListedTasksView, marks: KeptReadMarks): ListedTas
   return tasks.every((task, place) => task === list.tasks[place]) ? list : { ...list, tasks };
 }
 
+type StandingField = "status" | "completedAt" | "priority" | "assignee" | "manager";
+
+type KeptStanding = { readonly [Field in StandingField]?: NonNullable<TaskSummary[Field]> | null };
+
+type KeptStandings = ReadonlyMap<string, KeptStanding>;
+
+function standingAfter(press: TasksSetStandingParams, at: number): KeptStanding {
+  const { status, priority, assigneeId, assigneeName, managerAgentId, manager } = press;
+
+  return {
+    ...(status === undefined ? undefined : taskStatusColumns(status, at)),
+    ...(priority === undefined ? undefined : { priority }),
+    ...(assigneeId === undefined
+      ? undefined
+      : {
+          assignee: assigneeId === null ? null : { userId: assigneeId, name: assigneeName ?? "" },
+        }),
+    ...(managerAgentId === undefined ? undefined : { manager: manager ?? null }),
+  };
+}
+
+function stoodTask(task: TaskSummary, kept: KeptStanding): TaskSummary {
+  if (Struct.keys(kept).every((field) => (task[field] ?? null) === kept[field])) return task;
+  const { status, completedAt, priority, assignee, manager, ...rest } = { ...task, ...kept };
+
+  return {
+    ...rest,
+    ...(Predicate.isNotNullish(status) ? { status } : undefined),
+    ...(Predicate.isNotNullish(completedAt) ? { completedAt } : undefined),
+    ...(Predicate.isNotNullish(priority) ? { priority } : undefined),
+    ...(Predicate.isNotNullish(assignee) ? { assignee } : undefined),
+    ...(Predicate.isNotNullish(manager) ? { manager } : undefined),
+  };
+}
+
+function stoodTasksView(list: ListedTasksView, standings: KeptStandings): ListedTasksView {
+  if (standings.size === 0) return list;
+
+  const tasks = list.tasks.map((task) => {
+    const kept = standings.get(task.id);
+
+    return kept === undefined ? task : stoodTask(task, kept);
+  });
+
+  return tasks.every((task, place) => task === list.tasks[place]) ? list : { ...list, tasks };
+}
+
 function stagedTasks(
   held: AppStateSnapshot,
   lists: TaskListParts,
   choices: AgentChoices,
   marks: KeptReadMarks,
+  standings: KeptStandings,
 ): ListedApart {
   const view = { ...held.tasks, ...lists };
   const listed = stagedLists.has(lists) ? view : inboxTasksView(held.run.profile, view);
-  const apart = listedApart(markedTasksView(chosenTasksView(listed, choices), marks));
+  const marked = markedTasksView(chosenTasksView(listed, choices), marks);
+  const apart = listedApart(stoodTasksView(marked, standings));
   stagedLists.add(apart.lists);
 
   return apart;
@@ -374,6 +424,10 @@ const LATER_PUTS = new WeakMap<object, number>();
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
 
 const NO_READ_MARKS: KeptReadMarks = new Map();
+
+const STANDINGS = new WeakMap<object, KeptStandings>();
+
+const NO_STANDINGS: KeptStandings = new Map();
 
 type StorePatch = Parameters<AppStateStore["update"]>[0];
 
@@ -1281,6 +1335,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     reading?.lists ?? state.taskList(),
     CHOICES.get(state) ?? NO_CHOICES,
     READ_MARKS.get(state) ?? NO_READ_MARKS,
+    STANDINGS.get(state) ?? NO_STANDINGS,
   );
 
   const chosen = laterAppState(
@@ -1721,6 +1776,15 @@ function keepReadMark(state: FixtureState, act: PortActCall): boolean {
   stageFixture(state);
 
   return true;
+}
+
+function keepStanding(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.TASKS_SET_STANDING) return;
+  const { taskId } = act.payload;
+  const held = STANDINGS.get(state) ?? NO_STANDINGS;
+  const standing = { ...held.get(taskId), ...standingAfter(act.payload, Date.now()) };
+  STANDINGS.set(state, new Map(held).set(taskId, standing));
+  stageFixture(state);
 }
 
 function keepViewChoice(state: FixtureState, act: PortActCall): boolean {
@@ -2171,6 +2235,7 @@ export function fixtureActs(
         }
 
         keepMove(state, act);
+        keepStanding(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);
         keepThreadMark(state, act);

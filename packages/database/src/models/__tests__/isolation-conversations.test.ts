@@ -28,7 +28,6 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
-import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
@@ -41,7 +40,6 @@ import { getTestDB, openAccount, startTask } from "../../testing/index.js";
 import { openRunningTurn } from "../../testing/turns.js";
 import { settleRunnerLostTurns } from "../abandoned-turns.js";
 import { carryOnsUnanswered } from "../agent-carry-ons.js";
-import { markAgentRead } from "../agent-chat-reads.js";
 import {
   claimQueuedMessage,
   editQueuedMessage,
@@ -217,61 +215,6 @@ it.layer(getTestDB())(
               "another account reads none of the agent's lines",
             );
           }),
-      );
-    });
-
-    describe("a Manager's chat's read marks", () => {
-      const EARLIER = new Date("2026-11-19T12:00:00Z");
-      const LATER = new Date("2026-11-19T12:30:00Z");
-
-      const openAgent = (userId: string) =>
-        Effect.gen(function* () {
-          const task = yield* startTask(userId, { name: "Billing", repository: "acme/relay" });
-
-          const started = yield* createAgent(userId, {
-            taskId: task.id,
-            idempotencyKey: randomUUID(),
-            model: "openai/gpt-5.5",
-            effort: "high",
-            descriptionSnapshot: "# Billing\n",
-            prompt: null,
-            repository: "acme/relay",
-            runtime: CONVERSATION_RUNTIME.CODEX,
-          });
-
-          return Option.getOrThrow(started).agent.id;
-        });
-
-      const markOf = (userId: string, agentId: string) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-
-          const rows = yield* db
-            .select({ readThrough: agentRead.readThrough, markedUnread: agentRead.markedUnread })
-            .from(agentRead)
-            .where(and(eq(agentRead.userId, userId), eq(agentRead.agentId, agentId)));
-
-          const [mark] = rows;
-
-          return mark === undefined
-            ? undefined
-            : [mark.readThrough.toISOString(), mark.markedUnread];
-        });
-
-      it.effect("a member's look moves their own mark alone, and never moves it back", () =>
-        Effect.gen(function* () {
-          const reader = yield* openAccount;
-          const teammate = yield* openAccount;
-          const agentId = yield* openAgent(reader);
-
-          yield* markAgentRead(reader, agentId, LATER);
-          yield* markAgentRead(reader, agentId, EARLIER);
-
-          assert.deepEqual(
-            [yield* markOf(reader, agentId), yield* markOf(teammate, agentId)],
-            [[LATER.toISOString(), false], undefined],
-          );
-        }),
       );
     });
 

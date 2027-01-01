@@ -82,15 +82,17 @@ xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
 
 host="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data)/Documents/host"
 database="$host/accounts/$ACCOUNT/local.sqlite"
-[[ -f "$database" ]] || {
-    echo "error: the signed-in launch kept no $database to lay the seed over" >&2
+account="$host/accounts/$ACCOUNT/account.sqlite"
+[[ -f "$account" ]] || {
+    echo "error: the signed-in launch kept no $account to lay the seed over" >&2
     exit 1
 }
-rm -f "$database-wal" "$database-shm"
+rm -f "$account" "$account-wal" "$account-shm" "$database-wal" "$database-shm"
 if ((empty)); then
     rm -f "$database" "$host/accounts/$ACCOUNT/collections.sqlite"* "$host/accounts/$ACCOUNT/words.sqlite"*
 else
     cp "$seed/accounts/$ACCOUNT/local.sqlite" "$database"
+    chmod 600 "$database"
     collections="$host/accounts/$ACCOUNT/collections.sqlite"
     rm -f "$collections" "$collections-wal" "$collections-shm"
     cp "$seed/accounts/$ACCOUNT/collections.sqlite" "$collections"

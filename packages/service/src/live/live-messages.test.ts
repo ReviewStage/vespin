@@ -12,12 +12,13 @@ import {
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
 import { reactManagerChat, reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { keepMessageQuotes } from "@repo/database/models/message-quotes";
+import { markTargetUnread } from "@repo/database/models/read-state";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
-import { markThreadUnread } from "@repo/database/models/thread-reads";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
@@ -47,7 +48,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -455,9 +455,9 @@ it.layer(getTestDB())("the messages read", (it) => {
         const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
         const reply = yield* sayInChat(eli, agentId, "Tonight", root);
 
-        yield* markThreadUnread(
-          eli,
-          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: root },
+        yield* markTargetUnread(
+          yield* memberDb(eli),
+          { agentId, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: root },
           new Date("2026-11-24T11:00:00Z"),
         );
 
@@ -505,9 +505,9 @@ it.layer(getTestDB())("the messages read", (it) => {
       const next = replied.threads.sync?.next;
       assert.ok(next !== undefined);
 
-      yield* markThreadUnread(
-        dana,
-        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: second },
+      yield* markTargetUnread(
+        yield* memberDb(dana),
+        { agentId, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: second },
         new Date("2026-11-24T11:00:00Z"),
       );
 
@@ -580,9 +580,9 @@ it.layer(getTestDB())("the messages read", (it) => {
         yield* pinInChat(dana, agentId, pinnedReply, true);
         yield* pinInChat(dana, agentId, second, true);
 
-        yield* markThreadUnread(
-          dana,
-          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: first },
+        yield* markTargetUnread(
+          yield* memberDb(dana),
+          { agentId, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: first },
           new Date("2026-11-24T11:00:00Z"),
         );
 

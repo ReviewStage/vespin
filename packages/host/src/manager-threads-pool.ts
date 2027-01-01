@@ -13,7 +13,7 @@ import {
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Cause, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
-import { DEVICE_STORED } from "./device-stored.js";
+import { CHAT_KEPT_READ, DEVICE_STORED } from "./device-stored.js";
 import {
   brokenBy,
   firstRead,
@@ -53,7 +53,7 @@ const decodeMarks = Schema.decodeUnknownOption(threadMarksSchema);
 const decodePage = Schema.decodeUnknownOption(MANAGER_THREAD_ROWS_READ.rows);
 
 const KEPT_THREADS = {
-  name: "managerThreads",
+  name: CHAT_KEPT_READ.MANAGER_THREADS,
   kind: DEVICE_STORED.MANAGER_THREAD.name,
   row: ROWS_IN_COLLECTION,
 } as const;

@@ -46,8 +46,6 @@ export function memberMcpClientDiscovery(
   return { fetchClientMetadataResource, metadataProfile: MCP_METADATA_PROFILE };
 }
 
-export const AUTH_RATE_LIMIT = { enabled: true, storage: "database" } as const;
-
 export const CLIENT_ADDRESS_HEADERS = ["x-real-ip", "x-forwarded-for"] as const;
 
 export const GITHUB_SIGN_IN = {
@@ -151,6 +149,8 @@ export const ORGANIZATION_OPTIONS = {
       additionalFields: {
         settings: SERVER_ONLY_JSON,
         personalUserId: { type: "string", required: false, input: false, returned: false },
+        lastTaskNumber: { type: "number", required: false, input: false, returned: false },
+        githubApprovalRequest: { type: "json", required: false, input: false, returned: false },
       },
     },
   },

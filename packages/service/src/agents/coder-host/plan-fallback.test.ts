@@ -685,6 +685,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer, kind }) =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(Date.now());
         const spec = HARNESS[harness];
 
         const { userId, agent, sessions, sequence, launches, beat } = yield* accountWith(

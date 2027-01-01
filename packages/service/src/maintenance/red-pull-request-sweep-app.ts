@@ -1,9 +1,8 @@
-import { type DatabaseServices, inTransaction } from "@repo/database/core/query";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   claimedRedPullRequestNotice,
-  prunedRedPullRequestNotices,
   type RedPullRequestCandidate,
   redPullRequestCandidates,
   redPullRequestNoticeDay,
@@ -13,7 +12,7 @@ import { readTaskHeaders } from "@repo/database/models/task-store";
 import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -115,7 +114,7 @@ const visibleToManager = (batch: ManagerRedPullRequests) =>
     (visible) => batch.pullRequests.filter((red) => visible.has(red.taskId)),
   );
 
-const released = (claimed: readonly RedPullRequest[], managerAgentId: string, at: Date) =>
+const released = (claimed: readonly RedPullRequest[], at: Date) =>
   Effect.forEach(
     claimed,
     (red) =>
@@ -123,7 +122,6 @@ const released = (claimed: readonly RedPullRequest[], managerAgentId: string, at
         organizationId: red.organizationId,
         repository: red.repository,
         number: red.number,
-        managerAgentId,
         at,
       }),
     { discard: true },
@@ -141,15 +139,21 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
     if (Option.isNone(manager)) return 0;
     const managerSessions = yield* routedSessions(batch.managerUserId);
 
-    const claimed = yield* inTransaction(
-      Effect.filter(visible, (red) =>
-        claimedRedPullRequestNotice({
-          organizationId: red.organizationId,
-          repository: red.repository,
-          number: red.number,
-          managerAgentId: batch.managerAgentId,
-          at,
-        }),
+    const claimed = yield* Effect.filter(visible, (red) =>
+      claimedRedPullRequestNotice({
+        organizationId: red.organizationId,
+        repository: red.repository,
+        number: red.number,
+        at,
+      }).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(
+              `a red pull request notice could not be claimed: ${failureKind(failure)}`,
+            ),
+            false,
+          ),
+        ),
       ),
     );
 
@@ -178,7 +182,7 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
         Effect.as(
           Effect.andThen(
             Effect.logWarning(`a red pull request notice was refused: ${refusal.error}`),
-            released(claimed, batch.managerAgentId, at),
+            released(claimed, at),
           ),
           0,
         ),
@@ -197,10 +201,6 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
 const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests")(function* () {
   const now = yield* Clock.currentTimeMillis;
   const at = new Date(now);
-
-  yield* prunedRedPullRequestNotices(
-    new Date(now - Duration.toMillis(RED_PULL_REQUEST_SWEEP.KEEP_NOTICES_FOR)),
-  );
 
   const rows = yield* redPullRequestCandidates(at, RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN);
 

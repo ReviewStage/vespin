@@ -43,7 +43,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
-import { DEVICE_STORED } from "./device-stored.js";
+import { CHAT_KEPT_READ, DEVICE_STORED } from "./device-stored.js";
 import {
   brokenBy,
   cursorOf,
@@ -182,13 +182,13 @@ const sameOpened = Schema.toEquivalence(openedSchema);
 const sameHead = Schema.toEquivalence(transcriptHeadSchema);
 
 const KEPT_TURNS = {
-  name: "turns",
+  name: CHAT_KEPT_READ.TURNS,
   kind: DEVICE_STORED.TURN.name,
   row: ROWS_IN_COLLECTION,
 } as const;
 
 const KEPT_HEADS = {
-  name: "transcriptHeads",
+  name: CHAT_KEPT_READ.TRANSCRIPT_HEADS,
   kind: DEVICE_STORED.TRANSCRIPT_HEAD.name,
   row: ROWS_IN_COLLECTION,
 } as const;

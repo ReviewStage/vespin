@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_END } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis, RedisFailure } from "@repo/database/core/redis";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   claimAgentRunnerLease,
@@ -39,7 +40,6 @@ import { SANDBOX_PROVIDER, TURN_ORIGIN, type TurnOpenStatus } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option } from "effect";
-import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { TURN_FAILURE, TURN_STATUS } from "../../core.js";
@@ -938,33 +938,24 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
         assert.ok(vm !== undefined);
         let unread = 0;
 
-        const down = Effect.fail(
-          new SqlError({ reason: new UnknownError({ cause: new Error("down"), message: "down" }) }),
-        );
+        const redis = yield* Redis;
 
-        const holdsUnreadOncePaused: typeof db = Object.setPrototypeOf(
-          {
-            select: (...fields: Parameters<typeof db.select>) => {
-              const readsHold = Object.keys(fields[0] ?? {}).join() === "sandboxName";
+        const holdsUnreadOncePaused: typeof redis = {
+          ...redis,
+          use: (call) => {
+            if (mac.vms.get(vm.sandboxName) === SANDBOX_VM_STATE.RUNNING) return redis.use(call);
+            unread += 1;
 
-              if (!readsHold || mac.vms.get(vm.sandboxName) === SANDBOX_VM_STATE.RUNNING) {
-                return db.select(...fields);
-              }
-
-              unread += 1;
-
-              return { from: () => ({ where: () => down }) };
-            },
+            return Effect.fail(new RedisFailure({ reason: "down" }));
           },
-          db,
-        );
+        };
 
         const stopped = yield* onHost(
           sandboxStoppedIfUnheld({
             userId: agent.userId,
             agentId: agent.id,
             sessionId: opened.sessionId,
-          }).pipe(Effect.provideService(Database, holdsUnreadOncePaused), Effect.provide(github)),
+          }).pipe(Effect.provideService(Redis, holdsUnreadOncePaused), Effect.provide(github)),
         );
 
         const [after] = yield* db

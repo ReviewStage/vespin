@@ -58,10 +58,11 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
+import { organization } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { readState } from "../schemas/read-state.js";
 import { conversations } from "../schemas/storage.js";
-import { task, taskNumberCounter } from "../schemas/task.js";
+import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { userPin } from "../schemas/user-pin.js";
 import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
@@ -69,16 +70,19 @@ import { agentAutomationNameSql } from "./agent-name.js";
 import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
+import { deletingCommentThreads, threadsOnTasks } from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
 import { descriptionEditsSeenBy } from "./description-edit-labels.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
-import { type Device, devicesNamed } from "./device-store.js";
+import { type PlacedDevice, placedDevices } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
+import { deletingInboxItems, inboxItemsOfTasks } from "./inbox-item-delete.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import {
+  deleteReadStateForAgents,
   deleteReadStateForTargets,
   markTargetRead,
   markTargetSeen,
@@ -527,7 +531,7 @@ function taskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<Task> {
 
 function namedAccountsOf(
   rows: readonly TaskSummaryRow[],
-  devices: ReadonlyMap<string, Device>,
+  devices: ReadonlyMap<string, PlacedDevice>,
 ): readonly string[] {
   return rows.flatMap((row) => {
     const place = agentPlaceOf(row);
@@ -586,8 +590,10 @@ function readSeenManagers(
 
 type PlacedTask = Pick<TaskSummaryRow, "machine" | "deviceId">;
 
-function devicesOf(rows: readonly PlacedTask[]): TaskStoreEffect<ReadonlyMap<string, Device>> {
-  return devicesNamed(
+function devicesOf(
+  rows: readonly PlacedTask[],
+): TaskStoreEffect<ReadonlyMap<string, PlacedDevice>> {
+  return placedDevices(
     rows.flatMap((row) => {
       const place = agentPlaceOf(row);
 
@@ -601,7 +607,7 @@ type RunsOn = { readonly runsOn?: TaskRunsOn };
 function runsOnOf(
   row: PlacedTask,
   names: ReadonlyMap<string, string>,
-  devices: ReadonlyMap<string, Device>,
+  devices: ReadonlyMap<string, PlacedDevice>,
 ): RunsOn {
   const place = agentPlaceOf(row);
 
@@ -623,7 +629,7 @@ function runsOnOf(
               name: found.name,
               kind: DEVICE_KIND.HOST,
               platform: found.platform,
-              seenAt: found.lastSeenAt.getTime(),
+              seenAt: found.seenAt.getTime(),
             },
           }),
     },
@@ -635,7 +641,7 @@ function summaryOf(
   pin: ReaderPin | null,
   mark: ReaderMark,
   names: ReadonlyMap<string, string>,
-  devices: ReadonlyMap<string, Device>,
+  devices: ReadonlyMap<string, PlacedDevice>,
   managers: SeenManagers,
 ): TaskSummary {
   const createdAt = row.createdAt.getTime();
@@ -772,23 +778,20 @@ const insertTaskOnce = findRowOption({
 
 const takeTaskNumber = SqlSchema.findOne({
   Request: Schema.String,
-  Result: Schema.Struct({ lastNumber: Schema.Number }),
+  Result: Schema.Struct({ number: Schema.Number }),
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .insert(taskNumberCounter)
-        .values({ organizationId, lastNumber: 1 })
-        .onConflictDoUpdate({
-          target: taskNumberCounter.organizationId,
-          set: { lastNumber: sql`${taskNumberCounter.lastNumber} + 1` },
-        })
-        .returning({ lastNumber: taskNumberCounter.lastNumber }),
+        .update(organization)
+        .set({ lastTaskNumber: sql`${organization.lastTaskNumber} + 1` })
+        .where(eq(organization.id, organizationId))
+        .returning({ number: organization.lastTaskNumber }),
     ),
 });
 
 function nextTaskNumber(organizationId: string): TaskStoreEffect<number> {
   return takeTaskNumber(organizationId).pipe(
-    Effect.map((taken) => taken.lastNumber),
+    Effect.map((taken) => taken.number),
     Effect.catchTag("NoSuchElementError", Effect.die),
   );
 }
@@ -2158,7 +2161,12 @@ export function deleteTaskCommitted<R = never>(
         yield* guard.standing.beforeDelete(conversationIds);
       }
 
-      const removed = yield* deletingAttachments(removeTask({ db, taskId }));
+      const removed = yield* deletingAttachments(
+        deletingCommentThreads(
+          threadsOnTasks([taskId]),
+          deletingInboxItems(inboxItemsOfTasks([taskId]), removeTask({ db, taskId })),
+        ),
+      );
 
       if (Option.isNone(removed)) return Option.none();
       const agentIds = agents.map(({ id }) => id);
@@ -2167,6 +2175,7 @@ export function deleteTaskCommitted<R = never>(
       yield* deletePinsOn(USER_PIN_TARGET.TASK, [taskId]);
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
       yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, [removed.value.id]);
+      yield* deleteReadStateForAgents(agentIds);
       yield* deleteConversations(conversationIds);
 
       return Option.some({ txid: removed.value.txid });

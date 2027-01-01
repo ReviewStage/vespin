@@ -24,6 +24,11 @@ export const EpochMillisColumnSchema = Schema.Union([
 
 export const InstantColumnSchema = Schema.Union([Schema.DateFromMillis, Schema.Date]);
 
+export const MemoryRecallCountsColumnSchema = Schema.Record(
+  Schema.String,
+  Schema.Int.check(Schema.isGreaterThan(0)),
+).check(Schema.isPropertyNames(Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))));
+
 export const ArchivedByColumnSchema = Schema.NullOr(
   Schema.Struct({
     by: agentArchiverSchema,

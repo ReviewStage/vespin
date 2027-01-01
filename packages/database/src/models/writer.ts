@@ -1907,13 +1907,12 @@ type LineClaimed = Result.Result<
 const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   line: AwaitingLineWrite,
-  place: number,
 ): Effect.fn.Return<
   LineClaimed,
   StoreFailure | DispatchClaimHeld | ChatMessageRefused,
   DatabaseServices
 > {
-  if (yield* dispatchClaimStands(context.target.conversationId, place)) {
+  if (yield* dispatchClaimStands(context.target.conversationId)) {
     return yield* new DispatchClaimHeld();
   }
 
@@ -1925,7 +1924,7 @@ const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   if (line.adopts !== undefined) {
-    const adopted = yield* adoptedLines(context, { ...line, adopts: line.adopts }, clientId, place);
+    const adopted = yield* adoptedLines(context, { ...line, adopts: line.adopts }, clientId);
 
     if (adopted !== undefined) return adopted;
   }
@@ -1956,7 +1955,7 @@ const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   if (line.chat !== undefined) yield* chatMessageOfLine(context, line, line.chat, id, awaited);
-  const claim = yield* takeDispatchClaim(context.target.conversationId, place, id);
+  const claim = yield* takeDispatchClaim(context.target.conversationId, id);
 
   return Result.succeed({
     id,
@@ -2169,7 +2168,6 @@ const adoptedLines = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   line: AwaitingLineWrite & { readonly adopts: readonly string[] },
   clientId: string,
-  place: number,
 ): Effect.fn.Return<LineClaimed | undefined, StoreFailure, DatabaseServices> {
   const recorded = yield* findRecordedCallerLines({
     conversationId: context.target.conversationId,
@@ -2206,7 +2204,7 @@ const adoptedLines = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (row.id === newest.id) txid = Option.getOrUndefined(adopted)?.txid;
   }
 
-  const claim = yield* takeDispatchClaim(context.target.conversationId, place, newest.id);
+  const claim = yield* takeDispatchClaim(context.target.conversationId, newest.id);
   const written = yield* required(Option.fromUndefinedOr(txid), "the adopted line answered no row");
 
   return Result.succeed({
@@ -2771,11 +2769,10 @@ type ResendClaimed = Result.Result<
 const claimResend = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   id: string,
-  place: number,
 ): Effect.fn.Return<ResendClaimed, StoreFailure | DispatchClaimHeld, DatabaseServices> {
   const { conversationId } = context.target;
 
-  if (yield* dispatchClaimStands(conversationId, place)) return yield* new DispatchClaimHeld();
+  if (yield* dispatchClaimStands(conversationId)) return yield* new DispatchClaimHeld();
   const found = yield* findAwaitingPlace({ conversationId, id });
 
   if (Option.isNone(found)) return Result.succeed(Option.none());
@@ -2789,7 +2786,7 @@ const claimResend = /* @__PURE__ */ Effect.fnUntraced(function* (
   const awaited = yield* awaitedTurn(context.target, context.now, randomUUID);
   yield* awaitTurn(conversationId, [id], awaited.turnId);
   yield* markLineWithdrawn({ conversationId });
-  const claim = yield* takeDispatchClaim(conversationId, place, id);
+  const claim = yield* takeDispatchClaim(conversationId, id);
 
   return Result.succeed(
     Option.some({
@@ -3141,10 +3138,11 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     dispatch: Effect.Effect<LineDispatched>,
   ): Write<AwaitingLineWritten> {
     return Effect.gen(function* () {
-      const claimed = yield* waitingOutDispatchClaim(target.conversationId, (place) =>
+      const claimed = yield* waitingOutDispatchClaim(
+        target.conversationId,
         locked<LineClaimed, DispatchClaimHeld | ChatMessageRefused>(
           target,
-          (context) => claimLine(context, line, place),
+          (context) => claimLine(context, line),
           () => Result.fail(NO_CONVERSATION),
         ),
       ).pipe(
@@ -3232,10 +3230,11 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       const taken: string[] = [];
 
       for (const line of lines) {
-        const claimed = yield* waitingOutDispatchClaim(target.conversationId, (place) =>
+        const claimed = yield* waitingOutDispatchClaim(
+          target.conversationId,
           locked<ResendClaimed, DispatchClaimHeld>(
             target,
-            (context) => claimResend(context, line.id, place),
+            (context) => claimResend(context, line.id),
             () => Result.fail(NO_CONVERSATION),
           ),
         ).pipe(

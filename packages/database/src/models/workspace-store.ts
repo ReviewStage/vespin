@@ -45,10 +45,10 @@ import {
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { ScopedDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
+import { GithubApprovalRequestSchema } from "../github-approval-request-json.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
-import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
@@ -411,11 +411,10 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId: strin
       ownerImage: WORKSPACE_OWNER_IMAGE,
       formerSlugs: FORMER_SLUGS,
       invitedByName: INVITED_BY_NAME,
-      githubApprovalRequestedAt: githubApprovalRequest.requestedAt,
+      githubApprovalRequest: organization.githubApprovalRequest,
     })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
-    .leftJoin(githubApprovalRequest, eq(githubApprovalRequest.organizationId, organization.id))
     .where(
       and(
         eq(member.userId, userId),
@@ -497,6 +496,7 @@ function experimentOfRow(row: ExperimentRow): NonNullable<Workspace["experiments
 
 const findWorkspace = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
+  decode: { githubApprovalRequest: Schema.NullOr(GithubApprovalRequestSchema) },
   execute: ({ userId, organizationId }) =>
     Database.use((db) => workspaceRows(db, userId, organizationId)),
 });
@@ -555,9 +555,9 @@ function workspaceOfRow(
     role: roleOf(row.role),
     github: first === undefined ? null : { login: first.login, active: first.active },
     githubInstallations,
-    ...(row.githubApprovalRequestedAt === null
+    ...(row.githubApprovalRequest === null
       ? undefined
-      : { githubApprovalRequestedAt: row.githubApprovalRequestedAt.getTime() }),
+      : { githubApprovalRequestedAt: row.githubApprovalRequest.requestedAt.getTime() }),
     memberCount: row.memberCount,
     ...faceOfRow(row, installations),
     ...formerSlugsOf(row.formerSlugs),

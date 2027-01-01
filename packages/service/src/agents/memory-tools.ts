@@ -43,7 +43,6 @@ import {
   forgetProvenance,
   type MemoryProvenance,
   pinProvenance,
-  recallSource,
   rememberProvenance,
 } from "./memory-provenance.js";
 
@@ -371,13 +370,12 @@ export function runRemember(
 export function recordMemoryRecalls(
   call: MemoryCall,
   memoryIds: readonly string[],
-  source: MemorySource,
 ): Effect.Effect<void, never, DatabaseServices> {
   if (memoryIds.length === 0) return Effect.void;
 
   return Effect.catch(
     Effect.andThen(
-      logMemoryRecalls(call.workspaceId, memoryIds, source),
+      logMemoryRecalls(call.workspaceId, memoryIds),
       recordServerEvent(
         SERVER_EVENT.MEMORY_RECALL,
         { userId: call.userId, workspaceId: call.workspaceId },
@@ -430,7 +428,6 @@ export function runRecall(
         yield* recordMemoryRecalls(
           call,
           answer.memories.map((memory) => memory.id),
-          call.source,
         );
       }
 
@@ -578,9 +575,6 @@ function agentMemory(
   );
 }
 
-const recallProvenance = (agent: Agent): Effect.Effect<MemoryProvenance, never, DatabaseServices> =>
-  Effect.map(recallSource(agent), (source) => ({ refusal: undefined, source }));
-
 const unguarded = (agent: Agent): Effect.Effect<MemoryProvenance, never, never> =>
   Effect.succeed({ refusal: undefined, source: { agentId: agent.id, messageId: null } });
 
@@ -614,7 +608,7 @@ export function runAgentRecall(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  return agentMemory(call, (memory) => runRecall(memory, input), recallProvenance);
+  return agentMemory(call, (memory) => runRecall(memory, input), unguarded);
 }
 
 export function runAgentListMemories(

@@ -5,6 +5,7 @@ import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import { COMPUTER_BOUNDS } from "@repo/features/machine-command-wire";
 import {
   CHATGPT_DEVICE_LOGIN,
   GEMINI_PLAN_LOGIN,
@@ -18,9 +19,10 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Option, Redacted } from "effect";
+import { Clock, DateTime, Duration, Effect, Exit, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
+import { Redis } from "../../core/redis.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
 import {
@@ -32,7 +34,6 @@ import {
   user,
 } from "../../schemas/auth.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
-import { MAC_APP_ICON_STANDING } from "../../schemas/mac-app-icon.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -101,6 +102,7 @@ import {
   setGitHubTokenStatus,
 } from "../github-token-store.js";
 import { putLaterItem } from "../later-items.js";
+import { readLiveActivityState } from "../live-activity-state.js";
 import {
   claimLiveActivityStart,
   endLiveActivityOnPhone,
@@ -117,7 +119,13 @@ import {
   registerLiveActivityToken,
   releaseLiveActivityStart,
 } from "../live-activity-store.js";
-import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
+import {
+  forgetMacAppIcons,
+  keepMacAppIcon,
+  keepMacAppIconUnlessMoved,
+  MAC_APP_ICON_STANDING,
+  readMacAppIcon,
+} from "../mac-app-icon-store.js";
 import { listOAuthGrants, revokeOAuthClient } from "../oauth-grants.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
 import { sealProviderKey } from "../provider-key-seal.js";
@@ -1602,44 +1610,93 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
   describe("the account's Mac app icons", () => {
     const SAFARI = "com.apple.Safari";
+    const NOTES = "com.apple.Notes";
+    const DRAWN = { standing: MAC_APP_ICON_STANDING.DRAWN, iconPng: "iVBORw0KGgo=" } as const;
+    const MISSING = { standing: MAC_APP_ICON_STANDING.MISSING } as const;
+    const UNHEARD = { standing: MAC_APP_ICON_STANDING.UNHEARD } as const;
+    const MONTH_SECONDS = 2_592_000;
 
-    const ICON = "iVBORw0KGgo=";
+    const iconsLastSeconds = (userId: string) =>
+      Redis.use(({ use }) => use((client) => client.ttl(`mac-app-icon:${userId}`)));
 
-    function standingOf(read: Option.Option<{ readonly standing: string }>) {
-      return Option.map(read, (kept) => ({
-        standing: kept.standing,
-        iconPng: "iconPng" in kept ? kept.iconPng : undefined,
-      }));
-    }
+    it.effect("a keep is the caller's own account's alone, and leaves with the account", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const readAt = yield* DateTime.nowAsDate;
 
-    it.effect(
-      "a keep is the caller's own account's alone, a later answer replaces it, and it leaves with the account",
-      () =>
-        Effect.gen(function* () {
-          const { owner, other } = yield* openAccounts;
+        yield* keepMacAppIcon(owner, SAFARI, DRAWN);
+        yield* keepMacAppIcon(owner, NOTES, MISSING);
+        assert.ok(Option.isNone(yield* readMacAppIcon(other, SAFARI)));
 
-          yield* keepMacAppIcon(owner, SAFARI, {
-            standing: MAC_APP_ICON_STANDING.DRAWN,
-            iconPng: ICON,
-          });
+        yield* keepMacAppIcon(other, SAFARI, MISSING);
+        yield* forgetMacAppIcons(yield* memberDb(other));
+        assert.ok(Option.isNone(yield* readMacAppIcon(other, SAFARI)));
+        assert.deepEqual(yield* readMacAppIcon(owner, SAFARI), Option.some({ ...DRAWN, readAt }));
 
-          assert.deepEqual(
-            standingOf(yield* readMacAppIcon(owner, SAFARI)),
-            Option.some({ standing: MAC_APP_ICON_STANDING.DRAWN, iconPng: ICON }),
-          );
-          assert.ok(Option.isNone(yield* readMacAppIcon(other, SAFARI)));
+        yield* forgetMacAppIcons(yield* memberDb(owner));
+        assert.ok(Option.isNone(yield* readMacAppIcon(owner, SAFARI)));
+        assert.ok(Option.isNone(yield* readMacAppIcon(owner, NOTES)));
+      }),
+    );
 
-          yield* keepMacAppIcon(owner, SAFARI, { standing: MAC_APP_ICON_STANDING.MISSING });
+    it.effect("each keep holds the account's icons for 30 days more", () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const { use } = yield* Redis;
 
-          assert.deepEqual(
-            standingOf(yield* readMacAppIcon(owner, SAFARI)),
-            Option.some({ standing: MAC_APP_ICON_STANDING.MISSING, iconPng: undefined }),
-          );
+        const keeps = [
+          keepMacAppIcon(owner, SAFARI, DRAWN),
+          keepMacAppIconUnlessMoved(owner, NOTES, UNHEARD, undefined),
+        ];
 
-          const db = yield* Database;
-          yield* db.delete(user).where(eq(user.id, owner));
-          assert.ok(Option.isNone(yield* readMacAppIcon(owner, SAFARI)));
-        }),
+        for (const keep of keeps) {
+          yield* keep;
+          const seconds = yield* iconsLastSeconds(owner);
+          assert.ok(seconds > MONTH_SECONDS - 60 && seconds <= MONTH_SECONDS, `${seconds}`);
+          yield* use((client) => client.expire(`mac-app-icon:${owner}`, 60));
+        }
+      }),
+    );
+
+    it.effect("a keep that expects what it found gives way to a newer answer", () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const first = yield* DateTime.nowAsDate;
+
+        yield* keepMacAppIconUnlessMoved(owner, SAFARI, MISSING, undefined);
+        yield* TestClock.adjust("1 second");
+        yield* keepMacAppIconUnlessMoved(owner, SAFARI, UNHEARD, undefined);
+        assert.deepEqual(
+          yield* readMacAppIcon(owner, SAFARI),
+          Option.some({ ...MISSING, readAt: first }),
+        );
+
+        const second = yield* DateTime.nowAsDate;
+        yield* keepMacAppIconUnlessMoved(owner, SAFARI, DRAWN, first);
+        yield* TestClock.adjust("1 second");
+        yield* keepMacAppIconUnlessMoved(owner, SAFARI, UNHEARD, first);
+        assert.deepEqual(
+          yield* readMacAppIcon(owner, SAFARI),
+          Option.some({ ...DRAWN, readAt: second }),
+        );
+      }),
+    );
+
+    it.effect("keeps an icon at the size limit whole, and refuses a larger one", () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const readAt = yield* DateTime.nowAsDate;
+        const largest = { ...DRAWN, iconPng: "A+/=".repeat(COMPUTER_BOUNDS.MAX_ICON_CHARS / 4) };
+
+        yield* keepMacAppIcon(owner, SAFARI, largest);
+
+        const refused = yield* Effect.exit(
+          keepMacAppIcon(owner, SAFARI, { ...DRAWN, iconPng: `${largest.iconPng}A` }),
+        );
+
+        assert.ok(Exit.isFailure(refused));
+        assert.deepEqual(yield* readMacAppIcon(owner, SAFARI), Option.some({ ...largest, readAt }));
+      }),
     );
   });
 
@@ -1810,6 +1867,11 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         });
 
         assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
+        assert.deepEqual(yield* listLiveActivityPhones(other), []);
+        assert.equal(
+          yield* readLiveActivityState({ userId: other, pushDeviceId: before.pushDeviceId }),
+          null,
+        );
       }),
     );
 
@@ -1830,6 +1892,9 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         yield* registerPushDevice(yield* memberDb(other), { ...phone, bundleId: BUNDLE_ID });
         assert.deepEqual(yield* listLiveActivityPhones(owner), []);
         assert.deepEqual(yield* listLiveActivityPhones(other), []);
+
+        yield* registerPushDevice(yield* memberDb(owner), { ...phone, bundleId: BUNDLE_ID });
+        assert.deepEqual(yield* listLiveActivityPhones(owner), []);
       }),
     );
   });

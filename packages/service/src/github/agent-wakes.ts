@@ -1455,7 +1455,6 @@ const notifyManagerOfRedPullRequest = (
       organizationId: owned.agent.organizationId,
       repository: wake.repository,
       number: pr.value.number,
-      managerAgentId: manager.id,
       at: new Date(yield* Clock.currentTimeMillis),
     };
 

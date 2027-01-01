@@ -1,124 +1,77 @@
-import { and, eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import {
-  MAC_APP_ICON_STANDING,
-  type MacAppIconStanding,
-  macAppIcon,
-} from "../schemas/mac-app-icon.js";
+import { COMPUTER_BOUNDS } from "@repo/features/machine-command-wire";
+import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import type { StoreFailure } from "../core/query.js";
+import { Redis, type RedisFailure } from "../core/redis.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 
-type IconEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+type IconEffect<A> = Effect.Effect<A, StoreFailure, Redis>;
 
-export type KeptMacAppIcon =
-  | {
-      readonly standing: typeof MAC_APP_ICON_STANDING.DRAWN;
-      readonly iconPng: string;
-      readonly readAt: Date;
-    }
-  | {
-      readonly standing: Exclude<MacAppIconStanding, typeof MAC_APP_ICON_STANDING.DRAWN>;
-      readonly readAt: Date;
-    };
+export const MAC_APP_ICON_STANDING = {
+  DRAWN: "drawn",
+  MISSING: "missing",
+  UNHEARD: "unheard",
+} as const;
 
-const KeySchema = Schema.Struct({ userId: Schema.String, app: Schema.String });
+const ICONS_KEPT = Duration.days(30);
 
-const StandingSchema = Schema.Literals(Object.values(MAC_APP_ICON_STANDING));
+const ReadAtSchema = Schema.DateFromMillis;
 
-const IconRowSchema = Schema.Struct({
-  ...KeySchema.fields,
-  standing: StandingSchema,
-  iconPng: Schema.NullOr(Schema.String),
-  now: Schema.Date,
-});
-
-const upsertIcon = SqlSchema.void({
-  Request: IconRowSchema,
-  execute: ({ userId, app, standing, iconPng, now }) =>
-    Database.use((db) =>
-      db
-        .insert(macAppIcon)
-        .values({ userId, app, standing, iconPng, readAt: now })
-        .onConflictDoUpdate({
-          target: [macAppIcon.userId, macAppIcon.app],
-          set: { standing, iconPng, readAt: now },
-        }),
-    ),
-});
-
-const insertIconIfNone = SqlSchema.void({
-  Request: IconRowSchema,
-  execute: ({ userId, app, standing, iconPng, now }) =>
-    Database.use((db) =>
-      db
-        .insert(macAppIcon)
-        .values({ userId, app, standing, iconPng, readAt: now })
-        .onConflictDoNothing({ target: [macAppIcon.userId, macAppIcon.app] }),
-    ),
-});
-
-const updateIconIfRead = SqlSchema.void({
-  Request: Schema.Struct({
-    ...IconRowSchema.fields,
-    readAt: Schema.Date,
+const KeptIconSchema = Schema.Union([
+  Schema.Struct({
+    standing: Schema.Literal(MAC_APP_ICON_STANDING.DRAWN),
+    iconPng: Schema.String.check(Schema.isMaxLength(COMPUTER_BOUNDS.MAX_ICON_CHARS)),
+    readAt: ReadAtSchema,
   }),
-  execute: ({ userId, app, standing, iconPng, readAt, now }) =>
-    Database.use((db) =>
-      db
-        .update(macAppIcon)
-        .set({ standing, iconPng, readAt: now })
-        .where(
-          and(
-            eq(macAppIcon.userId, userId),
-            eq(macAppIcon.app, app),
-            eq(macAppIcon.readAt, readAt),
-          ),
-        ),
-    ),
-});
-
-const findIcon = SqlSchema.findOneOption({
-  Request: KeySchema,
-  Result: Schema.Struct({
-    standing: StandingSchema,
-    iconPng: Schema.NullOr(Schema.String),
-    readAt: Schema.Date,
+  Schema.Struct({
+    standing: Schema.Literals([MAC_APP_ICON_STANDING.MISSING, MAC_APP_ICON_STANDING.UNHEARD]),
+    readAt: ReadAtSchema,
   }),
-  execute: ({ userId, app }) =>
-    Database.use((db) =>
-      db
-        .select({
-          standing: macAppIcon.standing,
-          iconPng: macAppIcon.iconPng,
-          readAt: macAppIcon.readAt,
-        })
-        .from(macAppIcon)
-        .where(and(eq(macAppIcon.userId, userId), eq(macAppIcon.app, app))),
-    ),
-});
+]);
 
-interface MacAppIconToKeep {
-  readonly standing: MacAppIconStanding;
-  readonly iconPng?: string;
-}
+export type KeptMacAppIcon = typeof KeptIconSchema.Type;
 
-function iconRowOf(
-  userId: string,
-  app: string,
-  { standing, iconPng }: MacAppIconToKeep,
-  now: Date,
-) {
-  const drawn = standing === MAC_APP_ICON_STANDING.DRAWN ? (iconPng ?? null) : null;
+type MacAppIconToKeep = KeptMacAppIcon extends infer Kept
+  ? Kept extends KeptMacAppIcon
+    ? Omit<Kept, "readAt">
+    : never
+  : never;
 
-  return { userId, app, standing, iconPng: drawn, now };
-}
+const encodeIcon = Schema.encodeEffect(KeptIconSchema);
+
+const decodeIcon = Schema.decodeUnknownEffect(KeptIconSchema);
+
+const iconsKey = (userId: string) => `mac-app-icon:${userId}`;
+
+const KEEP_UNLESS_MOVED = `
+local kept = redis.call("HGET", KEYS[1], ARGV[1])
+local readAt = kept and cjson.decode(kept).readAt or nil
+if readAt ~= tonumber(ARGV[2]) then return 0 end
+redis.call("HSET", KEYS[1], ARGV[1], ARGV[3])
+redis.call("EXPIRE", KEYS[1], ARGV[4])
+return 1
+`;
+
+const iconReadNow = (kept: MacAppIconToKeep) =>
+  Effect.flatMap(DateTime.nowAsDate, (readAt) => encodeIcon({ ...kept, readAt }));
 
 export function keepMacAppIcon(
   userId: string,
   app: string,
   kept: MacAppIconToKeep,
 ): IconEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => upsertIcon(iconRowOf(userId, app, kept, now)));
+  return Effect.gen(function* () {
+    const { use } = yield* Redis;
+    const icon = yield* iconReadNow(kept);
+    const key = iconsKey(userId);
+
+    yield* use((client) =>
+      client
+        .multi()
+        .hset(key, { [app]: icon })
+        .expire(key, Duration.toSeconds(ICONS_KEPT))
+        .exec(),
+    );
+  });
 }
 
 export function keepMacAppIconUnlessMoved(
@@ -127,12 +80,17 @@ export function keepMacAppIconUnlessMoved(
   kept: MacAppIconToKeep,
   found: Date | undefined,
 ): IconEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => {
-    const row = iconRowOf(userId, app, kept, now);
+  return Effect.gen(function* () {
+    const { use } = yield* Redis;
+    const icon = yield* iconReadNow(kept);
 
-    return found === undefined
-      ? insertIconIfNone(row)
-      : updateIconIfRead({ ...row, readAt: found });
+    yield* use((client) =>
+      client.eval(
+        KEEP_UNLESS_MOVED,
+        [iconsKey(userId)],
+        [app, found?.getTime() ?? "", JSON.stringify(icon), Duration.toSeconds(ICONS_KEPT)],
+      ),
+    );
   });
 }
 
@@ -140,17 +98,16 @@ export function readMacAppIcon(
   userId: string,
   app: string,
 ): IconEffect<Option.Option<KeptMacAppIcon>> {
-  return Effect.map(
-    findIcon({ userId, app }),
-    Option.map(({ standing, iconPng, readAt }): KeptMacAppIcon => {
-      if (standing === MAC_APP_ICON_STANDING.DRAWN && iconPng !== null)
-        return { standing, iconPng, readAt };
+  return Effect.gen(function* () {
+    const { use } = yield* Redis;
+    const kept = yield* use((client) => client.hget(iconsKey(userId), app));
 
-      return {
-        standing:
-          standing === MAC_APP_ICON_STANDING.DRAWN ? MAC_APP_ICON_STANDING.MISSING : standing,
-        readAt,
-      };
-    }),
-  );
+    return kept === null ? Option.none() : Option.some(yield* decodeIcon(kept));
+  });
+}
+
+export function forgetMacAppIcons({
+  userId,
+}: MemberDatabase): Effect.Effect<void, RedisFailure, Redis> {
+  return Redis.use(({ use }) => Effect.asVoid(use((client) => client.del(iconsKey(userId)))));
 }

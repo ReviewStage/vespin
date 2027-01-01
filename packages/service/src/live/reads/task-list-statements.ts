@@ -24,14 +24,7 @@ import { pinIsOn } from "@repo/database/models/user-pin-store";
 import { CHOSEN_SANDBOX_VCPUS } from "@repo/database/models/workspace-sandbox-size-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
 import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
-import {
-  agentRead,
-  conversations,
-  device,
-  follower,
-  readState,
-  userPin,
-} from "@repo/database/schemas";
+import { conversations, device, follower, readState, userPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentApproval } from "@repo/database/schemas/agent-approval";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
@@ -44,7 +37,6 @@ import {
   agentApprovalSync,
   agentMilestoneSync,
   agentPullRequestSync,
-  agentReadSync,
   agentSandboxSync,
   agentSync,
   automationRunSync,
@@ -368,7 +360,7 @@ export function agentsStatement(
         sandboxState: SANDBOX_STATE_OF_AGENT,
         bootPhase: sql<WireBootPhase | null>`case when ${AGENT_BOOT.PHASE} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${AGENT_BOOT.PHASE} end`,
         sandboxRunsUntil: SANDBOX_RUNS_UNTIL_OF_AGENT,
-        markedUnread: sql<boolean>`coalesce(${agentRead.markedUnread}, false)`,
+        markedUnread: sql<boolean>`coalesce(${readState.markedUnread}, false)`,
         notice: sql<
           AgentRow["notice"]
         >`case when ${agentTable.notice} ->> 'to' = ${userId} then ${agentTable.notice} end`,
@@ -376,7 +368,7 @@ export function agentsStatement(
       instants: {
         archivedAt: agentTable.archivedAt,
         pinnedAt: outerJoined(userPin.pinnedAt),
-        readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
+        readThrough: sql<Date>`coalesce(${readState.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
         createdAt: agentTable.createdAt,
         cancelRequestedAt: latest.cancelRequestedAt,
@@ -397,10 +389,7 @@ export function agentsStatement(
           userPin,
           and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.AGENT, agentTable.id)),
         )
-        .leftJoin(
-          agentRead,
-          and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
-        )
+        .leftJoin(readState, readersMarkOn({ userId }, READ_STATE_TARGET.AGENT, agentTable.id))
         .leftJoin(starter, eq(starter.id, agentTable.userId))
         .leftJoin(archiver, eq(archiver.id, sql`${agentTable.archivedBy} ->> 'userId'`))
         .leftJoin(conversations, eq(conversations.id, agentTable.conversationId))
@@ -474,7 +463,6 @@ export const TASK_LIST_READS = [
   followerSync,
   readStateSync,
   userPinSync,
-  agentReadSync,
   agentPullRequestSync,
   agentMilestoneSync,
   agentApprovalSync,

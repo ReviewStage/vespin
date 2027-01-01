@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gte, isNotNull, isNull, lt } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { and, asc, eq, gte, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { AgentWakeupStateSchema } from "../agent-wakeup-state.js";
 import { Database, type DatabaseServices, type QueryError } from "../core/query.js";
 import { findRowOption } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentWakeupTable } from "../schemas/agent-wakeup.js";
-import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
+import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "./task-stalls.js";
 
 type WakeupEffect<A> = Effect.Effect<A, QueryError | Schema.SchemaError, DatabaseServices>;
@@ -28,45 +28,54 @@ export interface OverdueAgentWakeup {
   readonly dueAt: Date;
 }
 
-const deleteOfAgent = SqlSchema.void({
+const NO_WAKEUP = { wakeupDueAt: null, wakeupState: null } as const;
+
+const WAKEUP_ID = sql<string>`${agentTable.wakeupState} ->> 'id'`;
+
+const bookedAs = (id: string): SQL | undefined =>
+  and(isNotNull(agentTable.wakeupDueAt), eq(WAKEUP_ID, id));
+
+const clearOfAgent = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String }),
   execute: ({ agentId }) =>
-    Database.use((db) => db.delete(agentWakeupTable).where(eq(agentWakeupTable.agentId, agentId))),
-});
-
-const insertWakeup = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String, at: Schema.Date, prompt: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ agentId, at, prompt }) =>
     Database.use((db) =>
       db
-        .insert(agentWakeupTable)
-        .values({ agentId, prompt, dueAt: at })
-        .returning({ id: agentWakeupTable.id }),
+        .update(agentTable)
+        .set(NO_WAKEUP)
+        .where(and(eq(agentTable.id, agentId), isNotNull(agentTable.wakeupDueAt))),
+    ),
+});
+
+const writeWakeup = SqlSchema.findOne({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    at: Schema.Date,
+    state: AgentWakeupStateSchema,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ agentId, at, state }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ wakeupDueAt: at, wakeupState: state })
+        .where(eq(agentTable.id, agentId))
+        .returning({ id: WAKEUP_ID }),
     ),
 });
 
 const readStanding = findRowOption({
   Request: Schema.Struct({ id: Schema.String }),
-  decode: { userId: Schema.String },
+  decode: { userId: Schema.String, state: AgentWakeupStateSchema },
   execute: ({ id }) =>
     Database.use((db) =>
       db
         .select({
-          id: agentWakeupTable.id,
-          agentId: agentWakeupTable.agentId,
+          agentId: agentTable.id,
           userId: agentTable.userId,
-          prompt: agentWakeupTable.prompt,
+          state: agentTable.wakeupState,
         })
-        .from(agentWakeupTable)
-        .innerJoin(agentTable, eq(agentTable.id, agentWakeupTable.agentId))
-        .where(
-          and(
-            eq(agentWakeupTable.id, id),
-            isNull(agentTable.archivedAt),
-            isNotNull(agentTable.userId),
-          ),
-        ),
+        .from(agentTable)
+        .where(and(bookedAs(id), isNull(agentTable.archivedAt), isNotNull(agentTable.userId))),
     ),
 });
 
@@ -76,31 +85,30 @@ const findOverdue = SqlSchema.findAll({
   execute: ({ dueSince, before, limit }) =>
     Database.use((db) =>
       db
-        .select({ id: agentWakeupTable.id, dueAt: agentWakeupTable.dueAt })
-        .from(agentWakeupTable)
-        .innerJoin(agentTable, eq(agentTable.id, agentWakeupTable.agentId))
+        .select({ id: WAKEUP_ID, dueAt: agentTable.wakeupDueAt })
+        .from(agentTable)
         .where(
           and(
-            gte(agentWakeupTable.dueAt, dueSince),
-            lt(agentWakeupTable.dueAt, before),
+            gte(agentTable.wakeupDueAt, dueSince),
+            lt(agentTable.wakeupDueAt, before),
             isNull(agentTable.archivedAt),
             isNotNull(agentTable.userId),
           ),
         )
-        .orderBy(asc(agentWakeupTable.dueAt))
+        .orderBy(asc(agentTable.wakeupDueAt))
         .limit(limit),
     ),
 });
 
-const readByAgent = SqlSchema.findOneOption({
+const readByAgent = findRowOption({
   Request: Schema.Struct({ agentId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String, prompt: Schema.String }),
+  decode: { state: AgentWakeupStateSchema },
   execute: ({ agentId }) =>
     Database.use((db) =>
       db
-        .select({ id: agentWakeupTable.id, prompt: agentWakeupTable.prompt })
-        .from(agentWakeupTable)
-        .where(eq(agentWakeupTable.agentId, agentId))
+        .select({ state: agentTable.wakeupState })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), isNotNull(agentTable.wakeupDueAt)))
         .limit(1),
     ),
 });
@@ -111,17 +119,17 @@ const readOfAgent = SqlSchema.findOneOption({
   execute: ({ agentId, dueSince }) =>
     Database.use((db) =>
       db
-        .select({ id: agentWakeupTable.id })
-        .from(agentWakeupTable)
-        .where(and(eq(agentWakeupTable.agentId, agentId), gte(agentWakeupTable.dueAt, dueSince)))
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), gte(agentTable.wakeupDueAt, dueSince)))
         .limit(1),
     ),
 });
 
-const deleteOne = SqlSchema.void({
+const clearOne = SqlSchema.void({
   Request: Schema.Struct({ id: Schema.String }),
   execute: ({ id }) =>
-    Database.use((db) => db.delete(agentWakeupTable).where(eq(agentWakeupTable.id, id))),
+    Database.use((db) => db.update(agentTable).set(NO_WAKEUP).where(bookedAs(id))),
 });
 
 const moveOne = SqlSchema.findOneOption({
@@ -130,28 +138,38 @@ const moveOne = SqlSchema.findOneOption({
   execute: ({ id, at }) =>
     Database.use((db) =>
       db
-        .update(agentWakeupTable)
-        .set({ id: randomUUID(), dueAt: at })
-        .where(eq(agentWakeupTable.id, id))
-        .returning({ id: agentWakeupTable.id }),
+        .update(agentTable)
+        .set({
+          wakeupDueAt: at,
+          wakeupState: sql`jsonb_set(${agentTable.wakeupState}, '{id}', to_jsonb(${randomUUID()}::text))`,
+        })
+        .where(bookedAs(id))
+        .returning({ id: WAKEUP_ID }),
     ),
 });
 
-export function bookAgentWakeup(agentId: string, wakeup: AgentWakeup): WakeupEffect<string> {
-  return transactionArmingDueChecks(
-    Effect.gen(function* () {
-      yield* deleteOfAgent({ agentId });
-      const { id } = Option.getOrThrow(yield* insertWakeup({ agentId, ...wakeup }));
-      yield* armDueCheck({ kind: DUE_CHECK_KIND.AGENT_WAKEUP, id, dueAt: wakeup.at.getTime() });
+export function bookAgentWakeup(
+  agentId: string,
+  { at, prompt }: AgentWakeup,
+): WakeupEffect<string> {
+  return Effect.gen(function* () {
+    const createdAt = yield* DateTime.nowAsDate;
 
-      return id;
-    }),
-  );
+    const { id } = yield* writeWakeup({
+      agentId,
+      at,
+      state: { id: randomUUID(), prompt, createdAt },
+    });
+
+    yield* armDueCheck({ kind: DUE_CHECK_KIND.AGENT_WAKEUP, id, dueAt: at.getTime() });
+
+    return id;
+  }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 }
 
 export function cancelAgentWakeup(agentId: string): WakeupEffect<void> {
   return Effect.andThen(
-    deleteOfAgent({ agentId }),
+    clearOfAgent({ agentId }),
     quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId),
   );
 }
@@ -163,8 +181,8 @@ export function cancelAgentWakeupMatching(
   return Effect.gen(function* () {
     const standing = yield* readByAgent({ agentId });
 
-    if (Option.isNone(standing) || !matches(standing.value.prompt)) return false;
-    yield* deleteOne({ id: standing.value.id });
+    if (Option.isNone(standing) || !matches(standing.value.state.prompt)) return false;
+    yield* clearOne({ id: standing.value.state.id });
     yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId);
 
     return true;
@@ -176,7 +194,10 @@ export function agentWakeupBooked(agentId: string, dueSince: Date): WakeupEffect
 }
 
 export function standingAgentWakeup(id: string): WakeupEffect<Option.Option<StandingAgentWakeup>> {
-  return readStanding({ id });
+  return Effect.map(
+    readStanding({ id }),
+    Option.map(({ agentId, userId, state }) => ({ id, agentId, userId, prompt: state.prompt })),
+  );
 }
 
 export function overdueAgentWakeups(
@@ -188,20 +209,18 @@ export function overdueAgentWakeups(
 }
 
 export function moveAgentWakeup(id: string, at: Date): WakeupEffect<void> {
-  return transactionArmingDueChecks(
-    Effect.gen(function* () {
-      const moved = yield* moveOne({ id, at });
+  return Effect.gen(function* () {
+    const moved = yield* moveOne({ id, at });
 
-      if (Option.isNone(moved)) return;
-      yield* armDueCheck({
-        kind: DUE_CHECK_KIND.AGENT_WAKEUP,
-        id: moved.value.id,
-        dueAt: at.getTime(),
-      });
-    }),
-  );
+    if (Option.isNone(moved)) return;
+    yield* armDueCheck({
+      kind: DUE_CHECK_KIND.AGENT_WAKEUP,
+      id: moved.value.id,
+      dueAt: at.getTime(),
+    });
+  });
 }
 
 export function deleteAgentWakeup(id: string): WakeupEffect<void> {
-  return deleteOne({ id });
+  return clearOne({ id });
 }

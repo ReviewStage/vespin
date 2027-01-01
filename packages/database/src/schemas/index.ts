@@ -1,5 +1,3 @@
-export * from "./account-allowed-command.js";
-
 export * from "./account-provider-key.js";
 
 export * from "./account-sound.js";
@@ -10,8 +8,6 @@ export * from "./agent-approval.js";
 
 export * from "./agent-browser-tab.js";
 
-export * from "./agent-desktop-driver.js";
-
 export * from "./agent-message-reaction.js";
 
 export * from "./agent-milestone.js";
@@ -19,10 +15,6 @@ export * from "./agent-milestone.js";
 export * from "./agent-pull-request.js";
 
 export * from "./agent-queue.js";
-
-export * from "./agent-read.js";
-
-export * from "./agent-recording-session.js";
 
 export * from "./agent-repository.js";
 
@@ -33,10 +25,6 @@ export * from "./agent-runner-record.js";
 export * from "./agent-sandbox.js";
 
 export * from "./agent-session-sandbox.js";
-
-export * from "./agent-viewer.js";
-
-export * from "./agent-wakeup.js";
 
 export * from "./attachment.js";
 
@@ -52,8 +40,6 @@ export * from "./chief-of-staff-round.js";
 
 export * from "./claude-session-segment.js";
 
-export * from "./comment-thread-read.js";
-
 export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";
@@ -68,11 +54,7 @@ export * from "./device.js";
 
 export * from "./device-agent.js";
 
-export * from "./device-login-limit.js";
-
 export * from "./follower.js";
-
-export * from "./github-approval-request.js";
 
 export * from "./github-connect-intent.js";
 
@@ -84,23 +66,15 @@ export * from "./github-personal-token.js";
 
 export * from "./github-pull-request-move.js";
 
-export * from "./github-rate-hold.js";
-
 export * from "./github-repository.js";
 
 export * from "./github-repository-read.js";
-
-export * from "./held-push.js";
-
-export * from "./host-pairing.js";
 
 export * from "./host-sandbox.js";
 
 export * from "./host-workspace-seed.js";
 
 export * from "./inbox.js";
-
-export * from "./inbox-item-read.js";
 
 export * from "./inbox-message.js";
 
@@ -115,10 +89,6 @@ export * from "./integration.js";
 export * from "./integration-installation.js";
 
 export * from "./later-item.js";
-
-export * from "./live-activity.js";
-
-export * from "./mac-app-icon.js";
 
 export * from "./machine-command.js";
 
@@ -142,15 +112,9 @@ export * from "./native-call-key.js";
 
 export * from "./origin.js";
 
-export * from "./preferences.js";
-
-export * from "./presence.js";
-
 export * from "./push-device.js";
 
 export * from "./read-state.js";
-
-export * from "./red-pull-request-notice.js";
 
 export * from "./runner-line.js";
 
@@ -163,8 +127,6 @@ export * from "./sandbox-pool.js";
 export * from "./sandbox-release-tombstone.js";
 
 export * from "./sandbox-terminal-lease.js";
-
-export * from "./session-claim.js";
 
 export * from "./slack-config-token.js";
 
@@ -183,8 +145,6 @@ export * from "./task-block.js";
 export * from "./task-page.js";
 
 export * from "./task-section.js";
-
-export * from "./thread-read.js";
 
 export * from "./usage.js";
 
@@ -207,8 +167,6 @@ export * from "./workspace-repository.js";
 export * from "./workspace-sandbox-provider.js";
 
 export * from "./workspace-sandbox-script.js";
-
-export * from "./workspace-sandbox-script-run.js";
 
 export * from "./workspace-seed.js";
 

@@ -22,6 +22,16 @@ const PersonalUserRowSchema = Schema.Struct({
   personal_user_id: Schema.NullOr(Schema.String),
 });
 
+const LastTaskNumberRowSchema = Schema.Struct({
+  name: Schema.String,
+  last_task_number: Schema.Number,
+});
+
+const ApprovalRequestRowSchema = Schema.Struct({
+  name: Schema.String,
+  github_approval_request: Schema.NullOr(Schema.Json),
+});
+
 const RefusalSchema = Schema.Struct({ body: Schema.Struct({ code: Schema.String }) });
 
 type OrganizationWriteBody = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
@@ -280,5 +290,110 @@ test("no organization call sets whose personal workspace one is, and none tells 
       assert.ok(body.includes(created.id), path);
       assert.ok(!body.includes("personalUserId") && !body.includes(owner.id), path);
     }
+  });
+});
+
+test("no organization call sets the last task number, and none tells a member", async () => {
+  await withOrganizationAuth(async ({ auth, readRows }) => {
+    const owner = await signUp(auth, "owner");
+    const headers = new Headers({ cookie: owner.cookie });
+    const spoofed = { lastTaskNumber: 4096 };
+
+    const lastTaskNumbers = Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) => sql`select name, last_task_number from organization`,
+    );
+
+    const created = await auth.api.createOrganization({
+      body: { name: "Acme", slug: "acme", userId: owner.id, ...spoofed },
+    });
+
+    assert.ok(created);
+    assert.ok(!("lastTaskNumber" in created));
+
+    const updated = await auth.api.updateOrganization({
+      headers,
+      body: { organizationId: created.id, data: { name: "Acme 2", ...spoofed } },
+    });
+
+    assert.ok(updated);
+    assert.ok(!("lastTaskNumber" in updated));
+
+    assert.deepEqual(await readRows(lastTaskNumbers, LastTaskNumberRowSchema), [
+      { name: "Acme 2", last_task_number: 0 },
+    ]);
+
+    const query = new URLSearchParams({ organizationId: created.id });
+
+    for (const path of ["/organization/list", `/organization/get-full-organization?${query}`]) {
+      const answer = await auth.handler(
+        new Request(`http://127.0.0.1/api/auth${path}`, { headers }),
+      );
+
+      const body = await answer.text();
+      assert.equal(answer.status, 200, path);
+      assert.ok(body.includes(created.id), path);
+      assert.ok(!body.includes("lastTaskNumber"), path);
+    }
+  });
+});
+
+test("no organization call sets a GitHub approval request, and none tells a member of one", async () => {
+  await withOrganizationAuth(async ({ auth, readRows }) => {
+    const owner = await signUp(auth, "owner");
+    const headers = new Headers({ cookie: owner.cookie });
+    const request = { requestedByUserId: "spoofed", requestedAt: "2026-12-31T12:00:00.000Z" };
+    const spoofed = { githubApprovalRequest: request };
+
+    const created = await auth.api.createOrganization({
+      body: { name: "Acme", slug: "acme", userId: owner.id, ...spoofed },
+    });
+
+    assert.ok(created);
+    await auth.api.updateOrganization({
+      headers,
+      body: { organizationId: created.id, data: { name: "Acme 2", ...spoofed } },
+    });
+
+    const stored = Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) => sql`select name, github_approval_request from organization`,
+    );
+
+    assert.deepEqual(await readRows(stored, ApprovalRequestRowSchema), [
+      { name: "Acme 2", github_approval_request: null },
+    ]);
+
+    await readRows(
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) =>
+          sql`update organization set github_approval_request = ${JSON.stringify(request)}::jsonb`,
+      ),
+      ApprovalRequestRowSchema,
+    );
+
+    const updated = await auth.api.updateOrganization({
+      headers,
+      body: { organizationId: created.id, data: { name: "Acme 3" } },
+    });
+
+    const query = new URLSearchParams({ organizationId: created.id });
+
+    const read = async (path: string) =>
+      (await auth.handler(new Request(`http://127.0.0.1/api/auth${path}`, { headers }))).text();
+
+    for (const answer of [
+      JSON.stringify(updated),
+      await read("/organization/list"),
+      await read(`/organization/get-full-organization?${query}`),
+    ]) {
+      assert.match(answer, /Acme 3/u);
+      assert.doesNotMatch(answer, /githubApprovalRequest|spoofed/u);
+    }
+
+    assert.deepEqual(await readRows(stored, ApprovalRequestRowSchema), [
+      { name: "Acme 3", github_approval_request: request },
+    ]);
   });
 });

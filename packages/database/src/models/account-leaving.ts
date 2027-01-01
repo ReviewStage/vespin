@@ -13,10 +13,12 @@ import { task } from "../schemas/task.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { deletingCommentThreads, threadsOnTasks } from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { deleteFollowers } from "./follower-rows.js";
+import { deletingInboxItems, inboxItemsOfTasks } from "./inbox-item-delete.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
-import { deleteReadStateForTargets } from "./read-state.js";
+import { deleteReadStateForAgents, deleteReadStateForTargets } from "./read-state.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { deletePinsOn } from "./user-pin-store.js";
 
@@ -123,13 +125,17 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
       const taskIds = idsOf(yield* findPrivateTasks(managerIds));
       const found = yield* findConversations({ userId, managerIds, taskIds });
       const agentIds = found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId]));
-      yield* deleteTasks(taskIds);
+      yield* deletingCommentThreads(
+        threadsOnTasks(taskIds),
+        deletingInboxItems(inboxItemsOfTasks(taskIds), deleteTasks(taskIds)),
+      );
       yield* deleteConversations(idsOf(found));
       yield* deleteSectionEntries({ taskIds, agentIds });
       yield* deleteFollowers({ taskIds, agentIds });
       yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
       yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, taskIds);
+      yield* deleteReadStateForAgents(agentIds);
     }),
   );
 }

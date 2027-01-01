@@ -103,6 +103,7 @@ import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration
 import { useKept } from "./kept.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
+import { ManagerChatIntro } from "./manager-chat-intro.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -1854,6 +1855,7 @@ interface RowDrawing {
   readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   readonly onEndPress?: ((press: EndPress) => void) | undefined;
+  readonly onEditInstructions?: (() => void) | undefined;
   readonly onOpenPullRequest?: ((item: PullRequestItem) => void) | undefined;
   readonly pullRequestActs?: ((item: PullRequestItem) => readonly PullRequestAct[]) | undefined;
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
@@ -2853,6 +2855,17 @@ function RowBody({
       );
     case TRANSCRIPT_ITEM.GAP:
       return <GapRow item={item} />;
+    case TRANSCRIPT_ITEM.INTRO:
+      return (
+        <View style={[styles.row, { paddingTop: SPACE.S6 }]}>
+          <ManagerChatIntro
+            name={item.name}
+            face={drawing.channel?.manager}
+            chief={item.chief}
+            onEdit={drawing.onEditInstructions}
+          />
+        </View>
+      );
     case TRANSCRIPT_ITEM.NOTICE:
       return (
         <View style={[styles.row, inset(item.depth), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}>

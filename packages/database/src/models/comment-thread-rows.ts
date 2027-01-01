@@ -20,8 +20,8 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
+import { readState } from "../schemas/read-state.js";
 import { InstantColumnSchema } from "./columns.js";
 import { READER_MARKED_UNREAD, READER_READ_THROUGH, readerMarkOn } from "./comment-thread-reads.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -206,7 +206,7 @@ export const findThreads = SqlSchema.findAll({
           : db
               .select({ ...THREAD_COLUMNS, ...READER_MARK_COLUMNS })
               .from(descriptionCommentThread)
-              .leftJoin(commentThreadRead, readerMarkOn(readerId));
+              .leftJoin(readState, readerMarkOn(readerId));
 
       return threads
         .where(

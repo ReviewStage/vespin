@@ -1,5 +1,4 @@
 import {
-  bigint,
   boolean,
   index,
   integer,
@@ -9,6 +8,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { GithubApprovalRequestJson } from "../github-approval-request-json.js";
 import type {
   MemberPreferencesJson,
   OrganizationSettingsJson,
@@ -292,13 +292,6 @@ export const oauthClientAssertion = pgTable("oauth_client_assertion", {
   expiresAt: timestamptz("expires_at").notNull(),
 });
 
-export const rateLimit = pgTable("rate_limit", {
-  id: text("id").primaryKey(),
-  key: text("key").notNull().unique(),
-  count: integer("count").notNull(),
-  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
-});
-
 export const organization = pgTable("organization", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -310,6 +303,8 @@ export const organization = pgTable("organization", {
   personalUserId: text("personal_user_id")
     .unique()
     .references(() => user.id, { onDelete: "set null" }),
+  lastTaskNumber: integer("last_task_number").notNull().default(0),
+  githubApprovalRequest: jsonb("github_approval_request").$type<GithubApprovalRequestJson | null>(),
 });
 
 export const member = pgTable(

@@ -10,7 +10,6 @@ import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { member as memberTable, user } from "../../schemas/auth.js";
-import { accountPreference } from "../../schemas/preferences.js";
 import {
   getTestDB,
   joinWorkspace,
@@ -56,36 +55,44 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
     }),
   );
 
-  it.effect("are taken from the account's own row when it is the member's first workspace", () =>
-    Effect.gen(function* () {
-      const member = yield* openAccount;
-      yield* Database.use((db) =>
-        db.insert(accountPreference).values({
-          userId: member,
-          agentModel: OPUS.model,
-          agentEffort: OPUS.effort,
-          workingStyle: WORKING_STYLE.BALANCED,
-        }),
-      );
+  it.effect(
+    "are taken from the account's own preferences when it is the member's first workspace",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* openAccount;
+        yield* Database.use((db) =>
+          db
+            .update(user)
+            .set({
+              preferences: {
+                agentModel: OPUS.model,
+                agentEffort: OPUS.effort,
+                workingStyle: WORKING_STYLE.BALANCED,
+              },
+            })
+            .where(eq(user.id, member)),
+        );
 
-      const first = yield* openWorkspace(member);
-      const joined = yield* readMemberPreferences(yield* memberDb(member), first);
+        const first = yield* openWorkspace(member);
+        const joined = yield* readMemberPreferences(yield* memberDb(member), first);
 
-      expect(joined?.agent).toEqual(OPUS);
-      expect(joined?.preferences.workingStyle).toBe(WORKING_STYLE.BALANCED);
-    }),
+        expect(joined?.agent).toEqual(OPUS);
+        expect(joined?.preferences.workingStyle).toBe(WORKING_STYLE.BALANCED);
+
+        const stranger = yield* openAccount;
+        const theirs = yield* openWorkspace(stranger);
+
+        expect(yield* readMemberPreferences(yield* memberDb(stranger), theirs)).toBeUndefined();
+      }),
   );
 
   it.effect("are taken from the account's own JSON over its row, and nothing else of it", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
       const db = yield* Database;
-      yield* db.insert(accountPreference).values({
-        userId: member,
-        agentModel: "anthropic/claude-sonnet-5.6",
-        agentEffort: "low",
-        workingStyle: WORKING_STYLE.BALANCED,
-      });
+      const client = yield* SqlClient.SqlClient;
+      yield* client`insert into account_preference (user_id, agent_model, agent_effort, working_style)
+        values (${member}, 'anthropic/claude-sonnet-5.6', 'low', ${WORKING_STYLE.BALANCED})`;
       yield* db
         .update(user)
         .set({
@@ -108,6 +115,12 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
     () =>
       Effect.gen(function* () {
         const member = yield* openAccount;
+        yield* Database.use((db) =>
+          db
+            .update(user)
+            .set({ preferences: { viewChoices: { account: {} } } })
+            .where(eq(user.id, member)),
+        );
         const first = yield* openWorkspace(member);
 
         expect(yield* readMemberPreferences(yield* memberDb(member), first)).toBeUndefined();

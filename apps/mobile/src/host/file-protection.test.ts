@@ -1,5 +1,6 @@
 import { PRODUCT_KEPT_OPENED } from "@repo/features/analytics";
 import {
+  type AccountDatabase,
   KEPT_KINDS,
   type KeptCollectionsDatabase,
   type KeptWordsDatabase,
@@ -26,6 +27,15 @@ function protectedDriver(collectionsOpen: () => Promise<KeptCollectionsDatabase>
           steps.push("collections opening");
 
           return collectionsOpen();
+        },
+      },
+      account: {
+        chosen: async () => false,
+        open: async () => {
+          steps.push("account opened");
+
+          // SAFETY: the wrapper hands the opened database back untouched, so no method of it is read.
+          return {} as AccountDatabase;
         },
       },
       words: async () => {
@@ -62,6 +72,7 @@ it("protects each kept store's files once, when the app is idle after its open",
   const { driver, steps, settle } = protectedDriver(async () => ({}) as KeptCollectionsDatabase);
 
   await driver.collections?.open(FILE);
+  await driver.account?.open(FILE);
   await driver.words?.(FILE);
   settle();
 
@@ -69,8 +80,12 @@ it("protects each kept store's files once, when the app is idle after its open",
     `began ${FILE}`,
     "collections opening",
     `told ${PRODUCT_KEPT_OPENED.OPENED}`,
+    `began ${FILE}`,
+    "account opened",
+    `told ${PRODUCT_KEPT_OPENED.OPENED}`,
     "words opened",
     "idle",
+    PLACE,
     PLACE,
     PLACE,
   ]);

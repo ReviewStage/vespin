@@ -27,12 +27,17 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import {
+  deletingCommentThreads,
+  threadsOnInboxMessage,
+} from "@repo/database/models/comment-thread-delete";
+import {
   armDueCheck,
   DUE_CHECK_KIND,
   transactionArmingDueChecks,
 } from "@repo/database/models/due-checks";
 import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
 import { AGENT_HOME_REPOSITORY } from "@repo/database/models/home-repository";
+import { deletingInboxItems } from "@repo/database/models/inbox-item-delete";
 import {
   dropInboxMessageVersion,
   keepInboxMessageVersions,
@@ -49,7 +54,12 @@ import {
   quietTaskChecksTried,
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
-import { ASK_MARK, markAsksInThreads } from "@repo/database/models/thread-reads";
+import {
+  ASK_MARK,
+  markAsksInThreads,
+  threadMark,
+  threadMarkIs,
+} from "@repo/database/models/thread-reads";
 import {
   agentReachableBy,
   agentReadableBy,
@@ -59,19 +69,19 @@ import {
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { READ_STATE_TARGET, type ReadStateTargetKind } from "@repo/database/read-state-vocabulary";
 import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment, servedColumns } from "@repo/database/schemas/attachment";
 import { member, oauthClient, organization, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
+import { readState } from "@repo/database/schemas/read-state";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
-import { threadRead } from "@repo/database/schemas/thread-read";
 import {
   CLOSE_NOTICE,
   type CloseNotice,
@@ -81,16 +91,14 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
   attachmentSync,
-  inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
   memberSync,
+  readStateSync,
   taskSync,
-  threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import {
   AGENT_KIND,
@@ -416,19 +424,21 @@ const ITEM_UPDATED_AT = sql`${ITEM_TABLE}.${sql.identifier(inboxItem.updatedAt.n
 const ITEM_READ_THROUGH = sql`${ITEM_TABLE}.${sql.identifier(inboxItem.readThrough.name)}`;
 
 const READ = {
-  itemId: qualified(inboxItemRead, inboxItemRead.itemId),
-  userId: qualified(inboxItemRead, inboxItemRead.userId),
-  readThrough: qualified(inboxItemRead, inboxItemRead.readThrough),
-  markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
+  userId: qualified(readState, readState.userId),
+  targetKind: qualified(readState, readState.targetKind),
+  targetId: qualified(readState, readState.targetId),
+  scopeId: qualified(readState, readState.scopeId),
+  readThrough: qualified(readState, readState.readThrough),
+  markedUnread: qualified(readState, readState.markedUnread),
 };
 
 const THREAD_MARK = {
-  userId: qualified(threadRead, threadRead.userId),
-  agentId: qualified(threadRead, threadRead.agentId),
-  threadKind: qualified(threadRead, threadRead.threadKind),
-  threadId: qualified(threadRead, threadRead.threadId),
-  readThrough: qualified(threadRead, threadRead.readThrough),
-  markedUnread: qualified(threadRead, threadRead.markedUnread),
+  userId: qualified(threadMark, threadMark.userId),
+  targetKind: qualified(threadMark, threadMark.targetKind),
+  targetId: qualified(threadMark, threadMark.targetId),
+  scopeId: qualified(threadMark, threadMark.scopeId),
+  readThrough: qualified(threadMark, threadMark.readThrough),
+  markedUnread: qualified(threadMark, threadMark.markedUnread),
 };
 
 const ASKED_TABLE = alias(inboxMessage, "asked_message");
@@ -459,16 +469,19 @@ function ownMark(readerId: string): SQL {
     left join ${FROM_ASKED} on ${IS_ASKED}
     left join lateral (
       select ${THREAD_MARK.readThrough}, ${THREAD_MARK.markedUnread}
-      from ${threadRead}
-      where ${THREAD_MARK.userId} = ${readerId}
-        and ${THREAD_MARK.agentId} = ${ASKED.agentId}
-        and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
-        and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+      from ${readState} as ${threadMark}
+      where ${threadMarkIs(THREAD_MARK, {
+        userId: readerId,
+        agentId: ASKED.agentId,
+        threadId: sql`coalesce(${ASKED.threadRoot}, ${ASKED.id})`,
+      })}
       ${KEPT_FROM_FLATTENING_TO_A_JOIN}
-    ) as ${threadRead} on true
-    left join ${inboxItemRead} on ${ASKED.id} is null
-      and ${READ.itemId} = ${ITEM_ID}
+    ) as ${threadMark} on true
+    left join ${readState} on ${ASKED.id} is null
       and ${READ.userId} = ${readerId}
+      and ${READ.targetKind} = ${READ_STATE_TARGET.INBOX_ITEM}
+      and ${READ.targetId} = ${ITEM_ID}::text
+      and ${READ.scopeId} = ''
   ) as own_mark`;
 }
 
@@ -1181,7 +1194,9 @@ function deleteMessage(target: {
   return Effect.andThen(
     Effect.andThen(
       deleteThreadMessageQuotes(target),
-      deletingAttachments(deleteMessageRow(target)),
+      deletingAttachments(
+        deletingCommentThreads(threadsOnInboxMessage(target), deleteMessageRow(target)),
+      ),
     ),
     rereadLastWriter({ itemId: target.itemId }),
   );
@@ -2319,8 +2334,12 @@ function stampsAndItemsOf(
   return { stamps, ...itemsLiveStatements(reader, whole) };
 }
 
+export function markedThreadIds(moved: SyncMoved): readonly string[] {
+  return moved.keys(readStateSync, readState.scopeId).filter((id) => id !== "");
+}
+
 function threadMarkedItems(moved: SyncMoved): SQL | undefined {
-  const threads = moved.keys(threadReadSync, threadRead.threadId);
+  const threads = markedThreadIds(moved);
 
   if (threads.length === 0) return undefined;
 
@@ -2331,7 +2350,7 @@ function threadMarkedItems(moved: SyncMoved): SQL | undefined {
       .from(inboxMessage)
       .where(
         and(
-          liveKeysIn(inboxMessage.agentId, moved.keys(threadReadSync, threadRead.agentId)),
+          liveKeysIn(inboxMessage.agentId, moved.keys(readStateSync, readState.targetId)),
           or(
             liveKeysIn(inboxMessage.chatId, threads),
             liveKeysIn(inboxMessage.threadRoot, threads),
@@ -2355,7 +2374,7 @@ function remindedItems(moved: SyncMoved): SQL | undefined {
   );
 }
 
-const ITEM_NAMERS = [inboxMessageSync, inboxItemReadSync, attachmentSync, taskSync, agentSync];
+const ITEM_NAMERS = [inboxMessageSync, readStateSync, attachmentSync, taskSync, agentSync];
 
 function movedItems(moved: SyncMoved): SQL {
   const members = moved.keys(userSync, user.id);
@@ -2594,7 +2613,6 @@ function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonl
 function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
   const messages = moved.keys(inboxMessageSync, inboxMessage.id);
   const files = moved.keys(attachmentSync, attachment.id);
-  const marks = moved.keys(inboxItemReadSync, inboxItemRead.id);
   const members = moved.topics(memberSync, TOPIC.ACCOUNT);
 
   const assigned =
@@ -2632,7 +2650,7 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
       liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
       itemsOf(inboxMessage.itemId, inboxMessage, inboxMessage.id, messages),
       itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
-      itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
+      liveKeysIn(inboxItem.id, moved.keys(readStateSync, readState.targetId)),
       remindedItems(moved),
       threadMarkedItems(moved),
       liveKeysIn(inboxItem.addresseeId, members),
@@ -2824,11 +2842,24 @@ function excluded(column: AnyPgColumn): SQL {
 }
 
 const READ_ON = {
-  readThrough: sql`greatest(${inboxItemRead.readThrough}, ${excluded(inboxItemRead.readThrough)})`,
+  readThrough: sql`greatest(${readState.readThrough}, ${excluded(readState.readThrough)})`,
   markedUnread: false,
 };
 
-const READ_MOVES = sql`${inboxItemRead.markedUnread} or ${inboxItemRead.readThrough} is null or ${inboxItemRead.readThrough} < ${excluded(inboxItemRead.readThrough)}`;
+const READ_MOVES = sql`${readState.markedUnread} or ${readState.readThrough} is null or ${readState.readThrough} < ${excluded(readState.readThrough)}`;
+
+const MARK_KEY = [readState.userId, readState.targetKind, readState.targetId, readState.scopeId];
+
+function itemMarkKey({ userId }: MemberDatabase) {
+  return {
+    userId: sql<string>`${userId}::text`.as(readState.userId.name),
+    targetKind: sql<ReadStateTargetKind>`${READ_STATE_TARGET.INBOX_ITEM}::text`.as(
+      readState.targetKind.name,
+    ),
+    targetId: sql<string>`${inboxItem.id}::text`.as(readState.targetId.name),
+    scopeId: sql<string>`''`.as(readState.scopeId.name),
+  };
+}
 
 const ReaderItemSchema = Schema.Struct({ db: MemberDatabaseSchema, itemId: Schema.String });
 
@@ -2840,24 +2871,23 @@ const upsertRead = SqlSchema.findOneOption({
   execute: ({ db, itemId }) =>
     Database.use((store) =>
       store
-        .insert(inboxItemRead)
+        .insert(readState)
         .select(
           db.selectInboxItems(
             {
-              itemId: inboxItem.id,
-              userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
+              ...itemMarkKey(db),
               readThrough: inboxItem.updatedAt,
-              markedUnread: sql<boolean>`false`.as(inboxItemRead.markedUnread.name),
+              markedUnread: sql<boolean>`false`.as(readState.markedUnread.name),
             },
             and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          target: MARK_KEY,
           set: READ_ON,
           setWhere: READ_MOVES,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: readState.targetId, txid: CURRENT_TXID }),
     ),
 });
 
@@ -2867,23 +2897,22 @@ const upsertUnread = SqlSchema.findOneOption({
   execute: ({ db, itemId }) =>
     Database.use((store) =>
       store
-        .insert(inboxItemRead)
+        .insert(readState)
         .select(
           db.selectInboxItems(
             {
-              itemId: inboxItem.id,
-              userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
-              markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
+              ...itemMarkKey(db),
+              markedUnread: sql<boolean>`true`.as(readState.markedUnread.name),
             },
             and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          target: MARK_KEY,
           set: { markedUnread: true },
-          setWhere: sql`not ${inboxItemRead.markedUnread}`,
+          setWhere: sql`not ${readState.markedUnread}`,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: readState.targetId, txid: CURRENT_TXID }),
     ),
 });
 
@@ -2893,23 +2922,22 @@ const upsertSeen = SqlSchema.findOneOption({
   execute: ({ db, itemId }) =>
     Database.use((store) =>
       store
-        .insert(inboxItemRead)
+        .insert(readState)
         .select(
           db.selectInboxItems(
             {
-              itemId: inboxItem.id,
-              userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
+              ...itemMarkKey(db),
               readThrough: inboxItem.updatedAt,
             },
             and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          target: MARK_KEY,
           set: { readThrough: READ_ON.readThrough },
-          setWhere: sql`${inboxItemRead.readThrough} is null or ${inboxItemRead.readThrough} < ${excluded(inboxItemRead.readThrough)}`,
+          setWhere: sql`${readState.readThrough} is null or ${readState.readThrough} < ${excluded(readState.readThrough)}`,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: readState.targetId, txid: CURRENT_TXID }),
     ),
 });
 
@@ -2938,26 +2966,25 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
   execute: ({ db, itemId, through }) =>
     Database.use((store) =>
       store
-        .insert(inboxItemRead)
+        .insert(readState)
         .select(
           db.selectInboxItems(
             {
-              itemId: inboxItem.id,
-              userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
+              ...itemMarkKey(db),
               readThrough: sql<Date>`${through.toISOString()}::timestamptz`.as(
-                inboxItemRead.readThrough.name,
+                readState.readThrough.name,
               ),
-              markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
+              markedUnread: sql<boolean>`true`.as(readState.markedUnread.name),
             },
             and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
-          set: { readThrough: excluded(inboxItemRead.readThrough), markedUnread: true },
-          setWhere: sql`not ${inboxItemRead.markedUnread} or ${inboxItemRead.readThrough} is distinct from ${excluded(inboxItemRead.readThrough)}`,
+          target: MARK_KEY,
+          set: { readThrough: excluded(readState.readThrough), markedUnread: true },
+          setWhere: sql`not ${readState.markedUnread} or ${readState.readThrough} is distinct from ${excluded(readState.readThrough)}`,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: readState.targetId, txid: CURRENT_TXID }),
     ),
 });
 
@@ -3011,14 +3038,13 @@ const upsertAllRead = SqlSchema.findAll({
   execute: ({ db, workspaceId }) =>
     Database.use((store) =>
       store
-        .insert(inboxItemRead)
+        .insert(readState)
         .select(
           db.selectInboxItems(
             {
-              itemId: inboxItem.id,
-              userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
+              ...itemMarkKey(db),
               readThrough: inboxItem.updatedAt,
-              markedUnread: sql<boolean>`false`.as(inboxItemRead.markedUnread.name),
+              markedUnread: sql<boolean>`false`.as(readState.markedUnread.name),
             },
             and(
               workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
@@ -3028,11 +3054,11 @@ const upsertAllRead = SqlSchema.findAll({
           ),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          target: MARK_KEY,
           set: READ_ON,
           setWhere: READ_MOVES,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: readState.targetId, txid: CURRENT_TXID }),
     ),
 });
 
@@ -5958,7 +5984,15 @@ export function withdrawInboxThread(
       ? Effect.void
       : Effect.andThen(
           deleteThreadMessageQuotes({ itemId, clientKey }),
-          deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+          deletingAttachments(
+            deletingCommentThreads(
+              threadsOnInboxMessage({ itemId, clientKey }),
+              deletingInboxItems(
+                eq(inboxItem.id, itemId),
+                deleteStartedItem({ itemId, clientKey }),
+              ),
+            ),
+          ),
         ),
   );
 }

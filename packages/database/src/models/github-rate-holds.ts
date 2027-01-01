@@ -1,81 +1,41 @@
-import { and, eq, lte, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRow, findRowOption, type RowOf } from "../core/rows.js";
-import { githubRateHold } from "../schemas/github-rate-hold.js";
+import { Effect } from "effect";
+import { Redis, type RedisFailure } from "../core/redis.js";
 
-type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+type HoldEffect<A> = Effect.Effect<A, RedisFailure, Redis>;
 
-export type GitHubRateHold = RowOf<typeof findHold>;
+export interface GitHubRateHold {
+  readonly heldUntil: Date;
+  readonly strikes: number;
+}
 
-const HOLD_COLUMNS = { heldUntil: githubRateHold.heldUntil, strikes: githubRateHold.strikes };
+const keyOf = (identity: string) => `github-rate-hold:${identity}`;
 
-const findHold = findRowOption({
-  Request: Schema.String,
-  execute: (identity) =>
-    Database.use((db) =>
-      db
-        .select(HOLD_COLUMNS)
-        .from(githubRateHold)
-        .where(eq(githubRateHold.identity, identity))
-        .limit(1),
-    ),
-});
+const HOLD_SCRIPT = `
+local now = tonumber(ARGV[1])
+local held = redis.call("HMGET", KEYS[1], "heldUntil", "strikes")
+local heldUntil = tonumber(held[1] or 0)
+local strikes = tonumber(held[2] or 0)
+if heldUntil <= now then strikes = strikes + 1 end
+local wait = tonumber(ARGV[2 + math.min(strikes, #ARGV - 2)])
+heldUntil = math.max(heldUntil, now + wait)
+redis.call("HSET", KEYS[1], "heldUntil", heldUntil, "strikes", strikes)
+redis.call("PEXPIREAT", KEYS[1], heldUntil + tonumber(ARGV[2]))
+return {heldUntil, strikes}
+`;
 
-const upsertHold = findRow({
-  Request: Schema.Struct({
-    identity: Schema.String,
-    now: Schema.Date,
-    waits: Schema.NonEmptyArray(Schema.Int),
-    forgottenBefore: Schema.Date,
-  }),
-  execute: ({ identity, now, waits, forgottenBefore }) => {
-    const at = sql`${now.toISOString()}::timestamptz`;
-    const forgotten = sql`${forgottenBefore.toISOString()}::timestamptz`;
-    const strikes = sql`(case when ${githubRateHold.heldUntil} > ${at} then ${githubRateHold.strikes} when ${githubRateHold.heldUntil} < ${forgotten} then 1 else ${githubRateHold.strikes} + 1 end)`;
-
-    const table = sql`(array[${sql.join(
-      waits.map((wait) => sql`${wait}`),
-      sql`, `,
-    )}]::bigint[])`;
-
-    const wait = sql`${table}[least(${strikes}, cardinality(${table}))]`;
-
-    return Database.use((db) =>
-      db
-        .insert(githubRateHold)
-        .values({
-          identity,
-          heldUntil: new Date(now.getTime() + waits[0]),
-          strikes: 1,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: githubRateHold.identity,
-          set: {
-            strikes,
-            heldUntil: sql`greatest(${githubRateHold.heldUntil}, ${at} + ${wait} * interval '1 millisecond')`,
-            updatedAt: now,
-          },
-        })
-        .returning(HOLD_COLUMNS),
-    );
-  },
-});
-
-const deleteLifted = SqlSchema.void({
-  Request: Schema.Struct({ identity: Schema.String, now: Schema.Date }),
-  execute: ({ identity, now }) =>
-    Database.use((db) =>
-      db
-        .delete(githubRateHold)
-        .where(and(eq(githubRateHold.identity, identity), lte(githubRateHold.heldUntil, now))),
-    ),
-});
+const LIFT_SCRIPT = `
+local heldUntil = redis.call("HGET", KEYS[1], "heldUntil")
+if heldUntil and tonumber(heldUntil) <= tonumber(ARGV[1]) then redis.call("DEL", KEYS[1]) end
+`;
 
 export function readGitHubRateHold(identity: string): HoldEffect<GitHubRateHold | undefined> {
-  return Effect.map(findHold(identity), Option.getOrUndefined);
+  return Effect.flatMap(Redis, ({ use }) =>
+    Effect.map(
+      use((client) => client.hgetall<{ heldUntil: number; strikes: number }>(keyOf(identity))),
+      (held) =>
+        held === null ? undefined : { heldUntil: new Date(held.heldUntil), strikes: held.strikes },
+    ),
+  );
 }
 
 export function holdGitHubIdentity(
@@ -84,11 +44,26 @@ export function holdGitHubIdentity(
   waits: readonly [number, ...number[]],
   forgottenBefore: Date,
 ): HoldEffect<GitHubRateHold> {
-  return upsertHold({ identity, now, waits, forgottenBefore }).pipe(
-    Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
+  const rememberedFor = now.getTime() - forgottenBefore.getTime();
+
+  return Effect.flatMap(Redis, ({ use }) =>
+    Effect.map(
+      use((client) =>
+        client
+          .createScript<[heldUntil: number, strikes: number]>(HOLD_SCRIPT)
+          .exec([keyOf(identity)], [now.getTime(), rememberedFor, ...waits].map(String)),
+      ),
+      ([heldUntil, strikes]) => ({ heldUntil: new Date(heldUntil), strikes }),
+    ),
   );
 }
 
 export function liftGitHubRateHold(identity: string, now: Date): HoldEffect<void> {
-  return deleteLifted({ identity, now });
+  return Effect.flatMap(Redis, ({ use }) =>
+    Effect.asVoid(
+      use((client) =>
+        client.createScript(LIFT_SCRIPT).exec([keyOf(identity)], [String(now.getTime())]),
+      ),
+    ),
+  );
 }
