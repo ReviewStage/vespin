@@ -11,7 +11,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { actFailureWords } from "../act.js";
-import { sandboxSizeQuery, useChooseSandboxSize } from "../workspace-sandbox-size.js";
+import { sandboxSizeReadQuery, useChooseSandboxSize } from "../workspace-sandbox-size.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { chipWhere, useWordsWorkspace } from "./use-link-standing.js";
 
@@ -31,7 +31,7 @@ export function OutOfMemoryOffer({ outOfMemory }: { outOfMemory: OutOfMemory }):
 
   const manages = workspace !== undefined && managesWorkspace(workspace);
   const workspaceId = workspace?.id ?? "";
-  const { data: size } = useQuery({ ...sandboxSizeQuery(workspaceId), enabled: manages });
+  const { data: size } = useQuery({ ...sandboxSizeReadQuery(workspaceId), enabled: manages });
   const choose = useChooseSandboxSize(workspaceId);
 
   if (!manages || size === undefined || !sandboxSizable(size)) return null;

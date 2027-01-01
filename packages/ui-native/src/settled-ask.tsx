@@ -24,6 +24,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
+import { linkLabels } from "@repo/features/mention-link";
 import { storedTitle } from "@repo/features/plain-words";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
@@ -39,6 +40,7 @@ import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
+import type { RowMedia } from "./thread-media-model.js";
 import type { ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
@@ -136,6 +138,20 @@ export function cardChoice(option: InboxOption, doors: OptionMediaDoors): Choice
   const media = knownOptionMedia(option).map((piece) => cardMedia(piece, doors));
 
   return { label: option.label, detail: option.detail, media };
+}
+
+export function optionMedia(ask: InboxKnownAsk, doors: OptionMediaDoors): readonly RowMedia[] {
+  if (ask.type !== INBOX_ASK.DECIDE) return [];
+
+  return ask.options.flatMap((option) =>
+    knownOptionMedia(option)
+      .map((piece) => cardMedia(piece, doors))
+      .flatMap(({ kind, source, title, caption }): readonly RowMedia[] =>
+        kind === CHOICE_MEDIA.PICTURE || kind === CHOICE_MEDIA.VIDEO
+          ? [{ kind, source, name: title, caption, by: linkLabels(option.label) }]
+          : [],
+      ),
+  );
 }
 
 export function cardFields(
@@ -277,12 +293,16 @@ export function chatAnswerParts(
   answer: ChatAnswerShown,
   links: Pick<OptionMediaDoors, "repository" | "openLink">,
   doors?: OptionMediaDoors | undefined,
-): Pick<ThreadMessage, "stamp" | "answered" | "values"> {
+): Pick<ThreadMessage, "stamp" | "answered" | "answeredMedia" | "values"> {
   const { ask } = answer;
 
   return {
     stamp: answer.stamp,
     values: answer.values,
+    answeredMedia:
+      ask === undefined || ask.folded || doors === undefined
+        ? undefined
+        : optionMedia(ask.ask, doors),
     answered:
       ask === undefined ? undefined : (
         <SettledAskCard

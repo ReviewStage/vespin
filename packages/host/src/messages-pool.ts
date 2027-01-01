@@ -40,7 +40,7 @@ import {
   Scope,
   Semaphore,
 } from "effect";
-import { DEVICE_STORED } from "./device-stored.js";
+import { CHAT_KEPT_READ, DEVICE_STORED } from "./device-stored.js";
 import {
   brokenBy,
   type FirstRead,
@@ -168,7 +168,7 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
 };
 
 const KEPT_MESSAGES = {
-  name: "messages",
+  name: CHAT_KEPT_READ.MESSAGES,
   kind: DEVICE_STORED.MESSAGE.name,
   row: ROWS_IN_COLLECTION,
 } as const;

@@ -30,6 +30,7 @@ import { Clock, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../../read-state-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
@@ -52,7 +53,6 @@ import {
   WORKSPACE_ROLE,
   workspaceDb,
 } from "../../testing/index.js";
-import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
 import { createAgent, deleteAgent } from "../agent-store.js";
 import type { DescriptionCommentWriterRef } from "../comment-thread-rows.js";
@@ -119,9 +119,9 @@ import {
   readPageCommentThreads,
   startPageCommentThread,
 } from "../page-comments.js";
+import { markTargetUnread, readReadState } from "../read-state.js";
 import { readPageById, writePage } from "../task-pages.js";
 import { saveDescriptionText } from "../task-store.js";
-import { markThreadUnread, readThreadMarks } from "../thread-reads.js";
 
 it.layer(getTestDB())(
   "a description's notes, a Manager's chat, and a workspace's memory, which no account outside them reads or writes",
@@ -1759,17 +1759,9 @@ it.layer(getTestDB())(
 
       const thread = (agentId: string, threadId: string) => ({
         agentId,
-        kind: THREAD_KIND.MANAGER_CHAT,
+        kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
         threadId,
       });
-
-      const readingOf = (
-        userId: string,
-        threads: ReadonlyArray<{ agentId: string; threadId: string }>,
-      ) =>
-        Effect.map(readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, threads), (marks) =>
-          marks.map((mark) => [mark.threadId, mark.readThrough?.toISOString(), mark.markedUnread]),
-        );
 
       it.effect("a member reads their own marks alone, never a teammate's", () =>
         Effect.gen(function* () {
@@ -1777,12 +1769,14 @@ it.layer(getTestDB())(
           const teammate = yield* openAccount;
           const agentId = yield* openAgent(reader);
 
-          yield* markAgentRead(teammate, agentId, CHAT_READ);
-          yield* markThreadUnread(teammate, thread(agentId, "d4"), REPLY);
+          yield* markAgentRead(yield* memberDb(teammate), agentId, CHAT_READ);
+          yield* markTargetUnread(yield* memberDb(teammate), thread(agentId, "d4"), REPLY);
 
-          assert.deepEqual(yield* readingOf(reader, [{ agentId, threadId: "d4" }]), [
-            ["d4", undefined, false],
-          ]);
+          assert.deepEqual(yield* readReadState(yield* memberDb(reader), thread(agentId, "d4")), {
+            readThrough: null,
+            markedUnread: false,
+            doneThrough: null,
+          });
         }),
       );
     });
@@ -2213,12 +2207,12 @@ it.layer(getTestDB())(
 
       it.effect("no workspace logs a recall of another's memory, nor reads another's recalls", () =>
         Effect.gen(function* () {
-          const { owner, workspaceId, source, deploys } = yield* openRecalling;
+          const { owner, workspaceId, deploys } = yield* openRecalling;
           const elsewhere = yield* openWorkspace(owner);
 
-          yield* logMemoryRecalls(elsewhere, [deploys], source);
+          yield* logMemoryRecalls(elsewhere, [deploys]);
           const beforeOwn = yield* tallyMemoryRecalls(workspaceId, [deploys]);
-          yield* logMemoryRecalls(workspaceId, [deploys], source);
+          yield* logMemoryRecalls(workspaceId, [deploys]);
           const recalledAt = yield* Clock.currentTimeMillis;
           const fromElsewhere = yield* tallyMemoryRecalls(elsewhere, [deploys]);
 

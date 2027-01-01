@@ -43,7 +43,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
-import type { LiveReadName, LiveTopics, SyncMoved } from "../sync/live-query.js";
+import type { LiveReadName, LiveTopics, OwnMovedSource, SyncMoved } from "../sync/live-query.js";
 import type { LivePage, LivePageBinding } from "./live-pages.js";
 import {
   admitted,
@@ -200,16 +200,16 @@ interface LiveCursorBinding<Read extends AnyLiveRead> {
 
 type OwnSource =
   | SyncTable
-  | { readonly table: SyncTable; readonly column: PgColumn }
-  | { readonly table: SyncTable; readonly topic: TopicKind };
-
-type OwnKeyed =
-  | { readonly table: SyncTable; readonly column: string }
+  | {
+      readonly table: SyncTable;
+      readonly column: PgColumn;
+      readonly where?: { readonly column: PgColumn; readonly is: string };
+    }
   | { readonly table: SyncTable; readonly topic: TopicKind };
 
 interface OwnPart {
   readonly key: string;
-  readonly sources: readonly OwnKeyed[];
+  readonly sources: readonly OwnMovedSource[];
 }
 
 interface LiveDeltaBinding<Read extends AnyLiveRead> {
@@ -393,7 +393,7 @@ function ownParts<Read extends AnyLiveRead>(
     const key = read.parts[part]?.key ?? "";
     const sources: readonly OwnSource[] = isOwnSources(named) ? named : [named];
 
-    const keyed = sources.map((source): OwnKeyed => {
+    const keyed = sources.map((source): OwnMovedSource => {
       if ("topic" in source) {
         if (!source.table.topics.some((topic) => topic.kind === source.topic)) {
           throw new Error(
@@ -413,7 +413,11 @@ function ownParts<Read extends AnyLiveRead>(
         );
       }
 
-      return { table, column };
+      const where = "table" in source ? source.where : undefined;
+
+      return where === undefined
+        ? { table, column }
+        : { table, column, where: { column: where.column.name, is: where.is } };
     });
 
     parts.set(part, { key, sources: keyed });

@@ -60,6 +60,7 @@ import {
 } from "./custom-mcp-credential.js";
 import {
   beginSignIn,
+  callbackUrlOf,
   completeSignIn,
   type SignInRefusal,
   safeOAuthErrorCode,
@@ -168,10 +169,6 @@ function beginUrlOf(serviceUrl: string, state: string): string {
   url.searchParams.set(CUSTOM_MCP_CALLBACK_QUERY.STATE, state);
 
   return url.href;
-}
-
-function callbackUrlOf(serviceUrl: string): string {
-  return new URL(HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED, serviceUrl).href;
 }
 
 function oauthOf(request: CustomMcpOAuthAdd, serviceUrl: string): CustomMcpOAuthCredential {

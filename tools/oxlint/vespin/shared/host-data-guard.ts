@@ -20,7 +20,6 @@ const NATIVE_TREES = ["apps/mobile/", "packages/ui-native/"] as const;
 const LIVE_READ_TREES = ["packages/host/", "packages/service/"] as const;
 
 const DATA_DOORS: ReadonlySet<string> = new Set([
-  "packages/panel/src/live-reads.ts",
   "packages/panel/src/act-mutations.ts",
   "packages/panel/src/app-bridge.ts",
   "packages/panel/src/use-app-state.ts",

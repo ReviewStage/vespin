@@ -1,27 +1,28 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { CHOSEN_SANDBOX_VCPUS } from "@repo/database/models/workspace-sandbox-size-store";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
   workspaceRepositorySetup,
 } from "@repo/database/schemas";
-import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
+import { organization } from "@repo/database/schemas/auth";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
+  organizationSync,
   workspaceInstallScriptSync,
   workspaceRepositoryRunActionSync,
   workspaceRepositorySetupSync,
-  workspaceSandboxSizeSync,
 } from "@repo/database/sync/tables";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 
 export const workspaceSandboxMovedRead = bindLiveRead(WORKSPACE_SANDBOX_MOVED_READ, {
   scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
   reads: [
-    workspaceSandboxSizeSync,
+    organizationSync,
     workspaceInstallScriptSync,
     workspaceRepositorySetupSync,
     workspaceRepositoryRunActionSync,
@@ -36,15 +37,15 @@ export const workspaceSandboxMovedRead = bindLiveRead(WORKSPACE_SANDBOX_MOVED_RE
         WORKSPACE_SANDBOX_MOVED_READ.parts.size,
         {
           columns: {
-            workspaceId: workspaceSandboxSize.organizationId,
-            vcpus: workspaceSandboxSize.vcpus,
+            workspaceId: organization.id,
+            vcpus: sql<number>`${CHOSEN_SANDBOX_VCPUS}`,
           },
         },
         (selection) =>
           queryBuilder
             .select(selection)
-            .from(workspaceSandboxSize)
-            .where(and(eq(workspaceSandboxSize.organizationId, workspaceId), reached)),
+            .from(organization)
+            .where(and(eq(organization.id, workspaceId), isNotNull(CHOSEN_SANDBOX_VCPUS), reached)),
       ),
       install: liveRowsStatement(
         WORKSPACE_SANDBOX_MOVED_READ.parts.install,

@@ -1,5 +1,13 @@
 import { type ShouldBlockFn, useBlocker, useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouteAccess } from "../route-gates.js";
 import { sameDraftAt } from "./routed-places.js";
 
@@ -15,6 +23,14 @@ export interface PlaceLeave {
   readonly stays: () => void;
   readonly stayed: () => boolean;
   readonly along: (delta: number, to: string) => void;
+}
+
+const PlaceLeaveContext = createContext<PlaceLeave | undefined>(undefined);
+
+export const PlaceLeaveProvider = PlaceLeaveContext.Provider;
+
+export function useStandingPlaceLeave(): PlaceLeave | undefined {
+  return useContext(PlaceLeaveContext);
 }
 
 const PAST_BLOCKER = { ignoreBlocker: true } as const;

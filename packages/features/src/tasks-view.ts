@@ -53,8 +53,6 @@ import {
   descriptionRevisionSeqSchema,
   descriptionRevisionsAnswerSchema,
   listedPullRequestSchema,
-  repositoryPinRequestSchema,
-  repositoryPinSchema,
   type Task,
   taskAgentPinSchema,
   taskAssigneeIdSchema,
@@ -127,6 +125,7 @@ const tasksViewSchema = EffectSchema.Struct({
   listFailure: EffectSchema.optionalKey(failureFactsSchema),
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  listWhole: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   taskWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   coldReads: EffectSchema.optionalKey(
@@ -136,7 +135,6 @@ const tasksViewSchema = EffectSchema.Struct({
   workspaces: EffectSchema.Array(workspaceSchema),
   workspacesStatus: EffectSchema.optionalKey(tasksReadSchema),
   github: EffectSchema.optionalKey(githubConnectionSchema),
-  repositoryPins: EffectSchema.optionalKey(EffectSchema.Array(repositoryPinSchema)),
   taskSections: EffectSchema.optionalKey(taskSectionsAnswerSchema),
   activeTaskId: EffectSchema.optionalKey(EffectSchema.String),
 });
@@ -221,10 +219,6 @@ export const tasksMarkReadParamsSchema = EffectSchema.Struct({
 });
 
 export type TasksMarkReadParams = typeof tasksMarkReadParamsSchema.Type;
-
-export const tasksPinRepositoryParamsSchema = repositoryPinRequestSchema;
-
-export type TasksPinRepositoryParams = typeof tasksPinRepositoryParamsSchema.Type;
 
 export const tasksWriteSectionParamsSchema = EffectSchema.Struct({
   writes: EffectSchema.NonEmptyArray(taskSectionWriteSchema),
@@ -329,7 +323,6 @@ const declaredTaskCalls = {
   tasks: operationsContract.tasks,
   files: operationsContract.taskFiles,
   sections: operationsContract.taskSections,
-  pins: operationsContract.repositoryPins,
   repositories: operationsContract.github.repositories,
   repositoryFile: operationsContract.github.repositoryFile,
   repositoryTree: operationsContract.github.repositoryTree,
@@ -568,8 +561,6 @@ export const tasksLinkStandingParamsSchema = EffectSchema.Struct({
     EffectSchema.isMaxLength(LINK_ADDRESS_MAX_CHARS),
   ),
 });
-
-export type TasksLinkStandingParams = typeof tasksLinkStandingParamsSchema.Type;
 
 export const BROWSER_TAB_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid-address",

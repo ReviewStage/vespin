@@ -14,6 +14,8 @@ import type { PooledPage } from "./pages-kept.js";
 import type { PooledRevisions } from "./revisions-kept.js";
 import type { PooledTurn, TranscriptHeadRow } from "./turns-pool.js";
 
+export { UNSEQUENCED } from "@repo/sync/store-contract";
+
 export const POOL_KIND = {
   INBOX_THREAD: "inboxThread",
   INBOX_MESSAGE: "inboxMessage",
@@ -63,8 +65,6 @@ export interface PoolKindRows {
 export type PoolRow = PoolKindRows[PoolKind];
 
 export const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
-
-export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
 
 export const OLDER_PAGE = { DONE: "done", MORE: "more" } as const;
 

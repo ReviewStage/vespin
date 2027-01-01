@@ -90,7 +90,8 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -197,6 +198,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
+import { keptTranscript } from "../agents/kept-transcript.js";
 import {
   managerBarGroups,
   useOpenManagerSettings,
@@ -1189,9 +1191,9 @@ const AgentConversation = memo(function AgentConversation({
             threadReasons,
             asks: askDrawing.asks,
             readerThreads,
-            greeting:
+            intro:
               shown !== undefined && chatPage.before === undefined
-                ? managerNames.greetingOf(shown)
+                ? { name: managerNames.nameOf(shown), chief: isChiefOfStaff(shown) }
                 : undefined,
           })
         : undefined,
@@ -1300,7 +1302,7 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
-  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, shareAppState);
+  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, keptTranscript);
 
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
@@ -1860,10 +1862,15 @@ const AgentConversation = memo(function AgentConversation({
               chatAskMedia={chat ? askDrawing.chatAskMedia : undefined}
               setupResult={drawSetupResult}
               chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
+              chatAskOptions={chat ? askDrawing.chatAskOptions : undefined}
               threadAsk={readOnly ? undefined : askDrawing.threadAsk}
+              threadAskOptions={readOnly ? undefined : askDrawing.threadAskOptions}
               onOpenWorker={chat ? undefined : openWorker}
               onOpenThread={openThread}
               onEndPress={endLine.onPress}
+              onEditInstructions={
+                chat && shown !== undefined ? () => openSettings(shown) : undefined
+              }
               undelivered={undelivered}
               waiting={chat ? chatWaiting : lineWaiting}
               onOpenPullRequest={(item) => openPullRequest(item.url)}

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { OpenAPILink } from "@orpc/openapi/fetch";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { addAllowedCommand } from "@repo/database/models/account-allowed-commands";
 import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
@@ -179,6 +180,29 @@ export const restoreRows = (standing: readonly StoredRow[]) =>
       }
     }).pipe(Effect.ensuring(Effect.orDie(sql`set session_replication_role = origin`)));
   });
+
+const COPIED_KEY = "isolation-copy:";
+
+export const copiedKeys = Effect.gen(function* () {
+  const { use } = yield* Redis;
+  const stored = yield* use((client) => client.keys("*"));
+  const standing = stored.filter((key) => !key.startsWith(COPIED_KEY));
+
+  const copied = (from: string, to: string) =>
+    use((client) => client.copy(from, to, { replace: true }));
+
+  yield* Effect.forEach(standing, (key) => copied(key, `${COPIED_KEY}${key}`), { discard: true });
+
+  const restore = Effect.gen(function* () {
+    const now = yield* use((client) => client.keys("*"));
+    const live = now.filter((key) => !key.startsWith(COPIED_KEY));
+
+    if (live.length > 0) yield* use((client) => client.del(...live));
+    yield* Effect.forEach(standing, (key) => copied(`${COPIED_KEY}${key}`, key), { discard: true });
+  });
+
+  return { restore };
+});
 
 const deviceSecretOf = (tenant: TestTenant) => `${HOST_WIRE.DEVICE_SECRET_PREFIX}${tenant.mark}`;
 
@@ -437,6 +461,7 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
 
     return Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, {
         currentTimeMillis: clock.currentTimeMillis,

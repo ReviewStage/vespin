@@ -49,6 +49,8 @@ type FeedCardLook = (typeof FEED_CARD_LOOK)[keyof typeof FEED_CARD_LOOK];
 
 export const FeedCardLookContext = createContext<FeedCardLook>(FEED_CARD_LOOK.CARD);
 
+export const MailThreadCornerContext = createContext<ReactNode>(null);
+
 const NO_TOGGLE = (): void => undefined;
 
 const FEED_CARD_FOLD_WORDS = {
@@ -237,31 +239,36 @@ function MailThread({
   drop,
   children,
 }: FeedCardProps): React.JSX.Element {
+  const corner = useContext(MailThreadCornerContext);
+
   return (
     <GroundPress
       className="mail-thread relative flex min-w-0 flex-col gap-control-gap"
       onPress={undefined}
       {...drop?.target}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-control-gap gap-y-tight-gap">
-        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.DIALOG} className="min-w-0">
-          {title ?? place}
-        </Text>
-        {mark}
-        {reminder === undefined ? null : (
-          <ReminderMark
-            at={reminder.at}
-            tone={REMINDER_MARK_TONE.ATTENTION}
-            onRemove={reminder.onRemove}
-          />
-        )}
-        {need === undefined || reminder !== undefined ? null : (
-          <Badge tone={STATUS_TONE.ATTENTION}>{need}</Badge>
-        )}
-        {settled === undefined || need !== undefined || reminder !== undefined ? null : (
-          <Badge>{settled}</Badge>
-        )}
-        {actions}
+      <div className="flex min-w-0 items-start gap-control-gap">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-control-gap gap-y-tight-gap">
+          <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.DIALOG} className="min-w-0">
+            {title ?? place}
+          </Text>
+          {mark}
+          {reminder === undefined ? null : (
+            <ReminderMark
+              at={reminder.at}
+              tone={REMINDER_MARK_TONE.ATTENTION}
+              onRemove={reminder.onRemove}
+            />
+          )}
+          {need === undefined || reminder !== undefined ? null : (
+            <Badge tone={STATUS_TONE.ATTENTION}>{need}</Badge>
+          )}
+          {settled === undefined || need !== undefined || reminder !== undefined ? null : (
+            <Badge>{settled}</Badge>
+          )}
+          {actions}
+        </div>
+        {corner}
       </div>
       <div className="flex min-w-0 flex-col gap-tight-gap">{children}</div>
       {drop?.overlay}

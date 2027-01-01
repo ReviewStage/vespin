@@ -34,6 +34,7 @@ import {
   productOpenMilliseconds,
   productResumeCounted,
   productReturnHeld,
+  productUptimeSeconds,
 } from "./product-events.js";
 
 const AT = Date.parse("2026-08-19T12:00:00.000Z");
@@ -484,6 +485,8 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
         [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+        [PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID]: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+        [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 7200,
         words: "ship it",
       },
     }),
@@ -496,6 +499,8 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
         [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+        [PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID]: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+        [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 7200,
       },
     },
   );
@@ -509,6 +514,34 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
       },
     }),
+    undefined,
+  );
+});
+
+test("a tap's lag may add the update it ran and its time since launch on a rung, each read strictly", () => {
+  assert.equal(productUptimeSeconds(59_000), 0);
+  assert.equal(productUptimeSeconds(3 * 60 * 60 * 1000), 7200);
+  assert.equal(productUptimeSeconds(72 * 60 * 60 * 1000), 86_400);
+
+  const tap = (added: Readonly<Record<string, string | number>>) => ({
+    name: PRODUCT_EVENT.TAP_LAG,
+    at: AT,
+    properties: { [PRODUCT_EVENT_PROPERTY.LAG_MS]: 600, ...added },
+  });
+
+  const known = tap({
+    [PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID]: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 7200,
+  });
+
+  assert.deepEqual(productEventFromWire(known), known);
+  assert.deepEqual(productEventFromWire(tap({})), tap({}));
+  assert.equal(
+    productEventFromWire(tap({ [PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID]: "ship it" })),
+    undefined,
+  );
+  assert.equal(
+    productEventFromWire(tap({ [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 10_800 })),
     undefined,
   );
 });

@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -567,10 +568,11 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
     () =>
       Effect.gen(function* () {
         const client = yield* SqlClient.SqlClient;
+        const userId = yield* openAccount;
 
         const { stamps } = Option.getOrThrow(
           inboxItemsRead.statements({
-            userId: yield* openAccount,
+            userId,
             since: "0",
             threads: "",
             settledFrom: "0",
@@ -583,6 +585,8 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
 
         const plan = yield* client.withTransaction(
           Effect.gen(function* () {
+            yield* client`insert into read_state (user_id, target_kind, target_id, scope_id) select ${userId}, ${READ_STATE_TARGET.MANAGER_CHAT_THREAD}, md5((n % 20)::text)::uuid::text, n::text from generate_series(1, 2000) n`;
+            yield* client.unsafe("analyze read_state");
             yield* client.unsafe("set local plan_cache_mode = force_generic_plan");
             yield* client.unsafe("set local enable_seqscan = off");
             yield* client.unsafe("set local enable_bitmapscan = off");
@@ -599,12 +603,12 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         );
 
         const lookups = plan.flatMap((line, at) =>
-          line.includes(" on thread_read") ? [plan[at + 1] ?? ""] : [],
+          line.includes(" on read_state thread_mark") ? [plan[at + 1] ?? ""] : [],
         );
 
         assert.ok(lookups.length > 0);
 
-        for (const lookup of lookups) assert.match(lookup, /Index Cond: .*thread_id = /u);
+        for (const lookup of lookups) assert.match(lookup, /Index Cond: .*scope_id = /u);
       }),
   );
 });

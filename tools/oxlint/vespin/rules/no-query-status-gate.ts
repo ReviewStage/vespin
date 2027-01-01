@@ -15,10 +15,10 @@ export const noQueryStatusGateRule = defineRule({
     type: "problem",
     docs: {
       description:
-        "Disallow drawing from a live read's loading status in the panel and the app roots: a held read draws only through `useHeld`.",
+        "Disallow drawing from a live read's loading status in the panel and the app roots: a held read draws only through `useRead`.",
     },
     messages: {
-      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useHeld` (`packages/panel/src/live-reads.ts`), which answers what stands, kept or live, and draws Try again only where nothing was ever read.",
+      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useRead` (`@repo/host/react`), which answers what stands, kept or live, and draws Try again only where nothing was ever read.",
     },
   },
   createOnce(context) {

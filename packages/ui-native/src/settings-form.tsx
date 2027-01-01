@@ -92,6 +92,7 @@ import {
   MANAGER_FACE_SEAT,
   MachineMark,
   ManagerFace,
+  PrivateMark,
   RepositoryPicture,
   WorkingMark,
 } from "./marks.js";
@@ -1103,6 +1104,7 @@ export type PickOption = {
   readonly id: string;
   readonly label: string;
   readonly hint?: string | undefined;
+  readonly lock?: string | undefined;
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
@@ -1147,7 +1149,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
           }}
           modifiers={[
             accessibilityLabel(option.label),
-            ...(option.hint === undefined ? [] : [accessibilityValue(option.hint)]),
+            ...spokenValue(option.lock, option.hint),
             ...(pickedIds.includes(option.id) ? [accessibilityAddTraits(["isSelected"])] : []),
             disabled(option.disabled === true),
             listRowBackground(colors.RAISED),
@@ -1162,25 +1164,28 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
               (option.symbol === undefined ? null : (
                 <Image {...glyphImage(option.symbol)} color={colors.TEXT_MUTED} />
               ))}
-            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-              <Text
-                modifiers={[
-                  foregroundStyle(option.disabled === true ? colors.TEXT_MUTED : colors.TEXT),
-                ]}
-              >
-                {option.label}
-              </Text>
-              {option.hint === undefined ? null : (
+            <HStack spacing={GLYPH_GAP.REGULAR}>
+              <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
                 <Text
                   modifiers={[
-                    font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                    foregroundStyle(colors.TEXT_MUTED),
+                    foregroundStyle(option.disabled === true ? colors.TEXT_MUTED : colors.TEXT),
                   ]}
                 >
-                  {option.hint}
+                  {option.label}
                 </Text>
-              )}
-            </VStack>
+                {option.hint === undefined ? null : (
+                  <Text
+                    modifiers={[
+                      font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                      foregroundStyle(colors.TEXT_MUTED),
+                    ]}
+                  >
+                    {option.hint}
+                  </Text>
+                )}
+              </VStack>
+              {option.lock === undefined ? null : <PrivateMark />}
+            </HStack>
             <Spacer />
             {pickedIds.includes(option.id) ? <PickedCheck /> : null}
           </HStack>

@@ -2,9 +2,9 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEVICE_STANDING, type DeviceStanding } from "@repo/features/agent-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { hostStanding } from "@repo/features/machines-settings-words";
-import { useQuery } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { hostsQuery, useRead } from "@repo/host/react";
 import { useMemo } from "react";
-import { hostsQuery } from "./live-reads.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
 export interface PresenceBook {
@@ -39,8 +39,9 @@ function bookOf(hosts: readonly HostLine[] | undefined, failed: boolean): Presen
 
 export function useDevicePresence(drawing: boolean): PresenceBook {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const { data, isError } = useQuery(hostsQuery(drawing ? accountId : undefined));
-  const hosts = data?.hosts;
+  const read = useRead(hostsQuery(drawing ? accountId : undefined));
+  const hosts = heldValue(read)?.hosts;
+  const failed = read.standing === HELD_STANDING.NEVER_FAILED;
 
-  return useMemo(() => bookOf(hosts, isError), [hosts, isError]);
+  return useMemo(() => bookOf(hosts, failed), [hosts, failed]);
 }

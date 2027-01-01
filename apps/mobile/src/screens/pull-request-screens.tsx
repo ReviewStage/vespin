@@ -11,7 +11,6 @@ import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { filesWords } from "@repo/features/changed-files";
 import {
   iosAgentPullRequestOf,
-  iosPullRequestChaptersRoute,
   iosPullRequestChecksRoute,
   iosPullRequestFilesRoute,
   iosPullRequestThreadRoute,
@@ -27,13 +26,6 @@ import {
 import { formatCount } from "@repo/features/number-format";
 import { ORIGIN_ROOT, ORIGIN_WORDS } from "@repo/features/origin-trail-model";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
-import { type Chapter, chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
-import {
-  CHAPTERS_SHOWN,
-  CHAPTERS_WORDS,
-  type ChaptersShown,
-  chaptersShown,
-} from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_SUMMARY_WORDS,
   CLOSE_WORDS,
@@ -173,10 +165,6 @@ import {
   usePullRequestChangesHeld,
 } from "../pull-requests/use-pull-request-changes.js";
 import {
-  type PullRequestChapters,
-  usePullRequestChapters,
-} from "../pull-requests/use-pull-request-chapters.js";
-import {
   usePullRequestViewed,
   usePullRequestViewedRefresh,
 } from "../pull-requests/use-pull-request-viewed.js";
@@ -213,13 +201,11 @@ const CONVERSATION_WORDS = "Conversation";
 
 const PAGE_ROW = {
   CHECKS: "checks",
-  CHAPTERS: "chapters",
   FILES: "files",
 } as const;
 
 const PAGE_ROW_WORDS = {
   CHECKS: "Checks",
-  CHAPTERS: CHAPTERS_WORDS.CHAPTERS,
   FILES_CHANGED: "Files changed",
 } as const;
 
@@ -417,99 +403,31 @@ function checksRowCount(
   };
 }
 
-const CHAPTERS_ROW_HEARD = {
-  GENERATING: "generating",
-  FAILED: "failed",
-  STALE: "out of date",
-} as const;
-
-function chaptersRowCount(
-  shown: ChaptersShown,
-  headKnown: boolean,
-  viewed: (chapter: Chapter) => boolean,
-): RowCount | undefined {
-  switch (shown.kind) {
-    case CHAPTERS_SHOWN.GENERATING:
-      return {
-        words: "",
-        tone: STATUS_TONE.NEUTRAL,
-        glyph: GLYPH.CHECK_RUNNING,
-        heard: CHAPTERS_ROW_HEARD.GENERATING,
-      };
-    case CHAPTERS_SHOWN.GENERATION_FAILED:
-      return {
-        words: "",
-        tone: STATUS_TONE.DANGER,
-        glyph: GLYPH.REMOVE,
-        heard: CHAPTERS_ROW_HEARD.FAILED,
-      };
-    case CHAPTERS_SHOWN.READY: {
-      const total = shown.chapters.length;
-      const words = formatCount(total);
-
-      return shown.stale && headKnown
-        ? {
-            words,
-            tone: STATUS_TONE.ATTENTION,
-            glyph: GLYPH.FAILED,
-            heard: `${words}, ${CHAPTERS_ROW_HEARD.STALE}`,
-          }
-        : viewedRowCount(shown.chapters.filter(viewed).length, total, words);
-    }
-
-    default:
-      return undefined;
-  }
-}
-
-interface ChangesRowsProps {
-  readonly chapters: PullRequestChapters;
-  readonly headSha: string | undefined;
+interface ChangesRowProps {
   readonly published: number | undefined;
   readonly held: PullRequestChangesHeld | undefined;
   readonly viewed: (path: string) => boolean;
 }
 
-function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRowsProps) {
-  const filesHead = held === undefined ? headSha : held.headSha;
-
-  const chapterIsViewed = (chapter: Chapter) =>
-    held !== undefined && chapterViewed(chapterPaths(chapter, held.files), viewed);
-
+function ChangesRow({ published, held, viewed }: ChangesRowProps) {
   return (
-    <>
-      <MarkRow
-        id={PAGE_ROW.CHAPTERS}
-        mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
-        title={PAGE_ROW_WORDS.CHAPTERS}
-        count={chaptersRowCount(
-          chaptersShown(chapters.answer, chapters.generating, {
-            pullRequest: headSha,
-            files: filesHead,
-          }),
-          headSha !== undefined,
-          chapterIsViewed,
-        )}
-        pushes
-      />
-      <MarkRow
-        id={PAGE_ROW.FILES}
-        mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
-        title={PAGE_ROW_WORDS.FILES_CHANGED}
-        count={filesRowCount(published, held, viewed)}
-        pushes
-      />
-    </>
+    <MarkRow
+      id={PAGE_ROW.FILES}
+      mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
+      title={PAGE_ROW_WORDS.FILES_CHANGED}
+      count={filesRowCount(published, held, viewed)}
+      pushes
+    />
   );
 }
 
-function ViewedChangesRows({
+function ViewedChangesRow({
   pullRequestKey,
-  ...rows
-}: Omit<ChangesRowsProps, "viewed"> & { readonly pullRequestKey: PullRequestKey }) {
+  ...row
+}: Omit<ChangesRowProps, "viewed"> & { readonly pullRequestKey: PullRequestKey }) {
   const { viewed } = usePullRequestViewed(pullRequestKey);
 
-  return <ChangesRows {...rows} viewed={viewed} />;
+  return <ChangesRow {...row} viewed={viewed} />;
 }
 
 function pickerNote(options: ReviewOptions, offered: number, none: string): readonly FieldAct[] {
@@ -898,7 +816,6 @@ function PullRequestPage({
   const writes = usePullRequestWrites(key);
   const commentWrites = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
-  const chapters = usePullRequestChapters(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
   const [unfolded, setUnfolded] = useState(false);
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
@@ -1208,7 +1125,6 @@ function PullRequestPage({
 
   const pushes = new Map<string, string>([
     [PAGE_ROW.CHECKS, iosPullRequestChecksRoute(key)],
-    [PAGE_ROW.CHAPTERS, iosPullRequestChaptersRoute(key)],
     [PAGE_ROW.FILES, iosPullRequestFilesRoute(key)],
   ]);
 
@@ -1435,21 +1351,9 @@ function PullRequestPage({
           pushes
         />
         {held === undefined ? (
-          <ChangesRows
-            chapters={chapters}
-            headSha={pullRequest?.merging?.headSha}
-            published={listed?.changedFiles}
-            held={undefined}
-            viewed={NONE_VIEWED}
-          />
+          <ChangesRow published={listed?.changedFiles} held={undefined} viewed={NONE_VIEWED} />
         ) : (
-          <ViewedChangesRows
-            pullRequestKey={key}
-            chapters={chapters}
-            headSha={pullRequest?.merging?.headSha}
-            published={listed?.changedFiles}
-            held={held}
-          />
+          <ViewedChangesRow pullRequestKey={key} published={listed?.changedFiles} held={held} />
         )}
       </FabricListSection>
       <FabricListSection

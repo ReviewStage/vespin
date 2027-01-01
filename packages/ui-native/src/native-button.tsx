@@ -111,6 +111,7 @@ export function NativeButton({
   size = BUTTON_SIZE.REGULAR,
   accent,
   disabled = false,
+  testId,
   onPress,
 }: {
   readonly label: string;
@@ -119,6 +120,7 @@ export function NativeButton({
   readonly size?: NativeButtonSize | undefined;
   readonly accent?: ButtonAccent | undefined;
   readonly disabled?: boolean | undefined;
+  readonly testId?: string | undefined;
   readonly onPress: () => void;
 }) {
   const colors = useColors();
@@ -132,6 +134,7 @@ export function NativeButton({
     <Press
       onPress={onPress}
       disabled={disabled}
+      testID={testId}
       hitSlop={PRESS_REACH[size]}
       accessibilityRole="button"
       accessibilityLabel={label}

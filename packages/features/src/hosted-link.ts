@@ -68,7 +68,6 @@ export const HOSTED_DEADLINE = {
   WHOLE: "whole",
   STEER: "steer",
   START: "start",
-  CHAPTERS: "chapters",
   BROWSER_OPEN: "browser-open",
   PRESENCE: "presence",
 } as const;
@@ -83,7 +82,6 @@ const LONG_DEADLINE_MS = {
   [HOSTED_DEADLINE.WHOLE]: 60_000,
   [HOSTED_DEADLINE.STEER]: 45_000,
   [HOSTED_DEADLINE.START]: 120_000,
-  [HOSTED_DEADLINE.CHAPTERS]: 250_000,
   [HOSTED_DEADLINE.BROWSER_OPEN]: 120_000,
   [HOSTED_DEADLINE.PRESENCE]: MAC_PRESENCE.READ_TIMEOUT_MS,
 } as const satisfies Record<Exclude<HostedDeadline, typeof HOSTED_DEADLINE.USUAL>, number>;

@@ -15,10 +15,6 @@ import {
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import {
-  claimAgentRunnerLease,
-  releaseAgentRunnerLease,
-} from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
   adoptedSessionSandbox,
@@ -191,6 +187,7 @@ import { CODER } from "./bounds.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { agentContextOf, STAGE_ORGANIZATION_ID } from "./context.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
+import { agentRunnerLease } from "./runner-lease.js";
 import { runnerIdled } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { settledTurnListener } from "./settled-turns.js";
@@ -702,10 +699,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Fix the login."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const holder = randomUUID();
         const now = yield* Clock.currentTimeMillis;
-        const until = new Date(now + Duration.toMillis(Duration.minutes(5)));
-        assert.ok(yield* claimAgentRunnerLease(agent.id, holder, new Date(now), until));
+        const lease = yield* agentRunnerLease(agent.id, CODER.RUNNER_LEASE.HOLD);
+        assert.ok(yield* lease.acquire());
 
         const reset = Effect.gen(function* () {
           const going = yield* Effect.forkChild(
@@ -740,7 +736,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
         const claiming = yield* Effect.forkChild(withSessionClaim(later, Effect.never));
         yield* TestClock.withLive(Effect.sleep(Duration.millis(50)));
-        yield* releaseAgentRunnerLease(agent.id, holder);
+        yield* lease.release;
 
         assert.ok(Exit.isFailure(yield* settled(held)));
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
@@ -1173,7 +1169,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             const layout = { ...DEVICE_LAYOUT, capabilities: [...capabilities] };
             yield* registerDevice(userId, { id: deviceId, name: "Studio", ...layout });
             yield* recordDeviceLoginLimit(userId, deviceId, CONVERSATION_RUNTIME.CLAUDE_CODE, {
-              resetsAt: new Date(Duration.toMillis(Duration.hours(1))),
+              resetsAt: new Date(Date.now() + Duration.toMillis(Duration.hours(1))),
               named: true,
             });
 
@@ -1336,7 +1332,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             if (version !== undefined) yield* recordHostVersion(deviceId, version);
 
             yield* recordDeviceLoginLimit(userId, deviceId, CONVERSATION_RUNTIME.CLAUDE_CODE, {
-              resetsAt: new Date(Duration.toMillis(Duration.hours(1))),
+              resetsAt: new Date(Date.now() + Duration.toMillis(Duration.hours(1))),
               named: true,
             });
 

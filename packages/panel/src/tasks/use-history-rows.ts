@@ -2,10 +2,9 @@ import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import type { DescriptionRevisionsAnswer } from "@repo/features/task-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { taskHistoryQuery, useTransportLiveRead } from "@repo/host/react";
 import { windowRows } from "@repo/host/read-window";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
-import { historyQuery, useLiveRead } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -25,8 +24,7 @@ export interface DrawnHistory {
 }
 
 export function useHistoryRows(taskId: string | undefined): DrawnHistory {
-  const read = useQuery(historyQuery(taskId));
-  const { held, retry } = useLiveRead(historyQuery(taskId));
+  const { held, retry } = useTransportLiveRead(taskHistoryQuery(taskId));
   const kept = usePoolRows(POOL_KIND.REVISION, POOL_INDEX.TASK, taskId);
   const keptRows = windowRows(kept);
 
@@ -39,15 +37,14 @@ export function useHistoryRows(taskId: string | undefined): DrawnHistory {
     return history;
   }, [keptRows, taskId]);
 
-  const { isError } = read;
   const { standing } = held;
-  const rows = read.data ?? heldValue(held);
+  const rows = heldValue(held);
   const heldLive = standing === HELD_STANDING.LIVE;
   const heldKept = standing === HELD_STANDING.KEPT;
-  const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
+  const failed = standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(() => {
-    if (rows === undefined && !refused && stored !== undefined) {
+    if (rows === undefined && !failed && stored !== undefined) {
       return {
         rows: stored,
         failed: false,
@@ -60,8 +57,8 @@ export function useHistoryRows(taskId: string | undefined): DrawnHistory {
 
     const from = rows === undefined ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { rows, failed: isError, pageable: true, local: heldLive, from, retry };
-  }, [rows, refused, stored, isError, heldLive, heldKept, retry]);
+    return { rows, failed, pageable: true, local: heldLive, from, retry };
+  }, [rows, failed, stored, heldLive, heldKept, retry]);
 }
 
 export function useHistoryOpenSpan(

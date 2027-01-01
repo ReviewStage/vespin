@@ -35,6 +35,7 @@ export function inboxFileChips(
     name: file.name,
     mediaType: file.mediaType,
     url: urls.get(file.attachmentId) ?? "",
+    mediaId: file.attachmentId,
   }));
 }
 

@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { recallsAfterDayOf } from "@repo/database/models/memory-recall-store";
 import {
   MEMORY_SCOPE,
   type MemoryScope,
@@ -7,7 +8,7 @@ import {
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { memory, memoryRecall } from "@repo/database/schemas/memory";
+import { memory } from "@repo/database/schemas/memory";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -16,7 +17,6 @@ import {
   githubRepositoryReadSync,
   managerEveryoneSync,
   managerMemberSync,
-  memoryRecallSync,
   memorySync,
   taskSync,
   userSync,
@@ -24,7 +24,7 @@ import {
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { memorySummaryOf, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MEMORY_RECALL_WINDOW_DAYS } from "@repo/features/memory-wire";
-import { and, eq, exists, gte, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Duration } from "effect";
 import { instantParam } from "../../sync/live-param.js";
 import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
@@ -34,17 +34,9 @@ import { managedBy } from "./workspace-invitations.js";
 
 const RECALL_WINDOW = Duration.days(MEMORY_RECALL_WINDOW_DAYS);
 
-function recallsSince(opens: Date) {
-  return sql<number>`(${queryBuilder
-    .select({ recalls: sql`count(*)::int` })
-    .from(memoryRecall)
-    .where(and(eq(memoryRecall.memoryId, memory.id), gte(memoryRecall.recalledAt, opens)))})`;
-}
-
-const LAST_RECALLED_AT = sql<number | null>`floor(extract(epoch from ((${queryBuilder
-  .select({ latest: sql`max(${memoryRecall.recalledAt})` })
-  .from(memoryRecall)
-  .where(eq(memoryRecall.memoryId, memory.id))}) at time zone 'UTC')) * 1000)::float8`;
+const LAST_RECALLED_AT = sql<
+  number | null
+>`floor(extract(epoch from (${memory.lastRecalledAt} at time zone 'UTC')) * 1000)::float8`;
 
 function forgettableBy(readerId: string, workspaceId: string) {
   return sql<boolean>`coalesce(${or(eq(memory.userId, readerId), managedBy(readerId, workspaceId))}, false)`;
@@ -101,7 +93,7 @@ export const workspaceMemoriesServed = serveRows(
             sourceManagerName: sql<
               string | null
             >`case when ${agentTable.kind} = ${AGENT_KIND.MANAGER} and ${agentTable.taskId} is null then coalesce(${agentTable.title}, ${agentTable.model}) end`,
-            recalls30d: recallsSince(instantParam(recalledSince)),
+            recalls30d: recallsAfterDayOf(instantParam(recalledSince)),
             lastRecalledAt: LAST_RECALLED_AT,
             pinned: sql<boolean>`${memory.pinnedAt} is not null`,
           },
@@ -122,7 +114,6 @@ export const workspaceMemoriesServed = serveRows(
     scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
     reads: [
       memorySync,
-      memoryRecallSync,
       userSync,
       agentSync,
       taskSync,

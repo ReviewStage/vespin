@@ -7,10 +7,15 @@ import type {
   PoolKindRows,
   PoolRow,
 } from "@repo/host/pool-rows";
-import { poolRowsQuery, useLiveRead as useHostLiveRead, usePoolRows } from "@repo/host/react";
+import {
+  poolRowsQuery,
+  poolThreadQuery,
+  poolTurnsQuery,
+  usePoolRows,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
 import { useMemo, useState } from "react";
-import { poolThreadQuery, poolTurnsQuery, useLiveRead } from "./live-reads.js";
 import { windowAccountOf } from "./tasks/window-account.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
@@ -59,7 +64,7 @@ export function usePoolRowsRead<Kind extends PoolKind>(
   value: string | undefined,
 ): PoolRead<PoolKindRows[Kind]> {
   const window = usePoolRows(kind, index, value);
-  const { retry } = useHostLiveRead(poolRowsQuery(kind, index, value));
+  const { retry } = useTransportLiveRead(poolRowsQuery(kind, index, value));
 
   return { window, retry };
 }
@@ -69,10 +74,10 @@ export function usePoolThreadRows(
   root: string | undefined,
 ): PoolRead<PoolKindRows[typeof POOL_KIND.MESSAGE]> {
   const query = poolThreadQuery(agentId, root);
-  const { held, retry } = useLiveRead(query);
+  const { held, retry } = useTransportLiveRead(query);
 
   return {
-    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.MESSAGE]>(query.enabled === true, held),
+    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.MESSAGE]>(query.asked !== undefined, held),
     retry,
   };
 }
@@ -81,10 +86,10 @@ export function usePoolTurnsRows(
   transcript: AgentTranscriptKey | undefined,
 ): PoolRead<PoolKindRows[typeof POOL_KIND.TURN]> {
   const query = poolTurnsQuery(transcript);
-  const { held, retry } = useLiveRead(query);
+  const { held, retry } = useTransportLiveRead(query);
 
   return {
-    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.TURN]>(query.enabled === true, held),
+    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.TURN]>(query.asked !== undefined, held),
     retry,
   };
 }

@@ -1,8 +1,9 @@
 import type { ContractedRouter } from "@orpc/server";
-import { Stream } from "effect";
-import type { AnyHostAct, AnyLiveFollow, FollowKey } from "../contract/index.js";
+import { Effect, Queue, type Scope, Stream } from "effect";
+import type { AnyHostAct, AnyLiveFollow, FollowKey, LiveReadEvent } from "../contract/index.js";
 import { isLiveFollow } from "../contract/index.js";
 import type { HostActTable, LiveFollowHandler } from "../host-acts.js";
+import type { HeldKeyRead } from "../live-collection.js";
 import { type ActPortContext, builderOf } from "./base.js";
 
 function streamed<A>(iterable: AsyncIterable<A>): AsyncIteratorObject<A, undefined, unknown> {
@@ -28,6 +29,29 @@ function streamed<A>(iterable: AsyncIterable<A>): AsyncIteratorObject<A, undefin
   };
 
   return self;
+}
+
+function followed(
+  hold: Effect.Effect<void, never, Scope.Scope>,
+  live: HeldKeyRead | undefined,
+): Stream.Stream<LiveReadEvent> {
+  if (live === undefined) return Stream.callback(() => hold);
+
+  return Stream.callback(
+    (events) => {
+      const tell = () => {
+        Queue.offerUnsafe(events, { slice: live.slice, read: live.read });
+      };
+
+      const listening = Effect.acquireRelease(
+        Effect.sync(() => live.subscribe(tell)),
+        (unsubscribe) => Effect.sync(unsubscribe),
+      );
+
+      return Effect.andThen(Effect.tap(listening, Effect.sync(tell)), hold);
+    },
+    { bufferSize: 1, strategy: "sliding" },
+  );
 }
 
 type FollowProcedures<
@@ -67,7 +91,7 @@ export function liveFollowProcedures<
         const key = input as FollowKey<typeof follow>;
 
         return streamed(
-          yield* Stream.toAsyncIterableEffect(Stream.callback<never>(() => read.hold(key))),
+          yield* Stream.toAsyncIterableEffect(followed(read.hold(key), read.live?.(key))),
         );
       }),
     );

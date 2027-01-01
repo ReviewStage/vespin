@@ -86,12 +86,9 @@ const PullRequestThreadSchema = Schema.Struct({
 const IssueCommentSchema = Schema.Struct({
   action: Schema.String,
   repository: RepositorySchema,
-  installation: Schema.optionalKey(Schema.Struct({ id: Schema.Number })),
   sender: Schema.optionalKey(SenderSchema),
   issue: Schema.Struct({
     number: Schema.Int,
-    title: Schema.optionalKey(Schema.String),
-    html_url: Schema.optionalKey(Schema.String),
     pull_request: Schema.optionalKey(Schema.Unknown),
   }),
   comment: Schema.optionalKey(
@@ -100,16 +97,6 @@ const IssueCommentSchema = Schema.Struct({
       body: Schema.String,
       id: Schema.optionalKey(Schema.Number),
       created_at: Schema.optionalKey(Schema.String),
-      author_association: Schema.optionalKey(Schema.String),
-      user: Schema.optionalKey(
-        Schema.NullOr(
-          Schema.Struct({
-            login: Schema.String,
-            id: Schema.Number,
-            type: Schema.optionalKey(Schema.String),
-          }),
-        ),
-      ),
     }),
   ),
   changes: Schema.optionalKey(

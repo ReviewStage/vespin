@@ -899,7 +899,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
             "## Goal\n\n- A Manager's message lands in Needs your call when it asks for a decision, and in Needs your look when it only reports.",
         },
         agent: {
-          title: "Route Manager messages in the Inbox",
+          title: "Route manager messages in the Inbox",
           status: AGENT_STATUS.COMPLETED,
           startedBy: "DEAN",
           startedAgo: 7 * HOUR,
@@ -958,7 +958,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     ],
     asks: [
       {
-        title: "Hide a Manager's Inbox tab while it's empty?",
+        title: "Hide a manager's Inbox tab while it's empty?",
         thread: [
           {
             ago: 3 * HOUR,

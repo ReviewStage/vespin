@@ -10,7 +10,7 @@ import {
   type InstalledSkillContentView,
   type InstalledSkillInstallParams,
 } from "@repo/features/installed-skill-view";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   type SkillListFields,
   skillDrawsAtOnce,
@@ -129,6 +129,7 @@ export function composeInstalledSkills(
     });
 
     const contents = yield* heldFetch<typeof LIVE_READ.INSTALLED_SKILL_CONTENT, SkillContentKey>({
+      slice: LIVE_READ.INSTALLED_SKILL_CONTENT,
       kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: ({ workspaceId, skillId }) => [workspaceId, skillId],
@@ -242,10 +243,12 @@ function composed(
     ),
     INSTALLED_SKILLS_FOLLOW: {
       hold: ({ workspaceId }) => skills.hold(workspaceId),
+      live: ({ workspaceId }) => skills.live(workspaceId),
       retry: ({ workspaceId }) => skills.retry(workspaceId),
     },
     INSTALLED_SKILL_CONTENT_FOLLOW: {
       hold: (key) => contents.hold(new SkillContentKey(key)),
+      live: (key) => contents.live(new SkillContentKey(key)),
       retry: (key) => contents.retry(new SkillContentKey(key)),
     },
   };

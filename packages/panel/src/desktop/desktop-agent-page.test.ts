@@ -34,7 +34,7 @@ import {
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
@@ -192,7 +192,7 @@ async function mountManagerPage(
   people: readonly string[] = [],
 ) {
   fakeActs({
-    act: ({ kind }) =>
+    act: ({ kind, payload }) =>
       Promise.resolve(
         kind === ACT_KIND.AGENTS_MEMBERS && people.length > 0
           ? {
@@ -203,9 +203,14 @@ async function mountManagerPage(
                 taskCount: 0,
               },
             }
-          : kind === ACT_KIND.POOL_ROWS_OLDER
-            ? { status: FAKE_ANSWER.DONE, value: { more: false } }
-            : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+          : kind === ACT_KIND.AGENTS_PICTURE
+            ? {
+                status: FAKE_ANSWER.DONE,
+                value: { contentType: "image/webp", base64: payload.pictureId },
+              }
+            : kind === ACT_KIND.POOL_ROWS_OLDER
+              ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+              : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
       ),
   });
 
@@ -922,4 +927,24 @@ test("a manager's chosen background draws behind its chat alone, only with the f
   expect(drawn()).toBeNull();
 
   act(() => stop());
+});
+
+test("a manager's photo draws behind its chat, masked from session replay", async () => {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
+  const light = "0197f3a0-0000-7000-8000-00000000000e";
+
+  const { container } = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    background: {
+      kind: MANAGER_BACKGROUND_KIND.PHOTO,
+      dark: "0197f3a0-0000-7000-8000-00000000000d",
+      light,
+    },
+  });
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector(".manager-chat-background .ph-mask img")?.getAttribute("src"),
+    ).toBe(`data:image/webp;base64,${light}`),
+  );
 });

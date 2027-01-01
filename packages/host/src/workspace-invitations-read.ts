@@ -1,5 +1,5 @@
 import { orderedLiveParts } from "@repo/features/live-read";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import type {
   TasksWorkspaceInvitationCancelParams,
   TasksWorkspaceInviteParams,
@@ -217,6 +217,7 @@ export function workspaceInvitationsReads(
     const standing = standings<CarriedWaits<PooledInvitation>>();
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_INVITATIONS, string>({
+      slice: LIVE_READ.WORKSPACE_INVITATIONS,
       kept: ephemeral(NOT_KEPT.POOL),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],

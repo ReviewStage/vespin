@@ -17,6 +17,7 @@ function LeavesGlyph(): React.JSX.Element {
 }
 
 export function SettingsActionRow({
+  leading,
   label,
   description,
   value,
@@ -27,6 +28,7 @@ export function SettingsActionRow({
   external = false,
   onPress,
 }: {
+  leading?: ReactNode;
   label: ReactNode;
   description?: ReactNode;
   value?: ReactNode;
@@ -40,6 +42,7 @@ export function SettingsActionRow({
   return (
     <SettingsRow
       density={SETTINGS_ROW_DENSITY.LIST}
+      leading={leading}
       label={
         <Text
           as={TEXT_ELEMENT.SPAN}

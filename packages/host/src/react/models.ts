@@ -16,7 +16,7 @@ export function modelsQuery(
           follow: {
             kind: ACT_KIND.AGENTS_MODELS_FOLLOW,
             retry: ACT_KIND.AGENTS_MODELS_RETRY,
-            key: undefined,
+            key: { workspaceId },
           },
           ...(rests && { rests }),
         },

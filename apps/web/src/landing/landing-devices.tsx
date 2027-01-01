@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 const SCREEN = {
   WINDOW: { WIDTH: 1280, HEIGHT: 800 },
-  PHONE: { WIDTH: 393, HEIGHT: 852 },
+  PHONE: { WIDTH: 1206, HEIGHT: 2622 },
 } as const;
 
 function useFit(width: number) {
@@ -52,22 +52,17 @@ export function LandingWindow({
   );
 }
 
-export function LandingPhone({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}): React.JSX.Element {
-  const fit = useFit(SCREEN.PHONE.WIDTH);
-
+export function LandingPhone({ src, alt }: { src: string; alt: string }): React.JSX.Element {
   return (
-    <div className="ui-landing-phone" role="img" aria-label={label}>
-      <div ref={fit.ref} className="ui-landing-phone-fit" style={fit.style}>
-        <div className="ui-landing-phone-screen" inert>
-          {children}
-        </div>
-      </div>
+    <div className="ui-landing-phone">
+      <img
+        className="ui-landing-phone-screen"
+        src={src}
+        alt={alt}
+        width={SCREEN.PHONE.WIDTH}
+        height={SCREEN.PHONE.HEIGHT}
+        loading="lazy"
+      />
       <span className="ui-landing-phone-island" aria-hidden="true" />
     </div>
   );

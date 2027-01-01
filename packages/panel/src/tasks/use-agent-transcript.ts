@@ -23,13 +23,13 @@ import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { transcriptQuery, useTransportLiveRead } from "@repo/host/react";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readFailedWith } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useShownWhileKept } from "../kept-pool.js";
-import { transcriptQuery, useLiveRead } from "../live-reads.js";
 import {
   jsonBytes,
   PANEL_SPAN,
@@ -238,7 +238,11 @@ export function useAgentTranscript(input: {
   const { transcript, shown, timesOpen, onStatus } = input;
   const keptReads = useShownWhileKept(shown);
   const reads = input.reads ?? keptReads;
-  const { held: read, retry } = useLiveRead({ ...transcriptQuery(transcript), enabled: reads });
+
+  const { held: read, retry } = useTransportLiveRead(
+    transcriptQuery(transcript, reads ? {} : { rests: true }),
+  );
+
   const held = heldValue(read);
   const turns = useTurnsTranscript(transcript, reads);
   const { drawing } = turns;

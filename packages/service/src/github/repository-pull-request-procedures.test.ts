@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { getTestDB, openAccount, openInstallationWorkspace } from "@repo/database/testing";
 import { GITHUB_REPOSITORIES_QUERY } from "@repo/features";
 import {
@@ -11,7 +12,6 @@ import { HTTP_METHOD } from "@repo/wire";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { pullRequestChaptersProcedures } from "../chapters/pull-request-chapters-procedures.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { sessionOfBearer } from "../testing/bearer-session.js";
@@ -33,7 +33,6 @@ const NUMBERED_ASKS = [
   { method: HTTP_METHOD.GET, path: "/api/pull-requests/overview/conversation" },
   { method: HTTP_METHOD.GET, path: "/api/pull-requests/viewed" },
   { method: HTTP_METHOD.POST, path: "/api/pull-requests/action", body: LABEL },
-  { method: HTTP_METHOD.POST, path: "/api/pull-requests/chapters" },
 ] as const;
 
 const REVIEW_OPTIONS_READ = {
@@ -45,8 +44,6 @@ const EDIT_HISTORY_READ = {
   method: HTTP_METHOD.GET,
   path: "/api/pull-requests/edit-history?subject=IC_ours",
 } as const;
-
-const CHAPTERS_READ = { method: HTTP_METHOD.GET, path: "/api/pull-requests/chapters" } as const;
 
 const CAMO = "https://camo.githubusercontent.com/abc123/68747470733a2f2f";
 
@@ -180,6 +177,7 @@ const openRelay = (
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       github.layer,
@@ -202,7 +200,6 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
 
         const handle = hostedFetchAsClient({
           pullRequests: repositoryPullRequestProcedures(seams),
-          pullRequestChapters: pullRequestChaptersProcedures(seams),
         });
 
         const ask = (
@@ -260,7 +257,6 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
           assert.deepEqual(yield* ask(numbered, outsider, 42), notFound, numbered.path);
         }
 
-        assert.deepEqual(yield* ask(CHAPTERS_READ, outsider, 42), notFound);
         assert.deepEqual(yield* ask(EDIT_HISTORY_READ, outsider, 42), notFound);
         const options = yield* ask(REVIEW_OPTIONS_READ, member, 99);
         assert.equal(options.status, HOSTED_HTTP_STATUS.OK);

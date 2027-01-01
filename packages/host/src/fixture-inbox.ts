@@ -50,6 +50,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_FAILURE,
   AGENT_KIND,
+  AGENT_PAYER,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentCredentialSource,
@@ -381,7 +382,7 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
+import { fixtureChanges } from "./fixture-pull-requests.js";
 import {
   fixtureReleaseTranscript,
   RELEASE_FLAKE_CHECK,
@@ -3895,6 +3896,22 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const ALERTS_MANAGER_TRANSCRIPT: AppTranscript = {
+  messages: [],
+  cursor: "1:0",
+  word: {
+    status: AGENT_STATUS.COMPLETED,
+    runStartedAt: LANDED - 3 * DAY,
+    title: "Alerts manager",
+    caughtUp: true,
+    payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+    switchReach: {
+      paidProviders: [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI, MODEL_PROVIDER.GOOGLE],
+    },
+  },
+  pages: 1,
+};
+
 const DOCS_MANAGER_NAME = "Docs manager";
 
 const DOCS_PLAN_MESSAGE = "d0c5a1b2";
@@ -4644,6 +4661,7 @@ function stagedLaterSubject(subject: LaterSubject): LaterLiveRow["subject"] {
 function stagedLater(id: string, subject: LaterSubject, remindAt: number | null): LaterLiveRow {
   return {
     id,
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: stagedLaterSubject(subject),
     savedAt: LANDED - HOUR,
     remindAt,
@@ -4828,6 +4846,10 @@ function stagedTranscripts(
     [FIXTURE_USAGE_LIMIT_AGENT_ID]: {
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
+    },
+    [AGENT.ALERTS_MANAGER]: {
+      ...held[AGENT.ALERTS_MANAGER],
+      [OWN_TRANSCRIPT]: { rows: ALERTS_MANAGER_TRANSCRIPT },
     },
     [FIXTURE_LIMITED_MANAGER_ID]: {
       ...held[FIXTURE_LIMITED_MANAGER_ID],
@@ -5174,6 +5196,8 @@ const CODEX_WINDOWS: ContextWindows = {
   longOutputPriceFactor: 1.5,
 };
 
+const GROK_WINDOWS: ContextWindows = { standardTokens: 256_000, longTokens: 1_000_000 };
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -5236,7 +5260,7 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
     listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
     listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
-    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true, contextWindows: GROK_WINDOWS }),
     listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
     listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
     listedModel("cursor/muse-wonder", "Muse Wonder"),
@@ -6073,6 +6097,7 @@ function laterSubjectRow(subject: LaterSubject, sent: KeptChatSends): LaterLiveR
 export const FIXTURE_LATER: KeptLater = [
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterChatSubject(MANAGER_THREAD_ROOT),
     savedAt: LANDED - 3 * HOUR,
     remindAt: LANDED - 20 * MINUTE,
@@ -6080,6 +6105,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterItemSubject(fixtureId(2), fixtureId(102)),
     savedAt: LANDED - 2 * HOUR,
     remindAt: LANDED + DAY,
@@ -6087,6 +6113,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterChatSubject("e0f5a612"),
     savedAt: LANDED - HOUR,
     remindAt: null,
@@ -6094,6 +6121,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterItemSubject(fixtureId(1), fixtureId(101)),
     savedAt: LANDED - DAY,
     remindAt: LANDED - 4 * HOUR,
@@ -6110,6 +6138,7 @@ export function dueLaterKept(kept: KeptLater): KeptLater {
     ...kept,
     {
       id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+      workspaceId: FIXTURE_WORKSPACE.id,
       subject: laterChatSubject(MANAGER_DUE_REPLY),
       savedAt: LANDED - 2 * HOUR,
       remindAt: LANDED - 10 * MINUTE,
@@ -6131,7 +6160,14 @@ export function laterPutKept(
     return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
 
   return [
-    { id, subject: laterSubjectRow(subject, sent), savedAt: now, remindAt, completedAt: null },
+    {
+      id,
+      workspaceId: FIXTURE_WORKSPACE.id,
+      subject: laterSubjectRow(subject, sent),
+      savedAt: now,
+      remindAt,
+      completedAt: null,
+    },
     ...kept,
   ];
 }
@@ -6469,7 +6505,9 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "instructions" in change ? undefined : { agentId, change: managerChangeOf(change) };
+      return "instructions" in change || "photo" in change
+        ? undefined
+        : { agentId, change: managerChangeOf(change) };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -7743,7 +7781,6 @@ const ANSWERS: StagedAnswers = {
     base64: FIXTURE_PICTURE_PNG,
   }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
-  [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
     ports: [3000, 5173],
@@ -7985,6 +8022,8 @@ const ANSWERS: StagedAnswers = {
     const held = stagedAgent(agentId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    if ("photo" in change) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
     if (!("instructions" in change)) return { agent: { ...held, ...managerChangeOf(change) } };
     managerInstructions.set(agentId, change.instructions);

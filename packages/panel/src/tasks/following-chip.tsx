@@ -14,6 +14,8 @@ import {
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_CALL_FAILURE, type TasksFollowersAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { machinesQuery, useRead } from "@repo/host/react";
 import {
   ChipPopover,
   type FootRow,
@@ -39,7 +41,6 @@ import { askAct, toastFailure, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { type Actor, actorName, personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorHead, ActorMark, ActorStack } from "../actor-ref.js";
-import { machinesQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -238,8 +239,12 @@ function FollowingShown({
   const view = followersView(followers, readerId);
   const actors = useFollowerActors(view.followers, task.assignee);
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const machines = useQuery(machinesQuery(view.reader !== undefined ? accountId : undefined));
-  const noneSetUp = machines.data !== undefined && !machines.data.some(machineLetsAgents);
+
+  const machines = heldValue(
+    useRead(machinesQuery(view.reader !== undefined ? accountId : undefined)),
+  );
+
+  const noneSetUp = machines !== undefined && !machines.some(machineLetsAgents);
   const writes = useFollowerWrites(task.id);
   const [visit, setVisit] = useState<readonly string[] | undefined>(undefined);
 

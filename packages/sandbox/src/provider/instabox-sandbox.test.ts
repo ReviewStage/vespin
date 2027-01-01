@@ -4,7 +4,8 @@ import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration, Effect, Option, Predicate, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
-import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
+import { overMovingClock } from "../testing/moving-clock.js";
+import { cloudSandboxEntries, NATIVE_PERCENT_CONFIG } from "./cloud-sandbox-entries.js";
 
 const MACHINE_ID = "m_fixture";
 
@@ -267,12 +268,95 @@ it.effect.each([
       });
 
       const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
-      const failure = yield* Effect.flip(sandbox.create(CREATE_ASK));
+      const refused = Effect.flip(sandbox.create(CREATE_ASK));
+      const failure = yield* asked === 0 ? overMovingClock(refused) : refused;
 
       assert.ok(Predicate.isTagged(failure, "SandboxUnavailable"));
       assert.deepEqual(
         { retryable: failure.retryable, retryAfterSeconds: failure.retryAfterSeconds },
         { retryable: true, retryAfterSeconds },
       );
+    }),
+);
+
+const START = {
+  CREATE: "a create",
+  RESUME: "a resume",
+  GET_OR_CREATE: "a get-or-create of a paused box",
+} as const;
+
+it.effect.each(
+  Object.values(START).flatMap((start) => [
+    { start, adapter: "ComputeSDK", nativePercent: "0" },
+    { start, adapter: "native", nativePercent: "100" },
+  ]),
+)(
+  "$start on the $adapter adapter refused for one second is asked again and opens the one box",
+  ({ start, nativePercent }) =>
+    Effect.gen(function* () {
+      vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+      vi.stubEnv(NATIVE_PERCENT_CONFIG.INSTABOX, nativePercent);
+      const box = { state: start === START.CREATE ? "running" : "suspended" };
+      const machine = `/v1/machines/${MACHINE_ID}`;
+      const startRoute = start === START.CREATE ? "/v1/machines" : `${machine}/resume`;
+      const starts: string[] = [];
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+
+        const operation = JSON.stringify({
+          id: "op_fixture",
+          state: "succeeded",
+          machineId: MACHINE_ID,
+        });
+
+        if (url.pathname === machine) {
+          return answered(200, JSON.stringify({ ...MACHINE, ...box }));
+        }
+
+        if (url.pathname.startsWith("/v1/operations/")) return answered(200, operation);
+
+        if (init?.method !== "POST") return hostedInstabox(url, init);
+        starts.push(url.pathname);
+
+        if (starts.length === 1) {
+          return answered(
+            429,
+            JSON.stringify({
+              error: {
+                code: "rate_limited",
+                message: "sandbox start limit reached: 50 starts in the last minute",
+                retryable: true,
+                retryAfterSeconds: 1,
+              },
+            }),
+          );
+        }
+
+        box.state = "running";
+
+        return answered(200, operation);
+      });
+
+      const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+        deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+        unextendedCap: Duration.minutes(5),
+      });
+
+      const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+
+      const opening = {
+        [START.CREATE]: sandbox.create(CREATE_ASK),
+        [START.RESUME]: sandbox.resume(MACHINE_ID),
+        [START.GET_OR_CREATE]: Effect.map(
+          sandbox.getOrCreate({ ...CREATE_ASK, id: MACHINE_ID }),
+          (got) => got.sandbox,
+        ),
+      }[start];
+
+      const opened = yield* overMovingClock(opening);
+
+      assert.equal(opened?.name, MACHINE_ID);
+      assert.deepEqual(starts, [startRoute, startRoute]);
     }),
 );

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
@@ -29,12 +30,10 @@ import { agentsProcedures } from "../agents/agents-procedures.js";
 import { messagesProcedures } from "../agents/messages-procedures.js";
 import { SessionSandboxes } from "../agents/session-sandboxes.js";
 import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
-import { HostedEnvironment } from "../environment.js";
 import { modelCatalogLayer } from "../providers/model-catalog.js";
 import { text, transcriptRow } from "../testing/agents-app-support.js";
 import { sessionOfBearer } from "../testing/bearer-session.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { liveProcedures } from "./live-procedures.js";
@@ -95,10 +94,10 @@ const seeded = Effect.gen(function* () {
 const service = Effect.gen(function* () {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     noNetwork,
     modelCatalogLayer,
-    Layer.succeed(HostedEnvironment, noHostedEnvironment),
   );
 
   const router = {

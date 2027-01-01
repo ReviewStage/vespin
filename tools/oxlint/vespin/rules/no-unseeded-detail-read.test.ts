@@ -16,7 +16,7 @@ RuleTester.it = it;
 const tester = new RuleTester();
 
 function screen(body: string): string {
-  return `import { heldTaskQuery } from "../live-reads.js";\nfunction Example({ id }) {\n  ${body}\n  return <Page task={read.data} />;\n}`;
+  return `import { heldTaskQuery } from "@repo/host/react";\nfunction Example({ id }) {\n  ${body}\n  return <Page task={read.data} />;\n}`;
 }
 
 const ONE_SHOT = "{ queryKey: [id], queryFn: () => askAct(READ, { id }) }";

@@ -1,5 +1,5 @@
 import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import type {
   TasksWorkspaceLinearAnswer,
@@ -230,6 +230,7 @@ export function heldWorkspaceIntegrations(
     const waits = new Map<string, TxWait>();
 
     const slice = yield* heldSlice<typeof LIVE_READ.WORKSPACE_INTEGRATIONS, string>({
+      slice: LIVE_READ.WORKSPACE_INTEGRATIONS,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate: dependencies.gate,

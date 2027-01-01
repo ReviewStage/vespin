@@ -1,4 +1,4 @@
 {
   "packages/host/src/fixture-inbox.ts": "Fixture data: one Mac's providers as its offer reports them.",
-  "packages/wire/src/agents/model-provider.ts": "`MODEL_API_PROVIDERS` is the providers whose API keys write PR chapters and replay summaries, a subset on purpose."
+  "packages/wire/src/agents/model-provider.ts": "`MODEL_API_PROVIDERS` is the providers whose API keys write replay summaries, a subset on purpose."
 }

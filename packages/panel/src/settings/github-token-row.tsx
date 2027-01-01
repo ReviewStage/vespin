@@ -1,6 +1,7 @@
 import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { githubTokenQuery, useTransportLiveRead } from "@repo/host/react";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   BUTTON_VARIANT,
@@ -12,7 +13,6 @@ import {
 } from "@repo/ui";
 import { useState } from "react";
 import { failureShown } from "../failure-report.js";
-import { githubTokenQuery, useLiveRead } from "../live-reads.js";
 import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
 import { useConnectSize } from "./integration-provider-page.js";
 import { MenuRow } from "./menu-row.js";
@@ -36,7 +36,7 @@ export function GitHubTokenRow({
 }: {
   accountId: string | undefined;
 }): React.JSX.Element {
-  const { held, retry } = useLiveRead(githubTokenQuery(accountId));
+  const { held, retry } = useTransportLiveRead(githubTokenQuery(accountId));
   const token = heldValue(held)?.token;
   const disconnect = useGitHubTokenDisconnect();
 

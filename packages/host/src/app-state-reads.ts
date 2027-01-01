@@ -78,6 +78,10 @@ function adoptAppStateDelivery(
   return delivery.version < held.version ? held : withAppStateDelivery(held, delivery);
 }
 
+export function accountKeyOf({ account }: Pick<AppState, "account">): string | undefined {
+  return account.status === ACCOUNT_STATUS.SIGNED_IN ? (account.id ?? account.email) : undefined;
+}
+
 export interface AppStateBridgeReads {
   readonly requestAppState: () => Promise<AppStateRead>;
   readonly onAppState: (listener: (delivery: AppStateDelivery) => void) => () => void;
@@ -195,13 +199,7 @@ export const selectAudio = (state: AppStateSnapshot) => state.audio;
 
 export type TasksStanding = Omit<
   TasksView,
-  | "coldReads"
-  | "github"
-  | "live"
-  | "pendingTasks"
-  | "repositoryPins"
-  | "taskSections"
-  | "workspacesStatus"
+  "coldReads" | "github" | "live" | "pendingTasks" | "taskSections" | "workspacesStatus"
 >;
 
 export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
@@ -210,7 +208,6 @@ export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
     github: _github,
     live: _live,
     pendingTasks: _pending,
-    repositoryPins: _repositories,
     taskSections: _sections,
     workspacesStatus: _workspaces,
     ...standing

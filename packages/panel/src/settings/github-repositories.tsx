@@ -16,6 +16,8 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SELECTION_WORDS } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
+import { githubTokenQuery, repositoryListQuery, useRead } from "@repo/host/react";
 import {
   Badge,
   CHECKBOX_SIZE,
@@ -38,11 +40,10 @@ import {
   Stack,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
@@ -54,14 +55,14 @@ const WORDS = {
   LIST: "Repositories agents reach",
 } as const;
 
-function emptyWords(listing: UseQueryResult<GitHubRepositoriesAnswer>): string {
-  if (listing.data !== undefined) return WORDS.NONE;
+function emptyWords(listing: HeldRead<GitHubRepositoriesAnswer>): string {
+  if (standingHolds(listing.standing)) return WORDS.NONE;
 
-  return listing.isError ? WORDS.NOT_READ : WORDS.READING;
+  return listing.standing === HELD_STANDING.NEVER_FAILED ? WORDS.NOT_READ : WORDS.READING;
 }
 
 export interface RepositorySelection {
-  readonly listing: UseQueryResult<GitHubRepositoriesAnswer>;
+  readonly listing: HeldRead<GitHubRepositoriesAnswer>;
   readonly tokens: TokenRepositories;
   readonly app: RepositoryChecklist;
   readonly token: RepositoryChecklist;
@@ -74,7 +75,7 @@ export interface RepositorySelection {
 }
 
 export function useRepositorySelection(workspaceId: string): RepositorySelection {
-  const listing = useQuery(repositoryListsQuery(workspaceId));
+  const listing = useRead(repositoryListQuery(workspaceId));
   const tokens = useTokenRepositories(workspaceId);
   const [appDraft, setAppDraft] = useState(NO_REPOSITORY_DRAFT);
   const [tokenDraft, setTokenDraft] = useState(NO_REPOSITORY_DRAFT);
@@ -84,7 +85,7 @@ export function useRepositorySelection(workspaceId: string): RepositorySelection
 
   const { app, token, appRequest, tokenRequest } = repositoryChoice({
     workspaceId,
-    answer: listing.data,
+    answer: heldValue(listing),
     tokenListed: tokens.listed,
     appDraft,
     tokenDraft,
@@ -138,16 +139,15 @@ function countOf(checked: number): string | undefined {
 
 export function useHeldToken(): boolean | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const held = useQuery(githubTokenQuery(accountId));
+  const held = useRead(githubTokenQuery(accountId));
 
-  const token = held.data?.token;
+  if (held.standing === HELD_STANDING.NEVER) return undefined;
+  const token = heldValue(held)?.token;
 
-  if (held.data === undefined && !held.isError) return undefined;
-
-  return !held.isError && token != null && token.sending !== true;
+  return token != null && token.sending !== true;
 }
 
-export function useManages(workspaceId: string): boolean {
+function useManages(workspaceId: string): boolean {
   const workspace = useAppStateSlice(selectWorkspaces)?.find(({ id }) => id === workspaceId);
 
   return workspace === undefined || managesWorkspace(workspace);

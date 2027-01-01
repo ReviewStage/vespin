@@ -22,6 +22,7 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { sandboxSetupQuery, useTransportLiveRead } from "@repo/host/react";
 import type { RepositorySubPage } from "@repo/settings/settings-views";
 import {
   ArrowDownIcon,
@@ -76,7 +77,6 @@ import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
 import { type RowMove, useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
-import { sandboxSetupHeldQuery, useLiveRead } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
@@ -1123,7 +1123,7 @@ interface SandboxSetupRead {
 }
 
 function useSandboxSetup(workspaceId: string): SandboxSetupRead {
-  const { held, retry } = useLiveRead(sandboxSetupHeldQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(sandboxSetupQuery(workspaceId));
 
   return {
     answer: heldValue(held),

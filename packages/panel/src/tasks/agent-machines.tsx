@@ -3,6 +3,8 @@ import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DefaultMachine, WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { agentWorkspaceToolsQuery, useRead } from "@repo/host/react";
 import {
   Badge,
   GAP,
@@ -23,14 +25,12 @@ import {
   mutationOptions,
   useMutation,
   useMutationState,
-  useQuery,
 } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { type ActResult, type ActVariables, toastActFailure } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
@@ -51,7 +51,7 @@ const MACHINE_LIST_WORDS = {
 } as const;
 
 function useAgentTools(agentId: string | undefined): WorkspaceToolsAnswer | undefined {
-  return useQuery(workspaceToolsQuery(agentId)).data;
+  return heldValue(useRead(agentWorkspaceToolsQuery(agentId)));
 }
 
 interface CallRouteMachine {

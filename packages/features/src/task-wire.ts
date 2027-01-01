@@ -20,16 +20,6 @@ import { INSTALLED_SKILL_SCOPE, type InstalledSkillScope } from "./installed-ski
 import { commitShaSchema } from "./link-grammar.js";
 
 export {
-  REPOSITORY_PIN_BOUNDS,
-  type RepositoryPin,
-  type RepositoryPinsWritten,
-  repositoryPinRequestSchema,
-  repositoryPinSchema,
-  repositoryPinsAnswerSchema,
-  repositoryPinsWrittenSchema,
-} from "@repo/wire/repository-pins";
-
-export {
   CODE_PATH_MAX_CHARS,
   codeLineSchema,
   TASK_FILE_BOUNDS,

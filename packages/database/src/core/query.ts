@@ -5,9 +5,10 @@ import type { EffectPgQueryEffectHKT, EffectPgQueryResultHKT } from "drizzle-orm
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { PgEffectDatabase } from "drizzle-orm/pg-core/effect";
-import { Context, Data, Effect, Layer, Option, type Schema } from "effect";
+import { Cause, Context, Data, Effect, Layer, Option, Predicate, type Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import { isSqlError, type SqlError } from "effect/sql/SqlError";
+import type { Redis, RedisFailure } from "./redis.js";
 
 export type DatabaseClient = PgEffectDatabase<EffectPgQueryEffectHKT, EffectPgQueryResultHKT>;
 
@@ -32,9 +33,21 @@ export const databaseOverPgClient: Layer.Layer<Database, never, PgClient.PgClien
 
 export const queryBuilder = new QueryBuilder({ codecs: PgDrizzle.effectPgCodecs });
 
-export type DatabaseServices = Database | SqlClient.SqlClient;
+export type DatabaseServices = Database | SqlClient.SqlClient | Redis;
 
 export type QueryError = SqlError | EffectDrizzleQueryError;
+
+export function violatesUnique(failure: EffectDrizzleQueryError, constraint: string): boolean {
+  if (!Cause.isCause(failure.cause)) return false;
+
+  return Option.exists(
+    Cause.findErrorOption(failure.cause),
+    (error) =>
+      isSqlError(error) &&
+      Predicate.isTagged(error.reason, "UniqueViolation") &&
+      error.reason.constraint === constraint,
+  );
+}
 
 export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
   readonly conversationId: string;
@@ -42,7 +55,7 @@ export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
   readonly refusal: SchemaRefusal;
 }> {}
 
-export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable;
+export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable | RedisFailure;
 
 export function inTransaction<A, E, R>(
   effect: Effect.Effect<A, E, R>,

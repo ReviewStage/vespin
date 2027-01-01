@@ -14,9 +14,8 @@ import {
 import { AdminCollectionPage } from "./chrome/page-header.js";
 import { ADMIN_GATE_WORDS } from "./gate-words.js";
 
-const APP_ADMIN_READS: AdminReads = adminReadsAnswering(
-  (params) => askAct(ACT_KIND.ADMIN_READ, params),
-  (id, favorite) => askAct(ACT_KIND.ADMIN_FAVORITE, { id, favorite }).catch(() => false),
+const APP_ADMIN_READS: AdminReads = adminReadsAnswering((params) =>
+  askAct(ACT_KIND.ADMIN_READ, params),
 );
 
 function GateRefusal({ words }: { words: string }): React.JSX.Element {

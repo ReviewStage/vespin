@@ -995,23 +995,6 @@
       "byteEqual": false,
       "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
     },
-    "read_pull_request_chapters": {
-      "operation": "pullRequestChapters.repositoryRead",
-      "furtherOperations": [
-        "agentPullRequests.pullRequest",
-        "pullRequestChapters.read"
-      ],
-      "byteEqual": false,
-      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
-    },
-    "generate_pull_request_chapters": {
-      "operation": "pullRequestChapters.repositoryGenerate",
-      "furtherOperations": [
-        "pullRequestChapters.generate"
-      ],
-      "byteEqual": false,
-      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
-    },
     "read_comments": {
       "operation": "descriptionComments.read",
       "byteEqual": false,
@@ -1401,20 +1384,6 @@
     "disconnect_slack_bot": {
       "operation": "workspaceSlackBot.disconnect",
       "byteEqual": true
-    },
-    "list_repository_pins": {
-      "operation": "repositoryPins.list",
-      "byteEqual": true
-    },
-    "pin_repository": {
-      "operation": "repositoryPins.set",
-      "byteEqual": false,
-      "handWrittenInputs": [],
-      "generatedInputs": [],
-      "changedInputs": [
-        "repository",
-        "pinned"
-      ]
     },
     "list_environment_variables": {
       "operation": "workspaceEnvironment.list",

@@ -45,6 +45,7 @@ interface ShownPayer {
 
 export interface ModelPaying extends ShownPayer {
   readonly own: boolean;
+  readonly paidBy: string | undefined;
   readonly keys: ProviderKeysAnswer | undefined;
 }
 
@@ -97,13 +98,13 @@ export function useStartPaying(
   const keys = answer === undefined ? undefined : keysBeside(answer, device?.providers ?? []);
 
   if (provider !== undefined && device?.providers.includes(provider) === true) {
-    return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, keys };
+    return { ...nextShown(ON_MACHINE_LOGIN, provider, answer), own: true, paidBy: undefined, keys };
   }
 
   const next =
     keys === undefined || provider === undefined ? undefined : nextPayer(keys, provider, now);
 
-  return { ...nextShown(next, provider, keys), own: true, keys };
+  return { ...nextShown(next, provider, keys), own: true, paidBy: undefined, keys };
 }
 
 export function useAgentPaying(agentId: string, agent: ListedAgent | undefined): AgentPaying {
@@ -119,7 +120,7 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   const onDevice = agent?.machine === AGENT_MACHINE.DEVICE;
   const onWorkspace = agent?.credentialSource === AGENT_CREDENTIAL_SOURCE.WORKSPACE;
   const keys = own && !onDevice && !onWorkspace ? keysPaying(answer, agent?.kind) : undefined;
-  const standing = { own, keys, recorded };
+  const standing = { own, paidBy: onWorkspace ? undefined : teammate, keys, recorded };
 
   if (agent === undefined) {
     return { ...standing, ...nextShown(undefined, undefined, undefined) };

@@ -5,12 +5,11 @@ import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ANNOUNCE, BUTTON_VARIANT, POPOVER_ALIGN, SplitButton, TEXT_TONE, Text } from "@repo/ui";
 import { ArrowRightIcon } from "@repo/ui/icons";
 import { useAsyncAction } from "@repo/ui/use-async-action";
-import { useDisclosure } from "@repo/ui/use-disclosure";
-import { useId, useRef, useState } from "react";
+import { useState } from "react";
 import { HarnessMark } from "../harness-mark.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { modelLabel, providerOf } from "./agent-model.js";
-import { ModelMenu, settledChoice } from "./model-menu.js";
+import { ModelMenu, settledChoice, useModelMenu } from "./model-menu.js";
 import { refusalOffer } from "./refusal-offer.js";
 import type { AgentsControl } from "./use-agents.js";
 
@@ -76,10 +75,7 @@ export function LimitMove({
   const [lead] = agents;
   const moving = useAsyncAction<string>(unreachedWords);
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
-  const menuId = useId();
-  const root = useRef<HTMLSpanElement>(null);
+  const menu = useModelMenu<HTMLSpanElement>();
   useAnnounceShown(ANNOUNCE.ALERT, moving.refusal ?? "");
 
   if (control.models === undefined) return null;
@@ -89,11 +85,10 @@ export function LimitMove({
   if (choice === undefined) return null;
   const named = modelLabel(choice.model, control.models);
   const provider = providerOf(choice.model);
-  const close = () => setOpen(false);
 
   return (
     <span
-      ref={root}
+      ref={menu.root}
       className="relative inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
     >
       <SplitButton
@@ -102,13 +97,7 @@ export function LimitMove({
         busy={moving.running}
         busyLabel={LIMIT_MOVE_WORDS.MOVING}
         onClick={() => void moving.run(() => movedAgents(control, agents, choice))}
-        menu={{
-          label: LIMIT_MOVE_WORDS.CHOOSE_MODEL,
-          "aria-haspopup": "dialog",
-          "aria-expanded": open,
-          "aria-controls": open ? menuId : undefined,
-          onClick: () => setOpen(!open),
-        }}
+        menu={{ label: LIMIT_MOVE_WORDS.CHOOSE_MODEL, ...menu.trigger }}
       >
         {all ? LIMIT_MOVE_WORDS.MOVE_ALL_TO : LIMIT_MOVE_WORDS.MOVE_TO}{" "}
         <span className="inline-flex items-center gap-icon-gap-compact align-middle">
@@ -117,11 +106,9 @@ export function LimitMove({
         </span>
       </SplitButton>
       {moving.refusal === undefined ? null : <Text tone={TEXT_TONE.DANGER}>{moving.refusal}</Text>}
-      {drawn.mounted ? (
+      {menu.drawn === undefined ? null : (
         <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
+          {...menu.drawn}
           align={POPOVER_ALIGN.START}
           models={models}
           failed={control.modelsFailed}
@@ -129,12 +116,8 @@ export function LimitMove({
           chosen={settledChoice(models, choice)}
           startsNew
           onChoose={setPicked}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) close();
-          }}
         />
-      ) : null}
+      )}
     </span>
   );
 }

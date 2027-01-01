@@ -26,6 +26,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppWorkspaceVariable } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceVariablesQuery } from "@repo/host/react";
 import {
   ANNOUNCE,
   BUTTON_SIZE,
@@ -101,7 +102,6 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import { useLiveRead, workspaceEnvironmentQuery } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { Time } from "../time.js";
 import { showToast } from "../toast.js";
@@ -924,7 +924,7 @@ function VariableList({
 type VariablesRead = Pick<VariablesSource, "variables" | "failure">;
 
 function useFollowedVariables(workspaceId: string): VariablesRead {
-  const { held: read, retry } = useLiveRead(workspaceEnvironmentQuery(workspaceId));
+  const { held: read, retry } = useTransportLiveRead(workspaceVariablesQuery(workspaceId));
 
   if (read.standing === HELD_STANDING.NEVER) return { variables: undefined, failure: undefined };
 

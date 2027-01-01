@@ -40,7 +40,7 @@ it and records what a release adds.
    asks. Whatever the shot needs beyond that, write in the patch as one more
    story of the Manager whose work it is, typed as `@repo/demo`'s
    `StorySpec` and `InboxSpec`, with ids from `livedInId`.
-3. A shot of one agent's pull request, checks, files, chapters, approval,
+3. A shot of one agent's pull request, checks, files, approval,
    ports, run actions, browser, or call opens an `agent-*` profile, which draws
    the Picture comments task (#15190) over the same cast.
 4. A shot on another fixture profile takes its people, workspaces, and

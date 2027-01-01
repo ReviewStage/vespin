@@ -104,12 +104,19 @@ it.effect("sorts in memory, never spilling a sort to a file on main's disk", () 
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+const INVITATION = {
+  id: "invitation-1",
+  email: "grace@app.test",
+  role: null,
+  expiresAt: 1,
+  workspaceId: "workspace-1",
+};
+
 it.effect("keeps the kept rows and held reads an older build left at older shapes", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
-    const { name: read, kind } = KEPT_LIST.SIDEBAR_PINS;
-    const pins = { read, kind, workspace: undefined };
-    const pin = { repository: "acme/widgets", pinnedAt: 1 };
+    const { name: read, kind } = KEPT_LIST.INVITATIONS;
+    const invitations = { read, kind, workspace: undefined };
     const held = { read: "memories", version: 1, key: "workspace-1" };
     const answer = '"older \u{1F642}"';
 
@@ -135,40 +142,40 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
           .run(held.read, held.key, held.version, 1, answer);
         database
           .prepare("INSERT INTO row VALUES (?, ?, ?)")
-          .run(pins.kind, pin.repository, JSON.stringify(pin));
-        database.prepare("INSERT INTO row VALUES (?, ?, ?)").run(pins.kind, "gone/shape", "{}");
+          .run(invitations.kind, INVITATION.id, JSON.stringify(INVITATION));
+        database
+          .prepare("INSERT INTO row VALUES (?, ?, ?)")
+          .run(invitations.kind, "gone/shape", "{}");
 
-        for (const [position, key] of [pin.repository, "gone/shape"].entries())
+        for (const [position, key] of [INVITATION.id, "gone/shape"].entries())
           database
             .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
-            .run(pins.read, "", pins.kind, key, position);
-        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(pins.read, "", '"7"');
+            .run(invitations.read, "", invitations.kind, key, position);
+        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(invitations.read, "", '"7"');
       }),
     );
 
     const [loaded, kept, size] = yield* Effect.scoped(
       Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
         Effect.all([
-          localRows(database).loaded(pins),
+          localRows(database).loaded(invitations),
           localHeldKept(database).loaded(held),
           Effect.sync(() => database.prepare("SELECT size FROM held_read").all()[0]?.size),
         ]),
       ),
     );
 
-    assert.deepEqual(loaded, { rows: [pin], cursor: undefined });
+    assert.deepEqual(loaded, { rows: [INVITATION], cursor: undefined });
     assert.equal(kept, answer);
     assert.equal(size, answer.length);
     assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-const PIN = { repository: "acme/widgets", pinnedAt: 1 };
-
 const MEMBER = { userId: "user-1", name: "Dana", image: null };
 
 const KEPT_READS = [
-  { ...KEPT_LIST.SIDEBAR_PINS, key: PIN.repository, row: PIN },
+  { ...KEPT_LIST.INVITATIONS, key: INVITATION.id, row: INVITATION },
   { ...KEPT_LIST.FORMER, key: MEMBER.userId, row: MEMBER },
 ];
 
@@ -209,14 +216,14 @@ const keptReadsAfter = Effect.fnUntraced(function* (
       const cursorOf = (read: string) =>
         database.prepare("SELECT cursor FROM cursor WHERE read = ?").all(read)[0]?.cursor;
 
-      const [pins, former] = KEPT_READS.map(({ name, kind }) => ({
+      const [invitations, former] = KEPT_READS.map(({ name, kind }) => ({
         rows: keys("row", kind),
         held: keys("held", kind),
         cursor: cursorOf(name),
       }));
 
       return {
-        pins,
+        invitations,
         former,
         retired: { rows: keys("row", "retiredKind"), cursor: cursorOf("retiredRead") },
         wholeHash: database.prepare("SELECT value FROM meta WHERE key = 'schemaHash'").all(),
@@ -234,7 +241,7 @@ const untouched = (key: string) => {
 const readAgain = (key: string) => ({ rows: [key], held: [key], cursor: null });
 
 const NOTHING_CHANGED = {
-  pins: untouched(PIN.repository),
+  invitations: untouched(INVITATION.id),
   former: untouched(MEMBER.userId),
   retired: { rows: [], cursor: '"7"' },
   wholeHash: [],
@@ -242,12 +249,12 @@ const NOTHING_CHANGED = {
 
 const RETIRED_GONE = { ...NOTHING_CHANGED, retired: { rows: [], cursor: null } };
 
-const PINS_CHANGED = { ...RETIRED_GONE, pins: readAgain(PIN.repository) };
+const INVITATIONS_CHANGED = { ...RETIRED_GONE, invitations: readAgain(INVITATION.id) };
 
-const EVERY_KIND_CHANGED = { ...PINS_CHANGED, former: readAgain(MEMBER.userId) };
+const EVERY_KIND_CHANGED = { ...INVITATIONS_CHANGED, former: readAgain(MEMBER.userId) };
 
-const PINS_HASH_OLDER = `
-  UPDATE meta SET value = 'older shape' WHERE key = 'schemaHash:repositoryPin';
+const INVITATIONS_HASH_OLDER = `
+  UPDATE meta SET value = 'older shape' WHERE key = 'schemaHash:workspaceInvitation';
 `;
 
 const RETIRED_KIND_LAID = `
@@ -263,8 +270,8 @@ it.effect.each([
   ["touches nothing where no kind's schema changed", () => "", NOTHING_CHANGED],
   [
     "lets go of the misshapen and corrupt rows and the cursors of the changed kind alone",
-    () => PINS_HASH_OLDER,
-    PINS_CHANGED,
+    () => INVITATIONS_HASH_OLDER,
+    INVITATIONS_CHANGED,
   ],
   [
     "lets go of the rows of a kind no longer kept, leaving the kept kinds alone",

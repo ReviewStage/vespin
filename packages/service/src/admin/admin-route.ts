@@ -24,7 +24,6 @@ import { buildAdminCatalog } from "./admin-catalog.js";
 import { readAdminCost } from "./admin-cost-queries.js";
 import { buildAdminDayDetail } from "./admin-day.js";
 import { readAdminDaySource } from "./admin-day-queries.js";
-import { writeAdminFavorite } from "./admin-favorite-queries.js";
 import { adminIntegrations } from "./admin-health.js";
 import { buildAdminMetrics } from "./admin-metrics.js";
 import { buildAdminOverview } from "./admin-overview.js";
@@ -55,9 +54,9 @@ function connectorPresence(): Map<(typeof INTEGRATION_PROVIDER_LIST)[number], bo
   const present = new Map<(typeof INTEGRATION_PROVIDER_LIST)[number], boolean>();
 
   for (const provider of INTEGRATION_PROVIDER_LIST) {
-    const { CONNECTOR_VARIABLE }: IntegrationDefinition = INTEGRATION[provider];
+    const { CONNECTOR_UID }: IntegrationDefinition = INTEGRATION[provider];
 
-    if (CONNECTOR_VARIABLE !== undefined) present.set(provider, configured(CONNECTOR_VARIABLE));
+    if (CONNECTOR_UID !== undefined) present.set(provider, true);
   }
 
   return present;
@@ -123,8 +122,8 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
         overview: buildAdminOverview(sources.overview, now, windowDays),
       })),
     readCost: (now, scope, windowDays) => readAdminCost({ now, scope, windowDays }),
-    readUsers: (now, scope, viewerId, windowDays, search) =>
-      Effect.map(readAdminUsersSource({ now, scope, search, viewerId, windowDays }), (source) =>
+    readUsers: (now, scope, windowDays, search) =>
+      Effect.map(readAdminUsersSource({ now, scope, search, windowDays }), (source) =>
         buildAdminUserList(source, now, windowDays, search),
       ),
     readUser: (userId, now, windowDays) =>
@@ -171,6 +170,5 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
             },
           },
       ),
-    writeFavorite: (adminId, userId, favorite) => writeAdminFavorite({ adminId, userId, favorite }),
   };
 }
