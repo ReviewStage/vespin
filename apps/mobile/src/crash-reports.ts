@@ -66,7 +66,7 @@ import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import { sqliteReporting } from "./host/sqlite-reports.js";
 import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
-import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
+import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { PermissionStep } from "./permission-funnel.js";
@@ -82,6 +82,8 @@ type SentryBuild = typeof SentryBuildSchema.Type;
 const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
 
 const MEMORY_CONTEXT = "memory_footprint";
+
+const MOUNTED_SCREENS_CONTEXT = "mounted_screens";
 
 const MECHANISM = {
   SCREEN: { type: "auto.expo_router.error_boundary", handled: false },
@@ -356,6 +358,10 @@ export function recordSurfaceOpen(
 
 export function keepFootprint(megabytes: number): void {
   setContext(MEMORY_CONTEXT, { phys_footprint_mb: Math.round(megabytes) });
+}
+
+export function keepMountedScreens(screens: number): void {
+  setContext(MOUNTED_SCREENS_CONTEXT, { screens, ...APP_BUILD });
 }
 
 export function withTapTraces(Root: ComponentType): ComponentType {
