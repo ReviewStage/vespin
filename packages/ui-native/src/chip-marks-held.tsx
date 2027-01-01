@@ -38,10 +38,22 @@ function markKeeper(): (built: ChipMark | undefined) => ChipMark | undefined {
   };
 }
 
+function markReader(
+  entity: Entity | undefined,
+  keep: ReturnType<typeof markKeeper>,
+): (markOf: ChipMarkOf) => ChipMark | undefined {
+  let read: { readonly markOf: ChipMarkOf; readonly mark: ChipMark | undefined } | undefined;
+
+  return (markOf) => {
+    if (read?.markOf !== markOf)
+      read = { markOf, mark: keep(entity === undefined ? undefined : markOf(entity)) };
+
+    return read.mark;
+  };
+}
+
 export function useChipMark(entity: Entity | undefined): ChipMark | undefined {
   const [keep] = useState(markKeeper);
 
-  return useHeldValue(useContext(ChipMarksContext), (markOf) =>
-    keep(entity === undefined ? undefined : markOf(entity)),
-  );
+  return useHeldValue(useContext(ChipMarksContext), markReader(entity, keep));
 }
