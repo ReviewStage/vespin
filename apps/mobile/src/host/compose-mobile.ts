@@ -140,6 +140,7 @@ export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
 ) {}
 
 export interface DeviceSeams {
+  readonly appBuild?: string | undefined;
   readonly captureEvent?: (event: ProductEvent) => void;
   readonly launchedIn?: ProductLaunchedIn;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
@@ -227,6 +228,7 @@ function seamLayers(options: MobileHostOptions) {
     Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
     Layer.succeed(AppIdentity, {
       appVersion,
+      appBuild: device.appBuild,
       packaged: true,
       platform: PRODUCT_PLATFORM.IOS,
       deviceZone: device.deviceZone,

@@ -144,6 +144,7 @@ export {
   productReturnHeld,
   productScreen,
   productSessionCountBucket,
+  productSidecarKilobytes,
   productThreadCount,
   productUptimeSeconds,
   type RecordProductEvent,
