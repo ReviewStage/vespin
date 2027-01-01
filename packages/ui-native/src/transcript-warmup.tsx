@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { AskActs, OpenAskCard } from "./ask-card.js";
-import { AppIconAskProvider, ChipMarkProvider } from "./chip-mark.js";
+import { AppIconAskProvider } from "./chip-mark.js";
+import { ChipMarkProvider } from "./chip-marks-held.js";
 import { ChipNamesProvider } from "./chip-names.js";
 import { ChipPullRequestsProvider } from "./chip-pull-requests.js";
 import { GLYPH } from "./glyph.js";
@@ -18,7 +19,7 @@ const styles = StyleSheet.create({
 
 const nothing = () => undefined;
 
-const NO_PICTURE_EVENTS = { shown: nothing, failed: nothing };
+const NO_PICTURE_EVENTS = { shown: nothing, failed: nothing, lost: nothing };
 
 const WARM_ACTS = [
   { label: "Merge", symbol: GLYPH.CHECK, onPress: nothing },

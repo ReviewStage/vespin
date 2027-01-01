@@ -40,7 +40,10 @@ import {
   type LoopStallsSeam,
   layersInOrder,
 } from "@repo/host/effect";
+import { actsTimed, IPC_LINK, type IpcAct } from "@repo/host/ipc-metrics";
+import type { IpcTimed } from "@repo/host/ipc-timing";
 import type { KeptStoreRequest } from "@repo/host/kept-sqlite-remote";
+import { type MainSleeps, stallClockMs } from "@repo/host/main-stall";
 import { type PortTable, portTable, servePortTable, told } from "@repo/host/port-table";
 import { startedEarly } from "@repo/host/process-asking";
 import { effectServiceLayer } from "@repo/host/service-layer";
@@ -78,6 +81,7 @@ import type { HostPort } from "./window-line";
 export interface HostPlace {
   readonly scripts: SpawnHostScript;
   readonly loopStalls: LoopStallsSeam;
+  readonly sleeps: MainSleeps;
   readonly tracer: Tracer.Tracer;
   readonly errorReporting: Layer.Layer<never>;
   readonly followReports: (state: AppStateStore) => Effect.Effect<void, never, Scope.Scope>;
@@ -315,8 +319,10 @@ const standingHost = Effect.fnUntraced(function* (opening: Opening) {
       void run(SubscriptionRef.set(online, found));
     },
     focused: focus.moved,
+    suspended: ({ at }) => place.sleeps.suspended(at),
     woke: ({ slept }) => {
       if (slept) {
+        place.sleeps.resumed(stallClockMs());
         hostedConnection.reconnect();
         void run(operator.host.terminalWake());
         void run(operator.acts.HOSTS_PRESENCE_FOLLOW.retry(undefined));
@@ -411,7 +417,8 @@ export function openDesktopHost(placeOf: (facts: HostFacts) => HostPlace): PostT
     toMain: HostPort,
     toHost: HostPort,
   ): Promise<void> => {
-    const main = portTable<MainAnswers>(toMain);
+    let timed: IpcTimed<IpcAct> = () => undefined;
+    const main = portTable<MainAnswers>(toMain, (...call) => timed(...call));
     const drawn = Deferred.makeUnsafe<void>();
 
     const runtime = ManagedRuntime.make(
@@ -427,6 +434,7 @@ export function openDesktopHost(placeOf: (facts: HostFacts) => HostPlace): PostT
     };
 
     try {
+      timed = await runtime.runPromise(actsTimed(IPC_LINK.HOST_TO_MAIN));
       const standing = await runtime.runPromise(DesktopHostTag);
       servePortTable<HostAnswers>(toHost, standing.answers);
       stands.resolve(standing);

@@ -3,11 +3,23 @@ import { runAsSystem } from "@repo/database/core/scoped-db";
 import type { WireValue } from "@repo/wire";
 import { handleCallback } from "@vercel/queue";
 import { Cause, type Context, Data, Duration, Effect, Exit } from "effect";
+import {
+  deliveryMeasured,
+  QUEUE_DROP,
+  type QueueDrop,
+  type QueueName,
+  queueDropCounted,
+} from "./queue-delivery.js";
 
 export const QUEUE_ACKNOWLEDGED = { acknowledged: true } as const;
 
+export const QUEUE_UNDECODABLE = {
+  acknowledged: true,
+  dropped: QUEUE_DROP.UNDECODABLE,
+} as const;
+
 export type QueueAnswer =
-  | typeof QUEUE_ACKNOWLEDGED
+  | { readonly acknowledged: true; readonly dropped?: QueueDrop }
   | { readonly acknowledged: false; readonly again: Duration.Duration };
 
 export type FailedAgain = Duration.Duration | ((deliveryCount: number) => Duration.Duration);
@@ -26,7 +38,7 @@ function secondsOf(wait: Duration.Duration): number {
 
 export function queueConsumer<R>(
   services: Context.Context<R | Database>,
-  job: string,
+  queue: QueueName,
   consume: (
     message: WireValue,
     deliveryCount: number,
@@ -36,10 +48,18 @@ export function queueConsumer<R>(
   return handleCallback<WireValue>(
     async (message, metadata) => {
       const exit = await Effect.runPromiseExitWith(services)(
-        consume(message, metadata.deliveryCount).pipe(
-          Effect.withErrorReporting({ defectsOnly: true }),
-          runAsSystem(job),
-        ),
+        deliveryMeasured(
+          queue,
+          metadata.deliveryCount,
+          consume(message, metadata.deliveryCount).pipe(
+            Effect.withErrorReporting({ defectsOnly: true }),
+            Effect.tap((answer) =>
+              answer.acknowledged && answer.dropped !== undefined
+                ? queueDropCounted(queue, answer.dropped)
+                : Effect.void,
+            ),
+          ),
+        ).pipe(runAsSystem(queue)),
       );
 
       if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);

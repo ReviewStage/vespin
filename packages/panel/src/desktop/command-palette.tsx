@@ -42,6 +42,7 @@ import {
   searchTokens,
 } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { orderTasks, repositoryLabel } from "@repo/features/task-list-model";
 import {
@@ -189,6 +190,7 @@ import {
 } from "../settings-search.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { FIRST_DRAW } from "../surface-open-span.js";
 import {
   NAMED_ORDER,
   type TaskListRows,
@@ -243,6 +245,7 @@ import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { Time } from "../time.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
+import { useSurfaceOpenSpan } from "../use-surface-open-span.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
@@ -2503,6 +2506,14 @@ const PaletteBody = memo(function PaletteBody({
   };
 
   if (open) stood.current = sought === query ? rank() : stood.current;
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.COMMAND_PALETTE,
+    subject: SURFACE_KIND.COMMAND_PALETTE,
+    shown: open,
+    first: FIRST_DRAW.STORED,
+    rows: stood.current.reduce((count, group) => count + group.items.length, 0),
+  });
 
   const found = !pageEmpty && stood.current.some((group) => group.items.length > 0);
   const filtersShown = !phone || filter !== PALETTE_FILTER.ALL || found;

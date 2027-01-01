@@ -90,6 +90,7 @@ export function CollectionPage({
   error,
   children,
   scrollRef,
+  scrollSurface,
   newAbove,
   subject,
   label,
@@ -107,6 +108,7 @@ export function CollectionPage({
   error?: ReactNode;
   children?: ReactNode;
   scrollRef?: Ref<HTMLDivElement>;
+  scrollSurface?: string | undefined;
   newAbove?: ListNewAbove | undefined;
   subject?: string | undefined;
 }): React.JSX.Element {
@@ -159,6 +161,7 @@ export function CollectionPage({
         <div
           className={`ui-collection-page-scroll flex flex-1 flex-col min-h-0 ${sized.scroll} overflow-y-auto overscroll-contain scrollbar-gutter-stable`}
           ref={holdScroll}
+          data-scroll-surface={scrollSurface}
         >
           <div
             ref={content}

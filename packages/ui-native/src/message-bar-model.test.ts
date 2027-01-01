@@ -23,17 +23,13 @@ test("the bar holds Reply in thread and Copy, and More holds every other act in 
       act("Copy link"),
       act(CHAT_THREAD_WORDS.REPLY, reply),
       act("Mark as unread"),
-      act("Select text"),
       act("Share"),
     ],
     [LATER],
   ]);
 
   expect(labels([quick])).toEqual([[CHAT_THREAD_WORDS.REPLY, COPY_MESSAGE]]);
-  expect(labels(more)).toEqual([
-    ["Copy link", "Mark as unread", "Select text", "Share"],
-    ["Later"],
-  ]);
+  expect(labels(more)).toEqual([["Copy link", "Mark as unread", "Share"], ["Later"]]);
 
   quick[0]?.onPress();
   expect(reply).toHaveBeenCalledOnce();

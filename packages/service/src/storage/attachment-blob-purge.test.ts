@@ -17,6 +17,9 @@ import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener, republishOverdueDueChecks } from "../due-checks/due-checks.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
+import { sentMetrics } from "../testing/sent-metrics.js";
+import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
+import { purgeAttachmentBlobs } from "./attachment-blob-purge.js";
 import { BlobStore } from "./blob-store.js";
 
 const blobs = memoryBlobStore();
@@ -72,6 +75,31 @@ it.layer(services)("a deleted attachment's stored object", (it) => {
       yield* TestClock.adjust(Duration.seconds(10));
 
       assert.equal(blobs.objects.has(blobKey), false);
+    }),
+  );
+
+  it.effect("is timed as a purge that names no stored object", () =>
+    Effect.gen(function* () {
+      const now = Date.parse("2026-02-01T00:00:00Z");
+      yield* TestClock.setTime(now);
+      const blobKey = `session-blobs/${randomUUID()}`;
+      const sentry = recordingSentry();
+      yield* (yield* BlobStore).put(blobKey, new Uint8Array([1]), INBOX_IMAGE_TYPE.PNG);
+      yield* holdSessionBlob(blobKey, new Date(now));
+      yield* TestClock.setTime(now + Duration.toMillis(Duration.hours(1)));
+      yield* purgeAttachmentBlobs().pipe(Effect.provide(sentry.layer));
+
+      assert.equal(blobs.objects.has(blobKey), false);
+
+      const sent = sentMetrics(sentry).filter(({ name }) => name.startsWith("app.blob."));
+      assert.deepEqual(
+        sent.map(({ name, unit, attributes }) => [name, unit, attributes.op?.value]),
+        [["app.blob.duration_ms", "millisecond", "purge"]],
+      );
+
+      const spans = sentOfType(sentry.sent, "span").map(({ text }) => text);
+      assert.ok(spans.some((text) => text.includes("BlobStore.purge")));
+      assert.ok(!JSON.stringify(sentry.sent).includes(blobKey));
     }),
   );
 });

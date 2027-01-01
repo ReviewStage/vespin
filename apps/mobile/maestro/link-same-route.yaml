@@ -31,3 +31,26 @@ tags: [navigation, transcript]
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: link-same-route-agent
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://settings"
+- extendedWaitUntil:
+    visible: ".*Signed in with GitHub.*"
+    timeout: 60000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks/agent/70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7"
+- extendedWaitUntil:
+    visible: "Rounding is settled: every total now rounds half-cents to even.*"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: link-over-settings
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "Reading this week's merged pull requests before I write the digest."
+    timeout: 15000
+- assertNotVisible: ".*Signed in with GitHub.*"

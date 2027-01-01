@@ -2,6 +2,7 @@ import { presentedClient } from "@repo/features/client-identity";
 import "@orpc/experimental-effect/extensions/effect";
 import { middlewareGen, type WithEffectContext } from "@orpc/experimental-effect";
 import {
+  type AnyProcedure,
   implement,
   type MergedContext,
   os,
@@ -59,6 +60,8 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { callerTrace } from "../observability/caller-trace.js";
+import { exitRecorded } from "../observability/procedure-exit.js";
+import { RequestWorkspace } from "../observability/request-workspace.js";
 import type { WebServices } from "../runtime.js";
 import { LaneCaller, LookLane } from "../sync/lane.js";
 
@@ -119,9 +122,16 @@ function ownWriteRecorded(
   return Context.get(services, LookLane).wrote(answered.value.txid, caller.userId.value);
 }
 
+function heldOpen(procedure: AnyProcedure): boolean {
+  return procedure["~orpc"].orderedMiddlewares.some(
+    ({ middleware }) => middleware === heldReadMiddleware,
+  );
+}
+
 const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServices>>(function* ({
   context,
   path,
+  procedure: called,
   next,
 }) {
   const procedure = path.join(".");
@@ -143,13 +153,17 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
 
     const caller: LaneCaller["Service"] = { userId: Option.none() };
 
+    const workspace: RequestWorkspace["Service"] = { span, workspaceId: Option.none() };
+
+    const spanned = Context.add(annotated, Tracer.ParentSpan, span).pipe(
+      Context.add(RequestWorkspace, workspace),
+    );
+
     const handedOn = next({
       context: {
-        "effect/context": Context.add(
-          Context.add(Context.add(annotated, Tracer.ParentSpan, span), LaneCaller, caller),
-          CallerConnection,
-          { connection: Option.none() },
-        ),
+        "effect/context": Context.add(Context.add(spanned, LaneCaller, caller), CallerConnection, {
+          connection: Option.none(),
+        }),
       },
     });
 
@@ -157,9 +171,18 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
       ownWriteRecorded(services, caller, answeredTxid(answered.output)),
     );
 
-    return Effect.flatMap(Clock.currentTimeMillis, (askedAt) =>
+    const answered = Effect.flatMap(Clock.currentTimeMillis, (askedAt) =>
       recorded.pipe(Effect.onExit(() => lateSessionCookiesDropped(services, span, askedAt))),
     );
+
+    return exitRecorded(answered, {
+      name: procedure,
+      procedure: called,
+      span,
+      held: heldOpen(called),
+      userId: () => caller.userId,
+      workspaceId: () => workspace.workspaceId,
+    }).pipe(Effect.provide(spanned));
   });
 });
 

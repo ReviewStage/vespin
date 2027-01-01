@@ -19,9 +19,9 @@ const CURSOR = { syncId: "7" };
 
 const KEPT_TURN = { name: "turn", version: 1 };
 
-const TURN = { id: "turn-1", text: "Ship it" };
+const TURN = { id: "turn-1", agentId: "agent-1", call: "call-1", seq: 1, text: "Ship it" };
 
-const TURN_CURSOR = { name: "cursor", value: { syncId: "9" } };
+const TURN_CURSOR = { name: "turns", value: { "": { syncId: "9" } } };
 
 const RENAME_FIRST: QueuedEntry = {
   name: "tasks.rename",

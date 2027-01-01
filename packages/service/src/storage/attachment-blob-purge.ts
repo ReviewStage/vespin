@@ -16,6 +16,7 @@ import {
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
 import { ATTACHMENT_BLOB_PURGE } from "../maintenance/maintenance-bounds.js";
+import { BLOB_OP, blobMeasured } from "./blob-metrics.js";
 import { BLOB_STORE_FAILURE, BlobStore, type BlobStoreFailure } from "./blob-store.js";
 
 const isUnconfigured = (failure: BlobStoreFailure) =>
@@ -36,7 +37,11 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
     let purged = 0;
 
     for (const batch of Arr.chunksOf(tombstones, ATTACHMENT_BLOB_PURGE.PATHNAMES_PER_DELETE)) {
-      const deleted = yield* store.delete(batch.map((tombstone) => tombstone.key)).pipe(
+      const deleted = yield* blobMeasured(
+        BLOB_OP.PURGE,
+        "BlobStore.purge",
+        store.delete(batch.map((tombstone) => tombstone.key)),
+      ).pipe(
         Effect.as(true),
         Effect.catchIf(isUnconfigured, () => Effect.succeed(false)),
       );

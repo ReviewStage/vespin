@@ -13,12 +13,14 @@ import {
   toastActFailure,
   toastFailure,
 } from "./act.js";
+import { countedSend } from "./send-result.js";
 import { tracedSend } from "./send-traces.js";
 
 export function actMutation<Kind extends PortActKind>(kind: Kind) {
   return mutationOptions<ActResult<Kind>, Error, ActVariables<Kind>>({
     mutationKey: [kind],
-    mutationFn: (variables) => sendAct(kind, variables),
+    mutationFn: (variables, { client }) =>
+      countedSend(kind, variables, client, () => sendAct(kind, variables)),
   });
 }
 
@@ -28,8 +30,10 @@ export function sendMutation<Kind extends PortActKind>(
 ) {
   return mutationOptions<ActResult<Kind>, Error, ActVariables<Kind>>({
     mutationKey: [kind],
-    mutationFn: (variables) =>
-      tracedSend(spanOf(variables), (trace) => sendAct(kind, variables, trace)),
+    mutationFn: (variables, { client }) =>
+      countedSend(kind, variables, client, () =>
+        tracedSend(spanOf(variables), (trace) => sendAct(kind, variables, trace)),
+      ),
   });
 }
 

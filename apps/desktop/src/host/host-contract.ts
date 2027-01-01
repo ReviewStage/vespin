@@ -84,6 +84,7 @@ export interface HostAnswers {
   readonly shell: (moved: Partial<ShellSlices>) => void;
   readonly online: (online: boolean) => void;
   readonly focused: (focused: boolean) => void;
+  readonly suspended: (suspended: { readonly at: number }) => void;
   readonly woke: (woken: { readonly slept: boolean }) => void;
   readonly drawn: () => void;
   readonly windowMoved: (

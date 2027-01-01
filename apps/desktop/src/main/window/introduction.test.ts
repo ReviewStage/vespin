@@ -4,9 +4,13 @@ import path from "node:path";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { runModeFor } from "@repo/host";
 import { temporaryDirectory } from "@repo/wire/testing";
+import type * as Sentry from "@sentry/electron/main";
+import { Effect } from "effect";
 import { expect, type TestContext, test, vi } from "vitest";
 import { takeFirstLaunch } from "./introduction";
 import { PanelManager, type PanelManagerOptions, type PanelSystem } from "./panel-manager";
+import { CHILD_PROCESS_REPORTING, rendererGoneReporter, SDK_RENDERER_GONE } from "./renderer-gone";
+import { AppProcesses, sampleWindowMemory } from "./renderer-health";
 
 function launch(stateRoot: string, fixture = false) {
   return {
@@ -110,7 +114,7 @@ function electronWindows(t: TestContext) {
 
   const panelsWith = (
     options: Pick<PanelManagerOptions, "introduce" | "placementPath"> &
-      Partial<Pick<PanelManagerOptions, "zoomFactor">>,
+      Partial<Pick<PanelManagerOptions, "zoomFactor" | "reportRendererGone">>,
   ) =>
     new PanelManager({
       system,
@@ -216,4 +220,74 @@ test("a page drawn before the settings are known plays the introduction once the
   expect(overlay.isVisible()).toBe(true);
   overlay.emit("closed");
   expect(panel.isVisible()).toBe(true);
+});
+
+test("a renderer's death is reported once, with its last memory and its revivals", (t) => {
+  const { panelsWith } = electronWindows(t);
+  const events: Sentry.Event[] = [];
+
+  const panels = panelsWith({
+    placementPath: undefined,
+    reportRendererGone: rendererGoneReporter((event) => events.push(event)),
+  });
+
+  panels.open();
+  const panel = panels.primaryPanel();
+
+  if (!panel) throw new Error("Missing panel");
+
+  const page = Object.assign(panel.webContents, {
+    getOSProcessId: () => 7,
+    getURL: () => "file:///index.html",
+  });
+
+  const sampling = Effect.runFork(
+    sampleWindowMemory(() => undefined).pipe(
+      Effect.provideService(AppProcesses, {
+        metrics: () => [{ pid: 7, type: "Tab", memory: { workingSetSize: 2 }, cpu: {} }],
+        windows: () => [
+          {
+            isDestroyed: () => false,
+            isFocused: () => false,
+            isVisible: () => false,
+            isMinimized: () => false,
+            webContents: page,
+          },
+        ],
+        heapUsedBytes: () => 0,
+      }),
+    ),
+  );
+
+  t.onTestFinished(() => sampling.interruptUnsafe());
+
+  const die = (reason: string, exitCode: number) => {
+    page.emit("render-process-gone", {}, { reason, exitCode });
+    vi.advanceTimersByTime(1_000);
+  };
+
+  die("oom", 5);
+  die("killed", 9);
+  die("clean-exit", 0);
+
+  const died = (reason: string, renderer_gone: Record<string, number | null>) => ({
+    level: "error",
+    message: `The panel window's renderer went (${reason})`,
+    fingerprint: ["renderer-gone", "panel", reason],
+    tags: { "window.kind": "panel", "exit.reason": reason },
+    contexts: { renderer_gone },
+  });
+
+  expect(events).toEqual([
+    died("oom", { exit_code: 5, working_set_bytes: 2048, revival_count: 0 }),
+    died("killed", { exit_code: 9, working_set_bytes: null, revival_count: 1 }),
+  ]);
+  expect("'renderer' process exited with 'oom'").toMatch(SDK_RENDERER_GONE);
+  expect("'Utility' process exited with 'oom'").not.toMatch(SDK_RENDERER_GONE);
+});
+
+test("a utility process out of memory is an event, and one we stopped is only a log", () => {
+  expect(CHILD_PROCESS_REPORTING.events).toContain("oom");
+  expect(CHILD_PROCESS_REPORTING.events).not.toContain("killed");
+  expect(CHILD_PROCESS_REPORTING.logs).toBe(true);
 });

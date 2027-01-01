@@ -35,7 +35,12 @@ import {
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
+import {
+  type ChatThreadAsk,
+  type ChatThreadLineWithQuiet,
+  chatThreadLinesWithQuiet,
+} from "./manager-chat-ask.js";
+import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
 import {
   type ThreadRead,
   threadLineMessage,
@@ -176,10 +181,7 @@ function saysNothing({ text, attachments, answers }: ManagerChatLiveMessage): bo
 }
 
 function drawnInChat(message: ManagerChatLiveMessage): boolean {
-  return (
-    message.settlesAsk !== true ||
-    (message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && !saysNothing(message))
-  );
+  return message.settlesAsk !== true || !saysNothing(message);
 }
 
 export function catchUpChat(
@@ -221,11 +223,38 @@ export function catchUpChat(
   };
 }
 
-export function catchUpLaid<Message extends { readonly at: number }>(
+function catchUpLaid<Message extends { readonly at: number }>(
   chat: readonly Message[],
   own: readonly Message[],
 ): readonly Message[] {
   return [...chat, ...own].toSorted((one, other) => one.at - other.at);
+}
+
+export interface CatchUpOwn<Drawn> {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly own: Drawn;
+}
+
+export function catchUpLines<
+  Drawn extends { readonly id: string; readonly at: number },
+  Item extends Pick<InboxItem, "key">,
+>(
+  key: string,
+  chat: readonly ManagerChatLiveMessage[],
+  own: readonly Drawn[],
+  asks: readonly ChatThreadAsk<Item>[],
+): readonly ChatThreadLineWithQuiet<ManagerChatLiveMessage | CatchUpOwn<Drawn>, Item>[] {
+  const rows = own.map((drawn, index) => ({
+    id: index === 0 ? key : drawn.id,
+    createdAt: drawn.at,
+    own: drawn,
+  }));
+
+  return chatThreadLinesWithQuiet(
+    [...chat, ...rows].toSorted((one, other) => one.createdAt - other.createdAt),
+    asks,
+  );
 }
 
 export function catchUpFold(

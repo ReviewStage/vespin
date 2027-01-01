@@ -24,6 +24,7 @@ import type { UserIdResolver } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { auth } from "./auth.js";
 import { SESSION_COOKIE_CACHE, tokenClientClaim } from "./auth-policy.js";
@@ -35,6 +36,7 @@ import {
   resolveHostedUserId,
 } from "./bearer.js";
 import { BEARER_CALLER_TTL, bearerCallersLayer, type UserInfoEndpoint } from "./bearer-callers.js";
+import { browserSessionUserId } from "./browser-session.js";
 import { CallerConnection } from "./caller-connection.js";
 
 const ORIGIN = "https://app.test";
@@ -44,6 +46,12 @@ const ADA_BEARER = "Bearer oauth-token-of-ada";
 const FOREIGN_SECRET = "another-deployment-secret-with-enough-length";
 
 const GRACE_BEARER = "Bearer oauth-token-of-grace";
+
+const SESSION_TOKEN = "session-token-fixture";
+
+const noSession = {
+  getSession: () => Promise.resolve({ headers: new Headers(), response: null }),
+};
 
 const refusedToken = () => new APIError("UNAUTHORIZED", { error: "invalid_token" });
 
@@ -167,6 +175,59 @@ it.effect("a rejected, malformed, or subjectless answer is one indistinguishable
     );
 
     assert.deepEqual(subjectless, Option.none());
+  }),
+);
+
+it.effect.each([
+  {
+    reason: "invalid_token",
+    read: hostedUserId(request({ authorization: ADA_BEARER }), () =>
+      Effect.tryPromise(() => Promise.reject(refusedToken())),
+    ),
+  },
+  {
+    reason: "unavailable",
+    read: hostedUserId(request({ authorization: ADA_BEARER }), () =>
+      Effect.tryPromise(() => Promise.reject(new Error(`no answer for ${ADA_BEARER}`))),
+    ),
+  },
+  {
+    reason: "invalid_session",
+    read: browserSessionUserId(noSession)({
+      headers: new Headers({ cookie: `better-auth.session_token=${SESSION_TOKEN}` }),
+    }),
+  },
+])("a caller refused as $reason is counted by that reason alone", ({ reason, read }) =>
+  Effect.gen(function* () {
+    const seen = yield* sentTelemetry(
+      read.pipe(
+        Effect.ignore,
+        Effect.annotateLogs({ userId: "user-private", sessionId: SESSION_TOKEN }),
+      ),
+    );
+
+    assert.deepEqual(seen.metrics("app.auth.failures"), [{ value: 1, attributes: { reason } }]);
+    assert.deepEqual(seen.warnings, [{ message: "authentication failed", reason }]);
+
+    for (const held of ["oauth-token-of-ada", SESSION_TOKEN, "user-private"]) {
+      assert.ok(!seen.text.includes(held), `${held} is not sent`);
+    }
+  }),
+);
+
+it.effect("a visitor who presents no credential is no failed sign-in", () =>
+  Effect.gen(function* () {
+    const seen = yield* sentTelemetry(
+      Effect.ignore(
+        Effect.andThen(
+          hostedUserId(request(), () => Effect.succeed(undefined)),
+          browserSessionUserId(noSession)({ headers: new Headers({ cookie: "theme=dark" }) }),
+        ),
+      ),
+    );
+
+    assert.deepEqual(seen.metrics("app.auth.failures"), []);
+    assert.deepEqual(seen.warnings, []);
   }),
 );
 

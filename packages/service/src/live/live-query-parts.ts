@@ -48,7 +48,7 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
   topics: readonly SyncTopic[],
   look: Duration.Duration,
   gated: Effect.Effect<Option.Option<LookGate>>,
-  onWoken?: (heardAt: number) => Effect.Effect<void>,
+  onWoken?: (heardAt: bigint) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
   const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_READ_HOLD, gated);
 
@@ -120,6 +120,7 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     topics,
     look,
     held.gated,
+    query.woken,
   );
 });
 
@@ -145,7 +146,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   params: LiveReadParams<Read>,
   asked: { readonly [LIVE_POLL.AFTER]?: string; readonly [LIVE_POLL.CURSOR]?: string },
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
-  onWoken?: (heardAt: number) => Effect.Effect<void>,
+  onWoken?: (heardAt: bigint) => Effect.Effect<void>,
   followedParts?: readonly PartOf<Read>[],
 ) {
   const following = query.cursor;
@@ -234,7 +235,7 @@ export function liveCursorParts<Read extends AnyLiveRead>(
   params: LiveReadParams<Read>,
   asked: { readonly [LIVE_POLL.AFTER]?: string; readonly [LIVE_POLL.CURSOR]?: string },
   look?: Duration.Duration,
-  onWoken?: (heardAt: number) => Effect.Effect<void>,
+  onWoken?: (heardAt: bigint) => Effect.Effect<void>,
   followedParts?: readonly PartOf<Read>[],
 ) {
   return cursorParts(query, params, asked, look, onWoken, followedParts).pipe(

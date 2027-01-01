@@ -113,6 +113,7 @@ export interface RelayOptions<Asked, Admitted> {
     socket: VoiceSocket,
     webSocket: WebSocket,
   ) => Effect.Effect<void, never, Scope.Scope>;
+  readonly dropped?: Effect.Effect<void>;
 }
 
 export function standRelay<Asked, Admitted>(
@@ -151,7 +152,7 @@ export function standRelay<Asked, Admitted>(
         const webSocket = yield* upgraded(request, socket, head);
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const relayed = yield* voiceSocket(webSocket);
+            const relayed = yield* voiceSocket(webSocket, options.dropped);
             yield* Effect.sync(() => webSocket.resume());
             yield* options.relay(admitted, relayed, webSocket);
           }),

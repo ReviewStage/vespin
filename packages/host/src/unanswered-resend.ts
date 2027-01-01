@@ -1,5 +1,12 @@
 import { failureFactsSchema } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
+import {
+  defineMetric,
+  METRIC_KIND,
+  QUEUED_WRITE_NAMES,
+  type QueuedWriteName,
+  SyncTelemetry,
+} from "@repo/sync";
 import { Clock, Duration, Effect, Schema } from "effect";
 import { waitOrRegained } from "./live-follow.js";
 
@@ -9,12 +16,26 @@ const RESEND = {
   LONGEST_WAIT: Duration.seconds(30),
 } as const;
 
+const RESEND_ATTEMPTS = defineMetric({
+  kind: METRIC_KIND.COUNTER,
+  name: "sync.resend.attempts",
+  attributes: { write: QUEUED_WRITE_NAMES },
+});
+
+const RESEND_EXHAUSTED = defineMetric({
+  kind: METRIC_KIND.COUNTER,
+  name: "sync.resend.exhausted",
+  attributes: { write: QUEUED_WRITE_NAMES },
+});
+
 const isFailureFacts = Schema.is(failureFactsSchema);
 
 type Untaken<Answer> = Extract<Answer, { readonly failure: unknown }>;
 
 export interface ResendGuards<Answer> {
+  readonly write: QueuedWriteName;
   readonly still: () => boolean;
+  readonly resending?: Effect.Effect<void>;
   readonly waiting?: (answer: Untaken<Answer>) => Effect.Effect<void>;
 }
 
@@ -30,6 +51,8 @@ export function sentUntilAnswered<Answer extends object>(
   guards: ResendGuards<Answer>,
 ): Effect.Effect<Answer> {
   return Effect.gen(function* () {
+    const telemetry = yield* SyncTelemetry;
+    const attributes = { write: guards.write };
     let answer = yield* attempt;
 
     if (!unanswered(answer)) return answer;
@@ -44,10 +67,18 @@ export function sentUntilAnswered<Answer extends object>(
     while (unanswered(answer) && guards.still()) {
       const before = yield* left;
 
-      if (before === 0) return answer;
-      yield* waitOrRegained(Duration.min(wait, Duration.millis(before)));
+      if (before > 0) yield* waitOrRegained(Duration.min(wait, Duration.millis(before)));
 
-      if (!guards.still() || (yield* left) === 0) return answer;
+      if (!guards.still()) return answer;
+
+      if ((yield* left) === 0) {
+        telemetry.count(RESEND_EXHAUSTED, 1, attributes);
+
+        return answer;
+      }
+
+      telemetry.count(RESEND_ATTEMPTS, 1, attributes);
+      yield* guards.resending ?? Effect.void;
       answer = yield* attempt;
       wait = Duration.min(Duration.times(wait, 2), RESEND.LONGEST_WAIT);
     }
