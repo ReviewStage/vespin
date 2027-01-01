@@ -2659,15 +2659,16 @@ function usePullRequestOpenSpan({
       : filteredConversation(conversation?.conversation ?? [], filters, keptEntries).length,
   });
 
-  const files = changes.pullRequest?.files;
+  const { answer } = changes;
+  const changesFailed = answer !== undefined && "failure" in answer;
 
   useSurfaceOpenSpan({
     kind: SURFACE_KIND.CHANGES,
     subject,
     shown: shown && onFiles,
-    first: files === undefined ? undefined : changes.first,
-    failed: changes.answer !== undefined && files === undefined,
-    rows: files?.length ?? 0,
+    first: answer === undefined || changesFailed ? undefined : changes.first,
+    failed: changesFailed,
+    rows: changes.pullRequest?.files.length ?? 0,
   });
 }
 

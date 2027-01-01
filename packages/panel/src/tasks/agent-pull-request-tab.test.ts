@@ -207,6 +207,7 @@ const ONE_FILE_CHANGED = {
 async function drawnIn(
   room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM],
   conversation: readonly ConversationEntry[] = [],
+  changes: typeof ONE_FILE_CHANGED | { readonly pullRequest: null } = ONE_FILE_CHANGED,
 ) {
   fakeActPort({});
   handState(
@@ -214,7 +215,7 @@ async function drawnIn(
     {
       [LIVE_READ.REPOSITORY_PULL_REQUEST]: heldRows(PICTURE_COMMENTS_OVERVIEW),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: heldRows(PICTURE_COMMENTS_CHECKS),
-      [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: heldRows(ONE_FILE_CHANGED),
+      [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: heldRows(changes),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: heldRows({
         pullRequest: { ...PICTURE_COMMENTS_CONVERSATION.pullRequest, conversation },
       }),
@@ -451,4 +452,16 @@ test("a conversation opened with bots hidden counts only the entries it draws", 
 
   expect(written).toBeLessThan(conversation.length);
   expect(openedSpans(recorded).map(({ rows }) => rows)).toEqual([written]);
+});
+
+test("changes answered with no pull request time their open with no rows", async () => {
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
+  const { show } = await drawnIn(SHELL_ROOM.WIDE, [], { pullRequest: null });
+  await show(true, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+
+  expect(
+    openedSpans(recorded)
+      .filter(({ kind }) => kind === SURFACE_KIND.CHANGES)
+      .map(({ rows }) => rows),
+  ).toEqual([0]);
 });
