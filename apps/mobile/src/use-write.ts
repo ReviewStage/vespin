@@ -25,7 +25,7 @@ import {
 } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { reportShownFailure } from "./crash-reports.js";
+import { reportShownFailure } from "./failure-reports.js";
 import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";

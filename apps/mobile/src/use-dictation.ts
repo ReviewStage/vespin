@@ -26,7 +26,6 @@ import {
 import { File } from "expo-file-system";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { reportShownFailure } from "./crash-reports.js";
 import {
   createDictationAudioCoordinator,
   createDictationPermissionCache,
@@ -39,6 +38,7 @@ import {
   type DictationSessionPhase,
 } from "./dictation-audio.js";
 import { DICTATION_STEP, type DictationStep, dictationFailureReport } from "./dictation-failure.js";
+import { reportShownFailure } from "./failure-reports.js";
 import { useHostActs } from "./host/host-provider.js";
 import { appState } from "./host/use-app-state.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
