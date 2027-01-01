@@ -114,6 +114,18 @@ it("ends a resume that never draws at the cap", () => {
   ]);
 });
 
+it("times a resume whose leaving was never heard, and holds one heard after the cap to the cap", () => {
+  const startedAt = returnNatively(1_000);
+  vi.advanceTimersByTime(RESUME_CAP_MS + 2_000);
+  hear("active");
+  vi.advanceTimersByTime(0);
+  const cappedAt = startedAt + RESUME_CAP_MS;
+
+  expect(ends).toMatchObject([
+    { startedAt, activeAt: cappedAt, endedAt: cappedAt, outcome: RESUME_OUTCOME.TIMED_OUT },
+  ]);
+});
+
 it("ends the first resume when the app left, not when a suspended app hears of it at the second", () => {
   const first = resume({ awayMs: 1_000, heardAfterMs: 100 });
   vi.advanceTimersByTime(50);

@@ -43,7 +43,6 @@ export function watchResumes(
   record: (ended: ResumeEnd) => void,
 ): () => void {
   let current: Resuming | undefined;
-  let leftAt: number | undefined;
   let returns = lastReturn()?.returns ?? 0;
 
   const end = (outcome: ResumeOutcome) => {
@@ -53,27 +52,29 @@ export function watchResumes(
     clearTimeout(cap);
     const leftBeforeHeard = returnAfter(lastReturn, startedOn)?.leftAt;
 
+    const endedAt = Math.min(leftBeforeHeard ?? Date.now(), resume.startedAt + RESUME_CAP_MS);
+
     record({
       ...resume,
-      endedAt: Math.max(
-        resume.activeAt,
-        Math.min(leftBeforeHeard ?? Date.now(), resume.startedAt + RESUME_CAP_MS),
-      ),
+      activeAt: Math.min(resume.activeAt, endedAt),
+      endedAt,
       outcome: leftBeforeHeard === undefined ? outcome : RESUME_OUTCOME.BACKGROUNDED,
     });
   };
 
-  const begin = (heardLeavingAt: number) => {
-    end(RESUME_OUTCOME.BACKGROUNDED);
-    const activeAt = Date.now();
+  const begin = () => {
     const told = returnAfter(lastReturn, returns);
-    returns = told?.returns ?? returns;
-    const startedAt = told?.at ?? activeAt;
+
+    if (told === undefined) return;
+    end(RESUME_OUTCOME.BACKGROUNDED);
+    returns = told.returns;
+    const activeAt = Date.now();
+    const startedAt = told.at;
 
     const resuming: Resuming = {
       startedAt,
       activeAt,
-      awaySeconds: productElapsedSeconds(startedAt - (told?.leftAt ?? heardLeavingAt)),
+      awaySeconds: productElapsedSeconds(startedAt - told.leftAt),
       place: placeShownAt(performance.now()),
       returns,
       cap: setTimeout(
@@ -89,14 +90,8 @@ export function watchResumes(
   };
 
   const change = AppState.addEventListener("change", (next) => {
-    if (next === "background") {
-      end(RESUME_OUTCOME.BACKGROUNDED);
-      leftAt = Date.now();
-    } else if (next === "active" && leftAt !== undefined) {
-      const left = leftAt;
-      leftAt = undefined;
-      begin(left);
-    }
+    if (next === "background") end(RESUME_OUTCOME.BACKGROUNDED);
+    else if (next === "active") begin();
   });
 
   return () => {
