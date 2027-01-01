@@ -369,6 +369,21 @@ it.layer(getTestDB())("a task's description save", (it) => {
   );
 });
 
+it.layer(getTestDB())("a task's stall", (it) => {
+  it.effect("wakes no reader when a quiet task is nudged", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id } = yield* startTask(owner, { name: "Payroll" });
+
+      yield* expectTopicsFire(
+        sql`update task set stall_state = '{"nudges":1}'::jsonb where id = ${id}`,
+        [],
+      );
+    }),
+  );
+});
+
 it.layer(getTestDB())("a browser tab's capture", (it) => {
   it.effect("wakes and logs a cursor move under its agent's topic as well as its task's", () =>
     Effect.gen(function* () {

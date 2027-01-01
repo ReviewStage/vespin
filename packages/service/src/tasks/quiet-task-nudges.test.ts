@@ -6,7 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { bookAgentWakeup, deleteAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { inboxItem, taskStall } from "@repo/database/schemas";
+import { inboxItem } from "@repo/database/schemas";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -162,10 +162,14 @@ const deliveredAt = (check: DueCheck, at: number) =>
 
 const nudgedAtOf = (taskId: string) =>
   Effect.map(Database, (db) =>
-    db.select({ nudgedAt: taskStall.nudgedAt }).from(taskStall).where(eq(taskStall.taskId, taskId)),
+    db.select({ stallState: task.stallState }).from(task).where(eq(task.id, taskId)),
   ).pipe(
     Effect.flatten,
-    Effect.map((rows) => rows.map((row) => row.nudgedAt.getTime())),
+    Effect.map((rows) =>
+      rows.flatMap(({ stallState }) =>
+        stallState === null ? [] : [new Date(stallState.nudgedAt).getTime()],
+      ),
+    ),
   );
 
 it.layer(getTestDB())("a quiet task's timer", (it) => {
