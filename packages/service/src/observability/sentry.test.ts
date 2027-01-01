@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { expect, it } from "@effect/vitest";
+import { afterEach, expect, it, vi } from "@effect/vitest";
 import * as Sentry from "@sentry/effect";
 import { Effect, Layer, Logger } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
-import { sentryLogger, sentryOptions } from "./sentry.js";
+import { sentryLogger, sentryOptions, sentryReportedFetch } from "./sentry.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 it.effect(
   "a presigned Blob URL an error or a log line quotes leaves naming its object, its grant redacted",
@@ -184,4 +188,100 @@ it.effect(
       expect(names).toContain("POST");
       expect(names).not.toContain("POST /api/other");
     }),
+);
+
+interface SentAttributes {
+  readonly name?: string;
+  readonly body?: string;
+  readonly attributes: Readonly<Record<string, { readonly value: unknown }>>;
+}
+
+function sentItems(text: string): readonly SentAttributes[] {
+  const parsed: { readonly items: readonly SentAttributes[] } = JSON.parse(text);
+
+  return parsed.items;
+}
+
+it("the release is the deployed commit, and absent where none is named", () => {
+  vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "0123abc");
+  expect(sentryOptions().release).toBe("0123abc");
+
+  vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "");
+  expect(sentryOptions()).not.toHaveProperty("release");
+});
+
+it.effect(
+  "root spans and logs carry the region, and a cold start only in an instance's first request",
+  () =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_REGION", "iad1");
+      const sentry = recordingSentry();
+
+      yield* Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+
+        const fetch = sentryReportedFetch(
+          (request) =>
+            Effect.runPromiseWith(context)(
+              Effect.logInfo(new URL(request.url).pathname).pipe(
+                Effect.withSpan("child"),
+                Effect.withSpan(new URL(request.url).pathname),
+                Effect.as(new Response("ok")),
+              ),
+            ),
+          () => undefined,
+        );
+
+        for (const path of ["/first", "/second", "/third"]) {
+          yield* Effect.promise(() => fetch(new Request(`https://app.test${path}`)));
+        }
+      }).pipe(Effect.provide(Logger.layer([sentryLogger])), Effect.provide(sentry.layer));
+
+      const tags = (type: string) =>
+        sentOfType(sentry.sent, type)
+          .flatMap((item) => sentItems(item.text))
+          .map(({ name, body, attributes }) => [
+            name ?? body,
+            attributes["vercel.region"]?.value,
+            attributes["faas.coldstart"]?.value,
+          ]);
+
+      const requests = [
+        ["/first", "iad1", true],
+        ["/second", "iad1", false],
+        ["/third", "iad1", false],
+      ];
+
+      expect(tags("log")).toEqual(requests);
+      expect(tags("span").filter(([name]) => name !== "child")).toEqual(requests);
+      expect(tags("span").filter(([name]) => name === "child")).toEqual(
+        requests.map(() => ["child", undefined, undefined]),
+      );
+    }),
+);
+
+it.effect("a metric leaves without model content and with its addresses redacted", () =>
+  Effect.gen(function* () {
+    const sentry = recordingSentry();
+
+    yield* Effect.sync(() =>
+      Sentry.metrics.count("app.fixture", 1, {
+        attributes: {
+          kind: "kept",
+          "gen_ai.prompt": "fixture-prompt",
+          "url.full": "https://app.test/callback?code=fixture-oauth-code",
+        },
+      }),
+    ).pipe(Effect.provide(sentry.layer));
+
+    const [metric] = sentOfType(sentry.sent, "trace_metric").flatMap((item) =>
+      sentItems(item.text),
+    );
+
+    expect(metric?.attributes).toMatchObject({
+      kind: { value: "kept" },
+      "url.full": { value: "https://app.test/callback?code=[redacted]" },
+    });
+    expect(metric?.attributes).not.toHaveProperty(["gen_ai.prompt"]);
+  }),
 );
