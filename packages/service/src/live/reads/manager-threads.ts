@@ -110,28 +110,26 @@ function claimsReader(userId: string, claims: string): SQL {
   );
 }
 
-function newestOf(userId: string, before: string) {
-  return threadsMemberIsIn(
-    userId,
-    { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
-    { before: beforeOf(before) },
-  )
-    .orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id)
-    .limit(MANAGER_THREADS_PAGE + 1);
-}
-
 function pageOf(userId: string, before: string, claims: string): SQL {
-  const newest = sql`${newestOf(userId, before)}`;
+  if (before !== "") {
+    const newest = memberThreadsOf(userId, beforeOf(before))
+      .orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id)
+      .limit(MANAGER_THREADS_PAGE + 1);
 
-  if (before !== "") return newest;
+    return sql`${newest}`;
+  }
 
-  const claimed = threadsMemberIsIn(
-    userId,
-    { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
-    { before: claimsReader(userId, claims) },
-  );
+  const candidates = threadsMemberIsIn(userId, {
+    agentId: sql`${THREAD_ROOT.agentId}`.as("agent_id"),
+    rootId: sql`${THREAD_ROOT.id}`.as("root_id"),
+    place:
+      sql`row_number() over (order by ${THREAD_LATEST_SEQ} desc, ${THREAD_ROOT.agentId}, ${THREAD_ROOT.id})`.as(
+        "place",
+      ),
+    claimed: claimsReader(userId, claims).as("claimed"),
+  });
 
-  return sql`(${newest}) union (${claimed})`;
+  return sql`with candidate as (${candidates}) select agent_id, root_id from candidate where place <= ${MANAGER_THREADS_PAGE + 1} or claimed`;
 }
 
 function claimedBeside(userId: string, before: string, claims: string): SQL | undefined {
