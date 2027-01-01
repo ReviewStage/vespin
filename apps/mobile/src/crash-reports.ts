@@ -61,6 +61,7 @@ import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
+import { type DroppedOpen, droppedOpenCrumb } from "./dropped-opens.js";
 import type { DroppedPushCrumb } from "./dropped-pushes.js";
 import type { KeychainOperation } from "./host/keychain-step.js";
 import {
@@ -549,6 +550,10 @@ export function reportKeychainFailure(operation: KeychainOperation, code: string
 
 export function keepUpdateGateStep(step: ProductUpdateGateStep): void {
   addBreadcrumb({ category: "update_gate", level: "info", message: step });
+}
+
+export function keepDroppedOpen(dropped: DroppedOpen): void {
+  addBreadcrumb(droppedOpenCrumb(dropped));
 }
 
 export function keepDroppedPushCrumb(crumb: DroppedPushCrumb): void {

@@ -89,6 +89,7 @@ export const PRODUCT_EVENT = {
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
+  OPEN_DROPPED: "open:dropped",
   NAVIGATION_PUSH_DROPPED: "navigation:push_dropped",
   PUSH_DEVICE_STEP: "push_device:step",
   DICTATION_END: "dictation:end",
@@ -306,6 +307,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
   PUSH_KIND: "push_kind",
+  DROP_SOURCE: "drop_source",
+  DROP_REASON: "drop_reason",
   PUSH_LAUNCH: "push_launch",
   PUSH_ACTION: "push_action",
   PUSH_READY_MS: "push_ready_ms",
@@ -674,9 +677,26 @@ export const PRODUCT_PUSH_KIND = {
   POST: "post",
   RUN_FAILED: "run_failed",
   REMINDER: "reminder",
+  SETTLED: "settled",
 } as const;
 
 export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
+
+export const PRODUCT_DROP_SOURCE = {
+  PUSH: "push",
+  DEEP_LINK: "deep_link",
+} as const;
+
+export type ProductDropSource = (typeof PRODUCT_DROP_SOURCE)[keyof typeof PRODUCT_DROP_SOURCE];
+
+export const PRODUCT_DROP_REASON = {
+  UNRECOGNIZED: "unrecognized",
+  INVALID: "invalid",
+  STALE: "stale",
+  FALLBACK: "fallback",
+} as const;
+
+export type ProductDropReason = (typeof PRODUCT_DROP_REASON)[keyof typeof PRODUCT_DROP_REASON];
 
 export const PRODUCT_PUSH_LAUNCH = {
   COLD: "cold",
@@ -1549,6 +1569,8 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
   [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
+  [PRODUCT_EVENT_PROPERTY.DROP_SOURCE]: Schema.Literals(Object.values(PRODUCT_DROP_SOURCE)),
+  [PRODUCT_EVENT_PROPERTY.DROP_REASON]: Schema.Literals(Object.values(PRODUCT_DROP_REASON)),
   [PRODUCT_EVENT_PROPERTY.PUSH_LAUNCH]: Schema.Literals(Object.values(PRODUCT_PUSH_LAUNCH)),
   [PRODUCT_EVENT_PROPERTY.PUSH_ACTION]: Schema.Literals(Object.values(PRODUCT_PUSH_ACTION)),
   [PRODUCT_EVENT_PROPERTY.PUSH_READY_MS]: openMillisecondsSchema,
@@ -1785,6 +1807,10 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
   [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
+  [PRODUCT_EVENT.OPEN_DROPPED]: [
+    PRODUCT_EVENT_PROPERTY.DROP_SOURCE,
+    PRODUCT_EVENT_PROPERTY.DROP_REASON,
+  ],
   [PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED]: [],
   [PRODUCT_EVENT.PUSH_DEVICE_STEP]: [
     PRODUCT_EVENT_PROPERTY.PUSH_STEP,
@@ -1962,6 +1988,10 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SCREEN,
     PRODUCT_EVENT_PROPERTY.SURFACE,
     PRODUCT_EVENT_PROPERTY.CONTROL,
+  ],
+  [PRODUCT_EVENT.OPEN_DROPPED]: [
+    PRODUCT_EVENT_PROPERTY.PUSH_KIND,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.KEPT_OPEN]: [
     PRODUCT_EVENT_PROPERTY.FILE_PROTECTION,
