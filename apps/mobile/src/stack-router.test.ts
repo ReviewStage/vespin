@@ -511,11 +511,26 @@ describe("a dropped push", () => {
     ]);
   });
 
+  it.each([
+    { name: "tasks/index", surface: "tasks" },
+    { name: "agents/[id]/index", surface: "agent" },
+    { name: "tasks/pull/[workspace]/[owner]/[name]/[number]/index", surface: "pull_request" },
+    { name: "tasks/pull/[workspace]/[owner]/[name]/[number]/files", surface: "files" },
+    { name: "task-comment", surface: "comments" },
+  ])("on $name is counted as $surface", async ({ name, surface }) => {
+    const { count, stop, push } = telling();
+
+    await push(stackState([{ key: name, name }]), pushAction(name));
+    stop();
+
+    expect(count.mock.calls).toEqual([["navigation:push_dropped", { surface, app_build: "80" }]]);
+  });
+
   it("names no surface for a route it does not know", async () => {
     const { count, stop, push } = telling();
-    const state = stackState([{ key: "comment-1", name: "task-comment", params: { id: ID } }]);
+    const state = stackState([{ key: "share-1", name: "share", params: { id: ID } }]);
 
-    await push(state, pushAction("task-comment", { id: ID }));
+    await push(state, pushAction("share", { id: ID }));
     stop();
 
     expect(count.mock.calls).toEqual([["navigation:push_dropped", { app_build: "80" }]]);
