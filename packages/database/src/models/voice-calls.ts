@@ -17,6 +17,7 @@ import { voiceCallTable } from "../schemas/voice-call.js";
 import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { InstantColumnSchema } from "./columns.js";
+import { deletingCommentThreads, threadsInConversations } from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
@@ -307,7 +308,9 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
       const [said] = yield* findSpokenTo({ agentId, conversationId, now });
 
       if (said?.spoken !== false) return true;
-      yield* deletingAttachments(deleteAgentById(agentId));
+      yield* deletingAttachments(
+        deletingCommentThreads(threadsInConversations([conversationId]), deleteAgentById(agentId)),
+      );
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);

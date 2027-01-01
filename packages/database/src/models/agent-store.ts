@@ -133,6 +133,11 @@ import {
   storedAttachmentColumns,
 } from "./attachment-body.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
+import {
+  deletingCommentThreads,
+  threadsInAgentInbox,
+  threadsInConversations,
+} from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import type { ServedPicture } from "./conversation-pictures.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
@@ -2669,12 +2674,6 @@ const deleteReachedAgentRow = SqlSchema.findAll({
       .returning({ conversationId: agentTable.conversationId, txid: CURRENT_TXID }),
 });
 
-const deleteConversationRow = SqlSchema.void({
-  Request: Schema.String,
-  execute: (conversationId) =>
-    Database.use((db) => db.delete(conversations).where(eq(conversations.id, conversationId))),
-});
-
 export function createAgent(
   userId: string,
   started: NewAgent & { readonly id?: undefined },
@@ -2813,14 +2812,17 @@ export function createAgent(
 export function discardAgent(userId: string, agentId: string): AgentStoreEffect<boolean> {
   return deletingAttachments(
     Effect.gen(function* () {
-      const [deleted] = yield* deleteAgentRow({ userId, agentId });
+      const [deleted] = yield* deletingCommentThreads(
+        threadsInAgentInbox({ id: agentId }),
+        deleteAgentRow({ userId, agentId }),
+      );
 
       if (deleted === undefined) return false;
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
       yield* deleteReadStateForAgents([agentId]);
-      yield* deleteConversationRow(deleted.conversationId);
+      yield* deleteConversations([deleted.conversationId]);
 
       return true;
     }),
@@ -2860,7 +2862,13 @@ export function deleteAgent<R = never>(
 
       if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
       yield* guard.beforeDelete([agent.value.conversationId]);
-      const [deleted] = yield* deletingAttachments(deleteReachedAgentRow({ db, agentId }));
+
+      const [deleted] = yield* deletingAttachments(
+        deletingCommentThreads(
+          threadsInConversations([agent.value.conversationId]),
+          deleteReachedAgentRow({ db, agentId }),
+        ),
+      );
 
       if (deleted === undefined) return Option.none();
       yield* deleteSectionEntries({ agentIds: [agentId] });

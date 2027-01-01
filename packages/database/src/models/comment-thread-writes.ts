@@ -21,7 +21,9 @@ import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { memberDb } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
 import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
@@ -46,6 +48,7 @@ import {
   threadOf,
   threadsOf,
 } from "./comment-thread-rows.js";
+import { deleteReadStateForTargets } from "./read-state.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export const DESCRIPTION_COMMENT_OUTCOME = {
@@ -273,7 +276,7 @@ function writeEntry(
     if (files.length > 0) yield* Database.use((db) => db.insert(attachment).values(files));
 
     if (writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER) {
-      yield* commentThreadWritten(writer.userId, threadId, now);
+      yield* commentThreadWritten(yield* memberDb(writer.userId), threadId, now);
     }
 
     return txid;
@@ -595,11 +598,14 @@ function askedOf(
 function deletedThread(threadId: string): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.map(
     deletingAttachments(
-      Database.use((db) =>
-        db
-          .delete(descriptionCommentThread)
-          .where(eq(descriptionCommentThread.id, threadId))
-          .returning({ txid: CURRENT_TXID }),
+      Effect.tap(
+        Database.use((db) =>
+          db
+            .delete(descriptionCommentThread)
+            .where(eq(descriptionCommentThread.id, threadId))
+            .returning({ txid: CURRENT_TXID }),
+        ),
+        () => deleteReadStateForTargets(READ_STATE_TARGET.COMMENT_THREAD, [threadId]),
       ),
     ),
     ([row]) => ({

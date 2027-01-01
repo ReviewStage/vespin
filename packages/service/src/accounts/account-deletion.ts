@@ -7,6 +7,11 @@ import {
 } from "@repo/database/models/account-leaving";
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { accountScheduledAutomations } from "@repo/database/models/automation-store";
+import {
+  commentThreadIdsWhere,
+  forgetDeletedCommentThreads,
+  threadsInInboxOf,
+} from "@repo/database/models/comment-thread-delete";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
 import { Clock, Effect, Redacted } from "effect";
@@ -77,6 +82,7 @@ export interface AccountDeletionPending {
   readonly signIns: readonly SignInGrant[];
   readonly schedules: readonly { readonly id: string; readonly organizationId: string }[];
   readonly email: string | undefined;
+  readonly commentThreadIds: readonly string[];
 }
 
 export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccountDeletion")(
@@ -91,7 +97,9 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
     const schedules = yield* accountScheduledAutomations(userId);
     const email = (yield* readAccountPerson(userId))?.email;
 
-    return { grants, signIns, schedules, email } satisfies AccountDeletionPending;
+    const commentThreadIds = yield* commentThreadIdsWhere(threadsInInboxOf({ userId }));
+
+    return { grants, signIns, schedules, email, commentThreadIds } satisfies AccountDeletionPending;
   },
 );
 
@@ -116,6 +124,11 @@ export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountD
   function* (userId: string, pending: AccountDeletionPending) {
     const signIns = yield* SignInRevocation;
     yield* attachmentBlobPurgeNudged;
+    yield* forgetDeletedCommentThreads(pending.commentThreadIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The account's deletion left its comments' read marks standing", failure),
+      ),
+    );
     yield* Effect.all(
       [revokeIntegrationGrants(userId, pending.grants), signIns.revoke(pending.signIns)],
       { concurrency: "unbounded", discard: true },

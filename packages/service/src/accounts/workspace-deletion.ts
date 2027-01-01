@@ -2,6 +2,11 @@ import { deleteWorkspaceViewChoices } from "@repo/database/models/account-view-c
 import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxes";
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
+import {
+  commentThreadIdsWhere,
+  forgetDeletedCommentThreads,
+  threadsInWorkspace,
+} from "@repo/database/models/comment-thread-delete";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
 import {
   deleteFollowersOfTargets,
@@ -40,6 +45,7 @@ export interface WorkspaceDeletionPending {
   readonly conversationIds: readonly string[];
   readonly followed: readonly FollowedTarget[];
   readonly taskIds: readonly string[];
+  readonly commentThreadIds: readonly string[];
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
   readonly drives: WorkspaceDrivesLeft;
@@ -99,6 +105,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
       conversationIds: agents.map((agent) => agent.conversationId),
       followed,
       taskIds,
+      commentThreadIds: yield* commentThreadIdsWhere(threadsInWorkspace({ id: organizationId })),
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
       drives: {
@@ -143,6 +150,11 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
     yield* deleteReadStateForAgents(pending.agentIds).pipe(
       Effect.catch((failure) =>
         Effect.logError("The workspace's deletion left its agents' read marks standing", failure),
+      ),
+    );
+    yield* forgetDeletedCommentThreads(pending.commentThreadIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its comments' read marks standing", failure),
       ),
     );
     yield* attachmentBlobPurgeNudged;
