@@ -98,6 +98,7 @@ import {
   queueMachineCommand,
   settleMachineCommand,
 } from "../machine-command-store.js";
+import { keepRunsOnPick, readRunsOnPick } from "../runs-on-pick.js";
 
 it.layer(getTestDB())("one account's machines, which no other account reads or drives", (it) => {
   describe("the device store", () => {
@@ -693,20 +694,32 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         }),
     );
 
-    it.effect("a fold never reaches another account's Mac on the same machine", () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-        const machineId = "b".repeat(64);
-        const others = yield* enrolledHost(other, machineId);
-        const own = yield* enrolledHost(owner, machineId);
+    it.effect(
+      "a fold moves its account's Runs on pick, and never reaches another account's pick or Mac on the same machine",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const machineId = "b".repeat(64);
+          const others = yield* enrolledHost(other, machineId);
+          const before = yield* enrolledHost(owner, machineId);
+          const pick = { machine: AGENT_MACHINE.DEVICE, deviceId: before.id };
+          yield* keepRunsOnPick(owner, pick);
+          yield* keepRunsOnPick(other, pick);
+          const own = yield* enrolledHost(owner, machineId);
 
-        assert.deepEqual(own.folded, []);
-        assert.deepEqual(
-          (yield* hostsOf(yield* memberDb(other))).map((host) => host.id),
-          [others.id],
-        );
-        assert.ok(Option.isSome(yield* hostBySecret(others.secretHash)));
-      }),
+          assert.deepEqual(
+            yield* readRunsOnPick(owner),
+            Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: own.id }),
+          );
+          assert.deepEqual(yield* readRunsOnPick(other), Option.some(pick));
+
+          assert.deepEqual(own.folded, []);
+          assert.deepEqual(
+            (yield* hostsOf(yield* memberDb(other))).map((host) => host.id),
+            [others.id],
+          );
+          assert.ok(Option.isSome(yield* hostBySecret(others.secretHash)));
+        }),
     );
   });
 

@@ -17,11 +17,10 @@ import { utcDayKey } from "@repo/database/models/quota";
 import { agentPullRequest } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, organization, session } from "@repo/database/schemas/auth";
+import { member, organization, session, user } from "@repo/database/schemas/auth";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { integrationConnection } from "@repo/database/schemas/integration";
-import { accountPreference } from "@repo/database/schemas/preferences";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import type { AdminMetricsWindow } from "@repo/features/admin-wire";
@@ -302,13 +301,13 @@ const findDefaults = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          model: accountPreference.agentModel,
-          effort: accountPreference.agentEffort,
-          contextWindow: accountPreference.agentContextWindow,
-          experiments: accountPreference.experiments,
+          model: sql`${user.preferences} ->> 'agentModel'`,
+          effort: sql`${user.preferences} ->> 'agentEffort'`,
+          contextWindow: sql`${user.preferences} ->> 'agentContextWindow'`,
+          experiments: sql`${user.preferences} -> 'experiments'`,
         })
-        .from(accountPreference)
-        .where(eq(accountPreference.userId, userId)),
+        .from(user)
+        .where(eq(user.id, userId)),
     ),
 });
 
