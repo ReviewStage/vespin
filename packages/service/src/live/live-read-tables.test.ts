@@ -10,7 +10,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import type { LiveReadName, SyncMoved } from "../sync/live-query.js";
-import { boundLiveReads } from "../testing/bound-live-reads.js";
+import { boundLiveReads, RETIRED_LIVE_READS } from "../testing/bound-live-reads.js";
 import type { BoundLiveRead } from "./live-read-binding.js";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -159,7 +159,9 @@ function tablesIn(statement: LiveStatement): readonly string[] {
 const READS = await boundLiveReads();
 
 it("finds every live read the contract serves", () => {
-  expect(READS.map((read) => read.name).sort()).toEqual(Object.keys(hostedContract.live).sort());
+  expect([...READS.map((read) => read.name), ...RETIRED_LIVE_READS].sort()).toEqual(
+    Object.keys(hostedContract.live).sort(),
+  );
 });
 
 it.each(READS.map((read) => [read.name, read] as const))(

@@ -1,18 +1,27 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { AGENT_SANDBOX_BEAT_KIND, type AgentSandboxBeatKind } from "../../schemas/agent-sandbox.js";
+import { Database } from "../../core/query.js";
+import { Redis, RedisFailure } from "../../core/redis.js";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  AGENT_SANDBOX_STATE,
+  type AgentSandboxBeatKind,
+  agentSandboxTable,
+} from "../../schemas/agent-sandbox.js";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import {
   agentSandboxHeld,
   agentSandboxHolds,
+  heldAgentSandboxes,
   recordAgentSandboxBeat,
   recordAgentSandboxTerminalEnded,
   recordAgentSandboxTerminalOpened,
   WORK_BEATS,
 } from "../agent-sandbox-holds.js";
-import { recordAgentSandboxOpen } from "../agent-sandboxes.js";
+import { recordAgentSandboxDiscarded, recordAgentSandboxOpen } from "../agent-sandboxes.js";
 
 const OPENED = new Date("2026-12-08T18:00:00Z");
 
@@ -29,6 +38,16 @@ const openSandbox = Effect.gen(function* () {
 
 const beatAt = (sandboxName: string, kind: AgentSandboxBeatKind, ms: number) =>
   recordAgentSandboxBeat(sandboxName, { kind, holder: "panel" }, after(ms));
+
+const sweptAt = (sandboxName: string, ms: number) =>
+  Effect.map(heldAgentSandboxes(after(ms), 100), (held) =>
+    held.some((each) => each.sandboxName === sandboxName),
+  );
+
+const trackedAt = (sandboxName: string) =>
+  Effect.flatMap(Redis, ({ use }) =>
+    use((client) => client.zscore("agent-sandboxes-beating", sandboxName)),
+  );
 
 it.layer(getTestDB())("a sandbox's holds", (it) => {
   it.effect("an open chat's beat a little early is written and holds its sandbox two minutes", () =>
@@ -97,6 +116,77 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
       assert.deepEqual(yield* agentSandboxHolds(sandboxName, after(150_000), WORK_BEATS), [
         AGENT_SANDBOX_BEAT_KIND.TERMINAL,
       ]);
+    }),
+  );
+
+  it.effect("the sweep finds a live sandbox until its last beat's two minutes run out", () =>
+    Effect.gen(function* () {
+      const redis = yield* Redis;
+      const sandboxName = yield* openSandbox;
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 0);
+
+      const [left] = yield* redis.use((client) =>
+        client.hpttl(`agent-sandbox-beats:${sandboxName}`, `${AGENT_SANDBOX_BEAT_KIND.CHAT}:panel`),
+      );
+
+      assert.ok(left !== undefined && left > 110_000 && left <= 120_000);
+      assert.equal(yield* sweptAt(sandboxName, 119_999), true);
+      assert.equal(yield* sweptAt(sandboxName, 120_000), false);
+
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 60_000);
+      assert.equal(yield* sweptAt(sandboxName, 179_999), true);
+
+      yield* recordAgentSandboxDiscarded(sandboxName);
+      assert.equal(yield* trackedAt(sandboxName), null);
+    }),
+  );
+
+  it.effect("a beat drops the sandboxes whose last beat ran out, and keeps the others", () =>
+    Effect.gen(function* () {
+      const [stale, beating, latest] = [yield* openSandbox, yield* openSandbox, yield* openSandbox];
+
+      yield* beatAt(stale, AGENT_SANDBOX_BEAT_KIND.CHAT, 0);
+      yield* beatAt(beating, AGENT_SANDBOX_BEAT_KIND.CHAT, 1);
+      assert.equal(yield* trackedAt(stale), OPENED.getTime());
+
+      yield* beatAt(latest, AGENT_SANDBOX_BEAT_KIND.CHAT, 120_000);
+      assert.equal(yield* trackedAt(stale), null);
+      assert.equal(yield* trackedAt(beating), after(1).getTime());
+      assert.equal(yield* trackedAt(latest), after(120_000).getTime());
+    }),
+  );
+
+  it.effect("a released sandbox holds nothing, and one never recorded takes no beat", () =>
+    Effect.gen(function* () {
+      const sandboxName = yield* openSandbox;
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 0);
+      yield* recordAgentSandboxDiscarded(sandboxName);
+
+      assert.equal(yield* agentSandboxHeld(sandboxName, after(1_000)), false);
+      assert.equal(yield* beatAt("agent-sandbox-unknown", AGENT_SANDBOX_BEAT_KIND.CHAT, 0), false);
+    }),
+  );
+
+  it.effect("a sandbox is released though Redis cannot delete its beats", () =>
+    Effect.gen(function* () {
+      const redis = yield* Redis;
+      const sandboxName = yield* openSandbox;
+
+      yield* recordAgentSandboxDiscarded(sandboxName).pipe(
+        Effect.provideService(Redis, {
+          ...redis,
+          use: () => Effect.fail(new RedisFailure({ reason: "down" })),
+        }),
+      );
+
+      const [stored] = yield* Database.use((db) =>
+        db
+          .select({ state: agentSandboxTable.state })
+          .from(agentSandboxTable)
+          .where(eq(agentSandboxTable.sandboxName, sandboxName)),
+      );
+
+      assert.equal(stored?.state, AGENT_SANDBOX_STATE.RELEASED);
     }),
   );
 });

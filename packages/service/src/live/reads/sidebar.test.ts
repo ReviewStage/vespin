@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { listRepositoryPins, setRepositoryPin } from "@repo/database/models/repository-pin-store";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -79,7 +78,6 @@ function byKey(rows: SidebarRows): SidebarRows {
     sections: sorted(rows.sections, (row) => row.id),
     entries: sorted(rows.entries, (row) => row.taskId),
     agentEntries: sorted(rows.agentEntries, (row) => row.agentId),
-    pins: sorted(rows.pins, (row) => row.repository),
   };
 }
 
@@ -100,7 +98,7 @@ const liveSidebarOf = (userId: string) =>
 
 it.layer(getTestDB())("the account's sidebar's live read", (it) => {
   it.effect(
-    "the live statements deliver the sections, their tasks and agents, and the pins the held reads answer, to their maker, and none of them to a teammate or an outsider",
+    "the live statements deliver the sections, their tasks and agents the held reads answer, to their maker, and none of them to a teammate or an outsider",
     () =>
       Effect.gen(function* () {
         const { dean, charles, workspace, first, second } = yield* openSharedWorkspace;
@@ -125,16 +123,10 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
           sectionId: later,
           position: "a2",
         });
-        yield* setRepositoryPin(yield* memberDb(dean), "acme/relay", true);
-        yield* TestClock.adjust("1 minute");
-        yield* setRepositoryPin(yield* memberDb(dean), "acme/web", true);
 
         for (const reader of [dean, charles, outsider]) {
           const held = yield* listTaskSections(yield* memberDb(reader));
-          assert.deepEqual(
-            yield* liveSidebarOf(reader),
-            byKey({ ...held, pins: yield* listRepositoryPins(yield* memberDb(reader)) }),
-          );
+          assert.deepEqual(yield* liveSidebarOf(reader), byKey(held));
         }
 
         const deans = yield* liveSidebarOf(dean);
@@ -144,15 +136,10 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
           [deans.sections.length, deans.entries.length, deans.agentEntries.length],
           [2, 2, 1],
         );
-        assert.deepEqual(
-          deans.pins.map((pin) => pin.repository),
-          ["acme/relay", "acme/web"],
-        );
         assert.deepEqual(yield* liveSidebarOf(outsider), {
           sections: [],
           entries: [],
           agentEntries: [],
-          pins: [],
         });
       }),
   );

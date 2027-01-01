@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { deletePinsInWorkspace } from "@repo/database/models/user-pin-store";
 import { claimSoleWorkspace } from "@repo/database/models/workspace-store";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Cause, type Context, Effect, Exit } from "effect";
 import {
   type AccountDeletionPending,
@@ -64,6 +67,17 @@ export const accountDeletionSteps = {
 };
 
 export const workspaceDeletionSteps = {
-  before: (organizationId: string) => run(beforeWorkspaceDeletion(organizationId)),
+  before: (organizationId: string, userId: string) =>
+    run(
+      Effect.gen(function* () {
+        const pending = yield* beforeWorkspaceDeletion(organizationId);
+        const member = yield* memberDb(userId);
+        yield* deletePinsInWorkspace(
+          yield* member.requireRole(organizationId, WORKSPACE_ROLE.OWNER),
+        );
+
+        return pending;
+      }),
+    ),
   after: (pending: WorkspaceDeletionPending) => settled(afterWorkspaceDeletion(pending)),
 };

@@ -5,6 +5,7 @@ import {
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
+import { Ratelimit } from "@upstash/ratelimit";
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -15,9 +16,10 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { Redis } from "../core/redis.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { device } from "../schemas/device.js";
-import { HOST_PAIRING_STATUS, hostPairing, hostPairingGuess } from "../schemas/host-pairing.js";
+import { HOST_PAIRING_STATUS, hostPairing } from "../schemas/host-pairing.js";
 
 type PairingEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -188,39 +190,6 @@ const keyPairedHost = SqlSchema.findAll({
     ),
 });
 
-const openGuessWindow = SqlSchema.findOne({
-  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date, endsAt: Schema.Date }),
-  Result: Schema.Struct({ misses: Schema.Number, windowEndsAt: Schema.Date }),
-  execute: ({ userId, now, endsAt }) =>
-    Database.use((db) =>
-      db
-        .insert(hostPairingGuess)
-        .values({ userId, misses: 0, windowEndsAt: endsAt })
-        .onConflictDoUpdate({
-          target: hostPairingGuess.userId,
-          set: {
-            misses: sql`case when ${hostPairingGuess.windowEndsAt} <= ${now}::timestamptz then 0 else ${hostPairingGuess.misses} end`,
-            windowEndsAt: sql`case when ${hostPairingGuess.windowEndsAt} <= ${now}::timestamptz then ${endsAt}::timestamptz else ${hostPairingGuess.windowEndsAt} end`,
-          },
-        })
-        .returning({
-          misses: hostPairingGuess.misses,
-          windowEndsAt: hostPairingGuess.windowEndsAt,
-        }),
-    ),
-});
-
-const countMiss = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String }),
-  execute: ({ userId }) =>
-    Database.use((db) =>
-      db
-        .update(hostPairingGuess)
-        .set({ misses: sql`${hostPairingGuess.misses} + 1` })
-        .where(eq(hostPairingGuess.userId, userId)),
-    ),
-});
-
 const findPending = SqlSchema.findOneOption({
   Request: CodeKeySchema,
   Result: PendingSchema,
@@ -341,26 +310,6 @@ const deleteUncollected = SqlSchema.void({
     ),
 });
 
-const deleteEndedWindows = SqlSchema.void({
-  Request: Schema.Struct({ now: Schema.Date }),
-  execute: ({ now }) =>
-    Database.use((db) =>
-      db
-        .delete(hostPairingGuess)
-        .where(
-          inArray(
-            hostPairingGuess.userId,
-            queryBuilder
-              .select({ userId: hostPairingGuess.userId })
-              .from(hostPairingGuess)
-              .where(lte(hostPairingGuess.windowEndsAt, now))
-              .limit(HOST_PAIRING.CLEAR_BATCH)
-              .for("update", { skipLocked: true }),
-          ),
-        ),
-    ),
-});
-
 function clearLapsed(now: Date): PairingEffect<void> {
   return Effect.gen(function* () {
     const lapsed = yield* deleteLapsed({ now });
@@ -372,35 +321,36 @@ function clearLapsed(now: Date): PairingEffect<void> {
     );
 
     if (uncollected.length > 0) yield* deleteUncollected({ ids: uncollected });
-    yield* deleteEndedWindows({ now });
   });
 }
+
+const guessLimiter = Effect.map(Redis, (redis) =>
+  redis.rateLimiter({
+    prefix: "host-pairing-guess",
+    limiter: Ratelimit.fixedWindow(
+      HOST_PAIRING.MISS_LIMIT,
+      `${Duration.toMillis(HOST_PAIRING.MISS_WINDOW)} ms`,
+    ),
+    ephemeralCache: false,
+  }),
+);
 
 function guessed<A>(
   userId: string,
   attempt: (now: Date) => PairingEffect<Option.Option<A>>,
 ): PairingEffect<HostPairingGuessed<A>> {
-  return inTransaction(
-    Effect.gen(function* () {
-      const now = yield* DateTime.nowAsDate;
-      const endsAt = new Date(now.getTime() + Duration.toMillis(HOST_PAIRING.MISS_WINDOW));
+  return Effect.gen(function* () {
+    const limiter = yield* guessLimiter;
+    const { success, reset } = yield* limiter.limit(userId);
 
-      const window = yield* openGuessWindow({ userId, now, endsAt }).pipe(
-        Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-      );
+    if (!success) return { guess: HOST_PAIRING_GUESS.HELD, heldUntil: new Date(reset) } as const;
+    const found = yield* inTransaction(Effect.flatMap(DateTime.nowAsDate, attempt));
 
-      if (window.misses >= HOST_PAIRING.MISS_LIMIT) {
-        return { guess: HOST_PAIRING_GUESS.HELD, heldUntil: window.windowEndsAt } as const;
-      }
+    if (Option.isNone(found)) return { guess: HOST_PAIRING_GUESS.MISSED } as const;
+    yield* Effect.ignore(limiter.limit(userId, { rate: -1 }), { log: "Warn" });
 
-      const found = yield* attempt(now);
-
-      if (Option.isSome(found)) return { guess: HOST_PAIRING_GUESS.FOUND, found: found.value };
-      yield* countMiss({ userId });
-
-      return { guess: HOST_PAIRING_GUESS.MISSED } as const;
-    }),
-  );
+    return { guess: HOST_PAIRING_GUESS.FOUND, found: found.value } as const;
+  });
 }
 
 export function openHostPairing(opening: HostPairingOpening): PairingEffect<Option.Option<Date>> {

@@ -27,7 +27,6 @@ import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { authDatabaseAdapter } from "../auth/auth-database.js";
 import {
   AUTH_BASE_PATH,
-  AUTH_RATE_LIMIT,
   DISABLED_AUTH_PATHS,
   denyOAuthClientPrivileges,
   denyOAuthResourcePrivileges,
@@ -139,7 +138,6 @@ function memberMcpTestAuth(
     secret: SECRET,
     database: authDatabaseAdapter(drizzle({ client })),
     emailAndPassword: { enabled: true },
-    rateLimit: AUTH_RATE_LIMIT,
     disabledPaths: [...DISABLED_AUTH_PATHS],
     plugins,
   });

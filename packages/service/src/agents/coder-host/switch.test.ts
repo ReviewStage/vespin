@@ -23,11 +23,16 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { user } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openWorkspace,
+  setAgentBoot,
+  startTask,
+} from "@repo/database/testing";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
@@ -1024,14 +1029,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         const sentStraight = "The second worker is paused.";
         const notices = [heldInQueue, sentStraight];
 
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(agentBootTable).values({
-            agentId: agent.id,
-            phase: BOOT_PHASE.HANDING_OFF,
-            phaseAt: new Date(0),
-            deadlineAt: new Date(resetsAt),
-          }),
-        );
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.HANDING_OFF,
+          phaseAt: new Date(0),
+          deadlineAt: new Date(resetsAt),
+        });
 
         assert.equal((yield* messaged(heldInQueue, true)).outcome, STEER_OUTCOME.QUEUED);
         const queued = Option.getOrThrow(yield* claimQueueHead(agent.id));
@@ -1121,6 +1123,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             .set({
               status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
               limitResetsAt: new Date(spentUntil),
+              usageHeardAt: new Date(now),
             })
             .where(eq(accountProviderKey.id, spent)),
         );

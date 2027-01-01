@@ -15,7 +15,6 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
-import { agentBootTable } from "../../schemas/agent-boot.js";
 import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
 import { sessionClaimTable } from "../../schemas/session-claim.js";
 import { turns } from "../../schemas/storage.js";
@@ -25,6 +24,7 @@ import {
   openAccount,
   openAgentOnOwnTask,
   openWorkspace,
+  setAgentBoot,
 } from "../../testing/index.js";
 import {
   agentSandboxRelease,
@@ -462,9 +462,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
             const { agentId, userId, sandboxName } = sandbox;
 
             if (phase !== undefined) {
-              yield* Database.use((db) =>
-                db.insert(agentBootTable).values({ agentId, phase, phaseAt: at, deadlineAt: at }),
-              );
+              yield* setAgentBoot(agentId, { phase, phaseAt: at, deadlineAt: at });
             }
 
             if (status !== undefined) {

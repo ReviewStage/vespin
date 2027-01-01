@@ -445,7 +445,6 @@ export type TasksClient = Pick<
   | "block"
   | "setParent"
   | "changeRelation"
-  | "pinRepository"
   | "liveRead"
   | "writeTaskSection"
   | "liveRead"
@@ -2466,11 +2465,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           }
 
           const stoodBefore = view.listStatus === TASKS_READ.READY;
-          const { listFailure: _answered, listKept: _drawn, ...held } = view;
+          const { listFailure: _answered, listKept: _drawn, listWhole: _pages, ...held } = view;
           view = {
             ...held,
             listStatus: TASKS_READ.READY,
             listAnswered: true,
+            ...(standing?.next === "" ? undefined : { listWhole: true as const }),
             live: HOST_LIVE.LIVE,
             ...(taskWorkspaces === undefined ? undefined : { taskWorkspaces }),
           };
@@ -2514,7 +2514,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           return;
         }
 
-        const { listFailure: _earlier, ...held } = view;
+        const { listFailure: _earlier, listWhole: _stale, ...held } = view;
         view = {
           ...held,
           listStatus: TASKS_READ.FAILED,
@@ -2559,8 +2559,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const sidebarWritten = sidebarWrites({
     gate,
-    pinRepository: (repository, pinned, key) =>
-      serial(served(client.pinRepository(repository, pinned, key))),
     writeSection: (each, key) => serial(served(client.writeTaskSection(each, key))),
     collections: () => sidebar.collections,
   });
@@ -3712,9 +3710,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TASKS_SET_STANDING: declaredWrite(dependencies.pool, stood),
     TASKS_PIN: declaredWrite(dependencies.pool, pinned),
     TASKS_MARK_READ: declaredWrite(dependencies.pool, markedRead),
-    TASKS_PIN_REPOSITORY: declaredWrite(dependencies.pool, sidebarWritten.pinned, {
-      read: (read) => Effect.sync(() => ({ ...read, at: kernel.now() })),
-    }),
     TASKS_WRITE_SECTION: declaredWrite(dependencies.pool, sidebarWritten.sectionsWritten, {
       read: (read) =>
         Effect.sync(() => ({ ...read, ownerId: dependencies.accountId(), at: kernel.now() })),
@@ -3959,7 +3954,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       anyWrite(descriptionWritten.restored),
       anyWrite(stood),
       anyWrite(pinned),
-      anyWrite(sidebarWritten.pinned),
       anyWrite(sidebarWritten.sectionsWritten),
     ],
     pullRequestListings: Effect.map(PubSub.subscribe(listings), Stream.fromSubscription),

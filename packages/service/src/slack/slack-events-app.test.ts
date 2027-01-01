@@ -17,6 +17,7 @@ import { chiefOfStaffOf, ensureChiefOfStaff } from "@repo/database/models/chief-
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { makeManagerPrivate } from "@repo/database/models/manager-member-store";
+import { PRESENCE_KEY } from "@repo/database/models/presence-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -37,7 +38,6 @@ import {
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
-import { memberPresence } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -141,11 +141,8 @@ import { SLACK_REACH_REFUSAL } from "./slack-reach.js";
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const messagedAt = (userId: string) =>
-  Effect.flatMap(Database, (database) =>
-    database
-      .select({ at: memberPresence.lastMessagedAt })
-      .from(memberPresence)
-      .where(eq(memberPresence.userId, userId)),
+  Effect.flatMap(Redis, (redis) =>
+    redis.use((client) => client.get<number>(`${PRESENCE_KEY.MESSAGED}${userId}`)),
   );
 
 const postedOnSlack = (turn: SettledAgentTurn) =>
@@ -1437,9 +1434,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             sender: owner,
           },
         ]);
-        expect(yield* messagedAt(owner)).toEqual([
-          { at: new Date(yield* Clock.currentTimeMillis) },
-        ]);
+        expect(yield* messagedAt(owner)).toBe(yield* Clock.currentTimeMillis);
       }),
   );
 
@@ -1975,7 +1970,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(chat, [{ userId: null, authorName: "Hunter" }]);
         assert.deepEqual(thread, { userId: owner });
         assert.match(refusals[0]?.args.text ?? "", /full members of this Slack workspace/u);
-        expect(yield* messagedAt(owner)).toEqual([]);
+        expect(yield* messagedAt(owner)).toBeNull();
 
         const target = { userId: owner, conversationId };
         const manager = Option.getOrThrow(yield* readChosenIdHolder(agentId));
@@ -2344,9 +2339,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.doesNotMatch(colleagues[0] ?? "", /after the tag/u);
 
         assert.match((yield* conversationWords(agent.conversationId)).join(), /agent words/u);
-        expect(yield* messagedAt(owner)).toEqual([
-          { at: new Date(yield* Clock.currentTimeMillis) },
-        ]);
+        expect(yield* messagedAt(owner)).toBe(yield* Clock.currentTimeMillis);
       });
     },
   );

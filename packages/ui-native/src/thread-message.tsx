@@ -18,6 +18,7 @@ import { GLYPH } from "./glyph.js";
 import {
   type HeldAct,
   MessageMenu,
+  MessageRowBar,
   MessageWords,
   type PictureOrigin,
   PictureOriginProvider,
@@ -43,8 +44,9 @@ import { NativeText } from "./native-text.js";
 import { Picture } from "./picture.js";
 import { MESSAGE_BLEED, PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { ReactionPillChips } from "./reaction-chips.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
@@ -542,62 +544,86 @@ export function ThreadMessageRow({
   useAgeWhile(message.at, true);
   const { writer, undelivered, made = [], reactions = [] } = message;
   const { workspaceStepOf } = drawing;
+  const [selecting, setSelecting] = useRecycledRowState(false);
 
   return (
-    <MessageRow
-      name={writer.name}
-      heard={messageHeadHeard(message, Date.now())}
-      face={<WriterFace writer={writer} />}
-      opens={opens}
-      gap={0}
-      stamp={sinceText(message.at, Date.now())}
-      mark={message.pending === true ? <NativePendingTag /> : undefined}
-      via={writer.agent ? undefined : writer.via}
-      settled={message.settles}
-      waiting={undelivered === undefined ? message.waiting : undefined}
-      reminded={message.reminded}
-      onOpenSender={writer.onOpen}
-      senderTestId={WRITER_ID}
+    <MessageRowBar
+      words={message.words}
+      at={message.at}
+      link={message.link}
+      more={message.more ?? []}
+      groups={message.menu ?? []}
+      undelivered={undelivered}
+      selecting={selecting}
+      onSelectText={() => setSelecting(true)}
     >
-      <MessageMenu
-        words={message.words}
-        at={message.at}
-        link={message.link}
-        more={message.more}
-        groups={message.menu}
-        width={width}
-        undelivered={undelivered}
-        foot={
-          undelivered === undefined ? undefined : (
-            <View style={styles.undelivered}>
-              <NativeUndeliveredMark line={undelivered} />
-            </View>
-          )
-        }
+      <MessageRow
+        name={writer.name}
+        heard={messageHeadHeard(message, Date.now())}
+        face={<WriterFace writer={writer} />}
+        opens={opens}
+        gap={0}
+        stamp={sinceText(message.at, Date.now())}
+        mark={message.pending === true ? <NativePendingTag /> : undefined}
+        via={writer.agent ? undefined : writer.via}
+        settled={message.settles}
+        waiting={undelivered === undefined ? message.waiting : undefined}
+        reminded={message.reminded}
+        onOpenSender={writer.onOpen}
+        senderTestId={WRITER_ID}
       >
-        <View style={styles.said}>
-          <MessageAnswer message={message} />
-          <PictureOriginProvider origin={messageOrigin(message)}>
-            <MessageBody message={message} drawing={drawing} width={width} bleed={MESSAGE_BLEED} />
-          </PictureOriginProvider>
-          {message.held}
-          {message.settled === undefined ? null : (
-            <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
-          )}
-          {message.edited === true ? (
-            <NativeText style={[styles.edited, { color: colors.TEXT_MUTED }]}>
-              {EDITED_WORDS}
-            </NativeText>
-          ) : null}
-        </View>
-      </MessageMenu>
-      <ReactionPillChips pills={reactions} />
-      {made.length === 0 || workspaceStepOf === undefined ? null : (
-        <ReplayPrivate>
-          <MessageMadeChips made={made} stepOf={workspaceStepOf} onOpenLink={drawing.onOpenLink} />
-        </ReplayPrivate>
-      )}
-    </MessageRow>
+        <MessageMenu
+          words={message.words}
+          at={message.at}
+          link={message.link}
+          more={message.more}
+          groups={message.menu}
+          width={width}
+          undelivered={undelivered}
+          piece={{ on: selecting, set: setSelecting }}
+          foot={
+            undelivered === undefined ? undefined : (
+              <View style={styles.undelivered}>
+                <NativeUndeliveredMark line={undelivered} />
+              </View>
+            )
+          }
+        >
+          <View style={styles.said}>
+            <MessageAnswer message={message} />
+            <PictureOriginProvider origin={messageOrigin(message)}>
+              <MessageBody
+                message={message}
+                drawing={drawing}
+                width={width}
+                bleed={MESSAGE_BLEED}
+              />
+            </PictureOriginProvider>
+            {message.held === undefined ? null : <OwnPresses>{message.held}</OwnPresses>}
+            {message.settled === undefined ? null : (
+              <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+            )}
+            {message.edited === true ? (
+              <NativeText style={[styles.edited, { color: colors.TEXT_MUTED }]}>
+                {EDITED_WORDS}
+              </NativeText>
+            ) : null}
+          </View>
+        </MessageMenu>
+        <ReactionPillChips pills={reactions} />
+        {made.length === 0 || workspaceStepOf === undefined ? null : (
+          <OwnPresses>
+            <ReplayPrivate>
+              <MessageMadeChips
+                made={made}
+                stepOf={workspaceStepOf}
+                onOpenLink={drawing.onOpenLink}
+              />
+            </ReplayPrivate>
+          </OwnPresses>
+        )}
+      </MessageRow>
+    </MessageRowBar>
   );
 }
 

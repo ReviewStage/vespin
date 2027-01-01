@@ -1,9 +1,9 @@
-import { and, eq, gt, inArray, lt, notExists, sql } from "drizzle-orm";
-import { DateTime, Effect, Schema } from "effect";
+import { eq, inArray, lt, min } from "drizzle-orm";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { heldPush } from "../schemas/held-push.js";
-import { memberPresence } from "../schemas/presence.js";
+import { readLastActive, readPresences } from "./presence-store.js";
 
 type HeldPushEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -14,14 +14,14 @@ const TakenHoldSchema = Schema.Struct({
   turnId: Schema.NullOr(Schema.String),
   laterItemId: Schema.NullOr(Schema.String),
   heldAt: Schema.Date,
-  lastActiveAt: Schema.NullOr(Schema.Date),
 });
 
 export type TakenHold = typeof TakenHoldSchema.Type;
 
-const OverdueHolderSchema = Schema.Struct({ userId: Schema.String, dueAt: Schema.Date });
-
-export type OverdueHolder = typeof OverdueHolderSchema.Type;
+export interface OverdueHolder {
+  readonly userId: string;
+  readonly dueAt: Date;
+}
 
 const upsertThreadHold = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, itemId: Schema.String, now: Schema.Date }),
@@ -70,14 +70,13 @@ const upsertReminderHold = SqlSchema.void({
     ),
 });
 
-const deleteAbsentHolds = SqlSchema.findAll({
+const deleteHolds = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
-    activeSince: Schema.Date,
     limit: Schema.Number,
   }),
   Result: TakenHoldSchema,
-  execute: ({ userId, activeSince, limit }) =>
+  execute: ({ userId, limit }) =>
     Database.use((db) =>
       db
         .delete(heldPush)
@@ -87,22 +86,7 @@ const deleteAbsentHolds = SqlSchema.findAll({
             queryBuilder
               .select({ id: heldPush.id })
               .from(heldPush)
-              .where(
-                and(
-                  eq(heldPush.userId, userId),
-                  notExists(
-                    queryBuilder
-                      .select({ one: memberPresence.userId })
-                      .from(memberPresence)
-                      .where(
-                        and(
-                          eq(memberPresence.userId, heldPush.userId),
-                          gt(memberPresence.lastActiveAt, activeSince),
-                        ),
-                      ),
-                  ),
-                ),
-              )
+              .where(eq(heldPush.userId, userId))
               .limit(limit)
               .for("update", { skipLocked: true }),
           ),
@@ -114,30 +98,22 @@ const deleteAbsentHolds = SqlSchema.findAll({
           turnId: heldPush.turnId,
           laterItemId: heldPush.laterItemId,
           heldAt: heldPush.heldAt,
-          lastActiveAt: sql<Date | null>`(${queryBuilder
-            .select({ lastActiveAt: memberPresence.lastActiveAt })
-            .from(memberPresence)
-            .where(eq(memberPresence.userId, heldPush.userId))})`.mapWith(
-            memberPresence.lastActiveAt,
-          ),
         }),
     ),
 });
 
-const findOverdueHolders = SqlSchema.findAll({
-  Request: Schema.Struct({ dueBefore: Schema.Date, windowMs: Schema.Number, limit: Schema.Number }),
-  Result: OverdueHolderSchema,
-  execute: ({ dueBefore, windowMs, limit }) =>
+const findHoldersBefore = SqlSchema.findAll({
+  Request: Schema.Date,
+  Result: Schema.Struct({ userId: Schema.String, heldAt: Schema.Date }),
+  execute: (heldBefore) =>
     Database.use((db) => {
-      const due = sql<Date>`min(greatest(${heldPush.heldAt}, ${memberPresence.lastActiveAt} + ${windowMs}::integer * interval '1 millisecond'))`;
+      const heldAt = min(heldPush.heldAt);
 
       return db
-        .select({ userId: heldPush.userId, dueAt: due.mapWith(heldPush.heldAt) })
+        .select({ userId: heldPush.userId, heldAt: heldAt.mapWith(heldPush.heldAt) })
         .from(heldPush)
-        .leftJoin(memberPresence, eq(memberPresence.userId, heldPush.userId))
         .groupBy(heldPush.userId)
-        .having(lt(due, dueBefore))
-        .limit(limit);
+        .having(lt(heldAt, heldBefore));
     }),
 });
 
@@ -166,7 +142,11 @@ export function takeAbsentHoldsOf(
   activeSince: Date,
   limit: number,
 ): HeldPushEffect<readonly TakenHold[]> {
-  return deleteAbsentHolds({ userId, activeSince, limit });
+  return Effect.flatMap(readLastActive(userId), (last) =>
+    Option.exists(last, (at) => at > activeSince)
+      ? Effect.succeed([])
+      : deleteHolds({ userId, limit }),
+  );
 }
 
 export function readOverdueHolders(
@@ -174,5 +154,22 @@ export function readOverdueHolders(
   windowMs: number,
   limit: number,
 ): HeldPushEffect<readonly OverdueHolder[]> {
-  return findOverdueHolders({ dueBefore, windowMs, limit });
+  return Effect.gen(function* () {
+    const holders = yield* findHoldersBefore(dueBefore);
+    const presences = yield* readPresences(holders.map(({ userId }) => userId));
+
+    return holders
+      .map(({ userId, heldAt }) => {
+        const presentUntil = Option.match(presences.get(userId)?.activeAt ?? Option.none(), {
+          onNone: () => 0,
+          onSome: (at) => at.getTime() + windowMs,
+        });
+
+        const dueAt = new Date(Math.max(heldAt.getTime(), presentUntil));
+
+        return { userId, dueAt };
+      })
+      .filter(({ dueAt }) => dueAt < dueBefore)
+      .slice(0, limit);
+  });
 }

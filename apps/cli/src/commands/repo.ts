@@ -22,7 +22,6 @@ import {
 import { answer, CommandFailed, columns, note } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
-import { repoPinCommand, repoPinsCommand, repoUnpinCommand } from "./repo-pins.js";
 
 const REPOSITORY_REFUSAL_WORDS = {
   ...FILE_REFUSAL_WORDS,
@@ -293,9 +292,6 @@ export const repoCommand = Command.make("repo").pipe(
     lsCommand,
     skillsCommand,
     issueCommand,
-    repoPinsCommand,
-    repoPinCommand,
-    repoUnpinCommand,
   ]),
   Command.withExamples([
     { command: "vespin repo list", description: "The workspace's repositories" },

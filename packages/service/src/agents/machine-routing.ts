@@ -1,12 +1,12 @@
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
-import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   type CommandMachine,
   commandMachinesOf,
   type MachineRouting,
   machineRoutingOf,
 } from "@repo/database/models/machine-command-store";
+import { devicesHeard } from "@repo/database/models/machine-listeners";
 import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
@@ -23,10 +23,8 @@ import {
 import { cleanMachineName } from "@repo/features/machine-name";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Array as Arr, Effect, Option, Order } from "effect";
 import { agentFollowersServed } from "../live/reads/agent-followers.js";
-
-export const ONLINE_WITHIN = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
 export const MACHINE_ROUTE = {
   MACHINE: "machine",
@@ -119,13 +117,20 @@ function machinesOfPeople(people: readonly Person[]) {
   return Effect.gen(function* () {
     const lets = new Map(people.map((person) => [person.userId, person.lets]));
     const machines = yield* commandMachinesOf(people.map((person) => person.userId));
-    const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(ONLINE_WITHIN);
+    const heard = yield* devicesHeard(machines.map((machine) => machine.id));
 
-    const candidates: readonly Candidate[] = machines.map((machine) => ({
-      ...machine,
-      lets: lets.get(machine.userId) === true,
-      online: machine.seenAt !== null && machine.seenAt.getTime() >= since,
-    }));
+    const latestHeardFirst = Order.mapInput(
+      Order.flip(Order.Number),
+      (machine: CommandMachine) => heard.get(machine.id)?.seenAt ?? Number.NEGATIVE_INFINITY,
+    );
+
+    const candidates: readonly Candidate[] = Arr.sort(machines, latestHeardFirst).map(
+      (machine) => ({
+        ...machine,
+        lets: lets.get(machine.userId) === true,
+        online: heard.has(machine.id),
+      }),
+    );
 
     return candidates;
   });

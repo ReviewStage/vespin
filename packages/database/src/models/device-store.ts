@@ -55,12 +55,10 @@ import type { AccountDatabase, DeviceDatabase, MemberDatabase } from "../core/sc
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
-import { machineCommandDeviceListener } from "../schemas/machine-command.js";
 import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
 import { deviceTakesVmRequests, markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
+import { devicesHeard, MACHINE_LISTENER_FRESH_MS } from "./machine-listeners.js";
 import { workspaceReachableBy } from "./workspace-store.js";
-
-export const MACHINE_LISTENER_FRESH_MS = 45_000;
 
 type DeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -603,66 +601,29 @@ const listenerStandsOnline: SQL | undefined = and(
   isNull(device.removedAt),
 );
 
-const findCommandsAwayDue = SqlSchema.findOneOption({
-  Request: Schema.Struct({ id: Schema.String }),
-  Result: Schema.Struct({ seenAt: Schema.Date }),
-  execute: ({ id }) =>
-    Database.use((db) =>
-      db
-        .select({ seenAt: machineCommandDeviceListener.seenAt })
-        .from(device)
-        .innerJoin(
-          machineCommandDeviceListener,
-          eq(machineCommandDeviceListener.deviceId, device.id),
-        )
-        .where(and(eq(device.id, id), listenerStandsOnline)),
-    ),
-});
-
 const markOneCommandsAway = SqlSchema.findAll({
-  Request: Schema.Struct({ id: Schema.String, now: Schema.Date, staleBy: Schema.Date }),
+  Request: Schema.Struct({ id: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ id, now, staleBy }) =>
+  execute: ({ id, now }) =>
     Database.use((db) =>
       db
         .update(device)
         .set({ commandsAwayAt: now })
-        .where(
-          and(
-            eq(device.id, id),
-            listenerStandsOnline,
-            exists(
-              db
-                .select({ one: sql`1` })
-                .from(machineCommandDeviceListener)
-                .where(
-                  and(
-                    eq(machineCommandDeviceListener.deviceId, device.id),
-                    lte(machineCommandDeviceListener.seenAt, staleBy),
-                  ),
-                ),
-            ),
-          ),
-        )
+        .where(and(eq(device.id, id), listenerStandsOnline))
         .returning({ id: device.id }),
     ),
 });
 
-const findOverdueCommandsAway = SqlSchema.findAll({
-  Request: Schema.Struct({ staleBefore: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ id: Schema.String, seenAt: Schema.Date }),
-  execute: ({ staleBefore, limit }) =>
+const findCommandsOnline = SqlSchema.findAll({
+  Request: Schema.Void,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: () =>
     Database.use((db) =>
       db
-        .select({ id: device.id, seenAt: machineCommandDeviceListener.seenAt })
+        .select({ id: device.id })
         .from(device)
-        .innerJoin(
-          machineCommandDeviceListener,
-          eq(machineCommandDeviceListener.deviceId, device.id),
-        )
-        .where(and(listenerStandsOnline, lt(machineCommandDeviceListener.seenAt, staleBefore)))
-        .orderBy(asc(machineCommandDeviceListener.seenAt), asc(device.id))
-        .limit(limit),
+        .where(and(listenerStandsOnline, isNotNull(device.commandMode)))
+        .orderBy(asc(device.id)),
     ),
 });
 
@@ -688,41 +649,22 @@ const findAllowedApps = SqlSchema.findAll({
       .orderBy(device.name, device.id),
 });
 
-function machineOnline(listenedSince: Date) {
-  const listened = exists(
-    queryBuilder
-      .select({ one: sql`1` })
-      .from(machineCommandDeviceListener)
-      .where(
-        and(
-          eq(machineCommandDeviceListener.deviceId, device.id),
-          gte(machineCommandDeviceListener.seenAt, listenedSince),
-        ),
-      ),
-  );
-
-  return sql<boolean>`(${listened} or (${device.home} is not null and ${device.awayAt} is null))`;
-}
-
 const findWorkspaceMachines = SqlSchema.findAll({
   Request: Schema.Struct({
     readerId: Schema.String,
     workspaceId: Schema.String,
     memberId: Schema.NullOr(Schema.String),
-    listenedSince: Schema.Date,
   }),
   Result: Schema.Struct({
     id: Schema.String,
     name: Schema.String,
     platform: Schema.Literals(Object.values(DEVICE_PLATFORM)),
     userId: Schema.String,
-    online: Schema.Boolean,
+    hostOnline: Schema.Boolean,
     commandMode: Schema.NullOr(machineCommandModeSchema),
     computerUse: Schema.NullOr(Schema.Boolean),
-    cpuPercent: Schema.NullOr(Schema.Number),
-    memoryPercent: Schema.NullOr(Schema.Number),
   }),
-  execute: ({ readerId, workspaceId, memberId, listenedSince }) =>
+  execute: ({ readerId, workspaceId, memberId }) =>
     Database.use((db) =>
       db
         .select({
@@ -730,23 +672,14 @@ const findWorkspaceMachines = SqlSchema.findAll({
           name: device.name,
           platform: device.platform,
           userId: device.userId,
-          online: machineOnline(listenedSince),
+          hostOnline: sql<boolean>`(${device.home} is not null and ${device.awayAt} is null)`,
           commandMode: device.commandMode,
           computerUse: device.computerUse,
-          cpuPercent: machineCommandDeviceListener.cpuPercent,
-          memoryPercent: machineCommandDeviceListener.memoryPercent,
         })
         .from(device)
         .innerJoin(
           member,
           and(eq(member.userId, device.userId), eq(member.organizationId, workspaceId)),
-        )
-        .leftJoin(
-          machineCommandDeviceListener,
-          and(
-            eq(machineCommandDeviceListener.deviceId, device.id),
-            gte(machineCommandDeviceListener.seenAt, listenedSince),
-          ),
         )
         .where(
           and(
@@ -1091,29 +1024,17 @@ export function removeMachine(db: MemberDatabase, id: string): DeviceEffect<stri
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
 }
 
-export function commandsAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
-  return Effect.map(
-    findCommandsAwayDue({ id }),
-    Option.map((row) => row.seenAt),
-  );
+export function markCommandsAwayDevice(id: string, now: number): DeviceEffect<boolean> {
+  return Effect.map(markOneCommandsAway({ id, now: new Date(now) }), (rows) => rows.length > 0);
 }
 
-export function markCommandsAwayDevice(
-  id: string,
-  now: number,
-  freshMs: number,
-): DeviceEffect<boolean> {
-  return Effect.map(
-    markOneCommandsAway({ id, now: new Date(now), staleBy: new Date(now - freshMs) }),
-    (rows) => rows.length > 0,
-  );
-}
+export function commandDevicesGoneQuiet(limit: number): DeviceEffect<readonly string[]> {
+  return Effect.gen(function* () {
+    const ids = (yield* findCommandsOnline(undefined)).map((row) => row.id);
+    const heard = yield* devicesHeard(ids);
 
-export function commandsOverdueAway(
-  staleBefore: number,
-  limit: number,
-): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
-  return findOverdueCommandsAway({ staleBefore: new Date(staleBefore), limit });
+    return ids.filter((id) => !heard.has(id)).slice(0, limit);
+  });
 }
 
 export interface WorkspaceMachine {
@@ -1130,24 +1051,27 @@ export interface WorkspaceMachine {
 export function workspaceMachinesOf(
   readerId: string,
   workspaceId: string,
-  listenedSince: Date,
   memberId?: string,
 ): DeviceEffect<readonly WorkspaceMachine[]> {
-  return Effect.map(
-    findWorkspaceMachines({
+  return Effect.gen(function* () {
+    const rows = yield* findWorkspaceMachines({
       readerId,
       workspaceId,
       memberId: memberId ?? null,
-      listenedSince,
-    }),
-    (rows) =>
-      rows.map(({ commandMode, computerUse, cpuPercent, memoryPercent, ...machine }) => ({
+    });
+
+    const heard = yield* devicesHeard(rows.map((row) => row.id));
+
+    return rows.map(({ commandMode, computerUse, hostOnline, ...machine }) => {
+      const listener = heard.get(machine.id);
+
+      return {
         ...machine,
+        online: hostOnline || listener !== undefined,
         ...(commandMode === null ? undefined : { commandMode }),
         ...(computerUse === null ? undefined : { computerUse }),
-        ...(cpuPercent === null || memoryPercent === null
-          ? undefined
-          : { usage: { cpu: cpuPercent, memory: memoryPercent } }),
-      })),
-  );
+        ...(listener?.usage === undefined ? undefined : { usage: listener.usage }),
+      };
+    });
+  });
 }

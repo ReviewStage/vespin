@@ -64,7 +64,6 @@ import {
   PROVIDER_KEY_STATUS,
   type ProviderKeySummary,
 } from "@repo/features/provider-key-wire";
-import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -426,7 +425,6 @@ function fakeService() {
         Effect.sync(() => ({ models: offeredModels })),
       ),
     writeDefault: unasked,
-    writeChaptersProvider: unasked,
     // SAFETY: each declared read the client is asked for answers its own script's rows, as its declaration's answer.
     liveRead: ((
       read: { readonly name: string },
@@ -473,8 +471,6 @@ function fakeService() {
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
             return answered(live.memories);
-          case PULL_REQUEST_CHAPTERS_READ.name:
-            return Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED });
           case AGENT_TRANSCRIPT_READ.name:
             return transcriptLive(params.id, params.call, poll !== undefined, poll?.after);
           case TASK_INBOX_READ.name:
@@ -1312,7 +1308,6 @@ const NO_PULL_REQUESTS: PullRequestClient = {
   reviewOptions: () => Effect.succeed(UNANSWERED_CALL),
   viewed: () => Effect.succeed(UNANSWERED_CALL),
   action: () => Effect.succeed(UNANSWERED_CALL),
-  generateChapters: () => Effect.succeed(UNANSWERED_CALL),
   githubImage: () => Effect.succeed(UNANSWERED_CALL),
 };
 

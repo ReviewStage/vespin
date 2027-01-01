@@ -38,9 +38,6 @@ import {
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
-  CHAPTERS_GROUP_TITLE,
-  CHAPTERS_KEYS,
-  CHAPTERS_SHORTCUTS,
   commandKeys,
   FILES_CHANGED_GROUP_TITLE,
   FILES_CHANGED_KEYS_LISTED,
@@ -333,12 +330,6 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       label: FILES_CHANGED_SHORTCUTS[key].label,
       page: SETTINGS_VIEW.SHORTCUTS,
       haystack: [WINDOW_SHORTCUT_WORDS, FILES_CHANGED_GROUP_TITLE],
-    })),
-    ...CHAPTERS_KEYS.map((key) => ({
-      id: key,
-      label: CHAPTERS_SHORTCUTS[key].label,
-      page: SETTINGS_VIEW.SHORTCUTS,
-      haystack: [WINDOW_SHORTCUT_WORDS, CHAPTERS_GROUP_TITLE],
     })),
   ];
 

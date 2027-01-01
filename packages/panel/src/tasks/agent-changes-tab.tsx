@@ -1559,22 +1559,6 @@ function changesSkeletonCount(known: number | undefined): number {
   return Math.min(Math.max(known ?? CHANGES_SKELETON.UNKNOWN, 1), CHANGES_SKELETON.MOST);
 }
 
-export function ChangesSkeleton({ label }: { label?: string | undefined }): React.JSX.Element {
-  const files = <ChangedFilesSkeleton count={CHANGES_SKELETON.UNKNOWN} />;
-
-  return (
-    <Fill className="file-view">
-      {label === undefined ? (
-        files
-      ) : (
-        <SkeletonRegion label={label} delay>
-          {files}
-        </SkeletonRegion>
-      )}
-    </Fill>
-  );
-}
-
 function ChangedFilesSkeleton({
   count,
   label,

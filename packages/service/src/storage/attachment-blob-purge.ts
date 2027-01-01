@@ -7,7 +7,7 @@ import {
 import {
   oldestUnnamedSessionBlobAt,
   releaseUnnamedSessionBlobs,
-} from "@repo/database/models/claude-session-entries";
+} from "@repo/database/models/claude-session-segments";
 import { Array as Arr, Clock, Effect, Option } from "effect";
 import {
   DUE_CHECK_ACTED,

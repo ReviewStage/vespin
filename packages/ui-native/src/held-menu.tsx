@@ -33,6 +33,8 @@ import {
 import { LongPressMenu } from "./long-press-menu.js";
 import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
 import { MenuButton } from "./menu-button.js";
+import { MessageBar } from "./message-bar.js";
+import { COPY_MESSAGE } from "./message-bar-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { OwnPresses, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
@@ -64,8 +66,6 @@ export { type PictureOrigin, VIEWED_KIND, type ViewedPicture } from "./thread-me
 
 const REGULAR_WEIGHT = 400;
 const BOLD_TEXT_WEIGHT = 500;
-
-const COPY_MESSAGE = "Copy message";
 
 const styles = StyleSheet.create({
   host: { alignSelf: "stretch" },
@@ -493,6 +493,18 @@ function messageMenuContent(
   };
 }
 
+function barGroups(
+  { acts, groups }: Pick<MessageMenuContent, "acts" | "groups">,
+  selecting: boolean,
+): readonly LongPressGroup[] {
+  return selecting ? [] : [acts.map(heldItem), ...groups];
+}
+
+export interface PieceSelection {
+  readonly on: boolean;
+  readonly set: (on: boolean) => void;
+}
+
 export function MessageMenu({
   words,
   at,
@@ -503,6 +515,7 @@ export function MessageMenu({
   hugs,
   ownCorner,
   undelivered,
+  piece,
   foot,
   children,
 }: {
@@ -515,32 +528,68 @@ export function MessageMenu({
   readonly hugs?: number | undefined;
   readonly ownCorner?: number | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
+  readonly piece?: PieceSelection | undefined;
   readonly foot?: ReactNode | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useRecycledRowState(false);
+  const [ownSelecting, setOwnSelecting] = useRecycledRowState(false);
+  const { on: selecting, set: setSelecting } = piece ?? { on: ownSelecting, set: setOwnSelecting };
   const acts = useMessageActs(words, link, more, () => setSelecting(true));
   const ground = useMessageGround();
+  const content = messageMenuContent(acts, groups, at, undelivered);
+
+  const held = selecting ? (
+    <Selecting words={words} onDone={() => setSelecting(false)}>
+      {children}
+    </Selecting>
+  ) : (
+    <HeldMenu {...content} width={width} hugs={hugs} ownCorner={ownCorner} ground={ground}>
+      {children}
+    </HeldMenu>
+  );
 
   return (
     <MessageActsDoor value={acts}>
-      {selecting ? (
-        <Selecting words={words} onDone={() => setSelecting(false)}>
-          {children}
-        </Selecting>
+      {piece === undefined ? (
+        <MessageBar groups={barGroups(content, selecting)} title={content.title}>
+          {held}
+        </MessageBar>
       ) : (
-        <HeldMenu
-          {...messageMenuContent(acts, groups, at, undelivered)}
-          width={width}
-          hugs={hugs}
-          ownCorner={ownCorner}
-          ground={ground}
-        >
-          {children}
-        </HeldMenu>
+        held
       )}
       {foot}
     </MessageActsDoor>
+  );
+}
+
+export function MessageRowBar({
+  words,
+  at,
+  link,
+  more,
+  groups,
+  undelivered,
+  selecting,
+  onSelectText,
+  children,
+}: {
+  readonly words: string;
+  readonly at: number | undefined;
+  readonly link: string | undefined;
+  readonly more: readonly HeldAct[];
+  readonly groups: readonly LongPressGroup[];
+  readonly undelivered: UndeliveredLine | undefined;
+  readonly selecting: boolean;
+  readonly onSelectText: (() => void) | undefined;
+  readonly children: ReactElement;
+}) {
+  const acts = useMessageActs(words, link, more, onSelectText);
+  const content = messageMenuContent(acts, groups, at, undelivered);
+
+  return (
+    <MessageBar groups={barGroups(content, selecting)} title={content.title}>
+      {children}
+    </MessageBar>
   );
 }
 
@@ -811,17 +860,18 @@ export function CopyWordsMenu({
   const acts = useMessageActs(words, undefined, [], () => setSelecting(true));
   const ground = useMessageGround();
 
-  if (selecting)
-    return (
-      <Selecting words={words} onDone={() => setSelecting(false)}>
-        {children}
-      </Selecting>
-    );
-
   return (
-    <HeldMenu acts={acts} width={width} hugs={hugs} ground={ground}>
-      {children}
-    </HeldMenu>
+    <MessageBar groups={barGroups({ acts, groups: [] }, selecting)}>
+      {selecting ? (
+        <Selecting words={words} onDone={() => setSelecting(false)}>
+          {children}
+        </Selecting>
+      ) : (
+        <HeldMenu acts={acts} width={width} hugs={hugs} ground={ground}>
+          {children}
+        </HeldMenu>
+      )}
+    </MessageBar>
   );
 }
 

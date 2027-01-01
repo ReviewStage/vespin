@@ -180,7 +180,6 @@
   "packages/database/src/models/base-drive-repositories.ts": ["workspaceDriveOwner"],
   "packages/database/src/models/chief-of-staff-rounds.ts": [
     "advanceBookedRound",
-    "memberActiveSince",
     "readRoundState",
     "roundChangedSince",
     "roundOfAgent",
@@ -191,21 +190,6 @@
     "chiefsOfStaffServing",
     "hasChiefOfStaff",
     "workspacesWithoutChiefOfStaff"
-  ],
-  "packages/database/src/models/claude-session-entries.ts": [
-    "appendSessionEntries",
-    "deleteSessionEntries",
-    "holdsSession",
-    "listSessionEntrySessions",
-    "listSessionEntrySubkeys",
-    "loadSessionEntries",
-    "loadSessionEntryPage",
-    "markSessionBroken",
-    "readSessionEntryOfUuid"
-  ],
-  "packages/database/src/models/comment-thread-reads.ts": [
-    "commentThreadMarked",
-    "commentThreadWritten"
   ],
   "packages/database/src/models/conversation-usage.ts": ["conversationUsageOf"],
   "packages/database/src/models/description-attachments.ts": [
@@ -285,7 +269,6 @@
     "readMacAppIcon"
   ],
   "packages/database/src/models/machine-command-store.ts": [
-    "macListeningSince",
     "machineCommandRecording",
     "machineCommandResult",
     "queueMachineCommand",
@@ -432,13 +415,6 @@
   "packages/database/src/models/task-block-store.ts": ["taskBlockIdsFor", "taskBlockedFor"],
   "packages/database/src/models/task-pages.ts": ["writePage"],
   "packages/database/src/models/task-section-store.ts": ["entryReadableBy", "sectionReadableBy"],
-  "packages/database/src/models/thread-reads.ts": [
-    "markThreadDone",
-    "markThreadRead",
-    "markThreadSeen",
-    "markThreadUnread",
-    "readThreadMarks"
-  ],
   "packages/database/src/models/tool-result-purge.ts": ["purgeToolResults"],
   "packages/database/src/models/turn-state.ts": [
     "releasePlanWaitedTurns",

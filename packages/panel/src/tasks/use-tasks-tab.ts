@@ -35,9 +35,9 @@ import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type HeldStanding, taskListStanding } from "@repo/host/held-read";
-import { heldTaskQuery, useLiveReadSource, useReadHold } from "@repo/host/react";
+import { heldTaskQuery, useReadHold } from "@repo/host/react";
 import type { SettingsLink } from "@repo/settings/settings-views";
-import { STATUS_TONE, useRest } from "@repo/ui";
+import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import {
   agentOfTab,
@@ -284,7 +284,6 @@ export interface TasksControl {
   hostTaskId: string | undefined;
   taskOnScreen: boolean;
   boundFor: string | undefined;
-  onPointTask: (taskId: string | undefined) => void;
   listFailed: boolean;
   listFailure?: FailureFacts;
   listRead: boolean;
@@ -378,8 +377,6 @@ interface HistorySeek {
 }
 
 const NO_TAKE_BACK = (): void => undefined;
-
-const POINT_RESTS = "120 millis";
 
 const NOTHING = (): void => undefined;
 
@@ -1042,28 +1039,7 @@ export function useTasksTab(input: {
   const warmListedSandbox = useTaskListRowAs(listCollections.agents, warmAgent, warmSandbox);
   useWarmAgent(warmAgent, warmListed || warmHeld, warmListedSandbox ?? warmHeldAgent?.sandbox);
 
-  const sourceOf = useLiveReadSource();
   useReadHold(heldTaskQuery(boundForGood ? undefined : boundFor));
-
-  const pointedHold = useRef<{ readonly taskId: string; readonly release: () => void } | undefined>(
-    undefined,
-  );
-
-  const pointRest = useRest<string>(POINT_RESTS, (taskId) => {
-    if (pointedHold.current?.taskId === taskId) return;
-    pointedHold.current?.release();
-    const release = sourceOf(heldTaskQuery(taskId)).subscribe(() => undefined);
-    pointedHold.current = { taskId, release };
-  });
-
-  const pointTask = useCallback(
-    (taskId: string | undefined) => {
-      if (!boundForGood) pointRest.aim(taskId);
-    },
-    [boundForGood, pointRest],
-  );
-
-  useEffect(() => () => pointedHold.current?.release(), []);
 
   const homeElsewhere =
     input.homeView.open &&
@@ -2765,7 +2741,6 @@ export function useTasksTab(input: {
     hostTaskId: openTaskId,
     taskOnScreen,
     boundFor,
-    onPointTask: pointTask,
     listFailed: viewed.listStatus === TASKS_READ.FAILED,
     ...(viewed.listStatus === TASKS_READ.FAILED && viewed.listFailure !== undefined
       ? { listFailure: viewed.listFailure }

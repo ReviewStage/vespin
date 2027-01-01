@@ -223,8 +223,8 @@ const scrub = (environment: Environment) =>
     const pausedQueues = counted(
       yield* sql<CountRow>`
         with resumed as (
-          update agent_queue set paused_because = null, paused_refusal = null
-          where paused_because is not null or paused_refusal is not null
+          update agent set queue_paused_because = null, queue_paused_refusal = null
+          where queue_paused_because is not null or queue_paused_refusal is not null
           returning 1
         )
         select count(*) as count from resumed
@@ -233,8 +233,12 @@ const scrub = (environment: Environment) =>
 
     const wakeups = counted(
       yield* sql<CountRow>`
-        with gone as (delete from agent_wakeup returning 1)
-        select count(*) as count from gone
+        with canceled as (
+          update agent set wakeup_due_at = null, wakeup_state = null
+          where wakeup_due_at is not null
+          returning 1
+        )
+        select count(*) as count from canceled
       `,
     );
 
@@ -262,6 +266,8 @@ const scrub = (environment: Environment) =>
         select count(*) as count from skipped
       `,
     );
+
+    yield* sql`truncate claude_session_segment, claude_session_blob, attachment_blob_tombstone`;
 
     return {
       outcome: PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED,

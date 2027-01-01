@@ -62,8 +62,6 @@ import {
   agentWorkspaceListParamsSchema,
   attachmentUploadAnswerViewSchema,
   attachmentUploadParamsSchema,
-  chaptersProviderAnswerViewSchema,
-  chaptersProviderWriteParamsSchema,
   chatSentOrCalledAnswerViewSchema,
   chatSentParamsSchema,
   hostDoneAnswerViewSchema,
@@ -157,14 +155,6 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not change that agent's default machine on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
-    unanswered: AGENT_UNANSWERED,
-  }),
-  AGENTS_CHAPTERS_PROVIDER_WRITE: hostAct({
-    input: chaptersProviderWriteParamsSchema,
-    output: chaptersProviderAnswerViewSchema,
-    refusal: "Could not change which key chapters run on on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
     unanswered: AGENT_UNANSWERED,
   }),
   HOSTS_REMOVE: hostAct({

@@ -46,8 +46,6 @@ export function memberMcpClientDiscovery(
   return { fetchClientMetadataResource, metadataProfile: MCP_METADATA_PROFILE };
 }
 
-export const AUTH_RATE_LIMIT = { enabled: true, storage: "database" } as const;
-
 export const CLIENT_ADDRESS_HEADERS = ["x-real-ip", "x-forwarded-for"] as const;
 
 export const GITHUB_SIGN_IN = {
@@ -147,7 +145,14 @@ export const ORGANIZATION_OPTIONS = {
   requireEmailVerificationOnInvitation: true,
   schema: {
     member: { additionalFields: { preferences: SERVER_ONLY_JSON } },
-    organization: { additionalFields: { settings: SERVER_ONLY_JSON } },
+    organization: {
+      additionalFields: {
+        settings: SERVER_ONLY_JSON,
+        personalUserId: { type: "string", required: false, input: false, returned: false },
+        lastTaskNumber: { type: "number", required: false, input: false, returned: false },
+        githubApprovalRequest: { type: "json", required: false, input: false, returned: false },
+      },
+    },
   },
 } as const;
 
@@ -278,7 +283,7 @@ export function accountDeletion<Pending>(
 }
 
 export interface WorkspaceDeletionSteps<Pending> {
-  readonly before: (organizationId: string) => Promise<Pending>;
+  readonly before: (organizationId: string, userId: string) => Promise<Pending>;
   readonly after: (pending: Pending) => Promise<void>;
 }
 
@@ -286,8 +291,14 @@ export function workspaceDeletion<Pending>(steps: WorkspaceDeletionSteps<Pending
   const pending = new Map<string, Pending>();
 
   return {
-    beforeDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
-      pending.set(organization.id, await steps.before(organization.id));
+    beforeDeleteOrganization: async ({
+      organization,
+      user,
+    }: {
+      organization: { id: string };
+      user: { id: string };
+    }) => {
+      pending.set(organization.id, await steps.before(organization.id, user.id));
     },
     afterDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
       const read = pending.get(organization.id);

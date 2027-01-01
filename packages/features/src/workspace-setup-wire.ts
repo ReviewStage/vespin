@@ -36,7 +36,6 @@ export const WORKSPACE_SETUP_KEY = {
   VARIABLE_DELETE: "environment-variable-delete",
   MCP_SERVER_DELETE: "mcp-server-delete",
   MCP_CLIENT_REVOKE: "mcp-client-revoke",
-  REPOSITORY_PIN: "repository-pin",
   APP_REPOSITORY: "github-app-repository",
   TOKEN_REPOSITORY: "token-repository",
   SLACK_CHANNEL: "slack-channel",

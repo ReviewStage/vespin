@@ -138,6 +138,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     userId: string | undefined,
     sync: string | undefined,
     hold?: string,
+    page?: string,
   ) => Effect.Effect<unknown>;
   tasks: Task[];
   commentCalls: string[];
@@ -186,7 +187,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   memberships: Workspace[];
   readonly live: {
     readonly workspaces: PolledLive<"workspaces" | "installations" | "experiments">;
-    readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries" | "pins">;
+    readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries">;
     readonly environment: PolledLive<"variables">;
     readonly integrations: PolledLive<IntegrationsPart>;
     readonly list: PolledLive<
@@ -485,13 +486,12 @@ export function fakeService(tasks: Task[]): FakeService {
       ["workspaces", "installations", "experiments"],
       () => workspacesLiveRows(memberships),
     ),
-    sidebar: polledLive<"sections" | "entries" | "agentEntries" | "pins">(
-      ["sections", "entries", "agentEntries", "pins"],
+    sidebar: polledLive<"sections" | "entries" | "agentEntries">(
+      ["sections", "entries", "agentEntries"],
       () => ({
         sections: [],
         entries: [],
         agentEntries: [],
-        pins: [],
       }),
     ),
     environment: polledLive<"variables">(["variables"]),
@@ -807,7 +807,6 @@ export function fakeService(tasks: Task[]): FakeService {
       leave: unasked,
       delete: unasked,
     },
-    pinRepository: unasked,
     writeTaskSection: unasked,
     edit: (taskId, edit, key) =>
       Effect.sync((): TaskCallResult<DescriptionEditAnswer, EditFailure> => {
@@ -871,7 +870,7 @@ export function fakeService(tasks: Task[]): FakeService {
     ) =>
       Effect.suspend((): Effect.Effect<unknown> => {
         if (read.name === TASK_LIST_READ.name) {
-          return service.listLive(params.userId, params.sync, params.hold);
+          return service.listLive(params.userId, params.sync, params.hold, params.page);
         }
 
         if (read.name === TASK_ROWS_READ.name) {

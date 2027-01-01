@@ -9,9 +9,10 @@ import { markMachineListening } from "@repo/database/models/machine-command-stor
 import { makeManagerPrivate, makeManagerPublic } from "@repo/database/models/manager-member-store";
 import { followTask, setFollowerMachines } from "@repo/database/models/task-follower-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
+import { follower } from "@repo/database/schemas/follower";
+import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   DEVICE_LAYOUT,
@@ -346,7 +347,12 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const bens = yield* openMachine(teammate, "Studio", true);
         const eves = yield* openMachine(outsider, "Mini", true);
         yield* Database.use((db) =>
-          db.insert(agentFollower).values({ agentId: managerId, userId: outsider, machines: true }),
+          db.insert(follower).values({
+            targetKind: FOLLOWER_TARGET.AGENT,
+            targetId: managerId,
+            userId: outsider,
+            machines: true,
+          }),
         );
 
         yield* setAgent(managerId, { targetDeviceId: bens });
@@ -442,11 +448,12 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const switchedOff = (yield* defaultMachinesOf(target)).map(({ id }) => id);
 
         assert.deepEqual(
-          [...listed].sort((a, b) => a.id.localeCompare(b.id)),
+          listed,
           [
-            { id: laptop, platform: DEVICE_PLATFORM.DARWIN, online: false },
             { id: studio, platform: DEVICE_PLATFORM.LINUX, online: true },
-          ].sort((a, b) => a.id.localeCompare(b.id)),
+            { id: laptop, platform: DEVICE_PLATFORM.DARWIN, online: false },
+          ],
+          "the one heard last comes first",
         );
         assert.deepEqual(switchedOff, [laptop]);
       }),

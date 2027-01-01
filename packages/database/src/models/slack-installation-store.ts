@@ -23,10 +23,10 @@ import { findRowOption, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
+import { jsonMerged } from "../preferences-json.js";
 import { member, user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
-import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
   slackChatMessage,
@@ -90,12 +90,9 @@ const upsertNotifications = SqlSchema.findOne({
   execute: ({ userId, on }) =>
     Database.use((db) =>
       db
-        .insert(accountPreference)
-        .values({ userId, slackNotifications: on })
-        .onConflictDoUpdate({
-          target: accountPreference.userId,
-          set: { slackNotifications: on },
-        })
+        .update(user)
+        .set({ preferences: jsonMerged(user.preferences, [], { slackNotifications: on }) })
+        .where(eq(user.id, userId))
         .returning(TXID_RETURNING),
     ),
 });

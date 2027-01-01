@@ -10,7 +10,6 @@ import {
   latestTurnsOfReached,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
-import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
 import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
@@ -98,9 +97,10 @@ import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { credentialMissing, HOSTED_REFUSAL, planLimitReached } from "../../http/http-effect.js";
-import { writtenSessionEntries } from "../../storage/session-entry-blobs.js";
+import { appendSessionEntries } from "../../storage/session-segments.js";
 import { saveNotes } from "../../tasks/description-notes.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   aheadOf,
@@ -149,7 +149,7 @@ import { failedCallRefusal, NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { WAITED_TURN_DUE_CHECK } from "./waited-turn-due-check.js";
 
-const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, memoryBlobStore().layer);
 
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const THREAD = "00000000-0000-4000-8000-000000000002";
@@ -685,6 +685,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer, kind }) =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(Date.now());
         const spec = HARNESS[harness];
 
         const { userId, agent, sessions, sequence, launches, beat } = yield* accountWith(
@@ -1260,6 +1261,81 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
           onLaterReading: AGENT_PAYER.API_KEY,
           onceReset: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
         });
+      }),
+  );
+
+  it.effect.each([CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX])(
+    "of %s comes back before the reset its limit named, once waking its agent reads windows that all opened after the limit",
+    (runtime) =>
+      Effect.gen(function* () {
+        const { userId, workspaceId, agent } = yield* accountWith(runtime, false, FALLBACK.NONE);
+        const spec = HARNESS[runtime];
+        yield* TestClock.adjust(Duration.minutes(5));
+        const limitedAt = yield* Clock.currentTimeMillis;
+        const after = (span: Duration.Duration) => limitedAt + Duration.toMillis(span);
+        const resetsAt = after(Duration.days(5));
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              statusAt: new Date(limitedAt),
+              limitResetsAt: new Date(resetsAt),
+              usageWindows: [{ usedPercent: 100, windowMins: 10080, resetsAt }],
+              usageHeardAt: new Date(limitedAt),
+            })
+            .where(eq(accountProviderKey.userId, userId)),
+        );
+
+        const reading = { weeklyEnds: resetsAt, used: 99 };
+        const fiveHourEnds = after(Duration.hours(6));
+
+        const provider = recordingHttpClient(() =>
+          runtime === CONVERSATION_RUNTIME.CODEX
+            ? jsonResponse({
+                rate_limit: {
+                  primary_window: {
+                    used_percent: 0,
+                    limit_window_seconds: 18_000,
+                    reset_at: fiveHourEnds / 1000,
+                  },
+                  secondary_window: {
+                    used_percent: reading.used,
+                    limit_window_seconds: 604_800,
+                    reset_at: reading.weeklyEnds / 1000,
+                  },
+                },
+              })
+            : new Response("{}", {
+                status: HTTP_STATUS.OK,
+                headers: {
+                  "anthropic-ratelimit-unified-5h-utilization": "0",
+                  "anthropic-ratelimit-unified-5h-reset": String(fiveHourEnds / 1000),
+                  "anthropic-ratelimit-unified-7d-utilization": String(reading.used / 100),
+                  "anthropic-ratelimit-unified-7d-reset": String(reading.weeklyEnds / 1000),
+                },
+              }),
+        );
+
+        const woken = planStandsAhead(userId, agent, spec.keyProvider, (subscriptionId) =>
+          subscriptionStanding(userId, workspaceId, runtime, subscriptionId),
+        ).pipe(
+          Effect.result,
+          Effect.map(Result.isSuccess),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(provider.layer),
+        );
+
+        yield* TestClock.adjust(Duration.minutes(70));
+        const sameWeek = yield* woken;
+
+        reading.weeklyEnds = after(Duration.days(8));
+        reading.used = 0;
+        yield* TestClock.adjust(Duration.minutes(2));
+        const newWeek = yield* woken;
+
+        expect({ sameWeek, newWeek }).toEqual({ sameWeek: false, newWeek: true });
       }),
   );
 });
@@ -1903,6 +1979,7 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
             Effect.result,
             Effect.map(Result.isSuccess),
             Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(noNetwork),
           );
 
         const inCloud = yield* goesOn({ machine: AGENT_MACHINE.VERCEL, deviceId: null });
@@ -2583,10 +2660,9 @@ it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it
       run.sequence.next = first.firstSequence;
       yield* posted(answered(sent.lineId));
       yield* appendSessionEntries(
-        run.userId,
-        run.agent.conversationId,
+        { userId: run.userId, conversationId: run.agent.conversationId },
         { projectKey: "-workspace-repository", sessionId: SESSION },
-        yield* writtenSessionEntries([{ type: "user", uuid: randomUUID(), parentUuid: null }]),
+        [{ type: "user", uuid: randomUUID(), parentUuid: null }],
       );
       const next = yield* writtenLine(run.agent, "Now the reminders.");
       const taken = yield* run.sessions.send(opened.sessionId, next);

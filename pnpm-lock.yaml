@@ -1415,9 +1415,6 @@ importers:
       fractional-indexing:
         specifier: 3.4.0
         version: 3.4.0
-      ignore:
-        specifier: 7.0.18
-        version: 7.0.18
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0
@@ -1959,6 +1956,9 @@ importers:
       '@sentry/profiling-node':
         specifier: 'catalog:'
         version: 11.9.0
+      '@upstash/ratelimit':
+        specifier: 'catalog:'
+        version: 2.2.4(@upstash/redis@1.41.1)
       '@vercel/blob':
         specifier: 'catalog:'
         version: 2.9.0

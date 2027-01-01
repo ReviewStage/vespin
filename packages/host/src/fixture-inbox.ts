@@ -382,7 +382,7 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
+import { fixtureChanges } from "./fixture-pull-requests.js";
 import {
   fixtureReleaseTranscript,
   RELEASE_FLAKE_CHECK,
@@ -7788,7 +7788,6 @@ const ANSWERS: StagedAnswers = {
     base64: FIXTURE_PICTURE_PNG,
   }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
-  [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
     ports: [3000, 5173],

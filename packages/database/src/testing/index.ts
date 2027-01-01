@@ -1,5 +1,7 @@
 export * from "./accounts.js";
 
+export * from "./agent-boots.js";
+
 export * from "./attachment-bodies.js";
 
 export * from "./devices.js";

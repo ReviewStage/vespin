@@ -26,12 +26,13 @@ import {
   registerPushDevice,
   setPushDeviceNotify,
 } from "@repo/database/models/push-device-store";
-import { markThreadRead } from "@repo/database/models/thread-reads";
+import { markTargetRead } from "@repo/database/models/read-state";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
   storeWriter,
 } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -45,7 +46,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -74,6 +74,7 @@ import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import {
   HOST_VM_AWAY_DETAIL,
   hostAwayDetail,
@@ -324,11 +325,17 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       yield* TestClock.adjust(Duration.minutes(1));
       yield* stampPresence(userId);
 
+      const stampedAt = yield* Clock.currentTimeMillis;
+
       yield* TestClock.adjust(Duration.minutes(1));
+      assert.deepEqual(
+        yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis),
+        dueCheckMoved(stampedAt + PRESENCE.WINDOW_MS),
+      );
       assert.equal(sender.sent.length, 0);
 
       yield* TestClock.adjust(Duration.minutes(1));
-      assert.equal(sender.sent.length, 1);
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(sender.sent.length, 1)));
     }).pipe(
       Effect.provide(dueCheckListener),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
@@ -359,12 +366,16 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       const unread = yield* said;
       const read = yield* said;
       const now = yield* DateTime.nowAsDate;
-      yield* markAgentRead(userId, read.agentId, now);
+      yield* markAgentRead(yield* memberDb(userId), read.agentId, now);
       const teammate = yield* memberAwayPhone;
-      yield* markAgentRead(teammate, unread.agentId, now);
-      yield* markThreadRead(
-        teammate,
-        { agentId: unread.agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: unread.chatId },
+      yield* markAgentRead(yield* memberDb(teammate), unread.agentId, now);
+      yield* markTargetRead(
+        yield* memberDb(teammate),
+        {
+          agentId: unread.agentId,
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+          threadId: unread.chatId,
+        },
         now,
       );
       expect(sender.sent).toEqual([]);

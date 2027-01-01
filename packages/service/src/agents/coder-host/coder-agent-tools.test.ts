@@ -57,7 +57,7 @@ import {
 } from "@repo/database/models/task-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import { agentPin } from "@repo/database/schemas";
+import { userPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { memory } from "@repo/database/schemas/memory";
@@ -4144,10 +4144,7 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
     (
       await database.run(
         Database.use((db) =>
-          db
-            .select({ userId: agentPin.userId })
-            .from(agentPin)
-            .where(eq(agentPin.agentId, agentId)),
+          db.select({ userId: userPin.userId }).from(userPin).where(eq(userPin.targetId, agentId)),
         ),
       )
     ).map((row) => row.userId);
@@ -4436,14 +4433,10 @@ test("create_task and read_task refuse in the task's own words when the store fa
   };
 
   expect(
-    await withoutTable("task_number_counter", () =>
-      call(AGENT_TOOL.CREATE_TASK, asked, "call-unsaved"),
-    ),
+    await withoutTable("organization", () => call(AGENT_TOOL.CREATE_TASK, asked, "call-unsaved")),
   ).toEqual(notSaved);
   expect(
-    await withoutTable("task_follower", () =>
-      call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations }),
-    ),
+    await withoutTable("follower", () => call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })),
   ).toEqual({
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: "Not read: the task could not be read just now. The call may be made again.",
@@ -4518,9 +4511,7 @@ test("list_tasks, update_task, change_task_relation, create_section, and delete_
     );
 
   expect(
-    await withoutTable("task_follower", () =>
-      call(AGENT_TOOL.LIST_TASKS, { include: ["followers"] }),
-    ),
+    await withoutTable("follower", () => call(AGENT_TOOL.LIST_TASKS, { include: ["followers"] })),
   ).toEqual(
     refused("Not listed: the tasks could not be read just now. The call may be made again."),
   );

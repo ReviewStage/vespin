@@ -39,7 +39,6 @@ export const RED_PULL_REQUEST_SWEEP = {
   READ_CONCURRENCY: 10,
   READ_BUDGET: Duration.seconds(10),
   CLIENT_KEY: "red-pull-requests",
-  KEEP_NOTICES_FOR: Duration.days(7),
 } as const;
 
 export const CONFLICTING_PULL_REQUEST_SWEEP = {
@@ -78,7 +77,7 @@ export const MAINTENANCE_RECONCILE = {
   OVERDUE_PER_KIND: 1_000,
   TURN_QUEUED_FOR: Duration.minutes(2),
   RUN_MARGIN: Duration.seconds(30),
-  SYNC_LOG_BUDGET: Duration.seconds(15),
+  PRUNE_BUDGET: Duration.seconds(15),
 } as const;
 
 export const VERCEL_RETENTION = {
