@@ -16,7 +16,7 @@ import {
   protectionOf,
   protectUntilFirstUnlock,
 } from "../file-protection-module.js";
-import { APP_BUILD, OTA_UPDATE_ID } from "../installed-build.js";
+import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "../installed-build.js";
 import { keptOpenBegunOn } from "../kept-open.js";
 import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
@@ -27,7 +27,7 @@ import { onAppActiveChanged } from "./app-active.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
 import { deviceZone } from "./device-zone.js";
-import { expoFileSystem, hostStateRootIn } from "./expo-file-system.js";
+import { expoFileSystem, fileUri, hostStateRootIn } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
 import { keptFilesProtected } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
@@ -112,6 +112,7 @@ export function deviceSeams(): DeviceSeams {
   const launchedIn = launchBeganAway() ? PRODUCT_LAUNCHED_IN.BACKGROUND : PRODUCT_LAUNCHED_IN.FRONT;
 
   return {
+    appBuild: INSTALLED_BUILD_NUMBER,
     fileSystem: expoFileSystem({ File, Directory }),
     captureEvent: captureAppEvent,
     createId: () => randomUUID(),
@@ -142,6 +143,7 @@ export function deviceSeams(): DeviceSeams {
         timedOpenAsync(openDatabaseAsync, sqliteTold),
         onAwayChanged,
         () => Promise.resolve(flagOnAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE)),
+        (path) => new File(fileUri(path)).size,
       ),
       protectUntilFirstUnlock,
       keptOpenBegunOn({ launchedIn, protectedDataAvailable, protectionOf }),

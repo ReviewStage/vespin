@@ -29,6 +29,7 @@ import {
   placed,
   primitivesOver,
 } from "./expo-connections.js";
+import { type FileBytes, keptFilesSized } from "./kept-files.js";
 
 const IOS_HELD_ROWS = 10_000;
 
@@ -105,6 +106,7 @@ async function connectionsAt(
 async function collectionsAt(
   openDatabaseAsync: OpenDatabaseAsync,
   file: string,
+  bytesOf: FileBytes | undefined,
 ): Promise<KeptCollectionsDatabase> {
   const place = placed(file);
   const opening = () => connectionsAt(openDatabaseAsync, place);
@@ -115,6 +117,7 @@ async function collectionsAt(
 
   const store = await keptSqliteStore(asyncPrimitives(database, held), {
     budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES,
+    filesSized: keptFilesSized(bytesOf, file),
   });
 
   noteLaunchPhase(LAUNCH_PHASE.KEPT);
@@ -145,11 +148,12 @@ export function expoSqliteDriver(
   openDatabaseAsync: OpenDatabaseAsync,
   away?: AwayChanges,
   accountChosen: () => Promise<boolean> = () => Promise.resolve(false),
+  bytesOf?: FileBytes,
 ): LocalDatabaseDriverSeam {
   return {
     open: (file) => openAt(openDatabase, file),
     collections: {
-      open: (file) => collectionsAt(openDatabaseAsync, file),
+      open: (file) => collectionsAt(openDatabaseAsync, file, bytesOf),
       kept: KEPT_KINDS.EVERY,
       heldRows: IOS_HELD_ROWS,
     },
@@ -158,7 +162,7 @@ export function expoSqliteDriver(
     account: {
       chosen: accountChosen,
       replacesLocal: true,
-      open: (file, telemetry) => openAccountSqlite(openDatabaseAsync, file, telemetry),
+      open: (file, telemetry) => openAccountSqlite(openDatabaseAsync, file, telemetry, bytesOf),
     },
   };
 }

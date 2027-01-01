@@ -56,6 +56,7 @@ import {
   productReturnHeld,
   productScreen,
   productSessionCountBucket,
+  productSidecarKilobytes,
   productUptimeSeconds,
 } from "./product-events.js";
 
@@ -440,6 +441,42 @@ test("a kept store that did not open travels with a listed reason and fallback, 
   for (const property of [PRODUCT_EVENT_PROPERTY.FAILURE_REASON, PRODUCT_EVENT_PROPERTY.FALLBACK]) {
     assert.equal(productEventFromWire(failed({ [property]: "database is locked" })), undefined);
   }
+});
+
+test("a kept store's files travel on rungs with how its checkpoint went, never as raw bytes or a path", () => {
+  assert.equal(productSidecarKilobytes(0), 0);
+  assert.equal(productSidecarKilobytes(32 * 1024), 32);
+  assert.equal(productSidecarKilobytes(4_152_992), 2048);
+
+  const size = {
+    name: PRODUCT_EVENT.KEPT_SIZE,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.KEPT_MB]: 100,
+      [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: 0,
+      [PRODUCT_EVENT_PROPERTY.DATABASE_MB]: 100,
+      [PRODUCT_EVENT_PROPERTY.WAL_KB]: 4096,
+      [PRODUCT_EVENT_PROPERTY.SHM_KB]: 32,
+      [PRODUCT_EVENT_PROPERTY.CHECKPOINT_MS]: 16,
+      [PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME]: "partial",
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
+    },
+  };
+
+  assert.deepEqual(productEventFromWire(size), size);
+  assert.deepEqual(
+    productEventFromWire({ ...size, properties: { ...size.properties, path: "/accounts/a" } }),
+    size,
+  );
+
+  for (const raw of [
+    { [PRODUCT_EVENT_PROPERTY.WAL_KB]: 4_152_992 },
+    { [PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME]: "/accounts/a is locked" },
+  ])
+    assert.equal(
+      productEventFromWire({ ...size, properties: { ...size.properties, ...raw } }),
+      undefined,
+    );
 });
 
 test("the iOS app's memory footprint travels as megabytes on a rung, never the raw reading", () => {

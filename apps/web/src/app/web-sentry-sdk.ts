@@ -9,6 +9,11 @@ import {
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
 import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
+import {
+  profileWhileInUse,
+  SENTRY_PROFILING,
+  scrubInlineScriptPageUrls,
+} from "@repo/features/sentry-profiling";
 import { apiTracePropagationTargets, sentryTracesSampler } from "@repo/features/sentry-tracing";
 import { SENTRY_TUNNEL } from "@repo/features/sentry-tunnel";
 import { usageDataTransportOptions } from "@repo/features/sentry-usage-data";
@@ -19,12 +24,14 @@ import { observeScrollJank } from "@repo/panel/scroll-jank";
 import { sentrySendTracer } from "@repo/panel/send-traces";
 import { appStateQuery } from "@repo/panel/use-app-state";
 import {
+  browserProfilingIntegration,
   browserTracingIntegration,
   captureException,
   captureMessage,
   getActiveSpan,
   getClient,
   getCurrentScope,
+  getGlobalScope,
   getTraceData,
   init,
   logger,
@@ -36,6 +43,7 @@ import {
   startInactiveSpan,
   startNewTrace,
   startSpan,
+  uiProfiler,
   withStreamedSpan,
 } from "@sentry/browser";
 import type { QueryClient } from "@tanstack/react-query";
@@ -107,10 +115,12 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
     ...(build.release ? { release: build.release } : undefined),
     integrations: [
       browserTracingIntegration({ instrumentPageLoad: false, enableLongAnimationFrame: true }),
+      browserProfilingIntegration(),
     ],
     denyUrls: Array.from(EXTENSION_SCHEMES, (scheme) => `${scheme}:`),
     tracesSampler: sentryTracesSampler,
     tracePropagationTargets: apiTracePropagationTargets(location.origin),
+    ...SENTRY_PROFILING,
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: (event) =>
       eventWithoutAccessTokens(eventNamingAccount(event, accountId(queryClient))),
@@ -124,8 +134,10 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
 
   if (client !== undefined) {
     nameByRoute(client);
+    client.on("beforeEnvelope", scrubInlineScriptPageUrls);
+    const nameProfiler = profileWhileInUse({ uiProfiler, getGlobalScope });
     client.on("spanEnd", (span) => {
-      nameInteractionLongFrames(longFrames, span, spanToJSON(span));
+      if (nameInteractionLongFrames(longFrames, span, spanToJSON(span))) nameProfiler(span);
     });
   }
 

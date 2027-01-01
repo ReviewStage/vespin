@@ -13,10 +13,12 @@ import {
 import { useEffect } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { appReturnsModule } from "./app-returns-module.js";
+import { recordResume } from "./crash-reports.js";
 import { useHostCount } from "./host/host-provider.js";
 import { APP_BUILD } from "./installed-build.js";
 import { launchLoadWindowEnd } from "./launch-load.js";
 import { launchDelivered } from "./launch-phases.js";
+import { watchResumes } from "./resume-trace.js";
 
 const RESUME_WINDOW_MS = 60_000;
 
@@ -42,6 +44,10 @@ function lastReturn():
 
 function tasksOf(entries: readonly PerformanceEntry[]): readonly ProductLongTask[] {
   return entries.map((entry) => ({ startTime: entry.startTime, duration: entry.duration }));
+}
+
+export function useResumeTrace(): void {
+  useEffect(() => watchResumes(() => appReturnsModule.lastReturn(), recordResume), []);
 }
 
 export function useResumeLoadCount(): void {

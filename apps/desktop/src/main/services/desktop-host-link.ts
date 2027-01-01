@@ -1,5 +1,6 @@
 import path from "node:path";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { actsTimed, IPC_LINK } from "@repo/host/ipc-metrics";
 import { type PortTable, portTable, servePortTable, told } from "@repo/host/port-table";
 import { Effect, type Scope } from "effect";
 import { type MessagePortMain, utilityProcess } from "electron";
@@ -97,6 +98,7 @@ export const hostLink = Effect.fnUntraced(function* (
     onGaveUp,
   } = dependencies;
 
+  const timed = yield* actsTimed(IPC_LINK.MAIN_TO_HOST);
   let run = dependencies.run;
   let stopping = false;
   let losses: number[] = [];
@@ -160,7 +162,7 @@ export const hostLink = Effect.fnUntraced(function* (
 
     return {
       running,
-      answers: portTable<HostAnswers>(toHost.port1),
+      answers: portTable<HostAnswers>(toHost.port1, timed),
       stood: stood.promise,
       ended: ended.promise,
     };

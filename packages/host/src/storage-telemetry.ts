@@ -92,6 +92,27 @@ export const SQLITE_MIGRATION_NAME = {
 export type SqliteMigrationName =
   (typeof SQLITE_MIGRATION_NAME)[keyof typeof SQLITE_MIGRATION_NAME];
 
+export const CHECKPOINT_OUTCOME = {
+  COMPLETE: "complete",
+  PARTIAL: "partial",
+  FAILED: "failed",
+} as const;
+
+export interface KeptFileSizes {
+  readonly databaseBytes: number;
+  readonly walBytes: number;
+  readonly shmBytes: number;
+}
+
+export interface WalCheckpoint {
+  readonly milliseconds: number;
+  readonly outcome: (typeof CHECKPOINT_OUTCOME)[keyof typeof CHECKPOINT_OUTCOME];
+}
+
+export interface KeptFilesMeasured extends KeptFileSizes {
+  readonly checkpoint: WalCheckpoint;
+}
+
 export const TAB_STORE = { ROWS: "rows", HELD: "held", QUEUES: "queues" } as const;
 
 export type TabStore = (typeof TAB_STORE)[keyof typeof TAB_STORE];
@@ -172,6 +193,22 @@ const SQLITE_VACUUM = defineMetric({
   attributes: { outcome: OUTCOMES },
 });
 
+const SQLITE_FILE = { DATABASE: "database", WAL: "wal", SHM: "shm" } as const;
+
+const SQLITE_FILE_SIZE = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.file_size",
+  unit: METRIC_UNIT.BYTE,
+  attributes: { file: Object.values(SQLITE_FILE) },
+});
+
+const SQLITE_CHECKPOINT = defineMetric({
+  kind: METRIC_KIND.DISTRIBUTION,
+  name: "storage.sqlite.checkpoint",
+  unit: METRIC_UNIT.MILLISECOND,
+  attributes: { outcome: Object.values(CHECKPOINT_OUTCOME) },
+});
+
 const IDB_OPEN = defineMetric({
   kind: METRIC_KIND.DISTRIBUTION,
   name: "storage.idb.open",
@@ -245,6 +282,7 @@ export interface StorageTelemetry {
   readonly migrated: (store: SqliteStore, migration: SqliteMigrationName, timing: Timing) => void;
   readonly evicted: (evicted: SqliteEvicted) => void;
   readonly vacuumed: (timing: Timing) => void;
+  readonly filesMeasured: (files: KeptFilesMeasured) => void;
   readonly tabOpened: (store: TabStore, timing: Timing) => void;
   readonly tabTransacted: (store: TabStore, mode: IDBTransactionMode, timing: Timing) => void;
   readonly lockWaited: (ask: LockAsk, milliseconds: number) => void;
@@ -319,6 +357,14 @@ export function storageTelemetryIn(services: Context.Context<never>): StorageTel
     },
     vacuumed: ({ milliseconds, outcome }) =>
       sink.distribution(SQLITE_VACUUM, milliseconds, { outcome }),
+    filesMeasured: ({ databaseBytes, walBytes, shmBytes, checkpoint }) => {
+      sink.distribution(SQLITE_FILE_SIZE, databaseBytes, { file: SQLITE_FILE.DATABASE });
+      sink.distribution(SQLITE_FILE_SIZE, walBytes, { file: SQLITE_FILE.WAL });
+      sink.distribution(SQLITE_FILE_SIZE, shmBytes, { file: SQLITE_FILE.SHM });
+      sink.distribution(SQLITE_CHECKPOINT, checkpoint.milliseconds, {
+        outcome: checkpoint.outcome,
+      });
+    },
     tabOpened: (store, { milliseconds, outcome, cause }) => {
       sink.distribution(IDB_OPEN, milliseconds, { store, outcome });
 

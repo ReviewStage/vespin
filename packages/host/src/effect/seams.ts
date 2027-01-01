@@ -46,6 +46,7 @@ export class RunMode extends Context.Service<RunMode, RunModeFacts>()("@repo/hos
 
 export interface AppIdentityFacts {
   readonly appVersion: string;
+  readonly appBuild?: string | undefined;
   readonly packaged: boolean;
   readonly platform: ProductClientPlatform;
   readonly machine?: ProductEventMachine | undefined;

@@ -4,8 +4,9 @@ import type { HostCapability } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import type { BuildCommit } from "@repo/settings/update";
+import { DELIVERY_PHASE, deliveryTimed, SyncTelemetry } from "@repo/sync";
 import { keepIdentity } from "@repo/wire";
-import { type Context, Effect, type Scope, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppState, NO_ACCESS, NO_LIVE_READS } from "../app-state.js";
 import type { HostBootstrap } from "../host-operator.js";
 import type { RunMode } from "../run-mode.js";
@@ -72,9 +73,11 @@ export class AppStateStore {
     }
 
     this.#queued = [write];
+    const telemetry = Context.get(this.#services, SyncTelemetry);
 
     try {
-      for (let next = this.#queued.shift(); next !== undefined; next = this.#queued.shift()) next();
+      for (let next = this.#queued.shift(); next !== undefined; next = this.#queued.shift())
+        deliveryTimed(telemetry, DELIVERY_PHASE.APP_STATE_STORE, next);
     } finally {
       this.#queued = undefined;
     }

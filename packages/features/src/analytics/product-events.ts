@@ -187,6 +187,11 @@ export const PRODUCT_EVENT_PROPERTY = {
   INBOX_THREADS: "inbox_threads",
   KEPT_STORE: "kept_store",
   KEPT_MB: "kept_mb",
+  DATABASE_MB: "database_mb",
+  WAL_KB: "wal_kb",
+  SHM_KB: "shm_kb",
+  CHECKPOINT_MS: "checkpoint_ms",
+  CHECKPOINT_OUTCOME: "checkpoint_outcome",
   FOOTPRINT_MB: "footprint_mb",
   EVICTED_KINDS: "evicted_kinds",
   QUEUED_WRITES: "queued_writes",
@@ -948,6 +953,36 @@ const rungKeptMegabytes = rungOf(PRODUCT_KEPT_MEGABYTES, PRODUCT_KEPT_MEGABYTES.
 
 export const productKeptMegabytes = (bytes: number) => rungKeptMegabytes(bytes / 1_000_000);
 
+const PRODUCT_SIDECAR_KILOBYTES = {
+  NONE: 0,
+  KB_1: 1,
+  KB_32: 32,
+  KB_64: 64,
+  KB_128: 128,
+  KB_256: 256,
+  KB_512: 512,
+  MB_1: 1024,
+  MB_2: 2048,
+  MB_4: 4096,
+  MB_8: 8192,
+  MB_16: 16_384,
+  MB_32: 32_768,
+  MB_64: 65_536,
+  MB_128: 131_072,
+  MB_256: 262_144,
+  MB_512: 524_288,
+} as const;
+
+const rungSidecarKilobytes = rungOf(PRODUCT_SIDECAR_KILOBYTES, PRODUCT_SIDECAR_KILOBYTES.NONE);
+
+export const productSidecarKilobytes = (bytes: number) => rungSidecarKilobytes(bytes / 1024);
+
+const PRODUCT_CHECKPOINT_OUTCOME = {
+  COMPLETE: "complete",
+  PARTIAL: "partial",
+  FAILED: "failed",
+} as const;
+
 const PRODUCT_FOOTPRINT_MEGABYTES = {
   UNDER_50: 0,
   MB_50: 50,
@@ -1237,6 +1272,8 @@ const threadCountSchema = Schema.Literals(Object.values(PRODUCT_THREAD_COUNT));
 
 const keptMegabytesSchema = Schema.Literals(Object.values(PRODUCT_KEPT_MEGABYTES));
 
+const sidecarKilobytesSchema = Schema.Literals(Object.values(PRODUCT_SIDECAR_KILOBYTES));
+
 const footprintMegabytesSchema = Schema.Literals(Object.values(PRODUCT_FOOTPRINT_MEGABYTES));
 
 const loadCountSchema = Schema.Literals(Object.values(PRODUCT_LOAD_COUNT));
@@ -1328,6 +1365,13 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountSchema,
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: Schema.Literals(Object.values(PRODUCT_KEPT_STORE)),
   [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesSchema,
+  [PRODUCT_EVENT_PROPERTY.DATABASE_MB]: keptMegabytesSchema,
+  [PRODUCT_EVENT_PROPERTY.WAL_KB]: sidecarKilobytesSchema,
+  [PRODUCT_EVENT_PROPERTY.SHM_KB]: sidecarKilobytesSchema,
+  [PRODUCT_EVENT_PROPERTY.CHECKPOINT_MS]: lagMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME]: Schema.Literals(
+    Object.values(PRODUCT_CHECKPOINT_OUTCOME),
+  ),
   [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: footprintMegabytesSchema,
   [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: sessionCountSchema,
@@ -1792,6 +1836,14 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.LAUNCHED_IN,
     PRODUCT_EVENT_PROPERTY.FAILURE_REASON,
     PRODUCT_EVENT_PROPERTY.FALLBACK,
+  ],
+  [PRODUCT_EVENT.KEPT_SIZE]: [
+    PRODUCT_EVENT_PROPERTY.DATABASE_MB,
+    PRODUCT_EVENT_PROPERTY.WAL_KB,
+    PRODUCT_EVENT_PROPERTY.SHM_KB,
+    PRODUCT_EVENT_PROPERTY.CHECKPOINT_MS,
+    PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
   [PRODUCT_EVENT.UPDATE_GATE_STEP]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
