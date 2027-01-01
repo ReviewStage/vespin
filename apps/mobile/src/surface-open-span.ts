@@ -24,7 +24,7 @@ const OPEN_CAP_MS = 30_000;
 
 export const SURFACE_OPEN_STATUS = {
   OK: "ok",
-  CANCELLED: "cancelled",
+  CANCELED: "cancelled",
   DEADLINE_EXCEEDED: "deadline_exceeded",
 } as const;
 
@@ -62,6 +62,11 @@ interface FirstContent {
   readonly placeholder: SurfacePlaceholder;
 }
 
+interface OpenEnd {
+  readonly rows: number;
+  readonly switched: boolean;
+}
+
 interface OpenRun {
   readonly serial: number;
   readonly snapshot: OpenSnapshot;
@@ -70,7 +75,7 @@ interface OpenRun {
   pushedAt: number | undefined;
   contentAwaited: boolean;
   content: FirstContent | undefined;
-  ended: boolean;
+  ended: OpenEnd | undefined;
   closed: boolean;
 }
 
@@ -213,13 +218,19 @@ export function useSurfaceOpenSpan({
     const { startedAt } = run.snapshot;
     const late = at - startedAt >= OPEN_CAP_MS;
     const endedAt = late ? startedAt + OPEN_CAP_MS : at;
-    const start = { ...opening.start, switched: switches.includes(opening.sync) };
+
+    const { rows, switched } = run.ended ?? {
+      rows: run.drawn === undefined ? 0 : (drawing?.rows ?? 0),
+      switched: switches.includes(opening.sync),
+    };
+
+    const start = { ...opening.start, switched };
 
     recorded(
       epochOf(startedAt),
       epochOf(endedAt),
       surfaceOpenAttributes(start, {
-        rows: drawing?.rows ?? 0,
+        rows,
         cold: opening.cold,
         platform: SURFACE_PLATFORM.IOS,
         placeholder: placeholderDrawnWithin(start.kind, startedAt, endedAt),
@@ -232,7 +243,7 @@ export function useSurfaceOpenSpan({
 
   const settle = useCallback(() => {
     const run = current.current;
-    const { timed: timing, draw: drawing } = now.current;
+    const { timed: timing, draw: drawing, applied: switches } = now.current;
 
     if (run === undefined || run.closed || timing === undefined) return;
 
@@ -256,7 +267,7 @@ export function useSurfaceOpenSpan({
       tell(run);
     };
 
-    if (rows > 0 && !run.contentAwaited && !run.ended) {
+    if (rows > 0 && !run.contentAwaited && run.ended === undefined) {
       run.contentAwaited = true;
 
       if (drawn.rows > 0) keepContent(drawn.at);
@@ -267,8 +278,8 @@ export function useSurfaceOpenSpan({
       }
     }
 
-    if (run.ended || !newest) return;
-    run.ended = true;
+    if (run.ended !== undefined || !newest) return;
+    run.ended = { rows, switched: switches.includes(opening.sync) };
 
     if (drawn.newest && drawn.at >= startedAt) close(run, drawn.at, SURFACE_OPEN_STATUS.OK);
     else requestAnimationFrame(() => close(run, performance.now(), SURFACE_OPEN_STATUS.OK));
@@ -285,13 +296,13 @@ export function useSurfaceOpenSpan({
       pushedAt: undefined,
       contentAwaited: false,
       content: undefined,
-      ended: false,
+      ended: undefined,
       closed: false,
     };
 
     current.current = run;
 
-    const cancel = () => close(run, performance.now(), SURFACE_OPEN_STATUS.CANCELLED);
+    const cancel = () => close(run, performance.now(), SURFACE_OPEN_STATUS.CANCELED);
 
     const stopPush = listenPush(() => {
       if (run.pushedAt !== undefined) return;

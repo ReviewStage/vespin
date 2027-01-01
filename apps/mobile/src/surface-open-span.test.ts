@@ -265,11 +265,11 @@ it("marks no content for an open left before it drew", async () => {
   await screen.draws();
 
   expect(screen.marks()).toMatchObject([{ push_ms: 0, content_ms: undefined }]);
-  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELLED, ms: 0 }]);
+  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELED, ms: 0 }]);
 });
 
 it.each(["blur", "leave", "background"] as const)(
-  "ends an open as cancelled once, when it is interrupted by %s before its newest draw",
+  "ends an open as canceled once, when it is interrupted by %s before its newest draw",
   async (way) => {
     const heard = new Set<Parameters<typeof AppState.addEventListener>[1]>();
 
@@ -296,7 +296,7 @@ it.each(["blur", "leave", "background"] as const)(
     if (way !== "leave") await screen.show({ ...shown, draw: DRAW });
     await screen.leave();
 
-    expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELLED, ms: 400 }]);
+    expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELED, ms: 400 }]);
     expect(heard.size).toBe(0);
     listening.mockRestore();
   },
@@ -316,7 +316,15 @@ it("drops the frame an open was waiting on when its screen blurs before it", asy
 
   for (const frame of frames) frame(performance.now());
 
-  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELLED, ms: 400 }]);
+  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELED, ms: 400 }]);
+});
+
+it("reports no rows for an open interrupted before they drew", async () => {
+  const screen = screenOn();
+  await screen.show({ of: "a", kind: SURFACE_KIND.THREAD, held: HELD, draw: DRAW });
+  await screen.blur();
+
+  expect(screen.spans).toMatchObject([{ [SURFACE_OPEN_ATTRIBUTE.ROWS]: 0 }]);
 });
 
 it("ends an open that never draws its newest at the cap, as deadline exceeded", async () => {
