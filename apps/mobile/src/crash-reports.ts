@@ -65,6 +65,7 @@ import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import type { PermissionStep } from "./permission-funnel.js";
 import type { PushFailure } from "./push-step.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
@@ -88,6 +89,7 @@ const MECHANISM = {
   SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
   PUSH: { type: "auto.ios.push_device", handled: true },
+  NOTIFICATION_PERMISSION: { type: "auto.ios.notification_permission", handled: true },
   KEYCHAIN: { type: "auto.ios.keychain", handled: true },
 } as const;
 
@@ -383,6 +385,20 @@ export function reportPushFailure(
       level,
       fingerprint: ["ios.push_device", step, code],
       tags: { push_step: step, push_failure: code },
+    },
+  });
+}
+
+export function reportPermissionFailure(
+  step: PermissionStep,
+  { error, code, level }: PushFailure,
+): void {
+  captureException(error, {
+    mechanism: MECHANISM.NOTIFICATION_PERMISSION,
+    captureContext: {
+      level,
+      fingerprint: ["ios.notification_permission", step, code],
+      tags: { permission_step: step, permission_failure: code },
     },
   });
 }

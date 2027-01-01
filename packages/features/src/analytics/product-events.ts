@@ -67,6 +67,8 @@ export const PRODUCT_EVENT = {
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
   PUSH_DEVICE_STEP: "push_device:step",
+  NOTIFICATION_PERMISSION_ASK: "notification_permission:ask",
+  NOTIFICATION_PERMISSION_CHANGE: "notification_permission:change",
   SEND_RESULT: "send:result",
 } as const;
 
@@ -244,6 +246,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   PUSH_STEP: "push_step",
   PUSH_OUTCOME: "push_outcome",
   PUSH_STEP_MS: "push_step_ms",
+  PERMISSION_FROM: "permission_from",
+  PERMISSION_TO: "permission_to",
   SEND_KIND: "send_kind",
   SEND_OUTCOME: "send_outcome",
   SEND_MS: "send_ms",
@@ -563,6 +567,15 @@ export const PRODUCT_PUSH_OUTCOME = {
   DONE: "done",
   FAILED: "failed",
 } as const;
+
+export const PRODUCT_NOTIFICATION_PERMISSION = {
+  UNDETERMINED: "undetermined",
+  GRANTED: "granted",
+  DENIED: "denied",
+} as const;
+
+export type ProductNotificationPermission =
+  (typeof PRODUCT_NOTIFICATION_PERMISSION)[keyof typeof PRODUCT_NOTIFICATION_PERMISSION];
 
 export const PRODUCT_SEND_KIND = {
   AGENT_MESSAGE: "agent_message",
@@ -1251,6 +1264,12 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
   [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.PERMISSION_FROM]: Schema.Literals(
+    Object.values(PRODUCT_NOTIFICATION_PERMISSION),
+  ),
+  [PRODUCT_EVENT_PROPERTY.PERMISSION_TO]: Schema.Literals(
+    Object.values(PRODUCT_NOTIFICATION_PERMISSION),
+  ),
   [PRODUCT_EVENT_PROPERTY.SEND_KIND]: Schema.Literals(Object.values(PRODUCT_SEND_KIND)),
   [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SEND_MS]: loadMillisecondsSchema,
@@ -1417,6 +1436,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PUSH_STEP,
     PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
     PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
+  ],
+  [PRODUCT_EVENT.NOTIFICATION_PERMISSION_ASK]: [],
+  [PRODUCT_EVENT.NOTIFICATION_PERMISSION_CHANGE]: [
+    PRODUCT_EVENT_PROPERTY.PERMISSION_FROM,
+    PRODUCT_EVENT_PROPERTY.PERMISSION_TO,
   ],
   [PRODUCT_EVENT.SEND_RESULT]: [
     PRODUCT_EVENT_PROPERTY.SEND_KIND,
