@@ -109,13 +109,18 @@ function watchLongTasks(): LongTaskWatch | undefined {
   };
 }
 
-function countLaunchLoad(boot: Boot): (window: ProductLoadWindow) => void {
+interface LoadCount {
+  readonly finish: (window: ProductLoadWindow) => void;
+  readonly stop: () => void;
+}
+
+function countLaunchLoad(boot: Boot): LoadCount | undefined {
   const watch = boot.leftFront ? undefined : watchLongTasks();
 
-  if (watch === undefined) return () => undefined;
+  if (watch === undefined) return undefined;
   let counted = false;
 
-  return (window) => {
+  const finish = (window: ProductLoadWindow) => {
     if (counted) return;
     counted = true;
     const held = productReturnHeld(watch.tasks(), { from: 0, to: LAUNCH_WINDOW_MS });
@@ -129,14 +134,11 @@ function countLaunchLoad(boot: Boot): (window: ProductLoadWindow) => void {
       load_window: window,
     });
   };
+
+  return { finish, stop: watch.stop };
 }
 
-interface Returning {
-  readonly finish: (window: ProductLoadWindow) => void;
-  readonly stop: () => void;
-}
-
-function countResumeLoad(boot: Boot, awayMs: number): Returning | undefined {
+function countResumeLoad(boot: Boot, awayMs: number): LoadCount | undefined {
   const watch = watchLongTasks();
 
   if (watch === undefined) return undefined;
@@ -196,15 +198,15 @@ export function installBootFunnel({
 
   standing = boot;
 
-  const finishLaunch = countLaunchLoad(boot);
+  const launching = countLaunchLoad(boot);
 
   const launchOver = setTimeout(
-    () => finishLaunch(PRODUCT_LOAD_WINDOW.WHOLE),
+    () => launching?.finish(PRODUCT_LOAD_WINDOW.WHOLE),
     Math.max(0, LAUNCH_WINDOW_MS - performance.now()),
   );
 
   let wentAwayAt: number | undefined;
-  let returning: Returning | undefined;
+  let returning: LoadCount | undefined;
 
   const moved = () => {
     if (inFront()) {
@@ -224,7 +226,7 @@ export function installBootFunnel({
     boot.leftFront = true;
 
     if (boot.signIn !== undefined) boot.signIn.left = true;
-    finishLaunch(PRODUCT_LOAD_WINDOW.CUT_SHORT);
+    launching?.finish(PRODUCT_LOAD_WINDOW.CUT_SHORT);
     returning?.finish(PRODUCT_LOAD_WINDOW.CUT_SHORT);
     returning = undefined;
     wentAwayAt = productResumeCounted(performance.now(), LAUNCH_WINDOW_MS) ? Date.now() : undefined;
@@ -240,6 +242,7 @@ export function installBootFunnel({
     document.removeEventListener("visibilitychange", moved);
     stopDeliveries();
     clearTimeout(launchOver);
+    launching?.stop();
     clearTimeout(boot.notReadyTimer);
     returning?.stop();
 

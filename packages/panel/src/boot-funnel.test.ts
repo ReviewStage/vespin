@@ -64,10 +64,16 @@ let uninstall: () => void = () => undefined;
 
 let longTasks: PerformanceEntry[] = [];
 
+let watching = 0;
+
 class LongTasks {
   static readonly supportedEntryTypes = ["longtask"];
-  observe(): void {}
-  disconnect(): void {}
+  observe(): void {
+    watching += 1;
+  }
+  disconnect(): void {
+    watching -= 1;
+  }
   takeRecords(): PerformanceEntry[] {
     return longTasks;
   }
@@ -119,6 +125,7 @@ beforeEach(() => {
   visibility = "visible";
   counted = [];
   longTasks = [];
+  watching = 0;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: false });
   vi.stubGlobal("PerformanceObserver", LongTasks);
   vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -282,4 +289,12 @@ test("a browser that reports no long tasks counts no load", async () => {
   await pass(180_000);
   expect(counted.map(({ name }) => name)).not.toContain("launch:load");
   expect(eventsNamed("app:ready")).toHaveLength(1);
+});
+
+test("a funnel taken down before its launch's load is counted stops watching long tasks", () => {
+  uninstall = installBootFunnel({ client: testQueryClientNow() });
+  expect(watching).toBe(1);
+
+  uninstall();
+  expect(watching).toBe(0);
 });
