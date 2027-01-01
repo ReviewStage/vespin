@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { RecordProductEvent } from "@repo/features/analytics";
 import { APP_LINK_CLAIM, APP_LINK_SCHEME, appLinkClaim } from "@repo/features/app-links";
 import { agentPlace, type ShownLink } from "@repo/features/link-grammar";
 import { PAGE_SCHEME } from "@repo/features/page-frame";
@@ -92,6 +93,7 @@ export interface WindowServiceDependencies {
   state: ShellStore;
   host: WindowHost;
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
+  recordProductEvent: RecordProductEvent;
   launchStanding: () => boolean;
   notificationsAnswered: (status: NotificationsStatus) => void;
   screenRecording: () => boolean;
@@ -120,6 +122,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     state,
     host,
     run,
+    recordProductEvent,
     launchStanding,
     notificationsAnswered,
     screenRecording,
@@ -165,7 +168,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       for (const sender of panels.senders()) host.fullScreen(sender.id, panels.fullScreen(sender));
     },
     followResponsiveness: (window) => {
-      void run(followResponsiveness(window, reportUnresponsivePanel));
+      void run(followResponsiveness(window, reportUnresponsivePanel(recordProductEvent)));
     },
     onRendererGone: (reason) => config.report(`Panel renderer gone: ${reason}`),
     reportRendererGone,

@@ -524,6 +524,49 @@ test("a sync outage travels as rungs and a catch-up fallback as a listed reason,
   }
 });
 
+test("a failed panel, a lost host, and a stuck panel travel as a surface, a recovery, and a rung, and nothing else travels with them", () => {
+  const recovered = { [PRODUCT_EVENT_PROPERTY.RECOVERED]: false };
+
+  const boundary = {
+    name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
+    at: AT,
+    properties: { ...recovered, [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.PANEL },
+  };
+
+  const lost = { name: PRODUCT_EVENT.HOST_PROCESS_LOST, at: AT, properties: recovered };
+
+  const unresponsive = {
+    name: PRODUCT_EVENT.PANEL_UNRESPONSIVE,
+    at: AT,
+    properties: { ...recovered, [PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS]: 15 },
+  };
+
+  const personal = {
+    message: "Cannot read /Users/me/acme/plan.md",
+    stack: "Error: at /Users/me/acme/index.ts:1:1",
+    document: "index.html",
+  };
+
+  for (const event of [boundary, lost, unresponsive]) {
+    assert.deepEqual(
+      productEventFromWire({ ...event, properties: { ...event.properties, ...personal } }),
+      event,
+    );
+    assert.equal(productEventFromWire({ ...event, properties: personal }), undefined);
+  }
+
+  for (const [event, property, raw] of [
+    [boundary, PRODUCT_EVENT_PROPERTY.SURFACE, "/Users/me/acme"],
+    [lost, PRODUCT_EVENT_PROPERTY.RECOVERED, "exited with code 9"],
+    [unresponsive, PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS, 17.2],
+  ] as const) {
+    assert.equal(
+      productEventFromWire({ ...event, properties: { ...event.properties, [property]: raw } }),
+      undefined,
+    );
+  }
+});
+
 test("a launch's load travels its held thread and its one-by-one reads as counts and times on rungs, never raw, and nothing else", () => {
   assert.equal(productLoadCount(0), 0);
   assert.equal(productLoadCount(2), 1);

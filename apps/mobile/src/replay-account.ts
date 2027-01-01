@@ -4,6 +4,7 @@ import {
   type ProductEvent,
 } from "@repo/features/analytics";
 import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
+import { type EventBuild, keptEvents } from "./kept-events.js";
 import { keepFlags } from "./kept-flags.js";
 
 export type ReplayClient = Pick<
@@ -17,6 +18,7 @@ export type ReplayClient = Pick<
   | "group"
   | "register"
   | "capture"
+  | "flush"
   | "optedOut"
   | "setPersonPropertiesForFlags"
   | "resetPersonPropertiesForFlags"
@@ -52,8 +54,6 @@ export const SESSION_REPLAY_CONFIG = {
 } as const satisfies PostHogSessionReplayConfig;
 
 const WORKSPACE_GROUP_TYPE = "workspace";
-
-const WAITING_EVENTS_MOST = 200;
 
 export interface ReplayLaunch {
   readonly projectApiKey: string;
@@ -113,7 +113,10 @@ export function replayFollower(
   appVersion: string,
   bundle: RunningBundle,
   reportFailure: (cause: unknown) => void,
+  sharesUsage: () => boolean,
 ): ReplayFollower {
+  const waiting = keptEvents();
+  const build: EventBuild = { app_version: appVersion, ...bundle };
   let following = Promise.resolve();
   let latest = 0;
   let optedIn: ReplayClient | undefined;
@@ -121,8 +124,6 @@ export function replayFollower(
   let screen: string | undefined;
   let sentScreen: string | undefined;
   let workspace: string | undefined;
-  let waiting: ProductEvent[] = [];
-  let waitingUnder: string | undefined;
 
   const after = (step: (client: ReplayClient) => Promise<void>) => {
     following = following.then(async () => step(await opening)).catch(reportFailure);
@@ -140,11 +141,15 @@ export function replayFollower(
     if (workspace !== undefined) optedIn?.group(WORKSPACE_GROUP_TYPE, workspace);
   };
 
-  const send = (client: ReplayClient, { name, at, properties }: ProductEvent) => {
+  const send = (
+    client: ReplayClient,
+    { name, at, properties }: ProductEvent,
+    sentBy: EventBuild,
+  ) => {
     client.capture(
       name,
       {
-        app_version: appVersion,
+        ...sentBy,
         environment: PRODUCT_RELEASE_ENVIRONMENT,
         packaged: true,
         platform: PRODUCT_PLATFORM.IOS,
@@ -154,20 +159,27 @@ export function replayFollower(
     );
   };
 
+  const sendWaiting = (client: ReplayClient) => {
+    const events = waiting.take();
+
+    if (events.length === 0) return;
+
+    for (const { event, build: keptBy } of events) send(client, event, keptBy);
+    client.flush().catch(reportFailure);
+  };
+
   return {
     follow: (account) => {
       latest += 1;
-
-      const accountId = account?.accountId;
 
       const generation = latest;
       const isLatest = () => generation === latest;
 
       refused = account?.sharing === false;
 
-      if (refused || (waitingUnder !== undefined && waitingUnder !== accountId)) waiting = [];
+      if (refused) waiting.clear();
+      waiting.holdFor(account?.accountId);
 
-      waitingUnder = accountId;
       optedIn = undefined;
       sentScreen = undefined;
 
@@ -178,7 +190,7 @@ export function replayFollower(
         optedIn = followed ? client : undefined;
         await sendWorkspace();
 
-        if (followed) for (const event of waiting.splice(0)) send(client, event);
+        if (followed) sendWaiting(client);
         await sendScreen();
       });
     },
@@ -207,11 +219,9 @@ export function replayFollower(
       return after(sendWorkspace);
     },
     capture: (event) => {
-      if (optedIn !== undefined) send(optedIn, event);
-      else if (!refused && waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
+      if (optedIn !== undefined) send(optedIn, event, build);
+      else if (!refused && sharesUsage()) waiting.add({ event, build });
     },
-    dropWaiting: () => {
-      waiting = [];
-    },
+    dropWaiting: waiting.clear,
   };
 }

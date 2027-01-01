@@ -1,5 +1,10 @@
 import path from "node:path";
 import { getHeapStatistics } from "node:v8";
+import {
+  PRODUCT_EVENT,
+  productElapsedSeconds,
+  type RecordProductEvent,
+} from "@repo/features/analytics";
 import type * as Sentry from "@sentry/electron/main";
 import { Clock, Context, Duration, Effect, Queue, Schedule, Stream } from "effect";
 import { app, BrowserWindow, type ProcessMetric } from "electron";
@@ -242,6 +247,35 @@ export function followResponsiveness(
       });
     });
   });
+}
+
+export function unresponsivePanelReporter(
+  capture: (event: Sentry.Event) => void,
+  recordProductEvent: RecordProductEvent,
+): (episode: UnresponsiveEpisode) => Effect.Effect<void> {
+  return (episode) =>
+    Effect.sync(() => {
+      capture({
+        level: "warning",
+        message: "A panel window stopped responding",
+        fingerprint: ["panel-unresponsive"],
+        tags: {
+          "window.document": episode.document,
+          "unresponsive.recovered": episode.recovered,
+        },
+        contexts: {
+          unresponsive: {
+            duration_ms: episode.unresponsiveMs,
+            working_set_bytes: episode.workingSetBytes ?? null,
+            recovered: episode.recovered,
+          },
+        },
+      });
+      recordProductEvent(PRODUCT_EVENT.PANEL_UNRESPONSIVE, {
+        recovered: episode.recovered,
+        elapsed_seconds: productElapsedSeconds(episode.unresponsiveMs),
+      });
+    });
 }
 
 const lastWorkingSets = new WeakMap<FollowedPage, number>();
