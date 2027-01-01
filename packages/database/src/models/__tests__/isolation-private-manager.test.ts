@@ -14,11 +14,10 @@ import { MESSAGE_SEARCH_SORT, messageSearchWords } from "@repo/features/message-
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, inArray } from "drizzle-orm";
-import { Effect, Option, Redacted, Result, Schema, Stream } from "effect";
+import { Effect, Exit, Option, Redacted, Result, Schema, Stream } from "effect";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
-import { agentEnvironmentVariable } from "../../schemas/agent-environment-variable.js";
 import { member, user } from "../../schemas/auth.js";
 import { automation, automationRun } from "../../schemas/automation.js";
 import { follower } from "../../schemas/follower.js";
@@ -175,9 +174,9 @@ const storedNames = (managerId: string) =>
   Effect.map(
     Database.use((db) =>
       db
-        .select({ name: agentEnvironmentVariable.name })
-        .from(agentEnvironmentVariable)
-        .where(eq(agentEnvironmentVariable.agentId, managerId)),
+        .select({ name: workspaceEnvironmentVariable.name })
+        .from(workspaceEnvironmentVariable)
+        .where(eq(workspaceEnvironmentVariable.agentId, managerId)),
     ),
     (rows) => rows.map(({ name }) => name),
   );
@@ -632,21 +631,35 @@ it.layer(getTestDB())(
                 new Date(0),
               );
 
-            const [held] = yield* db
+            const other = yield* openPrivateManager(creator, workspace);
+
+            const heldBy = (agentId: string, name: string) => ({
+              organizationId: workspace,
+              agentId,
+              name,
+              ...sealed(name, "private"),
+              secret: false,
+            });
+
+            const held = yield* db
               .insert(workspaceEnvironmentVariable)
-              .values({
-                organizationId: workspace,
-                agentId: manager.id,
-                name: "BANK",
-                ...sealed("BANK", "private"),
-                secret: false,
-              })
+              .values([
+                heldBy(manager.id, "BANK"),
+                heldBy(manager.id, "REGION"),
+                heldBy(other.id, "REGION"),
+              ])
               .returning();
 
             const heldNow = db
               .select()
               .from(workspaceEnvironmentVariable)
-              .where(eq(workspaceEnvironmentVariable.agentId, manager.id));
+              .where(inArray(workspaceEnvironmentVariable.agentId, [manager.id, other.id]));
+
+            const twice = yield* Effect.exit(
+              db.insert(workspaceEnvironmentVariable).values(heldBy(manager.id, "REGION")),
+            );
+
+            expect(Exit.isFailure(twice)).toBe(true);
 
             yield* saved("us-east-1");
             yield* saved("eu-west-1");
@@ -677,18 +690,25 @@ it.layer(getTestDB())(
               yield* rewrapWorkspaceVariableRow(
                 {
                   organizationId: workspace,
-                  name: "BANK",
+                  name: "REGION",
                   keyVersion: 1,
-                  sealedDataKey: held?.sealedDataKey ?? "",
+                  sealedDataKey: held[1]?.sealedDataKey ?? "",
                 },
                 { keyVersion: 2, sealedDataKey: "moved" },
               ),
             ).toBe(false);
             expect(yield* removeWorkspaceVariable(owned, "BANK")).toBe(false);
-            expect(yield* heldNow).toEqual([held]);
+            expect(yield* removeWorkspaceVariable(owned, "REGION")).toBe(true);
+            expect(yield* listWorkspaceVariables(workspace)).toEqual([]);
 
+            const byId = (rows: readonly (typeof held)[number][]) =>
+              rows.toSorted((one, two) => one.id.localeCompare(two.id));
+
+            expect(byId(yield* heldNow)).toEqual(byId(held));
+
+            yield* saved("us-east-1");
             yield* deleteAgent(yield* memberDb(creator), manager.id, removed);
-            expect(yield* heldNow).toEqual([]);
+            expect((yield* heldNow).map(({ agentId }) => agentId)).toEqual([other.id]);
             expect(names(yield* listWorkspaceVariables(workspace))).toEqual(["REGION"]);
           }),
       );
