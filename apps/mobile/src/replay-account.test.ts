@@ -2,6 +2,7 @@ import { PRODUCT_EVENT, type ProductEvent } from "@repo/features/analytics";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { describe, expect, it } from "vitest";
 import { flagKeptOn, keepFlags } from "./kept-flags.js";
+import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
 import {
   type FollowedAccount,
   type ReplayClient,
@@ -14,6 +15,20 @@ import {
 
 const BUNDLE: RunningBundle = { ota_update_id: "update-2", ota_channel: "testflight" };
 
+const ON_5G: NetworkContext = {
+  network_type: "cellular",
+  cellular_generation: "5g",
+  internet_reachable: true,
+  connection_expensive: true,
+};
+
+const ON_WIFI: NetworkContext = {
+  network_type: "wifi",
+  cellular_generation: null,
+  internet_reachable: true,
+  connection_expensive: false,
+};
+
 interface Device {
   loaded: boolean;
   distinctId: string;
@@ -21,6 +36,7 @@ interface Device {
   workspace: string | undefined;
   everOptedIn: boolean;
   superProperties: Parameters<ReplayClient["register"]>[0];
+  sessionProperties: Parameters<ReplayClient["registerForSession"]>[0];
   flagProperties: Parameters<ReplayClient["setPersonPropertiesForFlags"]>[0];
   readonly identifiesSent: string[];
   readonly screensSent: string[];
@@ -37,6 +53,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     captured: [],
     everOptedIn: false,
     superProperties: {},
+    sessionProperties: {},
     flagProperties: {},
   };
 
@@ -64,6 +81,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
       device.distinctId = "anonymous";
       device.superProperties = {};
       device.workspace = undefined;
+      device.sessionProperties = {};
       device.optedOut = true;
     },
     optIn: async () => {
@@ -86,6 +104,9 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     },
     register: async (properties) => {
       device.superProperties = { ...device.superProperties, ...properties };
+    },
+    registerForSession: (properties) => {
+      device.sessionProperties = { ...device.sessionProperties, ...properties };
     },
     capture: (name) => {
       if (device.optedOut) return;
@@ -263,6 +284,43 @@ describe("product events", () => {
     await follow(sharing("account-1"));
 
     expect(device.superProperties).toEqual({ ota_update_id: null, ota_channel: "testflight" });
+  });
+
+  it("names the network, again after a switch of account, and drops the 5G once on wifi", async () => {
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "account-1",
+      optedOut: false,
+    });
+
+    const { follow, showNetwork } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
+
+    void showNetwork(ON_5G);
+    load();
+    await follow(sharing("account-1"));
+    expect(device.sessionProperties).toEqual(ON_5G);
+
+    await follow(sharing("account-2"));
+    expect(device.sessionProperties).toEqual(ON_5G);
+
+    await showNetwork(ON_WIFI);
+    expect(device.sessionProperties).toEqual(ON_WIFI);
+  });
+
+  it("names no network once the member stops sharing usage data", async () => {
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "account-1",
+      optedOut: false,
+    });
+
+    const { follow, showNetwork } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
+
+    load();
+    await showNetwork(ON_5G);
+    await follow(sharing("account-1"));
+    await follow({ accountId: "account-1", sharing: false });
+    await showNetwork(ON_WIFI);
+
+    expect(device.sessionProperties).toEqual(NO_NETWORK_CONTEXT);
   });
 
   it("never files an event held under one member under the next", async () => {

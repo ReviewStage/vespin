@@ -42,6 +42,7 @@ import {
   type Span,
   setContext,
   setTag,
+  setTags,
   setUser,
   spanToJSON,
   startInactiveSpan,
@@ -65,6 +66,7 @@ import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import { type NetworkContext, networkTags } from "./network-context.js";
 import type { PushFailure } from "./push-step.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
@@ -150,6 +152,8 @@ const reportable = sentryReportingEnabled(launchFixtureProfile() === undefined, 
 let standing = reportable && crashReportsModule.sharesUsageData();
 
 let namedAccountId: string | undefined;
+
+let network: NetworkContext | undefined;
 
 function releaseOptions(): Pick<NonNullable<Parameters<typeof init>[0]>, "release" | "dist"> {
   if (OTA_UPDATE_ID !== undefined) return { dist: OTA_UPDATE_ID };
@@ -269,9 +273,21 @@ function shareCrashReports(shares: boolean): void {
   standing = shares;
 
   if (shares) {
-    init({ ...sentryOptions(true, false), onReady: () => setUser(sentryUser(namedAccountId)) });
+    init({
+      ...sentryOptions(true, false),
+      onReady: () => {
+        setUser(sentryUser(namedAccountId));
+
+        if (network !== undefined) setTags(networkTags(network));
+      },
+    });
     traceScreens();
   } else void close();
+}
+
+export function tagNetwork(context: NetworkContext): void {
+  network = context;
+  setTags(networkTags(context));
 }
 
 const selectUsageData = (state: AppStateSnapshot) => selectAppSettingsView(state)?.usageData;

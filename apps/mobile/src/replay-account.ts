@@ -5,6 +5,7 @@ import {
 } from "@repo/features/analytics";
 import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
 import { keepFlags } from "./kept-flags.js";
+import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
 
 export type ReplayClient = Pick<
   PostHog,
@@ -16,6 +17,7 @@ export type ReplayClient = Pick<
   | "screen"
   | "group"
   | "register"
+  | "registerForSession"
   | "capture"
   | "optedOut"
   | "setPersonPropertiesForFlags"
@@ -37,6 +39,7 @@ export interface ReplayFollower {
   readonly enroll: (flag: string, on: boolean) => Promise<void>;
   readonly showScreen: (name: string) => Promise<void>;
   readonly showWorkspace: (workspaceId: string | undefined) => Promise<void>;
+  readonly showNetwork: (context: NetworkContext) => Promise<void>;
   readonly capture: (event: ProductEvent) => void;
   readonly dropWaiting: () => void;
 }
@@ -121,6 +124,7 @@ export function replayFollower(
   let screen: string | undefined;
   let sentScreen: string | undefined;
   let workspace: string | undefined;
+  let network = NO_NETWORK_CONTEXT;
   let waiting: ProductEvent[] = [];
   let waitingUnder: string | undefined;
 
@@ -138,6 +142,10 @@ export function replayFollower(
 
   const sendWorkspace = async () => {
     if (workspace !== undefined) optedIn?.group(WORKSPACE_GROUP_TYPE, workspace);
+  };
+
+  const sendNetwork = async () => {
+    optedIn?.registerForSession(network);
   };
 
   const send = (client: ReplayClient, { name, at, properties }: ProductEvent) => {
@@ -176,6 +184,7 @@ export function replayFollower(
 
         if (followed === undefined || !isLatest()) return;
         optedIn = followed ? client : undefined;
+        client.registerForSession(followed ? network : NO_NETWORK_CONTEXT);
         await sendWorkspace();
 
         if (followed) for (const event of waiting.splice(0)) send(client, event);
@@ -205,6 +214,11 @@ export function replayFollower(
       workspace = workspaceId;
 
       return after(sendWorkspace);
+    },
+    showNetwork: (context) => {
+      network = context;
+
+      return after(sendNetwork);
     },
     capture: (event) => {
       if (optedIn !== undefined) send(optedIn, event);
