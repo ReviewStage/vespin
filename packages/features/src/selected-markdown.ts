@@ -1,5 +1,5 @@
 import { diffChars } from "diff";
-import type { Code, InlineCode, Nodes, Text } from "mdast";
+import type { Code, Html, InlineCode, Nodes, Text } from "mdast";
 import { markdownTree } from "./markdown-tree.js";
 
 const UNSEEN = /[\s\u200B\u2060\u2063]/u;
@@ -47,14 +47,14 @@ function endOf(node: Nodes): number {
   return node.position?.end.offset ?? 0;
 }
 
-function valueStart(markdown: string, node: Text | InlineCode | Code): number {
-  if (node.type === "text") return startOf(node);
+function valueStart(markdown: string, node: Text | Html | InlineCode | Code): number {
+  if (node.type === "text" || node.type === "html") return startOf(node);
   const opening = CODE_OPENING[node.type].exec(markdown.slice(startOf(node), endOf(node)));
 
   return startOf(node) + (opening?.[0].length ?? 0);
 }
 
-function readWords(markdown: string): ReadWords {
+function readWords(markdown: string, seen: string): ReadWords {
   const letters: Letter[] = [];
   const spans = new Map<Nodes, Span>();
   let text = "";
@@ -63,7 +63,12 @@ function readWords(markdown: string): ReadWords {
     const path = [...above, node];
     const first = letters.length;
 
-    if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
+    if (
+      node.type === "text" ||
+      node.type === "inlineCode" ||
+      node.type === "code" ||
+      (node.type === "html" && seen.includes(seenWords(node.value)))
+    ) {
       let at = valueStart(markdown, node);
 
       for (let index = 0; index < node.value.length; index += 1) {
@@ -99,16 +104,19 @@ function seenPlaces(shown: string, from: number, to: number): readonly number[] 
   return places;
 }
 
+function seenWords(words: string): string {
+  return seenPlaces(words, 0, words.length)
+    .map((index) => words.charAt(index))
+    .join("");
+}
+
 function drawnLetters(shown: string, text: string): readonly (number | undefined)[] {
   const places = seenPlaces(shown, 0, shown.length);
   const drawn = Array.from<number | undefined>({ length: shown.length });
   let place = 0;
   let letter = 0;
 
-  for (const { value, added, removed } of diffChars(
-    text,
-    places.map((index) => shown.charAt(index)).join(""),
-  )) {
+  for (const { value, added, removed } of diffChars(text, seenWords(shown))) {
     if (!added && !removed) {
       for (let step = 0; step < value.length; step += 1) {
         const index = places[place + step];
@@ -147,7 +155,7 @@ export function selectedMarkdown({ markdown, shown, from, to }: MarkdownSelectio
   if (seenPlaces(shown, 0, from).length === 0 && seenPlaces(shown, to, shown.length).length === 0)
     return markdown;
 
-  const { text, letters, spans } = readWords(markdown);
+  const { text, letters, spans } = readWords(markdown, seenWords(shown));
   const drawn = drawnLetters(shown, text);
   const before = drawn.slice(0, firstShown).findLast((letter) => letter !== undefined) ?? -1;
   const after = drawn.slice(lastShown + 1).find((letter) => letter !== undefined) ?? letters.length;

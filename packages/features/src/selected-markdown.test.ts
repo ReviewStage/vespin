@@ -42,6 +42,20 @@ describe("selectedMarkdown", () => {
       "`see`",
     ],
     ["an escaped mark", "a \\*b\\* c", "a *b* c", "*b*", "\\*b\\*"],
+    [
+      "a tag shown as it is written",
+      "Use <type> now.",
+      "Use <type> now.",
+      "<type> now",
+      "<type> now",
+    ],
+    [
+      "a tag that is not shown",
+      "Press <kbd>Esc</kbd> now.",
+      "Press Esc now.",
+      "Esc now",
+      "Esc</kbd> now",
+    ],
     ["a word at the start of an item", "- old link", "old link", "old", "old"],
   ])("keeps the marks around %s", (_, markdown, shown, words, expected) => {
     expect(selected(markdown, shown, words)).toBe(expected);

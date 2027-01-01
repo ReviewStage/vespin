@@ -19,9 +19,11 @@ const NativeMessageWords: ComponentType<NativeMessageWordsProps> =
 
 export function MessageWords({
   words,
+  message,
   children,
 }: {
   readonly words: string;
+  readonly message?: string | undefined;
   readonly children: ReactElement;
 }) {
   const own = useId();
@@ -30,7 +32,7 @@ export function MessageWords({
 
   return (
     <NativeMessageWords
-      row={row}
+      row={message === undefined ? row : `${row}:${message}`}
       markdown={words}
       onCopyMarkdown={({ nativeEvent }) =>
         copyWords?.(nativeEvent.parts.map(selectedMarkdown).join("\n\n"))

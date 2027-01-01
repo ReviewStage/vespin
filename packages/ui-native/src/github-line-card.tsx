@@ -125,7 +125,7 @@ function FoldBody({
             )}
           </Press>
           {comment.body === "" ? null : (
-            <MessageWords words={comment.body}>
+            <MessageWords words={comment.body} message={`${at}`}>
               <Markdown
                 words={comment.body}
                 repository={repository}

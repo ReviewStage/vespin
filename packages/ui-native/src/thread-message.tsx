@@ -371,7 +371,7 @@ export function MessageBody({
   readonly message: Pick<
     MessageParts,
     "words" | "typed" | "media" | "wordPictures" | "wordPicture" | "pictureScope" | "quoteHolder"
-  >;
+  > & { readonly id?: string | undefined };
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
   readonly bleed: StripBleed;
@@ -404,7 +404,7 @@ export function MessageBody({
 
   const drawWords = (text: string, index: number) =>
     text.trim() === "" ? null : (
-      <MessageWords key={index} words={text}>
+      <MessageWords key={index} words={text} message={message.id}>
         <Markdown
           look={MARKDOWN_LOOK.CONVERSATION}
           words={text}
