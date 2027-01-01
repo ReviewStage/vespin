@@ -1,15 +1,26 @@
-import type {
-  NetInfoCellularGeneration,
-  NetInfoState,
-  NetInfoStateType,
-} from "@react-native-community/netinfo";
+import type { NetInfoState } from "@react-native-community/netinfo";
+import { Schema } from "effect";
 
-export type NetworkContext = {
-  readonly network_type: `${NetInfoStateType}` | null;
-  readonly cellular_generation: `${NetInfoCellularGeneration}` | null;
-  readonly internet_reachable: boolean | null;
-  readonly connection_expensive: boolean | null;
-};
+export const NetworkContextSchema = Schema.Struct({
+  network_type: Schema.NullOr(
+    Schema.Literals([
+      "unknown",
+      "none",
+      "cellular",
+      "wifi",
+      "bluetooth",
+      "ethernet",
+      "wimax",
+      "vpn",
+      "other",
+    ]),
+  ),
+  cellular_generation: Schema.NullOr(Schema.Literals(["2g", "3g", "4g", "5g"])),
+  internet_reachable: Schema.NullOr(Schema.Boolean),
+  connection_expensive: Schema.NullOr(Schema.Boolean),
+});
+
+export type NetworkContext = typeof NetworkContextSchema.Type;
 
 export const NO_NETWORK_CONTEXT: NetworkContext = {
   network_type: null,

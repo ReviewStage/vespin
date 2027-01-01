@@ -4,6 +4,7 @@ import {
   type ProductEvent,
 } from "@repo/features/analytics";
 import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
+import { type EventBuild, keptEvents } from "./kept-events.js";
 import { keepFlags } from "./kept-flags.js";
 import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
 
@@ -19,6 +20,7 @@ export type ReplayClient = Pick<
   | "register"
   | "registerForSession"
   | "capture"
+  | "flush"
   | "optedOut"
   | "setPersonPropertiesForFlags"
   | "resetPersonPropertiesForFlags"
@@ -55,8 +57,6 @@ export const SESSION_REPLAY_CONFIG = {
 } as const satisfies PostHogSessionReplayConfig;
 
 const WORKSPACE_GROUP_TYPE = "workspace";
-
-const WAITING_EVENTS_MOST = 200;
 
 export interface ReplayLaunch {
   readonly projectApiKey: string;
@@ -116,7 +116,10 @@ export function replayFollower(
   appVersion: string,
   bundle: RunningBundle,
   reportFailure: (cause: unknown) => void,
+  sharesUsage: () => boolean,
 ): ReplayFollower {
+  const waiting = keptEvents();
+  const build: EventBuild = { app_version: appVersion, ...bundle };
   let following = Promise.resolve();
   let latest = 0;
   let optedIn: ReplayClient | undefined;
@@ -125,8 +128,6 @@ export function replayFollower(
   let sentScreen: string | undefined;
   let workspace: string | undefined;
   let network = NO_NETWORK_CONTEXT;
-  let waiting: ProductEvent[] = [];
-  let waitingUnder: string | undefined;
 
   const after = (step: (client: ReplayClient) => Promise<void>) => {
     following = following.then(async () => step(await opening)).catch(reportFailure);
@@ -144,11 +145,15 @@ export function replayFollower(
     if (workspace !== undefined) optedIn?.group(WORKSPACE_GROUP_TYPE, workspace);
   };
 
-  const send = (client: ReplayClient, { name, at, properties }: ProductEvent) => {
+  const send = (
+    client: ReplayClient,
+    { name, at, properties }: ProductEvent,
+    sentFrom: EventBuild & Partial<NetworkContext>,
+  ) => {
     client.capture(
       name,
       {
-        app_version: appVersion,
+        ...sentFrom,
         environment: PRODUCT_RELEASE_ENVIRONMENT,
         packaged: true,
         platform: PRODUCT_PLATFORM.IOS,
@@ -158,20 +163,30 @@ export function replayFollower(
     );
   };
 
+  const sendWaiting = (client: ReplayClient) => {
+    const events = waiting.take();
+
+    if (events.length === 0) return;
+
+    for (const { event, build: keptBy, network: keptOn = NO_NETWORK_CONTEXT } of events) {
+      send(client, event, { ...keptBy, ...keptOn });
+    }
+
+    client.flush().catch(reportFailure);
+  };
+
   return {
     follow: (account) => {
       latest += 1;
-
-      const accountId = account?.accountId;
 
       const generation = latest;
       const isLatest = () => generation === latest;
 
       refused = account?.sharing === false;
 
-      if (refused || (waitingUnder !== undefined && waitingUnder !== accountId)) waiting = [];
+      if (refused) waiting.clear();
+      waiting.holdFor(account?.accountId);
 
-      waitingUnder = accountId;
       optedIn = undefined;
       sentScreen = undefined;
 
@@ -183,7 +198,7 @@ export function replayFollower(
         client.registerForSession(followed ? network : NO_NETWORK_CONTEXT);
         await sendWorkspace();
 
-        if (followed) for (const event of waiting.splice(0)) send(client, event);
+        if (followed) sendWaiting(client);
         await sendScreen();
       });
     },
@@ -216,11 +231,9 @@ export function replayFollower(
       optedIn?.registerForSession(context);
     },
     capture: (event) => {
-      if (optedIn !== undefined) send(optedIn, event);
-      else if (!refused && waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
+      if (optedIn !== undefined) send(optedIn, event, build);
+      else if (!refused && sharesUsage()) waiting.add({ event, build, network });
     },
-    dropWaiting: () => {
-      waiting = [];
-    },
+    dropWaiting: waiting.clear,
   };
 }

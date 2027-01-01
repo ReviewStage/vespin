@@ -124,6 +124,7 @@ const follower =
         Constants.expoConfig?.version ?? UNVERSIONED,
         { ota_update_id: OTA_UPDATE_ID ?? null, ota_channel: OTA_CHANNEL ?? null },
         reportReplayFailure,
+        () => crashReportsModule.sharesUsageData(),
       );
 
 export function captureAppEvent(event: ProductEvent): void {
