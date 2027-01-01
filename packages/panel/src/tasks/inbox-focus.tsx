@@ -30,7 +30,7 @@ import {
 } from "@repo/ui";
 import { GLYPH, MailOpenIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useContext, useState } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { CatchUpPicksContext } from "./catch-up-picks.js";
 import { type DeckSent, DeckSentContext } from "./deck-sent.js";
@@ -46,7 +46,7 @@ import {
 } from "./inbox-feed.js";
 import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
-import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
+import { BareInboxZeroContext, INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
 import { useItemLaters, useMessageLaters } from "./message-later.js";
 import {
@@ -329,7 +329,8 @@ function FocusDeck({
     />
   );
 
-  const caughtUp = pass.ended || (remaining.length === 0 && pass.done > 0);
+  const bareZero = useContext(BareInboxZeroContext) && remaining.length === 0;
+  const caughtUp = !bareZero && (pass.ended || (remaining.length === 0 && pass.done > 0));
 
   if (acting === undefined && caughtUp && !failed) {
     return (

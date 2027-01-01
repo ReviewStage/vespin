@@ -927,6 +927,23 @@ test("acts shown only on hover are still met by Tab after their row, and pressed
   expect(heard).toEqual(["end"]);
 });
 
+test("a row whose acts may drop under its words says so, and keeps them after its press", () => {
+  const container = mount(
+    createElement(List, {
+      label: "Setup",
+      children: createElement(ListRow, {
+        title: "Connect your Mac",
+        actionsAt: LIST_ROW_ACTIONS.UNDER,
+        actions: createElement(IconButton, { icon: glyph(), label: "Not now", onClick: ignore }),
+      }),
+    }),
+  );
+
+  const acts = container.querySelector('[data-actions="under"] > .ui-list-row-actions');
+  expect(acts?.contains(button(container, "Not now"))).toBe(true);
+  expect(acts?.classList.contains("row-1")).toBe(false);
+});
+
 test("a row's title says whether it is cut short, whenever its box resizes", () => {
   let width = 120;
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => width);

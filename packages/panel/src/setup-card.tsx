@@ -4,6 +4,8 @@ import {
   GLYPH_INK,
   GlyphSlot,
   IconButton,
+  LIST_ROW_ACTIONS,
+  LIST_ROW_TITLE_LINES,
   LIST_VARIANT,
   List,
   ListRow,
@@ -49,8 +51,10 @@ export function SetupCard({
         title={title}
         titleReplayMasked={titleReplayMasked}
         description={description}
-        descriptionWraps={descriptionWraps}
+        titleLines={done ? LIST_ROW_TITLE_LINES.ONE : LIST_ROW_TITLE_LINES.TWO}
+        descriptionWraps={descriptionWraps || !done}
         muted={muted}
+        actionsAt={done ? LIST_ROW_ACTIONS.ALWAYS : LIST_ROW_ACTIONS.UNDER}
         actions={
           <>
             {actions}

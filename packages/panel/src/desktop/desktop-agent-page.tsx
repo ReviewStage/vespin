@@ -106,6 +106,7 @@ import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { ThreadDoneKey } from "../tasks/inbox-feed.js";
+import { BareInboxZeroContext } from "../tasks/inbox-zero.js";
 import { ManagerAsksProvider, useManagerAsks } from "../tasks/manager-chat-ask.js";
 import { ManagerChatBackground, useManagerBackground } from "../tasks/manager-chat-background.js";
 import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
@@ -1146,7 +1147,9 @@ function OwnAgentPage({
         <ManagerSidebarOverview tasks={tasks} managerId={agent.id} />
       </FindScope>
     ),
-    [MANAGER_SIDEBAR_TAB.INBOX]: () => inboxBody,
+    [MANAGER_SIDEBAR_TAB.INBOX]: () => (
+      <BareInboxZeroContext value={true}>{inboxBody}</BareInboxZeroContext>
+    ),
     [MANAGER_SIDEBAR_TAB.AUTOMATIONS]: () => <ManagerSidebarAutomations />,
     [MANAGER_SIDEBAR_TAB.SETTINGS]: () => <ManagerSidebarSettings onOpen={editInstructions} />,
     [MANAGER_SIDEBAR_OPENED.PINNED]: () => pinsBody,

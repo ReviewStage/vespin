@@ -10,6 +10,14 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+} from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -42,13 +50,14 @@ import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
-import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { FAKE_ANSWER, fakeActPortCalls, fakeActs } from "../testing/app-bridge.js";
 import {
   handState,
   type ListedAppState,
   stateWith,
   writeExperiments,
 } from "../testing/app-state.js";
+import { layAppState } from "../testing/app-window.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -150,6 +159,11 @@ const CONTEXT: AgentContext = {
   measuredAt: 1_000,
   estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
 };
+
+const ASKS = [
+  { id: "a1b2c3d4-0000-4000-8000-000000000001", title: "Ship v0.78.0 tonight?" },
+  { id: "a1b2c3d4-0000-4000-8000-000000000002", title: "Post the changelog?" },
+] as const;
 
 const roots: Root[] = [];
 
@@ -998,4 +1012,105 @@ test("with the sidebar flag on, a manager's page trades its view tabs for one si
 
   await press(container.querySelector<HTMLElement>('[aria-label="Hide panel"]'));
   expect(sidebar()).toBeNull();
+});
+
+function openAsk(id: string, title: string, closed = false): InboxItem {
+  return {
+    id,
+    agentId: MANAGER.id,
+    key: id,
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title,
+    needsReply: !closed,
+    waitsOn: READER,
+    status: closed ? INBOX_STATUS.CLOSED : INBOX_STATUS.OPEN,
+    thread: [
+      {
+        id: `message-${id}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: title,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Ship it" }, { label: "Hold it" }],
+          status: closed ? INBOX_ASK_STATUS.WITHDRAWN : INBOX_ASK_STATUS.OPEN,
+        },
+        createdAt: 1_000,
+      },
+    ],
+    postedAt: 1_000,
+    updatedAt: 2_000,
+  };
+}
+
+test("the sidebar's Inbox tab counts the open asks it shows, and says only No open asks once the last is dismissed", async () => {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_SIDEBAR])));
+  onTestFinished(() => window.localStorage.clear());
+  const closed = new Set<string>();
+
+  const lay = (asks: readonly (typeof ASKS)[number][] = ASKS) =>
+    layAppState(() => ({
+      ...stagedChatReads({ readerThreads: { [READER.userId]: { rows: { threads: [] } } } }),
+      [LIVE_READ.INBOX_ITEMS]: {
+        rows: {
+          [INBOX_SCOPE_KIND.TASK]: {},
+          agents: {
+            [MANAGER.id]: asks.map(({ id, title }) => openAsk(id, title, closed.has(id))),
+          },
+        },
+        kept: true,
+      },
+    }));
+
+  const { container } = await mountManagerPage();
+
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({
+      itemId,
+      unread,
+    }: {
+      itemId: string;
+      unread: boolean;
+    }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }: { itemId: string }) => {
+      closed.add(itemId);
+      await lay();
+
+      return { item: openAsk(itemId, "", true), taken: true };
+    },
+  });
+
+  const sidebar = () => container.querySelector<HTMLElement>(".manager-sidebar");
+  const tab = () => sidebar()?.querySelector<HTMLElement>('[role="tab"][id$="tab-inbox"]');
+  const body = () => sidebar()?.querySelector<HTMLElement>('section[aria-label="Focus"]');
+
+  const dismiss = async () => {
+    await press(
+      [...(body()?.querySelectorAll<HTMLElement>("button") ?? [])].find(
+        (each) => each.textContent === "Dismiss ask",
+      ),
+    );
+    await settleQueries();
+    await settleFrames();
+  };
+
+  await press(container.querySelector<HTMLElement>('[aria-label="Show panel"]'));
+  await press(tab());
+  await lay([]);
+  await settleFrames();
+  expect([tab()?.textContent, body()?.textContent]).toEqual(["Inbox", "No open asks"]);
+
+  await lay();
+  await settleQueries();
+  await settleFrames();
+  expect(tab()?.textContent).toBe("Inbox 2");
+  expect(body()?.textContent).toContain("1 of 2");
+
+  await dismiss();
+  await vi.waitFor(() => expect(tab()?.textContent).toBe("Inbox 1"));
+  expect(body()?.textContent).toContain("1 of 1");
+
+  await dismiss();
+  await vi.waitFor(() => expect(tab()?.textContent).toBe("Inbox"));
+  expect(body()?.textContent).toBe("No open asks");
 });

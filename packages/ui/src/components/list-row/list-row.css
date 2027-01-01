@@ -526,6 +526,28 @@
     pointer-events: var(--ui-list-row-acts-press);
   }
 
+  .ui-list-row[data-actions="under"] {
+    container: ui-list-row-under / inline-size;
+  }
+
+  .ui-list-row[data-actions="under"] > .ui-list-row-actions {
+    grid-row: 1;
+  }
+
+  @container ui-list-row-under (width <= 360px) {
+    .ui-list-row[data-actions="under"][data-acts="true"] > .ui-list-row-main {
+      padding-inline-end: var(--ui-list-row-inset-inline);
+    }
+
+    .ui-list-row[data-actions="under"] > .ui-list-row-actions:not(:empty) {
+      flex-wrap: wrap;
+      grid-row: 2;
+      grid-column: text-start / -1;
+      margin-inline-start: 0;
+      padding-block-end: var(--ui-list-row-inset-block);
+    }
+  }
+
   .ui-list-row-more {
     grid-column: more;
     margin-inline-start: var(--ui-control-gap);

@@ -106,6 +106,7 @@ export type ListRowTitleLines = (typeof LIST_ROW_TITLE_LINES)[keyof typeof LIST_
 export const LIST_ROW_ACTIONS = {
   ALWAYS: "always",
   HOVER: "hover",
+  UNDER: "under",
 } as const;
 
 export type ListRowActions = (typeof LIST_ROW_ACTIONS)[keyof typeof LIST_ROW_ACTIONS];
@@ -270,6 +271,8 @@ const END_PARTS_CLASS =
   "ui-list-row-end col-[end] flex min-w-0 items-center justify-self-end gap-icon-gap";
 
 const END_APART_CLASS = `${END_PARTS_CLASS} ps-icon-gap row-1 cursor-press`;
+
+const ACTIONS_CLASS = "ui-list-row-actions flex items-center gap-ui-4";
 
 const METADATA_CONTROL = "a, button, [role='button'], [role='link']";
 
@@ -939,7 +942,9 @@ export function ListRow({
         <div
           role="group"
           aria-labelledby={titleId}
-          className="ui-list-row-actions row-1 flex items-center gap-ui-4"
+          className={
+            actionsAt === LIST_ROW_ACTIONS.UNDER ? ACTIONS_CLASS : `${ACTIONS_CLASS} row-1`
+          }
         >
           {chord}
           {actions}
@@ -985,7 +990,13 @@ export function ListRow({
         data-meta={metaPlace === LIST_ROW_META.MIDDLE ? undefined : metaPlace}
         data-lead={above ? LIST_ROW_LEAD.ABOVE : undefined}
         data-leading-at={leadingAt === LIST_ROW_LEADING_AT.SIDE ? leadingAt : undefined}
-        data-actions={actsOnHover ? LIST_ROW_ACTIONS.HOVER : undefined}
+        data-actions={
+          actsOnHover
+            ? LIST_ROW_ACTIONS.HOVER
+            : actionsAt === LIST_ROW_ACTIONS.UNDER
+              ? LIST_ROW_ACTIONS.UNDER
+              : undefined
+        }
         data-current={current === undefined ? undefined : "true"}
         data-current-look={currentLook}
         data-selected={chosen ? "true" : undefined}
