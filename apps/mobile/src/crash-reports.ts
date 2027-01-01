@@ -60,6 +60,7 @@ import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
 import type { PushFailure } from "./push-step.js";
+import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
 
@@ -104,6 +105,8 @@ const TAP_FRAME = { op: "ui.action.touch.frame", name: "First frame after the ta
 const LAUNCH_PHASE_OP = "app.start.phase";
 
 const SURFACE_OPEN_OP = "ui.surface";
+
+const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
 
 const LAUNCH_LONG_TASK = {
   op: "app.start.long_task",
@@ -325,15 +328,23 @@ export function recordSurfaceOpen(
   startedAt: number,
   endedAt: number,
   attributes: SurfaceOpenAttributes,
+  status: SurfaceOpenStatus,
 ): void {
-  startInactiveSpan({
+  const span = startInactiveSpan({
     name: SENTRY_SURFACE_SPAN.OPEN,
     op: SURFACE_OPEN_OP,
     startTime: startedAt / 1000,
     parentSpan: null,
     forceTransaction: true,
     attributes: { ...attributes },
-  }).end(endedAt / 1000);
+  });
+
+  span.setStatus(
+    status === SURFACE_OPEN_STATUS.OK
+      ? { code: SPAN_STATUS_CODE.OK }
+      : { code: SPAN_STATUS_CODE.ERROR, message: status },
+  );
+  span.end(endedAt / 1000);
 }
 
 export function withTapTraces(Root: ComponentType): ComponentType {

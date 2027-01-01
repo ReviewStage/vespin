@@ -15,9 +15,20 @@ import type { SyncSwitch } from "@repo/features/sync-families";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { useAppState } from "./host/use-app-state.js";
 import { noteOpen, picksBetween, picksLeadFrom } from "./row-picks.js";
 import { lastPressInBetween, lastTouchBetween } from "./taps.js";
+
+const OPEN_CAP_MS = 30_000;
+
+export const SURFACE_OPEN_STATUS = {
+  OK: "ok",
+  CANCELED: "cancelled",
+  DEADLINE_EXCEEDED: "deadline_exceeded",
+} as const;
+
+export type SurfaceOpenStatus = (typeof SURFACE_OPEN_STATUS)[keyof typeof SURFACE_OPEN_STATUS];
 
 interface SurfaceOpening {
   readonly start: Omit<SurfaceOpenStart, "switched">;
@@ -39,6 +50,7 @@ interface OpenLed {
 interface OpenSnapshot extends OpenLed {
   readonly of: string;
   readonly held: SurfaceHeld;
+  readonly focused: boolean;
 }
 
 interface FirstDraw extends SurfaceOpenDraw {
@@ -51,6 +63,11 @@ interface FirstContent {
   readonly placeholder: SurfacePlaceholder;
 }
 
+interface OpenEnd {
+  readonly rows: number;
+  readonly switched: boolean;
+}
+
 interface OpenRun {
   readonly serial: number;
   readonly snapshot: OpenSnapshot;
@@ -59,13 +76,15 @@ interface OpenRun {
   pushedAt: number | undefined;
   contentAwaited: boolean;
   content: FirstContent | undefined;
-  ended: boolean;
+  ended: OpenEnd | undefined;
+  closed: boolean;
 }
 
 type RecordSurfaceOpen = (
   startedAt: number,
   endedAt: number,
   attributes: SurfaceOpenAttributes,
+  status: SurfaceOpenStatus,
 ) => void;
 
 export interface SurfaceOpenMark {
@@ -81,7 +100,7 @@ export interface SurfaceOpenMark {
 
 type MarkSurfaceOpen = (serial: number, mark: SurfaceOpenMark) => void;
 
-type ListenPush = (heard: () => void) => () => void;
+type ListenScreen = (heard: () => void) => () => void;
 
 interface SurfaceOpenDraw {
   readonly newest: boolean;
@@ -91,9 +110,11 @@ interface SurfaceOpenDraw {
 export interface SurfaceOpenTiming {
   readonly of: string;
   readonly held: SurfaceHeld;
+  readonly focused: boolean;
   readonly timed: SurfaceTimed | undefined;
   readonly draw: SurfaceOpenDraw | undefined;
-  readonly listenPush: ListenPush;
+  readonly listenPush: ListenScreen;
+  readonly listenBlur: ListenScreen;
   readonly record: RecordSurfaceOpen;
   readonly mark: MarkSurfaceOpen;
 }
@@ -125,8 +146,8 @@ function openLed(renderedAt: number): OpenLed {
   };
 }
 
-function snapshotOf(of: string, held: SurfaceHeld): OpenSnapshot {
-  return { of, held, ...openLed(performance.now()) };
+function snapshotOf(of: string, held: SurfaceHeld, focused: boolean): OpenSnapshot {
+  return { of, held, focused, ...openLed(performance.now()) };
 }
 
 function sinceTap({ snapshot }: OpenRun, at: number | undefined): number | undefined {
@@ -154,16 +175,18 @@ function openingOf({ snapshot }: OpenRun, { family, kind, sync }: SurfaceTimed):
 export function useSurfaceOpenSpan({
   of,
   held,
+  focused,
   timed,
   draw,
   listenPush,
+  listenBlur,
   record,
   mark,
 }: SurfaceOpenTiming): () => void {
   const applied = useAppState(selectApplied) ?? NO_SWITCHES;
-  const [snapshot, setSnapshot] = useState(() => snapshotOf(of, held));
+  const [snapshot, setSnapshot] = useState(() => snapshotOf(of, held, focused));
 
-  if (snapshot.of !== of) setSnapshot(snapshotOf(of, held));
+  if (snapshot.of !== of) setSnapshot(snapshotOf(of, held, focused));
 
   const current = useRef<OpenRun | undefined>(undefined);
   const now = useRef({ timed, draw, applied, record, mark });
@@ -188,11 +211,44 @@ export function useSurfaceOpenSpan({
     });
   }, []);
 
+  const close = useCallback((run: OpenRun, at: number, status: SurfaceOpenStatus) => {
+    if (run.closed) return;
+    run.closed = true;
+    const { opening } = run;
+
+    if (opening === undefined) return;
+    const { draw: drawing, applied: switches, record: recorded } = now.current;
+    const { startedAt } = run.snapshot;
+    const late = at - startedAt >= OPEN_CAP_MS;
+    const endedAt = late ? startedAt + OPEN_CAP_MS : at;
+
+    const { rows, switched } = run.ended ?? {
+      rows: run.drawn === undefined ? 0 : (drawing?.rows ?? 0),
+      switched: switches.includes(opening.sync),
+    };
+
+    const start = { ...opening.start, switched };
+
+    recorded(
+      epochOf(startedAt),
+      epochOf(endedAt),
+      surfaceOpenAttributes(start, {
+        rows,
+        cold: opening.cold,
+        platform: SURFACE_PLATFORM.IOS,
+        placeholder: placeholderDrawnWithin(start.kind, startedAt, endedAt),
+        pushMs: sinceTap(run, run.pushedAt),
+        contentMs: contentMs(run),
+      }),
+      late ? SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED : status,
+    );
+  }, []);
+
   const settle = useCallback(() => {
     const run = current.current;
-    const { timed: timing, draw: drawing, applied: switches, record: recorded } = now.current;
+    const { timed: timing, draw: drawing, applied: switches } = now.current;
 
-    if (run === undefined || timing === undefined) return;
+    if (run === undefined || run.closed || timing === undefined) return;
 
     if (run.opening === undefined) {
       run.opening = openingOf(run, timing);
@@ -214,40 +270,26 @@ export function useSurfaceOpenSpan({
       tell(run);
     };
 
-    if (rows > 0 && !run.contentAwaited && !run.ended) {
+    if (rows > 0 && !run.contentAwaited && run.ended === undefined) {
       run.contentAwaited = true;
 
       if (drawn.rows > 0) keepContent(drawn.at);
       else {
         requestAnimationFrame(() => {
-          if (current.current === run) keepContent(performance.now());
+          if (!run.closed) keepContent(performance.now());
         });
       }
     }
 
-    if (run.ended || !newest) return;
-    run.ended = true;
-    const start = { ...opening.start, switched: switches.includes(opening.sync) };
+    if (run.ended !== undefined || !newest) return;
+    run.ended = { rows, switched: switches.includes(opening.sync) };
 
-    const end = (endedAt: number) =>
-      recorded(
-        epochOf(startedAt),
-        epochOf(endedAt),
-        surfaceOpenAttributes(start, {
-          rows,
-          cold: opening.cold,
-          platform: SURFACE_PLATFORM.IOS,
-          placeholder: placeholderDrawnWithin(start.kind, startedAt, endedAt),
-          pushMs: sinceTap(run, run.pushedAt),
-          contentMs: contentMs(run),
-        }),
-      );
-
-    if (drawn.newest && drawn.at >= startedAt) end(drawn.at);
-    else requestAnimationFrame(() => end(performance.now()));
-  }, [tell]);
+    if (drawn.newest && drawn.at >= startedAt) close(run, drawn.at, SURFACE_OPEN_STATUS.OK);
+    else requestAnimationFrame(() => close(run, performance.now(), SURFACE_OPEN_STATUS.OK));
+  }, [tell, close]);
 
   useLayoutEffect(() => {
+    if (!snapshot.focused || current.current?.snapshot === snapshot) return;
     serials += 1;
 
     const run: OpenRun = {
@@ -258,22 +300,41 @@ export function useSurfaceOpenSpan({
       pushedAt: undefined,
       contentAwaited: false,
       content: undefined,
-      ended: false,
+      ended: undefined,
+      closed: false,
     };
 
     current.current = run;
 
-    const stop = listenPush(() => {
+    const cancel = () => close(run, performance.now(), SURFACE_OPEN_STATUS.CANCELED);
+
+    const stopPush = listenPush(() => {
       if (run.pushedAt !== undefined) return;
       run.pushedAt = performance.now();
       tell(run);
     });
 
+    const stopBlur = listenBlur(cancel);
+
+    const away = AppState.addEventListener("change", (next) => {
+      if (next === "background") cancel();
+    });
+
+    const capAt = snapshot.startedAt + OPEN_CAP_MS;
+
+    const cap = setTimeout(
+      () => close(run, capAt, SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED),
+      Math.max(0, capAt - performance.now()),
+    );
+
     return () => {
-      stop();
-      current.current = undefined;
+      stopPush();
+      stopBlur();
+      away.remove();
+      clearTimeout(cap);
+      cancel();
     };
-  }, [snapshot, listenPush, tell]);
+  }, [snapshot, listenPush, listenBlur, tell, close]);
 
   useEffect(settle, [settle, snapshot, timed, draw, applied]);
 
