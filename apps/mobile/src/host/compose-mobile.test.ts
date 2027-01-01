@@ -476,6 +476,9 @@ it.effect(
         const opening = () => steps.includes(GATE_STEP.ACCESS);
         const relaunched = yield* Effect.promise(() => bridge.requestAppState());
         expect(relaunched.account.status).toBe(ACCOUNT_STATUS.SIGNED_IN);
+        expect(relaunched.sessionReplay.accountId).toBe(signedInAccountId(relaunched.account));
+        expect(relaunched.sessionReplay.accountId).toBeDefined();
+        expect(relaunched.settings).toBeDefined();
         expect(yield* markedWithin(STAGE_TURNS, opening)).toBe(false);
         yield* begin;
         expect(yield* markedWithin(STAGE_TURNS, opening)).toBe(true);
