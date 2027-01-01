@@ -31,6 +31,7 @@ function endpointOf(address: string): string {
 
 export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTerminalSocket {
   const droppedAt = new Map<string, number>();
+  const standing = new Map<number, string>();
   let sockets = 0;
 
   return openTerminalSocketOver((url, headers) => {
@@ -44,6 +45,7 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
 
     opened.addEventListener("open", () => {
       openedAt = Date.now();
+      standing.set(socket, endpoint);
       const dropped = droppedAt.get(endpoint);
       droppedAt.delete(endpoint);
       tell({
@@ -62,8 +64,9 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
     opened.addEventListener("close", ({ code }) => {
       const closedAt = Date.now();
       const expected = code === NORMAL_CLOSE;
+      const wasLast = standing.delete(socket) && !new Set(standing.values()).has(endpoint);
 
-      if (openedAt !== undefined && !expected) droppedAt.set(endpoint, closedAt);
+      if (wasLast && !expected) droppedAt.set(endpoint, closedAt);
       tell({
         step: RELAY_STEP.CLOSED,
         expected,

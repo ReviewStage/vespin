@@ -47,13 +47,13 @@ afterEach(() => {
 });
 
 async function during(act: (socket: FakeSocket) => void, address = ADDRESS): Promise<void> {
+  const before = made.length;
   const opening = Effect.runFork(Effect.scoped(open(address, HEADERS)));
-  const socket = made.at(-1);
+  const socket = made[before];
 
   if (socket === undefined) throw new Error("No socket was made.");
   act(socket);
   await Effect.runPromise(Fiber.join(opening));
-  made = [];
 }
 
 it("tells a drop, a failed retry, and how long the reconnect took, and names no address or token", async () => {
@@ -102,5 +102,28 @@ it("times a reconnect whose query changed, and none to another path", async () =
   expect(told.slice(2).map(({ data }) => data)).toEqual([
     { socket: 2, connect_ms: 0 },
     { socket: 3, connect_ms: 0, since_drop_ms: 700 },
+  ]);
+});
+
+it("counts no drop while another socket to the endpoint stands open", async () => {
+  await during((rotated) => rotated.opens());
+  const rotated = made[0];
+  await during((replacement) => replacement.opens());
+  const replacement = made[1];
+  rotated?.closes(1006);
+  vi.advanceTimersByTime(9_000);
+  await during((next) => next.opens());
+  made[2]?.closes(1000);
+  replacement?.closes(1006);
+  vi.advanceTimersByTime(200);
+  await during((next) => next.opens());
+
+  const connects = told.filter(({ step }) => step === RELAY_STEP.CONNECTED);
+
+  expect(connects.map(({ data }) => data.since_drop_ms)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    200,
   ]);
 });
