@@ -2,8 +2,13 @@ import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
-import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
+import {
+  eventWithoutAccessTokens,
+  transactionWithoutAccessTokens,
+  withoutAccessTokens,
+} from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
+import { tracedServiceRequests } from "@repo/features/sentry-requests";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
 import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
 import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
@@ -48,6 +53,7 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
@@ -74,7 +80,13 @@ export const SIGN_IN_END = { CLOSED: "closed" } as const;
 
 type SignInEnd = (typeof SIGN_IN_END)[keyof typeof SIGN_IN_END] | SignInFailure;
 
-const tracing = reactNativeTracingIntegration({ traceFetch: false, traceXHR: false });
+const TRACED_REQUESTS = tracedServiceRequests(SERVICE_ORIGIN);
+
+const tracing = reactNativeTracingIntegration({
+  traceFetch: true,
+  traceXHR: true,
+  shouldCreateSpanForRequest: (url) => TRACED_REQUESTS.test(url),
+});
 
 const REPLACED_INTEGRATION = { TRACING: "ReactNativeTracing", SCREENS: "ExpoRouter" } as const;
 
@@ -149,7 +161,8 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     },
     beforeSend: eventWithoutAccessTokens,
     beforeSendLog: (log) => logNamingAccount(log, namedAccountId),
-    beforeSendTransaction: transactionWithoutRouteKeys,
+    beforeSendTransaction: (transaction) =>
+      transactionWithoutAccessTokens(transactionWithoutRouteKeys(transaction)),
     tracesSampleRate: 1,
     ...(launch ? { profilesSampleRate: 1 } : undefined),
     enableUserInteractionTracing: true,
@@ -164,7 +177,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
       }),
       { name: "TapNames", setup: (client) => client.on("spanStart", nameTap) },
     ],
-    tracePropagationTargets: [],
+    tracePropagationTargets: [TRACED_REQUESTS],
     _experiments: { enableStandaloneAppStartTracing: true },
   };
 }
