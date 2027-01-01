@@ -40,6 +40,8 @@ import {
   type LoopStallsSeam,
   layersInOrder,
 } from "@repo/host/effect";
+import { actsTimed, IPC_LINK, type IpcAct } from "@repo/host/ipc-metrics";
+import type { IpcTimed } from "@repo/host/ipc-timing";
 import type { KeptStoreRequest } from "@repo/host/kept-sqlite-remote";
 import { type MainSleeps, stallClockMs } from "@repo/host/main-stall";
 import { type PortTable, portTable, servePortTable, told } from "@repo/host/port-table";
@@ -415,7 +417,8 @@ export function openDesktopHost(placeOf: (facts: HostFacts) => HostPlace): PostT
     toMain: HostPort,
     toHost: HostPort,
   ): Promise<void> => {
-    const main = portTable<MainAnswers>(toMain);
+    let timed: IpcTimed<IpcAct> = () => undefined;
+    const main = portTable<MainAnswers>(toMain, (...call) => timed(...call));
     const drawn = Deferred.makeUnsafe<void>();
 
     const runtime = ManagedRuntime.make(
@@ -431,6 +434,7 @@ export function openDesktopHost(placeOf: (facts: HostFacts) => HostPlace): PostT
     };
 
     try {
+      timed = await runtime.runPromise(actsTimed(IPC_LINK.HOST_TO_MAIN));
       const standing = await runtime.runPromise(DesktopHostTag);
       servePortTable<HostAnswers>(toHost, standing.answers);
       stands.resolve(standing);
