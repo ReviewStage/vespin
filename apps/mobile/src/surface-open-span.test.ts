@@ -11,12 +11,15 @@ import {
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
+import { AppState } from "react-native";
 import { create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { appState } from "./host/use-app-state.js";
 import { noteOpen, notePick } from "./row-picks.js";
 import {
+  SURFACE_OPEN_STATUS,
   type SurfaceOpenMark,
+  type SurfaceOpenStatus,
   type SurfaceOpenTiming,
   useSurfaceOpenSpan,
 } from "./surface-open-span.js";
@@ -39,7 +42,10 @@ let startsAt = 0;
 
 beforeEach(() => {
   startsAt += 60_000;
-  vi.useFakeTimers({ toFake: ["performance", "Date"], now: 1_000_000 });
+  vi.useFakeTimers({
+    toFake: ["performance", "Date", "setTimeout", "clearTimeout"],
+    now: 1_000_000,
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => {
     frame(performance.now());
@@ -57,7 +63,9 @@ afterEach(() => {
 function screenOn(client = new QueryClient()) {
   const marks = new Map<number, SurfaceOpenMark>();
   const spans: SurfaceOpenAttributes[] = [];
+  const ends: { readonly status: SurfaceOpenStatus; readonly ms: number }[] = [];
   const pushes = new Set<() => void>();
+  const blurs = new Set<() => void>();
   let drawn: () => void = () => {};
 
   const listenPush = (heard: () => void) => {
@@ -66,11 +74,21 @@ function screenOn(client = new QueryClient()) {
     return () => pushes.delete(heard);
   };
 
+  const listenBlur = (heard: () => void) => {
+    blurs.add(heard);
+
+    return () => blurs.delete(heard);
+  };
+
   function Surface(timing: Timing) {
     drawn = useSurfaceOpenSpan({
       ...timing,
       listenPush,
-      record: (_startedAt, _endedAt, attributes) => spans.push(attributes),
+      listenBlur,
+      record: (startedAt, endedAt, attributes, status) => {
+        spans.push(attributes);
+        ends.push({ status, ms: endedAt - startedAt });
+      },
       mark: (serial, mark) => marks.set(serial, mark),
     });
 
@@ -98,10 +116,15 @@ function screenOn(client = new QueryClient()) {
       act(async () => {
         for (const heard of pushes) heard();
       }),
+    blur: () =>
+      act(async () => {
+        for (const heard of blurs) heard();
+      }),
     draws: () => act(async () => drawn()),
     leave: () => act(async () => root?.unmount()),
     marks: () => [...marks.values()],
     spans,
+    ends,
   };
 }
 
@@ -242,7 +265,70 @@ it("marks no content for an open left before it drew", async () => {
   await screen.draws();
 
   expect(screen.marks()).toMatchObject([{ push_ms: 0, content_ms: undefined }]);
-  expect(screen.spans).toEqual([]);
+  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELLED, ms: 0 }]);
+});
+
+it.each(["blur", "leave", "background"] as const)(
+  "ends an open as cancelled once, when it is interrupted by %s before its newest draw",
+  async (way) => {
+    const heard = new Set<Parameters<typeof AppState.addEventListener>[1]>();
+
+    const listening = vi.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
+      heard.add(listener);
+
+      return { remove: () => heard.delete(listener) };
+    });
+
+    const screen = screenOn();
+    const shown = { of: "a", kind: SURFACE_KIND.THREAD, held: UNHELD };
+    await screen.show({ ...shown, draw: { newest: false, rows: 0 } });
+    await screen.draws();
+    vi.advanceTimersByTime(400);
+
+    if (way === "background") {
+      await act(async () => {
+        for (const listener of heard) listener("background");
+      });
+    } else await screen[way]();
+
+    vi.advanceTimersByTime(20 * 60_000);
+
+    if (way !== "leave") await screen.show({ ...shown, draw: DRAW });
+    await screen.leave();
+
+    expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELLED, ms: 400 }]);
+    expect(heard.size).toBe(0);
+    listening.mockRestore();
+  },
+);
+
+it("drops the frame an open was waiting on when its screen blurs before it", async () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+  const screen = screenOn();
+  const shown = { of: "a", kind: SURFACE_KIND.THREAD, held: UNHELD };
+  await screen.show({ ...shown, draw: { newest: false, rows: 0 } });
+  await screen.draws();
+  vi.advanceTimersByTime(400);
+  await screen.show({ ...shown, draw: DRAW });
+  await screen.blur();
+  vi.advanceTimersByTime(20 * 60_000);
+
+  for (const frame of frames) frame(performance.now());
+
+  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.CANCELLED, ms: 400 }]);
+});
+
+it("ends an open that never draws its newest at the cap, as deadline exceeded", async () => {
+  const screen = screenOn();
+  const shown = { of: "a", kind: SURFACE_KIND.THREAD, held: UNHELD };
+  await screen.show({ ...shown, draw: { newest: false, rows: 0 } });
+  await screen.draws();
+  vi.advanceTimersByTime(60_000);
+  await screen.show({ ...shown, draw: DRAW });
+  await screen.leave();
+
+  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED, ms: 30_000 }]);
 });
 
 it("never times a row that lands after an open ended on an up-to-date empty screen", async () => {

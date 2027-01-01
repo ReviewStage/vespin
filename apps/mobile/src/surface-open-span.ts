@@ -15,9 +15,20 @@ import type { SyncSwitch } from "@repo/features/sync-families";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { useAppState } from "./host/use-app-state.js";
 import { noteOpen, picksBetween, picksLeadFrom } from "./row-picks.js";
 import { lastPressInBetween, lastTouchBetween } from "./taps.js";
+
+const OPEN_CAP_MS = 30_000;
+
+export const SURFACE_OPEN_STATUS = {
+  OK: "ok",
+  CANCELLED: "cancelled",
+  DEADLINE_EXCEEDED: "deadline_exceeded",
+} as const;
+
+export type SurfaceOpenStatus = (typeof SURFACE_OPEN_STATUS)[keyof typeof SURFACE_OPEN_STATUS];
 
 interface SurfaceOpening {
   readonly start: Omit<SurfaceOpenStart, "switched">;
@@ -60,12 +71,14 @@ interface OpenRun {
   contentAwaited: boolean;
   content: FirstContent | undefined;
   ended: boolean;
+  closed: boolean;
 }
 
 type RecordSurfaceOpen = (
   startedAt: number,
   endedAt: number,
   attributes: SurfaceOpenAttributes,
+  status: SurfaceOpenStatus,
 ) => void;
 
 export interface SurfaceOpenMark {
@@ -81,7 +94,7 @@ export interface SurfaceOpenMark {
 
 type MarkSurfaceOpen = (serial: number, mark: SurfaceOpenMark) => void;
 
-type ListenPush = (heard: () => void) => () => void;
+type ListenScreen = (heard: () => void) => () => void;
 
 interface SurfaceOpenDraw {
   readonly newest: boolean;
@@ -93,7 +106,8 @@ export interface SurfaceOpenTiming {
   readonly held: SurfaceHeld;
   readonly timed: SurfaceTimed | undefined;
   readonly draw: SurfaceOpenDraw | undefined;
-  readonly listenPush: ListenPush;
+  readonly listenPush: ListenScreen;
+  readonly listenBlur: ListenScreen;
   readonly record: RecordSurfaceOpen;
   readonly mark: MarkSurfaceOpen;
 }
@@ -157,6 +171,7 @@ export function useSurfaceOpenSpan({
   timed,
   draw,
   listenPush,
+  listenBlur,
   record,
   mark,
 }: SurfaceOpenTiming): () => void {
@@ -188,11 +203,38 @@ export function useSurfaceOpenSpan({
     });
   }, []);
 
+  const close = useCallback((run: OpenRun, at: number, status: SurfaceOpenStatus) => {
+    if (run.closed) return;
+    run.closed = true;
+    const { opening } = run;
+
+    if (opening === undefined) return;
+    const { draw: drawing, applied: switches, record: recorded } = now.current;
+    const { startedAt } = run.snapshot;
+    const late = at - startedAt >= OPEN_CAP_MS;
+    const endedAt = late ? startedAt + OPEN_CAP_MS : at;
+    const start = { ...opening.start, switched: switches.includes(opening.sync) };
+
+    recorded(
+      epochOf(startedAt),
+      epochOf(endedAt),
+      surfaceOpenAttributes(start, {
+        rows: drawing?.rows ?? 0,
+        cold: opening.cold,
+        platform: SURFACE_PLATFORM.IOS,
+        placeholder: placeholderDrawnWithin(start.kind, startedAt, endedAt),
+        pushMs: sinceTap(run, run.pushedAt),
+        contentMs: contentMs(run),
+      }),
+      late ? SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED : status,
+    );
+  }, []);
+
   const settle = useCallback(() => {
     const run = current.current;
-    const { timed: timing, draw: drawing, applied: switches, record: recorded } = now.current;
+    const { timed: timing, draw: drawing } = now.current;
 
-    if (run === undefined || timing === undefined) return;
+    if (run === undefined || run.closed || timing === undefined) return;
 
     if (run.opening === undefined) {
       run.opening = openingOf(run, timing);
@@ -227,25 +269,10 @@ export function useSurfaceOpenSpan({
 
     if (run.ended || !newest) return;
     run.ended = true;
-    const start = { ...opening.start, switched: switches.includes(opening.sync) };
 
-    const end = (endedAt: number) =>
-      recorded(
-        epochOf(startedAt),
-        epochOf(endedAt),
-        surfaceOpenAttributes(start, {
-          rows,
-          cold: opening.cold,
-          platform: SURFACE_PLATFORM.IOS,
-          placeholder: placeholderDrawnWithin(start.kind, startedAt, endedAt),
-          pushMs: sinceTap(run, run.pushedAt),
-          contentMs: contentMs(run),
-        }),
-      );
-
-    if (drawn.newest && drawn.at >= startedAt) end(drawn.at);
-    else requestAnimationFrame(() => end(performance.now()));
-  }, [tell]);
+    if (drawn.newest && drawn.at >= startedAt) close(run, drawn.at, SURFACE_OPEN_STATUS.OK);
+    else requestAnimationFrame(() => close(run, performance.now(), SURFACE_OPEN_STATUS.OK));
+  }, [tell, close]);
 
   useLayoutEffect(() => {
     serials += 1;
@@ -259,21 +286,41 @@ export function useSurfaceOpenSpan({
       contentAwaited: false,
       content: undefined,
       ended: false,
+      closed: false,
     };
 
     current.current = run;
 
-    const stop = listenPush(() => {
+    const cancel = () => close(run, performance.now(), SURFACE_OPEN_STATUS.CANCELLED);
+
+    const stopPush = listenPush(() => {
       if (run.pushedAt !== undefined) return;
       run.pushedAt = performance.now();
       tell(run);
     });
 
+    const stopBlur = listenBlur(cancel);
+
+    const away = AppState.addEventListener("change", (next) => {
+      if (next === "background") cancel();
+    });
+
+    const capAt = snapshot.startedAt + OPEN_CAP_MS;
+
+    const cap = setTimeout(
+      () => close(run, capAt, SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED),
+      Math.max(0, capAt - performance.now()),
+    );
+
     return () => {
-      stop();
+      stopPush();
+      stopBlur();
+      away.remove();
+      clearTimeout(cap);
+      cancel();
       current.current = undefined;
     };
-  }, [snapshot, listenPush, tell]);
+  }, [snapshot, listenPush, listenBlur, tell, close]);
 
   useEffect(settle, [settle, snapshot, timed, draw, applied]);
 

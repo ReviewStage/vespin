@@ -21,9 +21,15 @@ export function useScreenOpenSpan(
     [navigation],
   );
 
+  const listenBlur = useCallback(
+    (heard: () => void) => navigation.addListener("blur", heard),
+    [navigation],
+  );
+
   return useSurfaceOpenSpan({
     ...timing,
     listenPush,
+    listenBlur,
     record: recordSurfaceOpen,
     mark: markRigOpen,
   });
