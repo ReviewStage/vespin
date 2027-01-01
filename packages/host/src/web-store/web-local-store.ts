@@ -7,6 +7,7 @@ import {
   HELD_KEPT_CHARACTERS_SWEPT_TO,
   type HeldKeptStore,
 } from "../held-kept.js";
+import type { HeldSwept } from "../held-read-sweep.js";
 import {
   KEEPS_INBOX,
   keepsInboxOf,
@@ -26,6 +27,7 @@ import {
 import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "../local-queues.js";
 import { metaIn } from "../local-tables.js";
 import {
+  HELD_STORE,
   LOCK_ASK,
   type LockAsk,
   type StorageTelemetry,
@@ -439,15 +441,17 @@ const decodeLoaded = Schema.decodeUnknownOption(
   Schema.Struct({ version: Schema.Number, json: Schema.String }),
 );
 
-function heldReadWritten(
+async function heldReadWritten(
   database: TabDatabase,
   keyRange: typeof IDBKeyRange,
   record: HeldReadRecord,
   bound: { readonly entries: number; readonly characters: number },
   answeredSince: (gone: { readonly at: number; readonly tab: string }) => boolean,
   sweepsAfter: (size: number) => boolean,
-): Promise<void> {
-  return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
+): Promise<HeldSwept | undefined> {
+  let sweep: { readonly started: number; characters: number; evicted: number } | undefined;
+
+  await inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
     const store = transaction.objectStore(HELD_READ_STORE);
     const age = store.index(HELD_READ_INDEX.AGE);
     const goneStore = transaction.objectStore(HELD_GONE_STORE);
@@ -484,14 +488,25 @@ function heldReadWritten(
 
     if (!sweepsAfter(record.size)) return;
 
-    let total = 0;
+    const sweeping = { started: performance.now(), characters: 0, evicted: 0 };
+    sweep = sweeping;
 
     for (const { key, primaryKey } of (await indexKeys(age, null)).toReversed()) {
-      total += Option.match(decodeAge(key), { onNone: () => 0, onSome: ([, size]) => size });
+      sweeping.characters += Option.match(decodeAge(key), {
+        onNone: () => 0,
+        onSome: ([, size]) => size,
+      });
 
-      if (total > HELD_KEPT_CHARACTERS_SWEPT_TO) store.delete(primaryKey);
+      if (sweeping.characters <= HELD_KEPT_CHARACTERS_SWEPT_TO) continue;
+      store.delete(primaryKey);
+      sweeping.evicted += 1;
     }
   });
+
+  if (sweep === undefined) return undefined;
+  const { started, characters, evicted } = sweep;
+
+  return { milliseconds: performance.now() - started, characters, evicted };
 }
 
 function heldReadLoaded(
@@ -595,10 +610,16 @@ function tabHeld(
               bound,
               answeredSince,
               sweepsAfter,
-            ).catch((cause) => {
-              unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
-              throw cause;
-            }),
+            ).then(
+              (swept) => {
+                if (swept !== undefined)
+                  standing.database.telemetry.heldSwept(HELD_STORE.TAB, swept);
+              },
+              (cause) => {
+                unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
+                throw cause;
+              },
+            ),
           undefined,
         );
       }),

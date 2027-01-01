@@ -139,6 +139,12 @@ export function serveKeptStore(
         return undefined;
       }
 
+      case ACCOUNT_CALL.HELD_READS_SWEPT: {
+        const [within] = request.args;
+
+        return (await accountHeld()).sql.heldReadsSwept(within);
+      }
+
       case ACCOUNT_CALL.STORE:
         store ??= accountHeld().then((opened) => opened.store());
         await store;

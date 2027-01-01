@@ -44,7 +44,17 @@ import {
   standingOver,
   written,
 } from "./optimistic-outbox.js";
+import {
+  diskLookedUp,
+  EVICTION_OUTCOME,
+  EVICTION_REASON,
+  type EvictionReason,
+  kindEvicted,
+  POOL_SNAPSHOT,
+  rowsHeld,
+} from "./pool-metrics.js";
 import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
+import { countedRowKind } from "./row-kind-name.js";
 import type { SendTrace } from "./send-trace.js";
 import {
   type CollectionMark,
@@ -409,6 +419,7 @@ export interface EntityPool {
     kind: RowKind<Row, Change, Window>,
   ) => Effect.Effect<Window | undefined>;
   readonly relieve: Effect.Effect<void>;
+  readonly measure: Effect.Effect<void>;
   readonly standing: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
   ) => StandingRows<Row> | undefined;
@@ -575,6 +586,7 @@ function holdersOf<Row, Change>(
 function unreadFromDisk<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
+  telemetry: SyncTelemetrySink,
 ): Effect.Effect<ReadonlySet<string>> {
   return Effect.suspend(() => {
     const unloaded = keys.filter((key) => rows.synced.row(key) === undefined);
@@ -585,6 +597,13 @@ function unreadFromDisk<Row extends object, Change>(
     if (byKeys === undefined) return Effect.succeed(new Set(unloaded));
 
     return Effect.map(rows.synced.read(byKeys(unloaded)), (loaded) => {
+      diskLookedUp(
+        telemetry,
+        countedRowKind(rows.kind.stored),
+        unloaded.length,
+        loaded === undefined ? undefined : unloaded.filter((key) => loaded.has(key)).length,
+      );
+
       if (loaded === undefined) {
         return new Set(unloaded.filter((key) => rows.synced.row(key) === undefined));
       }
@@ -629,6 +648,7 @@ function confirmersOf<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
   earlier: Effect.Effect<void>,
+  telemetry: SyncTelemetrySink,
 ): Effect.Effect<readonly Holding<Row, Change>[]> {
   return Effect.andThen(
     earlier,
@@ -640,7 +660,7 @@ function confirmersOf<Row extends object, Change>(
         return Effect.succeed(holders);
       }
 
-      return Effect.map(unreadFromDisk(rows, untaken), (unread) => {
+      return Effect.map(unreadFromDisk(rows, untaken, telemetry), (unread) => {
         const since = holdersOf(rows.reads, keys);
         const left = untakenBy(since, keys).filter((key) => !unread.has(key));
 
@@ -1842,6 +1862,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
     const scope = yield* Effect.scope;
 
     const queue = yield* madeQueue(options);
+    const { telemetry } = queue;
     const invalidations = invalidationBus();
     const watchers = new Set<() => void>();
 
@@ -1936,28 +1957,61 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         );
       });
 
-    const released = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
-      Effect.suspend(() =>
-        kinds.get(rows.kind) === rows && idle(rows) ? dropped(kinds, rows) : Effect.void,
-      );
+    const released = (
+      kinds: Map<object, unknown>,
+      rows: KindRows<object, unknown>,
+      reason: EvictionReason,
+    ) =>
+      Effect.suspend(() => {
+        if (kinds.get(rows.kind) !== rows || !idle(rows)) return Effect.void;
+        const kind = countedRowKind(rows.kind.stored);
+        kindEvicted(telemetry, kind, reason, EVICTION_OUTCOME.EVICTED);
 
-    const relieved = (kinds: Map<object, unknown>, fits: (held: number) => boolean) =>
+        return dropped(kinds, rows);
+      });
+
+    const stuckOverBudget = new WeakSet<Map<object, unknown>>();
+
+    const skipped = (kinds: Map<object, unknown>, reason: EvictionReason) => {
+      if (reason === EVICTION_REASON.BUDGET) {
+        if (stuckOverBudget.has(kinds)) return;
+        stuckOverBudget.add(kinds);
+      }
+
+      for (const { kind } of kindsIn(kinds))
+        kindEvicted(telemetry, countedRowKind(kind.stored), reason, EVICTION_OUTCOME.NOT_IDLE);
+    };
+
+    const relieved = (
+      kinds: Map<object, unknown>,
+      reason: EvictionReason,
+      fits: (held: number) => boolean,
+    ) =>
       Effect.gen(function* () {
         while (!fits(heldIn(kinds))) {
           const [oldest] = kindsIn(kinds)
             .filter(idle)
             .toSorted((one, other) => one.used - other.used);
 
-          if (oldest === undefined) return;
-          yield* released(kinds, oldest);
+          if (oldest === undefined) return skipped(kinds, reason);
+          yield* released(kinds, oldest, reason);
         }
+
+        stuckOverBudget.delete(kinds);
       });
 
     const easedIn = (place: KindPlace) => () => {
       const budget = place.heldRows;
 
-      if (budget === undefined || heldIn(place.kinds) <= budget) return;
-      fork(relieved(place.kinds, (held) => held <= budget));
+      if (budget === undefined) return;
+
+      if (heldIn(place.kinds) <= budget) {
+        stuckOverBudget.delete(place.kinds);
+
+        return;
+      }
+
+      fork(relieved(place.kinds, EVICTION_REASON.BUDGET, (held) => held <= budget));
     };
 
     const settledFor = (stored: StoredKind | undefined) =>
@@ -2060,11 +2114,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
               holders: (keys) =>
                 holdersOf(fresh.reads, keys).map((holding) => holderOf(fresh, holding)),
               confirmers: (keys, earlier) =>
-                Effect.map(confirmersOf(fresh, keys, earlier), (holdings) =>
+                Effect.map(confirmersOf(fresh, keys, earlier, telemetry), (holdings) =>
                   holdings.map((holding) => holderOf(fresh, holding)),
                 ),
               take: (keys, change) =>
-                Effect.flatMap(confirmersOf(fresh, keys, Effect.void), (holdings) =>
+                Effect.flatMap(confirmersOf(fresh, keys, Effect.void, telemetry), (holdings) =>
                   takenInPlace(fresh, holdings, keys, change),
                 ),
               accepted: () => fresh.synced.accepted(),
@@ -2171,6 +2225,20 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       return collections === undefined ? undefined : storedKinds.get(collections);
     };
 
+    const measured = (snapshot: Parameters<typeof rowsHeld>[2]) =>
+      Effect.sync(() => {
+        const held = [memoryKinds, openKinds() ?? new Map<object, unknown>()].flatMap(kindsIn);
+
+        rowsHeld(
+          telemetry,
+          held.map(({ kind, synced }) => ({
+            kind: countedRowKind(kind.stored),
+            rows: synced.collection.size,
+          })),
+          snapshot,
+        );
+      });
+
     const emptied = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
       Effect.gen(function* () {
         yield* movedBy(rows, [...new Set(rows.standing.flatMap((write) => write.keys))], () => {
@@ -2253,11 +2321,17 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       collection: (kind) => Effect.map(rowsOf(kind), (rows) => rows.synced.collection),
       warm: (kind) => Effect.asVoid(firstOf(kind, true)),
       first: (kind) => firstOf(kind, false),
-      relieve: Effect.suspend(() => {
-        const kinds = openKinds();
+      measure: measured(POOL_SNAPSHOT.PERIODIC),
+      relieve: Effect.andThen(
+        measured(POOL_SNAPSHOT.MEMORY_WARNING),
+        Effect.suspend(() => {
+          const kinds = openKinds();
 
-        return kinds === undefined ? Effect.void : relieved(kinds, () => false);
-      }),
+          return kinds === undefined
+            ? Effect.void
+            : relieved(kinds, EVICTION_REASON.MEMORY_WARNING, () => false);
+        }),
+      ),
       standing: <Row extends object, Change>(kind: RowKind<Row, Change>) => {
         // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
         const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;
