@@ -11,7 +11,7 @@ import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
 import type { MentionOfferKind } from "../mention-offer.js";
 import { MIRROR_FAILURE, MIRROR_STEP } from "../mirror-steps.js";
-import { PICTURE_FAILURE, PICTURE_MEDIA } from "../picture-failure.js";
+import { FACE_KIND_LOST, PICTURE_FAILURE, PICTURE_MEDIA } from "../picture-failure.js";
 import {
   CREDENTIAL_SAVE_KIND,
   KEY_REJECTION_STAGE,
@@ -1039,7 +1039,7 @@ export const PRODUCT_PICTURE_KIND = {
   INBOX: "inbox",
   DESCRIPTION: "description",
   COMMENT: "comment",
-  AVATAR: "avatar",
+  ...FACE_KIND_LOST,
 } as const;
 
 export type ProductPictureKind = (typeof PRODUCT_PICTURE_KIND)[keyof typeof PRODUCT_PICTURE_KIND];

@@ -822,11 +822,7 @@ function FieldWords({
     if (held?.file === undefined) return;
     pictureEvents?.lost(
       held.file,
-      held.kind === MEDIA_KIND.VIDEO
-        ? PICTURE_MEDIA.VIDEO
-        : held.kind === MEDIA_KIND.AUDIO
-          ? PICTURE_MEDIA.AUDIO
-          : PICTURE_MEDIA.IMAGE,
+      held.kind === MEDIA_KIND.AUDIO ? PICTURE_MEDIA.AUDIO : PICTURE_MEDIA.VIDEO,
       PICTURE_FAILURE.UNKNOWN,
     );
     pictureEvents?.failed(held.file);

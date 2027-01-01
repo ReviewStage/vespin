@@ -65,7 +65,7 @@ it("leaves only a breadcrumb for an unreached network and a sign-in about to be 
   expect(captureException).toHaveBeenCalledTimes(1);
 });
 
-it("tells each picture's failure once, and reads unknown words offline as the network", () => {
+it("tells each picture's failure once before its renewal and once after, and reads unknown words offline as the network", () => {
   const once = pictureLossesOnce();
   const told: PictureLoss[] = [];
   let online = true;
@@ -73,16 +73,18 @@ it("tells each picture's failure once, and reads unknown words offline as the ne
 
   once("a", LOSS, heard);
   once("a", LOSS, heard);
+  once("b", { ...LOSS, renews: true }, heard);
   once("b", LOSS, heard);
   online = false;
   once("c", { ...LOSS, failure: PICTURE_FAILURE.UNKNOWN }, heard);
   once("c", { ...LOSS, failure: PICTURE_FAILURE.DECODE }, heard);
 
-  expect(told.map(({ failure }) => failure)).toEqual([
-    "not_found",
-    "not_found",
-    "network",
-    "decode",
+  expect(told.map(({ failure, renews }) => [failure, renews])).toEqual([
+    ["not_found", false],
+    ["not_found", true],
+    ["not_found", false],
+    ["network", false],
+    ["decode", false],
   ]);
 });
 

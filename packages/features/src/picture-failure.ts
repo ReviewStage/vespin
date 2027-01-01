@@ -6,6 +6,13 @@ export const PICTURE_MEDIA = {
 
 export type PictureMedia = (typeof PICTURE_MEDIA)[keyof typeof PICTURE_MEDIA];
 
+export const FACE_KIND_LOST = {
+  AVATAR: "avatar",
+  ATTACHMENT: "attachment",
+} as const;
+
+export type FaceKindLost = (typeof FACE_KIND_LOST)[keyof typeof FACE_KIND_LOST];
+
 export const PICTURE_FAILURE = {
   NETWORK: "network",
   TIMEOUT: "timeout",

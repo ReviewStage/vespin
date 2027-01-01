@@ -1,7 +1,7 @@
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
-import { pictureFailureOf } from "@repo/features/picture-failure";
+import { FACE_KIND_LOST, pictureFailureOf } from "@repo/features/picture-failure";
 import { Image as Photo } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
@@ -114,7 +114,7 @@ function PictureOverLetters({
           contentFit="cover"
           accessible={false}
           onError={({ error }) => {
-            lost(address, pictureFailureOf(error));
+            lost(address, pictureFailureOf(error), FACE_KIND_LOST.AVATAR);
             setFailed(address);
           }}
           style={[box, { position: "absolute" }]}

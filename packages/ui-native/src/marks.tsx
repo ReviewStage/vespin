@@ -29,7 +29,11 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { pictureFailureOf } from "@repo/features/picture-failure";
+import {
+  FACE_KIND_LOST,
+  type FaceKindLost,
+  pictureFailureOf,
+} from "@repo/features/picture-failure";
 import type { PlanRing } from "@repo/features/provider-room-model";
 import {
   TASK_PRIORITY_WORDS,
@@ -277,11 +281,13 @@ export function AvatarPhoto({
   address,
   size,
   corner = size / 2,
+  kind = FACE_KIND_LOST.AVATAR,
   onFail,
 }: {
   readonly address: string;
   readonly size: number;
   readonly corner?: number | undefined;
+  readonly kind?: FaceKindLost | undefined;
   readonly onFail: () => void;
 }) {
   const lost = useFaceLost();
@@ -297,7 +303,7 @@ export function AvatarPhoto({
         <Photo
           source={{ uri: address }}
           onError={({ nativeEvent }) => {
-            lost(address, pictureFailureOf(nativeEvent.error));
+            lost(address, pictureFailureOf(nativeEvent.error), kind);
             onFail();
           }}
           style={round}

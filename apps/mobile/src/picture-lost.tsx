@@ -3,7 +3,7 @@ import {
   PRODUCT_SURFACE_EVENT,
   type ProductPictureKind,
 } from "@repo/features/analytics";
-import { PICTURE_MEDIA } from "@repo/features/picture-failure";
+import { FACE_KIND_LOST, PICTURE_MEDIA } from "@repo/features/picture-failure";
 import { type FaceLost, FaceLostProvider } from "@repo/ui-native";
 import { type ReactNode, useCallback } from "react";
 import { AppState } from "react-native";
@@ -48,11 +48,15 @@ export function usePictureLost(
 }
 
 export function FacesLostCounted({ children }: { readonly children: ReactNode }) {
-  const lost = usePictureLost(PRODUCT_PICTURE_KIND.AVATAR);
+  const avatarLost = usePictureLost(PRODUCT_PICTURE_KIND.AVATAR);
+  const attachmentLost = usePictureLost(PRODUCT_PICTURE_KIND.ATTACHMENT);
 
   const faceLost = useCallback<FaceLost>(
-    (address, failure) => lost(address, { media: PICTURE_MEDIA.IMAGE, failure, renews: false }),
-    [lost],
+    (address, failure, kind) => {
+      const lost = kind === FACE_KIND_LOST.ATTACHMENT ? attachmentLost : avatarLost;
+      lost(address, { media: PICTURE_MEDIA.IMAGE, failure, renews: false });
+    },
+    [attachmentLost, avatarLost],
   );
 
   return <FaceLostProvider lost={faceLost}>{children}</FaceLostProvider>;

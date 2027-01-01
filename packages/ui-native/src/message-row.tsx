@@ -4,7 +4,7 @@ import { emojiPresentation } from "@repo/features/emoji-wire";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { pictureFailureOf } from "@repo/features/picture-failure";
+import { FACE_KIND_LOST, pictureFailureOf } from "@repo/features/picture-failure";
 import type { WriteVia } from "@repo/features/write-via";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
@@ -125,7 +125,7 @@ export function NativeAvatar({
         recyclingKey={address}
         contentFit="cover"
         onError={({ error }) => {
-          lost(address, pictureFailureOf(error));
+          lost(address, pictureFailureOf(error), FACE_KIND_LOST.AVATAR);
           setFailed(address);
         }}
         style={round}
