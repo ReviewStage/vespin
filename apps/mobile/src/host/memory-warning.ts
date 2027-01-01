@@ -23,9 +23,9 @@ export function memoryWarningsOver(
 ) {
   return (listener: () => void): (() => void) => {
     const subscription = warnings.addEventListener("memoryWarning", () => {
+      listener();
       keep();
       capture({ name: PRODUCT_EVENT.APP_MEMORY_WARNING, at: Date.now(), properties: context() });
-      listener();
     });
 
     return () => subscription.remove();

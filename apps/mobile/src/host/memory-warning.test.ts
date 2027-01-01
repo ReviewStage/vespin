@@ -2,11 +2,10 @@ import { PRODUCT_EVENT, type ProductEvent, productEventFromWire } from "@repo/fe
 import { expect, it } from "vitest";
 import { memoryWarningsOver } from "./memory-warning.js";
 
-it("keeps and counts each memory warning iOS sends, and still tells the host", () => {
+it("tells the host of each memory warning iOS sends before keeping and counting it", () => {
   const listeners = new Set<() => void>();
   const captured: ProductEvent[] = [];
-  let kept = 0;
-  let told = 0;
+  const heard: string[] = [];
 
   const stop = memoryWarningsOver(
     {
@@ -17,15 +16,11 @@ it("keeps and counts each memory warning iOS sends, and still tells the host", (
       },
     },
     {
-      keep: () => {
-        kept += 1;
-      },
+      keep: () => heard.push("kept"),
       capture: (event) => captured.push(event),
       context: () => ({ app_build: "52", uptime_seconds: 7200 }),
     },
-  )(() => {
-    told += 1;
-  });
+  )(() => heard.push("told"));
 
   const warn = () => {
     for (const listener of listeners) listener();
@@ -33,7 +28,7 @@ it("keeps and counts each memory warning iOS sends, and still tells the host", (
 
   warn();
   warn();
-  expect([kept, told]).toEqual([2, 2]);
+  expect(heard).toEqual(["told", "kept", "told", "kept"]);
   expect(captured).toHaveLength(2);
 
   for (const event of captured) {
@@ -46,5 +41,5 @@ it("keeps and counts each memory warning iOS sends, and still tells the host", (
 
   stop();
   warn();
-  expect([kept, told, captured.length]).toEqual([2, 2, 2]);
+  expect([heard.length, captured.length]).toEqual([4, 2]);
 });
