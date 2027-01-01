@@ -19,6 +19,7 @@ import { outsideTransaction } from "../../queues/in-process-delivery.js";
 import { publishesToVercel } from "../../queues/publishes-to-vercel.js";
 import {
   QUEUE_ACKNOWLEDGED,
+  QUEUE_UNDECODABLE,
   type QueueAnswer,
   queueConsumer,
 } from "../../queues/queue-consumer.js";
@@ -73,7 +74,7 @@ const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")
   if (Option.isNone(delivered)) {
     yield* Effect.logError("an agent-turns message did not decode; it is dropped");
 
-    return QUEUE_ACKNOWLEDGED;
+    return QUEUE_UNDECODABLE;
   }
 
   const turn = delivered.value;

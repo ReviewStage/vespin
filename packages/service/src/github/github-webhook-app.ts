@@ -57,7 +57,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { type WebhookCredential, webhookIngress } from "../intake/webhook-ingress.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
+import { QUEUE_ACKNOWLEDGED, QUEUE_UNDECODABLE, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
   type HmacSignature,
@@ -544,7 +544,7 @@ export function githubDeliveryReadsHandler(
         if (Option.isNone(decoded)) {
           yield* Effect.logError("a github-delivery-reads message did not decode; it is dropped");
 
-          return QUEUE_ACKNOWLEDGED;
+          return QUEUE_UNDECODABLE;
         }
 
         yield* deliveryReads(decoded.value).pipe(

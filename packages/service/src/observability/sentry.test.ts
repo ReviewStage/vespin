@@ -125,6 +125,7 @@ it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue r
     "messages.queue",
     "web/startAgent",
     "web/steerAgent",
+    "web/queueDelivery/slack-inbound",
   ]) {
     expect(sampled(name)).toBe(1);
     expect(sampled(name, false)).toBe(1);
@@ -138,6 +139,8 @@ it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue r
     "web/githubWebhookEndpoint",
     "web/githubDeliveryReads",
     "web/consumeDueCheckMessage",
+    "web/queueDelivery/github-delivery-reads",
+    "web/queueDelivery/due-checks",
   ]) {
     expect(sampled(name)).toBe(0.001);
     expect(sampled(name, true)).toBe(0.001);
