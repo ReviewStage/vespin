@@ -5,6 +5,7 @@ import { lineCountsHeard } from "./line-counts-model.js";
 import { LINK_TARGET, type MarkdownChip } from "./markdown-model.js";
 
 export interface LinkCardFacts {
+  readonly key?: string | undefined;
   readonly line: string;
   readonly title: string;
   readonly lines: { readonly additions: number; readonly deletions: number } | undefined;
@@ -35,6 +36,7 @@ export function linkCardFacts(
     const titled = standing.pullRequest === undefined ? heard : `${heard}, ${standing.title}`;
 
     return {
+      key,
       line,
       title: standing.title,
       lines,
@@ -47,6 +49,7 @@ export function linkCardFacts(
 
   if (chip.written !== undefined && chip.written !== name) {
     return {
+      key: name,
       line: name,
       title: chip.written,
       lines: undefined,

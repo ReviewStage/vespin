@@ -7,7 +7,9 @@ appId: dev.vespin.ios
       DIRECTION: UP
       PARTIAL: "true"
       CLEAR: "true"
-- longPressOn: "${LINE}"
+- tapOn: "${LINE}"
+- tapOn:
+    id: "message-bar-more"
 - waitForAnimationToEnd:
     timeout: 3000
 - assertVisible: "${MENU_ITEM}"

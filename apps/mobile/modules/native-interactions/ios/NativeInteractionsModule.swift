@@ -194,6 +194,18 @@ public final class NativeInteractionsModule: Module {
       }
     }
 
+    View(MessageWordsView.self) {
+      Events("onCopyMarkdown")
+
+      Prop("row") { (view: MessageWordsView, row: String) in
+        view.row = row
+      }
+
+      Prop("markdown") { (view: MessageWordsView, markdown: String) in
+        view.markdown = markdown
+      }
+    }
+
     View(MenuButtonView.self) {
       Events("onPressPlace")
 

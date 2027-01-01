@@ -151,7 +151,7 @@ env:
     centerElement: true
     timeout: 5000
     optional: true
-- longPressOn: "Next, someone should write the weekly digest email.*"
+- tapOn: "Next, someone should write the weekly digest email.*"
 - tapOn: "Reply in thread"
 - runFlow:
     file: subflows/thread-stands.yaml
