@@ -11,3 +11,5 @@ export * from "./replica-storage.js";
 export * from "./synced-collection.js";
 
 export * from "./telemetry.js";
+
+export * from "./write-name.js";
