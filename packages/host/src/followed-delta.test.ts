@@ -4,6 +4,7 @@ import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { SyncTelemetry } from "@repo/sync";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { CatchupFallbacks } from "./catchup-fallbacks.js";
 import { followedDelta } from "./followed-delta.js";
 import { recordingTelemetry } from "./testing/recording-telemetry.js";
 
@@ -36,12 +37,20 @@ function keptCursor() {
 const UNANSWERED = { failure: "unanswered" };
 
 it.effect.each([
-  ["its first read fails", [UNANSWERED, sealed("8")], true, ["7", "", "8"], ["unanswered"]],
+  [
+    "its first read fails",
+    [UNANSWERED, sealed("8")],
+    true,
+    ["7", "", "8"],
+    ["unanswered"],
+    ["unanswered"],
+  ],
   [
     "a later ask fails",
     [sealed("8", "7"), UNANSWERED, sealed("9")],
     true,
     ["7", "8", "", "9"],
+    ["unanswered"],
     ["unanswered"],
   ],
   [
@@ -50,13 +59,15 @@ it.effect.each([
     false,
     ["7", "", ""],
     ["rows_refused"],
+    ["rows_refused"],
   ],
-  ["it is signed out", [sealed("8", "7"), LIVE_SIGNED_OUT], true, ["7", "8"], ["signed_out"]],
+  ["it is signed out", [sealed("8", "7"), LIVE_SIGNED_OUT], true, ["7", "8"], ["signed_out"], []],
 ] as const)(
   "a follow from a kept cursor asks whole after a failure and past the cursor otherwise, when %s",
-  ([, answers, resumes, expected, dropped]) =>
+  ([, answers, resumes, expected, dropped, fellBack]) =>
     Effect.gen(function* () {
       const telemetry = recordingTelemetry();
+      const fallbacks: string[] = [];
       const asks: string[] = [];
 
       const following = yield* Effect.forkChild(
@@ -72,7 +83,10 @@ it.effect.each([
             }),
           rows: WORKSPACE_MEMBERS_READ.rows,
           take: () => Effect.succeed(resumes),
-        }).pipe(Effect.provideService(SyncTelemetry, telemetry.sink)),
+        }).pipe(
+          Effect.provideService(SyncTelemetry, telemetry.sink),
+          Effect.provideService(CatchupFallbacks, (reason) => void fallbacks.push(reason)),
+        ),
       );
 
       yield* Effect.repeat(TestClock.adjust("10 seconds"), { times: 3 });
@@ -82,6 +96,7 @@ it.effect.each([
       expect(telemetry.of("sync.read.cursor_drops")).toEqual(
         dropped.map((reason) => ({ value: 1, read: "workspaceMembers", reason })),
       );
+      expect(fallbacks).toEqual(fellBack);
     }),
 );
 

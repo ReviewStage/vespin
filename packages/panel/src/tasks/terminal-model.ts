@@ -176,3 +176,24 @@ export function readOnlyTerminalLook(state: TerminalState): TerminalLook {
 
   return state.kind === TERMINAL_STATE.EXITED ? { ...look, bar: READ_ONLY_ENDED_BAR } : look;
 }
+
+export const TERMINAL_STANDING = {
+  WAITING: "waiting",
+  DRAWN: "drawn",
+  FAILED: "failed",
+} as const;
+
+type TerminalStanding = (typeof TERMINAL_STANDING)[keyof typeof TERMINAL_STANDING];
+
+export function terminalStanding(state: TerminalState): TerminalStanding {
+  switch (state.kind) {
+    case TERMINAL_STATE.CONNECTING:
+    case TERMINAL_STATE.STARTING:
+    case TERMINAL_STATE.STOPPED:
+      return TERMINAL_STANDING.WAITING;
+    case TERMINAL_STATE.UNREACHABLE:
+      return TERMINAL_STANDING.FAILED;
+    default:
+      return TERMINAL_STANDING.DRAWN;
+  }
+}

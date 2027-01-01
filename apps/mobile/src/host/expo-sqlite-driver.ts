@@ -158,7 +158,7 @@ export function expoSqliteDriver(
     account: {
       chosen: accountChosen,
       replacesLocal: true,
-      open: (file) => openAccountSqlite(openDatabaseAsync, file),
+      open: (file, telemetry) => openAccountSqlite(openDatabaseAsync, file, telemetry),
     },
   };
 }

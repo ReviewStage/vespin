@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
 import {
+  PRODUCT_CATCHUP_FALLBACK_REASON,
   PRODUCT_CONTROL,
   PRODUCT_EVENT,
   PRODUCT_EVENT_PROPERTY,
@@ -28,6 +29,7 @@ import {
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
   PRODUCT_TASK_AFTER,
+  PRODUCT_UPDATE_GATE_STEP,
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
@@ -95,6 +97,22 @@ test("a deployment's commit names a build as a release version does, and a short
     }),
     undefined,
   );
+});
+
+test("the update gate is counted by its step and build, and by no other words", () => {
+  const stepped = (properties: WireRecord) =>
+    productEventFromWire({ name: PRODUCT_EVENT.UPDATE_GATE_STEP, at: AT, properties });
+
+  for (const step of Object.values(PRODUCT_UPDATE_GATE_STEP)) {
+    const properties = { update_gate_step: step, app_build: "112" };
+    assert.deepEqual(stepped({ ...properties, email: "someone@example.test" }), {
+      name: PRODUCT_EVENT.UPDATE_GATE_STEP,
+      at: AT,
+      properties,
+    });
+  }
+
+  assert.equal(stepped({ update_gate_step: "someone@example.test" }), undefined);
 });
 
 test("nothing on the envelope survives except what the allowlist names", () => {
@@ -388,6 +406,47 @@ test("a held client switch travels only a rung of how many writes were queued", 
     productEventFromWire({ ...held, properties: { [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: 3 } }),
     undefined,
   );
+});
+
+test("a sync outage travels as rungs and a catch-up fallback as a listed reason, and nothing else travels with them", () => {
+  const disconnect = { name: PRODUCT_EVENT.SYNC_DISCONNECT, at: AT, properties: {} };
+
+  const reconnect = {
+    name: PRODUCT_EVENT.SYNC_RECONNECT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.ATTEMPT]: 2,
+      [PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS]: 60,
+    },
+  };
+
+  const fallback = {
+    name: PRODUCT_EVENT.SYNC_CATCHUP_FALLBACK,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.CATCHUP_FALLBACK_REASON]: PRODUCT_CATCHUP_FALLBACK_REASON.STALLED,
+    },
+  };
+
+  const personal = { workspace: "Acme", token: "secret", error: "ECONNRESET at 10.0.0.1" };
+
+  for (const event of [disconnect, reconnect, fallback]) {
+    assert.deepEqual(
+      productEventFromWire({ ...event, properties: { ...event.properties, ...personal } }),
+      event,
+    );
+  }
+
+  for (const [event, property, raw] of [
+    [reconnect, PRODUCT_EVENT_PROPERTY.ATTEMPT, 3],
+    [reconnect, PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS, 72.4],
+    [fallback, PRODUCT_EVENT_PROPERTY.CATCHUP_FALLBACK_REASON, "ECONNRESET at 10.0.0.1"],
+  ] as const) {
+    assert.equal(
+      productEventFromWire({ ...event, properties: { ...event.properties, [property]: raw } }),
+      undefined,
+    );
+  }
 });
 
 test("a launch's load travels its held thread and its one-by-one reads as counts and times on rungs, never raw, and nothing else", () => {
