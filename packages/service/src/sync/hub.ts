@@ -11,6 +11,7 @@ import {
   type SyncTopic,
   type TopicKind,
 } from "@repo/database/sync/notification";
+import * as Sentry from "@sentry/effect";
 import {
   Clock,
   Data,
@@ -84,6 +85,11 @@ const SYNC_METRIC = {
   }),
 } as const;
 
+const WATCH_METRIC = {
+  WATCHERS: "app.sync.watchers",
+  TOPICS: "app.sync.topics",
+} as const;
+
 const UNPOOLED_URL_MISSING = new SqlError({
   reason: new ConnectionError({
     cause: new Error("DATABASE_URL_UNPOOLED is not set"),
@@ -101,8 +107,8 @@ class ListenerLost extends Data.TaggedError("ListenerLost")<{ readonly loss: Los
 interface Watcher {
   txids: Set<string>;
   woken: Deferred.Deferred<void>;
-  heardAt: number | undefined;
-  answeredHeardAt: number | undefined;
+  heardAt: bigint | undefined;
+  answeredHeardAt: bigint | undefined;
 }
 
 interface Watchers {
@@ -134,7 +140,7 @@ interface Hub {
 const decodeNotification = Schema.decodeEffect(SyncNotificationSchema);
 const encodeNotification = Schema.encodeEffect(SyncNotificationSchema);
 
-function wake(watcher: Watcher, heard?: { readonly txid: string; readonly at: number }): void {
+function wake(watcher: Watcher, heard?: { readonly txid: string; readonly at: bigint }): void {
   if (heard !== undefined) {
     watcher.txids.add(heard.txid);
     watcher.heardAt ??= heard.at;
@@ -147,7 +153,7 @@ function wakeAll(watchers: Watchers): void {
   for (const watcher of [...watchers.all]) wake(watcher);
 }
 
-function dispatch(watchers: Watchers, change: SyncChange, at: number): void {
+function dispatch(watchers: Watchers, change: SyncChange, at: bigint): void {
   for (const [kind, id] of change.t) {
     for (const watcher of [...(watchers.byTopic.get(kind)?.get(id) ?? [])]) {
       wake(watcher, { txid: change.x, at });
@@ -183,6 +189,12 @@ function taken(watcher: Watcher): readonly string[] {
   return txids;
 }
 
+function gauged({ all, byTopic }: Watchers): void {
+  const topics = [...byTopic.values()].reduce((total, ofKind) => total + ofKind.size, 0);
+  Sentry.metrics.gauge(WATCH_METRIC.WATCHERS, all.size);
+  Sentry.metrics.gauge(WATCH_METRIC.TOPICS, topics);
+}
+
 function register(watchers: Watchers, watcher: Watcher, topics: readonly SyncTopic[]): void {
   watchers.all.add(watcher);
 
@@ -190,6 +202,8 @@ function register(watchers: Watchers, watcher: Watcher, topics: readonly SyncTop
     const ofKind = watchers.byTopic.get(kind) ?? new Map<string, Set<Watcher>>();
     watchers.byTopic.set(kind, ofKind.set(id, (ofKind.get(id) ?? new Set()).add(watcher)));
   }
+
+  gauged(watchers);
 }
 
 function unregister(watchers: Watchers, watcher: Watcher, topics: readonly SyncTopic[]): void {
@@ -204,6 +218,8 @@ function unregister(watchers: Watchers, watcher: Watcher, topics: readonly SyncT
 
     if (ofKind?.size === 0) watchers.byTopic.delete(kind);
   }
+
+  gauged(watchers);
 }
 
 const countDown = (listening: Listening) =>
@@ -300,7 +316,7 @@ const heard = (
               })
             : Effect.andThen(
                 Metric.update(SYNC_METRIC.NOTIFICATIONS, 1),
-                Effect.flatMap(Clock.currentTimeMillis, (at) =>
+                Effect.flatMap(Clock.monotonicTimeNanos, (at) =>
                   Effect.sync(() => dispatch(hub.watchers, notification, at)),
                 ),
               ),

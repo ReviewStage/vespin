@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Logger, Option, References } from "effect";
 import { TestClock } from "effect/testing";
-import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
+import { sentMetrics } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import { LookLane, lookLane } from "./lane.js";
 
 const ECHO = "41";
@@ -64,13 +65,6 @@ it.effect(
     }).pipe(Effect.provide(lookLane)),
 );
 
-interface SentMetric {
-  readonly name: string;
-  readonly value: number;
-  readonly unit?: string;
-  readonly attributes: Readonly<Record<string, { readonly value: unknown }>>;
-}
-
 const observed = Effect.fnUntraced(function* (run: Effect.Effect<void>) {
   const sentry = recordingSentry();
   const warnings: unknown[] = [];
@@ -85,9 +79,7 @@ const observed = Effect.fnUntraced(function* (run: Effect.Effect<void>) {
     Effect.provide(sentry.layer),
   );
 
-  const metrics = sentOfType(sentry.sent, "trace_metric").flatMap(
-    ({ text }): SentMetric[] => JSON.parse(text).items,
-  );
+  const metrics = sentMetrics(sentry);
 
   const named = (name: string) =>
     metrics.filter((metric) => metric.name === `app.look_lane.${name}`);

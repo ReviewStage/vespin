@@ -54,12 +54,12 @@ function recordingTransport(sent: SentItem[]): Transport {
     });
 }
 
-function fixtureOptions(transport: Transport): SentryOptions {
+function fixtureOptions(transport: Transport, sampleRate: number): SentryOptions {
   return {
     ...sentryOptions(),
     dsn: FIXTURE_SENTRY_DSN,
     environment: "test",
-    tracesSampler: () => 1,
+    tracesSampler: () => sampleRate,
     transport,
   };
 }
@@ -94,10 +94,10 @@ function recording(sent: SentItem[], started: Layer.Layer<never>): RecordingSent
   return { sent, layer: Layer.provideMerge(started, closed) };
 }
 
-export function recordingSentry(): RecordingSentry {
+export function recordingSentry(sampleRate = 1): RecordingSentry {
   const sent: SentItem[] = [];
 
-  return recording(sent, sentryLayer(fixtureOptions(recordingTransport(sent))));
+  return recording(sent, sentryLayer(fixtureOptions(recordingTransport(sent), sampleRate)));
 }
 
 export function sentOfType(sent: readonly SentItem[], type: string): SentItem[] {
