@@ -30,6 +30,8 @@ import {
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { useAgentKeys, useManageChatGptUsage } from "../agent-keys/agent-keys.js";
+import { useChosenWorkspace } from "../chosen-workspace.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import type { ModelPaying } from "./use-agent-usage.js";
@@ -48,10 +50,14 @@ function unconnected(models: readonly ModelOption[], provider: ModelProvider): b
   return models.some((model) => model.provider === provider && model.disabled === true);
 }
 
-export function useOpenPlansAndKeys(): () => void {
+export function useOpenPlansAndKeys(workspaceId?: string | undefined): () => void {
   const router = useRouter();
+  const { choose } = useChosenWorkspace(useWorkspaces());
 
-  return () => router.push(SETTINGS_ROUTE.PLANS_AND_KEYS, { withAnchor: true });
+  return () => {
+    if (workspaceId !== undefined) choose(workspaceId);
+    router.push(SETTINGS_ROUTE.PLANS_AND_KEYS, { withAnchor: true });
+  };
 }
 
 export function useFreshKeys(shown: boolean, workspaceId?: string | undefined): void {
@@ -70,9 +76,9 @@ interface ModelPlanProps {
 }
 
 export function ModelPlanSection({ paying, models, ground, onConnect }: ModelPlanProps) {
-  const { payer, provider, plan, managesUsage } = paying;
+  const { own, payer, provider, plan, managesUsage } = paying;
 
-  if (provider !== undefined && unconnected(models, provider)) {
+  if (own && provider !== undefined && unconnected(models, provider)) {
     return (
       <ListSection>
         <PushRow

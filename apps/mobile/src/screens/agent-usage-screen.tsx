@@ -29,10 +29,10 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
   const [contextOpen, setContextOpen] = useState(false);
   const half = useSheetAtHalf();
   const leave = useCloseSheet();
-  const connect = useOpenPlansAndKeys();
   const now = useMinute();
   const handed = useHandedAgent(agentId);
   const agent = useShownAgent(agentId) ?? handed;
+  const connect = useOpenPlansAndKeys(agent?.workspaceId);
   const read = useAgentTranscript(agentId);
   const retry = useTranscriptRetry(agentId);
   const unread = read?.rows?.word === undefined;
