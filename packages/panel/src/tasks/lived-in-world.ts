@@ -930,6 +930,50 @@ export function livedInAutomations(): readonly AutomationSummary[] {
     ];
   };
 
+  const releases = CAST.managers.find((manager) => manager.key === LIVED_IN_MANAGER_KEY.RELEASES);
+
+  const releaseWork = (manager: ManagerSpec): readonly AutomationSummary[] => {
+    const aimed = {
+      ...common,
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: livedInManagerId(manager) },
+      mine: manager.owner === "DEAN",
+      creatorId: refOf(manager.owner).userId,
+      nextRunAt: null,
+    } as const;
+
+    return [
+      {
+        ...aimed,
+        id: livedInId(6, 3),
+        name: "Failed checks on main",
+        trigger: { kind: AUTOMATION_TRIGGER.GITHUB, event: GITHUB_TRIGGER_EVENT.CHECK_FAILED },
+        action: {
+          kind: AUTOMATION_ACTION.AGENT,
+          prompt: "Read the failed check's log and start an agent on the fix.",
+        },
+        lastRun: automationRun(3, 3, "Fix the failed typecheck"),
+        createdAt: landedAgo(12 * DAY),
+      },
+      {
+        ...aimed,
+        id: livedInId(6, 4),
+        name: "TestFlight build reminder",
+        enabled: false,
+        trigger: {
+          kind: AUTOMATION_TRIGGER.SCHEDULE,
+          cron: "0 10 * * 2",
+          timezone: "America/New_York",
+        },
+        action: {
+          kind: AUTOMATION_ACTION.AGENT,
+          prompt: "Tell me which commits the next TestFlight build would carry.",
+        },
+        lastRun: null,
+        createdAt: landedAgo(8 * DAY),
+      },
+    ];
+  };
+
   const castBugFixer = CAST.managers.some((manager) => manager === BUG_FIXER);
 
   return [
@@ -977,6 +1021,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
     ...CAST.managers
       .filter((manager) => manager !== BUG_FIXER)
       .flatMap((manager) => scheduled(manager, true)),
+    ...(releases === undefined ? [] : releaseWork(releases)),
   ];
 }
 

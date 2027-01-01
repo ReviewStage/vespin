@@ -215,6 +215,7 @@ interface AutomationRowsShown {
   managers: readonly ListedAgent[] | undefined;
   now: number;
   narrow: boolean;
+  switches?: boolean | undefined;
   onOpen: (automation: AutomationSummary) => void;
   onDeleted: (automationId: string) => void;
 }
@@ -237,6 +238,7 @@ function AutomationGroupRows({
           now={shown.now}
           headed
           narrow={shown.narrow}
+          switches={shown.switches}
           onOpen={() => shown.onOpen(automation)}
           onDeleted={shown.onDeleted}
         />
@@ -552,6 +554,7 @@ export function AutomationRows({
   workspace,
   managers,
   narrow,
+  switches,
   onOpen,
   onDeleted,
 }: {
@@ -560,6 +563,7 @@ export function AutomationRows({
   workspace: Workspace | undefined;
   managers?: readonly ListedAgent[] | undefined;
   narrow: boolean;
+  switches?: boolean | undefined;
   onOpen: (automation: AutomationSummary) => void;
   onDeleted: (automationId: string) => void;
 }): React.JSX.Element {
@@ -573,6 +577,7 @@ export function AutomationRows({
       managers={managers}
       now={now}
       narrow={narrow}
+      switches={switches}
       onOpen={onOpen}
       onDeleted={onDeleted}
     />

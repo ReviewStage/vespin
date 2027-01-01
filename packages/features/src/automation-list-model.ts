@@ -357,7 +357,7 @@ export function automationManager<Manager extends { readonly id: string }>(
   return managers.find((manager) => manager.id === target.agentId);
 }
 
-function automationFinished(automation: AutomationSummary): boolean {
+export function automationFinished(automation: AutomationSummary): boolean {
   return automationNext(automation).kind === AUTOMATION_NEXT.RAN;
 }
 

@@ -2,6 +2,7 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   AUTOMATION_NEXT,
   AUTOMATION_RUN_STANDING,
+  automationFinished,
   automationManager,
   automationNext,
   automationOwner,
@@ -382,7 +383,8 @@ function PhoneAutomationRow({
   onToggle,
   onTakeOver,
   onDelete,
-}: AutomationRowProps): React.JSX.Element {
+  switches,
+}: AutomationRowProps & { switches: boolean }): React.JSX.Element {
   const runNow = useRunNow(automation.id);
   const takeOver = useTakeOver(automation, workspace, onTakeOver);
   const turn = useAutomationTurn(automation, onToggle);
@@ -392,6 +394,16 @@ function PhoneAutomationRow({
   const working = run !== null && automationRunStanding(run) === AUTOMATION_RUN_STANDING.WORKING;
   const manager = managers === undefined ? undefined : automationManager(automation, managers);
   const openPlace = useOpenPlace();
+  const ranAt = run === null || working ? undefined : <Time at={run.firedAt} now={now} />;
+
+  const lastRun =
+    switches && ranAt !== undefined ? (
+      <>
+        {automationLastRunWords(automation)} · {ranAt}
+      </>
+    ) : (
+      automationLastRunWords(automation)
+    );
 
   const openManager =
     manager === undefined || openPlace === undefined
@@ -416,17 +428,23 @@ function PhoneAutomationRow({
         titleReplayMasked
         description={automationPhoneLine(automation, now)}
         descriptionReplayMasked
+        descriptionWraps={switches}
         foot={
           manager === undefined ? (
-            automationLastRunWords(automation)
+            lastRun
           ) : (
             <Inline gap={GAP.TIGHT}>
-              <ManagerMark manager={manager} />· {automationLastRunWords(automation)}
+              <ManagerMark manager={manager} />· {lastRun}
             </Inline>
           )
         }
-        meta={run === null || working ? undefined : <Time at={run.firedAt} now={now} />}
-        chevron
+        meta={switches ? undefined : ranAt}
+        actions={
+          switches && !automationFinished(automation) ? (
+            <AutomationSwitch automation={automation} write={onToggle} />
+          ) : undefined
+        }
+        chevron={!switches}
         hint={{ Hint: RowHint, label: automation.name }}
         onPress={onOpen}
         menu={rowMenu(
@@ -435,13 +453,15 @@ function PhoneAutomationRow({
             openManager,
             links,
             runNow: runNowAction(runNow.running, runNow.run),
-            turn: {
-              label: automation.enabled
-                ? AUTOMATION_PHONE_WORDS.TURN_OFF
-                : AUTOMATION_PHONE_WORDS.TURN_ON,
-              icon: automation.enabled ? <PowerOffIcon /> : <PowerIcon />,
-              onSelect: () => turn(!automation.enabled),
-            },
+            turn: switches
+              ? undefined
+              : {
+                  label: automation.enabled
+                    ? AUTOMATION_PHONE_WORDS.TURN_OFF
+                    : AUTOMATION_PHONE_WORDS.TURN_ON,
+                  icon: automation.enabled ? <PowerOffIcon /> : <PowerIcon />,
+                  onSelect: () => turn(!automation.enabled),
+                },
             takeOver,
             onDelete,
           }),
@@ -454,10 +474,12 @@ function PhoneAutomationRow({
 
 export function AutomationListRow({
   narrow,
+  switches = false,
   onDeleted = IGNORE_DELETED,
   ...row
 }: AutomationListRowProps & {
   narrow: boolean;
+  switches?: boolean | undefined;
   onDeleted?: ((automationId: string) => void) | undefined;
 }): React.JSX.Element {
   const { automation } = row;
@@ -473,7 +495,7 @@ export function AutomationListRow({
   return (
     <>
       {narrow ? (
-        <PhoneAutomationRow {...row} {...writes} />
+        <PhoneAutomationRow {...row} {...writes} switches={switches} />
       ) : (
         <WideAutomationRow {...row} {...writes} />
       )}

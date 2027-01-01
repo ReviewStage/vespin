@@ -5,7 +5,6 @@ import {
   type AgentCredentialSource,
 } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
-import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { FailureFacts } from "@repo/features/failure-facts";
@@ -83,7 +82,7 @@ import { MANAGER_SETTINGS, MANAGER_SETTINGS_SECTION } from "./manager-settings-s
 import { ManagerSharingSection } from "./manager-sharing-section.js";
 import { ManagerUsageSection } from "./manager-usage-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
-import { useAutomations } from "./use-automations.js";
+import { useManagerAutomations } from "./use-automations.js";
 
 const WORDS = {
   MANAGER_NAME: "Manager name",
@@ -636,12 +635,6 @@ function GeneralSection({
   );
 }
 
-function aimedAt(automation: AutomationSummary, agentId: string): boolean {
-  const { target } = automation;
-
-  return target?.kind === AUTOMATION_TARGET.SAME_AGENT && target.agentId === agentId;
-}
-
 function AutomationsSection({
   agent,
   onClose,
@@ -649,13 +642,11 @@ function AutomationsSection({
   agent: SettingsManager;
   onClose: () => void;
 }): React.JSX.Element {
-  const { read, reload } = useAutomations(agent.workspaceId);
+  const { read, reload } = useManagerAutomations(agent.workspaceId, agent.id);
   const phone = usePhoneRoom();
   const { onOpen } = useAutomationsOpen();
   const workspaces = useAppStateSlice(selectWorkspaces);
   const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
-  const listed = read !== undefined && "automations" in read ? read.automations : [];
-  const aimed = listed.filter((automation) => aimedAt(automation, agent.id));
 
   const open = (place: AutomationsPlace) => {
     if (workspace === undefined) return;
@@ -689,13 +680,13 @@ function AutomationsSection({
         </ErrorState>
       ) : (
         <>
-          {aimed.length === 0 ? (
+          {read.automations.length === 0 ? (
             <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />} framed>
               {WORDS.NO_AUTOMATIONS}
             </EmptyState>
           ) : null}
           <AutomationRows
-            listed={aimed}
+            listed={read.automations}
             order={DEFAULT_AUTOMATIONS_ORDER}
             workspace={workspace}
             narrow={phone}

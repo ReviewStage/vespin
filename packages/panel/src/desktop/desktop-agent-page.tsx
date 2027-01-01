@@ -174,7 +174,7 @@ import {
   TranscriptBar,
   useManagerSidebar,
 } from "./manager-sidebar.js";
-import { ManagerSidebarAutomations } from "./manager-sidebar-automations.js";
+import { ManagerSidebarAutomations, NewManagerAutomation } from "./manager-sidebar-automations.js";
 import { ManagerSidebarOverview } from "./manager-sidebar-overview.js";
 import { ManagerSidebarSettings } from "./manager-sidebar-settings.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
@@ -1150,7 +1150,9 @@ function OwnAgentPage({
     [MANAGER_SIDEBAR_TAB.INBOX]: () => (
       <BareInboxZeroContext value={true}>{inboxBody}</BareInboxZeroContext>
     ),
-    [MANAGER_SIDEBAR_TAB.AUTOMATIONS]: () => <ManagerSidebarAutomations />,
+    [MANAGER_SIDEBAR_TAB.AUTOMATIONS]: () => (
+      <ManagerSidebarAutomations tasks={tasks} managerId={agent.id} />
+    ),
     [MANAGER_SIDEBAR_TAB.SETTINGS]: () => <ManagerSidebarSettings onOpen={editInstructions} />,
     [MANAGER_SIDEBAR_OPENED.PINNED]: () => pinsBody,
     [MANAGER_SIDEBAR_OPENED.THREAD]: () => threadPane,
@@ -1236,7 +1238,13 @@ function OwnAgentPage({
                           sidebar={sidebar}
                           needsYou={inboxStanding.needsYou}
                           panelTab={sidePanel.tab}
-                          actions={inboxViews}
+                          actions={
+                            sidebar.tab === MANAGER_SIDEBAR_TAB.AUTOMATIONS ? (
+                              <NewManagerAutomation tasks={tasks} managerId={agent.id} />
+                            ) : (
+                              inboxViews
+                            )
+                          }
                           bodies={sidebarBodies}
                           onCloseThread={closeThread}
                           onClosePanelTab={closePanelTab}
