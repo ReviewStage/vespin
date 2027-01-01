@@ -71,6 +71,7 @@ import { useAppState } from "./host/use-app-state.js";
 import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import type { NetworkContext } from "./network-context.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
@@ -295,6 +296,10 @@ function shareCrashReports(shares: boolean): void {
     sentry.onOptIn(sentryOptions(true, false), () => namedAccountId);
     traceScreens();
   } else void close();
+}
+
+export function tagNetwork(context: NetworkContext): void {
+  sentry.tagNetwork(context);
 }
 
 const selectUsageData = (state: AppStateSnapshot) => selectAppSettingsView(state)?.usageData;

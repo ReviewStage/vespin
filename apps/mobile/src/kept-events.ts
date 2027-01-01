@@ -1,6 +1,7 @@
 import { type ProductEvent, productEventFromWire } from "@repo/features/analytics";
 import { Option, Schema } from "effect";
 import { Settings } from "react-native";
+import { type NetworkContext, NetworkContextSchema } from "./network-context.js";
 
 const KEPT_EVENTS_KEY = "waitingProductEvents";
 
@@ -17,6 +18,7 @@ export type EventBuild = typeof EventBuildSchema.Type;
 interface KeptEvent {
   readonly event: ProductEvent;
   readonly build: EventBuild;
+  readonly network?: NetworkContext;
 }
 
 const keptEventsSchema = Schema.Struct({
@@ -27,7 +29,13 @@ const keptEventsSchema = Schema.Struct({
 const decodeKeptEvents = Schema.decodeUnknownOption(keptEventsSchema);
 
 const decodeLine = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ event: Schema.Json, build: EventBuildSchema })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      event: Schema.Json,
+      build: EventBuildSchema,
+      network: Schema.optionalKey(NetworkContextSchema),
+    }),
+  ),
 );
 
 export interface KeptEvents {
@@ -43,7 +51,7 @@ function eventOnLine(line: string): readonly KeptEvent[] {
   if (kept === undefined) return [];
   const event = productEventFromWire(kept.event);
 
-  return event === undefined ? [] : [{ event, build: kept.build }];
+  return event === undefined ? [] : [{ ...kept, event }];
 }
 
 export function keptEvents(): KeptEvents {

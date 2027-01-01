@@ -46,3 +46,39 @@ it("tags the build and the update once Sentry is ready after a runtime opt-in", 
   expect(native.tags).toEqual({ build_number: "412", ota_update_id: "update-2" });
   expect(native.users).toEqual([{ id: "dana" }]);
 });
+
+it("tags the network again once Sentry is ready after a runtime opt-in, and clears the 5G on wifi", () => {
+  const native = nativeSentry();
+  const start = sentryStart(native.sentry, { buildNumber: undefined, otaUpdateId: undefined });
+
+  start.atLaunch({ enabled: false });
+  start.tagNetwork({
+    network_type: "cellular",
+    cellular_generation: "5g",
+    internet_reachable: true,
+    connection_expensive: true,
+  });
+  start.onOptIn({ enabled: true }, () => "dana");
+  expect(native.tags).toEqual({});
+
+  native.finishInit();
+  expect(native.tags).toEqual({
+    network_type: "cellular",
+    cellular_generation: "5g",
+    internet_reachable: "true",
+    connection_expensive: "true",
+  });
+
+  start.tagNetwork({
+    network_type: "wifi",
+    cellular_generation: null,
+    internet_reachable: true,
+    connection_expensive: false,
+  });
+  expect(native.tags).toEqual({
+    network_type: "wifi",
+    cellular_generation: null,
+    internet_reachable: "true",
+    connection_expensive: "false",
+  });
+});
