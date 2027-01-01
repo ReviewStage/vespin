@@ -201,6 +201,24 @@ it.effect("quitting reads the flags to keep, then drains PostHog for two seconds
   }),
 );
 
+it.effect("a shutdown PostHog refuses is reported, and the quit goes on", () =>
+  Effect.gen(function* () {
+    vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+    const reports: string[] = [];
+
+    const open = () => ({
+      ...openingClient(Promise.resolve(), () => false)(),
+      shutdown: () => Promise.reject(new Error("disk full")),
+    });
+
+    yield* Effect.scoped(
+      openPostHog({ ...config, report: (message) => void reports.push(message) }, open),
+    );
+
+    assert.deepEqual(reports, ["PostHog did not shut down: Error: disk full"]);
+  }),
+);
+
 it.effect("a quit while PostHog is still opening shuts it down too", () =>
   Effect.gen(function* () {
     vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");

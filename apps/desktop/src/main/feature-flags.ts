@@ -80,7 +80,12 @@ export const openPostHog = Effect.fnUntraced(function* (
         }),
       catch: String,
     }),
-    (posthog) => Effect.promise(() => posthog.shutdown(SHUTDOWN_WAIT_MS)),
+    (posthog) =>
+      Effect.tryPromise(() => posthog.shutdown(SHUTDOWN_WAIT_MS)).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => config.report(`PostHog did not shut down: ${String(error.cause)}`)),
+        ),
+      ),
   ).pipe(
     Effect.tap((posthog) => Effect.tryPromise({ try: () => posthog.ready(), catch: String })),
     Effect.catch((failure) =>
