@@ -29,6 +29,9 @@ import {
   PRODUCT_PICTURE_FROM,
   PRODUCT_PICTURE_KIND,
   PRODUCT_PROTECTED_DATA,
+  PRODUCT_PUSH_ACTION,
+  PRODUCT_PUSH_KIND,
+  PRODUCT_PUSH_LAUNCH,
   PRODUCT_REPLY_KIND,
   PRODUCT_SEND_KIND,
   PRODUCT_SEND_OUTCOME,
@@ -1242,4 +1245,48 @@ test("an attachment's events travel as enums and rungs, never a name, address, o
       assert.equal(productEventFromWire({ name, at: AT, properties: leaking }), undefined);
     }
   }
+});
+
+test("a notification's open travels as enums and a rung, and an older build's still reads", () => {
+  const leaks = {
+    title: "Ship the payroll fix?",
+    userText: "Yes, ship it",
+    itemId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    route: "/agents/4b1c6f0e/thread/9e1f",
+  };
+
+  const older = { [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: PRODUCT_PUSH_KIND.ASK };
+
+  const opens = [
+    older,
+    ...Object.values(PRODUCT_PUSH_LAUNCH).flatMap((launch) =>
+      Object.values(PRODUCT_PUSH_ACTION).map((action) => ({
+        ...older,
+        [PRODUCT_EVENT_PROPERTY.PUSH_LAUNCH]: launch,
+        [PRODUCT_EVENT_PROPERTY.PUSH_ACTION]: action,
+        [PRODUCT_EVENT_PROPERTY.PUSH_READY_MS]: productOpenMilliseconds(1_340),
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+      })),
+    ),
+  ];
+
+  for (const properties of opens) {
+    const event = { name: PRODUCT_EVENT.PUSH_OPEN, at: AT, properties };
+    assert.deepEqual(productEventFromWire(event), event);
+    assert.deepEqual(
+      productEventFromWire({ ...event, properties: { ...properties, ...leaks } }),
+      event,
+    );
+
+    for (const property of Object.keys(properties)) {
+      const leaking = { ...properties, [property]: leaks.title };
+      assert.equal(productEventFromWire({ ...event, properties: leaking }), undefined);
+    }
+  }
+
+  const raw = { ...older, [PRODUCT_EVENT_PROPERTY.PUSH_READY_MS]: 1_340 };
+  assert.equal(
+    productEventFromWire({ name: PRODUCT_EVENT.PUSH_OPEN, at: AT, properties: raw }),
+    undefined,
+  );
 });
