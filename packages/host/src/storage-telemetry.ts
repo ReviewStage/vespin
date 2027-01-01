@@ -5,9 +5,9 @@ const SLOW_QUERY_MS = 50;
 
 const OTHER = "other";
 
-export const STORAGE_OUTCOME = { OK: "ok", FAILED: "failed" } as const;
+const STORAGE_OUTCOME = { OK: "ok", FAILED: "failed" } as const;
 
-export type StorageOutcome = (typeof STORAGE_OUTCOME)[keyof typeof STORAGE_OUTCOME];
+type StorageOutcome = (typeof STORAGE_OUTCOME)[keyof typeof STORAGE_OUTCOME];
 
 const OUTCOMES = Object.values(STORAGE_OUTCOME);
 
@@ -80,7 +80,7 @@ export const SQLITE_STORE = {
   WORDS: "words",
 } as const;
 
-export type SqliteStore = (typeof SQLITE_STORE)[keyof typeof SQLITE_STORE];
+type SqliteStore = (typeof SQLITE_STORE)[keyof typeof SQLITE_STORE];
 
 export const TAB_STORE = { ROWS: "rows", HELD: "held", QUEUES: "queues" } as const;
 

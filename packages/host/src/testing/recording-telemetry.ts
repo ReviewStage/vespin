@@ -7,7 +7,7 @@ import {
 } from "@repo/sync";
 import { Layer, Logger, References } from "effect";
 
-export interface RecordedMetric {
+interface RecordedMetric {
   readonly name: string;
   readonly value: number;
   readonly attributes: Readonly<Record<string, MetricAttributeValue>>;
