@@ -14,6 +14,7 @@ import {
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import {
   COMMAND_GONE,
+  isSandboxLocked,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
   SANDBOX_STATUS,
@@ -24,6 +25,9 @@ import {
 const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
 const SECRET = "fixture-secret-env-value-0123456789";
+
+const LOCKED_SAID =
+  "machine is locked until 2027-01-02T00:00:00Z: an automatic abuse check (egress blocklist) paused it";
 
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
@@ -318,6 +322,38 @@ it.effect.each([
       { resumed: undefined, created: true, resumedBoxes: [] },
     );
   }),
+);
+
+it.effect.each([
+  { case: "says so", status: 503, message: LOCKED_SAID },
+  { case: "answers 423", status: 423, message: "try again later" },
+])(
+  "a paused sandbox its provider locked and $case is never retried or replaced",
+  ({ status, message }) =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({
+        pauses: true,
+        refuse: (call) =>
+          call === MEMORY_CALL.RESUME ? { status, message, retryable: true } : undefined,
+      });
+
+      const opened = yield* memory.service.create(CREATE_ASK);
+      yield* memory.service.pause(opened);
+
+      const refusals = yield* Effect.all([
+        Effect.flip(memory.service.resume(NAME)),
+        Effect.flip(memory.service.getOrCreate({ ...CREATE_ASK, id: NAME })),
+      ]);
+
+      for (const failure of refusals) {
+        assert.ok(isSandboxLocked(failure));
+        assert.equal(failure.retryable, false);
+        assert.ok(failure.message.includes("sandbox locked by its provider: "));
+        assert.ok(failure.message.includes(message));
+      }
+
+      assert.equal(memory.state.made.length, 1);
+    }),
 );
 
 it.effect.each([
