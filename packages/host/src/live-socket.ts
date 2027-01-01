@@ -2,7 +2,7 @@ import { type CallCredential, readServiceAnswer, webSocketOrigin } from "@repo/f
 import { type ClientIdentity, clientHeaders } from "@repo/features/client-identity";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import {
-  LIVE_POLL,
+  isHeldRead,
   LIVE_READ_HOLD,
   LIVE_SOCKET,
   type LiveSocketAnswer,
@@ -94,14 +94,6 @@ function isLiveRead(
     request.method === "GET" &&
     url.origin === serviceOrigin &&
     url.pathname.startsWith(LIVE_SOCKET.READ_PREFIX)
-  );
-}
-
-function isHeldRead(url: URL): boolean {
-  if (url.searchParams.get(LIVE_POLL.HOLD) === LIVE_POLL.UNHELD) return false;
-
-  return (
-    url.searchParams.has(LIVE_POLL.AFTER) || (url.searchParams.get(LIVE_POLL.SYNC) ?? "") !== ""
   );
 }
 
