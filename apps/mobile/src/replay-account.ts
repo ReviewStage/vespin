@@ -3,7 +3,9 @@ import {
   PRODUCT_RELEASE_ENVIRONMENT,
   type ProductEvent,
 } from "@repo/features/analytics";
-import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
+import { LINK_ORIGIN } from "@repo/features/link-home";
+import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import type { PostHog, PostHogOptions, PostHogSessionReplayConfig } from "posthog-react-native";
 import { type EventBuild, keptEvents } from "./kept-events.js";
 import { keepFlags } from "./kept-flags.js";
 import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
@@ -46,7 +48,7 @@ export interface ReplayFollower {
   readonly dropWaiting: () => void;
 }
 
-export const SESSION_REPLAY_CONFIG = {
+const SESSION_REPLAY_CONFIG = {
   maskAllTextInputs: true,
   maskAllImages: true,
   maskAllSandboxedViews: true,
@@ -55,6 +57,25 @@ export const SESSION_REPLAY_CONFIG = {
   captureLog: false,
   captureNetworkTelemetry: false,
 } as const satisfies PostHogSessionReplayConfig;
+
+type BeforeSend = Extract<PostHogOptions["before_send"], CallableFunction>;
+
+const withoutLaunchLink: BeforeSend = (event) => {
+  const { url: _, ...properties } = event.properties ?? {};
+
+  return { ...event, properties };
+};
+
+export const REPLAY_CLIENT_OPTIONS = {
+  host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
+  defaultOptIn: false,
+  captureAppLifecycleEvents: true,
+  before_send: withoutLaunchLink,
+  disableSurveys: true,
+  personProfiles: "always",
+  enableSessionReplay: true,
+  sessionReplayConfig: SESSION_REPLAY_CONFIG,
+} as const satisfies PostHogOptions;
 
 const WORKSPACE_GROUP_TYPE = "workspace";
 

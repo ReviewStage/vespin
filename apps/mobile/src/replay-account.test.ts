@@ -7,11 +7,11 @@ import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
 import {
   type FollowedAccount,
+  REPLAY_CLIENT_OPTIONS,
   type ReplayClient,
   type RunningBundle,
   recordsReplay,
   replayFollower,
-  SESSION_REPLAY_CONFIG,
   screenNameOf,
 } from "./replay-account.js";
 
@@ -724,17 +724,41 @@ describe("recordsReplay", () => {
   });
 });
 
-describe("SESSION_REPLAY_CONFIG", () => {
-  it("masks all text, media, and system views, each where it is drawn", () => {
-    expect(SESSION_REPLAY_CONFIG).toMatchObject({
-      maskAllTextInputs: true,
-      maskAllImages: true,
-      maskAllSandboxedViews: true,
-      iOSCaptureMethod: "gpu",
+describe("REPLAY_CLIENT_OPTIONS", () => {
+  it("counts app opens, and records no log and no network request, whose whole address PostHog would keep", () => {
+    expect(REPLAY_CLIENT_OPTIONS).toEqual({
+      host: "https://vespin.dev/k7x2",
+      defaultOptIn: false,
+      captureAppLifecycleEvents: true,
+      before_send: expect.any(Function),
+      disableSurveys: true,
+      personProfiles: "always",
+      enableSessionReplay: true,
+      sessionReplayConfig: {
+        maskAllTextInputs: true,
+        maskAllImages: true,
+        maskAllSandboxedViews: true,
+        iOSCaptureMethod: "gpu",
+        screenshotScale: 0.67,
+        captureLog: false,
+        captureNetworkTelemetry: false,
+      },
     });
   });
 
-  it("captures at two thirds of native resolution", () => {
-    expect(SESSION_REPLAY_CONFIG.screenshotScale).toBe(0.67);
+  it("drops the link that launched the app, which can hold a member's words or a connect code", () => {
+    const opened = {
+      event: "Application Opened",
+      properties: {
+        from_background: false,
+        url: "vespin://message-chief?words=a%20private%20plan",
+        $app_build: "112",
+      },
+    };
+
+    expect(REPLAY_CLIENT_OPTIONS.before_send(opened)).toEqual({
+      event: "Application Opened",
+      properties: { from_background: false, $app_build: "112" },
+    });
   });
 });

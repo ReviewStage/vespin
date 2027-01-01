@@ -1,6 +1,4 @@
 import type { ProductEvent } from "@repo/features/analytics";
-import { LINK_ORIGIN } from "@repo/features/link-home";
-import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
   type AppStateSnapshot,
   sessionReplayBootstrap,
@@ -22,9 +20,9 @@ import { LAUNCH_PHASE, launchPhaseReached } from "./launch-phases.js";
 import type { NetworkContext } from "./network-context.js";
 import {
   type FollowedAccount,
+  REPLAY_CLIENT_OPTIONS,
   recordsReplay,
   replayFollower,
-  SESSION_REPLAY_CONFIG,
   screenNameOf,
 } from "./replay-account.js";
 import { useTasksWorkspace } from "./tasks/tasks-workspace.js";
@@ -73,14 +71,9 @@ async function openReplay(build: PostHogBuild): Promise<PostHog> {
   });
 
   const client = new PostHog(build.projectApiKey, {
-    host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
-    defaultOptIn: false,
-    captureAppLifecycleEvents: false,
-    disableSurveys: true,
-    personProfiles: "always",
-    enableSessionReplay: true,
+    ...REPLAY_CLIENT_OPTIONS,
     sessionReplayConfig: {
-      ...SESSION_REPLAY_CONFIG,
+      ...REPLAY_CLIENT_OPTIONS.sessionReplayConfig,
       sampleRate: crashReportsModule.installedFromTestFlight()
         ? SESSION_REPLAY_SAMPLE_RATE.TESTFLIGHT
         : SESSION_REPLAY_SAMPLE_RATE.APP_STORE,
