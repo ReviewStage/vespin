@@ -257,6 +257,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   SEND_KIND: "send_kind",
   SEND_OUTCOME: "send_outcome",
   SEND_MS: "send_ms",
+  SEND_PHASE: "send_phase",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -605,6 +606,14 @@ export const PRODUCT_SEND_KIND = {
 } as const;
 
 export type ProductSendKind = (typeof PRODUCT_SEND_KIND)[keyof typeof PRODUCT_SEND_KIND];
+
+export const PRODUCT_SEND_PHASE = {
+  OPTIMISTIC: "optimistic",
+  ACK: "ack",
+  RECONCILED: "reconciled",
+} as const;
+
+export type ProductSendPhase = (typeof PRODUCT_SEND_PHASE)[keyof typeof PRODUCT_SEND_PHASE];
 
 export const PRODUCT_SEND_OUTCOME = {
   OK: "ok",
@@ -1303,6 +1312,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.OTA_OUTCOME]: Schema.Literals(Object.values(PRODUCT_OTA_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.SEND_KIND]: Schema.Literals(Object.values(PRODUCT_SEND_KIND)),
+  [PRODUCT_EVENT_PROPERTY.SEND_PHASE]: Schema.Literals(Object.values(PRODUCT_SEND_PHASE)),
   [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SEND_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
@@ -1551,6 +1561,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
     PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+  ],
+  [PRODUCT_EVENT.REPLY_DRAWN]: [
+    PRODUCT_EVENT_PROPERTY.SEND_PHASE,
+    PRODUCT_EVENT_PROPERTY.SEND_KIND,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
