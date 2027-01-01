@@ -1123,6 +1123,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             .set({
               status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
               limitResetsAt: new Date(spentUntil),
+              usageHeardAt: new Date(now),
             })
             .where(eq(accountProviderKey.id, spent)),
         );

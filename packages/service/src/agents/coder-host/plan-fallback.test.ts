@@ -1262,6 +1262,81 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
         });
       }),
   );
+
+  it.effect.each([CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX])(
+    "of %s comes back before the reset its limit named, once waking its agent reads windows that all opened after the limit",
+    (runtime) =>
+      Effect.gen(function* () {
+        const { userId, workspaceId, agent } = yield* accountWith(runtime, false, FALLBACK.NONE);
+        const spec = HARNESS[runtime];
+        yield* TestClock.adjust(Duration.minutes(5));
+        const limitedAt = yield* Clock.currentTimeMillis;
+        const after = (span: Duration.Duration) => limitedAt + Duration.toMillis(span);
+        const resetsAt = after(Duration.days(5));
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              statusAt: new Date(limitedAt),
+              limitResetsAt: new Date(resetsAt),
+              usageWindows: [{ usedPercent: 100, windowMins: 10080, resetsAt }],
+              usageHeardAt: new Date(limitedAt),
+            })
+            .where(eq(accountProviderKey.userId, userId)),
+        );
+
+        const reading = { weeklyEnds: resetsAt, used: 99 };
+        const fiveHourEnds = after(Duration.hours(6));
+
+        const provider = recordingHttpClient(() =>
+          runtime === CONVERSATION_RUNTIME.CODEX
+            ? jsonResponse({
+                rate_limit: {
+                  primary_window: {
+                    used_percent: 0,
+                    limit_window_seconds: 18_000,
+                    reset_at: fiveHourEnds / 1000,
+                  },
+                  secondary_window: {
+                    used_percent: reading.used,
+                    limit_window_seconds: 604_800,
+                    reset_at: reading.weeklyEnds / 1000,
+                  },
+                },
+              })
+            : new Response("{}", {
+                status: HTTP_STATUS.OK,
+                headers: {
+                  "anthropic-ratelimit-unified-5h-utilization": "0",
+                  "anthropic-ratelimit-unified-5h-reset": String(fiveHourEnds / 1000),
+                  "anthropic-ratelimit-unified-7d-utilization": String(reading.used / 100),
+                  "anthropic-ratelimit-unified-7d-reset": String(reading.weeklyEnds / 1000),
+                },
+              }),
+        );
+
+        const woken = planStandsAhead(userId, agent, spec.keyProvider, (subscriptionId) =>
+          subscriptionStanding(userId, workspaceId, runtime, subscriptionId),
+        ).pipe(
+          Effect.result,
+          Effect.map(Result.isSuccess),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(provider.layer),
+        );
+
+        yield* TestClock.adjust(Duration.minutes(70));
+        const sameWeek = yield* woken;
+
+        reading.weeklyEnds = after(Duration.days(8));
+        reading.used = 0;
+        yield* TestClock.adjust(Duration.minutes(2));
+        const newWeek = yield* woken;
+
+        expect({ sameWeek, newWeek }).toEqual({ sameWeek: false, newWeek: true });
+      }),
+  );
 });
 
 it.layer(SUITE)("a plan's stop-at cap", (it) => {
@@ -1903,6 +1978,7 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
             Effect.result,
             Effect.map(Result.isSuccess),
             Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(noNetwork),
           );
 
         const inCloud = yield* goesOn({ machine: AGENT_MACHINE.VERCEL, deviceId: null });
