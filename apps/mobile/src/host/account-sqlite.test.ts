@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import type { SqlStatement } from "@repo/host/account-sql";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { invalidationBus } from "@repo/sync";
@@ -20,20 +21,19 @@ import {
   type ViewportKind,
   type ViewportScope,
 } from "@repo/sync/store-contract";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { describe, expect } from "vitest";
 import { rowUpserted } from "./account-schema.js";
-import { type AccountSqlite, openAccountSqlite } from "./account-sqlite.js";
-import type { ExpoAsyncDatabase, OpenDatabaseAsync } from "./expo-sqlite-driver.js";
-import { protectedOpen } from "./file-protection.js";
+import type { SyncedTables } from "./account-sqlite.js";
+import type { ExpoAsyncDatabase, OpenDatabaseAsync } from "./expo-connections.js";
 import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
 import { sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
+import { syncedAccountOpened } from "./synced-account.js";
 
 const device = Effect.gen(function* () {
   const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
   const file = `${root}/account.sqlite`;
   const connections: { readonly own: boolean; readonly database: ExpoAsyncDatabase }[] = [];
-  const protectedPaths: string[] = [];
   let open = 0;
 
   const counted: OpenDatabaseAsync = async (name, options, directory) => {
@@ -50,28 +50,18 @@ const device = Effect.gen(function* () {
     };
   };
 
-  const protecting = protectedOpen(
-    (paths) => protectedPaths.push(...paths),
-    (work) => work(),
-  );
-
   return {
     file,
     connections,
-    protectedPaths,
     openCount: () => open,
-    opening: () => openAccountSqlite(counted, protecting, file),
+    opening: syncedAccountOpened(counted, file),
   };
 });
 
 const opened = Effect.gen(function* () {
   const made = yield* device;
 
-  const account = yield* Effect.acquireRelease(Effect.promise(made.opening), (database) =>
-    Effect.promise(() => database.close()),
-  );
-
-  return { ...made, account };
+  return { ...made, account: yield* made.opening };
 });
 
 const task = (id: string, taken_at: number | null, payload: string) =>
@@ -114,11 +104,11 @@ const settingsOf = ({ own, database }: { own: boolean; database: ExpoAsyncDataba
 
 const WRITER = { own: false, settings: ["wal", 1, 1, 5000, 2, -16000, 2, 0] };
 
-const READER = { own: true, settings: ["wal", 2, 1, 5000, 2, -16000, 2, 1] };
+const READER = { own: true, settings: ["wal", 2, 1, 50, 2, -16000, 2, 1] };
 
 it.effect("opens a writer and a read-only reader, on first open and after a park", () =>
   Effect.gen(function* () {
-    const { account, connections, file, protectedPaths } = yield* opened;
+    const { account, connections } = yield* opened;
     const first = connections.map(settingsOf);
     yield* Effect.promise(account.park);
     yield* Effect.promise(account.resume);
@@ -127,12 +117,6 @@ it.effect("opens a writer and a read-only reader, on first open and after a park
       first: [WRITER, READER],
       again: [WRITER, READER],
     });
-    expect(protectedPaths).toEqual([
-      file.slice(0, file.lastIndexOf("/")),
-      file,
-      `${file}-wal`,
-      `${file}-shm`,
-    ]);
   }),
 );
 
@@ -152,6 +136,34 @@ it.effect("holds no file open in the background, where a write lands and a read 
       written: 0,
       rows: [{ payload: "away" }],
     });
+  }),
+);
+
+it.effect("still reads after a park whose writer would not close", () =>
+  Effect.gen(function* () {
+    const { file } = yield* device;
+    let refusals = 1;
+
+    const stuck: OpenDatabaseAsync = async (name, options, directory) => {
+      const database = await nodeOpenDatabaseAsync(name, options, directory);
+
+      return {
+        ...database,
+        closeAsync: async () => {
+          if (options?.useNewConnection !== true && refusals-- > 0) throw new Error("busy");
+          await database.closeAsync();
+        },
+      };
+    };
+
+    const account = yield* syncedAccountOpened(stuck, file);
+    yield* Effect.promise(() => account.write([task("a", 1, "kept")]));
+    yield* Effect.promise(account.park);
+
+    expect(account.readNow?.("SELECT payload FROM tasks", [])).toBeUndefined();
+    expect(yield* Effect.promise(() => account.read("SELECT payload FROM tasks"))).toEqual([
+      { payload: "kept" },
+    ]);
   }),
 );
 
@@ -177,12 +189,7 @@ it.effect("a file that is no database fails to open and leaves no connection", (
     const { file, opening, openCount } = yield* device;
     writeFileSync(file, "not a database".repeat(100));
 
-    const failed = yield* Effect.promise(() =>
-      opening().then(
-        () => false,
-        () => true,
-      ),
-    );
+    const failed = Exit.isFailure(yield* Effect.exit(Effect.scoped(opening)));
 
     expect({ failed, open: openCount() }).toEqual({ failed: true, open: 0 });
   }),
@@ -246,30 +253,31 @@ it.effect(
 it.effect("a table whose version moved is made again alone, and unsent work stays", () =>
   Effect.gen(function* () {
     const { file, opening } = yield* device;
-    const account = yield* Effect.promise(opening);
 
     const cursor = (read: string, table: string) => ({
       sql: "INSERT INTO sync_cursors (read, workspace, table_name, cursor) VALUES (?, 'w1', ?, 'c')",
       params: [read, table],
     });
 
-    yield* Effect.promise(() =>
-      account.write([
-        task("a", 1, "{}"),
-        message("m1", "ship the build", 1),
-        cursor("taskList.plans", "tasks"),
-        cursor("inbox.messages", "inbox_messages"),
-        {
-          sql: "INSERT INTO outbox (name, idempotency_key, input, trace_parent, baggage) VALUES ('send', 'k1', '{}', 'trace', 'bag')",
-        },
-        { sql: "INSERT INTO refused (entry) VALUES ('{}')" },
-        rowUpserted("drafts", { task_id: "a", taken_at: 1, payload: "{}" }),
-      ]),
-    );
-    yield* Effect.promise(account.close);
+    const kept = (statements: readonly SqlStatement[]) =>
+      Effect.scoped(
+        Effect.flatMap(opening, (account) => Effect.promise(() => account.write(statements))),
+      );
+
+    yield* kept([
+      task("a", 1, "{}"),
+      message("m1", "ship the build", 1),
+      cursor("taskList.plans", "tasks"),
+      cursor("inbox.messages", "inbox_messages"),
+      {
+        sql: "INSERT INTO outbox (name, idempotency_key, input, trace_parent, baggage) VALUES ('send', 'k1', '{}', 'trace', 'bag')",
+      },
+      { sql: "INSERT INTO refused (entry) VALUES ('{}')" },
+      { sql: "INSERT INTO draft (task, draft) VALUES ('a', '{}')" },
+    ]);
 
     const counts = Effect.gen(function* () {
-      const reopened = yield* Effect.promise(opening);
+      const reopened = yield* opening;
 
       const [row] = yield* Effect.promise(() =>
         reopened.read(`SELECT
@@ -278,13 +286,11 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
           (SELECT group_concat(read) FROM sync_cursors) AS cursors,
           (SELECT group_concat(trace_parent || baggage) FROM outbox) AS outbox,
           (SELECT COUNT(*) FROM refused) AS refused,
-          (SELECT COUNT(*) FROM drafts) AS drafts`),
+          (SELECT COUNT(*) FROM draft) AS drafts`),
       );
 
-      yield* Effect.promise(reopened.close);
-
       return row;
-    });
+    }).pipe(Effect.scoped);
 
     const bumped = (table: string) => {
       const other = new DatabaseSync(file);
@@ -329,7 +335,6 @@ const QUERIES = {
     itemAgent: "SELECT payload FROM messages WHERE item_agent_id = ? ORDER BY item_id",
     unsequenced: `SELECT payload FROM messages WHERE seq = ${UNSEQUENCED} ORDER BY item_id`,
   },
-  drafts: { task: "SELECT payload FROM drafts WHERE task_id = ?" },
   heldRead: {
     leastRecent: "SELECT read, key, size FROM held_read WHERE at <= ? ORDER BY at LIMIT 50",
     byKey: "SELECT json FROM held_read WHERE read = ? AND key = ? AND version = ?",
@@ -431,7 +436,7 @@ const storeQueries = Effect.gen(function* () {
   let name = "";
   const noted = (sql: string) => ran.push({ name, sql });
 
-  const database: Pick<AccountSqlite, "read" | "write" | "writeOver"> = {
+  const database: SyncedTables = {
     read: async (sql) => {
       noted(sql);
 
@@ -541,7 +546,7 @@ const isSlow = (step: string) =>
   (step.includes("SCAN") && !MATCHED_BY_WORDS.test(step)) || step.includes("USE TEMP B-TREE");
 
 describe("query plans", () => {
-  const plansOf = (read: AccountSqlite["read"]) =>
+  const plansOf = (read: SyncedTables["read"]) =>
     Effect.gen(function* () {
       const written = Object.entries(QUERIES).flatMap(([family, queries]) =>
         Object.entries(queries).map(([name, sql]) => ({ name: `${family}.${name}`, sql })),

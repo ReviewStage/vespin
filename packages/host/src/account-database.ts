@@ -7,6 +7,7 @@ import {
   handoverStatements,
   type OpenCounts,
   OTHER_COLUMNS,
+  OWN_COLUMNS,
   type QueuesLeft,
   queueReads,
   queueStatements,
@@ -15,6 +16,7 @@ import {
 } from "./account-queues.js";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { accountHeldKept, type HeldKeptStore } from "./held-kept.js";
+import type { Parking } from "./kept-parking.js";
 import type { SqlitePrimitives, SqliteValue } from "./kept-sqlite.js";
 import { type KeptWords, keptWordsIn, keptWordsOnceOpen } from "./kept-words.js";
 import {
@@ -30,6 +32,7 @@ import { accountQueues, type LocalQueues } from "./local-queues.js";
 import { accountRows } from "./local-rows.js";
 import {
   CREATE_TABLES,
+  HELD_IN_ORDER,
   isMigrated,
   type KeptHashes,
   keptHashes,
@@ -37,6 +40,8 @@ import {
   keptRowsStatements,
   META_ROWS,
   MIGRATED,
+  OUTBOX_COLUMNS,
+  outboxColumnsAdded,
   ROWS_OF_OTHER_KINDS,
   UNSIZED_HELD_READS_GONE,
   USER_VERSION,
@@ -222,7 +227,9 @@ export async function cachedLeftIn(sql: AccountSql, file: string): Promise<void>
 }
 
 async function ownQueues(all: AccountSql["all"]): Promise<QueuesLeft> {
-  return queuesOf(await Promise.all(queueReads("main").map((text) => all(text))));
+  const columns = columnsByTable(await all(OWN_COLUMNS));
+
+  return queuesOf(await Promise.all(queueReads("main", columns).map((text) => all(text))));
 }
 
 export async function queuesLeftBy(open: () => Promise<AccountDatabase>): Promise<QueuesLeft> {
@@ -254,7 +261,11 @@ const tablesReady = Effect.fnUntraced(function* (
   earlier: EarlierStores,
   salvaged: QueuesLeft | undefined,
 ) {
-  yield* Effect.tryPromise(() => sql.batch([{ sql: CREATE_TABLES }]));
+  yield* Effect.tryPromise(() => sql.batch([{ sql: CREATE_TABLES }, { sql: HELD_IN_ORDER }]));
+  const added = outboxColumnsAdded(yield* Effect.tryPromise(() => sql.all(OUTBOX_COLUMNS)));
+
+  if (added.length > 0) yield* Effect.tryPromise(() => sql.batch(added));
+
   const own = yield* Effect.tryPromise(() => ownQueues(sql.all));
 
   if (own.counts.opens === 0)
@@ -340,6 +351,7 @@ export interface AccountStoreOpened {
   readonly held: HeldKeptStore;
   readonly words: () => Promise<KeptWords>;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
+  readonly parking: Parking | undefined;
 }
 
 export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(function* (
@@ -379,7 +391,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       return yield* ready(salvaged);
     });
 
-  const { sql, collections } = yield* ready(undefined).pipe(
+  const { sql, collections, parking } = yield* ready(undefined).pipe(
     Effect.catch((cause) => (isDamage(cause) ? recovered(cause) : Effect.fail(cause))),
     Effect.mapError((cause) => new LocalDatabaseFailed({ accountId, cause })),
   );
@@ -408,6 +420,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
 
       return collections();
     },
+    parking,
   };
 });
 

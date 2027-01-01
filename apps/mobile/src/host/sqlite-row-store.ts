@@ -34,7 +34,7 @@ import { AGENT_KIND } from "@repo/wire/agents";
 import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/wire/inbox";
 import { Data, Effect, Predicate } from "effect";
 import { type AccountTable, rowUpserted } from "./account-schema.js";
-import type { AccountSqlite } from "./account-sqlite.js";
+import type { SyncedTables } from "./account-sqlite.js";
 
 class AccountSqliteFailed extends Data.TaggedError("AccountSqliteFailed")<{
   readonly cause: unknown;
@@ -384,7 +384,7 @@ type HostColumns<Rows extends EntityRows> = {
 type BusKinds = { readonly [Kind in EntityKind]: InvalidationEvent["kind"] };
 
 export interface SqliteRowStoreOptions<Rows extends EntityRows> {
-  readonly database: Pick<AccountSqlite, "read" | "write" | "writeOver">;
+  readonly database: SyncedTables;
   readonly bus: Pick<InvalidationBus, "emit">;
   readonly kinds: BusKinds;
   readonly hostColumns: HostColumns<Rows>;
@@ -746,7 +746,7 @@ WHERE inbox_messages_fts MATCH ?${tokens.length + 1} AND ${any}`,
 }
 
 export function sqliteQueryEngine<Rows extends EntityRows>(
-  database: Pick<AccountSqlite, "read">,
+  database: Pick<SyncedTables, "read">,
 ): SqliteQueryEngine<Rows> {
   return {
     viewport: <Kind extends ViewportKind>(query: ViewportQuery<Kind>) =>
