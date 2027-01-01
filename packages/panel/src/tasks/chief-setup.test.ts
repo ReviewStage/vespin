@@ -288,7 +288,7 @@ test("a models read the service refused as too old an app is reported by its cau
   assert.deepEqual(warned, ["A failure was shown on models.read: host-upgrade-needed"]);
 });
 
-test("a models read that lost the network keeps its cause while it is read again, and raises no issue", async () => {
+test("a models read that lost the network keeps its cause while it is read again, and a later failure with no cause raises an issue", async () => {
   const cause = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK } as const;
 
   const later = Date.now() + PAST_REPORT_LAPSE_MS;
@@ -320,10 +320,20 @@ test("a models read that lost the network keeps its cause while it is read again
   act(() => writeExperiments({}, { ...SIGNED_IN, [LIVE_READ.MODELS]: {} }));
   await settle();
 
-  uninstall();
   assert.match(container.textContent ?? "", /Couldn't load the models/u);
   assert.deepEqual(issues, []);
   assert.deepEqual(warned, ["A failure was shown on models.read: network"]);
+
+  act(() =>
+    writeExperiments(
+      {},
+      { ...SIGNED_IN, [LIVE_READ.MODELS]: { [READER.userId]: { [ACME.id]: { failed: true } } } },
+    ),
+  );
+  await settle();
+
+  uninstall();
+  assert.deepEqual(issues, ["models.read"]);
 });
 
 test("a Chief of Staff's message asking the reader, with no reply yet, says Needs you under it", async () => {

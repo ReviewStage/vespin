@@ -153,11 +153,10 @@ export function ModelsUnread({
   onRetry: (() => void) | undefined;
 }): React.JSX.Element {
   const held = useRead(useOfferedModelsQuery());
-  const failedBy = held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined;
-  const [lastCause, setLastCause] = useState(failedBy);
+  const [lastFailed, setLastFailed] = useState(held);
 
-  if (failedBy !== undefined && failedBy !== lastCause) setLastCause(failedBy);
-  const cause = failedBy ?? lastCause;
+  if (held.standing === HELD_STANDING.NEVER_FAILED && held !== lastFailed) setLastFailed(held);
+  const cause = lastFailed.standing === HELD_STANDING.NEVER_FAILED ? lastFailed.cause : undefined;
 
   return (
     <ErrorState failure={readFailedShown(FAILURE_SURFACE.MODELS_READ, cause)} onRetry={onRetry}>
