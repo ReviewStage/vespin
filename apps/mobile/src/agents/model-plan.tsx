@@ -1,4 +1,4 @@
-import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
+import { CREDENTIAL_WORDS, keysOf, plansOf } from "@repo/features/agent-credentials-model";
 import { PAYER_MARK } from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -168,11 +168,18 @@ export function UsageCredentialSections({
     ? (answer?.workspaceKeys ?? []).filter((key) => key.provider === provider)
     : [];
 
+  const bare =
+    provider !== undefined &&
+    answer !== undefined &&
+    (workspaceKey
+      ? workspaceKeys.length === 0
+      : plansOf(answer, provider).length + keysOf(answer, provider).length === 0);
+
   const settingsDraws = own && !workspaceKey && payer?.owned === true;
 
   return (
     <KeysPlaceContext value={place}>
-      {own && provider !== undefined && unconnected(models, provider) ? (
+      {own && bare && unconnected(models, provider) ? (
         <ConnectSection provider={provider} ground={ROW_GROUND.SYSTEM} onConnect={onConnect} />
       ) : provider !== undefined && workspaceKeys.length > 0 ? (
         <WorkspaceKeyCards provider={provider} keys={workspaceKeys} />
