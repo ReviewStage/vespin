@@ -36,7 +36,7 @@ import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
-import { agentPinSync, agentSync, taskSync } from "@repo/database/sync/tables";
+import { agentSync, taskSync, userPinSync } from "@repo/database/sync/tables";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -1215,7 +1215,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             named: () => [],
           },
           pin: {
-            keys: (table) => (table === agentPinSync ? [working.id] : []),
+            keys: (table) => (table === userPinSync ? [working.id] : []),
             topics: () => [],
             named: () => [],
           },

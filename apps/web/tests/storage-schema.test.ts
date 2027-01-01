@@ -183,6 +183,7 @@ const DECLARED_TABLES = [
   "thread_read",
   "turns",
   "user",
+  "user_pin",
   "verification",
   "voice_call",
   "workspace_drive_repository",

@@ -7,13 +7,12 @@ import {
   taskReadableBy,
 } from "@repo/database/models/workspace-store";
 import {
-  agentPin,
   agentPullRequest,
   agentRead,
   device,
   follower,
-  taskPin,
   taskRead,
+  userPin,
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -26,7 +25,6 @@ import {
   agentApprovalSync,
   agentBootSync,
   agentMilestoneSync,
-  agentPinSync,
   agentPullRequestSync,
   agentReadSync,
   agentSandboxSync,
@@ -38,16 +36,28 @@ import {
   messagesSync,
   originLinkSync,
   taskBlockSync,
-  taskPinSync,
   taskReadSync,
   taskSync,
   turnsSync,
+  userPinSync,
   userSync,
   workspaceSandboxSizeSync,
 } from "@repo/database/sync/tables";
+import { USER_PIN_TARGET, type UserPinTargetKind } from "@repo/database/user-pin-vocabulary";
 import { and, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { agentsStatement, tasksStatement } from "./task-list-statements.js";
+
+const ownPinned = (targetKind: UserPinTargetKind) => ({
+  table: userPinSync,
+  column: userPin.targetId,
+  where: { column: userPin.targetKind, is: targetKind },
+});
+
+export const OWN_PINNED = {
+  TASKS: ownPinned(USER_PIN_TARGET.TASK),
+  AGENTS: ownPinned(USER_PIN_TARGET.AGENT),
+};
 
 export function movedPlans(moved: SyncMoved): SQL {
   const tasks = moved.keys(taskSync, task.id);
@@ -61,13 +71,13 @@ export function movedPlans(moved: SyncMoved): SQL {
   const ofPinnedAgent = sql`(${queryBuilder
     .select({ taskId: agentTable.taskId })
     .from(agentTable)
-    .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
+    .where(liveKeysIn(agentTable.id, moved.keys(userPinSync, userPin.targetId)))})`;
 
   return (
     or(
       liveKeysIn(task.id, [
         ...tasks,
-        ...moved.keys(taskPinSync, taskPin.taskId),
+        ...moved.keys(userPinSync, userPin.targetId),
         ...moved.keys(taskReadSync, taskRead.taskId),
         ...moved.keys(taskBlockSync, taskBlock.blockedTaskId),
         ...moved.keys(taskBlockSync, taskBlock.blockerTaskId),
@@ -90,12 +100,12 @@ function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
   const ofPinnedAgent = sql`(${queryBuilder
     .select({ taskId: agentTable.taskId })
     .from(agentTable)
-    .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
+    .where(liveKeysIn(agentTable.id, moved.keys(userPinSync, userPin.targetId)))})`;
 
   return [
     liveKeysIn(agentTable.id, [
       ...agents,
-      ...moved.keys(agentPinSync, agentPin.agentId),
+      ...moved.keys(userPinSync, userPin.targetId),
       ...moved.keys(agentReadSync, agentRead.agentId),
       ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
       ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
@@ -111,7 +121,7 @@ function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
     ]),
     liveKeysIn(agentTable.taskId, [
       ...moved.keys(taskSync, task.id),
-      ...moved.keys(taskPinSync, taskPin.taskId),
+      ...moved.keys(userPinSync, userPin.targetId),
     ]),
     sql`${agentTable.taskId} in ${ofPinnedAgent}`,
     liveKeysIn(agentTable.userId, members),
@@ -138,7 +148,7 @@ export function movedAgents(moved: SyncMoved): SQL {
 }
 
 export function withheldTasks(userId: string, moved: SyncMoved) {
-  const named = [...moved.keys(taskSync, task.id), ...moved.keys(taskPinSync, taskPin.taskId)];
+  const named = [...moved.keys(taskSync, task.id), ...moved.keys(userPinSync, userPin.targetId)];
 
   return liveStatementOf(
     queryBuilder
@@ -151,7 +161,7 @@ export function withheldTasks(userId: string, moved: SyncMoved) {
 export function withheldAgents(userId: string, moved: SyncMoved) {
   const named = [
     ...moved.keys(agentSync, agentTable.id),
-    ...moved.keys(agentPinSync, agentPin.agentId),
+    ...moved.keys(userPinSync, userPin.targetId),
   ];
 
   return liveStatementOf(
@@ -188,13 +198,13 @@ function touchedTasks(moved: SyncMoved): readonly string[] {
 function unseenSubject(userId: string, reached: SQL, moved: SyncMoved) {
   const tasks = [
     ...moved.keys(taskSync, task.id),
-    ...moved.keys(taskPinSync, taskPin.taskId),
+    ...moved.keys(userPinSync, userPin.targetId),
     ...touchedTasks(moved),
   ];
 
   const agents = [
     ...moved.keys(agentSync, agentTable.id),
-    ...moved.keys(agentPinSync, agentPin.agentId),
+    ...moved.keys(userPinSync, userPin.targetId),
   ];
 
   return {
@@ -234,12 +244,12 @@ export function subjectDelta<Params extends { readonly userId: string }>(
     own: {
       tasks: [
         taskSync,
-        { table: taskPinSync, column: taskPin.taskId },
+        OWN_PINNED.TASKS,
         { table: agentSync, topic: TOPIC.TASK },
         { table: taskBlockSync, topic: TOPIC.TASK },
         { table: taskSync, topic: TOPIC.TASK_PARENT },
       ],
-      agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
+      agents: [agentSync, OWN_PINNED.AGENTS],
     },
     withheld: ({ userId }: Params, moved: SyncMoved, reached: SQL) =>
       unseenSubject(userId, reached, moved),

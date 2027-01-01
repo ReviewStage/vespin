@@ -20,6 +20,7 @@ import { follower } from "@repo/database/schemas/follower";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
+import { userPin } from "@repo/database/schemas/user-pin";
 import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import {
   createTask,
@@ -35,6 +36,7 @@ import {
   sqlClientOverPglite,
 } from "@repo/database/testing";
 import { testRedis } from "@repo/database/testing/redis";
+import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -355,6 +357,13 @@ it.effect(
           ownDriveOf(nameBeforeRecorded("session-of-grace")),
         ];
 
+        yield* db.insert(userPin).values({
+          userId: grace.id,
+          targetKind: USER_PIN_TARGET.AGENT,
+          targetId: agentId,
+          pinnedAt: new Date(0),
+        });
+
         const [sharedDrive] = workspaceDrivesOf("", shared, []);
         assert.ok(sharedDrive !== undefined);
 
@@ -365,6 +374,11 @@ it.effect(
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
         assert.deepEqual(route.sandboxes.state.deletedVolumes.toSorted(), left.toSorted());
         assert.deepEqual([...route.sandboxes.state.volumes], [sharedDrive]);
+        assert.deepEqual(
+          yield* db.select().from(userPin).where(eq(userPin.userId, grace.id)),
+          [],
+          "a teammate's pin of the deleted workspace's agent",
+        );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );

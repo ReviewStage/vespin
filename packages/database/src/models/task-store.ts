@@ -61,8 +61,9 @@ import { inboxItem } from "../schemas/inbox.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
+import { userPin } from "../schemas/user-pin.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -87,6 +88,7 @@ import {
 } from "./task-block-store.js";
 import { followReassignedTask, followStartedTask } from "./task-follower-store.js";
 import { forwardTaskNumber } from "./task-number-store.js";
+import { deletePinsOn, pinIsOn, writePin } from "./user-pin-store.js";
 import {
   AGENT_PRIVATE_MANAGER_ID,
   agentReadableBy,
@@ -277,7 +279,7 @@ const TaskKeySchema = Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.S
 const ReaderKeySchema = Schema.Struct({ userId: Schema.String, taskId: Schema.String });
 
 function readersPin(userId: string): SQL | undefined {
-  return and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId));
+  return and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, task.id));
 }
 
 function readersMark(userId: string): SQL | undefined {
@@ -309,53 +311,10 @@ const findPin = SqlSchema.findOneOption({
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db
-        .select({ pinnedAt: taskPin.pinnedAt, pinPosition: taskPin.position })
-        .from(taskPin)
-        .where(and(eq(taskPin.userId, userId), eq(taskPin.taskId, taskId)))
+        .select({ pinnedAt: userPin.pinnedAt, pinPosition: userPin.position })
+        .from(userPin)
+        .where(and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, taskId)))
         .limit(1),
-    ),
-});
-
-const insertPin = SqlSchema.findOneOption({
-  Result: TxidRowSchema,
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, taskId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(taskPin)
-        .values({ userId, taskId, pinnedAt: now })
-        .onConflictDoNothing()
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const placePin = SqlSchema.findOneOption({
-  Result: TxidRowSchema,
-  Request: Schema.Struct({
-    userId: Schema.String,
-    taskId: Schema.String,
-    position: Schema.String,
-    now: Schema.Date,
-  }),
-  execute: ({ userId, taskId, position, now }) =>
-    Database.use((db) =>
-      db
-        .insert(taskPin)
-        .values({ userId, taskId, position, pinnedAt: now })
-        .onConflictDoUpdate({ target: [taskPin.userId, taskPin.taskId], set: { position } })
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const removePin = SqlSchema.findOneOption({
-  Request: ReaderKeySchema,
-  Result: TxidRowSchema,
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .delete(taskPin)
-        .where(and(eq(taskPin.userId, userId), eq(taskPin.taskId, taskId)))
-        .returning({ txid: CURRENT_TXID }),
     ),
 });
 
@@ -890,8 +849,8 @@ const findTasks = findRows({
       .selectTasks(
         {
           ...TASK_SUMMARY_COLUMNS,
-          pinnedAt: taskPin.pinnedAt,
-          pinPosition: taskPin.position,
+          pinnedAt: userPin.pinnedAt,
+          pinPosition: userPin.position,
           ...READER_MARK_COLUMNS,
           blocked: taskBlockedFor(db.userId),
           blockedBy: taskBlockIdsFor(db.userId, TASK_BLOCK_RELATION.BLOCKED_BY),
@@ -903,7 +862,7 @@ const findTasks = findRows({
           taskIds === undefined ? undefined : inArray(task.id, [...taskIds]),
         ),
       )
-      .leftJoin(taskPin, readersPin(db.userId))
+      .leftJoin(userPin, readersPin(db.userId))
       .leftJoin(taskRead, readersMark(db.userId))
       .orderBy(desc(task.createdAt), desc(task.id)),
 });
@@ -1628,20 +1587,6 @@ function markAsAsked(
   }
 }
 
-function pinAsAsked(
-  db: MemberDatabase,
-  taskId: string,
-  pinned: boolean,
-  position: string | undefined,
-  now: Date,
-): TaskStoreEffect<Option.Option<typeof TxidRowSchema.Type>> {
-  if (!pinned) return removePin({ userId: db.userId, taskId });
-
-  return position === undefined
-    ? insertPin({ userId: db.userId, taskId, now })
-    : placePin({ userId: db.userId, taskId, position, now });
-}
-
 const followingAgentsAndInbox = Effect.fnUntraced(function* (
   taskId: string,
   organizationId: string,
@@ -1877,7 +1822,11 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         const pinned =
           changes.pinned === undefined
             ? Option.none()
-            : yield* pinAsAsked(db, taskId, changes.pinned, changes.pinPosition, now);
+            : yield* writePin(db, USER_PIN_TARGET.TASK, taskId, {
+                pinned: changes.pinned,
+                position: changes.pinPosition,
+                now,
+              });
 
         const marked =
           changes.readMark === undefined
@@ -2255,8 +2204,11 @@ export function deleteTaskCommitted<R = never>(
       const removed = yield* deletingAttachments(removeTask({ db, taskId }));
 
       if (Option.isNone(removed)) return Option.none();
-      yield* deleteSectionEntries({ taskIds: [taskId], agentIds: agents.map(({ id }) => id) });
-      yield* deleteFollowers({ taskIds: [taskId], agentIds: agents.map(({ id }) => id) });
+      const agentIds = agents.map(({ id }) => id);
+      yield* deleteSectionEntries({ taskIds: [taskId], agentIds });
+      yield* deleteFollowers({ taskIds: [taskId], agentIds });
+      yield* deletePinsOn(USER_PIN_TARGET.TASK, [taskId]);
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
       yield* deleteConversations(conversationIds);
 
       return Option.some({ txid: removed.value.txid });
