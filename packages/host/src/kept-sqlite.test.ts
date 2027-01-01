@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type StoredKind, syncedCollection } from "@repo/sync";
+import { HELD_MARK, type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Predicate } from "effect";
@@ -342,7 +342,7 @@ it.effect(
 
               failing.armed = false;
               failing.closing = failing.store?.close();
-              await failing.store?.opened("b");
+              await failing.store?.opened({ name: "b", version: 1 });
               throw new Error("disk I/O error");
             },
             exec: async (sql) => {
@@ -356,7 +356,7 @@ it.effect(
       );
 
       failing.store = store;
-      yield* Effect.promise(() => store.opened("a"));
+      yield* Effect.promise(() => store.opened({ name: "a", version: 1 }));
       failing.armed = true;
 
       yield* Effect.promise(async () => {
@@ -391,7 +391,7 @@ it.effect("a write the disk has no room for fails with that, not with its rollba
       const store = await keptSqliteStore(primitives, { budgetBytes: UNBOUNDED });
       await store.generations.claimCacheGeneration?.("a");
       await primitives.exec("PRAGMA max_page_count = 1");
-      await store.opened("a".repeat(MEGABYTE));
+      await store.opened({ name: "a".repeat(MEGABYTE), version: 1 });
 
       await expect(store.generations.claimCacheGeneration?.("b")).rejects.toThrow(
         "database or disk is full",
@@ -530,7 +530,7 @@ it.effect(
         );
 
         steps.push("opened");
-        await store.opened(OLDEST.name);
+        await store.opened(OLDEST);
         const sized = await store.sized?.();
         await store.close();
 
@@ -1142,7 +1142,7 @@ const STORES = [
 ] as const;
 
 it.effect.each(STORES)(
-  "a kind whose version moved opens with none of its rows nor its cursor, and one whose version stands keeps both, %s",
+  "a kind whose version moved opens with none of its rows nor its cursor, one that still reads the kept version keeps its rows and held keys without its cursor, and one whose version stands keeps all, %s",
   ([, storeIn]) =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -1155,11 +1155,19 @@ it.effect.each(STORES)(
               keptCollectionsOver(yield* storeIn(file)).keep(kind),
             );
 
-            if (rows !== undefined) synced.take(rows, [{ name: "cursor", value: "7" }]);
+            if (rows !== undefined)
+              synced.take(rows, [
+                { name: "cursor", value: "7" },
+                { name: HELD_MARK, value: [...rows.keys()] },
+              ]);
             yield* synced.accepted();
             const held = yield* synced.read({});
 
-            return { ids: [...(held?.keys() ?? [])].sort(), cursor: synced.mark("cursor")?.value };
+            return {
+              ids: [...(held?.keys() ?? [])].sort(),
+              cursor: synced.mark("cursor")?.value,
+              held: synced.mark(HELD_MARK)?.value,
+            };
           }),
         );
 
@@ -1174,11 +1182,15 @@ it.effect.each(STORES)(
           moved: yield* launched(moved),
           standing: yield* launched(LATER),
           refilled: yield* Effect.andThen(launched(moved, drawn), launched(moved)),
+          readable: yield* launched({ ...DRAWN, version: 4, readsFrom: 2 }),
+          unreadable: yield* launched({ ...DRAWN, version: 6, readsFrom: 5 }),
         },
         {
-          moved: { ids: [], cursor: undefined },
-          standing: { ids: [...later.keys()].sort(), cursor: "7" },
-          refilled: { ids: [...drawn.keys()].sort(), cursor: "7" },
+          moved: { ids: [], cursor: undefined, held: undefined },
+          standing: { ids: [...later.keys()].sort(), cursor: "7", held: [...later.keys()] },
+          refilled: { ids: [...drawn.keys()].sort(), cursor: "7", held: [...drawn.keys()] },
+          readable: { ids: [...drawn.keys()].sort(), cursor: undefined, held: [...drawn.keys()] },
+          unreadable: { ids: [], cursor: undefined, held: undefined },
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),

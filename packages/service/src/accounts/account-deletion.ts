@@ -12,8 +12,20 @@ import {
   forgetDeletedCommentThreads,
   threadsInInboxOf,
 } from "@repo/database/models/comment-thread-delete";
+import { forgetGitHubApprovalRequester } from "@repo/database/models/github-approval-request-store";
+import { forgetHeldPushes } from "@repo/database/models/held-push-store";
+import {
+  deleteReadStateOfGoneInboxItems,
+  inboxItemIdsWhere,
+} from "@repo/database/models/inbox-item-delete";
+import { forgetPhones, type OwnedPhone } from "@repo/database/models/live-activity-state";
+import { forgetMacAppIcons } from "@repo/database/models/mac-app-icon-store";
+import { forgetPresence } from "@repo/database/models/presence-store";
+import { listPushDevices } from "@repo/database/models/push-device-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import { eq } from "drizzle-orm";
 import { Clock, Effect, Redacted } from "effect";
 import type { HttpClient } from "effect/http";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -81,8 +93,10 @@ export interface AccountDeletionPending {
   readonly grants: readonly IntegrationConnectionRow[];
   readonly signIns: readonly SignInGrant[];
   readonly schedules: readonly { readonly id: string; readonly organizationId: string }[];
+  readonly inboxItemIds: readonly string[];
   readonly email: string | undefined;
   readonly commentThreadIds: readonly string[];
+  readonly phones: readonly OwnedPhone[];
 }
 
 export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccountDeletion")(
@@ -95,11 +109,21 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
     const grants = yield* readEveryWorkspaceIntegrationConnection(userId);
     const signIns = yield* (yield* SignInRevocation).grantsOf(userId);
     const schedules = yield* accountScheduledAutomations(userId);
+    const inboxItemIds = yield* inboxItemIdsWhere(eq(inboxItem.userId, userId));
     const email = (yield* readAccountPerson(userId))?.email;
 
     const commentThreadIds = yield* commentThreadIdsWhere(threadsInInboxOf({ userId }));
+    const phones = (yield* listPushDevices(userId)).map(({ id }) => ({ userId, pushDeviceId: id }));
 
-    return { grants, signIns, schedules, email, commentThreadIds } satisfies AccountDeletionPending;
+    return {
+      grants,
+      signIns,
+      schedules,
+      inboxItemIds,
+      email,
+      commentThreadIds,
+      phones,
+    } satisfies AccountDeletionPending;
   },
 );
 
@@ -118,17 +142,29 @@ export const accountAgentsLeft = /* @__PURE__ */ Effect.fn("web/accountAgentsLef
   const db = yield* memberDb(userId);
   yield* deletePersonalAgents(db);
   yield* releaseSandboxesOf(db);
+  yield* forgetGitHubApprovalRequester(db);
 });
 
 export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountDeletion")(
   function* (userId: string, pending: AccountDeletionPending) {
     const signIns = yield* SignInRevocation;
+    yield* deleteReadStateOfGoneInboxItems(pending.inboxItemIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The account's deletion left its Inbox items' read marks", failure),
+      ),
+    );
+    yield* forgetMacAppIcons(yield* memberDb(userId)).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The account's deletion left its Mac app icons standing", failure),
+      ),
+    );
     yield* attachmentBlobPurgeNudged;
     yield* forgetDeletedCommentThreads(pending.commentThreadIds).pipe(
       Effect.catch((failure) =>
         Effect.logError("The account's deletion left its comments' read marks standing", failure),
       ),
     );
+    yield* forgetPhones(pending.phones);
     yield* Effect.all(
       [revokeIntegrationGrants(userId, pending.grants), signIns.revoke(pending.signIns)],
       { concurrency: "unbounded", discard: true },
@@ -136,5 +172,11 @@ export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountD
     yield* schedulesForgotten(pending.schedules);
 
     if (pending.email !== undefined) yield* onboardingForgotten(pending.email);
+    yield* forgetHeldPushes(yield* memberDb(userId)).pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(`a deleted account's held pushes were left to expire: ${failure._tag}`),
+      ),
+    );
+    yield* forgetPresence(yield* memberDb(userId));
   },
 );

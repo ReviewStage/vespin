@@ -14,7 +14,6 @@ import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { keptRowsNow } from "./kept-rows-now.js";
 import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
   KEPT_KINDS,
@@ -24,11 +23,12 @@ import {
   keepsKind,
   type LocalDatabaseFailed,
 } from "./local-database.js";
-import type {
-  LocalDrafts,
-  LocalQueueReadFailed,
-  LocalQueues,
-  LocalRefused,
+import {
+  type LocalDrafts,
+  type LocalQueueReadFailed,
+  type LocalQueues,
+  type LocalRefused,
+  resumedInTrace,
 } from "./local-queues.js";
 
 export type { LocalQueues } from "./local-queues.js";
@@ -173,7 +173,7 @@ const keptOpened = (
       {
         collections: {
           keep: keep.keep,
-          rowsNow: keep.readNow === undefined ? undefined : keptRowsNow(keep.readNow),
+          rowsNow: keep.rowsNow,
           scope,
           heldRows: keep.heldRows,
         },
@@ -243,6 +243,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
       replaced: (entry: QueuedEntry) => opened?.outbox?.replaced(entry) ?? Effect.void,
+      resumed: resumedInTrace,
     },
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,

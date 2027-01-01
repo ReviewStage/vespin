@@ -448,11 +448,12 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const switchedOff = (yield* defaultMachinesOf(target)).map(({ id }) => id);
 
         assert.deepEqual(
-          [...listed].sort((a, b) => a.id.localeCompare(b.id)),
+          listed,
           [
-            { id: laptop, platform: DEVICE_PLATFORM.DARWIN, online: false },
             { id: studio, platform: DEVICE_PLATFORM.LINUX, online: true },
-          ].sort((a, b) => a.id.localeCompare(b.id)),
+            { id: laptop, platform: DEVICE_PLATFORM.DARWIN, online: false },
+          ],
+          "the one heard last comes first",
         );
         assert.deepEqual(switchedOff, [laptop]);
       }),

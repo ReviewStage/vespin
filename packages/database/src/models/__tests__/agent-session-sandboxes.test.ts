@@ -16,14 +16,15 @@ import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
-import { sessionClaimTable } from "../../schemas/session-claim.js";
 import { turns } from "../../schemas/storage.js";
 import {
   getTestDB,
+  holdSessionElsewhere,
   migrationStatements,
   openAccount,
   openAgentOnOwnTask,
   openWorkspace,
+  sessionClaimHolder,
   setAgentBoot,
 } from "../../testing/index.js";
 import {
@@ -211,16 +212,11 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           db.select({ id: agentTable.id }).from(agentTable).where(eq(agentTable.id, ask.agentId)),
         );
 
-        const claims = yield* Database.use((db) =>
-          db
-            .select({ holder: sessionClaimTable.holder })
-            .from(sessionClaimTable)
-            .where(eq(sessionClaimTable.sessionId, ask.sessionId)),
-        );
+        const claimedBy = yield* sessionClaimHolder(ask.sessionId);
 
         assert.deepEqual(
-          { failed: Exit.isFailure(ended), agents, claims },
-          { failed: true, agents: [], claims: [] },
+          { failed: Exit.isFailure(ended), agents, claimedBy },
+          { failed: true, agents: [], claimedBy: null },
         );
       }),
   );
@@ -752,13 +748,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         const held = yield* opened("2026-12-04T11:40:00Z");
 
-        yield* Database.use((db) =>
-          db.insert(sessionClaimTable).values({
-            sessionId: held.sessionId,
-            holder: randomUUID(),
-            heldUntil: new Date("2100-01-01T00:00:00Z"),
-          }),
-        );
+        yield* holdSessionElsewhere(held.sessionId);
 
         assert.equal(
           yield* markSessionSnapshotTaking(

@@ -1,3 +1,4 @@
+import { RedisFailure } from "@repo/database/core/redis";
 import type { Agent } from "@repo/database/models/agent-store";
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
@@ -6,6 +7,7 @@ import {
   ImageNotReady,
   isRefusedForGood,
   isSandboxError,
+  isSandboxLocked,
   SANDBOX_CALL,
   type SandboxCall,
   SandboxGone,
@@ -108,6 +110,8 @@ export function sandboxFailed(failure: { readonly _tag: string }): boolean {
 export function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
 
+  if (isSandboxLocked(failure)) return false;
+
   if (isRefusedForGood(failure) || runtimeRefusalOf(failure) !== undefined) return true;
 
   return (
@@ -153,7 +157,11 @@ export function mayTakeAgain(failure: { readonly _tag: string }): boolean {
     return failure.call !== undefined && LAUNCH_GONE_CALLS.has(failure.call);
   }
 
-  return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
+  return (
+    failure instanceof SqlError ||
+    failure instanceof EffectDrizzleQueryError ||
+    failure instanceof RedisFailure
+  );
 }
 
 export function launchRetriesFor(

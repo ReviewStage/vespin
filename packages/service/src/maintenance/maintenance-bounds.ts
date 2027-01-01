@@ -39,7 +39,6 @@ export const RED_PULL_REQUEST_SWEEP = {
   READ_CONCURRENCY: 10,
   READ_BUDGET: Duration.seconds(10),
   CLIENT_KEY: "red-pull-requests",
-  KEEP_NOTICES_FOR: Duration.days(7),
 } as const;
 
 export const CONFLICTING_PULL_REQUEST_SWEEP = {

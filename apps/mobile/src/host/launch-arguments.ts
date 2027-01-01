@@ -29,6 +29,7 @@ const LAUNCH_ARGUMENT = {
   MACHINE_CHIPS: "machineChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
+  ARRANGED_SIDEBAR: "arrangedSidebar",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   OFFLINE: "offline",
@@ -90,6 +91,7 @@ export interface FixtureScenario {
   readonly setupOwed: boolean;
   readonly emptyTasks: boolean;
   readonly noChiefOfStaff: boolean;
+  readonly arrangedSidebar: boolean;
   readonly dueReminder: boolean;
   readonly pullRequestChips: boolean;
   readonly machineChips: boolean;
@@ -291,6 +293,7 @@ export function launchFixtureScenario(): FixtureScenario {
     setupOwed: launchSaysTrue(LAUNCH_ARGUMENT.SETUP_OWED),
     emptyTasks: launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS),
     noChiefOfStaff: launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF),
+    arrangedSidebar: launchSaysTrue(LAUNCH_ARGUMENT.ARRANGED_SIDEBAR),
     dueReminder: launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER),
     pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
     machineChips: launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_CHIPS),

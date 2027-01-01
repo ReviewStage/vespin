@@ -38,6 +38,8 @@ import type { ModelPaying } from "./use-agent-usage.js";
 
 const CONNECT = "Connect";
 
+const PAID_BY = "Paid by";
+
 const FOOTER_JOINED = " · ";
 
 const MANAGE_USAGE_ROW_ID = "model-manage-usage";
@@ -201,7 +203,7 @@ export function useSheetPlan({
 }): SheetPlan {
   const openKeys = useOpenPlansAndKeys();
   const opening = useRef(false);
-  const { keys, payer, provider: chosen } = paying;
+  const { keys, paidBy, payer, provider: chosen } = paying;
   const now = useMinute();
   useFreshKeys(shown && paying.own);
 
@@ -214,6 +216,10 @@ export function useSheetPlan({
 
   return {
     standingOf: (provider) => {
+      if (paidBy !== undefined) {
+        return { words: `${PAID_BY} ${paidBy}`, tone: STANDING_TONE.NOTE };
+      }
+
       if (unconnected(models, provider)) {
         return { words: CONNECT, tone: STANDING_TONE.LINK, onPress };
       }

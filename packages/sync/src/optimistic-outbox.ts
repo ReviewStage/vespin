@@ -630,7 +630,9 @@ export function written<Row extends object, Change, Input, Answer>(
         joinable.now = false;
         joinable.sent = true;
 
-        return declaration.send(current.input, { key, waited });
+        const send = declaration.send(current.input, { key, waited });
+
+        return restored === undefined ? send : (outbox?.resumed?.(restored, send) ?? send);
       });
 
     const sent = Effect.gen(function* () {

@@ -34,10 +34,9 @@ import {
 } from "@repo/sync/testing/store-contract";
 import { Effect } from "effect";
 import { expect, expectTypeOf } from "vitest";
-import { openAccountSqlite } from "./account-sqlite.js";
-import { protectedOpen } from "./file-protection.js";
 import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
 import { sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
+import { syncedAccountOpened } from "./synced-account.js";
 
 type PlanRow = TaskListLiveRows["tasks"][number];
 
@@ -59,20 +58,7 @@ const KINDS: Readonly<Record<EntityKind, { readonly name: string }>> = {
 const opened = Effect.gen(function* () {
   const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
 
-  const database = yield* Effect.acquireRelease(
-    Effect.promise(() =>
-      openAccountSqlite(
-        nodeOpenDatabaseAsync,
-        protectedOpen(
-          (paths) => paths.length,
-          (work) => work(),
-        ),
-        `${root}/account.sqlite`,
-      ),
-    ),
-    (account) => Effect.promise(account.close),
-  );
-
+  const database = yield* syncedAccountOpened(nodeOpenDatabaseAsync, `${root}/account.sqlite`);
   const heard: Parameters<InvalidationBus["emit"]>[0][] = [];
 
   const store = sqliteRowStore<ContractRows>({
@@ -106,6 +92,7 @@ const message = (id: string, change: Partial<MessageColumns> = {}): MessageColum
   id,
   agentId: "a1",
   itemId: null,
+  chatId: null,
   threadRoot: null,
   topLevel: true,
   seq: 1,
@@ -333,6 +320,10 @@ it.effect("an Inbox message written wakes its thread and the search", () =>
 );
 
 it("takes the rows the host holds", () => {
+  expectTypeOf<PoolKindRows["message"]>().toExtend<EntityRows["message"]>();
+  expectTypeOf<PoolKindRows["turn"]>().toExtend<EntityRows["turn"]>();
+  expectTypeOf<PoolKindRows["managerThread"]>().toExtend<EntityRows["manager_thread"]>();
+  expectTypeOf<PoolKindRows["transcriptHead"]>().toExtend<EntityRows["transcript_head"]>();
   expectTypeOf<PlanRow>().toExtend<EntityRows["plan"]>();
   expectTypeOf<AgentRow>().toExtend<EntityRows["agent"]>();
   expectTypeOf<PoolKindRows["taskRecord"]>().toExtend<EntityRows["task_record"]>();

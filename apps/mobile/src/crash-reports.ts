@@ -1,5 +1,6 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
+import type { ProductPushStep } from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
@@ -51,6 +52,7 @@ import {
 import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
+import type { PushFailure } from "./push-step.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
 
@@ -68,6 +70,7 @@ const MECHANISM = {
   SIGN_IN: { type: "auto.ios.sign_in", handled: true },
   RENEWAL: { type: "auto.ios.renewal", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
+  PUSH: { type: "auto.ios.push_device", handled: true },
 } as const;
 
 export const SIGN_IN_END = { CLOSED: "closed" } as const;
@@ -332,6 +335,20 @@ export function reportHostFailure(cause: unknown): void {
 
 export function reportReplayFailure(cause: unknown): void {
   captureException(cause, { mechanism: MECHANISM.REPLAY });
+}
+
+export function reportPushFailure(
+  step: ProductPushStep,
+  { error, code, level }: PushFailure,
+): void {
+  captureException(error, {
+    mechanism: MECHANISM.PUSH,
+    captureContext: {
+      level,
+      fingerprint: ["ios.push_device", step, code],
+      tags: { push_step: step, push_failure: code },
+    },
+  });
 }
 
 export function keepHostLine(message: string): void {

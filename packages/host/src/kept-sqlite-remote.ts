@@ -82,6 +82,12 @@ const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
     call !== KEPT_STORE_CALL.CLOSE,
 );
 
+const storedKindSchema = Schema.Struct({
+  name: Schema.String,
+  version: Schema.Number,
+  readsFrom: Schema.optionalKey(Schema.Number),
+});
+
 const sqliteParamsSchema = Schema.Array(Schema.Union([Schema.Null, Schema.Number, Schema.String]));
 
 const KEY_SET_STATUS = {
@@ -151,7 +157,7 @@ export const keptStoreRequestSchema = Schema.Union([
   Schema.Struct({
     id: Schema.Number,
     call: Schema.Literal(KEPT_STORE_CALL.OPENED),
-    args: Schema.Tuple([Schema.String]),
+    args: Schema.Tuple([storedKindSchema]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -361,8 +367,8 @@ function storeAsked({ sent, nextId }: KeptStorePort): Omit<KeptSqliteStore, "clo
         sent({ id: nextId(), call: KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS, args: [] }, Schema.Void),
     },
     sized: () => sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }, sizeSchema),
-    opened: (name) =>
-      sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] }, Schema.Void),
+    opened: (stored) =>
+      sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [stored] }, Schema.Void),
   };
 }
 

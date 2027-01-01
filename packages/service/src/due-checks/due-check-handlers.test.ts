@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { runAsSystem } from "@repo/database/core/scoped-db";
+import { memberDb, runAsSystem } from "@repo/database/core/scoped-db";
 import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { ATTACHMENT_BLOB_PURGE_NUDGE } from "@repo/database/models/attachment-blob-tombstones";
 import { DUE_CHECK_KIND, type DueCheckKind } from "@repo/database/models/due-checks";
+import { holdPush } from "@repo/database/models/held-push-store";
+import { recordLiveActivityRefreshDue } from "@repo/database/models/live-activity-store";
 import {
   agentSandboxTable,
   agentSessionSandboxTable,
@@ -12,13 +14,10 @@ import {
   attachmentBlobTombstone,
   chiefOfStaffRound,
   device,
-  heldPush,
   hostSandboxTable,
   inboxItem,
   inboxMessage,
   laterItem,
-  liveActivity,
-  machineCommandDeviceListener,
   pushDevice,
   task,
   turns,
@@ -38,6 +37,7 @@ import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
@@ -45,6 +45,7 @@ import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
 import { DUE_CHECK } from "./due-check-bounds.js";
 import { DUE_CHECK_HANDLERS } from "./due-check-handlers.js";
@@ -96,11 +97,10 @@ const openSeenHost = Effect.gen(function* () {
   const db = yield* Database;
   const host = yield* openHost(yield* openAccount);
   const stale = new Date(NOW - DAY);
-  yield* db.update(device).set({ lastSeenAt: stale }).where(eq(device.id, host.deviceId));
   yield* db
-    .insert(machineCommandDeviceListener)
-    .values({ deviceId: host.deviceId, seenAt: stale })
-    .onConflictDoUpdate({ target: machineCommandDeviceListener.deviceId, set: { seenAt: stale } });
+    .update(device)
+    .set({ lastSeenAt: stale, commandMode: MACHINE_COMMAND_MODE.ASK })
+    .where(eq(device.id, host.deviceId));
 
   return host;
 });
@@ -163,17 +163,14 @@ const OVERDUE_ROW = {
         lastSeenAt: PAST,
       }),
     );
-    yield* Database.use((db) =>
-      db.insert(liveActivity).values({ pushDeviceId: id, refreshDueAt: PAST }),
-    );
+    yield* recordLiveActivityRefreshDue(userId, id, { read: null, dueAt: PAST });
 
     return userId;
   }),
   [DUE_CHECK_KIND.HELD_PUSH]: Effect.gen(function* () {
     const { userId, agentId } = yield* openAgent;
-    yield* Database.use((db) =>
-      db.insert(heldPush).values({ userId, agentId, turnId: randomUUID(), heldAt: PAST }),
-    );
+    yield* TestClock.setTime(PAST.getTime());
+    yield* holdPush(yield* memberDb(userId), { agentId, turnId: randomUUID() });
 
     return userId;
   }),

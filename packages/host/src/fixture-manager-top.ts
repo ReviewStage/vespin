@@ -25,6 +25,23 @@ const CHIEF_WORDS = [
   "I moved the audit log work under the release Manager.",
 ] as const;
 
+const CHIEF_WIDE = {
+  SEQ: 26,
+  TEXT: [
+    "where each manager stands.",
+    "",
+    "| Manager | Working on | Waiting on | Pull requests | Last merged | Next release | Open questions | Rollout |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Invitations | Release notes | Nobody | Two open | Invite page | Thursday | None | Half of workspaces |",
+    "| Ledger | Nightly import | Your review | One open | Rounding rule | Friday | One | Not started |",
+    "| Relay | Flaky test | Its own checks | Three open | Retry limit | Monday | None | Every workspace |",
+    "",
+    "```ts",
+    "export const rollout = { invitations: 0.5, ledger: 0, relay: 1 };",
+    "```",
+  ].join("\n"),
+} as const;
+
 type ChatThreadReads = Readonly<Record<string, AppHostRead<AppManagerChatThread>>>;
 
 export interface TopReleaseManager {
@@ -228,7 +245,7 @@ export function fixtureTopChiefOfStaff(
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Chief of Staff",
-      text: `Check-in ${String(seq)}: ${CHIEF_WORDS[seq % CHIEF_WORDS.length] ?? ""}`,
+      text: `Check-in ${String(seq)}: ${seq === CHIEF_WIDE.SEQ ? CHIEF_WIDE.TEXT : (CHIEF_WORDS[seq % CHIEF_WORDS.length] ?? "")}`,
       attachments: [],
       threadRoot: null,
       broadcast: false,

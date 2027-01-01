@@ -34,7 +34,6 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
@@ -1624,9 +1623,9 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.equal(owned.marked, 6, "each thread with an unread ask and no unread reply");
         assert.equal((yield* itemOf(owner))[0], false);
 
-        const itemMarks = yield* (yield* Database).select().from(inboxItemRead);
+        const itemMarks = yield* (yield* Database).select().from(readState);
         assert.deepEqual(
-          itemMarks.filter(({ itemId }) => itemId === markedAsk.id),
+          itemMarks.filter(({ targetId }) => targetId === markedAsk.id),
           [],
         );
       }).pipe(Effect.provide(memoryBlobStore().layer)),

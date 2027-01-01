@@ -19,7 +19,6 @@ import {
   type HeldAct,
   MessageMenu,
   MessageRowBar,
-  MessageWords,
   type PictureOrigin,
   PictureOriginProvider,
 } from "./held-menu.js";
@@ -36,6 +35,7 @@ import type { MediaSize } from "./media-frame.js";
 import { mediaRuns } from "./media-run-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { AgentFace, MessageRow, NativeAvatar, SenderPress } from "./message-row.js";
+import { MessageWords } from "./message-words.js";
 import { useAgeWhile } from "./minute.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeWorkingFace } from "./native-marks.js";
@@ -46,7 +46,6 @@ import { MESSAGE_BLEED, PictureSet, type SetPicture, type StripBleed } from "./p
 import type { PictureRef } from "./picture-source.js";
 import { OwnPresses, Press } from "./press.js";
 import { ReactionPillChips } from "./reaction-chips.js";
-import { useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
@@ -373,7 +372,7 @@ export function MessageBody({
   readonly message: Pick<
     MessageParts,
     "words" | "typed" | "media" | "wordPictures" | "wordPicture" | "pictureScope" | "quoteHolder"
-  >;
+  > & { readonly id?: string | undefined };
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
   readonly bleed: StripBleed;
@@ -406,7 +405,7 @@ export function MessageBody({
 
   const drawWords = (text: string, index: number) =>
     text.trim() === "" ? null : (
-      <MessageWords key={index} look={MARKDOWN_LOOK.CONVERSATION}>
+      <MessageWords key={index} words={text} message={message.id}>
         <Markdown
           look={MARKDOWN_LOOK.CONVERSATION}
           words={text}
@@ -545,7 +544,6 @@ export function ThreadMessageRow({
   useAgeWhile(message.at, true);
   const { writer, undelivered, made = [], reactions = [] } = message;
   const { workspaceStepOf } = drawing;
-  const [selecting, setSelecting] = useRecycledRowState(false);
 
   return (
     <MessageRowBar
@@ -555,8 +553,6 @@ export function ThreadMessageRow({
       more={message.more ?? []}
       groups={message.menu ?? []}
       undelivered={undelivered}
-      selecting={selecting}
-      onSelectText={() => setSelecting(true)}
     >
       <MessageRow
         name={writer.name}
@@ -579,9 +575,8 @@ export function ThreadMessageRow({
           link={message.link}
           more={message.more}
           groups={message.menu}
-          width={width}
           undelivered={undelivered}
-          piece={{ on: selecting, set: setSelecting }}
+          rowBar
           foot={
             undelivered === undefined ? undefined : (
               <View style={styles.undelivered}>

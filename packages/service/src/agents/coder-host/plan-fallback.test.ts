@@ -113,6 +113,7 @@ import {
   RIG_ENVIRONMENT,
   RIG_ORIGIN,
   resentOf,
+  resumedBy,
   rigKeyRing,
   sandboxLaunch,
   wholeOf,
@@ -437,6 +438,7 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
       bearer: secrets.env[RUNNER_ENV.BEARER] ?? "",
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      resume: resumedBy(config),
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       whole: lines.flatMap(wholeOf),
@@ -685,6 +687,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer, kind }) =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(Date.now());
         const spec = HARNESS[harness];
 
         const { userId, agent, sessions, sequence, launches, beat } = yield* accountWith(
@@ -753,6 +756,99 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
 
         const finished = numbered(second.firstSequence, spec.finished(sent.lineId));
         assert.equal(yield* post(second, finished), 200);
+
+        const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
+          agent.conversationId,
+        );
+
+        assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
+      }),
+  );
+
+  it.effect(
+    "replays the conversation in a session of its own where the next plan's organization cannot continue the one it had, and leaves that plan standing",
+    () =>
+      Effect.gen(function* () {
+        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        const run = yield* accountWith(CONVERSATION_RUNTIME.CLAUDE_CODE, false, FALLBACK.NEXT_PLAN);
+        const { userId, workspaceId, agent, sessions, sequence, launches } = run;
+        const target = { userId, conversationId: agent.conversationId };
+        const post = yield* eventsRoute(reaching(userId, sessions));
+        const sent = yield* writtenLine(agent, "Fix the invitations.");
+        const opened = yield* sessions.open(sent);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        const said = (launch: Launched | undefined, events: readonly unknown[]) =>
+          Effect.gen(function* () {
+            assert.ok(launch !== undefined);
+            const posted = numbered(sequence.next, events);
+            sequence.next += posted.length;
+            assert.equal(yield* post(launch, posted), 200);
+            yield* TestClock.adjust(Duration.seconds(1));
+          });
+
+        const [first] = yield* launches;
+        yield* said(first, [
+          ...spec.finished(sent.lineId).slice(0, -1),
+          { type: RUNNER_EVENT.IDLE },
+        ]);
+        yield* appendSessionEntries(
+          target,
+          { projectKey: "-workspace-repository", sessionId: SESSION },
+          [{ type: "user", uuid: randomUUID(), parentUuid: null }],
+        );
+
+        const next = yield* writtenLine(agent, "Now the reminders.");
+        const taken = yield* sessions.send(opened.sessionId, next);
+        assert.equal(taken.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+        yield* said(first, spec.limited(next.lineId, resetsAt));
+
+        const refusal =
+          "API Error: 403 This conversation can't be continued in this organization. Sign in to the other organization where it was used, use that organization's API key, or start a new conversation.";
+
+        const [, second] = yield* launches;
+        yield* said(second, [
+          { type: RUNNER_EVENT.ACCEPTED, uuid: next.lineId },
+          { type: "system", subtype: "init", ...CLAUDE_TOP },
+          {
+            type: "assistant",
+            message: { id: "msg_refused", content: [{ type: "text", text: refusal }] },
+            error: "authentication_failed",
+            api_error_status: 403,
+            api_error_type: "permission_error",
+            ...CLAUDE_TOP,
+          },
+          {
+            type: "result",
+            subtype: "success",
+            is_error: true,
+            api_error_status: 403,
+            result: refusal,
+            ...CLAUDE_TOP,
+          },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+        ]);
+
+        const [, , third, ...more] = yield* launches;
+        assert.ok(third !== undefined, "the turn was not launched again");
+
+        assert.deepEqual([second?.resume, third.resume, more.length], [SESSION, undefined, 0]);
+        assert.match(third.whole.join("\n"), /Said: Done\.[\s\S]*Now the reminders\./);
+
+        const plans = yield* listProviderKeyRows(
+          userId,
+          workspaceId,
+          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        );
+
+        assert.deepEqual(
+          plans.map((plan) => plan.status),
+          [PROVIDER_KEY_STATUS.LIMIT_REACHED, PROVIDER_KEY_STATUS.UNVERIFIED],
+        );
+
+        yield* said(third, spec.finished(next.lineId));
 
         const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
           agent.conversationId,

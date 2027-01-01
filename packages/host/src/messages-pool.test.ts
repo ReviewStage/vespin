@@ -27,7 +27,12 @@ import {
   type InboxStatus,
 } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
-import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
+import {
+  MESSAGES_PAGE,
+  MESSAGES_READ,
+  type MessageRow,
+  THREAD_KEY,
+} from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
   declaredWrite,
@@ -1337,7 +1342,7 @@ const SENT = { agentId: AGENT, clientKey: SENT_KEY, text: "Ship it" };
 
 function chatDrawn(
   follow: Effect.Success<ReturnType<typeof scripted>>,
-  index: Exclude<MessagesIndex, typeof POOL_INDEX.THREAD> = POOL_INDEX.CHAT,
+  index: MessagesIndex = POOL_INDEX.CHAT,
   value = AGENT,
 ) {
   return Effect.gen(function* () {
@@ -2447,6 +2452,64 @@ it("a send told again with a refusal equal to the one drawn changes no row", () 
     undefined,
   );
 });
+
+it.effect(
+  "a reply the service took leaves a thread whose newest page starts after it, and the older page draws it once in its place",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const inThread = { threadRoot: "chat-root" };
+      const root = messageRow("root", 1);
+
+      const newer = Array.from({ length: MESSAGES_PAGE + 1 }, (_, at) =>
+        messageRow(`newer-${at}`, 10 + at, { ...inThread, createdAt: 1_000 + at }),
+      );
+
+      const newerFirst = newer.map(({ id }) => id).toReversed();
+      yield* follow.messages.lay({
+        messages: [root],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      const thread = yield* chatDrawn(follow, POOL_INDEX.THREAD, "root");
+      const sending = yield* Effect.forkChild(thread.writes.sent({ ...SENT, ...inThread }));
+      yield* thread.until(holdsSent);
+
+      yield* follow.answered({ rows: [root, ...newer], next: "60" });
+      yield* follow.sealed;
+      yield* TestClock.adjust(Duration.seconds(1));
+      const waiting = yield* thread.until((rows) => rows.length > newer.length);
+      assert.equal(waiting[0]?.id, SENT_KEY);
+
+      yield* Queue.offer(thread.answers, { agent: AGENT_SUMMARY, messageId: "chat-landed" });
+      yield* Fiber.join(sending);
+      const taken = yield* thread.until((rows) => !holdsSent(rows));
+      assert.deepEqual(
+        taken.map(({ id }) => id),
+        [...newerFirst, "root"],
+      );
+
+      const landed = messageRow("landed", 5, {
+        ...inThread,
+        clientKey: SENT_KEY,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: SENT.text,
+        createdAt: 100,
+      });
+
+      yield* follow.paged({ rows: [root, landed], next: "60" });
+      const paged = yield* thread.until((rows) => rows.some(({ id }) => id === "landed"));
+      assert.deepEqual(
+        paged.map(({ id }) => id),
+        [...newerFirst, "landed", "root"],
+      );
+      assert.deepEqual(yield* keptOf(follow, [SENT_KEY, "landed"]), ["landed"]);
+      yield* follow.close;
+    }),
+);
 
 it.effect(
   "a refused send stays drawn as refused through a whole answer, a retry draws it sending as the same row, and deleting it drops it",

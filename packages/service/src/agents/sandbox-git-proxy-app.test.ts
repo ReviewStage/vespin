@@ -389,9 +389,15 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
     const mintedRepositories = () =>
       github.sent.filter(handedRepositoryMint).map((sent) => JSON.parse(sent.body).repositories);
 
+    const mintedContents = () =>
+      github.sent
+        .filter(handedRepositoryMint)
+        .map((sent) => JSON.parse(sent.body).permissions?.contents);
+
     return {
       send,
       mintedRepositories,
+      mintedContents,
       forwarded,
       logs,
       reports,
@@ -591,7 +597,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
   );
 
   it.effect(
-    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth, and strips hop-by-hop headers",
+    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth on a token scoped to the service, and strips hop-by-hop headers",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -640,6 +646,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
 
           expect(withSuffix.status).toBe(200);
           expect(box.forwarded).toHaveLength(2);
+          expect(box.mintedContents()).toEqual(["read", "write"]);
 
           const [first, second] = box.forwarded;
           expect(first?.url).toBe(

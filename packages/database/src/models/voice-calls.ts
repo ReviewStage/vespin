@@ -9,6 +9,7 @@ import type { MemberDatabase } from "../core/scoped-db.js";
 import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
@@ -21,6 +22,7 @@ import { deletingCommentThreads, threadsInConversations } from "./comment-thread
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
+import { deletingInboxItems } from "./inbox-item-delete.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
 import { deleteReadStateForAgents, deleteReadStateForTargets } from "./read-state.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
@@ -309,7 +311,10 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
 
       if (said?.spoken !== false) return true;
       yield* deletingAttachments(
-        deletingCommentThreads(threadsInConversations([conversationId]), deleteAgentById(agentId)),
+        deletingCommentThreads(
+          threadsInConversations([conversationId]),
+          deletingInboxItems(eq(inboxItem.agentId, agentId), deleteAgentById(agentId)),
+        ),
       );
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
@@ -319,7 +324,10 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
       const locked = yield* lockCallerTask({ callerId, taskId });
 
       if (Option.isSome(locked)) {
-        const emptied = yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
+        const emptied = yield* deletingAttachments(
+          deletingInboxItems(eq(inboxItem.taskId, taskId), deleteEmptyTask({ callerId, taskId })),
+        );
+
         const taskIds = emptied.map(({ id }) => id);
         yield* deleteSectionEntries({ taskIds });
         yield* deleteFollowers({ taskIds });

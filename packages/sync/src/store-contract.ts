@@ -34,15 +34,21 @@ export interface TurnColumns {
   readonly seq: number;
 }
 
+interface AskedBy {
+  readonly agentId?: string | undefined;
+}
+
 export interface MessageColumns {
   readonly id: string;
   readonly agentId: string | null;
   readonly itemId: string | null;
+  readonly chatId: string | null;
   readonly threadRoot: string | null;
   readonly topLevel: boolean;
   readonly seq: number;
   readonly clientKey: string | null;
   readonly pinnedAt: number | null;
+  readonly item?: AskedBy | null | undefined;
 }
 
 interface AskedIn {
@@ -138,8 +144,11 @@ export const TURN_VIEWPORT = { TRANSCRIPT: "transcript" } as const;
 export const MESSAGE_VIEWPORT = {
   CHAT: "chat",
   THREAD: "thread",
+  ROOT: "root",
   ITEM: "item",
   PINNED: "pinned",
+  ASKED: "asked",
+  UNSENT: "unsent",
 } as const;
 
 export const PLAN_VIEWPORT = {
@@ -197,8 +206,15 @@ interface ViewportWheres {
         readonly agentId: string;
         readonly root: string;
       }
+    | {
+        readonly by: typeof MESSAGE_VIEWPORT.ROOT;
+        readonly agentId: string;
+        readonly root: string;
+      }
     | { readonly by: typeof MESSAGE_VIEWPORT.ITEM; readonly itemId: string }
-    | { readonly by: typeof MESSAGE_VIEWPORT.PINNED; readonly agentId: string };
+    | { readonly by: typeof MESSAGE_VIEWPORT.PINNED; readonly agentId: string }
+    | { readonly by: typeof MESSAGE_VIEWPORT.ASKED; readonly agentId: string }
+    | { readonly by: typeof MESSAGE_VIEWPORT.UNSENT };
   readonly plan:
     | { readonly by: typeof PLAN_VIEWPORT.OPEN; readonly workspaceId: string }
     | { readonly by: typeof PLAN_VIEWPORT.PINNED; readonly workspaceId: string }
@@ -304,11 +320,17 @@ export type EntityWriteBatch<Rows extends EntityRows> = {
 
 type LastingScopeKind = typeof ENTITY_KIND.TURN | typeof ENTITY_KIND.MESSAGE;
 
+type PickedMessages =
+  | typeof MESSAGE_VIEWPORT.ROOT
+  | typeof MESSAGE_VIEWPORT.PINNED
+  | typeof MESSAGE_VIEWPORT.ASKED
+  | typeof MESSAGE_VIEWPORT.UNSENT;
+
 interface ScopeReplacement<Rows extends EntityRows, Kind extends LastingScopeKind>
   extends TakenRows {
   readonly scope: {
     readonly kind: Kind;
-    readonly where: Exclude<ViewportWheres[Kind], { readonly by: typeof MESSAGE_VIEWPORT.PINNED }>;
+    readonly where: Exclude<ViewportWheres[Kind], { readonly by: PickedMessages }>;
   };
   readonly rows: readonly Rows[Kind][];
 }
@@ -356,10 +378,16 @@ const HELD_BY: HeldBy = {
         return row.agentId === where.agentId && row.topLevel;
       case MESSAGE_VIEWPORT.THREAD:
         return row.agentId === where.agentId && row.threadRoot === where.root;
+      case MESSAGE_VIEWPORT.ROOT:
+        return row.agentId === where.agentId && row.chatId === where.root;
       case MESSAGE_VIEWPORT.ITEM:
         return row.itemId === where.itemId;
       case MESSAGE_VIEWPORT.PINNED:
         return row.agentId === where.agentId && row.pinnedAt !== null;
+      case MESSAGE_VIEWPORT.ASKED:
+        return row.item?.agentId === where.agentId;
+      case MESSAGE_VIEWPORT.UNSENT:
+        return row.seq === UNSEQUENCED && row.itemId !== null;
     }
   },
   plan: (where, row) => {
@@ -510,7 +538,11 @@ const SCOPE_ID: ScopeIds = {
     switch (where.by) {
       case MESSAGE_VIEWPORT.CHAT:
       case MESSAGE_VIEWPORT.PINNED:
+      case MESSAGE_VIEWPORT.ASKED:
         return [where.by, where.agentId];
+      case MESSAGE_VIEWPORT.UNSENT:
+        return [where.by];
+      case MESSAGE_VIEWPORT.ROOT:
       case MESSAGE_VIEWPORT.THREAD:
         return [where.by, where.agentId, where.root];
       case MESSAGE_VIEWPORT.ITEM:
@@ -615,7 +647,8 @@ const VIEWPORT_IDS: ViewportIds = {
   turn: viewportIdsNear(ENTITY_KIND.TURN, ({ agentId, call }) => [
     { by: TURN_VIEWPORT.TRANSCRIPT, agentId, call },
   ]),
-  message: viewportIdsNear(ENTITY_KIND.MESSAGE, ({ agentId, itemId, threadRoot }) => [
+  message: viewportIdsNear(ENTITY_KIND.MESSAGE, ({ agentId, itemId, chatId, threadRoot, item }) => [
+    { by: MESSAGE_VIEWPORT.UNSENT },
     ...(agentId === null
       ? []
       : [
@@ -625,6 +658,10 @@ const VIEWPORT_IDS: ViewportIds = {
     ...(agentId === null || threadRoot === null
       ? []
       : [{ by: MESSAGE_VIEWPORT.THREAD, agentId, root: threadRoot }]),
+    ...(agentId === null || chatId === null
+      ? []
+      : [{ by: MESSAGE_VIEWPORT.ROOT, agentId, root: chatId }]),
+    ...each([item?.agentId], (askedBy) => ({ by: MESSAGE_VIEWPORT.ASKED, agentId: askedBy })),
     ...(itemId === null ? [] : [{ by: MESSAGE_VIEWPORT.ITEM, itemId }]),
   ]),
   plan: viewportIdsNear(ENTITY_KIND.PLAN, (row) => [

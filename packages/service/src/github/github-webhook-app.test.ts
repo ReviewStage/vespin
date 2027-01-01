@@ -2011,7 +2011,6 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           organizationId: agent.organizationId,
           repository: RELAY_FULL_NAME.toLowerCase(),
           number: prNumber,
-          managerAgentId: manager.id,
           at: new Date(now),
         };
 

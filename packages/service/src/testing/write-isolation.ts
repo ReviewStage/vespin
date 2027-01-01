@@ -13,6 +13,7 @@ import { encodedCases } from "./contract-cases.js";
 import { INPUTS_NO_SCHEMA_SAYS, SCHEMAS_OF_HANDLER } from "./isolation-cases.js";
 import { INPUT_IDS, INPUT_VALUES, PATH_IDS } from "./isolation-names.js";
 import {
+  copiedKeys,
   IsolationTenants,
   isolationTenants,
   type OpenCaller,
@@ -248,6 +249,8 @@ const MOST_ATTACKS_TIMEOUT_MS = 80_000;
 const provesIsolation = (procedure: Procedure) =>
   Effect.gen(function* () {
     const { standing, one, two, words } = yield* readHoldings;
+    const keys = yield* copiedKeys;
+    const restored = Effect.andThen(restoreRows(standing), keys.restore);
     const call = yield* procedure.open;
     const { ids, asks } = asksOf(procedure, one.tenant, () => two);
     expect(asks, `${procedure.name} has no input to send`).not.toHaveLength(0);
@@ -283,7 +286,7 @@ const provesIsolation = (procedure: Procedure) =>
       .map(keyOf)
       .filter((row) => !before.has(row) && !isClean(words, read(row)));
 
-    yield* restoreRows(standing);
+    yield* restored;
     let isReached = false;
 
     for (const input of asksOf(procedure, two.tenant, () => two).asks) {
@@ -291,7 +294,7 @@ const provesIsolation = (procedure: Procedure) =>
 
       if (isServerFailure(status))
         failures.push({ tenant: two.tenant.mark, ask: worded(input), status, text, told: [] });
-      yield* restoreRows(standing);
+      yield* restored;
       isReached = status < HOSTED_HTTP_STATUS.BAD_REQUEST;
 
       if (isReached) break;

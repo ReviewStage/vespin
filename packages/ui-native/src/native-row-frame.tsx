@@ -47,6 +47,7 @@ const styles = StyleSheet.create({
 });
 
 export interface RowPlace {
+  readonly cardHorizontal?: number | undefined;
   readonly vertical?: number | undefined;
   readonly indent?: number | undefined;
   readonly dot?: boolean | undefined;
@@ -94,6 +95,7 @@ function RowRule({ indent = 0 }: Pick<RowPlace, "indent">) {
 }
 
 export function RowGround({
+  cardHorizontal = ROW_INSET.CARD_HORIZONTAL,
   vertical = ROW_INSET.VERTICAL,
   indent,
   dot = true,
@@ -129,7 +131,7 @@ export function RowGround({
 
   const place = grouped
     ? {
-        paddingHorizontal: ROW_INSET.CARD_HORIZONTAL,
+        paddingHorizontal: cardHorizontal,
         paddingVertical: cardVertical,
         backgroundColor: filled ? colors.SELECTED : colors.RAISED,
       }

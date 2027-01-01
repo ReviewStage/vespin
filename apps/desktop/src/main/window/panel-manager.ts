@@ -15,6 +15,7 @@ import {
 import { layLiquidGlass } from "../native/liquid-glass";
 import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
 import { askReloadPanel, type ReloadQuestionDoors } from "./reload-dialog";
+import { type ReportRendererGone, rendererGone, WINDOW_KIND } from "./renderer-gone";
 import { onRendererDeath, RendererRevival } from "./renderer-revival";
 import { followSwipes } from "./swipe-navigation";
 import { offerTextMenu } from "./text-menu";
@@ -51,6 +52,7 @@ export interface PanelManagerOptions {
   onFullScreenChanged?: () => void;
   followResponsiveness?: (window: BrowserWindow) => void;
   onRendererGone?: (reason: string) => void;
+  reportRendererGone?: ReportRendererGone;
 }
 
 const FIRST_DRAW_WAIT_MS = 3_000;
@@ -104,6 +106,7 @@ export class PanelManager {
   readonly #onFullScreenChanged: (() => void) | undefined;
   readonly #followResponsiveness: ((window: BrowserWindow) => void) | undefined;
   readonly #onRendererGone: ((reason: string) => void) | undefined;
+  readonly #reportRendererGone: ReportRendererGone | undefined;
   readonly #placementPath: string | undefined;
   readonly #closing: () => boolean;
   #quietFirstShow: boolean;
@@ -131,6 +134,7 @@ export class PanelManager {
     this.#onFullScreenChanged = options.onFullScreenChanged;
     this.#followResponsiveness = options.followResponsiveness;
     this.#onRendererGone = options.onRendererGone;
+    this.#reportRendererGone = options.reportRendererGone;
     this.#placementPath = options.placementPath;
     this.#closing = options.closing;
     this.#introduce = options.introduce;
@@ -489,8 +493,17 @@ export class PanelManager {
       },
     });
 
-    onRendererDeath(window.webContents, "panel", (reason) => {
+    const page = window.webContents;
+
+    onRendererDeath(page, "panel", (reason, details) => {
       if (window.isDestroyed() || this.#closing()) return;
+
+      if (details !== undefined) {
+        this.#reportRendererGone?.(
+          rendererGone(WINDOW_KIND.PANEL, page, details, revival.revivals),
+        );
+      }
+
       revival.gone(reason);
     });
 

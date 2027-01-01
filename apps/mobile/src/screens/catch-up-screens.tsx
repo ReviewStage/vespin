@@ -10,7 +10,6 @@ import {
   catchUpDelivery,
   catchUpDraft,
   catchUpFold,
-  catchUpLaid,
   catchUpLeave,
   catchUpLeftWords,
   catchUpOpenAsks,
@@ -279,12 +278,12 @@ function DeckThreadCard({
   const sending = catchUpSend(messages, sentDraft ?? draft, sentInRun);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
-  const chat = useChatEarlier(item, readerId, thread.agentWriter);
+  const chat = useChatEarlier(item, thread.messages, readerId, thread.agentWriter, thread.askDoors);
   const fold = catchUpFold(item, readerId, shownFrom, chat?.thread);
 
   if (listed.reading !== true && fold.from !== shownFrom) setShownFrom(fold.from);
 
-  const laid = catchUpLaid(chat?.messages ?? [], thread.messages);
+  const laid = chat?.messages ?? thread.messages;
 
   const hidden = earlierOpen
     ? 0

@@ -20,7 +20,9 @@ env:
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "Left before it ships.*"
+- tapOn: "Left before it ships.*"
+- tapOn:
+    id: "message-bar-more"
 - tapOn: "Later"
 - assertVisible: "Tomorrow, .*"
 - takeScreenshot: message-reminder-offer
@@ -38,7 +40,9 @@ env:
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "Left before it ships.*"
+- tapOn: "Left before it ships.*"
+- tapOn:
+    id: "message-bar-more"
 - tapOn: "Later"
 - assertVisible: "Just set aside"
 - assertVisible: "Remove from Later"

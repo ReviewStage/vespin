@@ -1,5 +1,5 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
-import type { KeepCollection, StoredKind } from "@repo/sync";
+import type { KeepCollection, RowsNow, StoredKind } from "@repo/sync";
 import { Context, Data, Effect, Option, Path, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import {
@@ -15,6 +15,7 @@ import { type CacheGenerations, generationDropped } from "./cache-generations.js
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import type { Parking } from "./kept-parking.js";
+import { keptRowsNow } from "./kept-rows-now.js";
 import {
   type KeptWords,
   type KeptWordsDatabase,
@@ -31,6 +32,8 @@ import {
   keptRowsStatements,
   META_ROWS,
   MIGRATED,
+  OUTBOX_COLUMNS,
+  outboxColumnsAdded,
   ROWS_OF_OTHER_KINDS,
   UNSIZED_HELD_READS_GONE,
   USER_VERSION,
@@ -99,9 +102,21 @@ export interface LocalDatabaseConnection {
   readonly close: () => void;
 }
 
+export interface KeptInTables {
+  readonly keep: (stored: StoredKind) => KeepCollection | undefined;
+  readonly rowsNow: RowsNow;
+}
+
+type OpenChatTables = (
+  collectionsFile: string | undefined,
+  uncarried: (cause: unknown) => Promise<void>,
+) => Promise<KeptInTables>;
+
 export interface AccountDatabase {
   readonly sql: AccountSql;
+  readonly chat?: OpenChatTables | undefined;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
+  readonly parking?: Parking | undefined;
   readonly close: () => Promise<void>;
 }
 
@@ -149,6 +164,7 @@ export const keepsInboxWords = (kept: KeptKinds) =>
 
 export interface AccountDatabaseDriver {
   readonly chosen: () => Promise<boolean>;
+  readonly replacesLocal?: true;
   readonly open: (file: string) => Promise<AccountDatabase>;
 }
 
@@ -168,7 +184,7 @@ export type { KeptWordsDatabase } from "./kept-words.js";
 
 export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
-  readonly readNow?: KeptReadNow | undefined;
+  readonly rowsNow?: RowsNow | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
   readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
@@ -222,13 +238,6 @@ export const filePlaced = Effect.fnUntraced(function* (file: string) {
     yield* fileSystem.writeFile(file, new Uint8Array(), { flag: "wx", mode: FILE_MODE });
   yield* fileSystem.chmod(file, FILE_MODE);
 });
-
-function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
-  const columns = connection.prepare("PRAGMA table_info(outbox)").all();
-
-  if (!columns.some((column) => column.name === "kept_at"))
-    connection.exec("ALTER TABLE outbox ADD COLUMN kept_at INTEGER;");
-}
 
 function unsizedHeldReadSized(connection: LocalDatabaseConnection): void {
   const columns = connection.prepare("PRAGMA table_info(held_read)").all();
@@ -286,7 +295,9 @@ function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void
 
     if (!migrated) {
       connection.exec(UNSIZED_HELD_READS_GONE);
-      outboxKeptAtAdded(connection);
+
+      for (const { sql } of outboxColumnsAdded(connection.prepare(OUTBOX_COLUMNS).all()))
+        connection.exec(sql);
       connection.exec(MIGRATED);
     }
 
@@ -475,7 +486,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
 
   return {
     keep,
-    readNow: opened.readNow,
+    rowsNow: opened.readNow === undefined ? undefined : keptRowsNow(opened.readNow),
     words: lazyWords?.words ?? keptWordsInMemory(),
     retired: retiredCollectionsDropped(opened.generations, accountId, RETIRED_STORED),
     settled: claimsSettled(opened.generations, accountId),
@@ -507,6 +518,17 @@ const awayFollowed = (away: AwayChanges, parking: Parking) =>
       }),
   );
 
+export function keptBesideTables(kept: KeptCollections, tables: KeptInTables): KeptCollections {
+  return {
+    ...kept,
+    keep: (stored) => tables.keep(stored) ?? kept.keep(stored),
+    rowsNow: (stored, window) =>
+      tables.keep(stored) === undefined
+        ? kept.rowsNow?.(stored, window)
+        : tables.rowsNow(stored, window),
+  };
+}
+
 export const followedAway = Effect.fnUntraced(function* (
   kept: KeptCollections,
   away?: AwayChanges,
@@ -522,6 +544,7 @@ export const followedAway = Effect.fnUntraced(function* (
 export const openKeptCollections = Effect.fn("host/openKeptCollections")(function* (
   stateRoot: string,
   accountId: string,
+  beside?: Parking,
 ): Effect.fn.Return<
   KeptCollections | undefined,
   LocalDatabaseFailed,
@@ -553,7 +576,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },
   );
 
-  return yield* followedAway(kept, away);
+  return yield* followedAway({ ...kept, parking: parkingOver([kept.parking, beside]) }, away);
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (

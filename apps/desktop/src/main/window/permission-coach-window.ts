@@ -1,11 +1,13 @@
 import type { RunMode } from "@repo/host";
 import { BrowserWindow, type Rectangle, type WebContents } from "electron";
 import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
+import { type ReportRendererGone, rendererGone, WINDOW_KIND } from "./renderer-gone";
 
 const CRASHES_REVIVED = 3;
 const REVIVE_AFTER_MS = 1000;
 
 export interface PermissionCoachOptions {
+  reportRendererGone: ReportRendererGone;
   runMode: RunMode;
   preloadPath: string;
   rendererHtmlPath: string;
@@ -96,8 +98,11 @@ export class PermissionCoachWindow {
 
       if (this.#wanted !== undefined) window.showInactive();
     });
-    window.webContents.on("render-process-gone", () => {
+    window.webContents.on("render-process-gone", (_event, details) => {
       if (window !== this.#window) return;
+      this.#options.reportRendererGone(
+        rendererGone(WINDOW_KIND.PERMISSION_COACH, window.webContents, details, this.#crashes),
+      );
       this.#drop();
       this.#crashes += 1;
 

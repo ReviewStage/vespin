@@ -17,14 +17,6 @@ env:
 - assertNotVisible: "Everyone in .*"
 - waitForAnimationToEnd
 - takeScreenshot: manager-sharing
-- tapOn: "Dean Stratakos"
-- tapOn: "Remove access"
-- extendedWaitUntil:
-    visible: "Leave Docs manager\\?"
-    timeout: 10000
-- waitForAnimationToEnd
-- takeScreenshot: manager-sharing-leave
-- tapOn: "Cancel"
 - tapOn: "Charles Pan"
 - tapOn: "Remove access"
 - extendedWaitUntil:
@@ -71,3 +63,11 @@ env:
     id: "manager-machines"
     enabled: true
 - takeScreenshot: manager-sharing-handed-over
+- tapOn: "Dean Stratakos"
+- tapOn: "Remove access"
+- extendedWaitUntil:
+    visible: "Leave Docs manager\\?"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-leave
+- tapOn: "Cancel"

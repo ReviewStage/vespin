@@ -63,6 +63,7 @@ const INDEXED_UNDRAWN = Duration.minutes(1);
 export interface StoredKind {
   readonly name: string;
   readonly version: number;
+  readonly readsFrom?: number;
 }
 
 type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["createIndex"]>[0];
@@ -283,6 +284,12 @@ export interface QueuedEntry {
   readonly key: string;
   readonly input: unknown;
   readonly laidAt: number;
+  readonly trace?: QueuedTrace | undefined;
+}
+
+export interface QueuedTrace {
+  readonly sentryTrace: string;
+  readonly baggage?: string | undefined;
 }
 
 export interface BesideChange<Row extends object, Change, Input, Answer> {
@@ -331,6 +338,10 @@ export interface OutboxStore {
   readonly added: (entry: QueuedEntry) => Effect.Effect<void>;
   readonly removed: (entry: QueuedEntry) => Effect.Effect<void>;
   readonly replaced: (entry: QueuedEntry) => Effect.Effect<void>;
+  readonly resumed?: <Answer>(
+    entry: QueuedEntry,
+    send: Effect.Effect<Answer>,
+  ) => Effect.Effect<Answer>;
 }
 
 export interface NewestRows<Field extends string = string> {
@@ -937,7 +948,7 @@ type KeptCursors = typeof keptCursorsSchema.Type;
 
 const decodeKeptCursors = Schema.decodeUnknownOption(keptCursorsSchema);
 
-const HELD_MARK = "held";
+export const HELD_MARK = "held";
 
 const heldKeysSchema = Schema.Record(
   Schema.String,
@@ -1592,10 +1603,10 @@ function stood<Row extends object, Change>(
           ? undefined
           : keptCursors(rows.synced, keptRead)[keptRead.workspace ?? NO_WORKSPACE];
 
-      const unrestorable =
-        rows.synced.kept &&
-        restoring !== undefined &&
-        heldKeys(rows.synced, restoring) === undefined;
+      const restorable =
+        rows.synced.kept && restoring !== undefined ? heldKeys(rows.synced, restoring) : undefined;
+
+      const unrestorable = rows.synced.kept && restoring !== undefined && restorable === undefined;
 
       const stored = unrestorable ? undefined : rows.synced.kept ? marked : load?.cursor;
 
@@ -1665,7 +1676,9 @@ function stood<Row extends object, Change>(
         },
         standing: () => rows.standing.map((write) => write.change),
         stored,
-        loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
+        loaded: rows.synced.kept
+          ? stored !== undefined || (restorable !== undefined && restorable.length > 0)
+          : load !== undefined,
         onDisk: rows.synced.kept,
         restored,
         accepted: Effect.suspend(rows.synced.accepted),

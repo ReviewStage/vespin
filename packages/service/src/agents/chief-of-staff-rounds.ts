@@ -1,12 +1,13 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   advanceBookedRound,
-  memberActiveSince,
   type RoundState,
   roundChangedSince,
   roundOfAgent,
   roundsDueBy,
 } from "@repo/database/models/chief-of-staff-rounds";
+import { memberActiveSince } from "@repo/database/models/presence-store";
 import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { isMorningRoundAt, ROUNDS_MODE, roundsDayOf } from "@repo/features/chief-of-staff-rounds";
@@ -92,7 +93,9 @@ const memberIdle = (round: RoundState, chief: Agent, now: number) => {
 
   return chief.createdAt > activeSince
     ? Effect.succeed(false)
-    : Effect.map(memberActiveSince(round.userId, activeSince), (active) => !active);
+    : Effect.flatMap(memberDb(round.userId), (db) =>
+        Effect.map(memberActiveSince(db, activeSince), (active) => !active),
+      );
 };
 
 const workMoved = (round: RoundState, chief: Agent) => {

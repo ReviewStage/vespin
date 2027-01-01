@@ -5,11 +5,11 @@ import {
   type DeviceMachine,
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
-import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { AccountDatabaseSchema, MemberDatabaseSchema } from "../core/member-database.js";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import type { AccountDatabase, DeviceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
@@ -17,9 +17,9 @@ import { jsonMerged } from "../preferences-json.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
-import { hostPairing } from "../schemas/host-pairing.js";
 import { runningTurnIds } from "./abandoned-turns.js";
 import { settleGoneDeviceAgentLaunches } from "./device-agent-store.js";
+import { withLatestBeat } from "./device-presence.js";
 import {
   awayOnceReturned,
   type DeviceRegistration,
@@ -47,15 +47,7 @@ const KeptSchema = Schema.Struct({ id: Schema.String });
 function listed(now: Date) {
   return and(
     isNull(device.removedAt),
-    or(
-      isNotNull(device.secretHash),
-      exists(
-        queryBuilder
-          .select({ id: hostPairing.id })
-          .from(hostPairing)
-          .where(and(eq(hostPairing.deviceId, device.id), gt(hostPairing.expiresAt, now))),
-      ),
-    ),
+    or(isNotNull(device.secretHash), gt(device.pairingExpiresAt, now)),
   );
 }
 
@@ -401,7 +393,11 @@ export function recordHostVersion(id: string, version: string): HostEffect<void>
 }
 
 export function hostsOf(db: MemberDatabase): HostEffect<readonly HostRow[]> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => findHosts({ db, now }));
+  return Effect.gen(function* () {
+    const hosts = yield* findHosts({ db, now: yield* DateTime.nowAsDate });
+
+    return yield* withLatestBeat(hosts.map((host) => ({ ...host, userId: db.userId })));
+  });
 }
 
 export function removeHost(db: AccountDatabase, id: string): HostEffect<string | undefined> {

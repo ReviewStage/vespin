@@ -6,6 +6,7 @@ import { useCardStyle } from "./card.js";
 import { LINE_SIGN, lineCount, lineCountInk } from "./line-counts.js";
 import type { LinkCardFacts } from "./link-card-model.js";
 import { NativeText as Text } from "./native-text.js";
+import { SELECTABLE_ID, WORDS_END } from "./selectable-ids.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, GLYPH_GAP, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -29,16 +30,18 @@ const styles = StyleSheet.create({
 export function LinkCard({
   mark,
   facts,
+  selectable,
   onOpen,
 }: {
   readonly mark: ReactNode;
   readonly facts: LinkCardFacts;
+  readonly selectable: boolean;
   readonly onOpen: (() => void) | undefined;
 }) {
   const colors = useColors();
   const card = useCardStyle();
   const large = useAccessibilitySize();
-  const { line, title, lines, heard } = facts;
+  const { key, line, title, lines, heard } = facts;
 
   return (
     <View
@@ -51,10 +54,11 @@ export function LinkCard({
       <View style={[styles.head, large ? styles.wrapped : null]}>
         {mark}
         <Text
+          nativeID={key === undefined ? undefined : SELECTABLE_ID.CARD_KEY}
           numberOfLines={large ? undefined : 1}
           style={[styles.small, large ? styles.whole : styles.about, { color: colors.TEXT_MUTED }]}
         >
-          {line}
+          {key === undefined ? line : `${key}${WORDS_END}${line.slice(key.length)}`}
         </Text>
         {lines === undefined ? null : (
           <Text style={styles.small}>
@@ -68,6 +72,7 @@ export function LinkCard({
         )}
       </View>
       <Text
+        nativeID={selectable ? SELECTABLE_ID.CARD : undefined}
         numberOfLines={large ? undefined : TITLE_LINES}
         style={[styles.title, { color: colors.TEXT }]}
       >
