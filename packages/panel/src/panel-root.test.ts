@@ -18,7 +18,8 @@ import { fakeActPort, fakeAppBridge } from "./testing/app-bridge.js";
 import { fakeAppPlatform } from "./testing/app-platform.js";
 import { signedInAs } from "./testing/app-state.js";
 import { liveStreams } from "./testing/live-streams.js";
-import { followAppState } from "./use-app-state.js";
+import { appStateQuery, followAppState } from "./use-app-state.js";
+import { useSessionReplay } from "./use-startup-work.js";
 
 const AGENT_ID = "agent-1";
 
@@ -154,49 +155,85 @@ test("a panel whose first document never arrived still draws", () => {
   expect(container.textContent).toBe("Drawn");
 });
 
-test("a panel that fails on its first draw is counted, and starts the client that sends the count", async () => {
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const told: unknown[] = [];
-  uninstallPlatform = fakeAppPlatform({
-    recordSurfaceEvent: (name, properties) => void told.push({ name, properties }),
-    applySessionReplay: ({ accountId }) => void told.push({ startedFor: accountId }),
-  });
-  fakeAppBridge({
-    requestAppState: () =>
-      Promise.resolve({
-        ...FIRST,
-        settings: appSettingsWire(settingsView({ usageData: true })),
-        sessionReplay: { permitted: true, halted: false, accountId: "user-dana" },
-      }),
-    onAppState: () => () => undefined,
-  });
-  const following = followAppState(queryClient);
-  stopFollowing = following.stop;
-  await following.written;
+test.each([
+  ["on its first draw", true, [{ permitted: true }]],
+  [
+    "as it draws usage data turned off",
+    false,
+    [
+      { permitted: true, workspaceId: "workspace-1" },
+      { permitted: false, workspaceId: "workspace-1" },
+    ],
+  ],
+])(
+  "a panel that fails %s is counted under the usage data setting as it stands",
+  async (_, firstDraw, applied) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const told: unknown[] = [];
+    uninstallPlatform = fakeAppPlatform({
+      recordSurfaceEvent: (name, properties) => void told.push({ name, properties }),
+      applySessionReplay: ({ permitted, workspaceId }) =>
+        void told.push({ permitted, ...(workspaceId ? { workspaceId } : undefined) }),
+    });
 
-  function Surface(): null {
-    throw new Error("/Users/dana/secret.ts could not be read");
-  }
+    const sharing = (usageData: boolean) => ({
+      ...FIRST,
+      run: { ...FIRST.run, packaged: true },
+      settings: appSettingsWire(settingsView({ usageData })),
+      sessionReplay: {
+        permitted: true,
+        halted: false,
+        accountId: firstDraw ? "user-first" : "user-dana",
+      },
+    });
 
-  const container = document.createElement("div");
-  root = createRoot(container);
-  act(() =>
-    root?.render(
-      createElement(PanelRoot, {
-        failure: "The panel failed.",
-        onReload: () => undefined,
-        taskList: following.taskList,
-        children: createElement(Surface),
-      }),
-    ),
-  );
+    fakeAppBridge({
+      requestAppState: () => Promise.resolve(sharing(true)),
+      onAppState: () => () => undefined,
+    });
+    const following = followAppState(queryClient);
+    stopFollowing = following.stop;
+    await following.written;
 
-  expect(container.textContent).toContain("The panel failed.");
-  expect(told).toEqual([
-    {
-      name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
-      properties: { surface: "panel", recovered: false },
-    },
-    { startedFor: "user-dana" },
-  ]);
-});
+    function Surface({ broken }: { readonly broken: boolean }): null {
+      const { run, sessionReplay } = sharing(true);
+      useSessionReplay(run, sessionReplay, true, "workspace-1");
+
+      if (broken) throw new Error("/Users/dana/secret.ts could not be read");
+
+      return null;
+    }
+
+    const container = document.createElement("div");
+    const opened = createRoot(container);
+    root = opened;
+
+    const draw = (broken: boolean) =>
+      act(() =>
+        opened.render(
+          createElement(PanelRoot, {
+            failure: "The panel failed.",
+            onReload: () => undefined,
+            taskList: following.taskList,
+            children: createElement(Surface, { broken }),
+          }),
+        ),
+      );
+
+    if (!firstDraw) {
+      draw(false);
+      act(() => void queryClient.setQueryData(appStateQuery.queryKey, sharing(false)));
+    }
+
+    draw(true);
+
+    expect(container.textContent).toContain("The panel failed.");
+    expect(told).toEqual([
+      ...applied,
+      {
+        name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
+        properties: { surface: "panel", recovered: false },
+      },
+    ]);
+  },
+);

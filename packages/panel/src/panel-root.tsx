@@ -8,14 +8,14 @@ import { appPlatform } from "./app-platform.js";
 import { PanelHostData } from "./host-data.js";
 import { queryClient } from "./query-client.js";
 import { appStateIn } from "./use-app-state.js";
-import { startSessionReplay } from "./use-startup-work.js";
+import { applyStandingReplay } from "./use-startup-work.js";
 
 function countFailure(): void {
+  applyStandingReplay(appStateIn(queryClient));
   appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.APP_ERROR_BOUNDARY, {
     surface: PRODUCT_SURFACE.PANEL,
     recovered: false,
   });
-  startSessionReplay(appStateIn(queryClient));
 }
 
 export function PanelRoot({

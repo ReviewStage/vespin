@@ -2,7 +2,7 @@ import type { AppState, AppStateSnapshot } from "@repo/host/app-state";
 import { sessionReplayBootstrap, sharesUsageData } from "@repo/host/app-state";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { useEffect, useRef } from "react";
-import { type AppPlatform, appPlatform } from "./app-platform.js";
+import { appPlatform } from "./app-platform.js";
 import { usePrefetchEditorBundle } from "./bundle-loader.js";
 import {
   prefetchAgentPlaces,
@@ -15,19 +15,23 @@ import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
 import type { SessionReplayWord } from "./session-replay.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "./use-when-idle.js";
 
-let replayStartedOn: AppPlatform | undefined;
+let lastApplied: SessionReplayWord | undefined;
 
 function applyReplay(word: SessionReplayWord): void {
-  const platform = appPlatform();
-  replayStartedOn = platform;
-  platform.applySessionReplay(word);
+  lastApplied = word;
+  appPlatform().applySessionReplay(word);
 }
 
-export function startSessionReplay(state: AppStateSnapshot | undefined): void {
-  if (state === undefined || replayStartedOn === appPlatform()) return;
-  const usageData = sharesUsageData(state);
+export function applyStandingReplay(state: AppStateSnapshot | undefined): void {
+  const usageData = state && sharesUsageData(state);
 
-  if (usageData !== undefined) applyReplay(sessionReplayBootstrap(state, usageData));
+  if (state === undefined || usageData === undefined) return;
+  const word = sessionReplayBootstrap(state, usageData);
+
+  const workspaceId =
+    lastApplied?.accountId === word.accountId ? lastApplied?.workspaceId : undefined;
+
+  applyReplay({ ...word, ...(workspaceId ? { workspaceId } : undefined) });
 }
 
 export function useSessionReplay(
