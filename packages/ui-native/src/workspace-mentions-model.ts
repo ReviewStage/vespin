@@ -6,6 +6,7 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { machineOnlineWords, machineWhose } from "@repo/features/machine-card-model";
+import { machineName } from "@repo/features/machine-name";
 import { readerLast } from "@repo/features/member-order";
 import { MENTION_FROM } from "@repo/features/mention-kind";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
@@ -223,6 +224,8 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
 
   const heard = new Map<string, string>();
 
+  const listed = (reads.machines ?? []).map(({ id, name }) => ({ deviceId: id, name }));
+
   const machines = (reads.machines ?? []).map((machine) => {
     const owner = reads.members.find((member) => member.userId === machine.userId);
 
@@ -237,11 +240,24 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
       `${machineWhose(machine, { isThis: false, yours: owner?.you === true, owner: owner?.name })}, ${machineOnlineWords(machine.online)}`,
     );
 
+    const twinned = listed.some(
+      ({ deviceId, name }) => deviceId !== machine.id && name === machine.name,
+    );
+
     return {
       id: machine.id,
-      name: machine.name,
+      name: machineName(
+        {
+          deviceId: machine.id,
+          name: machine.name,
+          owner: twinned && owner?.you === false ? owner : undefined,
+        },
+        listed,
+        undefined,
+      ),
+      written: machine.name,
       ownerId: machine.userId,
-      terms: [owner?.name, DEVICE_PLATFORM_NAME[machine.platform]].filter(
+      terms: [machine.name, owner?.name, DEVICE_PLATFORM_NAME[machine.platform]].filter(
         (term) => term !== undefined,
       ),
     };
