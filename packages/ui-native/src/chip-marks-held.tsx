@@ -1,8 +1,9 @@
 import type { Entity } from "@repo/features/entity-kind";
 import { Equal } from "effect";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
-import type { ChipMark, ChipMarkOf } from "./chip-mark-model.js";
+import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
 import { type HeldValue, heldValue, useHeldValue } from "./held-value.js";
+import { isById } from "./picture-ref-model.js";
 
 const NO_MARKS: ChipMarkOf = () => undefined;
 
@@ -28,11 +29,17 @@ export function useChipMarkOf(): ChipMarkOf {
   return useHeldValue(useContext(ChipMarksContext));
 }
 
+function drawnBy(mark: ChipMark | undefined) {
+  return mark?.kind === CHIP_MARK.APP_ICON && isById(mark.icon)
+    ? { ...mark, icon: { pictureId: mark.icon.pictureId } }
+    : mark;
+}
+
 function markKeeper(): (built: ChipMark | undefined) => ChipMark | undefined {
   let kept: ChipMark | undefined;
 
   return (built) => {
-    if (!Equal.equals(kept, built)) kept = built;
+    if (!Equal.equals(drawnBy(kept), drawnBy(built))) kept = built;
 
     return kept;
   };

@@ -148,7 +148,7 @@ it("carries a move through a provider that adds to the marks around it", () => {
   expect(renders.get("bystander")).toBe(1);
 });
 
-it("settles on a mark whose picture is built anew on every lookup", () => {
+it("redraws a mark whose picture is built anew on every lookup only when the picture moves", () => {
   const withIcon = (pictureId: string): ChipMarksHeld => ({
     ...HELD,
     macAppIcon: () => ({ pictureId, peek: () => undefined }),
@@ -158,6 +158,10 @@ it("settles on a mark whose picture is built anew on every lookup", () => {
     root = create(marked(withIcon("icon-1")));
   });
   expect(drawn.get(MAC_APP)).toMatchObject({ icon: { pictureId: "icon-1" } });
+
+  act(() => root?.update(marked({ ...withIcon("icon-1"), taskStatus: () => TASK_STATUS.DONE })));
+  expect(renders.get(TASK.kind)).toBe(2);
+  expect(renders.get(MAC_APP.kind)).toBe(1);
 
   act(() => root?.update(marked(withIcon("icon-2"))));
   expect(drawn.get(MAC_APP)).toMatchObject({ icon: { pictureId: "icon-2" } });
