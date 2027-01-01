@@ -489,7 +489,7 @@ export const sqliteTold: SqliteTold = {
   disk: sqliteReports.disk,
 };
 
-export function reportShownFailure(report: ShownFailureReport): void {
+export function traceShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);
 }
 

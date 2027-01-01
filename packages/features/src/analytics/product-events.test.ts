@@ -528,6 +528,51 @@ test("a failed panel, a lost host, and a stuck panel travel as a surface, a reco
   }
 });
 
+test("a retried failure and a shown one travel only their listed words, screen template and build", () => {
+  const context = {
+    [PRODUCT_EVENT_PROPERTY.SCREEN]: "/tasks/[id]",
+    [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+  };
+
+  const boundary = { [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.HOST, ...context };
+
+  const shown = {
+    [PRODUCT_EVENT_PROPERTY.FAILURE_SURFACE]: "act",
+    [PRODUCT_EVENT_PROPERTY.FAILURE_KIND]: "unexpected",
+    [PRODUCT_EVENT_PROPERTY.FAILURE_CODE]: "network",
+    ...context,
+  };
+
+  const personal = { message: "Cannot read https://example.com/acme?token=abc", stack: "at acme" };
+
+  for (const [name, properties] of [
+    [PRODUCT_EVENT.APP_ERROR_BOUNDARY, { ...boundary, recovered: false }],
+    [PRODUCT_EVENT.APP_ERROR_RETRY, { ...boundary, recovered: true }],
+    [PRODUCT_EVENT.FAILURE_SHOWN, shown],
+  ] as const) {
+    assert.deepEqual(
+      productEventFromWire({ name, at: AT, properties: { ...properties, ...personal } }),
+      { name, at: AT, properties },
+    );
+  }
+
+  for (const property of [
+    PRODUCT_EVENT_PROPERTY.FAILURE_SURFACE,
+    PRODUCT_EVENT_PROPERTY.FAILURE_KIND,
+    PRODUCT_EVENT_PROPERTY.FAILURE_CODE,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+  ]) {
+    assert.equal(
+      productEventFromWire({
+        name: PRODUCT_EVENT.FAILURE_SHOWN,
+        at: AT,
+        properties: { ...shown, [property]: personal.message },
+      }),
+      undefined,
+    );
+  }
+});
+
 test("a launch's load travels its held thread and its one-by-one reads as counts and times on rungs, never raw, and nothing else", () => {
   assert.equal(productLoadCount(0), 0);
   assert.equal(productLoadCount(2), 1);

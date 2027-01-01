@@ -26,6 +26,7 @@ import {
 import { AppState } from "react-native";
 import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
+import { failureCounts } from "../failure-reports.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -263,7 +264,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         shown: () => {
           reportHostFailure(cause);
 
-          if (live) setStanding({ failed: true });
+          if (!live) return;
+          failureCounts.hostFailed();
+          setStanding({ failed: true });
         },
         retried: () => {
           if (live) setAttempt((count) => count + 1);
@@ -306,6 +309,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         if (live) {
           noteHostStood();
+          failureCounts.hostStood();
           setStanding((held) =>
             held !== undefined && "failed" in held
               ? held
@@ -343,7 +347,14 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   if (standing === undefined) return null;
 
   if ("failed" in standing) {
-    return <HostFailedScreen onRetry={() => setAttempt((count) => count + 1)} />;
+    return (
+      <HostFailedScreen
+        onRetry={() => {
+          failureCounts.hostRetried();
+          setAttempt((count) => count + 1);
+        }}
+      />
+    );
   }
 
   return (
