@@ -1326,7 +1326,6 @@ private struct OpensOnRow<Content: View>: View {
         .onChange(of: ready, initial: true) {
           guard ready, !opened else { return }
           opened = true
-          // The row joins the form in the same update that makes it ready, so the list can find it only once that update ends.
           DispatchQueue.main.async { list.scrollTo(row, anchor: .center) }
         }
     }
