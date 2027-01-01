@@ -21,6 +21,8 @@ import {
   PRODUCT_LOAD_WINDOW,
   PRODUCT_MENTION_KIND,
   PRODUCT_MENTION_SOURCE,
+  PRODUCT_NETWORK_TRANSITION,
+  PRODUCT_NETWORK_TYPE,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
   PRODUCT_PAGE_VERSION,
@@ -583,6 +585,49 @@ test("a switch travels its closed kind, outcome, duration rung, and build, never
   ]) {
     assert.equal(
       productEventFromWire({ ...ended, properties: { ...ended.properties, ...refused } }),
+      undefined,
+    );
+  }
+});
+
+test("a network transition travels its closed kind, types, rungs, and build, never a network's name, address, or carrier", () => {
+  const online = {
+    name: PRODUCT_EVENT.NETWORK_TRANSITION,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION]: PRODUCT_NETWORK_TRANSITION.ONLINE,
+      [PRODUCT_EVENT_PROPERTY.NETWORK_FROM]: PRODUCT_NETWORK_TYPE.NONE,
+      [PRODUCT_EVENT_PROPERTY.NETWORK_TO]: PRODUCT_NETWORK_TYPE.WIFI,
+      [PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS]: 60,
+      [PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS]: 2000,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+    },
+  };
+
+  const naming = {
+    ssid: "Home Network",
+    bssid: "aa:bb:cc:dd:ee:ff",
+    ipAddress: "192.0.2.14",
+    subnet: "255.255.255.0",
+    carrier: "Example Mobile",
+    url: "wss://relay.test/live",
+  };
+
+  assert.deepEqual(productEventFromWire(online), online);
+  assert.deepEqual(
+    productEventFromWire({ ...online, properties: { ...online.properties, ...naming } }),
+    online,
+  );
+
+  for (const refused of [
+    { [PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION]: "flap" },
+    { [PRODUCT_EVENT_PROPERTY.NETWORK_FROM]: naming.carrier },
+    { [PRODUCT_EVENT_PROPERTY.NETWORK_TO]: naming.ssid },
+    { [PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS]: 72.4 },
+    { [PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS]: 2312.5 },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...online, properties: { ...online.properties, ...refused } }),
       undefined,
     );
   }
