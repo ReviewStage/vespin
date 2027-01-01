@@ -603,3 +603,41 @@ tags: [inbox]
       id: "composer-field"
     timeout: 10000
 - assertVisible: "Details"
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-asks
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/catch-up?item=81e2a425-6d9f-4ab7-92df-00000000004d"
+- extendedWaitUntil:
+    visible: "3 earlier messages"
+    timeout: 30000
+- tapOn: "3 earlier messages"
+- extendedWaitUntil:
+    visible: "The digest's layout is ready.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- scrollUntilVisible:
+    element: "The new layout"
+    direction: UP
+    timeout: 10000
+- assertVisible: "The layout today"
+- assertVisible: ".*replaced this with a newer question.*"
+- takeScreenshot: catch-up-replaced-ask-pictures
+- scrollUntilVisible:
+    element: "Two subject lines fit the digest.*"
+    direction: UP
+    timeout: 10000
+- assertNotVisible: "Your week in Acme"
+- tapOn: "2 options, none picked"
+- extendedWaitUntil:
+    visible: "Your week in Acme"
+    timeout: 10000
+- takeScreenshot: catch-up-resolved-ask-unfolded
