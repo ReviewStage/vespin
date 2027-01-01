@@ -38,17 +38,21 @@ DROP TRIGGER IF EXISTS "app_sync_write" ON "personal_workspace";
 --> statement-breakpoint
 DROP FUNCTION IF EXISTS "app_sync_personal_workspace"();
 --> statement-breakpoint
-ALTER TABLE "organization" ADD COLUMN "personal_user_id" text;
+ALTER TABLE "organization" ADD COLUMN IF NOT EXISTS "personal_user_id" text;
 --> statement-breakpoint
 UPDATE "organization" SET "personal_user_id" = "personal_workspace"."user_id"
 FROM "personal_workspace"
-WHERE "personal_workspace"."organization_id" = "organization"."id";
+WHERE "personal_workspace"."organization_id" = "organization"."id" AND "organization"."personal_user_id" IS NULL;
+--> statement-breakpoint
+ALTER TABLE "organization" DROP CONSTRAINT IF EXISTS "organization_personal_user_id_key";
 --> statement-breakpoint
 ALTER TABLE "organization" ADD CONSTRAINT "organization_personal_user_id_key" UNIQUE("personal_user_id");
 --> statement-breakpoint
+ALTER TABLE "organization" DROP CONSTRAINT IF EXISTS "organization_personal_user_id_user_id_fkey";
+--> statement-breakpoint
 ALTER TABLE "organization" ADD CONSTRAINT "organization_personal_user_id_user_id_fkey" FOREIGN KEY ("personal_user_id") REFERENCES "user"("id") ON DELETE SET NULL;
 --> statement-breakpoint
-CREATE FUNCTION organization_personal_user_copy() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION organization_personal_user_copy() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   UPDATE "organization" SET "personal_user_id" = NEW."user_id"
   WHERE "id" = NEW."organization_id" AND "personal_user_id" IS NULL
@@ -60,7 +64,7 @@ EXCEPTION WHEN unique_violation THEN
 END
 $$;
 --> statement-breakpoint
-CREATE TRIGGER organization_personal_user_copy AFTER INSERT ON "personal_workspace" FOR EACH ROW EXECUTE FUNCTION organization_personal_user_copy();
+CREATE OR REPLACE TRIGGER organization_personal_user_copy AFTER INSERT ON "personal_workspace" FOR EACH ROW EXECUTE FUNCTION organization_personal_user_copy();
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION home_workspace_of(p_user_id text, p_except text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $$
   SELECT m.organization_id
@@ -80,6 +84,7 @@ DECLARE
 	sync_topic jsonb;
 	sync_batch text := '';
 	sync_txid text := pg_current_xact_id()::text;
+	sync_keys jsonb := '[]';
 BEGIN
 	IF TG_OP <> 'INSERT' THEN
 		sync_topics := sync_topics || jsonb_build_array(jsonb_build_array('workspace', OLD."id"::text), jsonb_build_array('account', OLD."personal_user_id"::text));
@@ -87,6 +92,16 @@ BEGIN
 	IF TG_OP <> 'DELETE' THEN
 		sync_topics := sync_topics || jsonb_build_array(jsonb_build_array('workspace', NEW."id"::text), jsonb_build_array('account', NEW."personal_user_id"::text));
 	END IF;
+	IF TG_OP <> 'INSERT' THEN
+		sync_keys := sync_keys || jsonb_build_array(jsonb_build_object('id', OLD."id"));
+	END IF;
+	IF TG_OP <> 'DELETE' THEN
+		sync_keys := sync_keys || jsonb_build_array(jsonb_build_object('id', NEW."id"));
+	END IF;
+	INSERT INTO "sync_log" ("txid", "table_name", "key", "topics") SELECT
+		pg_current_xact_id()::text::bigint, 'organization',
+		(SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_keys)),
+		coalesce((SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL), '[]');
 	FOR sync_topic IN
 		SELECT DISTINCT "value" FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL ORDER BY "value"
 	LOOP
@@ -105,6 +120,6 @@ $app_sync$;
 --> statement-breakpoint
 CREATE TRIGGER "app_sync_write" AFTER INSERT OR DELETE ON "organization" FOR EACH ROW EXECUTE FUNCTION "app_sync_organization"();
 --> statement-breakpoint
-CREATE TRIGGER "app_sync_update" AFTER UPDATE ON "organization" FOR EACH ROW WHEN (OLD."id" IS DISTINCT FROM NEW."id" OR OLD."name" IS DISTINCT FROM NEW."name" OR OLD."slug" IS DISTINCT FROM NEW."slug" OR OLD."logo" IS DISTINCT FROM NEW."logo" OR OLD."created_at" IS DISTINCT FROM NEW."created_at" OR OLD."metadata" IS DISTINCT FROM NEW."metadata" OR OLD."personal_user_id" IS DISTINCT FROM NEW."personal_user_id") EXECUTE FUNCTION "app_sync_organization"();
+CREATE TRIGGER "app_sync_update" AFTER UPDATE ON "organization" FOR EACH ROW WHEN (OLD."id" IS DISTINCT FROM NEW."id" OR OLD."name" IS DISTINCT FROM NEW."name" OR OLD."slug" IS DISTINCT FROM NEW."slug" OR OLD."logo" IS DISTINCT FROM NEW."logo" OR OLD."created_at" IS DISTINCT FROM NEW."created_at" OR OLD."metadata" IS DISTINCT FROM NEW."metadata" OR OLD."settings" IS DISTINCT FROM NEW."settings" OR OLD."personal_user_id" IS DISTINCT FROM NEW."personal_user_id") EXECUTE FUNCTION "app_sync_organization"();
 --> statement-breakpoint
 SET LOCAL statement_timeout TO DEFAULT;
