@@ -350,11 +350,17 @@ test("only Vespin's API is sent trace headers", async () => {
   };
 
   const api = `${location.origin}/api/tasks`;
-  const proxied = `${location.origin}/k7x2/e`;
+  const relative = "/api/tasks";
+  const proxied = "/k7x2/e";
   const thirdParty = `https://third-party.test/?from=${location.origin}/api/`;
 
-  for (const url of [api, proxied, thirdParty]) asks(url);
+  for (const url of [api, relative, proxied, thirdParty]) asks(url);
   headerSet.mockRestore();
 
-  expect(Object.fromEntries(sent)).toEqual({ [api]: true, [proxied]: false, [thirdParty]: false });
+  expect(Object.fromEntries(sent)).toEqual({
+    [api]: true,
+    [relative]: true,
+    [proxied]: false,
+    [thirdParty]: false,
+  });
 });

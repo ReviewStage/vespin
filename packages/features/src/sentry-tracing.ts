@@ -16,7 +16,7 @@ export function sentryTracesRequest(url: string): boolean {
 }
 
 export function apiTracePropagationTargets(origin: string): RegExp[] {
-  return [new RegExp(`^${escapePattern(origin)}/api/`, "u")];
+  return [new RegExp(`^${escapePattern(origin)}/api(?=/)`, "u")];
 }
 
 export const SENTRY_SEND_SPAN = {

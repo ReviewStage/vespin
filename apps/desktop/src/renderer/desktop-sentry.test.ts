@@ -50,8 +50,8 @@ test("only Vespin's API is sent trace headers", async () => {
 
   const api = "https://vespin.dev/api/tasks";
   const proxied = "https://vespin.dev/k7x2/e";
-  const lookalike = "https://vespin.dev.third-party.test/api/";
-  const thirdParty = "https://third-party.test/?from=https://vespin.dev/api/";
+  const lookalike = "https://vespin.dev.third-party.test/api/tasks";
+  const thirdParty = "https://third-party.test/?from=https://vespin.dev/api/tasks";
 
   for (const url of [api, proxied, lookalike, thirdParty]) await fetch(url);
 
