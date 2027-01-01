@@ -1035,6 +1035,40 @@ it.effect("drafts of two transcripts landing in turn neither read nor write the 
   }),
 );
 
+it.effect("older turns paged in while a reply streams stay drawn, and are kept as it settles", () =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.turn(AGENT, TURN_STATUS.RUNNING);
+    read.serve(AGENT, [...rowsOf(1, 150), grown(151)]);
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    const open = yield* kept.drawing(AGENT);
+    yield* open.until((rows) => rows.length === 100);
+
+    const release = read.holdPages();
+    const paging = yield* Effect.forkChild(olderUntilSettled(kept.turns.older));
+    yield* TestClock.adjust("1 second");
+    read.edit(AGENT, 151);
+    yield* TestClock.adjust("1 second");
+    yield* release;
+    assert.equal(yield* Fiber.join(paging), OLDER_PAGE.DONE);
+    assert.deepEqual(read.pages, ["52", "52", "2", "1"]);
+    yield* open.until((rows) => rows.length === 151);
+
+    read.edit(AGENT, 151);
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual(yield* kept.held, ids(AGENT, 1, 150));
+
+    read.serve(AGENT, [...rowsOf(1, 150), settledAt(151), windowRow(AGENT, 152)]);
+    read.edit(AGENT, 151);
+    read.turn(AGENT, TURN_STATUS.SETTLED);
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual(yield* open.until(reaches("agent-a-152")), ids(AGENT, 1, 152));
+    assert.deepEqual(yield* kept.held, ids(AGENT, 1, 152));
+    yield* open.stop;
+    yield* kept.close;
+  }),
+);
+
 it.effect.each([
   {
     lands: "a draft that lands within a frame of the last draws as the frame ends",
