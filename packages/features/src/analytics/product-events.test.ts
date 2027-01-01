@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
 import {
+  PRODUCT_CONTROL,
   PRODUCT_EVENT,
   PRODUCT_EVENT_PROPERTY,
   PRODUCT_EXPERIMENT,
@@ -38,6 +39,7 @@ import {
   productOpenMilliseconds,
   productResumeCounted,
   productReturnHeld,
+  productScreen,
   productUptimeSeconds,
 } from "./product-events.js";
 
@@ -601,6 +603,45 @@ test("a tap's lag may add the update it ran and its time since launch on a rung,
     productEventFromWire(tap({ [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 10_800 })),
     undefined,
   );
+});
+
+test("a tap's lag, its paint, and a menu say where by route template and control, never an id or words", () => {
+  const where = {
+    [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]/thread/[root]",
+    [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.THREAD,
+    [PRODUCT_EVENT_PROPERTY.CONTROL]: PRODUCT_CONTROL.ROW,
+  };
+
+  const events = [
+    { name: PRODUCT_EVENT.TAP_LAG, properties: { [PRODUCT_EVENT_PROPERTY.LAG_MS]: 16 } },
+    { name: PRODUCT_EVENT.TAP_PAINT, properties: { [PRODUCT_EVENT_PROPERTY.PAINT_MS]: 50 } },
+    { name: PRODUCT_EVENT.MENU_SHOWN, properties: { [PRODUCT_EVENT_PROPERTY.MENU_MS]: 300 } },
+  ];
+
+  for (const { name, properties } of events) {
+    const tagged = (added: Readonly<Record<string, string>>) => ({
+      name,
+      at: AT,
+      properties: { ...properties, ...where, ...added },
+    });
+
+    assert.deepEqual(productEventFromWire(tagged({})), tagged({}));
+
+    for (const screen of ["/agents/4b1c6f0e-2f0a", "/tasks/Ship it", "tasks"]) {
+      assert.equal(productScreen(screen), undefined);
+      assert.equal(
+        productEventFromWire(tagged({ [PRODUCT_EVENT_PROPERTY.SCREEN]: screen })),
+        undefined,
+      );
+    }
+
+    assert.equal(
+      productEventFromWire(tagged({ [PRODUCT_EVENT_PROPERTY.CONTROL]: "Send to Ada" })),
+      undefined,
+    );
+  }
+
+  assert.equal(productScreen("/"), "/");
 });
 
 test("a page's open travels its waits on rungs with its kind and order, never which page or the raw time", () => {

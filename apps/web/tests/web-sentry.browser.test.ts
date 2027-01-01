@@ -7,7 +7,7 @@ import {
 } from "@repo/features/shown-failure";
 import { PANEL_SPAN } from "@repo/panel/panel-spans";
 import { reportUnexpected } from "@repo/runtime/effect";
-import { getClient, lastEventId } from "@sentry/browser";
+import { getClient, lastEventId, type Span, spanToJSON, startInactiveSpan } from "@sentry/browser";
 import { Effect } from "effect";
 import { afterEach, expect, test, vi } from "vitest";
 import { startWebSentry } from "../src/app/web-sentry";
@@ -29,7 +29,63 @@ vi.stubGlobal("requestIdleCallback", (work: () => void) => {
   return 0;
 });
 
-const { captureException, errorReporting, reportShownFailure } = startWebSentry(BUILD);
+type ReportFrame = (startTime: number) => void;
+
+const frameObservers: ReportFrame[] = [];
+
+vi.stubGlobal(
+  "PerformanceObserver",
+  class extends PerformanceObserver {
+    readonly #callback: PerformanceObserverCallback;
+
+    constructor(callback: PerformanceObserverCallback) {
+      super(callback);
+      this.#callback = callback;
+    }
+
+    override observe(options?: PerformanceObserverInit): void {
+      if (options?.type !== "long-animation-frame") {
+        super.observe(options);
+
+        return;
+      }
+
+      frameObservers.push((startTime) => {
+        const frame = {
+          name: "long-animation-frame",
+          entryType: "long-animation-frame",
+          startTime,
+          duration: 150,
+          blockingDuration: 100,
+          renderStart: 0,
+          styleAndLayoutStart: 0,
+          scripts: [
+            {
+              duration: 140,
+              forcedStyleAndLayoutDuration: 0,
+              invoker: "FrameRequestCallback",
+              invokerType: "user-callback",
+              sourceURL: `${location.origin}/assets/app.js?member=never-sent`,
+              sourceFunctionName: "",
+              sourceCharPosition: -1,
+            },
+          ],
+          toJSON: () => ({}),
+        };
+
+        const entries = () => [frame];
+        this.#callback(
+          { getEntries: entries, getEntriesByName: entries, getEntriesByType: entries },
+          this,
+        );
+      });
+    }
+  },
+);
+
+const { captureException, errorReporting, recordSpan, reportShownFailure } = startWebSentry(BUILD);
+
+await vi.waitFor(() => expect(getClient()).toBeDefined());
 
 vi.unstubAllGlobals();
 
@@ -61,6 +117,50 @@ test("an error thrown in a browser extension's script is not reported, and one i
 
   await vi.waitFor(() => expect(sent).toContain("page"));
   expect(sent).toEqual(["page"]);
+});
+
+test("a long frame in the tab is measured, and named by the panel span and the interaction it overlapped", async () => {
+  await vi.waitFor(() => expect(getClient()).toBeDefined());
+  const client = getClient();
+  const measured: unknown[] = [];
+  const ended = new Map<unknown, Span>();
+  client?.on("processMetric", ({ name, unit, attributes }) => {
+    measured.push({ name, unit, platform: attributes?.platform });
+  });
+  client?.on("spanEnd", (span) => {
+    ended.set(spanToJSON(span).attributes["sentry.op"], span);
+  });
+
+  const endedAt = Date.now();
+  const startedAt = endedAt - 150;
+
+  for (const report of frameObservers) report(performance.now() - 150);
+
+  recordSpan({ name: PANEL_SPAN.SURFACE_OPEN, startedAt, endedAt, attributes: () => ({}) });
+  await vi.waitFor(() => expect(ended.has("ui.panel")).toBe(true));
+  startInactiveSpan({
+    name: "fixture",
+    op: "ui.interaction.click",
+    startTime: new Date(startedAt),
+    parentSpan: null,
+    forceTransaction: true,
+  }).end(new Date(endedAt));
+
+  for (const op of ["ui.panel", "ui.interaction.click"]) {
+    const span = ended.get(op);
+    expect(span && spanToJSON(span).attributes).toMatchObject({
+      "long_frames.count": 1,
+      "long_frames.script.invoker_type": "user-callback",
+      "long_frames.script.url": `${location.origin}/assets/app.js`,
+    });
+  }
+
+  for (const name of [
+    "ui.long_animation_frame.duration_ms",
+    "ui.long_animation_frame.blocking_ms",
+  ]) {
+    expect(measured).toContainEqual({ name, unit: "millisecond", platform: "web" });
+  }
 });
 
 test("Sentry starts only once the tab is idle, and sends what was reported before", async () => {

@@ -54,6 +54,7 @@ import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
+import { ShownScreenKeeper } from "../../shown-screen-keeper.js";
 import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
 import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
@@ -338,6 +339,7 @@ export default function GuardedScreens() {
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
       <InboxWidgetKeeper signedIn={signedIn} />
+      <ShownScreenKeeper />
       <SessionReplayKeeper />
     </>
   );
