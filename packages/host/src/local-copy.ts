@@ -24,11 +24,12 @@ import {
   keepsKind,
   type LocalDatabaseFailed,
 } from "./local-database.js";
-import type {
-  LocalDrafts,
-  LocalQueueReadFailed,
-  LocalQueues,
-  LocalRefused,
+import {
+  type LocalDrafts,
+  type LocalQueueReadFailed,
+  type LocalQueues,
+  type LocalRefused,
+  resumedInTrace,
 } from "./local-queues.js";
 
 export type { LocalQueues } from "./local-queues.js";
@@ -243,6 +244,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
       replaced: (entry: QueuedEntry) => opened?.outbox?.replaced(entry) ?? Effect.void,
+      resumed: resumedInTrace,
     },
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,

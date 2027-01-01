@@ -5,8 +5,11 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
   LIVE_ACTIVITY_TOKEN,
+  listLiveActivityPhones,
+  recordLiveActivityRefreshDue,
   registerLiveActivityToken,
 } from "@repo/database/models/live-activity-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
@@ -14,7 +17,6 @@ import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/p
 import { updateTaskCommitted } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import { liveActivity } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -54,7 +56,9 @@ import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "../agents/session-sandboxes.js";
 import { unparsedWire } from "../core.js";
-import { dueCheckListener } from "../due-checks/due-checks.js";
+import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
+import { DueCheckRegistry, dueCheckListener } from "../due-checks/due-checks.js";
 import { remindAsMember } from "../inbox/inbox-procedures.js";
 import { taskChangeSettled } from "../tasks/task-change.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
@@ -99,10 +103,48 @@ const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox 
 const person = (userId: string) =>
   `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId }, { workspace: "acme", repository: null })})`;
 
-const timedLayer = Layer.provideMerge(
-  dueCheckListener,
-  Layer.mergeAll(noNetwork, memorySandbox().layer),
-);
+const followedDueChecks = () => {
+  const published = new Set<number>();
+  const handled = new Set<number>();
+
+  const registry = Layer.succeed(DueCheckRegistry, {
+    ...DUE_CHECK_HANDLERS,
+    [DUE_CHECK_KIND.LIVE_ACTIVITY]: {
+      ...liveActivityDueCheck,
+      handle: (userId, dueAt) =>
+        liveActivityDueCheck.handle(userId, dueAt).pipe(
+          Effect.tap((answer) =>
+            Effect.sync(() => {
+              if (answer.outcome === DUE_CHECK_OUTCOME.MOVED) published.add(answer.dueAt);
+            }),
+          ),
+          Effect.ensuring(Effect.sync(() => handled.add(dueAt))),
+        ),
+    },
+  });
+
+  const listener = Layer.effect(
+    DueCheckListener,
+    Effect.map(DueCheckListener, ({ heard }) => ({
+      heard: (check: DueCheck) => {
+        if (check.kind === DUE_CHECK_KIND.LIVE_ACTIVITY) published.add(check.dueAt);
+
+        return heard(check);
+      },
+    })),
+  ).pipe(Layer.provide(dueCheckListener));
+
+  const passed = (duration: Duration.Duration) =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust(duration);
+      const now = yield* Clock.currentTimeMillis;
+
+      do yield* TestClock.withLive(Effect.sleep(Duration.millis(5)));
+      while ([...published].some((dueAt) => dueAt <= now && !handled.has(dueAt)));
+    });
+
+  return { layer: Layer.mergeAll(registry, listener), passed };
+};
 
 const openUser = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -409,6 +451,8 @@ it.layer(getTestDB())("a member's live activity", (it) => {
 
     const started = [APNS_LIVE_ACTIVITY_EVENT.START, "First name", APNS_PRIORITY.IMMEDIATE];
 
+    const { layer, passed } = followedDueChecks();
+
     return Effect.gen(function* () {
       const owner = yield* openUser;
       const { phone } = yield* phoneOf(owner);
@@ -421,21 +465,25 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         token(),
       );
 
-      yield* TestClock.adjust(Duration.seconds(10));
+      yield* passed(Duration.seconds(10));
       yield* (yield* Database)
         .update(agentTable)
         .set({ title: "New name" })
         .where(eq(agentTable.id, agentId));
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-      yield* TestClock.adjust(Duration.seconds(19));
+      yield* passed(Duration.seconds(19));
       assert.deepEqual(pushes(), [started]);
 
-      yield* TestClock.adjust(Duration.seconds(1));
+      yield* passed(Duration.seconds(1));
       assert.deepEqual(pushes(), [
         started,
         [APNS_LIVE_ACTIVITY_EVENT.UPDATE, "New name", APNS_PRIORITY.CONSERVE_POWER],
       ]);
-    }).pipe(Effect.provide(Layer.provideMerge(timedLayer, sender.layer)));
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(layer, Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      ),
+    );
   });
 
   it.effect(
@@ -491,6 +539,8 @@ it.layer(getTestDB())("a member's live activity", (it) => {
     let delivery: ApnsDelivery = APNS_DELIVERY.DELIVERED;
     const sender = recordingApnsSender(() => delivery);
 
+    const { layer, passed } = followedDueChecks();
+
     return Effect.gen(function* () {
       const owner = yield* openUser;
       const { phone } = yield* phoneOf(owner);
@@ -506,20 +556,17 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       delivery = APNS_DELIVERY.FAILED;
 
       const refreshedLater = Effect.andThen(
-        TestClock.adjust(Duration.seconds(45)),
+        passed(Duration.seconds(45)),
         refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE),
       );
 
       for (let refresh = 0; refresh < 12; refresh += 1) yield* refreshedLater;
       const lastMinute = activityPushes(sender.sent).length;
-      yield* TestClock.adjust(Duration.minutes(1));
+      yield* passed(Duration.minutes(1));
       assert.equal(activityPushes(sender.sent).length - lastMinute, 1);
     }).pipe(
       Effect.provide(
-        Layer.provideMerge(
-          dueCheckListener,
-          Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
-        ),
+        Layer.provideMerge(layer, Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
       ),
     );
   });
@@ -544,6 +591,8 @@ it.layer(getTestDB())("a member's live activity", (it) => {
             return [running, waiting];
           });
 
+      const { layer, passed } = followedDueChecks();
+
       return Effect.gen(function* () {
         const owner = yield* openUser;
         yield* phoneOf(owner);
@@ -551,12 +600,12 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
         assert.deepEqual(widgetCounts(), [[1, 0]]);
 
-        yield* TestClock.adjust(Duration.minutes(2));
+        yield* passed(Duration.minutes(2));
         const second = yield* runningAgent(owner, "Second agent");
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
         assert.deepEqual(widgetCounts(), [[1, 0]]);
 
-        yield* TestClock.adjust(Duration.minutes(2));
+        yield* passed(Duration.minutes(2));
         yield* openInboxItem(owner, first.workspaceId, null, first.agentId, false);
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ASKED);
         assert.deepEqual(widgetCounts(), [[1, 0]]);
@@ -568,13 +617,13 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           [2, 1],
         ]);
 
-        yield* TestClock.adjust(Duration.minutes(1));
+        yield* passed(Duration.minutes(1));
         yield* second.settle;
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-        yield* TestClock.adjust(Duration.subtract(Duration.minutes(19), Duration.seconds(1)));
+        yield* passed(Duration.subtract(Duration.minutes(19), Duration.seconds(1)));
         assert.equal(widgetCounts().length, 2);
 
-        yield* TestClock.adjust(Duration.seconds(1));
+        yield* passed(Duration.seconds(1));
         assert.deepEqual(widgetCounts(), [
           [1, 0],
           [2, 1],
@@ -582,10 +631,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         ]);
       }).pipe(
         Effect.provide(
-          Layer.provideMerge(
-            dueCheckListener,
-            Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
-          ),
+          Layer.provideMerge(layer, Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
         ),
       );
     },
@@ -624,6 +670,8 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           return [aps.event, aps["content-state"]?.waiting];
         });
 
+      const { layer, passed } = followedDueChecks();
+
       return Effect.gen(function* () {
         const owner = yield* openUser;
         const { phone } = yield* phoneOf(owner);
@@ -637,7 +685,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           token(),
         );
 
-        yield* TestClock.adjust(Duration.minutes(1));
+        yield* passed(Duration.minutes(1));
 
         const snoozedUntil =
           (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
@@ -648,7 +696,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
         ]);
 
-        yield* TestClock.adjust(Duration.hours(1));
+        yield* passed(Duration.hours(1));
         assert.deepEqual(waitingShown(), [
           [APNS_LIVE_ACTIVITY_EVENT.START, 1],
           [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
@@ -656,10 +704,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         ]);
       }).pipe(
         Effect.provide(
-          Layer.provideMerge(
-            dueCheckListener,
-            Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
-          ),
+          Layer.provideMerge(layer, Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
         ),
       );
     },
@@ -679,6 +724,8 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           : Effect.as(changed, APNS_DELIVERY.DELIVERED);
       });
 
+      const { layer, passed } = followedDueChecks();
+
       return Effect.gen(function* () {
         const owner = yield* openUser;
         const { phone } = yield* phoneOf(owner);
@@ -691,18 +738,23 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           token(),
         );
 
-        yield* TestClock.adjust(Duration.minutes(1));
+        yield* passed(Duration.minutes(1));
         const second = yield* runningAgent(owner, "Second agent");
 
         meanwhile = Effect.gen(function* () {
           yield* second.settle;
           yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
           const later = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
-          yield* (yield* Database).update(liveActivity).set({ refreshDueAt: new Date(later) });
+          const [standing] = yield* listLiveActivityPhones(owner);
+          assert.ok(standing);
+          yield* recordLiveActivityRefreshDue(owner, standing.pushDeviceId, {
+            read: standing.refreshDueAt,
+            dueAt: new Date(later),
+          });
         }).pipe(Effect.orDie);
 
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-        yield* TestClock.adjust(Duration.seconds(1));
+        yield* passed(Duration.seconds(1));
 
         assert.deepEqual(
           shownOn(sender.sent, (state) => state.running),
@@ -712,7 +764,11 @@ it.layer(getTestDB())("a member's live activity", (it) => {
             [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 1],
           ],
         );
-      }).pipe(Effect.provide(Layer.provideMerge(timedLayer, sender.layer)));
+      }).pipe(
+        Effect.provide(
+          Layer.provideMerge(layer, Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+        ),
+      );
     },
   );
 

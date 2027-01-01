@@ -9,6 +9,7 @@ import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
+import { holdPush } from "@repo/database/models/held-push-store";
 import {
   completeLaterItem,
   putLaterItem,
@@ -26,15 +27,18 @@ import {
   registerPushDevice,
   setPushDeviceNotify,
 } from "@repo/database/models/push-device-store";
-import { markThreadRead } from "@repo/database/models/thread-reads";
+import { markTargetRead } from "@repo/database/models/read-state";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
   storeWriter,
 } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { laterItem } from "@repo/database/schemas/later-item";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -45,7 +49,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -71,9 +74,10 @@ import {
   TURN_STATUS,
 } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import {
   HOST_VM_AWAY_DETAIL,
   hostAwayDetail,
@@ -324,11 +328,17 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       yield* TestClock.adjust(Duration.minutes(1));
       yield* stampPresence(userId);
 
+      const stampedAt = yield* Clock.currentTimeMillis;
+
       yield* TestClock.adjust(Duration.minutes(1));
+      assert.deepEqual(
+        yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis),
+        dueCheckMoved(stampedAt + PRESENCE.WINDOW_MS),
+      );
       assert.equal(sender.sent.length, 0);
 
       yield* TestClock.adjust(Duration.minutes(1));
-      assert.equal(sender.sent.length, 1);
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(sender.sent.length, 1)));
     }).pipe(
       Effect.provide(dueCheckListener),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
@@ -359,12 +369,16 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       const unread = yield* said;
       const read = yield* said;
       const now = yield* DateTime.nowAsDate;
-      yield* markAgentRead(userId, read.agentId, now);
+      yield* markAgentRead(yield* memberDb(userId), read.agentId, now);
       const teammate = yield* memberAwayPhone;
-      yield* markAgentRead(teammate, unread.agentId, now);
-      yield* markThreadRead(
-        teammate,
-        { agentId: unread.agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: unread.chatId },
+      yield* markAgentRead(yield* memberDb(teammate), unread.agentId, now);
+      yield* markTargetRead(
+        yield* memberDb(teammate),
+        {
+          agentId: unread.agentId,
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+          threadId: unread.chatId,
+        },
         now,
       );
       expect(sender.sent).toEqual([]);
@@ -375,6 +389,93 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       expect(sender.sent.map(({ payload }) => [payload.agentId, payload.chatId])).toEqual([
         [unread.agentId, unread.chatId],
       ]);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect("is not sent once its thread, reminder, message, or agent is deleted", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+      const db = yield* memberDb(userId);
+      const manager = yield* openManagerAgent(userId, workspaceId);
+      yield* stampPresence(userId);
+
+      const heldOfEach = Effect.gen(function* () {
+        const { id: taskId } = yield* createTask(userId, {
+          name: "Relay",
+          organizationId: workspaceId,
+        });
+
+        const itemId = yield* openInboxItem(userId, workspaceId, taskId, manager.id, true);
+        const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+        const now = yield* DateTime.nowAsDate;
+        const later = yield* putLaterItem(db, messageSubject(messageId), now);
+        yield* Database.use((rows) =>
+          rows.update(laterItem).set({ notifiedAt: now }).where(eq(laterItem.id, later.id)),
+        );
+        const teller = yield* openManagerAgent(userId, workspaceId);
+        const { chatId } = yield* chatMessageOf(userId, teller.id);
+        const failed = yield* failedTurnOf(userId);
+        const failedAgent = yield* readAgentOfConversation(userId, failed.conversationId);
+        const agentId = Option.getOrThrow(failedAgent).id;
+
+        for (const subject of [
+          { itemId },
+          { laterItemId: later.id },
+          { agentId: teller.id, turnId: chatId },
+          { agentId, turnId: failed.turnId },
+        ]) {
+          yield* holdPush(db, subject);
+        }
+
+        return { itemId, laterItemId: later.id, chatId, tellerId: teller.id, agentId };
+      });
+
+      const standing = yield* heldOfEach;
+      const deleted = yield* heldOfEach;
+
+      yield* Database.use((rows) => rows.delete(inboxItem).where(eq(inboxItem.id, deleted.itemId)));
+      yield* Database.use((rows) =>
+        rows.delete(laterItem).where(eq(laterItem.id, deleted.laterItemId)),
+      );
+      yield* Database.use((rows) =>
+        rows.delete(agentTable).where(inArray(agentTable.id, [deleted.tellerId, deleted.agentId])),
+      );
+
+      yield* TestClock.adjust(Duration.minutes(3));
+      yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis);
+
+      expect(new Set(sender.sent.map(({ collapseId }) => collapseId))).toEqual(
+        new Set([standing.itemId, standing.laterItemId, standing.chatId, standing.agentId]),
+      );
+      expect(sender.sent).toHaveLength(4);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect("is neither sent nor cleared by another member's check", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const other = yield* memberAwayPhone;
+      yield* stampPresence(userId);
+      yield* pushedFor(yield* failedTurnOf(userId));
+      yield* TestClock.adjust(Duration.minutes(3));
+      const now = yield* Clock.currentTimeMillis;
+
+      assert.deepEqual(yield* heldPushDueCheck.handle(other, now), DUE_CHECK_SETTLED);
+      expect(sender.sent).toEqual([]);
+
+      assert.deepEqual(yield* heldPushDueCheck.handle(userId, now), DUE_CHECK_ACTED);
+      expect(sender.sent).toHaveLength(1);
     }).pipe(
       Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),

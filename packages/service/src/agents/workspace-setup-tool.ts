@@ -50,7 +50,6 @@ import { listCustomMcpServersAnswer } from "../custom-mcp/custom-mcp-servers.js"
 import { resolvesPublicly } from "../custom-mcp/public-fetch.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
-import { pinRepository, readRepositoryPins } from "../github/repository-pins.js";
 import {
   listWorkspaceRepositories,
   setWorkspaceAppRepository,
@@ -131,8 +130,8 @@ const SETUP_INPUT = Schema.Struct({
       "remove (id). environment: list, add (posts a card to Settings, since a value is a " +
       "secret), remove (id). mcp-servers: list, add (a card, as environment; name and url together " +
       "propose one server), remove (id). " +
-      "mcp-clients: list, remove (id). repositories: list, add (id) pins one, remove (id) " +
-      "unpins it, change (id, checked) chooses whether the GitHub App's agents reach it. " +
+      "mcp-clients: list, remove (id). repositories: list, change (id, checked) chooses " +
+      "whether the GitHub App's agents reach it. " +
       "token-repositories: list, add (id), remove (id): what a classic token may push to.",
   ),
   id: Schema.optionalKey(
@@ -600,10 +599,7 @@ function listed(
         return yield* mcpClientsRead(yield* memberDb(userId), yield* serverUrl);
       });
     case S.REPOSITORIES:
-      return Effect.all({
-        repositories: listWorkspaceRepositories(db, workspaceId),
-        pinned: Effect.map(readRepositoryPins(db), ({ pins }) => pins),
-      });
+      return Effect.all({ repositories: listWorkspaceRepositories(db, workspaceId) });
     case S.TOKEN_REPOSITORIES:
       return workspaceTokenRepositories(db, workspaceId);
     case S.WORKSPACE_PHOTO:
@@ -616,8 +612,6 @@ const UNAVAILABLE: HostedRefusal = { error: HOSTED_API_ERROR.UNAVAILABLE };
 const NOT_TAKEN: HostedRefusal = { error: HOSTED_API_ERROR.METHOD_NOT_ALLOWED };
 
 const DONE_WORDS = {
-  PINNED: "pinned",
-  NOT_PINNED: "not pinned",
   GRANTED: "granted to the App",
   NOT_GRANTED: "not granted to the App",
   ADDED: "added to the token",
@@ -695,31 +689,19 @@ function doneAtOnce(
     case S.SLACK_BOT:
       return slackChange(reach, action, input);
     case S.REPOSITORIES: {
-      if (input.id === undefined || !isRepositoryName(input.id)) return undefined;
-      const repository = input.id;
+      const { id: repository, checked } = input;
 
-      if (action === A.CHANGE) {
-        const { checked } = input;
-
-        return checked === undefined
-          ? undefined
-          : withDoneCard(setWorkspaceAppRepository(db, { workspaceId, repository, checked }), {
-              key: WORKSPACE_SETUP_KEY.APP_REPOSITORY,
-              title: input.id,
-              subject: input.id,
-              ...turned(checked, {
-                on: DONE_WORDS.GRANTED,
-                off: DONE_WORDS.NOT_GRANTED,
-              }),
-            });
-      }
-
-      return withDoneCard(pinRepository(db, repository, action === A.ADD), {
-        key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
-        title: input.id,
-        subject: input.id,
-        ...turned(action === A.ADD, { on: DONE_WORDS.PINNED, off: DONE_WORDS.NOT_PINNED }),
-      });
+      return repository === undefined ||
+        !isRepositoryName(repository) ||
+        action !== A.CHANGE ||
+        checked === undefined
+        ? undefined
+        : withDoneCard(setWorkspaceAppRepository(db, { workspaceId, repository, checked }), {
+            key: WORKSPACE_SETUP_KEY.APP_REPOSITORY,
+            title: repository,
+            subject: repository,
+            ...turned(checked, { on: DONE_WORDS.GRANTED, off: DONE_WORDS.NOT_GRANTED }),
+          });
     }
 
     case S.TOKEN_REPOSITORIES: {

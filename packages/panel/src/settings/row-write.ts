@@ -97,7 +97,7 @@ export function useSettledWrite<Value>(
   }, [release, write, stored]);
 }
 
-export function refusalToast<Answer>(
+function refusalToast<Answer>(
   refused: (answer: Answer) => string | undefined,
 ): (answer: Answer | undefined, error: Error | null) => void {
   return (answer, error) => {

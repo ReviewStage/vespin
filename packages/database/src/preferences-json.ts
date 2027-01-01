@@ -10,7 +10,13 @@ import {
   SOUND_WHEN_LIST,
   WORKING_STYLE_LIST,
 } from "@repo/settings";
-import { SANDBOX_VCPU_SIZES, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  COMMAND_PREFIX,
+  SANDBOX_VCPU_SIZES,
+  type WireValue,
+  WireValueSchema,
+  wireUuidSchema,
+} from "@repo/wire";
 import { COMPLETION_SOUNDS } from "@repo/wire/app-settings";
 import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -38,9 +44,27 @@ const agentChoiceFields = {
   updatedAt: strictOnWrite(Schema.DateFromString),
 };
 
-const viewChoicesByKey = entriesOf(
-  Schema.Struct({ value: WireValueSchema, updatedAt: Schema.DateFromString }),
-);
+export const StoredViewChoiceSchema = Schema.Struct({
+  id: Schema.String,
+  value: WireValueSchema,
+  updatedAt: Schema.DateFromString,
+});
+
+const viewChoicesByKey = entriesOf(StoredViewChoiceSchema);
+
+const StoredAllowedCommandSchema = Schema.Struct({
+  id: wireUuidSchema,
+  prefix: Schema.Array(Schema.String).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(COMMAND_PREFIX.MAX_TOKENS),
+  ),
+  agentId: Schema.NullOr(wireUuidSchema),
+  createdAt: Schema.DateFromString,
+});
+
+export type StoredAllowedCommand = typeof StoredAllowedCommandSchema.Type;
+
+export const StoredAllowedCommandsSchema = Schema.Array(StoredAllowedCommandSchema);
 
 export const UserPreferencesSchema = Schema.Struct({
   ...agentChoiceFields,
@@ -79,6 +103,7 @@ export const UserPreferencesSchema = Schema.Struct({
   slackNotifications: strictOnWrite(Schema.Boolean),
   runsOnMachine: strictOnWrite(Schema.Literals(Object.values(AGENT_MACHINE))),
   runsOnDeviceId: strictOnWrite(Schema.NullOr(Schema.String)),
+  allowedCommands: strictOnWrite(StoredAllowedCommandsSchema),
   viewChoices: strictOnWrite(
     Schema.Struct({
       account: strictOnWrite(viewChoicesByKey),
@@ -86,6 +111,8 @@ export const UserPreferencesSchema = Schema.Struct({
     }),
   ),
 });
+
+export type UserPreferences = typeof UserPreferencesSchema.Type;
 
 export type UserPreferencesJson = typeof UserPreferencesSchema.Encoded;
 

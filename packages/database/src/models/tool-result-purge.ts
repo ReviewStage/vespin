@@ -1,14 +1,15 @@
 import { keptPicturesOf } from "@repo/features/conversation-picture-wire";
 import { isRecord, type WireValue, WireValueSchema } from "@repo/wire";
-import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, arrayOverlaps, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable as agent } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
-import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
+import { claudeSessionSegment } from "../schemas/claude-session-segment.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { deletingCommentThreads, threadsOnPictures } from "./comment-thread-delete.js";
 import { holdsPart, partsOf } from "./message-parts.js";
 
 export interface ToolResultPurge {
@@ -146,16 +147,14 @@ const findMarkedConversations = SqlSchema.findAll({
   execute: ({ userId, workspaceId, marks }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ conversationId: claudeSessionEntries.conversationId })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .selectDistinct({ conversationId: claudeSessionSegment.conversationId })
+        .from(claudeSessionSegment)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionSegment.conversationId))
         .where(
           and(
             eq(conversations.userId, userId),
             outsideOtherWorkspaces(workspaceId),
-            or(
-              ...marks.map((mark) => sql`strpos(${claudeSessionEntries.entry}::text, ${mark}) > 0`),
-            ),
+            arrayOverlaps(claudeSessionSegment.mcpPrefixes, [...marks]),
           ),
         ),
     ),
@@ -167,19 +166,69 @@ const deleteSessions = SqlSchema.findAll({
   execute: ({ userId, conversationIds }) =>
     Database.use((db) =>
       db
-        .delete(claudeSessionEntries)
+        .delete(claudeSessionSegment)
         .where(
           and(
-            inArray(claudeSessionEntries.conversationId, conversationIds),
+            inArray(claudeSessionSegment.conversationId, conversationIds),
             sql`exists (select 1 from ${conversations} where ${and(
-              eq(conversations.id, claudeSessionEntries.conversationId),
+              eq(conversations.id, claudeSessionSegment.conversationId),
               eq(conversations.userId, userId),
             )})`,
           ),
         )
-        .returning({ conversationId: claudeSessionEntries.conversationId }),
+        .returning({ conversationId: claudeSessionSegment.conversationId }),
     ),
 });
+
+const formerEntriesStand = Effect.flatMap(SqlClient.SqlClient, (client) =>
+  Effect.map(
+    client<{ readonly standing: boolean }>`
+      select to_regclass('claude_session_entries') is not null as standing`,
+    (rows) => rows[0]?.standing === true,
+  ),
+);
+
+const findFormerConversations = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.UndefinedOr(Schema.String),
+    marks: Schema.Array(Schema.String),
+    conversationIds: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ conversationId: Schema.String }),
+  execute: ({ userId, workspaceId, marks, conversationIds }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ conversationId: conversations.id })
+        .from(conversations)
+        .innerJoin(
+          sql`claude_session_entries former`,
+          sql`former.conversation_id = ${conversations.id}`,
+        )
+        .where(
+          and(
+            eq(conversations.userId, userId),
+            or(
+              inArray(conversations.id, conversationIds),
+              and(
+                outsideOtherWorkspaces(workspaceId),
+                or(
+                  sql`false`,
+                  ...marks.map((mark) => sql`strpos(former.entry::text, ${mark}) > 0`),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ),
+});
+
+const deleteFormerEntries = (conversationIds: readonly string[]) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (client) => client`
+      delete from claude_session_entries where conversation_id in ${client.in(conversationIds)}`,
+  );
 
 const deletePictures = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -277,7 +326,10 @@ function purgeConversation(userId: string, purge: ToolResultPurge, conversationI
     const deleted =
       pictureIds.size === 0
         ? []
-        : yield* deletePictures({ userId, conversationId, ids: [...pictureIds] });
+        : yield* deletingCommentThreads(
+            threadsOnPictures([...pictureIds]),
+            deletePictures({ userId, conversationId, ids: [...pictureIds] }),
+          );
 
     return { parts, pictures: deleted.length };
   });
@@ -321,10 +373,26 @@ export function purgeToolResults(
 
     for (const row of marked) touched.add(row.conversationId);
 
-    const dropped =
-      touched.size === 0 ? [] : yield* deleteSessions({ userId, conversationIds: [...touched] });
+    const conversationIds = [...touched];
 
-    return { parts, pictures, sessions: new Set(dropped.map((row) => row.conversationId)).size };
+    const dropped = touched.size === 0 ? [] : yield* deleteSessions({ userId, conversationIds });
+
+    const former = (yield* formerEntriesStand)
+      ? yield* findFormerConversations({
+          userId,
+          workspaceId: purge.workspaceId,
+          marks: purge.sessionMarks,
+          conversationIds,
+        })
+      : [];
+
+    if (former.length > 0) {
+      yield* deleteFormerEntries(former.map((row) => row.conversationId));
+    }
+
+    const sessions = new Set([...dropped, ...former].map((row) => row.conversationId)).size;
+
+    return { parts, pictures, sessions };
   });
 
   return deletingAttachments(run);

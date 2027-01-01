@@ -82,6 +82,9 @@ you are changing.
 ## Database
 
 - Never call another service inside a transaction.
+- `device.last_seen_at` is when a host last came online or went away, not its
+  last beat. Beats are in Redis: read them through `device-presence.ts`, or
+  inside a transaction read `away_at`.
 - `LISTEN` needs `DATABASE_URL_UNPOOLED`. A pooler cannot hold one.
 - Give Previews a Redis of their own. Their database is a copy, so the ids in
   their keys are production's and would hold its locks and spend its limits.

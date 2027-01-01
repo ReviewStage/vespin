@@ -1,6 +1,7 @@
 import { LIVE_COUNT } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { heldParts } from "@repo/database/models/message-parts";
@@ -8,9 +9,7 @@ import { type MessageCursor, messageStandingNow } from "@repo/database/models/me
 import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
-import { agentQueue } from "@repo/database/schemas/agent-queue";
 import { oauthClient, user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { messagePart } from "@repo/database/schemas/message-part";
@@ -18,9 +17,8 @@ import { conversations, messages, standingLine, turns } from "@repo/database/sch
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
-  agentBootSync,
   agentMessageReactionSync,
-  agentQueueSync,
+  agentSync,
   conversationsSync,
   deviceAgentLineSync,
   messagesSync,
@@ -28,6 +26,7 @@ import {
   userSync,
   voiceCallSync,
 } from "@repo/database/sync/tables";
+import type { BootPhase } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import {
@@ -422,12 +421,11 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
 
   const queueRevision = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.queueRevision,
-    { ordered: false, columns: { revision: agentQueue.revision } },
-    () =>
+    { ordered: false, columns: { revision: agentTable.queueRevision } },
+    (selection) =>
       queryBuilder
-        .select({ revision: agentQueue.revision })
-        .from(agentQueue)
-        .innerJoin(agentTable, eq(agentTable.id, agentQueue.agentId))
+        .select(selection)
+        .from(agentTable)
         .where(
           and(
             eq(agentTable.conversationId, parentConversationId),
@@ -473,20 +471,20 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
     {
       ordered: false,
       columns: {
-        attempt: agentBootTable.attempt,
-        phase: agentBootTable.phase,
-        failure: agentBootTable.failure,
-        step: agentBootTable.step,
+        attempt: sql<number>`${AGENT_BOOT.ATTEMPT}`,
+        phase: sql<BootPhase>`${AGENT_BOOT.PHASE}`,
+        failure: AGENT_BOOT.FAILURE,
+        step: AGENT_BOOT.STEP,
       },
     },
     (selection) =>
       ownOrder(
         queryBuilder
           .select(selection)
-          .from(agentBootTable)
-          .innerJoin(agentTable, eq(agentTable.id, agentBootTable.agentId))
+          .from(agentTable)
           .where(
             and(
+              isNotNull(agentTable.bootState),
               eq(agentTable.conversationId, conversationId),
               ownedBy(agentTable.userId, userId),
               reached,
@@ -600,9 +598,8 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     conversationsSync,
     turnsSync,
     userSync,
-    agentQueueSync,
     deviceAgentLineSync,
-    agentBootSync,
+    agentSync,
     voiceCallSync,
     agentMessageReactionSync,
   ],

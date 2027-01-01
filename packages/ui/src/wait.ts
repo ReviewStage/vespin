@@ -1,6 +1,6 @@
 import type { Store } from "@tanstack/react-store";
 import { Clock, Context, Duration, Effect, Stream } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { effectServices, forkEffect } from "./ui-runtime.js";
 
 export type ForkEffect = (effect: Effect.Effect<void>) => () => void;
@@ -95,13 +95,4 @@ export function createRest<A>(span: Duration.Input, land: (subject: A) => void):
       interrupt = undefined;
     },
   };
-}
-
-export function useRest<A>(span: Duration.Input, land: (subject: A) => void): Rest<A> {
-  const landing = useRef(land);
-  landing.current = land;
-  const [rest] = useState(() => createRest<A>(span, (subject) => landing.current(subject)));
-  useEffect(() => rest.stop, [rest]);
-
-  return rest;
 }

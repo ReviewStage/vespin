@@ -421,8 +421,8 @@ export const proxiedGitHubCredential = /* @__PURE__ */ Effect.fn("web/proxiedGit
     const member = yield* repositoryMember(agent, repository).pipe(Effect.mapError(refusedBy));
 
     return member === undefined
-      ? yield* agentGitHubCredential(target, agent, GIT_CREDENTIAL_ACCESS.WRITE, repository)
-      : repositoryCredentialOf(yield* agentRepositoryToken(target, agent, repository));
+      ? yield* agentGitHubCredential(target, agent, level, repository)
+      : repositoryCredentialOf(yield* agentRepositoryToken(target, agent, repository, level));
   },
 );
 

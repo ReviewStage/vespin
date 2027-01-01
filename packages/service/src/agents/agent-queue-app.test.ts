@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { claimQueueHead, type QueuedMessageRow } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -13,6 +11,7 @@ import {
   leaveWorkspace,
   madeChiefOfStaffInPlace,
   openTaskAgent,
+  setAgentBoot,
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import {
@@ -355,18 +354,11 @@ it.layer(SUITE)("an agent's queue", (it) => {
 
         const before = agentSessions.sent.length;
         const now = yield* Clock.currentTimeMillis;
-        yield* (yield* Database)
-          .insert(agentBootTable)
-          .values({
-            agentId: agent.id,
-            phase: BOOT_PHASE.STARTING,
-            phaseAt: new Date(now),
-            deadlineAt: new Date(now + 60_000),
-          })
-          .onConflictDoUpdate({
-            target: agentBootTable.agentId,
-            set: { phase: BOOT_PHASE.STARTING },
-          });
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.STARTING,
+          phaseAt: new Date(now),
+          deadlineAt: new Date(now + 60_000),
+        });
 
         yield* sent("Open the pull request.");
         yield* sent("Also update the docs.");

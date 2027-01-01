@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { agentBootOf } from "@repo/database/models/agent-boot-store";
+import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import { latestTurnsOfReached, readAgent } from "@repo/database/models/agent-store";
 import {
   claimMachineCommands,
@@ -10,14 +12,26 @@ import {
 } from "@repo/database/models/machine-command-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { turns } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { agentAtWork } from "@repo/features/agent-status";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+  setAgentBoot,
+} from "@repo/database/testing";
+import { BOOT_BOUNDS, BOOT_PHASE, type BootPhase } from "@repo/features/agent-boot";
+import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
+import { agentAtWork, STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { MACHINE_COMMAND_KIND, type MachineCommand } from "@repo/features/machine-command-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   RUN_EVENT,
   RUN_TURN_ORIGIN,
@@ -26,8 +40,14 @@ import {
   TURN_STATUS,
   TURN_TRIGGER,
 } from "../../core.js";
-import { SESSION_CANCEL_OUTCOME } from "../sessions/agent-sessions.js";
-import { canceledTurn, statusOf } from "./stop.js";
+import { recordingSessions } from "../../testing/recording-sessions.js";
+import {
+  MACHINE_UP,
+  SESSION_CANCEL_OUTCOME,
+  SESSION_SEND_OUTCOME,
+} from "../sessions/agent-sessions.js";
+import { startBoot } from "./boot.js";
+import { canceledTurn, everyStopsForGood, statusOf, stoppedForGood } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SESSION_ID = "session-1";
@@ -195,6 +215,130 @@ it.layer(Layer.mergeAll(getTestDB(), memorySandbox().layer, UNREACHED))(
           expect(yield* claim(agent)).toEqual([]);
           expect(yield* machineCommandResult(other.userId, others)).toEqual(Option.none());
         }),
+    );
+  },
+);
+
+const startingAgent = (boot?: BootPhase) =>
+  Effect.gen(function* () {
+    const owner = yield* openAccount;
+    const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ prompt: "Fix the flaky test." })
+        .where(eq(agentTable.id, agentId)),
+    );
+    const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
+    yield* TestClock.setTime(agent.createdAt.getTime());
+
+    if (boot !== undefined) {
+      yield* setAgentBoot(agentId, {
+        phase: boot,
+        phaseAt: agent.createdAt,
+        deadlineAt: new Date(agent.createdAt.getTime() + BOOT_BOUNDS.DEADLINE_MS),
+      });
+    }
+
+    return agent;
+  });
+
+const firstLineOf = (userId: string) => ({
+  id: randomUUID(),
+  sendKey: randomUUID(),
+  text: "Fix the flaky test.",
+  attachments: [],
+  line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+});
+
+const bootPhaseOf = (agentId: string) =>
+  Effect.map(agentBootOf(agentId), (boot) => Option.getOrUndefined(boot)?.phase);
+
+it.layer(Layer.mergeAll(getTestDB(), memorySandbox().layer, UNREACHED))(
+  "a Stop on an agent still starting, with no turn yet",
+  (it) => {
+    it.effect.each([
+      { name: "its boot just begun", boot: BOOT_PHASE.STARTING, waited: 0 },
+      {
+        name: "its boot stuck past its deadline",
+        boot: BOOT_PHASE.STARTING,
+        waited: 2 * BOOT_BOUNDS.DEADLINE_MS,
+      },
+      { name: "its boot building", boot: BOOT_PHASE.BUILDING, waited: 0 },
+      { name: "its boot handing off", boot: BOOT_PHASE.HANDING_OFF, waited: 0 },
+      { name: "no boot, within the starting window", boot: undefined, waited: 0 },
+    ])("stops it for good with $name", ({ boot, waited }) =>
+      Effect.gen(function* () {
+        const agent = yield* startingAgent(boot);
+        yield* TestClock.adjust(waited);
+        expect(yield* statusOf(agent)).toBe(AGENT_STATUS.STARTING);
+
+        yield* stoppedForGood(writer, agent.userId, agent);
+
+        expect(yield* statusOf(agent)).toBe(AGENT_STATUS.CANCELED);
+        expect(yield* bootPhaseOf(agent.id)).toBe(BOOT_PHASE.READY);
+      }),
+    );
+
+    it.effect("leaves an agent that never booted failed once its starting window is over", () =>
+      Effect.gen(function* () {
+        const agent = yield* startingAgent();
+        yield* TestClock.adjust(STARTING_GRACE_MILLIS + 1);
+
+        yield* stoppedForGood(writer, agent.userId, agent);
+
+        expect(yield* statusOf(agent)).toBe(AGENT_STATUS.FAILED);
+        expect(yield* bootPhaseOf(agent.id)).toBeUndefined();
+      }),
+    );
+
+    it.effect("answers that it stopped, and lets its task be archived", () =>
+      Effect.gen(function* () {
+        const agent = yield* startingAgent(BOOT_PHASE.STARTING);
+
+        expect(yield* everyStopsForGood([agent])).toBe(true);
+        expect((yield* stopped(agent)).answer).toBe(true);
+        expect((yield* stopped(agent)).answer).toBe(false);
+      }),
+    );
+
+    it.effect.each([
+      { name: "before its boot begins", before: true },
+      { name: "while its machine comes up", before: false },
+    ])("stopped $name, the boot hands no line on and the line waits", ({ before }) =>
+      Effect.gen(function* () {
+        const agent = yield* startingAgent();
+
+        const services =
+          yield* Effect.context<Effect.Services<ReturnType<typeof stoppedForGood>>>();
+
+        const stop = stoppedForGood(writer, agent.userId, agent).pipe(
+          Effect.provideContext(services),
+          Effect.orDie,
+        );
+
+        const recorded = recordingSessions();
+
+        const sessions = {
+          ...recorded.sessions,
+          boot: () =>
+            Effect.succeed({
+              outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+              sessionId: SESSION_ID,
+              up: Effect.as(before ? Effect.void : stop, MACHINE_UP.READY),
+            } as const),
+        };
+
+        if (before) yield* stop;
+        yield* startBoot(sessions, agent, firstLineOf(agent.userId));
+
+        expect(recorded.sent).toEqual([]);
+        expect(yield* statusOf(agent)).toBe(AGENT_STATUS.CANCELED);
+        expect(yield* agentQueueNow(agent.id)).toMatchObject({
+          paused: { because: QUEUE_PAUSE.STOPPED },
+          messages: [{ text: "Fix the flaky test." }],
+        });
+      }),
     );
   },
 );

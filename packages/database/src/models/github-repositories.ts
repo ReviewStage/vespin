@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -10,8 +10,6 @@ import { automation } from "../schemas/automation.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
-import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
-import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
 import {
@@ -277,37 +275,6 @@ const relabelAutomations = SqlSchema.void({
     ),
 });
 
-const copyPins = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .insert(repositoryPin)
-        .select((qb) =>
-          qb
-            .select({
-              userId: repositoryPin.userId,
-              repository: sql<string>`${to}::text`.as("repository"),
-              pinnedAt: sql<Date>`min(${repositoryPin.pinnedAt})`.as("pinned_at"),
-            })
-            .from(repositoryPin)
-            .where(and(namedAs(repositoryPin.repository, from), ne(repositoryPin.repository, to)))
-            .groupBy(repositoryPin.userId),
-        )
-        .onConflictDoNothing(),
-    ),
-});
-
-const deleteRelabeledPins = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .delete(repositoryPin)
-        .where(and(namedAs(repositoryPin.repository, from), ne(repositoryPin.repository, to))),
-    ),
-});
-
 const copyReads = SqlSchema.void({
   Request: RelabelSchema,
   execute: ({ from, to }) =>
@@ -336,61 +303,6 @@ const deleteRelabeledReads = SqlSchema.void({
       db
         .delete(githubRepositoryRead)
         .where(eq(githubRepositoryRead.repository, from.toLowerCase())),
-    ),
-});
-
-const otherChapters = alias(pullRequestChapters, "other_chapters");
-
-const deleteDuplicateChapters = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db.delete(pullRequestChapters).where(
-        and(
-          namedAs(pullRequestChapters.repository, from),
-          ne(pullRequestChapters.repository, to),
-          sql`exists ${queryBuilder
-            .select({ one: otherChapters.id })
-            .from(otherChapters)
-            .where(
-              and(
-                eq(otherChapters.organizationId, pullRequestChapters.organizationId),
-                eq(otherChapters.pullRequestNumber, pullRequestChapters.pullRequestNumber),
-                eq(otherChapters.headSha, pullRequestChapters.headSha),
-                ne(otherChapters.id, pullRequestChapters.id),
-                or(
-                  eq(otherChapters.repository, to),
-                  and(
-                    namedAs(otherChapters.repository, from),
-                    or(
-                      lt(otherChapters.createdAt, pullRequestChapters.createdAt),
-                      and(
-                        eq(otherChapters.createdAt, pullRequestChapters.createdAt),
-                        lt(otherChapters.id, pullRequestChapters.id),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            )}`,
-        ),
-      ),
-    ),
-});
-
-const relabelChapters = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .update(pullRequestChapters)
-        .set({ repository: to })
-        .where(
-          and(
-            namedAs(pullRequestChapters.repository, from),
-            ne(pullRequestChapters.repository, to),
-          ),
-        ),
     ),
 });
 
@@ -540,8 +452,6 @@ function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
     yield* relabelAgentRepositories(move);
     yield* relabelAgentPullRequests(move);
     yield* relabelAutomations(move);
-    yield* copyPins(move);
-    yield* deleteRelabeledPins(move);
 
     if (move.from.toLowerCase() !== move.to.toLowerCase()) {
       yield* copyReads(move);
@@ -550,8 +460,6 @@ function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
       yield* relabelRunActions(move);
     }
 
-    yield* deleteDuplicateChapters(move);
-    yield* relabelChapters(move);
     yield* deleteDuplicateTokenRepositories(move);
     yield* relabelTokenRepositories(move);
     yield* deleteDuplicateUncheckedRepositories(move);

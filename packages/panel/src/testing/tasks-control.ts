@@ -401,7 +401,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     hostTaskId: set.activeTaskId,
     taskOnScreen: false,
     boundFor: set.activeTaskId,
-    onPointTask: () => {},
     listFailed: false,
     listRead: true,
     listStanding: standingOf(set.listRead ?? true, set.listFailed ?? false),

@@ -185,9 +185,9 @@ export function serveKeptStore(
         return undefined;
 
       case KEPT_STORE_CALL.OPENED: {
-        const [name] = request.args;
+        const [stored] = request.args;
 
-        await (await held()).opened(name);
+        await (await held()).opened(stored);
 
         return undefined;
       }

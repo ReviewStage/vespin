@@ -422,13 +422,6 @@ const WORKSPACE_SETUP_TOOL = "workspace_setup";
 const WORKSPACE_RESULTS: readonly SetupResult[] = [
   {
     kind: SETUP_RESULT.DONE,
-    key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
-    title: "stageinc/storefront",
-    subject: "stageinc/storefront",
-    change: { from: "not pinned", to: "pinned" },
-  },
-  {
-    kind: SETUP_RESULT.DONE,
     key: WORKSPACE_SETUP_KEY.SLACK_CHANNEL,
     title: "#deploys",
     subject: "C0DEPLOYS",

@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Logger, Predicate, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { isFinalRefusal, isSandboxLocked, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { ASK, bodyOf, hostedInstabox, json, LIFETIME, refusal } from "./instabox-transport-fake.js";
 import { sandboxProviderContract } from "./provider-contract.js";
 
@@ -94,6 +94,24 @@ it.effect.each([
         { retryable: true, retryAfterSeconds },
       );
     }),
+);
+
+it.effect("a machine Instabox locked refuses for good, even when it says to try again", () =>
+  Effect.gen(function* () {
+    const { provider, machines } = hostedInstabox(({ path }) =>
+      path.endsWith("/resume")
+        ? refusal(403, "forbidden", true, "machine is locked until 2027-01-02T00:00:00Z")
+        : undefined,
+    );
+
+    const { name } = yield* provider.create(ASK);
+    Object.assign(machines.get(name) ?? {}, { state: "suspended", operationId: null });
+
+    const failure = yield* Effect.flip(provider.start(name));
+
+    assert.isTrue(isSandboxLocked(failure));
+    assert.isTrue(isFinalRefusal(failure));
+  }),
 );
 
 it.effect("a create from a snapshot that no longer stands fails as SnapshotGone", () =>

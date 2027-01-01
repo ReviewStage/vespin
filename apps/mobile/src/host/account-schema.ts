@@ -19,25 +19,7 @@ export const META_TABLE = `CREATE TABLE IF NOT EXISTS meta (
 
 export const STORED_VERSIONS = "SELECT key, value FROM meta";
 
-const DURABLE_TABLES = `
-CREATE TABLE IF NOT EXISTS outbox (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL,
-  kept_at INTEGER,
-  trace_parent TEXT,
-  baggage TEXT
-);
-CREATE TABLE IF NOT EXISTS refused (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  entry TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS drafts (
-  task_id TEXT PRIMARY KEY,
-  taken_at INTEGER,
-  payload TEXT NOT NULL
-) WITHOUT ROWID;`;
+const HELD_READ_IN_ORDER = "CREATE INDEX IF NOT EXISTS idx_held_read_lru ON held_read (at)";
 
 const CURSORS_TABLE: CachedTable = {
   name: "sync_cursors",
@@ -199,7 +181,7 @@ END;`,
   },
   {
     name: "messages",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE messages (
   id TEXT PRIMARY KEY,
@@ -219,8 +201,8 @@ CREATE INDEX idx_msg_chat_top ON messages (agent_id, top_level, seq DESC, id DES
 CREATE INDEX idx_msg_chat_id ON messages (agent_id, chat_id, seq DESC, id DESC) WHERE chat_id IS NOT NULL;
 CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC, id DESC) WHERE thread_root IS NOT NULL;
 CREATE INDEX idx_msg_item ON messages (item_id, seq DESC, id DESC) WHERE item_id IS NOT NULL;
-CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, item_id) WHERE item_agent_id IS NOT NULL;
-CREATE INDEX idx_msg_unsequenced ON messages (seq, item_id) WHERE seq = ${UNSEQUENCED};
+CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, seq DESC, id DESC) WHERE item_agent_id IS NOT NULL;
+CREATE INDEX idx_msg_unsequenced ON messages (seq DESC, id DESC) WHERE seq = ${UNSEQUENCED} AND item_id IS NOT NULL;
 CREATE INDEX idx_msg_pinned ON messages (agent_id, seq DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT NULL;`,
   },
@@ -312,21 +294,6 @@ CREATE TABLE revisions (
   payload TEXT NOT NULL
 ) WITHOUT ROWID;`,
   },
-  {
-    name: "held_read",
-    version: 1,
-    create: `
-CREATE TABLE held_read (
-  read TEXT NOT NULL,
-  key TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  at INTEGER NOT NULL,
-  size INTEGER NOT NULL DEFAULT 0,
-  json TEXT NOT NULL,
-  PRIMARY KEY (read, key)
-) WITHOUT ROWID;
-CREATE INDEX idx_held_read_lru ON held_read (at);`,
-  },
 ];
 
 function recreated({ name, version, derived = [], create }: CachedTable): readonly SqlStatement[] {
@@ -348,7 +315,7 @@ export function schemaStatements(meta: readonly SqliteRow[]): readonly SqlStatem
     ({ name, version }) => stored.get(`${VERSION_KEY_PREFIX}${name}`) !== String(version),
   );
 
-  return [{ sql: DURABLE_TABLES }, ...stale.flatMap(recreated)];
+  return [{ sql: HELD_READ_IN_ORDER }, ...stale.flatMap(recreated)];
 }
 
 const ROW_KEY = {
@@ -364,7 +331,6 @@ const ROW_KEY = {
   comment_threads: "id",
   pages: "id",
   revisions: "id",
-  drafts: "task_id",
 } as const;
 
 export type AccountTable = keyof typeof ROW_KEY;

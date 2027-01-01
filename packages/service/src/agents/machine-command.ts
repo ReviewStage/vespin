@@ -1,19 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
-import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   claimMachineCommand,
   claimMachineCommands,
   machineCommandRecording,
   machineCommandResult,
   machineCommandsWaiting,
-  macListeningSince,
   markMachineListening,
   queueMachineCommand,
   withdrawMachineCommand,
 } from "@repo/database/models/machine-command-store";
+import { accountListening } from "@repo/database/models/machine-listeners";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -51,12 +50,9 @@ import {
 } from "./machine-routing.js";
 import { heardSlackTeammateOrUnread, SLACK_TEAMMATE } from "./slack-teammate-turn.js";
 
-const MACHINE_LISTENER_FRESH = Duration.millis(MACHINE_LISTENER_FRESH_MS);
-
 const MACHINE_COMMAND_SERVICE = {
   HOLD: Duration.seconds(20),
   POLL: Duration.millis(500),
-  LISTENER_FRESH: MACHINE_LISTENER_FRESH,
   CLAIM_WINDOW: Duration.seconds(60),
   ANSWER_GRACE: Duration.seconds(65),
 } as const;
@@ -226,15 +222,6 @@ export function machineCommandNotRun(reason: string): MachineCommandAnswer {
   return { status: MACHINE_COMMAND_STATUS.NOT_RUN, reason };
 }
 
-function macListening(userId: string): TaskStoreEffect<boolean> {
-  return Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    macListeningSince(
-      userId,
-      new Date(now - Duration.toMillis(MACHINE_COMMAND_SERVICE.LISTENER_FRESH)),
-    ),
-  );
-}
-
 function answered(result: MachineCommandResult): MachineCommandAnswer {
   if ("appIcon" in result) return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE);
 
@@ -283,7 +270,7 @@ export function askMacWithin(
   wait: Duration.Duration,
 ): Effect.Effect<Option.Option<MachineCommandResult>, never, DatabaseServices> {
   const run = Effect.gen(function* () {
-    if (!(yield* macListening(userId))) return Option.none();
+    if (!(yield* accountListening(yield* memberDb(userId)))) return Option.none();
 
     return yield* Effect.gen(function* () {
       if (!(yield* queueMachineCommand(userId, command))) return Option.none();

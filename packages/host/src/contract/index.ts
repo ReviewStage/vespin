@@ -11,7 +11,6 @@ import { AGENT_INBOX_ACTS, AGENT_INBOX_FOLLOWS, agentInboxActsContract } from ".
 import { AGENT_ACTS, AGENT_FOLLOWS, agentActsContract } from "./agents.js";
 import { AUTOMATION_ACTS, AUTOMATION_FOLLOWS, automationActsContract } from "./automations.js";
 import { browserLiveActsContract } from "./browser-live.js";
-import { CHAPTERS_ACTS, CHAPTERS_FOLLOWS, chaptersActsContract } from "./chapters.js";
 import { cliActsContract } from "./cli.js";
 import {
   INSTALLED_SKILL_ACTS,
@@ -65,8 +64,6 @@ export { AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./automations.js";
 
 export { ACT_ERROR, actRefusalFacts, actRefusalSentence } from "./base.js";
 
-export { CHAPTERS_ACTS, CHAPTERS_FOLLOWS } from "./chapters.js";
-
 export { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "./cli.js";
 
 export {
@@ -98,7 +95,6 @@ export {
   AGENT_INBOX_ACT_KIND,
   AUTOMATION_ACT_KIND,
   BROWSER_LIVE_ACT_KIND,
-  CHAPTERS_ACT_KIND,
   CLI_ACT_KIND,
   INSTALLED_SKILL_ACT_KIND,
   INTEGRATION_ACT_KIND,
@@ -184,8 +180,6 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof AGENT_FOLLOWS &
   typeof AUTOMATION_ACTS &
   typeof AUTOMATION_FOLLOWS &
-  typeof CHAPTERS_ACTS &
-  typeof CHAPTERS_FOLLOWS &
   typeof INSTALLED_SKILL_ACTS &
   typeof INSTALLED_SKILL_FOLLOWS &
   typeof INTEGRATION_ACTS &
@@ -222,8 +216,6 @@ export const HOST_ACTS: HostActs = {
   ...AGENT_FOLLOWS,
   ...AUTOMATION_ACTS,
   ...AUTOMATION_FOLLOWS,
-  ...CHAPTERS_ACTS,
-  ...CHAPTERS_FOLLOWS,
   ...INSTALLED_SKILL_ACTS,
   ...INSTALLED_SKILL_FOLLOWS,
   ...INTEGRATION_ACTS,
@@ -249,7 +241,6 @@ type ActContract = typeof accountActsContract &
   typeof agentInboxActsContract &
   typeof automationActsContract &
   typeof browserLiveActsContract &
-  typeof chaptersActsContract &
   typeof cliActsContract &
   typeof installedSkillActsContract &
   typeof integrationActsContract &
@@ -277,7 +268,6 @@ export const actContract: ActContract = {
   ...agentInboxActsContract,
   ...automationActsContract,
   ...browserLiveActsContract,
-  ...chaptersActsContract,
   ...cliActsContract,
   ...installedSkillActsContract,
   ...integrationActsContract,

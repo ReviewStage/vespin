@@ -62,6 +62,7 @@ export const conversations = pgTable(
     dispatchClaimedAt: timestamptz("dispatch_claimed_at"),
     dispatchLine: uuid("dispatch_line"),
     delegation: jsonb("delegation").$type<ConversationDelegation>(),
+    brokenSessions: text("broken_sessions").array().notNull().default([]),
   },
   (table) => [
     uniqueIndex("conversations_standing_main")
@@ -195,16 +196,4 @@ export const turns = pgTable(
         sql`${table.status} in (${sql.raw(TURN_UNFINISHED.map((status) => `'${status}'`).join(", "))})`,
       ),
   ],
-);
-
-export const dispatchWaiters = pgTable(
-  "dispatch_waiters",
-  {
-    place: bigint("place", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => conversations.id, { onDelete: "cascade" }),
-    seenAt: timestamptz("seen_at").notNull().defaultNow(),
-  },
-  (table) => [index("dispatch_waiters_conversation_place").on(table.conversationId, table.place)],
 );

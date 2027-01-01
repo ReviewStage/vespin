@@ -57,7 +57,13 @@ import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
 import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
-import { PictureSetProvider, useCopyWords, usePicturesView, usePictureView } from "./held-menu.js";
+import {
+  PictureSetProvider,
+  useCopyWords,
+  useKeptGroups,
+  usePicturesView,
+  usePictureView,
+} from "./held-menu.js";
 import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
 import {
   INLINE_CODE_PAD,
@@ -65,6 +71,7 @@ import {
   INLINE_CODE_SCALE,
   inlineCodeWords,
 } from "./inline-code-model.js";
+import { KEPT_KIND } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
 import { useLinkStanding } from "./link-standings.js";
@@ -111,6 +118,7 @@ import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { datePreview } from "./row-preview-model.js";
+import { SELECTABLE_ID, type SelectableId, WORDS_END } from "./selectable-ids.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -296,6 +304,7 @@ interface Drawing {
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
   readonly loneCards: boolean;
   readonly quoteHolder: LinkedMessageKey | undefined;
+  readonly selectableId: SelectableId | undefined;
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
@@ -486,6 +495,7 @@ function MentionChip({
           )}
           <ReplayPrivate style={styles.chipName}>
             <Text
+              nativeID={SELECTABLE_ID.WORDS}
               numberOfLines={1}
               style={{
                 flexShrink: 1,
@@ -518,6 +528,7 @@ function MentionCard({
       <LinkCard
         mark={lead(glyph)}
         facts={linkCardFacts(chip, { name, heard }, read)}
+        selectable={drawing.selectableId !== undefined}
         onOpen={onPress}
       />
     </ContextMenu>
@@ -553,6 +564,7 @@ function MessageBlock({
           words={words}
           look={MARKDOWN_LOOK.CONVERSATION}
           typed
+          quoted
           onOpenLink={openLink}
           width={drawing.lineWidth - CARD_SIZE.SIDES}
         />
@@ -585,58 +597,66 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
   const show = usePictureView(source == null ? source : pictureUri(source), name, drawn);
   const unread = source === null;
   const onPress = unread ? picture?.onRetry : show;
+
+  const groups = useKeptGroups(
+    source == null ? undefined : { kind: KEPT_KIND.PICTURE, source: pictureUri(source), name },
+  );
+
   const markSize = ROLE_SIZE.ROW_LINE * fontScale;
   const side = Math.ceil(markSize) + THUMBNAIL_LIFT;
   const thumbnail = { width: side, height: side, borderRadius: THUMBNAIL_CORNER };
 
   return (
     <View style={chipDrop(drawing, side, StyleSheet.hairlineWidth)}>
-      <Press
-        onPress={onPress}
-        disabled={onPress === undefined}
-        accessibilityRole="imagebutton"
-        accessibilityLabel={unread ? unreadWords(name) : name}
-        accessibilityHint={
-          onPress === undefined
-            ? undefined
-            : unread
-              ? PICTURE_CHIP_HINT.READS_AGAIN
-              : PICTURE_CHIP_HINT.OPENS
-        }
-        testID="markdown-picture-chip"
-        style={[
-          styles.chip,
-          styles.pictureChip,
-          {
-            maxWidth: inlineChipMaxWidth(drawing.lineWidth),
-            backgroundColor: colors.FILL_STRONG,
-            borderColor: colors.CHIP_EDGE,
-          },
-        ]}
-      >
-        {source != null ? (
-          <LoaderImage drawn={drawn} source={source} fit={PICTURE_FIT.COVER} style={thumbnail} />
-        ) : (
-          <View style={[thumbnail, styles.pending]}>
-            <ChipSymbol
-              glyph={unread ? GLYPH.FAILED : GLYPH.IMAGE}
-              size={markSize}
-              color={colors.TEXT_MUTED}
-            />
-          </View>
-        )}
-        <Text
-          numberOfLines={1}
-          style={{
-            flexShrink: 1,
-            fontSize: ROLE_SIZE.ROW_LINE,
-            color: colors.TEXT,
-            fontWeight: "500",
-          }}
+      <ContextMenu groups={groups} corner={RADIUS.S}>
+        <Press
+          onPress={onPress}
+          disabled={onPress === undefined}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={unread ? unreadWords(name) : name}
+          accessibilityHint={
+            onPress === undefined
+              ? undefined
+              : unread
+                ? PICTURE_CHIP_HINT.READS_AGAIN
+                : PICTURE_CHIP_HINT.OPENS
+          }
+          testID="markdown-picture-chip"
+          style={[
+            styles.chip,
+            styles.pictureChip,
+            {
+              maxWidth: inlineChipMaxWidth(drawing.lineWidth),
+              backgroundColor: colors.FILL_STRONG,
+              borderColor: colors.CHIP_EDGE,
+            },
+          ]}
         >
-          {name}
-        </Text>
-      </Press>
+          {source != null ? (
+            <LoaderImage drawn={drawn} source={source} fit={PICTURE_FIT.COVER} style={thumbnail} />
+          ) : (
+            <View style={[thumbnail, styles.pending]}>
+              <ChipSymbol
+                glyph={unread ? GLYPH.FAILED : GLYPH.IMAGE}
+                size={markSize}
+                color={colors.TEXT_MUTED}
+              />
+            </View>
+          )}
+          <Text
+            nativeID={SELECTABLE_ID.WORDS}
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              fontSize: ROLE_SIZE.ROW_LINE,
+              color: colors.TEXT,
+              fontWeight: "500",
+            }}
+          >
+            {name}
+          </Text>
+        </Press>
+      </ContextMenu>
     </View>
   );
 }
@@ -943,6 +963,7 @@ function Line({
 
   return (
     <Text
+      nativeID={drawing.selectableId}
       accessibilityLabel={
         heard === undefined || after === undefined ? heard : `${heard} ${after.words}`
       }
@@ -958,7 +979,7 @@ function Line({
           accessibilityRole={after.onPress === undefined ? "text" : "button"}
           style={{ fontSize: ROLE_SIZE.TIME, color: drawing.colors.TEXT_MUTED }}
         >
-          {` ${after.words}`}
+          {`${WORDS_END} ${after.words}`}
         </Text>
       )}
     </Text>
@@ -1091,6 +1112,7 @@ function ItemNumber({
   return (
     <View style={{ paddingTop: drop }}>
       <Text
+        nativeID={drawing.selectableId}
         onTextLayout={firstLineOf((line) => setOwn(line.baseline))}
         style={{
           width,
@@ -1252,6 +1274,7 @@ const NO_WIDTHS: readonly number[] = [];
 
 function TableView({ block, drawing }: TableViewProps) {
   const { colors, fontScale } = drawing;
+  const selectableId = drawing.selectableId && SELECTABLE_ID.CELL;
   const cells = useRef(new Map<string, HostInstance>());
 
   const [widths, setWidths] = useRecycledRowState<readonly number[]>(NO_WIDTHS, [block, fontScale]);
@@ -1306,7 +1329,7 @@ function TableView({ block, drawing }: TableViewProps) {
                 >
                   <Line
                     runs={cell}
-                    drawing={drawing}
+                    drawing={{ ...drawing, selectableId }}
                     style={{
                       fontSize: ROLE_SIZE.ROW_LINE,
                       textAlign: TEXT_ALIGN[block.align[columnAt] ?? COLUMN_ALIGN.START],
@@ -1367,7 +1390,7 @@ function CodeView({
       </View>
       {rows === undefined ? (
         <SidewaysScroll ground={colors.WELL} lines={styles.codeCardLines}>
-          <Text selectable style={face}>
+          <Text nativeID={drawing.selectableId} selectable style={face}>
             {text}
           </Text>
         </SidewaysScroll>
@@ -1377,6 +1400,7 @@ function CodeView({
             {rows.map((row, at) => (
               <Text
                 key={`${at}`}
+                nativeID={drawing.selectableId}
                 selectable
                 style={[face, styles.codeRow, { backgroundColor: rowTint(row.kind, colors) }]}
               >
@@ -1866,6 +1890,7 @@ type MarkdownProps = {
   readonly onOpenMarked?: ((id: string) => void) | undefined;
   readonly linkCards?: boolean | undefined;
   readonly quoteHolder?: LinkedMessageKey | undefined;
+  readonly quoted?: boolean | undefined;
   readonly hugged?: boolean | undefined;
   readonly stripBleed?: StripBleed | undefined;
 };
@@ -1933,6 +1958,7 @@ function MarkdownInWindow({
   onOpenMarked,
   linkCards = false,
   quoteHolder,
+  quoted = false,
   hugged = false,
   stripBleed,
   window: { fontScale, width },
@@ -2010,6 +2036,7 @@ function MarkdownInWindow({
     stripBleed,
     loneCards: linkCards,
     quoteHolder,
+    selectableId: quoted ? undefined : SELECTABLE_ID.WORDS,
   };
 
   const measure = (event: LayoutChangeEvent) => {
@@ -2019,14 +2046,14 @@ function MarkdownInWindow({
   };
 
   const last = blocks.at(-1);
-  const quoted = blocks.some(({ kind }) => kind === MARKDOWN_BLOCK.MESSAGE);
+  const holdsQuote = blocks.some(({ kind }) => kind === MARKDOWN_BLOCK.MESSAGE);
   const runsOn = last?.kind === MARKDOWN_BLOCK.PARAGRAPH && !cards.has(last);
 
   return (
     <PictureSetProvider>
       <View
         style={
-          quoted || (hugged && (cards.size > 0 || !onlyWords(blocks)))
+          holdsQuote || (hugged && (cards.size > 0 || !onlyWords(blocks)))
             ? { width: known }
             : undefined
         }

@@ -81,6 +81,12 @@ export function mcpToolPrefix(server: string): string {
   return `${mcpServerRule(server)}${MCP_TOOL_NAME.SEPARATOR}`;
 }
 
+const MCP_TOOL_PREFIX = /(?=(mcp__[\w-]*?__))/gu;
+
+export function mcpToolPrefixesIn(text: string): ReadonlySet<string> {
+  return new Set(Array.from(text.matchAll(MCP_TOOL_PREFIX), ([, prefix = ""]) => prefix));
+}
+
 export function mcpToolName(server: string, tool: string): string {
   return `${mcpToolPrefix(server)}${tool}`;
 }

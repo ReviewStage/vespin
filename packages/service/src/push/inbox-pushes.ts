@@ -11,15 +11,10 @@ import {
   readAgent,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
+import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import {
-  armDueCheck,
-  DUE_CHECK_KIND,
-  transactionArmingDueChecks,
-} from "@repo/database/models/due-checks";
-import {
-  holdReminderPush,
-  holdThreadPush,
-  holdTurnPush,
+  type HoldSubject,
+  holdPush,
   readOverdueHolders,
   type TakenHold,
   takeAbsentHoldsOf,
@@ -145,7 +140,7 @@ const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.OTHER]: TURN_FAILED_SUBTITLE,
 } as const satisfies Record<AgentFailure, string>;
 
-const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
+const HELD_PUSH_SWEEP = { CONCURRENCY: 8 } as const;
 
 const TASKLESS_THREAD_PUSH_API_VERSION = 9;
 
@@ -161,11 +156,6 @@ interface MemberNotification {
   readonly collapseId?: string;
   readonly minApiVersion?: number;
 }
-
-type HoldSubject =
-  | { readonly itemId: string }
-  | { readonly agentId: string; readonly turnId: string }
-  | { readonly laterItemId: string };
 
 interface InboxPushIds {
   readonly itemId: string;
@@ -461,18 +451,9 @@ function presentUntil(userId: string, now: number) {
 }
 
 function holdFor(userId: string, subject: HoldSubject, presentUntil: number) {
-  const held =
-    "itemId" in subject
-      ? holdThreadPush(userId, subject.itemId)
-      : "laterItemId" in subject
-        ? holdReminderPush(userId, subject.laterItemId)
-        : holdTurnPush(userId, subject.agentId, subject.turnId);
-
-  return transactionArmingDueChecks(
-    Effect.andThen(
-      held,
-      armDueCheck({ kind: DUE_CHECK_KIND.HELD_PUSH, id: userId, dueAt: presentUntil }),
-    ),
+  return Effect.andThen(
+    Effect.flatMap(memberDb(userId), (db) => holdPush(db, subject)),
+    armDueCheck({ kind: DUE_CHECK_KIND.HELD_PUSH, id: userId, dueAt: presentUntil }),
   );
 }
 
@@ -841,12 +822,10 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
   });
 }
 
-function heldNotification(hold: TakenHold) {
+function heldNotification(userId: string, subject: HoldSubject) {
   return Effect.gen(function* () {
-    const { userId, inboxItemId, agentId, turnId, laterItemId } = hold;
-
-    if (inboxItemId !== null) {
-      const post = yield* stillWaitingPost(userId, inboxItemId);
+    if ("itemId" in subject) {
+      const post = yield* stillWaitingPost(userId, subject.itemId);
 
       if (Option.isNone(post)) return Option.none();
 
@@ -861,15 +840,15 @@ function heldNotification(hold: TakenHold) {
       return Option.fromUndefinedOr(threadPostNotification(post.value, place, subtitle));
     }
 
-    if (laterItemId !== null) {
-      const item = yield* readNotifiedLaterItem(userId, laterItemId);
+    if ("laterItemId" in subject) {
+      const item = yield* readNotifiedLaterItem(userId, subject.laterItemId);
 
       return Option.isNone(item)
         ? Option.none()
         : yield* REMINDER_OF[item.value.subjectKind](userId, item.value);
     }
 
-    if (agentId === null || turnId === null) return Option.none();
+    const { agentId, turnId } = subject;
     const unread = yield* readUnreadManagerMessage(userId, agentId, turnId);
 
     if (Option.isSome(unread)) {
@@ -902,16 +881,16 @@ function notSent(failure: StoreFailure) {
   return Effect.logWarning("a held push was not sent", failure);
 }
 
-function heldCompose(hold: TakenHold) {
-  return heldNotification(hold).pipe(
-    Effect.map(Option.map((compose) => ({ heldAt: hold.heldAt.getTime(), compose }))),
+function heldCompose(userId: string, { subject, heldAt }: TakenHold) {
+  return heldNotification(userId, subject).pipe(
+    Effect.map(Option.map((compose) => ({ heldAt, compose }))),
     Effect.catch((failure) => Effect.as(notSent(failure), Option.none())),
   );
 }
 
 function releaseEach(userId: string, taken: readonly TakenHold[]) {
   return Effect.gen(function* () {
-    const composed = yield* Effect.forEach(taken, heldCompose, {
+    const composed = yield* Effect.forEach(taken, (hold) => heldCompose(userId, hold), {
       concurrency: HELD_PUSH_SWEEP.CONCURRENCY,
     });
 
@@ -940,9 +919,8 @@ export const heldPushDueCheck: DueCheckHandler = {
       const now = yield* Clock.currentTimeMillis;
 
       const taken = yield* takeAbsentHoldsOf(
-        userId,
+        yield* memberDb(userId),
         new Date(now - PRESENCE.WINDOW_MS),
-        HELD_PUSH_SWEEP.BATCH,
       );
 
       if (taken.length === 0) {
@@ -954,7 +932,7 @@ export const heldPushDueCheck: DueCheckHandler = {
 
       yield* releaseEach(userId, taken);
 
-      return taken.length === HELD_PUSH_SWEEP.BATCH ? dueCheckMoved(now + 1000) : DUE_CHECK_ACTED;
+      return DUE_CHECK_ACTED;
     }),
   overdue: (now, graceMs, limit) =>
     Effect.map(readOverdueHolders(new Date(now - graceMs), PRESENCE.WINDOW_MS, limit), (holders) =>

@@ -1,0 +1,68 @@
+appId: dev.vespin.ios
+tags: [manager-chat]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a
+- extendedWaitUntil:
+    visible: "The release waits on two things.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "This is the start of your chat with Docs manager\\."
+      DIRECTION: UP
+- assertVisible:
+    id: "manager-chat-edit-instructions"
+- assertNotVisible: "Hi, I'm Docs manager.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-intro
+- tapOn:
+    id: "manager-chat-edit-instructions"
+- extendedWaitUntil:
+    visible: "Manager settings"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible:
+    id: "manager-instructions"
+- takeScreenshot: manager-chat-intro-settings
+- inputText: "Ship notes"
+- assertVisible:
+    id: "manager-instructions"
+    text: "Ship notes"
+- runFlow: subflows/lower-keyboard.yaml
+- assertNotVisible: "space|[Dd]elete"
+- scrollUntilVisible:
+    element:
+      id: "manager-face"
+    direction: UP
+    timeout: 15000
+- tapOn:
+    id: "manager-face"
+- extendedWaitUntil:
+    visible:
+      id: "BackButton"
+    timeout: 10000
+- waitForAnimationToEnd
+- runFlow: subflows/back.yaml
+- extendedWaitUntil:
+    visible: "Manager settings"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "manager-instructions"
+    direction: DOWN
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible:
+    id: "manager-instructions"
+    text: "Ship notes"
+- assertNotVisible: "space|[Dd]elete"

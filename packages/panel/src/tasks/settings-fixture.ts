@@ -14,7 +14,6 @@ import {
   type BillingTokensAnswer,
   PRIVATE_WORK,
 } from "@repo/features/billing-wire";
-import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import {
   type DayRange,
   dayOf,
@@ -1817,7 +1816,6 @@ const STAGED_MODELS: AppModels = {
 const STAGED_PREFERENCE_ROWS = {
   rows: {
     agent: { model: "anthropic/claude-opus-5.6", effort: "high" },
-    chaptersModel: CHAPTERS_MODEL.SONNET,
     sounds: { list: [], choices: { finish: undefined, ask: undefined } },
   },
 } as const;

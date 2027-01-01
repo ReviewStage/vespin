@@ -1,172 +1,76 @@
-import { and, eq, gt, inArray, lt, notExists, sql } from "drizzle-orm";
-import { DateTime, Effect, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
-import { heldPush } from "../schemas/held-push.js";
-import { memberPresence } from "../schemas/presence.js";
+import { Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect";
+import type { DatabaseServices, StoreFailure } from "../core/query.js";
+import { Redis } from "../core/redis.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
+import { readLastActive, readPresences } from "./presence-store.js";
 
 type HeldPushEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const TakenHoldSchema = Schema.Struct({
-  userId: Schema.String,
-  inboxItemId: Schema.NullOr(Schema.String),
-  agentId: Schema.NullOr(Schema.String),
-  turnId: Schema.NullOr(Schema.String),
-  laterItemId: Schema.NullOr(Schema.String),
-  heldAt: Schema.Date,
-  lastActiveAt: Schema.NullOr(Schema.Date),
-});
+export const HELD_PUSH_KEPT = Duration.hours(24);
+
+const HOLDERS_KEY = "held-push-holders";
+
+const HoldSubjectSchema = Schema.Union([
+  Schema.Struct({ itemId: Schema.String }),
+  Schema.Struct({ agentId: Schema.String, turnId: Schema.String }),
+  Schema.Struct({ laterItemId: Schema.String }),
+]);
+
+export type HoldSubject = typeof HoldSubjectSchema.Type;
+
+const TakenHoldSchema = Schema.Struct({ subject: HoldSubjectSchema, heldAt: Schema.Number });
 
 export type TakenHold = typeof TakenHoldSchema.Type;
 
-const OverdueHolderSchema = Schema.Struct({ userId: Schema.String, dueAt: Schema.Date });
+const decodeHolds = Schema.decodeUnknownEffect(Schema.Array(TakenHoldSchema));
 
-export type OverdueHolder = typeof OverdueHolderSchema.Type;
-
-const upsertThreadHold = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, itemId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, itemId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(heldPush)
-        .values({ userId, inboxItemId: itemId, heldAt: now })
-        .onConflictDoUpdate({
-          target: [heldPush.userId, heldPush.inboxItemId],
-          set: { heldAt: now },
-        }),
-    ),
-});
-
-const upsertTurnHold = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    agentId: Schema.String,
-    turnId: Schema.String,
-    now: Schema.Date,
-  }),
-  execute: ({ userId, agentId, turnId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(heldPush)
-        .values({ userId, agentId, turnId, heldAt: now })
-        .onConflictDoUpdate({
-          target: [heldPush.userId, heldPush.agentId],
-          set: { turnId, heldAt: now },
-        }),
-    ),
-});
-
-const upsertReminderHold = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, laterItemId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, laterItemId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(heldPush)
-        .values({ userId, laterItemId, heldAt: now })
-        .onConflictDoUpdate({
-          target: [heldPush.userId, heldPush.laterItemId],
-          set: { heldAt: now },
-        }),
-    ),
-});
-
-const deleteAbsentHolds = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    activeSince: Schema.Date,
-    limit: Schema.Number,
-  }),
-  Result: TakenHoldSchema,
-  execute: ({ userId, activeSince, limit }) =>
-    Database.use((db) =>
-      db
-        .delete(heldPush)
-        .where(
-          inArray(
-            heldPush.id,
-            queryBuilder
-              .select({ id: heldPush.id })
-              .from(heldPush)
-              .where(
-                and(
-                  eq(heldPush.userId, userId),
-                  notExists(
-                    queryBuilder
-                      .select({ one: memberPresence.userId })
-                      .from(memberPresence)
-                      .where(
-                        and(
-                          eq(memberPresence.userId, heldPush.userId),
-                          gt(memberPresence.lastActiveAt, activeSince),
-                        ),
-                      ),
-                  ),
-                ),
-              )
-              .limit(limit)
-              .for("update", { skipLocked: true }),
-          ),
-        )
-        .returning({
-          userId: heldPush.userId,
-          inboxItemId: heldPush.inboxItemId,
-          agentId: heldPush.agentId,
-          turnId: heldPush.turnId,
-          laterItemId: heldPush.laterItemId,
-          heldAt: heldPush.heldAt,
-          lastActiveAt: sql<Date | null>`(${queryBuilder
-            .select({ lastActiveAt: memberPresence.lastActiveAt })
-            .from(memberPresence)
-            .where(eq(memberPresence.userId, heldPush.userId))})`.mapWith(
-            memberPresence.lastActiveAt,
-          ),
-        }),
-    ),
-});
-
-const findOverdueHolders = SqlSchema.findAll({
-  Request: Schema.Struct({ dueBefore: Schema.Date, windowMs: Schema.Number, limit: Schema.Number }),
-  Result: OverdueHolderSchema,
-  execute: ({ dueBefore, windowMs, limit }) =>
-    Database.use((db) => {
-      const due = sql<Date>`min(greatest(${heldPush.heldAt}, ${memberPresence.lastActiveAt} + ${windowMs}::integer * interval '1 millisecond'))`;
-
-      return db
-        .select({ userId: heldPush.userId, dueAt: due.mapWith(heldPush.heldAt) })
-        .from(heldPush)
-        .leftJoin(memberPresence, eq(memberPresence.userId, heldPush.userId))
-        .groupBy(heldPush.userId)
-        .having(lt(due, dueBefore))
-        .limit(limit);
-    }),
-});
-
-export function holdThreadPush(userId: string, itemId: string): HeldPushEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => upsertThreadHold({ userId, itemId, now }));
+export interface OverdueHolder {
+  readonly userId: string;
+  readonly dueAt: Date;
 }
 
-export function holdTurnPush(
-  userId: string,
-  agentId: string,
-  turnId: string,
-): HeldPushEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    upsertTurnHold({ userId, agentId, turnId, now }),
-  );
+const holdsKey = ({ userId }: MemberDatabase) => `held-push:${userId}`;
+
+function holdField(subject: HoldSubject): string {
+  if ("itemId" in subject) return `item:${subject.itemId}`;
+
+  return "laterItemId" in subject ? `later:${subject.laterItemId}` : `agent:${subject.agentId}`;
 }
 
-export function holdReminderPush(userId: string, laterItemId: string): HeldPushEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    upsertReminderHold({ userId, laterItemId, now }),
-  );
+export function holdPush(db: MemberDatabase, subject: HoldSubject): HeldPushEffect<void> {
+  return Effect.gen(function* () {
+    const { use } = yield* Redis;
+    const heldAt = yield* Clock.currentTimeMillis;
+    const keptMs = Duration.toMillis(HELD_PUSH_KEPT);
+    const hold: TakenHold = { subject, heldAt };
+
+    yield* use((client) =>
+      client
+        .multi()
+        .hsetex(holdsKey(db), { expiration: { px: keptMs } }, { [holdField(subject)]: hold })
+        .zadd(HOLDERS_KEY, { score: heldAt, member: db.userId })
+        .zremrangebyscore(HOLDERS_KEY, "-inf", heldAt - keptMs)
+        .exec(),
+    );
+  });
 }
 
 export function takeAbsentHoldsOf(
-  userId: string,
+  db: MemberDatabase,
   activeSince: Date,
-  limit: number,
 ): HeldPushEffect<readonly TakenHold[]> {
-  return deleteAbsentHolds({ userId, activeSince, limit });
+  return Effect.gen(function* () {
+    const last = yield* readLastActive(db.userId);
+
+    if (Option.exists(last, (at) => at > activeSince)) return [];
+    const { use } = yield* Redis;
+
+    const [holds] = yield* use((client) =>
+      client.multi().hvals(holdsKey(db)).del(holdsKey(db)).zrem(HOLDERS_KEY, db.userId).exec(),
+    );
+
+    return yield* decodeHolds(holds);
+  });
 }
 
 export function readOverdueHolders(
@@ -174,5 +78,49 @@ export function readOverdueHolders(
   windowMs: number,
   limit: number,
 ): HeldPushEffect<readonly OverdueHolder[]> {
-  return findOverdueHolders({ dueBefore, windowMs, limit });
+  return Effect.gen(function* () {
+    const { use } = yield* Redis;
+    const keptSince = (yield* Clock.currentTimeMillis) - Duration.toMillis(HELD_PUSH_KEPT);
+
+    const overdue: OverdueHolder[] = [];
+
+    for (let offset = 0, more = true; more && overdue.length < limit; offset += limit) {
+      const page = yield* use((client) =>
+        client.zrange<(string | number)[]>(
+          HOLDERS_KEY,
+          `(${keptSince}`,
+          `(${dueBefore.getTime()}`,
+          { byScore: true, withScores: true, offset, count: limit },
+        ),
+      );
+
+      const holders = Arr.chunksOf(page, 2).map(([userId, heldAt]) => ({
+        userId: String(userId),
+        heldAt: Number(heldAt),
+      }));
+
+      const presences = yield* readPresences(holders.map(({ userId }) => userId));
+
+      for (const { userId, heldAt } of holders) {
+        const presentUntil = Option.match(presences.get(userId)?.activeAt ?? Option.none(), {
+          onNone: () => 0,
+          onSome: (at) => at.getTime() + windowMs,
+        });
+
+        const dueAt = new Date(Math.max(heldAt, presentUntil));
+
+        if (dueAt < dueBefore) overdue.push({ userId, dueAt });
+      }
+
+      more = holders.length === limit;
+    }
+
+    return overdue.slice(0, limit);
+  });
+}
+
+export function forgetHeldPushes(db: MemberDatabase): HeldPushEffect<void> {
+  return Effect.flatMap(Redis, ({ use }) =>
+    use((client) => client.multi().del(holdsKey(db)).zrem(HOLDERS_KEY, db.userId).exec()),
+  );
 }

@@ -1,6 +1,7 @@
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import { runClaimed } from "@repo/database/models/automation-store";
@@ -8,7 +9,6 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import { utcDayKey } from "@repo/database/models/quota";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member, user } from "@repo/database/schemas/auth";
 import { automationRun } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -197,11 +197,10 @@ const findTurnlessAgents = SqlSchema.findAll({
         .select({
           createdAt: agentTable.createdAt,
           brief: AGENT_BRIEF_OF_ROW,
-          boot: agentBootTable.phase,
+          boot: AGENT_BOOT.PHASE,
         })
         .from(agentTable)
         .innerJoin(user, eq(user.id, agentTable.userId))
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             gte(agentTable.createdAt, request.createdSince),
