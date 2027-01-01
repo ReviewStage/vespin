@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 31, 2026
+Effective date: January 1, 2027
 
 ## 1\. Introduction
 
@@ -86,8 +86,9 @@ act with everything that sign-in can reach.
 
 ### Usage data and session replays
 
-The apps send counts of the features you use, under your account, never what
-you type, titles, file paths, or prompts. Session replays record app UI and
+The apps send counts of the features you use and basic device and network
+details (such as OS and connection type), under your account, never what you
+type, titles, file paths, or prompts. Session replays record app UI and
 navigation to diagnose bugs. Text you type, secrets, and your workspace content
 (tasks, messages, transcripts, code, terminal output, and connected tool data)
 are masked before a recording leaves your device. Replays go to PostHog under
