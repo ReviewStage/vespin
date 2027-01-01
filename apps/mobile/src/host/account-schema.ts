@@ -1,11 +1,14 @@
 import type { SqlStatement } from "@repo/host/account-sql";
+import { DEVICE_STORED } from "@repo/host/device-stored";
 import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
+import type { StoredKind } from "@repo/sync";
 import { TASK_SETTLED } from "@repo/wire/tasks";
 
 interface CachedTable {
   readonly name: string;
   readonly version: number;
+  readonly rows?: StoredKind;
   readonly derived?: readonly string[];
   readonly create: string;
 }
@@ -181,7 +184,8 @@ END;`,
   },
   {
     name: "messages",
-    version: 2,
+    version: 3,
+    rows: DEVICE_STORED.MESSAGE,
     create: `
 CREATE TABLE messages (
   id TEXT PRIMARY KEY,
@@ -199,16 +203,17 @@ CREATE TABLE messages (
 );
 CREATE INDEX idx_msg_chat_top ON messages (agent_id, top_level, seq DESC, id DESC) WHERE agent_id IS NOT NULL;
 CREATE INDEX idx_msg_chat_id ON messages (agent_id, chat_id, seq DESC, id DESC) WHERE chat_id IS NOT NULL;
-CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC, id DESC) WHERE thread_root IS NOT NULL;
+CREATE INDEX idx_msg_thread_root ON messages (thread_root, agent_id, seq DESC, id DESC) WHERE thread_root IS NOT NULL;
 CREATE INDEX idx_msg_item ON messages (item_id, seq DESC, id DESC) WHERE item_id IS NOT NULL;
 CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, seq DESC, id DESC) WHERE item_agent_id IS NOT NULL;
-CREATE INDEX idx_msg_unsequenced ON messages (seq DESC, id DESC) WHERE seq = ${UNSEQUENCED} AND item_id IS NOT NULL;
+CREATE INDEX idx_msg_unsequenced ON messages (seq DESC, id DESC) WHERE seq = ${UNSEQUENCED};
 CREATE INDEX idx_msg_pinned ON messages (agent_id, seq DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT NULL;`,
   },
   {
     name: "manager_threads",
     version: 1,
+    rows: DEVICE_STORED.MANAGER_THREAD,
     create: `
 CREATE TABLE manager_threads (
   id TEXT PRIMARY KEY,
@@ -223,6 +228,7 @@ CREATE INDEX idx_mgr_threads_agent ON manager_threads (agent_id, latest_seq DESC
   {
     name: "turns",
     version: 1,
+    rows: DEVICE_STORED.TURN,
     create: `
 CREATE TABLE turns (
   id TEXT PRIMARY KEY,
@@ -237,6 +243,7 @@ CREATE INDEX idx_turns_transcript ON turns (agent_id, call, seq DESC, id DESC);`
   {
     name: "transcript_heads",
     version: 1,
+    rows: DEVICE_STORED.TRANSCRIPT_HEAD,
     create: `
 CREATE TABLE transcript_heads (
   id TEXT PRIMARY KEY,
@@ -296,14 +303,20 @@ CREATE TABLE revisions (
   },
 ];
 
-function recreated({ name, version, derived = [], create }: CachedTable): readonly SqlStatement[] {
+function storedVersion({ version, rows }: CachedTable): string {
+  return rows === undefined ? String(version) : `${version}.${rows.version}`;
+}
+
+function recreated(table: CachedTable): readonly SqlStatement[] {
+  const { name, derived = [], create } = table;
+
   return [
     ...[...derived, name].map((table) => ({ sql: `DROP TABLE IF EXISTS ${table}` })),
     { sql: create },
     { sql: "DELETE FROM sync_cursors WHERE table_name = ?", params: [name] },
     {
       sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-      params: [`${VERSION_KEY_PREFIX}${name}`, String(version)],
+      params: [`${VERSION_KEY_PREFIX}${name}`, storedVersion(table)],
     },
   ];
 }
@@ -312,7 +325,7 @@ export function schemaStatements(meta: readonly SqliteRow[]): readonly SqlStatem
   const stored = new Map(meta.map(({ key, value }) => [key, value]));
 
   const stale = CACHED_TABLES.filter(
-    ({ name, version }) => stored.get(`${VERSION_KEY_PREFIX}${name}`) !== String(version),
+    (table) => stored.get(`${VERSION_KEY_PREFIX}${table.name}`) !== storedVersion(table),
   );
 
   return [{ sql: HELD_READ_IN_ORDER }, ...stale.flatMap(recreated)];

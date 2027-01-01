@@ -1,5 +1,5 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
-import type { KeepCollection, StoredKind } from "@repo/sync";
+import type { KeepCollection, RowsNow, StoredKind } from "@repo/sync";
 import { Context, Data, Effect, Option, Path, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import {
@@ -15,6 +15,7 @@ import { type CacheGenerations, generationDropped } from "./cache-generations.js
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import type { Parking } from "./kept-parking.js";
+import { keptRowsNow } from "./kept-rows-now.js";
 import {
   type KeptWords,
   type KeptWordsDatabase,
@@ -101,8 +102,19 @@ export interface LocalDatabaseConnection {
   readonly close: () => void;
 }
 
+export interface KeptInTables {
+  readonly keep: (stored: StoredKind) => KeepCollection | undefined;
+  readonly rowsNow: RowsNow;
+}
+
+type OpenChatTables = (
+  collectionsFile: string | undefined,
+  uncarried: (cause: unknown) => Promise<void>,
+) => Promise<KeptInTables>;
+
 export interface AccountDatabase {
   readonly sql: AccountSql;
+  readonly chat?: OpenChatTables | undefined;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
   readonly parking?: Parking | undefined;
   readonly close: () => Promise<void>;
@@ -172,7 +184,7 @@ export type { KeptWordsDatabase } from "./kept-words.js";
 
 export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
-  readonly readNow?: KeptReadNow | undefined;
+  readonly rowsNow?: RowsNow | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
   readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
@@ -474,7 +486,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
 
   return {
     keep,
-    readNow: opened.readNow,
+    rowsNow: opened.readNow === undefined ? undefined : keptRowsNow(opened.readNow),
     words: lazyWords?.words ?? keptWordsInMemory(),
     retired: retiredCollectionsDropped(opened.generations, accountId, RETIRED_STORED),
     settled: claimsSettled(opened.generations, accountId),
@@ -505,6 +517,17 @@ const awayFollowed = (away: AwayChanges, parking: Parking) =>
         await parking.resume();
       }),
   );
+
+export function keptBesideTables(kept: KeptCollections, tables: KeptInTables): KeptCollections {
+  return {
+    ...kept,
+    keep: (stored) => tables.keep(stored) ?? kept.keep(stored),
+    rowsNow: (stored, window) =>
+      tables.keep(stored) === undefined
+        ? kept.rowsNow?.(stored, window)
+        : tables.rowsNow(stored, window),
+  };
+}
 
 export const followedAway = Effect.fnUntraced(function* (
   kept: KeptCollections,
