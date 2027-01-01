@@ -1,8 +1,10 @@
+import { PRODUCT_KEPT_OPEN_FAILURE, type ProductKeptOpenFailure } from "@repo/features/analytics";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persistence";
 import { Duration, Effect, Option, Schema, type Scope } from "effect";
 import type { QueuesUsedAgain } from "../account-database.js";
 import { type Closable, earlyOpenings } from "../early-openings.js";
+import { keptInMemoryCounted, keptOpenFailureOf } from "../kept-openings.js";
 import {
   type AccountDatabase,
   type KeptCollections,
@@ -388,6 +390,7 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
   store: KeptStore,
   open: () => Promise<Database>,
   telemetry: StorageTelemetry,
+  counted: (reason: ProductKeptOpenFailure) => Effect.Effect<void> = () => Effect.void,
 ): Effect.Effect<Option.Option<Database>> =>
   Effect.tryPromise({
     try: async (signal) => {
@@ -404,6 +407,7 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
   }).pipe(
     Effect.timeout(OPEN_TIMEOUT),
     Effect.map(Option.some),
+    Effect.tapError((failure) => counted(keptOpenFailureOf(failure))),
     Effect.catch((failure) =>
       Effect.as(
         reportUnexpected(
@@ -434,7 +438,14 @@ export const webKeptCollections = (
   accountId: string,
 ): Effect.Effect<KeptCollections | undefined, LocalDatabaseFailed, Scope.Scope> =>
   Effect.gen(function* () {
-    if (disk === undefined || keepsNoKind(kept)) return undefined;
+    if (keepsNoKind(kept)) return undefined;
+
+    if (disk === undefined) {
+      yield* keptInMemoryCounted(PRODUCT_KEPT_OPEN_FAILURE.OTHER);
+
+      return undefined;
+    }
+
     const path = databasePath(accountId);
 
     const wordsKept = keepsInboxWords(kept);
@@ -443,7 +454,12 @@ export const webKeptCollections = (
 
     const [opening, words] = yield* Effect.all(
       [
-        openedWithin(SQLITE_STORE.COLLECTIONS, () => disk.open(path, telemetry), telemetry),
+        openedWithin(
+          SQLITE_STORE.COLLECTIONS,
+          () => disk.open(path, telemetry),
+          telemetry,
+          keptInMemoryCounted,
+        ),
         openWords === undefined
           ? Effect.succeedNone
           : openedWithin(

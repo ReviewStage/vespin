@@ -13,6 +13,8 @@ import {
   PRODUCT_EXPERIMENT_SCOPE,
   PRODUCT_FILE_PROTECTION,
   PRODUCT_HEADING_FROM,
+  PRODUCT_KEPT_FALLBACK,
+  PRODUCT_KEPT_OPEN_FAILURE,
   PRODUCT_KEPT_OPENED,
   PRODUCT_KEY_SURFACE,
   PRODUCT_LAUNCHED_IN,
@@ -409,6 +411,41 @@ test("a kept store's open may say whether its launch began in front or in the ba
     undefined,
   );
   assert.deepEqual(productEventFromWire(sent({ file: "/state/kept.sqlite" })), sent({}));
+});
+
+test("a kept store that did not open travels with a listed reason and fallback, and never a path, a query, an account, or an error's words", () => {
+  const failed = (properties: Readonly<Record<string, string>>) => ({
+    name: PRODUCT_EVENT.KEPT_OPEN,
+    at: AT,
+    properties: { [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: PRODUCT_KEPT_OPENED.FAILED, ...properties },
+  });
+
+  for (const reason of Object.values(PRODUCT_KEPT_OPEN_FAILURE)) {
+    for (const fallback of Object.values(PRODUCT_KEPT_FALLBACK)) {
+      const event = failed({
+        [PRODUCT_EVENT_PROPERTY.FAILURE_REASON]: reason,
+        [PRODUCT_EVENT_PROPERTY.FALLBACK]: fallback,
+      });
+
+      assert.deepEqual(
+        productEventFromWire({
+          ...event,
+          properties: {
+            ...event.properties,
+            path: "/state/accounts/user-dana/collections.sqlite",
+            sql: "SELECT * FROM row",
+            account: "user-dana",
+            error: "database is locked",
+          },
+        }),
+        event,
+      );
+    }
+  }
+
+  for (const property of [PRODUCT_EVENT_PROPERTY.FAILURE_REASON, PRODUCT_EVENT_PROPERTY.FALLBACK]) {
+    assert.equal(productEventFromWire(failed({ [property]: "database is locked" })), undefined);
+  }
 });
 
 test("a kept store's files travel on rungs with how its checkpoint went, never as raw bytes or a path", () => {
