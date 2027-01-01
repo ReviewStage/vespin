@@ -9,7 +9,16 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
-import { SQLITE_TURN, type SqliteTurn, type StorageTelemetry, timed } from "./storage-telemetry.js";
+import {
+  CHECKPOINT_OUTCOME,
+  type KeptFileSizes,
+  type KeptFilesMeasured,
+  SQLITE_TURN,
+  type SqliteTurn,
+  type StorageTelemetry,
+  timed,
+  type WalCheckpoint,
+} from "./storage-telemetry.js";
 
 export type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
 
@@ -101,7 +110,42 @@ async function undoneUnlessSqliteDid(held: SqlitePrimitives, undo: string): Prom
   await held.exec(undo).catch(() => undefined);
 }
 
-function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
+interface QueuedSqliteDriver extends SQLiteDriver {
+  readonly filesMeasured: (sized: () => KeptFileSizes) => Promise<KeptFilesMeasured>;
+}
+
+interface CheckpointRow {
+  readonly busy?: number;
+  readonly log?: number;
+  readonly checkpointed?: number;
+}
+
+async function walCheckpointed(held: SqlitePrimitives): Promise<WalCheckpoint> {
+  let milliseconds = 0;
+
+  try {
+    const [row]: readonly CheckpointRow[] = await timed(
+      () => held.all("PRAGMA wal_checkpoint(PASSIVE)", []),
+      (timing) => {
+        milliseconds = timing.milliseconds;
+      },
+    );
+
+    const whole = row?.busy === 0 && row.checkpointed === row.log;
+
+    return {
+      milliseconds,
+      outcome: whole ? CHECKPOINT_OUTCOME.COMPLETE : CHECKPOINT_OUTCOME.PARTIAL,
+    };
+  } catch {
+    return { milliseconds, outcome: CHECKPOINT_OUTCOME.FAILED };
+  }
+}
+
+function queuedSqliteDriver(
+  primitives: SqlitePrimitives,
+  opening: Set<string>,
+): QueuedSqliteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
   const holding = primitives.held ?? ((step) => step(primitives));
@@ -164,6 +208,11 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
     exec: (sql) => inTurn(SQLITE_TURN.EXEC, (held) => held.exec(sql)),
     query: (sql, params) =>
       inTurn(SQLITE_TURN.QUERY, (held) => directOver(held).query(sql, params)),
+    filesMeasured: (sized) =>
+      inTurn(SQLITE_TURN.QUERY, async (held) => ({
+        ...sized(),
+        checkpoint: await walCheckpointed(held),
+      })),
     run: (sql, params) => inTurn(SQLITE_TURN.RUN, (held) => directOver(held).run(sql, params)),
     readTransaction: (fn) =>
       inTurn(SQLITE_TURN.READ_TRANSACTION, async (held) => {
@@ -287,6 +336,7 @@ export async function databaseMade(
 export interface KeptSqliteSizes {
   readonly budgetBytes: number;
   readonly pageBytes?: number;
+  readonly filesSized?: (() => KeptFileSizes) | undefined;
 }
 
 export interface KeptSqliteStore {
@@ -409,7 +459,11 @@ export async function keptStoreInMade(
 
       await driver.exec("PRAGMA optimize");
 
-      return { fileBytes: await fileBytes(driver), evictedKinds };
+      const size = { fileBytes: await fileBytes(driver), evictedKinds };
+
+      return sizes.filesSized === undefined
+        ? size
+        : { ...size, files: await driver.filesMeasured(sizes.filesSized) };
     },
     opened: ({ name, version, readsFrom }) => {
       inUse.add(name);

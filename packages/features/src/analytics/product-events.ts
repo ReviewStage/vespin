@@ -9,6 +9,7 @@ import { DEVICE_PLATFORM } from "@repo/wire/agents";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
 import { Option, Record, Schema, SchemaGetter } from "effect";
 import { ATTACHMENT_REFUSAL_REASON } from "../attachment-bounds.js";
+import { AUTH_RENEWAL_OUTCOME, AUTH_RETRY_OUTCOME, FORCED_SIGN_OUT_REASON } from "../auth-watch.js";
 import { readHostVersion } from "../host-wire.js";
 import type { MentionOfferKind } from "../mention-offer.js";
 import { MIRROR_FAILURE, MIRROR_STEP } from "../mirror-steps.js";
@@ -26,6 +27,9 @@ export const PRODUCT_EVENT = {
   APP_DAY_ACTIVE: "app:day_active",
   ACCOUNT_SIGN_IN: "account:sign_in",
   ACCOUNT_ACTION: "account:action",
+  ACCOUNT_RENEWAL: "account:renewal",
+  ACCOUNT_RETRY: "account:retry",
+  ACCOUNT_FORCED_SIGN_OUT: "account:forced_sign_out",
   PANEL_TAB_CHANGE: "panel:tab_change",
   SETTINGS_VIEW_OPEN: "settings:view_open",
   SETTINGS_RESET: "settings:reset",
@@ -82,10 +86,12 @@ export const PRODUCT_EVENT = {
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
+  NAVIGATION_PUSH_DROPPED: "navigation:push_dropped",
   PUSH_DEVICE_STEP: "push_device:step",
   DICTATION_END: "dictation:end",
   OTA_STEP: "ota:step",
   SEND_RESULT: "send:result",
+  SWITCH_END: "switch:end",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -123,8 +129,10 @@ export const PRODUCT_SURFACE_EVENT = {
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
   CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
   PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
+  NAVIGATION_PUSH_DROPPED: PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED,
   OTA_STEP: PRODUCT_EVENT.OTA_STEP,
   SEND_RESULT: PRODUCT_EVENT.SEND_RESULT,
+  SWITCH_END: PRODUCT_EVENT.SWITCH_END,
   UPDATE_GATE_STEP: PRODUCT_EVENT.UPDATE_GATE_STEP,
 } as const;
 
@@ -135,6 +143,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   APP_VERSION: "app_version",
   IMAGE_COUNT: "image_count",
   ACCOUNT_ACTION: "account_action",
+  RENEWAL_OUTCOME: "renewal_outcome",
+  RENEWAL_SECONDS: "renewal_seconds",
+  RETRY_OUTCOME: "retry_outcome",
+  FORCED_SIGN_OUT_REASON: "forced_sign_out_reason",
   UPDATE_ACTION: "update_action",
   UPDATE_FAILURE: "update_failure",
   UPDATE_GATE_STEP: "update_gate_step",
@@ -187,6 +199,11 @@ export const PRODUCT_EVENT_PROPERTY = {
   INBOX_THREADS: "inbox_threads",
   KEPT_STORE: "kept_store",
   KEPT_MB: "kept_mb",
+  DATABASE_MB: "database_mb",
+  WAL_KB: "wal_kb",
+  SHM_KB: "shm_kb",
+  CHECKPOINT_MS: "checkpoint_ms",
+  CHECKPOINT_OUTCOME: "checkpoint_outcome",
   FOOTPRINT_MB: "footprint_mb",
   EVICTED_KINDS: "evicted_kinds",
   QUEUED_WRITES: "queued_writes",
@@ -293,6 +310,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   SEND_KIND: "send_kind",
   SEND_OUTCOME: "send_outcome",
   SEND_MS: "send_ms",
+  SWITCH_KIND: "switch_kind",
+  SWITCH_OUTCOME: "switch_outcome",
+  SWITCH_MS: "switch_ms",
   SEND_PHASE: "send_phase",
 } as const;
 
@@ -709,6 +729,22 @@ export const PRODUCT_SEND_OUTCOME = {
 
 export type ProductSendOutcome = (typeof PRODUCT_SEND_OUTCOME)[keyof typeof PRODUCT_SEND_OUTCOME];
 
+export const PRODUCT_SWITCH_KIND = {
+  WORKSPACE: "workspace",
+  ACCOUNT: "account",
+} as const;
+
+export type ProductSwitchKind = (typeof PRODUCT_SWITCH_KIND)[keyof typeof PRODUCT_SWITCH_KIND];
+
+export const PRODUCT_SWITCH_OUTCOME = {
+  OK: "ok",
+  CANCELED: "canceled",
+  FAILED: "failed",
+} as const;
+
+export type ProductSwitchOutcome =
+  (typeof PRODUCT_SWITCH_OUTCOME)[keyof typeof PRODUCT_SWITCH_OUTCOME];
+
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
   INBOX: "inbox",
@@ -951,6 +987,36 @@ const rungKeptMegabytes = rungOf(PRODUCT_KEPT_MEGABYTES, PRODUCT_KEPT_MEGABYTES.
 
 export const productKeptMegabytes = (bytes: number) => rungKeptMegabytes(bytes / 1_000_000);
 
+const PRODUCT_SIDECAR_KILOBYTES = {
+  NONE: 0,
+  KB_1: 1,
+  KB_32: 32,
+  KB_64: 64,
+  KB_128: 128,
+  KB_256: 256,
+  KB_512: 512,
+  MB_1: 1024,
+  MB_2: 2048,
+  MB_4: 4096,
+  MB_8: 8192,
+  MB_16: 16_384,
+  MB_32: 32_768,
+  MB_64: 65_536,
+  MB_128: 131_072,
+  MB_256: 262_144,
+  MB_512: 524_288,
+} as const;
+
+const rungSidecarKilobytes = rungOf(PRODUCT_SIDECAR_KILOBYTES, PRODUCT_SIDECAR_KILOBYTES.NONE);
+
+export const productSidecarKilobytes = (bytes: number) => rungSidecarKilobytes(bytes / 1024);
+
+const PRODUCT_CHECKPOINT_OUTCOME = {
+  COMPLETE: "complete",
+  PARTIAL: "partial",
+  FAILED: "failed",
+} as const;
+
 const PRODUCT_FOOTPRINT_MEGABYTES = {
   UNDER_50: 0,
   MB_50: 50,
@@ -1072,6 +1138,8 @@ export const PRODUCT_OPEN_ORDER = {
   FIRST: "first",
   LATER: "later",
 } as const;
+
+export type ProductOpenOrder = (typeof PRODUCT_OPEN_ORDER)[keyof typeof PRODUCT_OPEN_ORDER];
 
 export const PRODUCT_PAGE_DATA = {
   HELD: "held",
@@ -1240,6 +1308,8 @@ const threadCountSchema = Schema.Literals(Object.values(PRODUCT_THREAD_COUNT));
 
 const keptMegabytesSchema = Schema.Literals(Object.values(PRODUCT_KEPT_MEGABYTES));
 
+const sidecarKilobytesSchema = Schema.Literals(Object.values(PRODUCT_SIDECAR_KILOBYTES));
+
 const footprintMegabytesSchema = Schema.Literals(Object.values(PRODUCT_FOOTPRINT_MEGABYTES));
 
 const loadCountSchema = Schema.Literals(Object.values(PRODUCT_LOAD_COUNT));
@@ -1268,6 +1338,12 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.APP_VERSION]: buildVersionSchema,
   [PRODUCT_EVENT_PROPERTY.IMAGE_COUNT]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.ACCOUNT_ACTION]: Schema.Literals(Object.values(PRODUCT_ACCOUNT_ACTION)),
+  [PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME]: Schema.Literals(Object.values(AUTH_RENEWAL_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS]: launchSecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.RETRY_OUTCOME]: Schema.Literals(Object.values(AUTH_RETRY_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON]: Schema.Literals(
+    Object.values(FORCED_SIGN_OUT_REASON),
+  ),
   [PRODUCT_EVENT_PROPERTY.UPDATE_ACTION]: Schema.Literals(Object.values(PRODUCT_UPDATE_ACTION)),
   [PRODUCT_EVENT_PROPERTY.UPDATE_FAILURE]: Schema.Literals(Object.values(PRODUCT_UPDATE_FAILURE)),
   [PRODUCT_EVENT_PROPERTY.UPDATE_GATE_STEP]: Schema.Literals(
@@ -1331,6 +1407,13 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountSchema,
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: Schema.Literals(Object.values(PRODUCT_KEPT_STORE)),
   [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesSchema,
+  [PRODUCT_EVENT_PROPERTY.DATABASE_MB]: keptMegabytesSchema,
+  [PRODUCT_EVENT_PROPERTY.WAL_KB]: sidecarKilobytesSchema,
+  [PRODUCT_EVENT_PROPERTY.SHM_KB]: sidecarKilobytesSchema,
+  [PRODUCT_EVENT_PROPERTY.CHECKPOINT_MS]: lagMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME]: Schema.Literals(
+    Object.values(PRODUCT_CHECKPOINT_OUTCOME),
+  ),
   [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: footprintMegabytesSchema,
   [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: sessionCountSchema,
@@ -1434,6 +1517,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SEND_PHASE]: Schema.Literals(Object.values(PRODUCT_SEND_PHASE)),
   [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SEND_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.SWITCH_KIND]: Schema.Literals(Object.values(PRODUCT_SWITCH_KIND)),
+  [PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SWITCH_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.SWITCH_MS]: drawnMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1457,6 +1543,12 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.APP_DAY_ACTIVE]: [PRODUCT_EVENT_PROPERTY.APP_VERSION],
   [PRODUCT_EVENT.ACCOUNT_SIGN_IN]: [],
   [PRODUCT_EVENT.ACCOUNT_ACTION]: [PRODUCT_EVENT_PROPERTY.ACCOUNT_ACTION],
+  [PRODUCT_EVENT.ACCOUNT_RENEWAL]: [
+    PRODUCT_EVENT_PROPERTY.RENEWAL_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.RENEWAL_SECONDS,
+  ],
+  [PRODUCT_EVENT.ACCOUNT_RETRY]: [PRODUCT_EVENT_PROPERTY.RETRY_OUTCOME],
+  [PRODUCT_EVENT.ACCOUNT_FORCED_SIGN_OUT]: [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON],
   [PRODUCT_EVENT.PANEL_TAB_CHANGE]: [PRODUCT_EVENT_PROPERTY.PANEL_TAB],
   [PRODUCT_EVENT.SETTINGS_VIEW_OPEN]: [PRODUCT_EVENT_PROPERTY.SETTINGS_VIEW],
   [PRODUCT_EVENT.SETTINGS_RESET]: [],
@@ -1633,6 +1725,7 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
   [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
+  [PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED]: [],
   [PRODUCT_EVENT.PUSH_DEVICE_STEP]: [
     PRODUCT_EVENT_PROPERTY.PUSH_STEP,
     PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
@@ -1644,6 +1737,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SEND_KIND,
     PRODUCT_EVENT_PROPERTY.SEND_OUTCOME,
     PRODUCT_EVENT_PROPERTY.SEND_MS,
+  ],
+  [PRODUCT_EVENT.SWITCH_END]: [
+    PRODUCT_EVENT_PROPERTY.SWITCH_KIND,
+    PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.SWITCH_MS,
   ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
@@ -1736,7 +1834,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PRESSES,
     PRODUCT_EVENT_PROPERTY.OPENED_FROM,
   ],
-  [PRODUCT_EVENT.TAB_DRAWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.TAB_DRAWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD, PRODUCT_EVENT_PROPERTY.OPEN_ORDER],
   [PRODUCT_EVENT.LAUNCH_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.RESUME_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.STEADY_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
@@ -1793,7 +1891,19 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.CONTROL,
   ],
   [PRODUCT_EVENT.KEPT_OPEN]: [PRODUCT_EVENT_PROPERTY.LAUNCHED_IN],
+  [PRODUCT_EVENT.KEPT_SIZE]: [
+    PRODUCT_EVENT_PROPERTY.DATABASE_MB,
+    PRODUCT_EVENT_PROPERTY.WAL_KB,
+    PRODUCT_EVENT_PROPERTY.SHM_KB,
+    PRODUCT_EVENT_PROPERTY.CHECKPOINT_MS,
+    PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
+  [PRODUCT_EVENT.NAVIGATION_PUSH_DROPPED]: [
+    PRODUCT_EVENT_PROPERTY.SURFACE,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
   [PRODUCT_EVENT.UPDATE_GATE_STEP]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.PUSH_OPEN]: [
     PRODUCT_EVENT_PROPERTY.PUSH_LAUNCH,
@@ -1803,6 +1913,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   ],
   [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
   [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.SWITCH_END]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =

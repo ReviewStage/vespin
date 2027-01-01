@@ -22,11 +22,7 @@ import {
   AGENT_TRANSCRIPT_READ,
   TRANSCRIPT_HEAD as HEAD_QUERY,
 } from "@repo/features/agent-transcript-live";
-import {
-  PRODUCT_EVENT,
-  productKeptMegabytes,
-  productSessionCountBucket,
-} from "@repo/features/analytics";
+import { PRODUCT_EVENT } from "@repo/features/analytics";
 import {
   CLIENT_PLATFORM,
   type ClientIdentity,
@@ -131,6 +127,7 @@ import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import { inboxRowsSource } from "./inbox-rows.js";
 import { type KeepingSession, keepingSessions } from "./keeping-sessions.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
+import { keptSizeProperties } from "./kept-size-event.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { LiveReadGathering, type LiveReadHub, liveReadHub } from "./live-read-hub.js";
@@ -321,6 +318,7 @@ const RETIRED_ENTITY_FILE = "entities.sealed";
 
 const LIST_LAID_WAIT = Duration.seconds(10);
 const OUTBOX_STOOD_WAIT = Duration.seconds(10);
+const POOL_MEASURED_EVERY = Duration.minutes(5);
 
 const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(function* (
   directory: string,
@@ -535,6 +533,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           }
         : undefined,
     );
+
+    yield* Effect.forkScoped(Effect.forever(Effect.delay(pool.measure, POOL_MEASURED_EVERY)));
 
     if (Option.isSome(memoryWarnings)) {
       yield* Effect.forkScoped(Stream.runForEach(memoryWarnings.value, () => pool.relieve));
@@ -1098,12 +1098,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: listDrawn,
-          sized: ({ fileBytes, evictedKinds }) =>
+          sized: (size) =>
             Effect.sync(() =>
-              settings.recordProductEvent(PRODUCT_EVENT.KEPT_SIZE, {
-                kept_mb: productKeptMegabytes(fileBytes),
-                evicted_kinds: productSessionCountBucket(evictedKinds),
-              }),
+              settings.recordProductEvent(
+                PRODUCT_EVENT.KEPT_SIZE,
+                keptSizeProperties(size, identity.appBuild),
+              ),
             ),
           warm: warmFirstOpened,
         });

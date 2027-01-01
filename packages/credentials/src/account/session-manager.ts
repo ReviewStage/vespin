@@ -1,4 +1,12 @@
 import { AccountRefreshUnanswered } from "@repo/features";
+import {
+  AUTH_EVENT,
+  AUTH_RENEWAL_OUTCOME,
+  type AuthRenewalOutcome,
+  FORCED_SIGN_OUT_REASON,
+  type ForcedSignOutReason,
+  type WatchAuth,
+} from "@repo/features/auth-watch";
 import { desktopSessionPageUrl } from "@repo/features/desktop-session-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
@@ -176,6 +184,14 @@ function sentAgainAfter(
   );
 }
 
+function renewalOutcomeOf(failure: AccountClientFailure): AuthRenewalOutcome {
+  if (Predicate.isTagged(failure, "AccountTransportError")) return AUTH_RENEWAL_OUTCOME.NETWORK;
+
+  return accountFailureAction(failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT
+    ? AUTH_RENEWAL_OUTCOME.REFUSED
+    : AUTH_RENEWAL_OUTCOME.FAILED;
+}
+
 function reportingFailure<A, E>(
   effect: Effect.Effect<A, E>,
   what: string,
@@ -208,6 +224,7 @@ interface AccountSessionManagerOptions {
   startCapabilities: Effect.Effect<void>;
   stopCapabilities: Effect.Effect<void>;
   renewalWindow?: AccountRenewalWindow;
+  watchAuth?: WatchAuth | undefined;
 }
 
 export class AccountSessionManager {
@@ -449,12 +466,16 @@ export class AccountSessionManager {
 
       const granted = yield* finishing((timeLeft) =>
         Effect.gen({ self: this }, function* () {
+          const askedAt = yield* Clock.currentTimeMillis;
           const renewed = yield* Effect.result(this.#grant(stored.refreshToken, timeLeft));
+          const elapsedMs = (yield* Clock.currentTimeMillis) - askedAt;
 
-          if (Result.isFailure(renewed)) return { failure: renewed.failure };
+          if (Result.isFailure(renewed)) return { failure: renewed.failure, elapsedMs };
           const account = { ...stored, ...renewed.success };
 
-          return { account, kept: yield* this.#storeCurrent(generation, account, RENEWAL_WRITE) };
+          const kept = yield* this.#storeCurrent(generation, account, RENEWAL_WRITE);
+
+          return { account, kept, elapsedMs };
         }),
       );
 
@@ -462,10 +483,11 @@ export class AccountSessionManager {
         const failure = granted.failure;
 
         if (Predicate.isTagged(failure, "GrantOutlivesHold")) return;
+        this.#watchRenewal(renewalOutcomeOf(failure), granted.elapsedMs);
 
         if (accountFailureAction(failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT) {
           this.#options.report(RENEWAL_REFUSED);
-          yield* this.#signOutRefused(generation);
+          yield* this.#signOutRefused(generation, FORCED_SIGN_OUT_REASON.GRANT_REFUSED);
         }
 
         if (Predicate.isTagged(failure, "AccountTransportError")) {
@@ -475,6 +497,7 @@ export class AccountSessionManager {
         return;
       }
 
+      this.#watchRenewal(AUTH_RENEWAL_OUTCOME.OK, granted.elapsedMs);
       const renewedAccount = granted.account;
 
       if (!granted.kept) return;
@@ -494,7 +517,7 @@ export class AccountSessionManager {
       }
 
       if (accessTokenNeedsRefresh(next.failure)) {
-        yield* this.#signOutRefused(generation);
+        yield* this.#signOutRefused(generation, FORCED_SIGN_OUT_REASON.RENEWED_TOKEN_REFUSED);
 
         return;
       }
@@ -560,12 +583,17 @@ export class AccountSessionManager {
     });
   }
 
-  #signOutRefused(generation: number): Effect.Effect<void> {
+  #watchRenewal(outcome: AuthRenewalOutcome, elapsedMs: number): void {
+    this.#options.watchAuth?.({ kind: AUTH_EVENT.RENEWAL, outcome, elapsedMs });
+  }
+
+  #signOutRefused(generation: number, reason: ForcedSignOutReason): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       if (!this.#isCurrent(generation) || this.#lifecycle.kind === ACCOUNT_LIFECYCLE.SIGNING_OUT) {
         return;
       }
 
+      this.#options.watchAuth?.({ kind: AUTH_EVENT.FORCED_SIGN_OUT, reason });
       this.#endTrip();
       const fiber = yield* Effect.forkDetach(this.#settling(this.signOut()));
       this.#move({ kind: ACCOUNT_LIFECYCLE.SIGNING_OUT, fiber, presses: { withdrawn: false } });

@@ -40,6 +40,7 @@ import {
 } from "./local-tables.js";
 import { ATTACHED, DETACHED, OTHER_DATABASE } from "./other-database.js";
 import {
+  type KeptFilesMeasured,
   SQLITE_MIGRATION_NAME,
   SQLITE_STORE,
   type StorageTelemetry,
@@ -131,6 +132,7 @@ export interface AccountDatabase {
 export interface KeptStoreSize {
   readonly fileBytes: number;
   readonly evictedKinds: number;
+  readonly files?: KeptFilesMeasured | undefined;
 }
 
 export type KeptReadNow = (
@@ -411,7 +413,15 @@ function storeSized(
   return Effect.tryPromise({
     try: sized,
     catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
-  }).pipe(Effect.tap((size) => Effect.sync(() => telemetry.evicted(size))));
+  }).pipe(
+    Effect.tap((size) =>
+      Effect.sync(() => {
+        telemetry.evicted(size);
+
+        if (size.files !== undefined) telemetry.filesMeasured(size.files);
+      }),
+    ),
+  );
 }
 
 function retiredCollectionsDropped(

@@ -30,6 +30,7 @@ import {
   placed,
   primitivesOver,
 } from "./expo-connections.js";
+import { type FileBytes, keptFilesSized } from "./kept-files.js";
 
 const CONNECTION_PRAGMAS = "PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;";
 
@@ -70,6 +71,7 @@ export async function openAccountSqlite(
   openDatabaseAsync: OpenDatabaseAsync,
   file: string,
   telemetry?: StorageTelemetry,
+  bytesOf?: FileBytes,
 ): Promise<AccountSqlite> {
   const migrating: Migrating = (migration, step) =>
     timed(step, (timing) => telemetry?.migrated(SQLITE_STORE.ACCOUNT, migration, timing));
@@ -101,7 +103,7 @@ export async function openAccountSqlite(
 
   const account = await accountStoreOver(
     asyncPrimitives(database, inFront),
-    { budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES },
+    { budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES, filesSized: keptFilesSized(bytesOf, file) },
     inFront,
     evenAway,
   );
