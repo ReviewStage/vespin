@@ -23,6 +23,7 @@ import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDrafts } from "../../device-draft-files.js";
+import { useDroppedPushCount } from "../../dropped-push-count.js";
 import {
   launchPillField,
   launchSharePage,
@@ -147,6 +148,7 @@ function RootKept({
   useFootprintCount();
   useOtaStepCount();
   useKeptOpenCount();
+  useDroppedPushCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);

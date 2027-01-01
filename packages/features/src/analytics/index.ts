@@ -98,6 +98,7 @@ export {
   type ProductNotificationPermission,
   type ProductOpenedFrom,
   type ProductOpenMilliseconds,
+  type ProductOpenOrder,
   type ProductPaletteFilter,
   type ProductPaletteKind,
   type ProductPermissionResult,

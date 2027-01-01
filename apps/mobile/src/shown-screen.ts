@@ -48,7 +48,7 @@ export function noteScreen(screen: string, at: number): void {
   if (shown.length > SCREENS_KEPT) shown.shift();
 }
 
-function surfaceOf(screen: string): ProductSurface | undefined {
+export function surfaceOfScreen(screen: string): ProductSurface | undefined {
   if (screen === TASKS_SCREEN) return PRODUCT_SURFACE.TASKS;
 
   return FIRST_SURFACE_UNDER.find(([top]) => screen === top || screen.startsWith(`${top}/`))?.[1];
@@ -61,7 +61,7 @@ export function placeShownAt(
   const screen = last && productScreen(last.screen);
 
   if (screen === undefined) return {};
-  const surface = surfaceOf(screen);
+  const surface = surfaceOfScreen(screen);
 
   return { screen, ...(surface === undefined ? undefined : { surface }) };
 }
