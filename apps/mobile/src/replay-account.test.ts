@@ -5,11 +5,14 @@ import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import {
   type FollowedAccount,
   type ReplayClient,
+  type RunningBundle,
   recordsReplay,
   replayFollower,
   SESSION_REPLAY_CONFIG,
   screenNameOf,
 } from "./replay-account.js";
+
+const BUNDLE: RunningBundle = { ota_update_id: "update-2", ota_channel: "testflight" };
 
 interface Device {
   loaded: boolean;
@@ -17,6 +20,7 @@ interface Device {
   optedOut: boolean;
   workspace: string | undefined;
   everOptedIn: boolean;
+  superProperties: Parameters<ReplayClient["register"]>[0];
   flagProperties: Parameters<ReplayClient["setPersonPropertiesForFlags"]>[0];
   readonly identifiesSent: string[];
   readonly screensSent: string[];
@@ -32,6 +36,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     screensSent: [],
     captured: [],
     everOptedIn: false,
+    superProperties: {},
     flagProperties: {},
   };
 
@@ -57,6 +62,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     getDistinctId: () => (device.loaded ? device.distinctId : ""),
     reset: () => {
       device.distinctId = "anonymous";
+      device.superProperties = {};
       device.workspace = undefined;
       device.optedOut = true;
     },
@@ -77,6 +83,9 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     },
     group: (_type, workspaceId) => {
       device.workspace = workspaceId;
+    },
+    register: async (properties) => {
+      device.superProperties = { ...device.superProperties, ...properties };
     },
     capture: (name) => {
       if (device.optedOut) return;
@@ -103,7 +112,7 @@ describe("replayFollower", () => {
       optedOut: false,
     });
 
-    const { follow } = replayFollower(opening, "1.2.3", () => {});
+    const { follow } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     const followed = follow(sharing("account-1"));
     await letPendingWorkRun();
@@ -119,7 +128,7 @@ describe("replayFollower", () => {
       optedOut: false,
     });
 
-    const { follow } = replayFollower(opening, "1.2.3", () => {});
+    const { follow } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     void follow(undefined);
     const signedIn = follow(sharing("account-2"));
@@ -136,7 +145,7 @@ describe("replayFollower", () => {
 
   it("keeps a returning member's flags, and lets them go for another account or a sign-out", async () => {
     const { opening, load } = lateLoadingClient({ distinctId: "account-1", optedOut: false });
-    const { follow } = replayFollower(opening, "1.2.3", () => {});
+    const { follow } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     load();
     keepFlags([FEATURE_FLAG.ACCOUNT_DATABASE]);
@@ -157,7 +166,7 @@ describe("replayFollower", () => {
       optedOut: true,
     });
 
-    const { follow } = replayFollower(opening, "1.2.3", () => {});
+    const { follow } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     void follow(sharing("account-1"));
     const withdrawn = follow(undefined);
@@ -181,6 +190,7 @@ describe("replayFollower", () => {
     const { follow } = replayFollower(
       Promise.resolve({ ...client, optOut: () => Promise.reject(failure) }),
       "1.2.3",
+      BUNDLE,
       (cause) => reported.push(cause),
     );
 
@@ -202,7 +212,7 @@ describe("product events", () => {
       optedOut: true,
     });
 
-    const { capture, follow, showWorkspace } = replayFollower(opening, "1.2.3", () => {});
+    const { capture, follow, showWorkspace } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
     void showWorkspace("workspace-1");
@@ -218,13 +228,50 @@ describe("product events", () => {
     ]);
   });
 
+  it("names the running update and channel, again after a switch of account", async () => {
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "account-1",
+      optedOut: false,
+    });
+
+    const { follow } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
+
+    load();
+    await follow(sharing("account-1"));
+    expect(device.superProperties).toEqual(BUNDLE);
+
+    await follow(sharing("account-2"));
+    expect(device.superProperties).toEqual(BUNDLE);
+  });
+
+  it("lets go of an update an earlier launch left once the shipped bundle runs", async () => {
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "account-1",
+      optedOut: false,
+    });
+
+    device.superProperties = { ota_update_id: "update-1", ota_channel: "testflight" };
+
+    const { follow } = replayFollower(
+      opening,
+      "1.2.3",
+      { ...BUNDLE, ota_update_id: null },
+      () => {},
+    );
+
+    load();
+    await follow(sharing("account-1"));
+
+    expect(device.superProperties).toEqual({ ota_update_id: null, ota_channel: "testflight" });
+  });
+
   it("never files an event held under one member under the next", async () => {
     const { opening, device, load } = lateLoadingClient({
       distinctId: "anonymous",
       optedOut: true,
     });
 
-    const { capture, follow } = replayFollower(opening, "1.2.3", () => {});
+    const { capture, follow } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     void follow(sharing("account-1"));
     capture(event(PRODUCT_EVENT.ACCOUNT_ACTION));
@@ -245,7 +292,7 @@ describe("product events", () => {
       optedOut: true,
     });
 
-    const { capture, dropWaiting, follow } = replayFollower(opening, "1.2.3", () => {});
+    const { capture, dropWaiting, follow } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     load();
     capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
@@ -266,6 +313,7 @@ describe("a member who does not share usage data", () => {
     const { capture, enroll, follow, showScreen, showWorkspace } = replayFollower(
       opening,
       "1.2.3",
+      BUNDLE,
       () => {},
     );
 
@@ -296,7 +344,7 @@ describe("replay screens", () => {
       optedOut: true,
     });
 
-    const { follow, showScreen } = replayFollower(opening, "1.2.3", () => {});
+    const { follow, showScreen } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     void showScreen("/sign-in");
     void showScreen("/tasks");
@@ -315,7 +363,7 @@ describe("replay screens", () => {
       optedOut: true,
     });
 
-    const { follow, showScreen } = replayFollower(opening, "1.2.3", () => {});
+    const { follow, showScreen } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     load();
     await follow(sharing("account-1"));
@@ -342,6 +390,7 @@ describe("replay screens", () => {
     const { follow, showScreen } = replayFollower(
       Promise.resolve({ ...client, optIn: failingSecondOptIn }),
       "1.2.3",
+      BUNDLE,
       () => {},
     );
 
@@ -359,7 +408,7 @@ describe("replay screens", () => {
       optedOut: true,
     });
 
-    const { follow, showScreen } = replayFollower(opening, "1.2.3", () => {});
+    const { follow, showScreen } = replayFollower(opening, "1.2.3", BUNDLE, () => {});
 
     load();
     const followed = follow(sharing("account-1"));
