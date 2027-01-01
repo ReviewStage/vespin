@@ -1,4 +1,6 @@
-export const TOUCH_ENDS: ReadonlySet<string> = new Set(["touchend", "pointerup", "click"]);
+export const TOUCH_END = "touchend";
+
+const TOUCH_ENDS: ReadonlySet<string> = new Set([TOUCH_END, "pointerup", "click"]);
 
 const TOUCH_STARTS: ReadonlySet<string> = new Set(["touchstart", "pointerdown"]);
 
@@ -48,7 +50,7 @@ const touchWatch = new PerformanceObserver((list) => keepTouchTimes(list.getEntr
 touchWatch.observe(EVENT_WATCH);
 
 export function keepTapEnd(at: number): void {
-  keepTouchTimes([{ name: "touchend", startTime: at }]);
+  keepTouchTimes([{ name: TOUCH_END, startTime: at }]);
 }
 
 export function lastTapAt(): number | undefined {

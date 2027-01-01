@@ -20,7 +20,7 @@ import { hearTypedKey, hearTypingHold, typingHold, typingHoldMs } from "./rig-ty
 import { sessionContext } from "./session-context.js";
 import { placeShownAt } from "./shown-screen.js";
 import { tapControl } from "./tap-control.js";
-import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
+import { keepTapEnd, TOUCH_END } from "./taps.js";
 import { noteTaskStep } from "./task-steps.js";
 
 const STRETCH_GAP_MS = 2000;
@@ -322,7 +322,7 @@ hearInputs(tapHeard, menuShown);
 
 const paintWatch = new PerformanceObserver((list) => {
   for (const { name, startTime, duration } of list.getEntries()) {
-    if (!TOUCH_ENDS.has(name)) continue;
+    if (name !== TOUCH_END) continue;
     keep({
       name: PRODUCT_SURFACE_EVENT.TAP_PAINT,
       at: startTime,
