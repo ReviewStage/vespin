@@ -6,7 +6,12 @@ import { onAppActiveChanged } from "./host/app-active.js";
 import { useHostCount } from "./host/host-provider.js";
 import { useAppState } from "./host/use-app-state.js";
 import { APP_BUILD } from "./installed-build.js";
-import { watchNotificationService } from "./notification-service-runs.js";
+import { forgetUnseenPushes, watchNotificationService } from "./notification-service-runs.js";
+import { useOnSignOut } from "./use-on-sign-out.js";
+
+const readCounts = () => readAppGroupFile(APP_GROUP_FILE.NOTIFICATION_SERVICE_COUNTS);
+
+const forgetCounts = () => forgetUnseenPushes(readCounts);
 
 export function useNotificationServiceCount(signedIn: boolean): void {
   const count = useHostCount();
@@ -18,10 +23,12 @@ export function useNotificationServiceCount(signedIn: boolean): void {
     return watchNotificationService({
       onActive: onAppActiveChanged,
       sharing,
-      read: () => readAppGroupFile(APP_GROUP_FILE.NOTIFICATION_SERVICE_COUNTS),
+      read: readCounts,
       count,
       keepCrumb: keepNotificationServiceCrumb,
       build: APP_BUILD,
     });
   }, [signedIn, sharing, count]);
+
+  useOnSignOut(signedIn, forgetCounts);
 }

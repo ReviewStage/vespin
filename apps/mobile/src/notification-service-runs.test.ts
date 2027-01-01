@@ -2,6 +2,7 @@ import { PRODUCT_EVENT, type ProductEvent, productEventFromWire } from "@repo/fe
 import { Settings } from "react-native";
 import { beforeEach, expect, it } from "vitest";
 import {
+  forgetUnseenPushes,
   type NotificationServiceCrumb,
   watchNotificationService,
 } from "./notification-service-runs.js";
@@ -116,6 +117,18 @@ it("never counts a push that arrived while usage data was off, even once it is t
   total(6, 2);
   comeBack();
   expect(counted()).toEqual([[1, 0]]);
+});
+
+it("leaves the next account none of the pushes that stood uncounted at sign-out", () => {
+  total(2, 0);
+  const stop = watch();
+  total(7, 1);
+  stop();
+  forgetUnseenPushes(() => file);
+  watch();
+
+  expect(counted()).toEqual([[1, 0]]);
+  expect(crumbs).toEqual([]);
 });
 
 it("counts from zero when the extension's file started over", () => {

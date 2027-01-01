@@ -54,6 +54,10 @@ function takeUnseen(json: string | undefined): Counts | undefined {
     : { received: totals.received - seen.received, expired: totals.expired - seen.expired };
 }
 
+export function forgetUnseenPushes(read: () => string | undefined): void {
+  takeUnseen(read());
+}
+
 export function watchNotificationService({
   onActive,
   sharing,
