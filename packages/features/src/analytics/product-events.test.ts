@@ -29,6 +29,7 @@ import {
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
   PRODUCT_TASK_AFTER,
+  PRODUCT_UPDATE_GATE_STEP,
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
@@ -96,6 +97,22 @@ test("a deployment's commit names a build as a release version does, and a short
     }),
     undefined,
   );
+});
+
+test("the update gate is counted by its step and build, and by no other words", () => {
+  const stepped = (properties: WireRecord) =>
+    productEventFromWire({ name: PRODUCT_EVENT.UPDATE_GATE_STEP, at: AT, properties });
+
+  for (const step of Object.values(PRODUCT_UPDATE_GATE_STEP)) {
+    const properties = { update_gate_step: step, app_build: "112" };
+    assert.deepEqual(stepped({ ...properties, email: "someone@example.test" }), {
+      name: PRODUCT_EVENT.UPDATE_GATE_STEP,
+      at: AT,
+      properties,
+    });
+  }
+
+  assert.equal(stepped({ update_gate_step: "someone@example.test" }), undefined);
 });
 
 test("nothing on the envelope survives except what the allowlist names", () => {

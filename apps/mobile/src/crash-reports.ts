@@ -1,6 +1,6 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
-import type { ProductPushStep } from "@repo/features/analytics";
+import type { ProductPushStep, ProductUpdateGateStep } from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import {
@@ -403,6 +403,10 @@ export function reportKeychainFailure(operation: KeychainOperation, code: string
       },
     },
   });
+}
+
+export function keepUpdateGateStep(step: ProductUpdateGateStep): void {
+  addBreadcrumb({ category: "update_gate", level: "info", message: step });
 }
 
 export function keepHostLine(message: string): void {
