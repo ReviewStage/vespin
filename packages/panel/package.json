@@ -55,6 +55,7 @@
     "./places/scroll-kept": "./src/places/scroll-kept.js",
     "./places/window-steps": "./src/places/window-steps.js",
     "./send-traces": "./src/send-traces.js",
+    "./sync-telemetry": "./src/sync-telemetry.js",
     "./query-client": "./src/query-client.js",
     "./query-keys": "./src/query-keys.js",
     "./session-replay": "./src/session-replay.js",

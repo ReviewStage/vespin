@@ -25,6 +25,8 @@ const signedOutService = Layer.succeed(
   ),
 );
 
+const ignored = () => undefined;
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -94,6 +96,7 @@ it.live("stands the host on the page, and ends the worker, where the worker does
           history: createMemoryHistory(),
           fixture: undefined,
           captureException: () => "",
+          metrics: { count: ignored, gauge: ignored, distribution: ignored },
         }),
       ),
       Effect.scoped,
