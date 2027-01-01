@@ -20,7 +20,7 @@ import { HTTP_METHOD, HTTP_STATUS } from "@repo/wire";
 import { jsonResponse } from "@repo/wire/testing";
 import * as Sentry from "@sentry/core";
 import { ServerRuntimeClient } from "@sentry/core/server";
-import { ConfigProvider, Duration, Effect, Fiber, Layer, Stream } from "effect";
+import { ConfigProvider, Deferred, Duration, Effect, Fiber, Layer, Stream } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -727,6 +727,7 @@ it.effect.each([
   },
 ])("$label", ({ usageData, sent }) => {
   const batches: string[] = [];
+  const flushed = Deferred.makeUnsafe<void>();
   let grant = () => refusedWith("invalid_grant", 400);
   const account = answering({ grant: () => grant() });
 
@@ -737,6 +738,7 @@ it.effect.each([
 
     if (request.headers.get("authorization") !== `Bearer ${PLANTED.ACCESS}`) return unauthorized();
     batches.push(await request.text());
+    Deferred.doneUnsafe(flushed, Effect.void);
 
     return new Response(null, { status: 204 });
   };
@@ -762,25 +764,18 @@ it.effect.each([
       Effect.forkChild,
     );
 
-    yield* settled(
-      yield* Effect.forkChild(
-        accountCall({ baseUrl: SERVICE_BASE_URL, credential: desktop.session.credential }).send({
-          method: HTTP_METHOD.GET,
-          path: "/api/tasks",
-        }),
-      ),
-    );
+    yield* accountCall({ baseUrl: SERVICE_BASE_URL, credential: desktop.session.credential }).send({
+      method: HTTP_METHOD.GET,
+      path: "/api/tasks",
+    });
     yield* Fiber.join(cleared);
     assert.deepEqual(batches, []);
 
     grant = () => grantedAs(PLANTED.ACCESS);
-    yield* settled(
-      yield* Effect.forkChild(
-        desktop.acts.ACCOUNT_BEGIN_SIGN_IN({ provider: ACCOUNT_PROVIDER.GITHUB }),
-      ),
-    );
+    yield* desktop.acts.ACCOUNT_BEGIN_SIGN_IN({ provider: ACCOUNT_PROVIDER.GITHUB });
     assert.equal(desktop.session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
-    yield* settled(yield* Effect.forkChild(Effect.sleep(FLUSHED_WITHIN)));
+    yield* TestClock.adjust(FLUSHED_WITHIN);
+    yield* usageData ? Deferred.await(flushed) : until(() => batches.length > 0);
 
     const names = new Set<string>([
       PRODUCT_EVENT.ACCOUNT_RENEWAL,
