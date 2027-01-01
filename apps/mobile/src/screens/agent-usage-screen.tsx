@@ -2,6 +2,7 @@ import { USAGE_WORDS } from "@repo/features/agent-usage-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   ContextRows,
+  FORM_SPACING,
   ListSection,
   LoadingRow,
   ModelCostRow,
@@ -15,7 +16,11 @@ import {
 } from "@repo/ui-native";
 import { useState } from "react";
 import { useHandedAgent } from "../agents/handed-agent.js";
-import { AllPlanSections, useFreshKeys, useOpenPlansAndKeys } from "../agents/model-plan.js";
+import {
+  UsageCredentialSections,
+  useFreshKeys,
+  useOpenPlansAndKeys,
+} from "../agents/model-plan.js";
 import { useAgentTranscript, useShownAgent, useTranscriptRetry } from "../agents/use-agent.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useAgentUsage } from "../agents/use-agent-usage.js";
@@ -44,7 +49,7 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
     <>
       <SheetBar title={USAGE_WORDS.USAGE} ground={half ? NO_GROUND : undefined} onCancel={leave} />
       <Screen clear={half}>
-        <SettingsForm clear={half} unfolded={contextOpen}>
+        <SettingsForm clear={half} spacing={FORM_SPACING.COMPACT} unfolded={contextOpen}>
           {!unread ? null : read?.failed === true ? (
             <ReadFailedSection words={readFailedWords(READING)} onRetry={retry} />
           ) : (
@@ -71,11 +76,10 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
               ))}
             </ListSection>
           )}
-          <AllPlanSections
+          <UsageCredentialSections
             workspaceId={agent?.workspaceId}
             paying={paying}
             models={models}
-            ground={ROW_GROUND.SYSTEM}
             onConnect={connect}
           />
         </SettingsForm>

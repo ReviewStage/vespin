@@ -1,20 +1,15 @@
-import { CREDENTIAL_WORDS, connectedPlans } from "@repo/features/agent-credentials-model";
-import {
-  PAYER_MARK,
-  type PayerMark,
-  payerWords,
-  planWordsOf,
-} from "@repo/features/agent-payer-model";
+import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
+import { PAYER_MARK } from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planUsageMeters } from "@repo/features/plan-usage-model";
-import { PROVIDER_KEY_KIND, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import {
   outOfRoomWords,
   providerOutOfRoomWords,
   providerUsage,
 } from "@repo/features/provider-room-model";
 import {
+  ConnectionRow,
   GLYPH,
   ListSection,
   type ModelChoices,
@@ -23,6 +18,7 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   type RowGround,
   STANDING_TONE,
   useMinute,
@@ -30,16 +26,20 @@ import {
 import { type Href, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import {
+  AllCredentialSections,
   ProviderUsageSections,
   useAgentKeys,
   useManageChatGptUsage,
+  WorkspaceKeyCards,
 } from "../agent-keys/agent-keys.js";
-import { KeysPlaceContext } from "../agent-keys/keys-place.js";
+import { type KeysPlace, KeysPlaceContext } from "../agent-keys/keys-place.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useWorkspaces } from "../host/use-app-state.js";
+import { useMemberPictures } from "../member-pictures.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
-import type { ModelPaying } from "./use-agent-usage.js";
+import { WORKSPACE_KEY } from "./payer-words.js";
+import type { AgentPaying, ModelPaying } from "./use-agent-usage.js";
 
 const CONNECT = "Connect";
 
@@ -78,91 +78,40 @@ export function useFreshKeys(shown: boolean, workspaceId?: string | undefined): 
 interface ModelPlanProps {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
-  readonly ground?: RowGround | undefined;
   readonly onConnect: () => void;
 }
 
-export function ModelPlanSection({ paying, models, ground, onConnect }: ModelPlanProps) {
+function ConnectSection({
+  provider,
+  ground,
+  onConnect,
+}: {
+  readonly provider: ModelProvider;
+  readonly ground?: RowGround | undefined;
+  readonly onConnect: () => void;
+}) {
+  return (
+    <ListSection>
+      <PushRow
+        ground={ground}
+        label={connectWords(provider)}
+        goes={PUSH_ROW_GOES.PAGE}
+        onPress={onConnect}
+      />
+    </ListSection>
+  );
+}
+
+export function ModelPlanSection({ paying, models, onConnect }: ModelPlanProps) {
+  const now = useMinute();
+  const manageUsage = useManageChatGptUsage();
   const { own, payer, provider, plan, managesUsage } = paying;
 
   if (own && provider !== undefined && unconnected(models, provider)) {
-    return (
-      <ListSection>
-        <PushRow
-          ground={ground}
-          label={connectWords(provider)}
-          goes={PUSH_ROW_GOES.PAGE}
-          onPress={onConnect}
-        />
-      </ListSection>
-    );
+    return <ConnectSection provider={provider} onConnect={onConnect} />;
   }
 
   if (payer === undefined) return null;
-
-  return (
-    <PayerSection
-      payer={payer}
-      provider={provider}
-      plan={plan}
-      managesUsage={managesUsage}
-      ground={ground}
-    />
-  );
-}
-
-export function AllPlanSections({
-  workspaceId,
-  ...section
-}: ModelPlanProps & { readonly workspaceId: string | undefined }) {
-  const { own, payer, provider, plan: paid } = section.paying;
-  const { answer } = useAgentKeys(own, workspaceId);
-  const plans = own && answer !== undefined ? connectedPlans(answer) : [];
-  const others = plans.filter((plan) => plan.id !== paid?.id);
-
-  const unnamed =
-    payer?.mark === PAYER_MARK.PLAN &&
-    paid === undefined &&
-    others.some((plan) => plan.provider === provider);
-
-  return (
-    <>
-      {unnamed ? null : <ModelPlanSection {...section} />}
-      {others.map((plan) => (
-        <PayerSection
-          key={plan.id}
-          payer={{
-            mark: PAYER_MARK.PLAN,
-            whose: payerWords({
-              owned: true,
-              words: planWordsOf(plan, answer?.subscriptions ?? []),
-            }),
-          }}
-          provider={plan.provider}
-          plan={plan}
-          managesUsage={plan.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH}
-          ground={section.ground}
-        />
-      ))}
-    </>
-  );
-}
-
-function PayerSection({
-  payer,
-  provider,
-  plan,
-  managesUsage,
-  ground,
-}: {
-  readonly payer: { readonly mark: PayerMark; readonly whose: string };
-  readonly provider: ModelProvider | undefined;
-  readonly plan: SubscriptionKeySummary | undefined;
-  readonly managesUsage: boolean;
-  readonly ground: RowGround | undefined;
-}) {
-  const now = useMinute();
-  const manageUsage = useManageChatGptUsage();
   const meters = plan === undefined ? undefined : planUsageMeters(plan, now);
 
   const footer = [plan === undefined ? undefined : outOfRoomWords(plan, now), meters?.updated]
@@ -172,21 +121,98 @@ function PayerSection({
   return (
     <ListSection footer={footer === "" ? undefined : footer} footerComesAndGoes>
       <NoteRow
-        ground={ground}
         harness={payer.mark === PAYER_MARK.PLAN ? provider : undefined}
         symbol={payer.mark === PAYER_MARK.MAC ? GLYPH.MAC : GLYPH.KEY}
         words={payer.whose}
       />
-      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} ground={ground} />}
+      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} />}
       {managesUsage ? (
         <PushRow
-          ground={ground}
           label={CREDENTIAL_WORDS.MANAGE_USAGE}
           goes={PUSH_ROW_GOES.OUT}
           onPress={manageUsage}
           testId={MANAGE_USAGE_ROW_ID}
         />
       ) : null}
+    </ListSection>
+  );
+}
+
+function useWorkspaceKeysPlace(workspaceId: string | undefined): KeysPlace {
+  const router = useRouter();
+  const { chosen, choose } = useChosenWorkspace(useWorkspaces());
+
+  return {
+    workspaceId: workspaceId ?? chosen?.id,
+    open: (route) => {
+      if (workspaceId !== undefined) choose(workspaceId);
+      router.push(route);
+    },
+  };
+}
+
+export function UsageCredentialSections({
+  workspaceId,
+  paying,
+  models,
+  onConnect,
+}: Omit<ModelPlanProps, "paying"> & {
+  readonly workspaceId: string | undefined;
+  readonly paying: AgentPaying;
+}) {
+  const { own, payer, provider, workspaceKey } = paying;
+  const place = useWorkspaceKeysPlace(workspaceId);
+  const { answer } = useAgentKeys(own || workspaceKey, workspaceId);
+
+  const workspaceKeys = workspaceKey
+    ? (answer?.workspaceKeys ?? []).filter((key) => key.provider === provider)
+    : [];
+
+  const settingsDraws = own && !workspaceKey && payer?.owned === true;
+
+  return (
+    <KeysPlaceContext value={place}>
+      {own && provider !== undefined && unconnected(models, provider) ? (
+        <ConnectSection provider={provider} ground={ROW_GROUND.SYSTEM} onConnect={onConnect} />
+      ) : provider !== undefined && workspaceKeys.length > 0 ? (
+        <WorkspaceKeyCards provider={provider} keys={workspaceKeys} />
+      ) : settingsDraws && payer.mark !== PAYER_MARK.MAC ? null : (
+        <PayerCard workspaceId={workspaceId} paying={paying} />
+      )}
+      {own ? <AllCredentialSections /> : null}
+    </KeysPlaceContext>
+  );
+}
+
+function PayerCard({
+  workspaceId,
+  paying: { payer, provider, teammate, workspaceKey },
+}: {
+  readonly workspaceId: string | undefined;
+  readonly paying: AgentPaying;
+}) {
+  const pictureOf = useMemberPictures(workspaceId);
+
+  if (payer === undefined) return null;
+  const owner = payer.owned && !workspaceKey ? teammate : undefined;
+  const mac = payer.mark === PAYER_MARK.MAC;
+
+  return (
+    <ListSection
+      title={owner?.name}
+      owner={
+        owner === undefined
+          ? undefined
+          : { person: { name: owner.name, picture: pictureOf(owner.userId) } }
+      }
+    >
+      <ConnectionRow
+        ground={ROW_GROUND.SYSTEM}
+        harness={mac || !payer.owned ? undefined : provider}
+        symbol={mac ? GLYPH.MAC : GLYPH.KEY}
+        name={workspaceKey ? WORKSPACE_KEY : payer.words}
+        lines={[]}
+      />
     </ListSection>
   );
 }
@@ -208,9 +234,8 @@ export function useSheetPlan({
   readonly pops: boolean;
   readonly dismiss: () => void;
 }): SheetPlan {
-  const router = useRouter();
   const openKeys = useOpenPlansAndKeys(workspaceId);
-  const { chosen: chosenWorkspace, choose } = useChosenWorkspace(useWorkspaces());
+  const keysPlace = useWorkspaceKeysPlace(workspaceId);
   const opening = useRef<(() => void) | undefined>(undefined);
   const { keys, paidBy, payer, provider: chosen } = paying;
   const now = useMinute();
@@ -224,12 +249,8 @@ export function useSheetPlan({
   };
 
   const place = {
-    workspaceId: workspaceId ?? chosenWorkspace?.id,
-    open: (route: Href) =>
-      leaveFor(() => {
-        if (workspaceId !== undefined) choose(workspaceId);
-        router.push(route);
-      }),
+    ...keysPlace,
+    open: (route: Href) => leaveFor(() => keysPlace.open(route)),
   };
 
   return {

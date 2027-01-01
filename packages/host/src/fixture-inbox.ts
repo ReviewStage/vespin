@@ -48,6 +48,7 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_PAYER,
@@ -2015,6 +2016,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
+    credentialSource: AGENT_CREDENTIAL_SOURCE.WORKSPACE,
     face: MESSAGING_AGENT.face,
   },
   {
@@ -3896,6 +3898,20 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const TRIAGE_MANAGER_TRANSCRIPT: AppTranscript = {
+  messages: [],
+  cursor: "1:0",
+  word: {
+    status: AGENT_STATUS.COMPLETED,
+    runStartedAt: LANDED - 2 * DAY,
+    title: "Triage manager",
+    caughtUp: true,
+    payer: AGENT_PAYER.API_KEY,
+    usage: { inputTokens: 940_000, outputTokens: 11_200, costUsd: 2.1 },
+  },
+  pages: 1,
+};
+
 const ALERTS_MANAGER_TRANSCRIPT: AppTranscript = {
   messages: [],
   cursor: "1:0",
@@ -3905,6 +3921,7 @@ const ALERTS_MANAGER_TRANSCRIPT: AppTranscript = {
     title: "Alerts manager",
     caughtUp: true,
     payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+    usage: { inputTokens: 1_260_000, outputTokens: 18_400, costUsd: 3.6 },
     switchReach: {
       paidProviders: [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI, MODEL_PROVIDER.GOOGLE],
     },
@@ -4846,6 +4863,10 @@ function stagedTranscripts(
     [FIXTURE_USAGE_LIMIT_AGENT_ID]: {
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
+    },
+    [AGENT.TRIAGE_MANAGER]: {
+      ...held[AGENT.TRIAGE_MANAGER],
+      [OWN_TRANSCRIPT]: { rows: TRIAGE_MANAGER_TRANSCRIPT },
     },
     [AGENT.ALERTS_MANAGER]: {
       ...held[AGENT.ALERTS_MANAGER],

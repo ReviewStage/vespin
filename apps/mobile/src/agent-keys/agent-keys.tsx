@@ -498,7 +498,6 @@ function KeyRow({
   held,
   name = apiKeyName(held),
   scope,
-  manages = true,
   rename,
   moves = [],
   onRemove,
@@ -507,15 +506,14 @@ function KeyRow({
   readonly held: AppSending<ProviderKeySummary>;
   readonly name?: string;
   readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
-  readonly manages?: boolean;
   readonly rename?: MenuRowAct | undefined;
   readonly moves?: readonly MenuRowAct[];
-  readonly onRemove: (removal: Removal) => void;
+  readonly onRemove?: ((removal: Removal) => void) | undefined;
 }) {
   const { open } = useKeysPlace();
   const now = useMinute();
   const stands = keyStanding(held.status);
-  const changes = manages && held.sending !== true;
+  const remove = held.sending === true ? undefined : onRemove;
   const replace = () => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
 
   return (
@@ -527,8 +525,9 @@ function KeyRow({
         name={name}
         lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
         menu={
-          changes
-            ? [
+          remove === undefined
+            ? []
+            : [
                 ...(rename === undefined ? [] : [rename]),
                 { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
                 ...moves,
@@ -537,7 +536,7 @@ function KeyRow({
                   symbol: GLYPH.DELETE,
                   destructive: true,
                   onPress: () =>
-                    onRemove({
+                    remove({
                       provider,
                       ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
                       ...(scope === undefined ? undefined : { scope }),
@@ -545,10 +544,9 @@ function KeyRow({
                     }),
                 },
               ]
-            : []
         }
       />
-      {stands || !changes ? null : (
+      {stands || remove === undefined ? null : (
         <ActionRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.REPLACE_KEY}
@@ -832,8 +830,7 @@ function WorkspaceKeysSections({
             held={key}
             name={workspaceKeyName(provider, key)}
             scope={PROVIDER_KEY_SCOPE.WORKSPACE}
-            manages={manages}
-            onRemove={onRemove}
+            onRemove={manages ? onRemove : undefined}
           />
         </ListSection>
       ))}
@@ -929,18 +926,53 @@ export function ProviderUsageSections({
           />
         )}
       </KeysRead>
-      {workspaceKeys.map((key) => (
-        <ListSection key={key.id ?? key.hint}>
-          <KeyRow
-            provider={provider}
-            held={key}
-            name={WORKSPACE_KEY}
-            scope={PROVIDER_KEY_SCOPE.WORKSPACE}
-            manages={false}
-            onRemove={removal.remove}
-          />
-        </ListSection>
-      ))}
+      <WorkspaceKeyCards provider={provider} keys={workspaceKeys} />
+      {removal.ask}
+      {resets.ask}
+    </>
+  );
+}
+
+export function WorkspaceKeyCards({
+  provider,
+  keys,
+}: {
+  readonly provider: CredentialProvider;
+  readonly keys: readonly ProviderKeySummary[];
+}) {
+  return keys.map((key) => (
+    <ListSection key={key.id ?? key.hint}>
+      <KeyRow
+        provider={provider}
+        held={key}
+        name={WORKSPACE_KEY}
+        scope={PROVIDER_KEY_SCOPE.WORKSPACE}
+      />
+    </ListSection>
+  ));
+}
+
+export function AllCredentialSections() {
+  const { workspaceId } = useKeysPlace();
+  const removal = useAgentKeyRemoval();
+  const resets = useResetCreditSpend(workspaceId);
+
+  return (
+    <>
+      <KeysRead>
+        {(answer) =>
+          HARNESSES_DRAWN.map((provider) => (
+            <CredentialSections
+              key={provider}
+              provider={provider}
+              title={HARNESS_INFO[provider].name}
+              answer={answer}
+              offerReset={resets.offer}
+              onRemove={removal.remove}
+            />
+          ))
+        }
+      </KeysRead>
       {removal.ask}
       {resets.ask}
     </>

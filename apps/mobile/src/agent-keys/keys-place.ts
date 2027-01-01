@@ -2,7 +2,7 @@ import { type Href, useRouter } from "expo-router";
 import { createContext, useContext } from "react";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
-interface KeysPlace {
+export interface KeysPlace {
   readonly workspaceId: string | undefined;
   readonly open: (route: Href) => void;
 }
