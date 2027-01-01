@@ -41,6 +41,7 @@ import {
 } from "@repo/ui-native";
 import { useLocalSearchParams } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
+import { useCloseSheet } from "../../../close-sheet.js";
 import { useProposedCustomMcp } from "../../../inbox/proposal-edit-route.js";
 import { READING_SERVERS } from "../../../integrations/custom-mcp-section.js";
 import { useSignedInWorkspace } from "../../../integrations/signed-in-workspace.js";
@@ -50,6 +51,7 @@ import {
 } from "../../../integrations/use-custom-mcp-servers.js";
 import { heldNote } from "../../../refusal-place.js";
 import { PushedBar } from "../../../screens/manager-sheets.js";
+import { SheetBar } from "../../../sheet-bar.js";
 import { DISCARD_CHANGES_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 
@@ -93,10 +95,11 @@ export default function CustomMcpServerScreen() {
 function ProposedServer({ itemId }: { readonly itemId: string }) {
   const proposed = useProposedCustomMcp(itemId);
   const leave = useBackWhenGone(false);
+  const close = useCloseSheet();
 
   if (proposed === undefined) {
     return (
-      <ServerPage title={CUSTOM_MCP_WORDS.ADD}>
+      <ServerPage title={CUSTOM_MCP_WORDS.ADD} onCancel={close}>
         <ListSection>
           <LoadingRow words={READING_PROPOSAL} />
         </ListSection>
@@ -155,11 +158,17 @@ function WorkspaceServer({
 function ServerPage({
   title,
   act,
+  onCancel,
   children,
-}: Pick<Parameters<typeof PushedBar>[0], "title" | "act"> & { readonly children: ReactNode }) {
+}: Pick<Parameters<typeof SheetBar>[0], "title" | "act"> & {
+  readonly onCancel?: (() => void) | undefined;
+  readonly children: ReactNode;
+}) {
+  const bar = act === undefined ? { title } : { title, act };
+
   return (
     <>
-      <PushedBar title={title} act={act} />
+      {onCancel === undefined ? <PushedBar {...bar} /> : <SheetBar {...bar} onCancel={onCancel} />}
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>{children}</SettingsForm>
       </Screen>
@@ -223,6 +232,7 @@ function ServerForm({
   const busy = work !== undefined;
   const changed = formHeld(form, blank);
   const kept = useKeptWords(changed);
+  const close = useCloseSheet(kept);
 
   const change = (next: Partial<CustomMcpForm>) => {
     setForm((now) => ({ ...now, ...next }));
@@ -278,6 +288,7 @@ function ServerForm({
     <>
       <ServerPage
         title={edited?.name ?? CUSTOM_MCP_WORDS.ADD}
+        onCancel={proposal === undefined ? undefined : close}
         act={{
           words: work === WORK.SAVE ? CUSTOM_MCP_WORDS.CONNECTING : CUSTOM_MCP_WORDS.SAVE,
           disabled: busy || (edited !== undefined && !changed) || !writes.ready(form, edited),
