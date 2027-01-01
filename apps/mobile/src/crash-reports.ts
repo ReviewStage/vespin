@@ -73,6 +73,7 @@ import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launc
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
+import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
@@ -120,7 +121,23 @@ const LAUNCH_PHASE_OP = "app.start.phase";
 
 const SURFACE_OPEN_OP = "ui.surface";
 
+const RESUME = { op: "app.resume", name: "Foreground resume" } as const;
+
+const RESUME_ACTIVE = { op: "app.resume.phase", name: "active" } as const;
+
+const RESUME_ATTRIBUTE = {
+  OUTCOME: "resume.outcome",
+  AWAY_SECONDS: "resume.away_seconds",
+  SCREEN: "resume.screen",
+  SURFACE: "resume.surface",
+} as const;
+
 const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
+
+const RESUME_STATUS = {
+  [RESUME_OUTCOME.BACKGROUNDED]: SURFACE_OPEN_STATUS.CANCELED,
+  [RESUME_OUTCOME.TIMED_OUT]: SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED,
+} as const;
 
 const LAUNCH_LONG_TASK = {
   op: "app.start.long_task",
@@ -351,6 +368,38 @@ export function recordSurfaceOpen(
     status === SURFACE_OPEN_STATUS.OK
       ? { code: SPAN_STATUS_CODE.OK }
       : { code: SPAN_STATUS_CODE.ERROR, message: status },
+  );
+  span.end(endedAt / 1000);
+}
+
+export function recordResume({
+  startedAt,
+  activeAt,
+  endedAt,
+  outcome,
+  awaySeconds,
+  place,
+}: ResumeEnd): void {
+  const span = startInactiveSpan({
+    ...RESUME,
+    startTime: startedAt / 1000,
+    parentSpan: null,
+    forceTransaction: true,
+    attributes: {
+      [RESUME_ATTRIBUTE.OUTCOME]: outcome,
+      [RESUME_ATTRIBUTE.AWAY_SECONDS]: awaySeconds,
+      [RESUME_ATTRIBUTE.SCREEN]: place.screen,
+      [RESUME_ATTRIBUTE.SURFACE]: place.surface,
+    },
+  });
+
+  startInactiveSpan({ ...RESUME_ACTIVE, parentSpan: span, startTime: startedAt / 1000 }).end(
+    activeAt / 1000,
+  );
+  span.setStatus(
+    outcome === RESUME_OUTCOME.SETTLED
+      ? { code: SPAN_STATUS_CODE.OK }
+      : { code: SPAN_STATUS_CODE.ERROR, message: RESUME_STATUS[outcome] },
   );
   span.end(endedAt / 1000);
 }
