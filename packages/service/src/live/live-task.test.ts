@@ -37,8 +37,12 @@ import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
-import { taskSection } from "@repo/database/schemas/task-section";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { sectionEntry, taskSection } from "@repo/database/schemas/task-section";
+import {
+  CONVERSATION_RUNTIME,
+  SECTION_ENTRY_TARGET,
+  type SectionEntryTargetKind,
+} from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
@@ -2021,15 +2025,28 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
 
 it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
   it.effect(
-    "a member past its sync id is answered its own sections, pins and view choices that moved, a deleted pin gone, and none of a teammate's, rows or gone",
+    "a member past its sync id is answered its own sections, their tasks and agents, pins and view choices that moved, a deleted pin and a task taken out gone, and none of a teammate's, rows or gone",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
         const eli = yield* openUser;
-        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+
+        const { id: taskId, workspaceId } = yield* startTask(dana, {
+          name: "Teammate invitations",
+        });
+
+        const agentId = yield* openTaskAgent(dana, workspaceId, taskId);
         yield* joinWorkspace(workspaceId, eli);
         const db = yield* Database;
         const now = new Date(yield* Clock.currentTimeMillis);
+
+        const place = (
+          userId: string,
+          targetKind: SectionEntryTargetKind,
+          targetId: string,
+          sectionId: string,
+        ) =>
+          db.insert(sectionEntry).values({ userId, targetKind, targetId, sectionId, addedAt: now });
 
         const section = (userId: string, title: string) =>
           Effect.map(
@@ -2059,7 +2076,8 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
           );
 
         const danasSection = yield* section(dana, "Launch");
-        yield* section(eli, "Billing");
+        const elisSection = yield* section(eli, "Billing");
+        yield* place(dana, SECTION_ENTRY_TARGET.TASK, taskId, danasSection);
         yield* pin(dana, "acme/relay");
         yield* pin(eli, "acme/ledger");
         yield* choice(eli, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED);
@@ -2067,11 +2085,18 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
         const sidebar = yield* askParts(SIDEBAR_READ, dana, "/api/live/sidebar", "");
         const choices = yield* askParts(VIEW_CHOICES_READ, dana, "/api/live/view-choices", "");
         assert.deepEqual(keysOf(sidebar.sections, "id"), [danasSection]);
+        assert.deepEqual(keysOf(sidebar.entries, "taskId"), [taskId]);
+        assert.deepEqual(keysOf(sidebar.agentEntries, "agentId"), []);
         assert.deepEqual(keysOf(sidebar.pins, "repository"), ["acme/relay"]);
         assert.deepEqual(keysOf(choices.choices, "id"), []);
 
         const danasNext = yield* section(dana, "Docs");
         yield* section(eli, "Hiring");
+        yield* db
+          .delete(sectionEntry)
+          .where(and(eq(sectionEntry.userId, dana), eq(sectionEntry.targetId, taskId)));
+        yield* place(dana, SECTION_ENTRY_TARGET.AGENT, agentId, danasSection);
+        yield* place(eli, SECTION_ENTRY_TARGET.TASK, taskId, elisSection);
         yield* pin(eli, "acme/web");
         yield* db
           .delete(repositoryPin)
@@ -2097,12 +2122,25 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
           [
             keysOf(movedSidebar.sections, "id"),
             movedSidebar.sections?.gone,
+            keysOf(movedSidebar.entries, "taskId"),
+            movedSidebar.entries?.gone?.includes(taskId),
+            keysOf(movedSidebar.agentEntries, "agentId"),
             keysOf(movedSidebar.pins, "repository"),
             movedSidebar.pins?.gone,
             keysOf(movedChoices.choices, "id"),
             movedChoices.choices?.gone,
           ],
-          [[danasNext], undefined, [], ["acme/relay"], [danasChoice], undefined],
+          [
+            [danasNext],
+            undefined,
+            [],
+            true,
+            [agentId],
+            [],
+            ["acme/relay"],
+            [danasChoice],
+            undefined,
+          ],
         );
       }),
   );

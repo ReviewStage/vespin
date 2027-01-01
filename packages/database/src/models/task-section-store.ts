@@ -19,7 +19,8 @@ import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
-import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
+import { sectionEntry, taskSection } from "../schemas/task-section.js";
+import { SECTION_ENTRY_TARGET, type SectionEntryTargetKind } from "../storage-vocabulary.js";
 import { lockAccount } from "./account-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
@@ -37,55 +38,32 @@ const SECTION_ROW_DECODERS = {
 
 type SectionRow = RowOf<typeof findSections>;
 
-export const SECTION_ENTRY_KIND = { TASK: "task", AGENT: "agent" } as const;
+const EntryKindSchema = Schema.Literals(Object.values(SECTION_ENTRY_TARGET));
 
-export type SectionEntryKind = (typeof SECTION_ENTRY_KIND)[keyof typeof SECTION_ENTRY_KIND];
-
-const EntryKindSchema = Schema.Literals(Object.values(SECTION_ENTRY_KIND));
-
-interface EntryKindSpec {
-  readonly entry: PgTable;
-  readonly subjectId: PgColumn;
-  readonly subjectKey: "taskId" | "agentId";
-  readonly userId: PgColumn;
-  readonly sectionId: PgColumn;
-  readonly position: PgColumn;
-  readonly addedAt: PgColumn;
-  readonly subject: {
-    readonly table: PgTable;
-    readonly id: PgColumn;
-    readonly organizationId: PgColumn;
-  };
+interface EntryTargetSpec {
+  readonly table: PgTable;
+  readonly id: PgColumn;
+  readonly organizationId: PgColumn;
   readonly reachable: (userId: string) => SQL;
 }
 
-const ENTRY_KIND_SPEC: Record<SectionEntryKind, EntryKindSpec> = {
-  [SECTION_ENTRY_KIND.TASK]: {
-    entry: taskSectionEntry,
-    subjectId: taskSectionEntry.taskId,
-    subjectKey: "taskId",
-    userId: taskSectionEntry.userId,
-    sectionId: taskSectionEntry.sectionId,
-    position: taskSectionEntry.position,
-    addedAt: taskSectionEntry.addedAt,
-    subject: { table: task, id: task.id, organizationId: task.organizationId },
+const ENTRY_TARGET_SPEC: Record<SectionEntryTargetKind, EntryTargetSpec> = {
+  [SECTION_ENTRY_TARGET.TASK]: {
+    table: task,
+    id: task.id,
+    organizationId: task.organizationId,
     reachable: taskReachableBy,
   },
-  [SECTION_ENTRY_KIND.AGENT]: {
-    entry: agentSectionEntry,
-    subjectId: agentSectionEntry.agentId,
-    subjectKey: "agentId",
-    userId: agentSectionEntry.userId,
-    sectionId: agentSectionEntry.sectionId,
-    position: agentSectionEntry.position,
-    addedAt: agentSectionEntry.addedAt,
-    subject: { table: agentTable, id: agentTable.id, organizationId: agentTable.organizationId },
+  [SECTION_ENTRY_TARGET.AGENT]: {
+    table: agentTable,
+    id: agentTable.id,
+    organizationId: agentTable.organizationId,
     reachable: agentVisibleTo,
   },
 };
 
 const ENTRY_ROW_DECODERS = {
-  subjectId: Schema.String,
+  targetId: Schema.String,
   sectionId: Schema.String,
   position: Schema.NullOr(Schema.String),
   addedAt: InstantColumnSchema,
@@ -93,17 +71,17 @@ const ENTRY_ROW_DECODERS = {
 
 type EntryRow = RowOf<typeof findEntries>;
 
-const ENTRY_COLUMNS = (spec: EntryKindSpec) => ({
-  subjectId: spec.subjectId,
-  sectionId: spec.sectionId,
-  position: spec.position,
-  addedAt: spec.addedAt,
-});
+const ENTRY_COLUMNS = {
+  targetId: sectionEntry.targetId,
+  sectionId: sectionEntry.sectionId,
+  position: sectionEntry.position,
+  addedAt: sectionEntry.addedAt,
+};
 
 const EntryKeySchema = Schema.Struct({
   kind: EntryKindSchema,
   userId: Schema.String,
-  subjectId: Schema.String,
+  targetId: Schema.String,
 });
 
 const SECTION_COLUMNS = {
@@ -117,7 +95,17 @@ const SECTION_COLUMNS = {
 
 const SectionKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
 
+type EntryKey = typeof EntryKeySchema.Type;
+
 type Written = typeof TxidRowSchema.Type;
+
+function entryAt({ kind, userId, targetId }: EntryKey): SQL | undefined {
+  return and(
+    eq(sectionEntry.userId, userId),
+    eq(sectionEntry.targetKind, kind),
+    eq(sectionEntry.targetId, targetId),
+  );
+}
 
 export function sectionReadableBy(userId: string): SQL | undefined {
   return and(
@@ -126,13 +114,14 @@ export function sectionReadableBy(userId: string): SQL | undefined {
   );
 }
 
-export function entryReadableBy(kind: SectionEntryKind, userId: string): SQL | undefined {
-  const spec = ENTRY_KIND_SPEC[kind];
+export function entryReadableBy(kind: SectionEntryTargetKind, userId: string): SQL | undefined {
+  const target = ENTRY_TARGET_SPEC[kind];
 
   return and(
-    eq(spec.userId, userId),
-    eq(spec.subject.organizationId, taskSection.organizationId),
-    spec.reachable(userId),
+    eq(sectionEntry.userId, userId),
+    eq(sectionEntry.targetKind, kind),
+    eq(target.organizationId, taskSection.organizationId),
+    target.reachable(userId),
   );
 }
 
@@ -153,16 +142,16 @@ const findEntries = findRows({
   Request: Schema.Struct({ kind: EntryKindSchema, userId: Schema.String }),
   decode: ENTRY_ROW_DECODERS,
   execute: ({ kind, userId }) => {
-    const spec = ENTRY_KIND_SPEC[kind];
+    const target = ENTRY_TARGET_SPEC[kind];
 
     return Database.use((db) =>
       db
-        .select(ENTRY_COLUMNS(spec))
-        .from(spec.entry)
-        .innerJoin(taskSection, eq(taskSection.id, spec.sectionId))
-        .innerJoin(spec.subject.table, eq(spec.subject.id, spec.subjectId))
+        .select(ENTRY_COLUMNS)
+        .from(sectionEntry)
+        .innerJoin(taskSection, eq(taskSection.id, sectionEntry.sectionId))
+        .innerJoin(target.table, eq(target.id, sectionEntry.targetId))
         .where(entryReadableBy(kind, userId))
-        .orderBy(asc(spec.addedAt), asc(spec.subjectId)),
+        .orderBy(asc(sectionEntry.addedAt), asc(sectionEntry.targetId)),
     );
   },
 });
@@ -193,8 +182,14 @@ const countEntriesIn = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({ held: count() })
-        .from(taskSectionEntry)
-        .where(and(eq(taskSectionEntry.userId, userId), eq(taskSectionEntry.sectionId, id))),
+        .from(sectionEntry)
+        .where(
+          and(
+            eq(sectionEntry.userId, userId),
+            eq(sectionEntry.targetKind, SECTION_ENTRY_TARGET.TASK),
+            eq(sectionEntry.sectionId, id),
+          ),
+        ),
     ),
 });
 
@@ -207,24 +202,25 @@ const countSections = SqlSchema.findAll({
     ),
 });
 
-const findSubjectIn = SqlSchema.findOneOption({
+const lockTargetIn = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...EntryKeySchema.fields, organizationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ kind, userId, subjectId, organizationId }) => {
-    const { subject, reachable } = ENTRY_KIND_SPEC[kind];
+  execute: ({ kind, userId, targetId, organizationId }) => {
+    const target = ENTRY_TARGET_SPEC[kind];
 
     return Database.use((db) =>
       db
-        .select({ id: subject.id })
-        .from(subject.table)
+        .select({ id: target.id })
+        .from(target.table)
         .where(
           and(
-            eq(subject.id, subjectId),
-            eq(subject.organizationId, organizationId),
-            reachable(userId),
+            eq(target.id, targetId),
+            eq(target.organizationId, organizationId),
+            target.reachable(userId),
           ),
         )
-        .limit(1),
+        .limit(1)
+        .for("key share"),
     );
   },
 });
@@ -232,17 +228,8 @@ const findSubjectIn = SqlSchema.findOneOption({
 const findEntry = findRowOption({
   Request: EntryKeySchema,
   decode: ENTRY_ROW_DECODERS,
-  execute: ({ kind, userId, subjectId }) => {
-    const spec = ENTRY_KIND_SPEC[kind];
-
-    return Database.use((db) =>
-      db
-        .select(ENTRY_COLUMNS(spec))
-        .from(spec.entry)
-        .where(and(eq(spec.userId, userId), eq(spec.subjectId, subjectId)))
-        .limit(1),
-    );
-  },
+  execute: (key) =>
+    Database.use((db) => db.select(ENTRY_COLUMNS).from(sectionEntry).where(entryAt(key)).limit(1)),
 });
 
 const insertSection = SqlSchema.findAll({
@@ -339,57 +326,37 @@ const putEntry = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: TxidRowSchema,
-  execute: ({ kind, userId, subjectId, sectionId, position, now }) => {
-    const spec = ENTRY_KIND_SPEC[kind];
-
-    return Database.use((db) =>
+  execute: ({ kind, userId, targetId, sectionId, position, now }) =>
+    Database.use((db) =>
       db
-        .insert(spec.entry)
-        .values({ userId, [spec.subjectKey]: subjectId, sectionId, position, addedAt: now })
+        .insert(sectionEntry)
+        .values({ userId, targetKind: kind, targetId, sectionId, position, addedAt: now })
         .onConflictDoUpdate({
-          target: [spec.userId, spec.subjectId],
+          target: [sectionEntry.userId, sectionEntry.targetKind, sectionEntry.targetId],
           set: { sectionId, position, addedAt: now },
         })
         .returning(TXID_RETURNING),
-    );
-  },
+    ),
 });
 
 const placeEntry = SqlSchema.findAll({
   Request: Schema.Struct({ ...EntryKeySchema.fields, position: Schema.String }),
   Result: TxidRowSchema,
-  execute: ({ kind, userId, subjectId, position }) => {
-    const spec = ENTRY_KIND_SPEC[kind];
-
-    return Database.use((db) =>
+  execute: ({ position, ...key }) =>
+    Database.use((db) =>
       db
-        .update(spec.entry)
+        .update(sectionEntry)
         .set({ position })
-        .where(
-          and(
-            eq(spec.userId, userId),
-            eq(spec.subjectId, subjectId),
-            sql`${spec.position} is distinct from ${position}`,
-          ),
-        )
+        .where(and(entryAt(key), sql`${sectionEntry.position} is distinct from ${position}`))
         .returning(TXID_RETURNING),
-    );
-  },
+    ),
 });
 
 const deleteEntry = SqlSchema.findAll({
   Request: EntryKeySchema,
   Result: TxidRowSchema,
-  execute: ({ kind, userId, subjectId }) => {
-    const spec = ENTRY_KIND_SPEC[kind];
-
-    return Database.use((db) =>
-      db
-        .delete(spec.entry)
-        .where(and(eq(spec.userId, userId), eq(spec.subjectId, subjectId)))
-        .returning(TXID_RETURNING),
-    );
-  },
+  execute: (key) =>
+    Database.use((db) => db.delete(sectionEntry).where(entryAt(key)).returning(TXID_RETURNING)),
 });
 
 type Applied = Option.Option<string | undefined>;
@@ -430,18 +397,22 @@ function entryFieldsOf(row: EntryRow) {
 }
 
 function entryOf(row: EntryRow): TaskSectionEntry {
-  return { taskId: row.subjectId, ...entryFieldsOf(row) };
+  return { taskId: row.targetId, ...entryFieldsOf(row) };
 }
 
 function agentEntryOf(row: EntryRow): AgentSectionEntry {
-  return { agentId: row.subjectId, ...entryFieldsOf(row) };
+  return { agentId: row.targetId, ...entryFieldsOf(row) };
 }
 
 export function listTaskSections(db: MemberDatabase): TaskStoreEffect<TaskSections> {
   return Effect.gen(function* () {
     const sections = yield* findSections(db.userId);
-    const entries = yield* findEntries({ kind: SECTION_ENTRY_KIND.TASK, userId: db.userId });
-    const agentEntries = yield* findEntries({ kind: SECTION_ENTRY_KIND.AGENT, userId: db.userId });
+    const entries = yield* findEntries({ kind: SECTION_ENTRY_TARGET.TASK, userId: db.userId });
+
+    const agentEntries = yield* findEntries({
+      kind: SECTION_ENTRY_TARGET.AGENT,
+      userId: db.userId,
+    });
 
     return {
       sections: sections.map(sectionOf),
@@ -484,14 +455,14 @@ function createSection(
 }
 
 function placeEntryOf(
-  kind: SectionEntryKind,
+  kind: SectionEntryTargetKind,
   db: MemberDatabase,
-  subjectId: string,
+  targetId: string,
   sectionId: string | null,
   position: string | undefined,
 ): TaskStoreEffect<Applied> {
   return Effect.gen(function* () {
-    const key = { kind, userId: db.userId, subjectId };
+    const key = { kind, userId: db.userId, targetId };
 
     if (sectionId === null) return done(yield* deleteEntry(key));
     const section = yield* findSection({ userId: db.userId, id: sectionId });
@@ -499,7 +470,7 @@ function placeEntryOf(
     if (Option.isNone(section)) return REFUSED;
     const organizationId = section.value.organizationId;
 
-    if (Option.isNone(yield* findSubjectIn({ ...key, organizationId }))) return REFUSED;
+    if (Option.isNone(yield* lockTargetIn({ ...key, organizationId }))) return REFUSED;
     const standing = yield* findEntry(key);
 
     if (Option.isSome(standing) && standing.value.sectionId === sectionId) {
@@ -576,7 +547,7 @@ function applyWrite(db: MemberDatabase, write: TaskSectionWrite): SectionCreateE
       );
     case TASK_SECTION_WRITE.PLACE:
       return placeEntryOf(
-        SECTION_ENTRY_KIND.TASK,
+        SECTION_ENTRY_TARGET.TASK,
         db,
         write.taskId,
         write.sectionId,
@@ -584,7 +555,7 @@ function applyWrite(db: MemberDatabase, write: TaskSectionWrite): SectionCreateE
       );
     case TASK_SECTION_WRITE.PLACE_AGENT:
       return placeEntryOf(
-        SECTION_ENTRY_KIND.AGENT,
+        SECTION_ENTRY_TARGET.AGENT,
         db,
         write.agentId,
         write.sectionId,

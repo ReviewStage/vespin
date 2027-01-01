@@ -18,6 +18,7 @@ import { InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
+import { deleteSectionEntries } from "./section-entry-rows.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -198,60 +199,64 @@ const deleteAgentById = SqlSchema.void({
     Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId))),
 });
 
-const deleteEmptyTask = SqlSchema.void({
+const deleteEmptyTask = SqlSchema.findAll({
   Request: Schema.Struct({ callerId: Schema.String, taskId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ callerId, taskId }) =>
     Database.use((db) => {
       const child = db.select({ id: task.id }).from(task).where(eq(task.parentTaskId, taskId));
 
-      return db.delete(task).where(
-        and(
-          eq(task.id, taskId),
-          eq(task.userId, callerId),
-          eq(task.name, UNTITLED_TASK_NAME),
-          eq(task.status, TASK_STATUS.TODO),
-          eq(task.priority, TASK_PRIORITY.NONE),
-          or(isNull(task.assigneeId), eq(task.assigneeId, callerId)),
-          eq(task.description, ""),
-          isNull(task.brief),
-          isNull(task.parentTaskId),
-          not(
-            exists(
-              db
-                .select({ id: agentTable.id })
-                .from(agentTable)
-                .where(eq(agentTable.taskId, taskId)),
+      return db
+        .delete(task)
+        .where(
+          and(
+            eq(task.id, taskId),
+            eq(task.userId, callerId),
+            eq(task.name, UNTITLED_TASK_NAME),
+            eq(task.status, TASK_STATUS.TODO),
+            eq(task.priority, TASK_PRIORITY.NONE),
+            or(isNull(task.assigneeId), eq(task.assigneeId, callerId)),
+            eq(task.description, ""),
+            isNull(task.brief),
+            isNull(task.parentTaskId),
+            not(
+              exists(
+                db
+                  .select({ id: agentTable.id })
+                  .from(agentTable)
+                  .where(eq(agentTable.taskId, taskId)),
+              ),
+            ),
+            not(exists(child)),
+            not(
+              exists(
+                db
+                  .select({ id: descriptionCommentThread.id })
+                  .from(descriptionCommentThread)
+                  .where(eq(descriptionCommentThread.taskId, taskId)),
+              ),
+            ),
+            not(
+              exists(
+                db
+                  .select({ id: taskPageVersion.id })
+                  .from(taskPageVersion)
+                  .where(eq(taskPageVersion.taskId, taskId)),
+              ),
+            ),
+            not(
+              exists(
+                db
+                  .select({ id: taskBlock.blockerTaskId })
+                  .from(taskBlock)
+                  .where(
+                    or(eq(taskBlock.blockerTaskId, taskId), eq(taskBlock.blockedTaskId, taskId)),
+                  ),
+              ),
             ),
           ),
-          not(exists(child)),
-          not(
-            exists(
-              db
-                .select({ id: descriptionCommentThread.id })
-                .from(descriptionCommentThread)
-                .where(eq(descriptionCommentThread.taskId, taskId)),
-            ),
-          ),
-          not(
-            exists(
-              db
-                .select({ id: taskPageVersion.id })
-                .from(taskPageVersion)
-                .where(eq(taskPageVersion.taskId, taskId)),
-            ),
-          ),
-          not(
-            exists(
-              db
-                .select({ id: taskBlock.blockerTaskId })
-                .from(taskBlock)
-                .where(
-                  or(eq(taskBlock.blockerTaskId, taskId), eq(taskBlock.blockedTaskId, taskId)),
-                ),
-            ),
-          ),
-        ),
-      );
+        )
+        .returning({ id: task.id });
     }),
 });
 
@@ -298,10 +303,14 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
 
       if (said?.spoken !== false) return true;
       yield* deletingAttachments(deleteAgentById(agentId));
+      yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteConversations([conversationId]);
       const locked = yield* lockCallerTask({ callerId, taskId });
 
-      if (Option.isSome(locked)) yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
+      if (Option.isSome(locked)) {
+        const emptied = yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
+        yield* deleteSectionEntries({ taskIds: emptied.map(({ id }) => id) });
+      }
 
       return true;
     }),

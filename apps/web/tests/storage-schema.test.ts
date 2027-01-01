@@ -156,6 +156,7 @@ const DECLARED_TABLES = [
   "sandbox_request",
   "sandbox_release_tombstone",
   "sandbox_terminal_lease",
+  "section_entry",
   "session",
   "session_claim",
   "slack_agent_thread",

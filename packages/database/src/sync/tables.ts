@@ -64,7 +64,7 @@ import { taskFollower } from "../schemas/task-follower.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
-import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
+import { sectionEntry, taskSection } from "../schemas/task-section.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
@@ -549,13 +549,8 @@ export const taskSectionSync = defineSyncTable(taskSection, {
   log: LOG.EVERY,
 });
 
-export const taskSectionEntrySync = defineSyncTable(taskSectionEntry, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: taskSectionEntry.userId }],
-  log: LOG.EVERY,
-});
-
-export const agentSectionEntrySync = defineSyncTable(agentSectionEntry, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: agentSectionEntry.userId }],
+export const sectionEntrySync = defineSyncTable(sectionEntry, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: sectionEntry.userId }],
   log: LOG.EVERY,
 });
 
@@ -1119,8 +1114,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   taskSectionSync,
-  taskSectionEntrySync,
-  agentSectionEntrySync,
+  sectionEntrySync,
   repositoryPinSync,
   taskPinSync,
   agentPinSync,

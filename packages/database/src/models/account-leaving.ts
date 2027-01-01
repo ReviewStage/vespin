@@ -13,6 +13,7 @@ import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
+import { deleteSectionEntries } from "./section-entry-rows.js";
 
 type LeavingEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -83,11 +84,11 @@ const findConversations = SqlSchema.findAll({
     managerIds: Schema.Array(Schema.String),
     taskIds: Schema.Array(Schema.String),
   }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, agentId: Schema.NullOr(Schema.String) }),
   execute: ({ userId, managerIds, taskIds }) =>
     Database.use((db) =>
       db
-        .select({ id: conversations.id })
+        .select({ id: conversations.id, agentId: agentTable.id })
         .from(conversations)
         .leftJoin(agentTable, eq(agentTable.conversationId, conversations.id))
         .where(
@@ -115,9 +116,13 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
     Effect.gen(function* () {
       const managerIds = idsOf(yield* findPersonalManagers(userId));
       const taskIds = idsOf(yield* findPrivateTasks(managerIds));
-      const conversationIds = idsOf(yield* findConversations({ userId, managerIds, taskIds }));
+      const found = yield* findConversations({ userId, managerIds, taskIds });
       yield* deleteTasks(taskIds);
-      yield* deleteConversations(conversationIds);
+      yield* deleteConversations(idsOf(found));
+      yield* deleteSectionEntries({
+        taskIds,
+        agentIds: found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId])),
+      });
     }),
   );
 }
