@@ -21,6 +21,7 @@ import {
   LocalDatabaseFailed,
   WORDS_FILE,
 } from "./local-database.js";
+import { storageTelemetry } from "./storage-telemetry.js";
 
 const SIDECARS = ["", "-wal", "-shm"] as const;
 
@@ -35,6 +36,7 @@ export const openAccountFile = Effect.fn("host/openAccountFile")(function* (
   const path = yield* Path.Path;
   const folder = yield* accountFolder(stateRoot, accountId);
   const file = path.join(folder, ACCOUNT_DATABASE_FILE);
+  const telemetry = yield* storageTelemetry;
   const services = yield* Effect.context<FileSystem.FileSystem>();
   const run = Effect.runPromiseWith(services);
   const placed = Effect.andThen(folderMade(folder), filePlaced(file));
@@ -67,7 +69,7 @@ export const openAccountFile = Effect.fn("host/openAccountFile")(function* (
   yield* placed.pipe(Effect.mapError((cause) => new LocalDatabaseFailed({ accountId, cause })));
 
   const opened = yield* openAccountDatabase(accountId, {
-    open: () => driver.open(file),
+    open: () => driver.open(file, telemetry),
     setAside: () => run(Effect.andThen(setAside, placed)),
     earlier,
   });

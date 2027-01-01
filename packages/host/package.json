@@ -95,6 +95,7 @@
     "./testing/pool-on-disk": "./src/testing/pool-on-disk.js",
     "./testing/memory-file-system": "./src/testing/memory-file-system.js",
     "./testing/recording-emit": "./src/testing/recording-emit.js",
+    "./testing/recording-telemetry": "./src/testing/recording-telemetry.js",
     "./window-focus": "./src/window-focus.js",
     "./device-concerns": "./src/device-concerns.js",
     "./port-table": "./src/port-table.js",
