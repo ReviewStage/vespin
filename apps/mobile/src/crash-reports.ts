@@ -93,6 +93,8 @@ const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
 
 const MEMORY_CONTEXT = "memory_footprint";
 
+const MOUNTED_SCREENS_CONTEXT = "mounted_screens";
+
 const MECHANISM = {
   SCREEN: { type: "auto.expo_router.error_boundary", handled: false },
   HOST: { type: "auto.ios.host_start", handled: false },
@@ -441,6 +443,10 @@ export function recordResume({
 
 export function keepFootprint(megabytes: number): void {
   setContext(MEMORY_CONTEXT, { phys_footprint_mb: Math.round(megabytes) });
+}
+
+export function keepMountedScreens(screens: number): void {
+  setContext(MOUNTED_SCREENS_CONTEXT, { screens, ...APP_BUILD });
 }
 
 export function withTapTraces(Root: ComponentType): ComponentType {

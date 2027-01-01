@@ -7,6 +7,7 @@ import { useAppReadyFallback } from "../../../app-ready.js";
 import { ChatWarmup } from "../../../chat-warmup.js";
 import { KeptPlaces } from "../../../kept-places.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
+import { useMountedScreensCount } from "../../../mounted-screens-count.js";
 import { useOpenKeptShare } from "../../../share-sheet.js";
 import { useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
@@ -34,6 +35,7 @@ function TabsKept() {
   useSidebarChoiceLapse();
   useQuickActionRouting(hearChiefQuickAction);
   useAppReadyFallback();
+  useMountedScreensCount();
 
   return null;
 }
