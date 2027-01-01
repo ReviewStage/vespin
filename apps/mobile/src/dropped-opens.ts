@@ -75,10 +75,10 @@ export function tappedLinkDropped(address: string): DroppedOpen | undefined {
 
   if (url?.protocol !== "https:") return undefined;
   const slug = url.pathname.split("/")[1] ?? "";
+  const siteFile = slug.includes(".");
+  const sitePage = slug === "" || siteFile || RESERVED_WORKSPACE_SLUGS.has(slug.toLowerCase());
 
-  return slug === "" || RESERVED_WORKSPACE_SLUGS.has(slug.toLowerCase())
-    ? undefined
-    : deepLinkDropped(address);
+  return sitePage ? undefined : deepLinkDropped(address);
 }
 
 export function droppedOpenCrumb({ source, reason, pushKind }: DroppedOpen) {

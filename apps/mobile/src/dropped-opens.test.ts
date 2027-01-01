@@ -66,6 +66,7 @@ it("counts a tapped link only where it names a place of ours, never the site's p
 
   expect(reasonOf("https://vespin.dev/acme/nowhere/42")).toBe("unrecognized");
   expect(reasonOf("https://vespin.dev/docs/start")).toBeUndefined();
+  expect(reasonOf("https://vespin.dev/about.html")).toBeUndefined();
   expect(reasonOf("https://vespin.dev/")).toBeUndefined();
   expect(reasonOf("https://example.com/acme/nowhere/42")).toBeUndefined();
   expect(reasonOf("vespin://vespin.dev/acme/nowhere/42")).toBeUndefined();
