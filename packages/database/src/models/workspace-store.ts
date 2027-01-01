@@ -311,6 +311,15 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
     ),
 });
 
+const findWorkspaceTaskIds = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (workspaceId) =>
+    Database.use((db) =>
+      db.select({ id: task.id }).from(task).where(eq(task.organizationId, workspaceId)),
+    ),
+});
+
 const findWorkspaceLogo = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   Result: Schema.Struct({ logo: Schema.NullOr(Schema.String) }),
@@ -1045,6 +1054,10 @@ export function workspaceAgentConversations(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly WorkspaceAgentConversation[]> {
   return findWorkspaceAgentConversations(organizationId);
+}
+
+export function workspaceTaskIds(workspaceId: string): WorkspaceStoreEffect<readonly string[]> {
+  return Effect.map(findWorkspaceTaskIds(workspaceId), (rows) => rows.map(({ id }) => id));
 }
 
 const LOGO_BYTES = sql`decode(replace(${organization.logo}, ${"\\"}, ${"\\\\"}), 'escape')`;

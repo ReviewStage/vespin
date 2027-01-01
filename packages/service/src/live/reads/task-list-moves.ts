@@ -11,7 +11,7 @@ import {
   agentRead,
   device,
   follower,
-  taskRead,
+  readState,
   userPin,
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -34,8 +34,8 @@ import {
   messagesSync,
   organizationSync,
   originLinkSync,
+  readStateSync,
   taskBlockSync,
-  taskReadSync,
   taskSync,
   turnsSync,
   userPinSync,
@@ -76,7 +76,7 @@ export function movedPlans(moved: SyncMoved): SQL {
       liveKeysIn(task.id, [
         ...tasks,
         ...moved.keys(userPinSync, userPin.targetId),
-        ...moved.keys(taskReadSync, taskRead.taskId),
+        ...moved.keys(readStateSync, readState.targetId),
         ...moved.keys(taskBlockSync, taskBlock.blockedTaskId),
         ...moved.keys(taskBlockSync, taskBlock.blockerTaskId),
         ...moved.keys(followerSync, follower.targetId),

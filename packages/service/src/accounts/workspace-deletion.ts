@@ -7,9 +7,14 @@ import {
   type FollowedTarget,
   findFollowedInWorkspace,
 } from "@repo/database/models/follower-rows";
+import { deleteReadStateForTargets } from "@repo/database/models/read-state";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
-import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
+import {
+  workspaceAgentConversations,
+  workspaceTaskIds,
+} from "@repo/database/models/workspace-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { SandboxRegistry } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
@@ -28,6 +33,7 @@ import { schedulesForgotten } from "../automations/automation-cadence.js";
 export interface WorkspaceDeletionPending {
   readonly conversationIds: readonly string[];
   readonly followed: readonly FollowedTarget[];
+  readonly taskIds: readonly string[];
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
   readonly drives: WorkspaceDrivesLeft;
@@ -43,6 +49,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
   function* (organizationId: string) {
     const agents = yield* workspaceAgentConversations(organizationId);
     const followed = yield* findFollowedInWorkspace(organizationId);
+    const taskIds = yield* workspaceTaskIds(organizationId);
     const schedules = yield* workspaceScheduledAutomations(organizationId);
     const { namespace } = yield* SandboxRegistry;
     const seeds = yield* workspaceSeedsIn(organizationId, namespace);
@@ -83,6 +90,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
     return {
       conversationIds: agents.map((agent) => agent.conversationId),
       followed,
+      taskIds,
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
       drives: {
@@ -112,6 +120,11 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
     yield* deleteFollowersOfTargets(pending.followed).pipe(
       Effect.catch((failure) =>
         Effect.logError("The workspace's deletion left its followers standing", failure),
+      ),
+    );
+    yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, pending.taskIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its tasks' read marks standing", failure),
       ),
     );
     yield* attachmentBlobPurgeNudged;

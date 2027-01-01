@@ -17,17 +17,19 @@ import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { AGENT_HOME_REPOSITORY, TASK_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import { lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { agentWorksForSeenBy, originRunReachedBy } from "@repo/database/models/origins";
+import { readersMarkOn } from "@repo/database/models/read-state";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import { pinIsOn } from "@repo/database/models/user-pin-store";
 import { CHOSEN_SANDBOX_VCPUS } from "@repo/database/models/workspace-sandbox-size-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import {
   agentRead,
   conversations,
   device,
   follower,
-  taskRead,
+  readState,
   userPin,
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -53,8 +55,8 @@ import {
   messagesSync,
   organizationSync,
   originLinkSync,
+  readStateSync,
   taskBlockSync,
-  taskReadSync,
   taskSync,
   turnsSync,
   userPinSync,
@@ -184,13 +186,13 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         blockedBy: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKED_BY),
         blocks: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKS),
         madeByRun: sql<boolean>`${taskMadeByRun(task.id)}`,
-        markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
+        markedUnread: sql<boolean>`coalesce(${readState.markedUnread}, false)`,
         followerIds: followersColumnOf<string>(follower.userId),
         followerMachines: followersColumnOf<boolean>(follower.machines),
       },
       instants: {
         pinnedAt: outerJoined(userPin.pinnedAt),
-        readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
+        readThrough: sql<Date>`coalesce(${readState.readThrough}, ${task.readThrough}, ${task.createdAt})`,
         completedAt: task.completedAt,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
@@ -200,7 +202,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
       db
         .selectTasks(selection, narrowed)
         .leftJoin(userPin, and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, task.id)))
-        .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
+        .leftJoin(readState, readersMarkOn({ userId }, READ_STATE_TARGET.TASK, task.id))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
         .leftJoin(
@@ -470,13 +472,14 @@ const PENDING_APPROVALS_OF_AGENT = sql<
 export const TASK_LIST_READS = [
   taskBlockSync,
   followerSync,
-  taskReadSync,
+  readStateSync,
   userPinSync,
   agentReadSync,
   agentPullRequestSync,
   agentMilestoneSync,
   agentApprovalSync,
   originLinkSync,
+  readStateSync,
   agentSandboxSync,
   automationSync,
   automationRunSync,
