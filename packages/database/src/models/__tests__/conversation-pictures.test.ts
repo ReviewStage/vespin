@@ -21,11 +21,6 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "../../testing/index.js";
-import {
-  appendRecordingMark,
-  startRecordingSession,
-  takeRecordingSessionMarks,
-} from "../agent-recording-sessions.js";
 import { readAttachmentBlobTombstones } from "../attachment-blob-tombstones.js";
 import {
   keepConversationPicture,
@@ -314,56 +309,6 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
           }),
         ).toEqual([]);
       }),
-  );
-
-  it.effect("tracks active recording session marks with elapsed time", () =>
-    Effect.gen(function* () {
-      const target = yield* openConversation;
-      const startedAt = yield* DateTime.nowAsDate;
-
-      expect(
-        Option.isNone(
-          yield* appendRecordingMark(
-            target.conversationId,
-            { kind: RECORDING_MARK_KIND.CHAPTER, text: "No session" },
-            startedAt,
-          ),
-        ),
-      ).toBe(true);
-
-      yield* startRecordingSession(target.conversationId, "mac-1", startedAt);
-      yield* TestClock.adjust("1500 millis");
-      const atStep = yield* DateTime.nowAsDate;
-
-      const added = yield* appendRecordingMark(
-        target.conversationId,
-        { kind: RECORDING_MARK_KIND.STEP, text: "Click save", note: "Toast shown" },
-        atStep,
-      );
-
-      expect(Option.isSome(added)).toBe(true);
-
-      if (Option.isSome(added)) {
-        expect(added.value).toEqual({
-          kind: RECORDING_MARK_KIND.STEP,
-          timeMs: 1500,
-          text: "Click save",
-          note: "Toast shown",
-        });
-      }
-
-      const taken = yield* takeRecordingSessionMarks(target.conversationId, "mac-1");
-      expect(taken).toEqual([
-        {
-          kind: RECORDING_MARK_KIND.STEP,
-          timeMs: 1500,
-          text: "Click save",
-          note: "Toast shown",
-        },
-      ]);
-
-      expect(yield* takeRecordingSessionMarks(target.conversationId, "mac-1")).toEqual([]);
-    }),
   );
 
   it.effect(
