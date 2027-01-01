@@ -1041,6 +1041,18 @@ test("archive_agent stops the turn of an agent still working before it archives 
   }
 });
 
+test("archive_agent archives an agent still starting, with no turn to stop", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const { id: agentId, userId } = agents.teammates;
+
+  const archived = await call(AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason: "Stuck starting." });
+
+  assert.equal(archived.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(archived));
+  assert.ok(Option.getOrThrow(await database.run(readAgent(userId, agentId))).archivedAt !== null);
+});
+
 test("message_agent hands another agent of the workspace the words under the sender's mention link, closing on how to answer it by its id, and refuses the sender's own id and another workspace's agent", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -1529,7 +1541,7 @@ test("an agent whose starter has left the workspace archives no agent of it", as
   assert.equal(Option.getOrThrow(read).archivedAt, null);
 });
 
-test("stop_agent answers an idle agent, or one still starting, as it stands and changes nothing, and stops neither the caller itself, an agent of another workspace its starter is also in, nor a stranger's", async () => {
+test("stop_agent answers an idle agent as it stands and changes nothing, ends the start of one still starting, and stops neither the caller itself, an agent of another workspace its starter is also in, nor a stranger's", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -1551,7 +1563,7 @@ test("stop_agent answers an idle agent, or one still starting, as it stands and 
   const starting = await agentOn(agents.teammates.userId, tasks.billing);
   const startingStop = await stop(starting.id);
   assert.equal(startingStop.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(startingStop));
-  assert.equal(startingStop.stopped, false);
+  assert.equal(startingStop.stopped, true);
   assert.deepEqual(await stop(agents.caller.id), rejected(STOP_AGENT_REFUSAL.SELF));
 
   for (const agent of [agents.otherWorkspaces, agents.strangers]) {
