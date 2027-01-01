@@ -19,6 +19,7 @@ import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Option, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
@@ -1026,6 +1027,54 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           assert.deepEqual(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY), []);
           assert.deepEqual(yield* listProviderKeyRows(other, otherWorkspace, CHATGPT_OAUTH), []);
         }),
+    );
+
+    it.effect("concurrent first saves of one plan each hold the save lock and keep one row", () =>
+      Effect.gen(function* () {
+        const { owner, ownerWorkspace } = yield* openKeyAccounts;
+        const { CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
+
+        const save = (seal: string) =>
+          saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            sealed: sealed(seal),
+            hint: "sk-ant-oat…",
+            fastAccess: null,
+            now: new Date(1_000),
+          });
+
+        const client = yield* SqlClient.SqlClient;
+
+        const saveHoldingLock = (seal: string) =>
+          client.withTransaction(
+            Effect.gen(function* () {
+              const id = yield* save(seal);
+
+              const held =
+                yield* client`select 1 from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`;
+
+              assert.equal(held.length, 1);
+
+              return id;
+            }),
+          );
+
+        const [first, second] = yield* Effect.all(
+          [saveHoldingLock("first"), saveHoldingLock("second")],
+          { concurrency: "unbounded" },
+        );
+
+        const rows = yield* listProviderKeyRows(owner, ownerWorkspace, CLAUDE_SETUP_TOKEN);
+
+        assert.equal(second, first);
+        assert.deepEqual(
+          rows.map((row) => row.id),
+          [first],
+        );
+      }),
     );
 
     it.effect(

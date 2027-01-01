@@ -261,6 +261,8 @@ const savedColumns = (write: typeof SavedSchema.Type) => ({
 
 const IdSchema = Schema.Struct({ id: Schema.String });
 
+const SAVE_LOCK_SEED = 71;
+
 const lockProviderRows = SqlSchema.findAll({
   Request: KeySchema,
   Result: Schema.Struct({
@@ -807,6 +809,7 @@ function saveKeyRow(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify([workspaceId, userId, provider])}, ${SAVE_LOCK_SEED}))`;
         const rows = yield* lockProviderRows({ userId, workspaceId, provider });
 
         const id = landingOf(
