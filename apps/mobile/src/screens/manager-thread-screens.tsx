@@ -136,6 +136,7 @@ import { clientKeyOf, useWaitingSend } from "../inbox/use-waiting-sends.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
+import { useAgentSendDrawnCount } from "../reply-drawn.js";
 import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { LANDING_PARAM } from "../stack-router.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -437,6 +438,7 @@ export function ManagerThread({
   );
 
   useClaimThreadBox(id, root);
+  useAgentSendDrawnCount(id, root, chatPage);
   const held = useAgentTranscript(id);
   const transcript = held?.rows;
   const messages = transcript?.messages;
