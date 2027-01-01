@@ -272,7 +272,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
       }),
   );
 
-  it.effect("a member's Inbox reply takes its place in the chat when it reaches the chat", () =>
+  it.effect("a member's Inbox reply stands in the chat where it was sent, however late", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const owner = yield* openAccount;
@@ -317,7 +317,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
 
       assert.deepEqual(
         thread.map((message) => message.id),
-        ["a1b2c3d4", "1e1e1e1e", "0f0f0f0f"],
+        ["a1b2c3d4", "0f0f0f0f", "1e1e1e1e"],
       );
     }),
   );

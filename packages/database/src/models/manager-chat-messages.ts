@@ -75,8 +75,6 @@ export const MANAGER_CHAT_OUTCOME = {
 
 const MESSAGE_ID_DIGITS = 8;
 
-const NEXT_SEQ = sql<number>`nextval(pg_get_serial_sequence('inbox_message', 'seq'))`;
-
 const ManagerChatMessageSchema = Schema.Struct({
   id: Schema.String,
   seq: Schema.Number,
@@ -355,7 +353,7 @@ const insertMessage = SqlSchema.findAll({
             .returning(MESSAGE_COLUMNS)
         : db
             .update(inboxMessage)
-            .set({ ...chat, seq: NEXT_SEQ })
+            .set(chat)
             .where(
               and(
                 eq(inboxMessage.id, inboxMessageId),
