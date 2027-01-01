@@ -75,12 +75,17 @@ export function useSteadyLoadCount(): void {
 
       if (done === undefined) return;
       stretch = undefined;
-      const tasks = [...done.tasks, ...steadyTasks(done.watch.takeRecords())];
+      const heard = [...done.tasks, ...steadyTasks(done.watch.takeRecords())];
       done.watch.disconnect();
       const to = leftAtEvenIfSuspendedFirst(done.returns);
 
       if (to <= done.from) return;
       const span = { from: done.from, to, cameBack: to };
+
+      const tasks = heard.filter(
+        (task) => task.startTime >= done.from && task.startTime + task.duration <= to,
+      );
+
       const held = productReturnHeld(tasks, span);
 
       const heldAfter = (after: ProductTaskAfter) =>
