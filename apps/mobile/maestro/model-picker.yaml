@@ -94,11 +94,10 @@ tags: [agents, managers, account]
 - assertNotVisible: "Claude usage"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-usage-back
+- tapOn: "Opus"
 - eraseText
-- runFlow:
-    file: subflows/model-sheet.yaml
-    env:
-      ELEMENT: "Codex, At limit.*"
+- inputText: "GPT"
+- assertVisible: "Codex, At limit.*"
 - tapOn:
     id: "model-provider-openai"
 - assertVisible: "Codex usage"
