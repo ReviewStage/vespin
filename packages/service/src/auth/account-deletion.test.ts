@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { Redis } from "@repo/database/core/redis";
@@ -7,24 +8,34 @@ import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
+import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { markTargetUnread, readReadState, readReadStates } from "@repo/database/models/read-state";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
-import { organization as organizationTable } from "@repo/database/schemas/auth";
+import { attachment, descriptionCommentThread } from "@repo/database/schemas/attachment";
+import { organization as organizationTable, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
+import { follower } from "@repo/database/schemas/follower";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
+import { readState } from "@repo/database/schemas/read-state";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
+import { userPin } from "@repo/database/schemas/user-pin";
+import { FOLLOWER_TARGET, INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   DEVICE_LAYOUT,
   joinManager,
   openAgentOnOwnTask,
   openChiefOfStaff,
+  openInboxItem,
+  openManagerAgent,
   openMigratedPglite,
   openPrivateManager,
   openPrivateTask,
@@ -33,12 +44,17 @@ import {
   sqlClientOverPglite,
 } from "@repo/database/testing";
 import { testRedis } from "@repo/database/testing/redis";
+import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import {
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+} from "@repo/features/description-comment-wire";
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord } from "@repo/wire";
@@ -151,6 +167,19 @@ const openAuthRoute = (client: Awaited<ReturnType<typeof openMigratedPglite>>) =
       });
 
     return { auth, post, signUp, sandboxes };
+  });
+
+const taskMarks = (userId: string, taskIds: readonly string[]) =>
+  Effect.gen(function* () {
+    const db = yield* memberDb(userId);
+    const targets = taskIds.map((id) => ({ kind: READ_STATE_TARGET.TASK, id }));
+
+    return {
+      mark: Effect.forEach(targets, (target) => markTargetUnread(db, target), { discard: true }),
+      read: Effect.map(readReadStates(db, targets), (marks) =>
+        marks.map(({ markedUnread }) => markedUnread),
+      ),
+    };
   });
 
 const openWorkspaces = (
@@ -290,7 +319,42 @@ it.effect(
 );
 
 it.effect(
-  "deleting an account deletes the workspace it alone belongs to with every drive it left, its own, its repositories', and its agents' sandboxes', and keeps a shared workspace's drive",
+  "deleting an account clears the followers left in the workspace it alone belongs to, and keeps a shared workspace's",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const route = yield* openAuthRoute(client);
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { shared, agentId } = yield* openWorkspaces(route, ada.id, grace.id);
+
+        yield* db
+          .insert(follower)
+          .values({ targetKind: FOLLOWER_TARGET.AGENT, targetId: agentId, userId: grace.id });
+
+        const { id: kept } = yield* createTask(grace.id, {
+          organizationId: shared,
+          name: "Billing",
+        });
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(
+          yield* db.select({ id: follower.targetId, userId: follower.userId }).from(follower),
+          [{ id: kept, userId: grace.id }],
+        );
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "deleting an account deletes the workspace it alone belongs to with every mark of its agents, every drive it left, its own, its repositories', and its agents' sandboxes', and the view choices others kept in it, and keeps a shared workspace's",
   () =>
     Effect.gen(function* () {
       const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
@@ -303,6 +367,15 @@ it.effect(
         const ada = yield* route.signUp("ada");
         const grace = yield* route.signUp("grace");
         const { solo, shared, agentId } = yield* openWorkspaces(route, ada.id, grace.id);
+
+        const kept = {
+          sort: { id: "choice", value: "name", updatedAt: "2099-01-01T00:00:00.000Z" },
+        };
+
+        yield* db
+          .update(user)
+          .set({ preferences: { viewChoices: { workspaces: { [solo]: kept, [shared]: kept } } } })
+          .where(eq(user.id, grace.id));
         yield* db.insert(agentSessionSandboxTable).values({
           sessionId: "session-of-grace",
           agentId,
@@ -312,22 +385,68 @@ it.effect(
           recordedAt: new Date("2099-01-01T00:00:00.000Z"),
         });
 
+        const keptAgent = yield* openAgentOnOwnTask(grace.id, shared);
+        const reader = yield* memberDb(grace.id);
+        yield* markAgentRead(reader, agentId, new Date("2099-01-01T00:00:00.000Z"));
+        yield* markAgentRead(reader, keptAgent, new Date("2099-01-01T00:00:00.000Z"));
+
         const left = [
           ...workspaceDrivesOf("", solo, ["acme/relay"]),
           ownDriveOf("sandbox-of-grace"),
           ownDriveOf(nameBeforeRecorded("session-of-grace")),
         ];
 
+        yield* db.insert(userPin).values({
+          userId: grace.id,
+          targetKind: USER_PIN_TARGET.AGENT,
+          targetId: agentId,
+          pinnedAt: new Date(0),
+        });
+
+        const soloTask = yield* createTask(ada.id, { organizationId: solo, name: "Alone" });
+        const sharedTask = yield* createTask(ada.id, { organizationId: shared, name: "Shared" });
+        const marks = yield* taskMarks(grace.id, [soloTask.id, sharedTask.id]);
+        yield* marks.mark;
+
         const [sharedDrive] = workspaceDrivesOf("", shared, []);
         assert.ok(sharedDrive !== undefined);
 
         for (const drive of [...left, sharedDrive]) route.sandboxes.state.volumes.add(drive);
 
+        const thread = {
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+          agentId,
+          threadId: "release",
+        };
+
+        yield* markTargetUnread(reader, thread);
+
         const deleted = yield* route.post("delete-user", {}, ada.cookie);
 
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* readReadState(reader, thread)).markedUnread, false);
         assert.deepEqual(route.sandboxes.state.deletedVolumes.toSorted(), left.toSorted());
         assert.deepEqual([...route.sandboxes.state.volumes], [sharedDrive]);
+        assert.deepEqual(
+          yield* db.select().from(userPin).where(eq(userPin.userId, grace.id)),
+          [],
+          "a teammate's pin of the deleted workspace's agent",
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ preferences: user.preferences })
+            .from(user)
+            .where(eq(user.id, grace.id)),
+          [{ preferences: { viewChoices: { workspaces: { [shared]: kept } } } }],
+        );
+        assert.deepEqual(yield* marks.read, [false, true]);
+        assert.deepEqual(
+          yield* db
+            .select({ id: readState.targetId })
+            .from(readState)
+            .where(eq(readState.targetKind, READ_STATE_TARGET.AGENT)),
+          [{ id: keptAgent }],
+        );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
@@ -423,6 +542,9 @@ it.effect(
         const secret = yield* openPrivateTask(ada.id, shared, alone.id, "Private work");
         const secretAgent = yield* openTaskAgent(ada.id, shared, secret.id);
 
+        const marks = yield* taskMarks(grace.id, [secret.id, theirTask.id]);
+        yield* marks.mark;
+
         const personal = [
           chief.conversationId,
           alone.conversationId,
@@ -481,6 +603,7 @@ it.effect(
           yield* db.select({ id: task.id }).from(task).where(eq(task.id, secret.id)),
           [],
         );
+        assert.deepEqual(yield* marks.read, [false, true]);
         assert.deepEqual(
           yield* db
             .select({ owner: agentTable.userId, task: agentTable.taskId })
@@ -494,6 +617,78 @@ it.effect(
             .from(agentTable)
             .where(eq(agentTable.id, theirs.id)),
           [{ owner: grace.id }],
+        );
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "deleting an account drops every reader's marks on the comment threads its Inbox and its own workspace took, and no other thread's",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const route = yield* openAuthRoute(client);
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { solo, shared } = yield* openWorkspaces(route, ada.id, grace.id);
+        const manager = yield* openManagerAgent(grace.id, shared);
+        const reader = yield* memberDb(grace.id);
+
+        const markedOn = (columns: {
+          readonly workspaceId: string;
+          readonly attachmentId?: string;
+        }) =>
+          Effect.gen(function* () {
+            const id = randomUUID();
+            const now = new Date();
+            yield* db.insert(descriptionCommentThread).values({
+              id,
+              pageId: randomUUID(),
+              pageVersion: 1,
+              scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+              quote: "",
+              section: "",
+              status: DESCRIPTION_COMMENT_STATUS.OPEN,
+              revision: 1,
+              createdAt: now,
+              updatedAt: now,
+              ...columns,
+            });
+            const on = { kind: READ_STATE_TARGET.COMMENT_THREAD, id } as const;
+            yield* markTargetUnread(reader, on);
+
+            return on;
+          });
+
+        const attachmentId = randomUUID();
+        yield* db.insert(attachment).values({
+          id: attachmentId,
+          organizationId: shared,
+          inboxItemId: yield* openInboxItem(ada.id, shared, null, manager.id, false),
+          kind: INBOX_ATTACHMENT_KIND.IMAGE,
+          contentType: "image/png",
+          byteCount: 1,
+          blobKey: `attachments/${attachmentId}`,
+          createdAt: new Date(),
+        });
+
+        const marked = [
+          yield* markedOn({ workspaceId: solo }),
+          yield* markedOn({ workspaceId: shared, attachmentId }),
+          yield* markedOn({ workspaceId: shared }),
+        ];
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+
+        assert.deepEqual(
+          (yield* readReadStates(reader, marked)).map(({ markedUnread }) => markedUnread),
+          [false, false, true],
         );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),

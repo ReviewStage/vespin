@@ -1,36 +1,22 @@
-export * from "./account-allowed-command.js";
-
 export * from "./account-provider-key.js";
 
 export * from "./account-sound.js";
-
-export * from "./account-view-choice.js";
 
 export * from "./agent.js";
 
 export * from "./agent-approval.js";
 
-export * from "./agent-boot.js";
-
 export * from "./agent-browser-tab.js";
 
 export * from "./agent-desktop-driver.js";
-
-export * from "./agent-environment-variable.js";
-
-export * from "./agent-follower.js";
 
 export * from "./agent-message-reaction.js";
 
 export * from "./agent-milestone.js";
 
-export * from "./agent-pin.js";
-
 export * from "./agent-pull-request.js";
 
 export * from "./agent-queue.js";
-
-export * from "./agent-read.js";
 
 export * from "./agent-recording-session.js";
 
@@ -46,8 +32,6 @@ export * from "./agent-session-sandbox.js";
 
 export * from "./agent-viewer.js";
 
-export * from "./agent-wakeup.js";
-
 export * from "./attachment.js";
 
 export * from "./attachment-blob-tombstone.js";
@@ -60,9 +44,7 @@ export * from "./base-snapshot.js";
 
 export * from "./chief-of-staff-round.js";
 
-export * from "./claude-session-entry.js";
-
-export * from "./comment-thread-read.js";
+export * from "./claude-session-segment.js";
 
 export * from "./conversation-usage.js";
 
@@ -79,6 +61,8 @@ export * from "./device.js";
 export * from "./device-agent.js";
 
 export * from "./device-login-limit.js";
+
+export * from "./follower.js";
 
 export * from "./github-approval-request.js";
 
@@ -150,21 +134,13 @@ export * from "./native-call-key.js";
 
 export * from "./origin.js";
 
-export * from "./personal-workspace.js";
-
-export * from "./preferences.js";
-
 export * from "./presence.js";
-
-export * from "./pull-request-chapters.js";
 
 export * from "./push-device.js";
 
 export * from "./read-state.js";
 
 export * from "./red-pull-request-notice.js";
-
-export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
 
@@ -194,21 +170,13 @@ export * from "./task.js";
 
 export * from "./task-block.js";
 
-export * from "./task-follower.js";
-
 export * from "./task-page.js";
-
-export * from "./task-pin.js";
-
-export * from "./task-read.js";
 
 export * from "./task-section.js";
 
-export * from "./task-stall.js";
-
-export * from "./thread-read.js";
-
 export * from "./usage.js";
+
+export * from "./user-pin.js";
 
 export * from "./voice-call.js";
 
@@ -229,8 +197,6 @@ export * from "./workspace-sandbox-provider.js";
 export * from "./workspace-sandbox-script.js";
 
 export * from "./workspace-sandbox-script-run.js";
-
-export * from "./workspace-sandbox-size.js";
 
 export * from "./workspace-seed.js";
 

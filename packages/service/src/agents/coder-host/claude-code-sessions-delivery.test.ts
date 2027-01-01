@@ -23,7 +23,7 @@ import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { DISPATCH_CLAIM, takeDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
+import { ANY_LAUNCH, pruneRunnerLines } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -714,6 +714,36 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         yield* deliver;
         expect(api.commands).toHaveLength(2);
       }),
+  );
+
+  it.effect("a retry after its turn's line was pruned hands the runner that line again", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+      const line = yield* writtenLine(agent, "Fix the invitations.");
+      const opened = yield* deliveredOpen(sessions, line);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* runnerTook(agent.id);
+      yield* openTurnsEnded(agent);
+
+      const linesKept = Database.use((db) =>
+        db
+          .select({ lineId: runnerLine.lineId, acceptedAt: runnerLine.acceptedAt })
+          .from(runnerLine)
+          .where(and(eq(runnerLine.agentId, agent.id), isNotNull(runnerLine.lineId))),
+      );
+
+      yield* TestClock.adjust(Duration.hours(25));
+      yield* pruneRunnerLines(new Date(yield* Clock.currentTimeMillis));
+      expect(yield* linesKept).toEqual([]);
+
+      const retried = yield* sessions.retry(opened.sessionId, line);
+
+      expect(retried.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+      expect(yield* linesKept).toEqual([{ lineId: line.lineId, acceptedAt: null }]);
+    }),
   );
 
   it.effect(

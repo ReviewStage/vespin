@@ -115,6 +115,7 @@ import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { renameWrite } from "../rename-write.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { useShortcutTargetOn } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { openTaskInTab } from "../tasks/task-menu-items.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
@@ -254,6 +255,8 @@ const TaskBoardCard = memo(function TaskBoardCard({
     },
     opened,
   });
+
+  useShortcutTargetOn(actions.keysOn);
 
   const onOpen = () => onSelect(task.id);
   const setStanding = (standing: TaskStanding) => onStanding(task, standing);

@@ -14,7 +14,7 @@ import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, queryBuilder } from "../core/query.js";
 import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { readState } from "../schemas/read-state.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import type { WithStoredFiles } from "./attachment-body.js";
@@ -124,7 +124,7 @@ const findPageCommentCounts = SqlSchema.findAll({
           unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(db.userId))
+        .leftJoin(readState, readerMarkOn(db.userId))
         .leftJoin(task, eq(task.id, descriptionCommentThread.taskId))
         .where(
           and(

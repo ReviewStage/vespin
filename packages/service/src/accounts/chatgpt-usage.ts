@@ -253,6 +253,14 @@ export function readChatGptUsage(userId: string, workspaceId: string, ring: KeyR
   return Effect.ignore(Effect.tapError(askDue(userId, workspaceId, ring), logStoreFailure));
 }
 
+export function keepPlanUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
+  return Effect.ignore(
+    Effect.flatMap(DateTime.nowAsDate, (now) => askAndKeep(userId, ring, row, now)).pipe(
+      Effect.tapError(logStoreFailure),
+    ),
+  );
+}
+
 export function rereadPlanUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
   return Effect.ignore(Effect.tapError(askAndLift(userId, ring, row), logStoreFailure));
 }

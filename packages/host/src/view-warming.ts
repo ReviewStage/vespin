@@ -40,6 +40,7 @@ type WarmedActs = Pick<
   | "AGENTS_MODELS_FOLLOW"
   | "PROVIDER_KEYS_FOLLOW"
   | "PULL_REQUESTS_PART_FOLLOW"
+  | "TASKS_HELD_FOLLOW"
   | "TASKS_REPOSITORIES_FOLLOW"
   | "WORKSPACE_ENVIRONMENT_FOLLOW"
   | "WORKSPACE_INTEGRATIONS_FOLLOW"
@@ -109,6 +110,8 @@ function holdsOf(acts: WarmedActs, view: WarmView): readonly Hold[] {
 
     case WARM_VIEW.SETTINGS:
       return settingsHolds(acts, view.page, view.workspaceId);
+    case WARM_VIEW.TASK:
+      return [acts.TASKS_HELD_FOLLOW.hold({ taskId: view.taskId })];
   }
 }
 

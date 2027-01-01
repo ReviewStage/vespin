@@ -17,6 +17,16 @@ import {
 
 const SlugRowSchema = Schema.Struct({ slug: Schema.String });
 
+const PersonalUserRowSchema = Schema.Struct({
+  name: Schema.String,
+  personal_user_id: Schema.NullOr(Schema.String),
+});
+
+const LastTaskNumberRowSchema = Schema.Struct({
+  name: Schema.String,
+  last_task_number: Schema.Number,
+});
+
 const RefusalSchema = Schema.Struct({ body: Schema.Struct({ code: Schema.String }) });
 
 type OrganizationWriteBody = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
@@ -225,6 +235,100 @@ test("no client writes preferences or settings, and no answer or session cookie 
 
     for (const path of ["/organization/list-members", "/organization/get-active-member"]) {
       assert.equal((await get(path)).status, 404, path);
+    }
+  });
+});
+
+test("no organization call sets whose personal workspace one is, and none tells a member", async () => {
+  await withOrganizationAuth(async ({ auth, readRows }) => {
+    const owner = await signUp(auth, "owner");
+    const intruder = await signUp(auth, "intruder");
+    const claim = { personalUserId: owner.id };
+
+    const created = await auth.api.createOrganization({
+      body: { name: "Acme", slug: "acme", userId: intruder.id, ...claim },
+    });
+
+    assert.ok(created);
+    const headers = new Headers({ cookie: intruder.cookie });
+    await auth.api.updateOrganization({
+      headers,
+      body: { organizationId: created.id, data: { name: "Acme 2", ...claim } },
+    });
+
+    const personalUsers = Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) => sql`select name, personal_user_id from organization`,
+    );
+
+    assert.deepEqual(await readRows(personalUsers, PersonalUserRowSchema), [
+      { name: "Acme 2", personal_user_id: null },
+    ]);
+
+    await readRows(
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`update organization set personal_user_id = ${owner.id}`,
+      ),
+      PersonalUserRowSchema,
+    );
+
+    const query = new URLSearchParams({ organizationId: created.id });
+
+    for (const path of ["/organization/list", `/organization/get-full-organization?${query}`]) {
+      const answer = await auth.handler(
+        new Request(`http://127.0.0.1/api/auth${path}`, { headers }),
+      );
+
+      const body = await answer.text();
+      assert.equal(answer.status, 200, path);
+      assert.ok(body.includes(created.id), path);
+      assert.ok(!body.includes("personalUserId") && !body.includes(owner.id), path);
+    }
+  });
+});
+
+test("no organization call sets the last task number, and none tells a member", async () => {
+  await withOrganizationAuth(async ({ auth, readRows }) => {
+    const owner = await signUp(auth, "owner");
+    const headers = new Headers({ cookie: owner.cookie });
+    const spoofed = { lastTaskNumber: 4096 };
+
+    const lastTaskNumbers = Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) => sql`select name, last_task_number from organization`,
+    );
+
+    const created = await auth.api.createOrganization({
+      body: { name: "Acme", slug: "acme", userId: owner.id, ...spoofed },
+    });
+
+    assert.ok(created);
+    assert.ok(!("lastTaskNumber" in created));
+
+    const updated = await auth.api.updateOrganization({
+      headers,
+      body: { organizationId: created.id, data: { name: "Acme 2", ...spoofed } },
+    });
+
+    assert.ok(updated);
+    assert.ok(!("lastTaskNumber" in updated));
+
+    assert.deepEqual(await readRows(lastTaskNumbers, LastTaskNumberRowSchema), [
+      { name: "Acme 2", last_task_number: 0 },
+    ]);
+
+    const query = new URLSearchParams({ organizationId: created.id });
+
+    for (const path of ["/organization/list", `/organization/get-full-organization?${query}`]) {
+      const answer = await auth.handler(
+        new Request(`http://127.0.0.1/api/auth${path}`, { headers }),
+      );
+
+      const body = await answer.text();
+      assert.equal(answer.status, 200, path);
+      assert.ok(body.includes(created.id), path);
+      assert.ok(!body.includes("lastTaskNumber"), path);
     }
   });
 });

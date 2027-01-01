@@ -11,6 +11,7 @@ import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import { Effect } from "effect";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
+import { RETIRED_LIVE_READS } from "../../testing/bound-live-reads.js";
 import {
   argumentsOf,
   ask,
@@ -30,7 +31,7 @@ it.effect("covers every live read the service registers", () =>
       workspaces: yield* fakeWorkspaceSeams,
     });
 
-    expect(LIVE_READS.map((read) => read.name).toSorted()).toEqual(
+    expect([...LIVE_READS.map((read) => read.name), ...RETIRED_LIVE_READS].toSorted()).toEqual(
       Object.keys(procedures).toSorted(),
     );
   }).pipe(Effect.provide(getTestDB())),

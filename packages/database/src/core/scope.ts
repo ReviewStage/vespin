@@ -44,7 +44,6 @@ import type { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messageQuote } from "../schemas/message-quote.js";
-import type { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -195,10 +194,7 @@ export function workspaceScope(viewer: Viewer, organizationId: string | SQLWrapp
   );
 }
 
-type RepositoryRow =
-  | typeof pullRequestChapters
-  | typeof workspaceRepository
-  | typeof workspaceTokenRepository;
+type RepositoryRow = typeof workspaceRepository | typeof workspaceTokenRepository;
 
 export function repositoryScope(viewer: Viewer, row: RepositoryRow): SQL {
   return scopeOf(

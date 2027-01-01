@@ -66,7 +66,6 @@
     "./automations/automation-run-bounds": "./src/automations/automation-run-bounds.js",
     "./automations/automation-run-consumer": "./src/automations/automation-run-consumer.js",
     "./automations/automation-webhook-app": "./src/automations/automation-webhook-app.js",
-    "./chapters/chapters-function": "./src/chapters/chapters-function.js",
     "./db/sql-client": "./src/db/sql-client.js",
     "./demo/demo-database": "./src/demo/demo-database.js",
     "./demo/demo-seed": "./src/demo/demo-seed.js",

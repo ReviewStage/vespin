@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   CONVERSATION_KIND,
+  type ConversationDelegation,
   type ConversationKind,
   type ConversationRuntime,
   type MessageSender,
@@ -60,6 +61,8 @@ export const conversations = pgTable(
     dispatchClaim: uuid("dispatch_claim"),
     dispatchClaimedAt: timestamptz("dispatch_claimed_at"),
     dispatchLine: uuid("dispatch_line"),
+    delegation: jsonb("delegation").$type<ConversationDelegation>(),
+    brokenSessions: text("broken_sessions").array().notNull().default([]),
   },
   (table) => [
     uniqueIndex("conversations_standing_main")

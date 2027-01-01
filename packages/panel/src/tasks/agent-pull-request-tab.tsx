@@ -29,8 +29,6 @@ import {
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
 import { formatCount } from "@repo/features/number-format";
 import { pendingThreadsOf } from "@repo/features/pending-review";
-import { chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
-import { CHAPTERS_SHOWN, chaptersShown } from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_WORDS,
   checksCountOf,
@@ -114,10 +112,7 @@ import {
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
-  SPINNER_SIZE,
   SPLIT_BUTTON_WIDTH,
-  SpinnerRegion,
-  SpinnerRing,
   STATUS_TONE,
   Stack,
   TEXT_ELEMENT,
@@ -137,11 +132,8 @@ import {
   RotateCwIcon,
   ScanSearchIcon,
   SlidersHorizontalIcon,
-  TriangleAlertIcon,
-  XIcon,
 } from "@repo/ui/icons";
 import { landedMark } from "@repo/ui/landed";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import {
   VIRTUAL_ROWS_ANCHOR,
@@ -153,7 +145,6 @@ import { Predicate } from "effect";
 import {
   type ComponentProps,
   createContext,
-  lazy,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -213,7 +204,6 @@ import {
   type AnnotationReply,
 } from "./annotation-card.js";
 import { threadPreview } from "./changes-model.js";
-import { type ChaptersRead, useChaptersRead } from "./chapters-read.js";
 import { CommentTools } from "./comment-menu.js";
 import {
   type ConversationFiltersControl,
@@ -313,18 +303,6 @@ import { type ConversationOlder, useConversationOlder } from "./use-conversation
 import { usePlaceStanding } from "./use-link-standing.js";
 import { linkPressOf, type OpenHere, OpenHereFirst, useOpenLink } from "./use-open-link.js";
 
-let chaptersTabLanded = false;
-
-const CHAPTERS_TAB = lazy(() =>
-  import("./agent-chapters-tab.js").then((loaded) => {
-    chaptersTabLanded = true;
-
-    return { default: loaded.AgentChaptersTab };
-  }),
-);
-
-const chaptersTabLoaded = (): boolean => chaptersTabLanded;
-
 const VIEW_CLASS =
   "pull-request-view [--ui-scroll-band:var(--pull-request-band)] [&[hidden]]:hidden";
 
@@ -333,7 +311,6 @@ const PULL_REQUEST_WORDS = {
   READING_CHECKS: PULL_REQUEST_READ_WORDS.READING_CHECKS,
   READING_DESCRIPTION: "Loading description",
   READING_CONVERSATION: PULL_REQUEST_READ_WORDS.READING_CONVERSATION,
-  READING_CHAPTERS: "Loading chapters",
   FAILED: PULL_REQUEST_READ_WORDS.FAILED,
   CHECKS_FAILED: PULL_REQUEST_READ_WORDS.CHECKS_FAILED,
   CONVERSATION_FAILED: PULL_REQUEST_READ_WORDS.CONVERSATION_FAILED,
@@ -350,7 +327,7 @@ const PULL_REQUEST_WORDS = {
   HIDE_BOTS: "Hide bots",
   HIDE_RESOLVED: "Hide resolved",
   VIEW_OPTIONS: "View options",
-  PAGES: "Checks, chapters, and files",
+  PAGES: "Checks and files",
   FILTERED: "Filtered",
   earlier: PULL_REQUEST_READ_WORDS.earlierCount,
   moreReplies: moreRepliesWords,
@@ -2006,85 +1983,13 @@ function HeaderTitle({
   );
 }
 
-const CHAPTERS_TAB_WORDS = {
-  GENERATING: "generating",
-  FAILED: "failed",
-  STALE: "out of date",
-  VIEWED: "viewed",
-} as const;
+const VIEWED_WORD = "viewed";
 
 function viewedCount(viewed: number, total: number): readonly CountPart[] {
   return [
     { text: `${formatCount(viewed)}/${formatCount(total)}` },
-    { text: CHAPTERS_TAB_WORDS.VIEWED, folds: true },
+    { text: VIEWED_WORD, folds: true },
   ];
-}
-
-const CHAPTERS_TAB_GLYPHS = {
-  GENERATING: <SpinnerRing size={SPINNER_SIZE.SMALL} />,
-  FAILED: <XIcon />,
-  STALE: <TriangleAlertIcon aria-hidden="true" />,
-} as const;
-
-function chaptersTabCount(
-  chapters: ChaptersRead,
-  changes: ChangesReads,
-): readonly CountPart[] | undefined {
-  const files = changes.pullRequest ?? undefined;
-  const filesHead = files === undefined ? chapters.head : files.headSha;
-
-  const state = chaptersShown(chapters.answer, chapters.generating, {
-    pullRequest: chapters.head,
-    files: filesHead,
-  });
-
-  if (state.kind === CHAPTERS_SHOWN.GENERATING) {
-    return [
-      {
-        text: "",
-        glyph: CHAPTERS_TAB_GLYPHS.GENERATING,
-        glyphLabel: CHAPTERS_TAB_WORDS.GENERATING,
-      },
-    ];
-  }
-
-  if (state.kind === CHAPTERS_SHOWN.GENERATION_FAILED) {
-    return [
-      {
-        text: "",
-        tone: STATUS_TONE.DANGER,
-        glyph: CHAPTERS_TAB_GLYPHS.FAILED,
-        glyphLabel: CHAPTERS_TAB_WORDS.FAILED,
-      },
-    ];
-  }
-
-  if (state.kind !== CHAPTERS_SHOWN.READY) return undefined;
-  const total = state.chapters.length;
-
-  if (state.stale && (files !== undefined || chapters.head !== undefined)) {
-    return [
-      {
-        text: formatCount(total),
-        tone: STATUS_TONE.ATTENTION,
-        glyph: CHAPTERS_TAB_GLYPHS.STALE,
-        glyphLabel: CHAPTERS_TAB_WORDS.STALE,
-      },
-    ];
-  }
-
-  const marks = changes.viewedFiles.marks;
-
-  const viewed =
-    files === undefined || marks === undefined
-      ? 0
-      : state.chapters.filter((chapter) =>
-          chapterViewed(chapterPaths(chapter, files.files), marks.viewed),
-        ).length;
-
-  if (viewed === 0) return [{ text: formatCount(total) }];
-
-  return viewedCount(viewed, total);
 }
 
 interface LinesShown {
@@ -2171,7 +2076,6 @@ function tabsOf(
   published: AgentPullRequest | undefined,
   held: HeaderPullRequest | undefined,
   changes: ChangesReads,
-  chapters: ChaptersRead,
 ): readonly ChoiceItem<PullRequestView>[] {
   const conversation = landed(parts.conversation);
   const checks = landed(parts.checks);
@@ -2194,12 +2098,6 @@ function tabsOf(
               held.checks,
               checks === undefined ? undefined : checksCountOf(checks.checks, held.checks),
             ),
-    },
-    {
-      value: PULL_REQUEST_VIEW.CHAPTERS,
-      icon: <GLYPH.PULL_REQUEST_CHAPTERS />,
-      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.CHAPTERS],
-      count: chaptersTabCount(chapters, changes),
     },
     {
       value: PULL_REQUEST_VIEW.FILES,
@@ -2829,10 +2727,7 @@ function PullRequestTabBody({
         ].filter((group) => group.length > 0),
   );
 
-  const changes = useChangesReads(
-    source,
-    shown && !none && (view === PULL_REQUEST_VIEW.FILES || view === PULL_REQUEST_VIEW.CHAPTERS),
-  );
+  const changes = useChangesReads(source, shown && !none && view === PULL_REQUEST_VIEW.FILES);
 
   refreshAllNow.current = () => {
     refresh();
@@ -2840,19 +2735,7 @@ function PullRequestTabBody({
     if (askedYet(changes)) changes.ask();
   };
 
-  const [chaptersSeen, setChaptersSeen] = useState(false);
-
-  if (!chaptersSeen && view === PULL_REQUEST_VIEW.CHAPTERS) setChaptersSeen(true);
   const overview = landed(parts.pullRequest);
-
-  const chapters = useChaptersRead(
-    source,
-    shown && overview !== undefined,
-    overview === undefined
-      ? undefined
-      : { number: overview.number, head: overview.merging?.headSha },
-    () => refreshAllNow.current(),
-  );
 
   const title = overview ?? published;
   const now = useMinute();
@@ -2919,7 +2802,7 @@ function PullRequestTabBody({
           "aria-labelledby": ids(each).tab,
         };
 
-  const tabs = tabsOf(parts, published, held, changes, chapters);
+  const tabs = tabsOf(parts, published, held, changes);
 
   const reviewPress =
     held === undefined ? null : (
@@ -3085,32 +2968,6 @@ function PullRequestTabBody({
                       live={shown && view === PULL_REQUEST_VIEW.CHECKS}
                     />
                   </DetailPage>
-                </Fill>
-                <Fill
-                  className={VIEW_CLASS}
-                  {...panelProps(PULL_REQUEST_VIEW.CHAPTERS)}
-                  hidden={view !== PULL_REQUEST_VIEW.CHAPTERS}
-                >
-                  {chaptersSeen ? (
-                    <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.CHAPTERS)}>
-                      <LazyBoundary
-                        fallback={
-                          <SpinnerRegion delay label={PULL_REQUEST_WORDS.READING_CHAPTERS} />
-                        }
-                        loaded={chaptersTabLoaded}
-                      >
-                        <CHAPTERS_TAB
-                          source={source}
-                          shown={shown && view === PULL_REQUEST_VIEW.CHAPTERS}
-                          tree={tree}
-                          chapters={chapters}
-                          changes={changes}
-                          threads={changesThreads}
-                          lineComments={{ pending: pendingReview, onWritten: written }}
-                        />
-                      </LazyBoundary>
-                    </HandTabActionsContext>
-                  ) : null}
                 </Fill>
               </>
             )}

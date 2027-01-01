@@ -23,7 +23,6 @@ export const SIDE_PANEL_TABS: readonly FixedSidePanelTab[] = Object.values(SIDE_
 export const PULL_REQUEST_VIEW = {
   CONVERSATION: "conversation",
   CHECKS: "checks",
-  CHAPTERS: "chapters",
   FILES: "files",
 } as const;
 
@@ -39,7 +38,6 @@ export interface PullRequestPlace {
 export const PULL_REQUEST_VIEW_WORDS = {
   [PULL_REQUEST_VIEW.CONVERSATION]: "Conversation",
   [PULL_REQUEST_VIEW.CHECKS]: "Checks",
-  [PULL_REQUEST_VIEW.CHAPTERS]: "Chapters",
   [PULL_REQUEST_VIEW.FILES]: "Files changed",
 } as const satisfies Record<PullRequestView, string>;
 

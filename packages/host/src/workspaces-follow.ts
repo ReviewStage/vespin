@@ -32,7 +32,7 @@ export function workspacesMoves(
   );
 }
 
-type SidebarPart = "sections" | "entries" | "agentEntries" | "pins";
+type SidebarPart = "sections" | "entries" | "agentEntries";
 
 export function followSidebarRows(
   dependencies: LiveFollowDependencies<SidebarPart>,

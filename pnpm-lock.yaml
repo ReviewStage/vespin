@@ -1415,9 +1415,6 @@ importers:
       fractional-indexing:
         specifier: 3.4.0
         version: 3.4.0
-      ignore:
-        specifier: 7.0.18
-        version: 7.0.18
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0

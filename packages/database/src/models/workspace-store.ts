@@ -33,7 +33,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { type Cause, DateTime, Effect, Option, Schema } from "effect";
+import { type Cause, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
   Database,
@@ -41,6 +41,7 @@ import {
   type DatabaseServices,
   queryBuilder,
   type StoreFailure,
+  violatesUnique,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { ScopedDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
@@ -54,7 +55,6 @@ import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
-import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -78,11 +78,11 @@ export type Workspace = WireWorkspace;
 
 export type WorkspaceMark = Pick<Workspace, "photoVersion" | "pictureUrl">;
 
-export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id}), ${organization.name})`;
+export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from ${user} as "owner" where "owner"."id" = ${organization.personalUserId}), ${organization.name})`;
 
 export const WORKSPACE_OWNER_IMAGE = sql<
   string | null
->`(select "owner"."image" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id})`;
+>`(select "owner"."image" from ${user} as "owner" where "owner"."id" = ${organization.personalUserId})`;
 
 export const FORMER_SLUGS = sql<string>`coalesce((select string_agg("former"."slug", ' ' order by "former"."slug") from ${workspaceFormerSlug} as "former" where "former"."organization_id" = ${organization.id}), '')`;
 
@@ -108,10 +108,9 @@ const findPersonalWorkspace = SqlSchema.findOneOption({
   execute: (userId) =>
     Database.use((db) =>
       db
-        .select({ organizationId: personalWorkspace.organizationId })
-        .from(personalWorkspace)
-        .where(eq(personalWorkspace.userId, userId))
-        .limit(1),
+        .select({ organizationId: organization.id })
+        .from(organization)
+        .where(eq(organization.personalUserId, userId)),
     ),
 });
 
@@ -167,25 +166,34 @@ const findOwnedPersonalOrganization = SqlSchema.findOneOption({
             eq(member.organizationId, organizationId),
             eq(member.role, WORKSPACE_ROLE.OWNER),
             eq(organization.metadata, JSON.stringify(PERSONAL_WORKSPACE_METADATA)),
-            sql`not exists (select 1 from ${personalWorkspace} as "other" where "other"."organization_id" = ${organization.id} and "other"."user_id" <> ${userId})`,
+            or(isNull(organization.personalUserId), eq(organization.personalUserId, userId)),
           ),
         )
         .limit(1),
     ),
 });
 
-const insertPersonalWorkspace = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    organizationId: Schema.String,
-    now: Schema.Date,
-  }),
-  execute: (row) =>
+const PERSONAL_USER_KEY = "organization_personal_user_id_key";
+
+const updatePersonalUser = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
+  execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
-        .insert(personalWorkspace)
-        .values({ userId: row.userId, organizationId: row.organizationId, createdAt: row.now })
-        .onConflictDoNothing(),
+        .update(organization)
+        .set({ personalUserId: userId })
+        .where(
+          and(
+            eq(organization.id, organizationId),
+            isNull(organization.personalUserId),
+            sql`not exists (select 1 from ${organization} as "held" where "held"."personal_user_id" = ${userId})`,
+          ),
+        ),
+    ).pipe(
+      Effect.catchIf(
+        (failure) => violatesUnique(failure, PERSONAL_USER_KEY),
+        () => Effect.void,
+      ),
     ),
 });
 
@@ -311,6 +319,15 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
     ),
 });
 
+const findWorkspaceTaskIds = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (workspaceId) =>
+    Database.use((db) =>
+      db.select({ id: task.id }).from(task).where(eq(task.organizationId, workspaceId)),
+    ),
+});
+
 const findWorkspaceLogo = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   Result: Schema.Struct({ logo: Schema.NullOr(Schema.String) }),
@@ -387,8 +404,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId: strin
       id: organization.id,
       name: WORKSPACE_NAME,
       slug: organization.slug,
-      personalOf: personalWorkspace.userId,
-      personal: sql<boolean>`exists(select 1 from ${personalWorkspace} as "first" where "first"."organization_id" = ${organization.id})`,
+      personal: sql<boolean>`${isNotNull(organization.personalUserId)}`,
       role: member.role,
       memberCount: sql<number>`(select count(*)::int from ${member} as "members" where "members"."organization_id" = ${organization.id})`,
       logo: organization.logo,
@@ -399,13 +415,6 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId: strin
     })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
-    .leftJoin(
-      personalWorkspace,
-      and(
-        eq(personalWorkspace.organizationId, organization.id),
-        eq(personalWorkspace.userId, userId),
-      ),
-    )
     .leftJoin(githubApprovalRequest, eq(githubApprovalRequest.organizationId, organization.id))
     .where(
       and(
@@ -964,8 +973,7 @@ export function ensurePersonalWorkspace(
       seams,
     );
 
-    const now = yield* DateTime.nowAsDate;
-    yield* insertPersonalWorkspace({ userId, organizationId, now });
+    yield* updatePersonalUser({ userId, organizationId });
 
     return yield* personalWorkspaceOf(userId);
   });
@@ -1045,6 +1053,10 @@ export function workspaceAgentConversations(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly WorkspaceAgentConversation[]> {
   return findWorkspaceAgentConversations(organizationId);
+}
+
+export function workspaceTaskIds(workspaceId: string): WorkspaceStoreEffect<readonly string[]> {
+  return Effect.map(findWorkspaceTaskIds(workspaceId), (rows) => rows.map(({ id }) => id));
 }
 
 const LOGO_BYTES = sql`decode(replace(${organization.logo}, ${"\\"}, ${"\\\\"}), 'escape')`;

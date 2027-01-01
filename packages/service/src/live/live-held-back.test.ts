@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { accountViewChoice } from "@repo/database/schemas";
+import { member } from "@repo/database/schemas/auth";
+import { taskSection } from "@repo/database/schemas/task-section";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
-import { accountViewChoiceSync } from "@repo/database/sync/tables";
-import { getTestDB } from "@repo/database/testing";
-import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
+import { taskSectionSync } from "@repo/database/sync/tables";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { eq } from "drizzle-orm";
 import { type Cause, Context, Duration, Effect, Fiber, Layer, Queue, Ref, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -17,12 +18,14 @@ import { SyncTail, syncTail } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
 import { idsOf, openUser } from "../testing/live-asks.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
-import { viewChoicesRead } from "./reads/view-choices.js";
+import { sidebarRead } from "./reads/sidebar.js";
 
 const COALESCE = Duration.millis(100);
 const HEARTBEAT = Duration.seconds(15);
 const OPEN_FOR = 20;
 const OWN_WRITE = "1";
+
+const openReader = Effect.tap(openUser, openWorkspace);
 
 const instance = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -63,12 +66,12 @@ const instance = Effect.gen(function* () {
     wrote: () => Effect.void,
   };
 
-  const ask = (userId: string, past: string, read = viewChoicesRead) =>
+  const ask = (userId: string, past: string, read = sidebarRead) =>
     Effect.map(
       liveDeltaParts(read, { userId }, { sync: past, page: undefined, unheld: false }, "test"),
-      ({ queries: { choices } }) => ({
-        ids: idsOf(choices),
-        next: choices.sync?.next ?? assert.fail("no sync id"),
+      ({ queries: { sections } }) => ({
+        ids: idsOf(sections),
+        next: sections.sync?.next ?? assert.fail("no sync id"),
       }),
     ).pipe(
       Effect.provideService(Sync, sync),
@@ -76,7 +79,7 @@ const instance = Effect.gen(function* () {
       Effect.provideService(LookLane, lane),
     );
 
-  const wait = Effect.fnUntraced(function* (userId: string, past: string, read = viewChoicesRead) {
+  const wait = Effect.fnUntraced(function* (userId: string, past: string, read = sidebarRead) {
     yield* Queue.clear(asked);
     const waiting = yield* Effect.forkChild(ask(userId, past, read));
     yield* Queue.take(asked);
@@ -87,17 +90,19 @@ const instance = Effect.gen(function* () {
   const transactions = (count: number) =>
     Effect.repeat(sql`select pg_current_xact_id()`, { times: count - 1 });
 
-  const heldBack = Effect.fnUntraced(function* (
-    userId: string,
-    key: ViewChoiceKey,
-    openFor: number,
-  ) {
+  const heldBack = Effect.fnUntraced(function* (userId: string, openFor: number) {
     const db = yield* Database;
     const id = randomUUID();
 
+    const [home] = yield* db
+      .select({ organizationId: member.organizationId })
+      .from(member)
+      .where(eq(member.userId, userId));
+
+    assert.ok(home !== undefined);
     yield* db
-      .insert(accountViewChoice)
-      .values({ id, userId, key, value: "kept", updatedAt: new Date(0) });
+      .insert(taskSection)
+      .values({ id, userId, ...home, title: "Launch", createdAt: new Date(0) });
 
     yield* sql`
       update sync_log set txid = pg_current_xact_id()::text::bigint + ${openFor}
@@ -137,9 +142,8 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
             Effect.gen(function* () {
               const on = yield* instance;
               const { ask, asked, committed, heldBack, looks, transactions, wait } = on;
-              const reader = yield* openUser;
+              const reader = yield* openReader;
               const { next: past } = yield* ask(reader, "");
-              const key = VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW;
 
               const woken = Effect.gen(function* () {
                 yield* wake(on);
@@ -147,9 +151,9 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
                 yield* Queue.take(asked);
               });
 
-              const change = yield* atFirstLook ? heldBack(reader, key, OPEN_FOR) : Effect.void;
+              const change = yield* atFirstLook ? heldBack(reader, OPEN_FOR) : Effect.void;
               const waiting = yield* wait(reader, past);
-              const id = change ?? (yield* heldBack(reader, key, OPEN_FOR));
+              const id = change ?? (yield* heldBack(reader, OPEN_FOR));
 
               if (!atFirstLook) {
                 yield* committed(reader);
@@ -180,11 +184,11 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
       Effect.scoped(
         Effect.gen(function* () {
           const { ask, asked, committed, heldBack, transactions, wait } = yield* instance;
-          const reader = yield* openUser;
-          const stranger = yield* openUser;
+          const reader = yield* openReader;
+          const stranger = yield* openReader;
           const { next: past } = yield* ask(reader, "");
-          const first = yield* heldBack(reader, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
-          const second = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 3);
+          const first = yield* heldBack(reader, OPEN_FOR);
+          const second = yield* heldBack(reader, OPEN_FOR * 3);
           const idle = yield* wait(stranger, past);
 
           yield* TestClock.adjust(HEARTBEAT);
@@ -219,11 +223,11 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
         Effect.gen(function* () {
           const on = yield* instance;
           const { ask, committed, heldBack, transactions, wait } = on;
-          const reader = yield* openUser;
+          const reader = yield* openReader;
           const { next: past } = yield* ask(reader, "");
-          const newer = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 4);
+          const newer = yield* heldBack(reader, OPEN_FOR * 4);
           const waiting = yield* wait(reader, past);
-          const older = yield* heldBack(reader, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
+          const older = yield* heldBack(reader, OPEN_FOR);
 
           yield* transactions(OPEN_FOR);
           yield* wake(on, reader);
@@ -245,20 +249,20 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
     Effect.scoped(
       Effect.gen(function* () {
         const { ask, asked, committed, heldBack, looks, transactions, wait } = yield* instance;
-        const reader = yield* openUser;
-        const stranger = yield* openUser;
-        const { delta } = viewChoicesRead;
+        const reader = yield* openReader;
+        const stranger = yield* openReader;
+        const { delta } = sidebarRead;
         assert.ok(delta !== undefined);
 
         const read = {
-          ...viewChoicesRead,
-          delta: { ...delta, anyTopic: [accountViewChoiceSync] },
+          ...sidebarRead,
+          delta: { ...delta, anyTopic: [taskSectionSync] },
         };
 
         const { next: past } = yield* ask(reader, "", read);
-        yield* heldBack(stranger, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
-        yield* heldBack(stranger, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 2);
-        const own = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 4);
+        yield* heldBack(stranger, OPEN_FOR);
+        yield* heldBack(stranger, OPEN_FOR * 2);
+        const own = yield* heldBack(reader, OPEN_FOR * 4);
         const waiting = yield* wait(reader, past, read);
 
         const settling = Effect.gen(function* () {
@@ -287,7 +291,7 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
       Effect.gen(function* () {
         const { ask, committed, heldBack, transactions, wait } = yield* instance;
         const sql = yield* SqlClient.SqlClient;
-        const reader = yield* openUser;
+        const reader = yield* openReader;
         const { next: past } = yield* ask(reader, "");
 
         yield* sql`
@@ -296,7 +300,7 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
             '[["conversation","c-1"]]'::jsonb
           from generate_series(1, 5000)`;
 
-        const id = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 2);
+        const id = yield* heldBack(reader, OPEN_FOR * 2);
         const waiting = yield* wait(reader, past);
         yield* transactions(OPEN_FOR * 2);
         yield* committed("someone-else", "2");
@@ -315,9 +319,9 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
         Effect.gen(function* () {
           const on = yield* instance;
           const { ask, asked, committed, failing, heldBack, looks, transactions, wait } = on;
-          const reader = yield* openUser;
+          const reader = yield* openReader;
           const { next: past } = yield* ask(reader, "");
-          const id = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR);
+          const id = yield* heldBack(reader, OPEN_FOR);
           const waiting = yield* wait(reader, past);
           yield* Ref.set(failing, true);
           yield* transactions(OPEN_FOR);
@@ -344,18 +348,18 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
       Effect.gen(function* () {
         const { ask, asked, committed, heldBack, looks, transactions, wait } = yield* instance;
         const sql = yield* SqlClient.SqlClient;
-        const reader = yield* openUser;
-        const { delta } = viewChoicesRead;
+        const reader = yield* openReader;
+        const { delta } = sidebarRead;
         assert.ok(delta !== undefined);
 
         const read = {
-          ...viewChoicesRead,
-          delta: { ...delta, anyTopic: [accountViewChoiceSync] },
+          ...sidebarRead,
+          delta: { ...delta, anyTopic: [taskSectionSync] },
         };
 
         const { next: past } = yield* ask(reader, "", read);
-        yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 4);
-        const quiet = yield* heldBack(reader, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
+        yield* heldBack(reader, OPEN_FOR * 4);
+        const quiet = yield* heldBack(reader, OPEN_FOR);
 
         yield* sql`
           update sync_log set topics = ${JSON.stringify([[TOPIC.ACCOUNT, "someone-else"]])}::jsonb

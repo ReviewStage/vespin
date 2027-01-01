@@ -1,10 +1,29 @@
+import { deleteWorkspaceViewChoices } from "@repo/database/models/account-view-choices";
 import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxes";
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
+import {
+  commentThreadIdsWhere,
+  forgetDeletedCommentThreads,
+  threadsInWorkspace,
+} from "@repo/database/models/comment-thread-delete";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
+import {
+  deleteFollowersOfTargets,
+  type FollowedTarget,
+  findFollowedInWorkspace,
+} from "@repo/database/models/follower-rows";
+import {
+  deleteReadStateForAgents,
+  deleteReadStateForTargets,
+} from "@repo/database/models/read-state";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
-import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
+import {
+  workspaceAgentConversations,
+  workspaceTaskIds,
+} from "@repo/database/models/workspace-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { SandboxRegistry } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
@@ -21,7 +40,12 @@ import {
 import { schedulesForgotten } from "../automations/automation-cadence.js";
 
 export interface WorkspaceDeletionPending {
+  readonly organizationId: string;
+  readonly agentIds: readonly string[];
   readonly conversationIds: readonly string[];
+  readonly followed: readonly FollowedTarget[];
+  readonly taskIds: readonly string[];
+  readonly commentThreadIds: readonly string[];
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
   readonly drives: WorkspaceDrivesLeft;
@@ -36,6 +60,8 @@ export interface WorkspaceDeletionPending {
 export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWorkspaceDeletion")(
   function* (organizationId: string) {
     const agents = yield* workspaceAgentConversations(organizationId);
+    const followed = yield* findFollowedInWorkspace(organizationId);
+    const taskIds = yield* workspaceTaskIds(organizationId);
     const schedules = yield* workspaceScheduledAutomations(organizationId);
     const { namespace } = yield* SandboxRegistry;
     const seeds = yield* workspaceSeedsIn(organizationId, namespace);
@@ -74,7 +100,12 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
     ];
 
     return {
+      organizationId,
+      agentIds: agents.map((agent) => agent.agentId),
       conversationIds: agents.map((agent) => agent.conversationId),
+      followed,
+      taskIds,
+      commentThreadIds: yield* commentThreadIdsWhere(threadsInWorkspace({ id: organizationId })),
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
       drives: {
@@ -93,12 +124,37 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
 
 export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorkspaceDeletion")(
   function* (pending: WorkspaceDeletionPending) {
+    yield* deleteWorkspaceViewChoices(pending.organizationId).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its view choices standing", failure),
+      ),
+    );
     yield* deleteConversations(pending.conversationIds).pipe(
       Effect.catch((failure) =>
         Effect.logError(
           "The workspace's deletion left its agents' conversations standing",
           failure,
         ),
+      ),
+    );
+    yield* deleteFollowersOfTargets(pending.followed).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its followers standing", failure),
+      ),
+    );
+    yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, pending.taskIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its tasks' read marks standing", failure),
+      ),
+    );
+    yield* deleteReadStateForAgents(pending.agentIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its agents' read marks standing", failure),
+      ),
+    );
+    yield* forgetDeletedCommentThreads(pending.commentThreadIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its comments' read marks standing", failure),
       ),
     );
     yield* attachmentBlobPurgeNudged;

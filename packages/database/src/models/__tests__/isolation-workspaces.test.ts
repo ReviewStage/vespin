@@ -24,16 +24,11 @@ import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
-import {
-  type MemberDatabase,
-  memberDb,
-  type OwnedWorkspaceDatabase,
-} from "../../core/scoped-db.js";
+import { memberDb, type OwnedWorkspaceDatabase } from "../../core/scoped-db.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
   INTEGRATION_ROW_STATUS,
 } from "../../integration-vocabulary.js";
-import { PULL_REQUEST_CHAPTERS_STATUS } from "../../pull-request-chapters-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import {
   invitation,
@@ -116,15 +111,6 @@ import {
 } from "../organization-store.js";
 import { parseKeyRing, sealWorkspaceVariable } from "../provider-key-seal.js";
 import {
-  CHAPTER_CLAIM_OUTCOME,
-  type ChapterClaim,
-  type ChapterClaimAnswer,
-  type ChapterGenerationRequest,
-  claimChapterGeneration,
-  finishChapterGeneration,
-  latestPullRequestChapters,
-} from "../pull-request-chapters-store.js";
-import {
   deleteSlackInstallation,
   linkSlackInstallation,
   openSlackBot,
@@ -161,6 +147,7 @@ import {
   setRunActions,
 } from "../workspace-sandbox-script-store.js";
 import {
+  CHOSEN_SANDBOX_VCPUS,
   readWorkspaceSandboxVcpus,
   setWorkspaceSandboxVcpus,
   workspaceSandboxVcpusOf,
@@ -570,6 +557,67 @@ it.layer(getTestDB())(
 
             assert.deepEqual([vcpusOf(acme.workspace.id), vcpusOf(beta.workspace.id)], [4, 2]);
           }),
+      );
+
+      it.effect("is set beside the workspace's other settings, and refuses an unknown size", () =>
+        Effect.gen(function* () {
+          const acme = yield* openAccountWorkspace;
+
+          const settings = Database.use((db) =>
+            db
+              .select({ settings: organization.settings })
+              .from(organization)
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+
+          yield* Database.use((db) =>
+            db
+              .update(organization)
+              .set({ settings: sql`'{"fromANewerBuild":1}'::jsonb` })
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+          yield* setWorkspaceSandboxVcpus(acme, 8, AT);
+
+          const stored = [
+            {
+              settings: {
+                fromANewerBuild: 1,
+                sandboxSize: { vcpus: 8, updatedAt: AT.toISOString() },
+              },
+            },
+          ];
+
+          assert.deepEqual(yield* settings, stored);
+          // @ts-expect-error a size the type refuses still reaches the store from an untyped caller
+          yield* Effect.flip(setWorkspaceSandboxVcpus(acme, 3, AT));
+          assert.deepEqual(yield* settings, stored);
+        }),
+      );
+
+      it.effect("reads a stored size this build does not know as unset", () =>
+        Effect.gen(function* () {
+          const acme = yield* openAccountWorkspace;
+
+          yield* Database.use((db) =>
+            db
+              .update(organization)
+              .set({
+                settings: sql`${JSON.stringify({ sandboxSize: { vcpus: 16, updatedAt: AT.toISOString() } })}::jsonb`,
+              })
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+
+          assert.equal(yield* readWorkspaceSandboxVcpus(acme.workspace.id, 4), 4);
+          assert.deepEqual(
+            yield* Database.use((db) =>
+              db
+                .select({ vcpus: CHOSEN_SANDBOX_VCPUS })
+                .from(organization)
+                .where(eq(organization.id, acme.workspace.id)),
+            ),
+            [{ vcpus: null }],
+          );
+        }),
       );
     });
 
@@ -1283,69 +1331,6 @@ it.layer(getTestDB())(
             assert.equal(yield* removed(installer, id), true);
             assert.deepEqual(yield* namesSeen(teammate, workspace), []);
           }),
-      );
-    });
-
-    describe("the pull request chapters store", () => {
-      const AT = Date.UTC(2026, 9, 19, 12);
-      const at = (minutes: number) => new Date(AT + minutes * 60_000);
-
-      const REPOSITORY = "acme/widgets";
-      const NUMBER = 42;
-      const BASE = "b".repeat(40);
-      const HEAD = "1".repeat(40);
-      const MODEL = "test-model";
-      const CHAPTERS = { chapters: [{ title: "Synthetic chapter" }] };
-
-      const openPullRequest = Effect.gen(function* () {
-        const requestedBy = yield* openAccount;
-        const organizationId = yield* openWorkspace(requestedBy);
-
-        const generate = (now: Date, headSha: string = HEAD): ChapterGenerationRequest => ({
-          organizationId,
-          repository: REPOSITORY,
-          pullRequestNumber: NUMBER,
-          baseSha: BASE,
-          headSha,
-          now,
-        });
-
-        return { organizationId, db: yield* memberDb(requestedBy), generate };
-      });
-
-      const claimedOf = (answer: ChapterClaimAnswer): ChapterClaim => {
-        assert.equal(answer.outcome, CHAPTER_CLAIM_OUTCOME.CLAIMED);
-        assert.ok(answer.outcome === CHAPTER_CLAIM_OUTCOME.CLAIMED);
-
-        return answer.claim;
-      };
-
-      it.effect("a member claims and reads their own workspace's chapters and no other's", () =>
-        Effect.gen(function* () {
-          const one = yield* openPullRequest;
-          const other = yield* openPullRequest;
-          const claim = claimedOf(yield* claimChapterGeneration(one.db, one.generate(at(0))));
-          yield* finishChapterGeneration(claim, { model: MODEL, chapters: CHAPTERS, now: at(1) });
-
-          const latest = (db: MemberDatabase) =>
-            latestPullRequestChapters(db, one.organizationId, REPOSITORY, NUMBER);
-
-          const taken = yield* claimChapterGeneration(other.db, one.generate(at(20)));
-
-          const ownClaim = claimedOf(
-            yield* claimChapterGeneration(other.db, other.generate(at(1))),
-          );
-
-          const kept = Option.getOrThrow(yield* latest(one.db));
-
-          assert.equal(taken.outcome, CHAPTER_CLAIM_OUTCOME.NOT_REACHED);
-          assert.ok(Option.isNone(yield* latest(other.db)));
-          assert.notEqual(ownClaim.id, claim.id, "each workspace keeps a row of its own");
-          assert.deepEqual(
-            [kept.status, kept.chapters],
-            [PULL_REQUEST_CHAPTERS_STATUS.READY, CHAPTERS],
-          );
-        }),
       );
     });
 

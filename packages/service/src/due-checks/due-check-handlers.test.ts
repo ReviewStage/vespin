@@ -2,14 +2,13 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { runAsSystem } from "@repo/database/core/scoped-db";
+import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { ATTACHMENT_BLOB_PURGE_NUDGE } from "@repo/database/models/attachment-blob-tombstones";
 import { DUE_CHECK_KIND, type DueCheckKind } from "@repo/database/models/due-checks";
 import {
-  agentBootTable,
   agentSandboxTable,
   agentSessionSandboxTable,
   agentTable,
-  agentWakeupTable,
   attachmentBlobTombstone,
   chiefOfStaffRound,
   device,
@@ -33,6 +32,7 @@ import {
   openHost,
   openManagerAgent,
   openWorkspace,
+  setAgentBoot,
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
@@ -135,22 +135,18 @@ const OVERDUE_ROW = {
   [DUE_CHECK_KIND.WAITED_TURN]: Effect.map(openTurn({ waitsUntil: PAST }), ({ id }) => id),
   [DUE_CHECK_KIND.AGENT_BOOT]: Effect.gen(function* () {
     const { agentId } = yield* openAgent;
-    yield* Database.use((db) =>
-      db
-        .insert(agentBootTable)
-        .values({ agentId, phase: BOOT_PHASE.STARTING, phaseAt: PAST, deadlineAt: PAST }),
-    );
+    yield* setAgentBoot(agentId, {
+      phase: BOOT_PHASE.STARTING,
+      phaseAt: PAST,
+      deadlineAt: PAST,
+    });
 
     return agentId;
   }),
   [DUE_CHECK_KIND.AGENT_WAKEUP]: Effect.gen(function* () {
     const { agentId } = yield* openAgent;
-    const id = randomUUID();
-    yield* Database.use((db) =>
-      db.insert(agentWakeupTable).values({ id, agentId, prompt: "Read the checks", dueAt: PAST }),
-    );
 
-    return id;
+    return yield* bookAgentWakeup(agentId, { at: PAST, prompt: "Read the checks" });
   }),
   [DUE_CHECK_KIND.HOST_AWAY]: Effect.map(openSeenHost, ({ deviceId }) => deviceId),
   [DUE_CHECK_KIND.COMMANDS_AWAY]: Effect.map(openSeenHost, ({ deviceId }) => deviceId),

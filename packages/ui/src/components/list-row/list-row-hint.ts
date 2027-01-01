@@ -16,6 +16,11 @@ interface ListRowHintProps {
   onBlur?: FocusEventHandler<HTMLElement> | undefined;
 }
 
+export type ListRowIntent = Pick<
+  ListRowHintProps,
+  "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"
+>;
+
 export type ListRowHint = ComponentType<{
   label: string | undefined;
   row: RefObject<HTMLElement | null>;

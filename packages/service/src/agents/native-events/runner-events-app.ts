@@ -23,7 +23,7 @@ import {
   recordAgentStep,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
-import { markSessionBroken } from "@repo/database/models/claude-session-entries";
+import { markSessionBroken } from "@repo/database/models/claude-session-segments";
 import {
   type NativeProjectionApplied,
   type NativeProjectionRow,
@@ -587,7 +587,7 @@ function landWrite(
         recordAgentNativeSession(target.userId, applying.agentId, write.sessionId),
       );
     case NATIVE_WRITE.TRANSCRIPT_BROKEN:
-      return markSessionBroken(target.userId, target.conversationId, write.sessionId);
+      return markSessionBroken(target, write.sessionId);
     case NATIVE_WRITE.COMPACTED:
       return Effect.andThen(
         recordAgentCompaction(target.userId, applying.agentId, new Date(now)),

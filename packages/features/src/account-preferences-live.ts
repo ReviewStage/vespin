@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 import { AGENT_MACHINE, CONTEXT_WINDOW } from "./agent-wire.js";
-import { type ChaptersPick, chaptersModelFrom } from "./chapters-model-choice.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -101,7 +100,6 @@ export function accountSoundsOfLiveRows(
 
 export interface AccountPreferencesLive {
   readonly agent: ModelChoice | undefined;
-  readonly chaptersModel: ChaptersPick;
   readonly sounds: AccountSounds;
   readonly runsOn?: TaskRunsOnRequest | undefined;
 }
@@ -152,7 +150,6 @@ export function accountPreferencesOfLiveRows(
 
   return {
     agent: row === undefined ? undefined : storedAgentChoice(row),
-    chaptersModel: chaptersModelFrom(row?.chaptersModel),
     sounds,
     runsOn: row === undefined ? undefined : storedRunsOn(row),
   };

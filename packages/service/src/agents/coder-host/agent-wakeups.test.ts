@@ -13,10 +13,15 @@ import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { SettledTurnListener } from "@repo/database/models/writer";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  openAccount,
+  openWorkspace,
+  setAgentBoot,
+} from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
@@ -189,14 +194,11 @@ const wokenAgainst = (refused: PlanRefused, until: number, booting = false) =>
     const agent = yield* openRunningAgent;
 
     if (booting) {
-      yield* Database.use((db) =>
-        db.insert(agentBootTable).values({
-          agentId: agent.id,
-          phase: BOOT_PHASE.HANDING_OFF,
-          phaseAt: new Date(T0),
-          deadlineAt: new Date(T0 + Duration.toMillis(Duration.hours(1))),
-        }),
-      );
+      yield* setAgentBoot(agent.id, {
+        phase: BOOT_PHASE.HANDING_OFF,
+        phaseAt: new Date(T0),
+        deadlineAt: new Date(T0 + Duration.toMillis(Duration.hours(1))),
+      });
     }
 
     const harness = harnessRefusing(refused, until);

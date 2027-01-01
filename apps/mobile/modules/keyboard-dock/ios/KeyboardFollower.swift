@@ -7,7 +7,7 @@ public protocol KeyboardDockCarrier: UIView {}
 
 @MainActor
 private func carried(_ view: UIView) -> CGFloat {
-  sequence(first: view, next: \.superview).reduce(0) { down, each in
+  sequence(first: view, next: { $0.superview }).reduce(0) { down, each in
     each is any KeyboardDockCarrier ? down + each.transform.ty : down
   }
 }
