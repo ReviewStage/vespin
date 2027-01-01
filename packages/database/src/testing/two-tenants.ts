@@ -58,7 +58,6 @@ import { MEMORY_SCOPE, rememberMemory } from "../models/memory-store.js";
 import { keepMessageQuotes } from "../models/message-quotes.js";
 import { startPageCommentThread } from "../models/page-comments.js";
 import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
-import { setRepositoryPin } from "../models/repository-pin-store.js";
 import { linkSlackInstallation } from "../models/slack-installation-store.js";
 import { syncStanding } from "../models/sync-log.js";
 import { writePage } from "../models/task-pages.js";
@@ -310,7 +309,6 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
       .where(eq(task.id, settled.id));
     yield* db.insert(taskBlock).values({ blockerTaskId: settled.id, blockedTaskId: taskId });
 
-    yield* setRepositoryPin(yield* memberDb(userId), repository, true);
     const sectionId = randomUUID();
     yield* writeTaskSections(yield* memberDb(userId), {
       kind: TASK_SECTION_WRITE.CREATE,

@@ -154,7 +154,6 @@ export const FAILURE_SURFACE = {
   PULL_REQUEST_THREAD: "pull_request.thread",
   PULL_REQUEST_WRITE: "pull_request.write",
   REPOSITORIES_READ: "repositories.read",
-  REPOSITORY_PIN: "repository.pin",
   SECTION_WRITE: "section.write",
   SETTING_WRITE: "setting.write",
   SKILLS_READ: "skills.read",

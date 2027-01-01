@@ -1402,20 +1402,6 @@
       "operation": "workspaceSlackBot.disconnect",
       "byteEqual": true
     },
-    "list_repository_pins": {
-      "operation": "repositoryPins.list",
-      "byteEqual": true
-    },
-    "pin_repository": {
-      "operation": "repositoryPins.set",
-      "byteEqual": false,
-      "handWrittenInputs": [],
-      "generatedInputs": [],
-      "changedInputs": [
-        "repository",
-        "pinned"
-      ]
-    },
     "list_environment_variables": {
       "operation": "workspaceEnvironment.list",
       "byteEqual": true

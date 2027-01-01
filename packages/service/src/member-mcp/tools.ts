@@ -82,9 +82,6 @@ import {
   DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionLine,
   descriptionRevisionSeqSchema,
-  REPOSITORY_PIN_BOUNDS,
-  type RepositoryPin,
-  repositoryPinRequestSchema,
   TASK_FILE_BOUNDS,
   TASK_FILE_REFUSAL,
   type TaskFileAnswer,
@@ -214,7 +211,6 @@ import {
   wireUuidSchema,
 } from "../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
-import { pinRepository, readRepositoryPins } from "../github/repository-pins.js";
 import {
   listWorkspaceRepositories,
   readPlaceFile,
@@ -3388,7 +3384,6 @@ const SETTINGS_REFUSAL = {
   NOT_PERMITTED:
     "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
     "or disconnect it.",
-  TOO_MANY_PINS: `Not made: the member already holds ${REPOSITORY_PIN_BOUNDS.MAX_PINS} pins, the most there may be; unpin one first.`,
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
     "may be made again.",
@@ -3400,8 +3395,6 @@ function settingsRefusalWords(refusal: HostedRefusal): string {
       return SETTINGS_REFUSAL.NO_BOT;
     case HOSTED_API_ERROR.NOT_PERMITTED:
       return SETTINGS_REFUSAL.NOT_PERMITTED;
-    case HOSTED_API_ERROR.INVALID_REQUEST:
-      return SETTINGS_REFUSAL.TOO_MANY_PINS;
     default:
       return SETTINGS_REFUSAL.UNAVAILABLE;
   }
@@ -3492,60 +3485,6 @@ const DISCONNECT_SLACK_BOT_TOOL = memberMcpTool({
         Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
       ),
     ),
-});
-
-function pinsRecord({ pins }: { readonly pins: readonly RepositoryPin[] }): WireRecord {
-  return { pins: pins.map(({ repository, pinnedAt }) => ({ repository, pinnedAt })) };
-}
-
-const LIST_REPOSITORY_PINS_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.LIST_REPOSITORY_PINS,
-  description:
-    "List the repositories the member pinned in their sidebar, which groups their tasks by " +
-    "repository, newest pinned first: each as owner/name with when it was pinned, in " +
-    "milliseconds since the epoch. The pins are the member's own, in every workspace.",
-  input: NoInputSchema,
-  annotations: READ_ONLY,
-  run: () =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
-
-      return yield* readRepositoryPins(member.db).pipe(
-        Effect.map(pinsRecord),
-        Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
-      );
-    }),
-});
-
-const PinRepositoryInputSchema = Schema.Struct({
-  repository: describeWire(
-    repositoryPinRequestSchema.fields.repository,
-    "The repository, as owner/name.",
-  ),
-  pinned: describeWire(
-    repositoryPinRequestSchema.fields.pinned,
-    "true to pin it, false to unpin it.",
-  ),
-});
-
-const PIN_REPOSITORY_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.PIN_REPOSITORY,
-  description:
-    "Pin a repository in the member's sidebar, or unpin it, as their sidebar's Pin does: a " +
-    "pin names the repository alone and asks GitHub nothing, and pinning one already pinned, " +
-    `or unpinning one that is not, changes nothing. At most ${REPOSITORY_PIN_BOUNDS.MAX_PINS} ` +
-    "stand at once.",
-  input: PinRepositoryInputSchema,
-  annotations: IDEMPOTENT_CHANGE,
-  run: ({ repository, pinned }) =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
-
-      return yield* pinRepository(member.db, repository, pinned).pipe(
-        Effect.map((pins) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...pinsRecord(pins) })),
-        Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
-      );
-    }),
 });
 
 const ENVIRONMENT_REFUSAL = {
@@ -3888,8 +3827,6 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   READ_SLACK_BOT_TOOL,
   UPDATE_SLACK_BOT_TOOL,
   DISCONNECT_SLACK_BOT_TOOL,
-  LIST_REPOSITORY_PINS_TOOL,
-  PIN_REPOSITORY_TOOL,
   LIST_ENVIRONMENT_VARIABLES_TOOL,
   SET_ENVIRONMENT_VARIABLE_TOOL,
   DELETE_ENVIRONMENT_VARIABLE_TOOL,

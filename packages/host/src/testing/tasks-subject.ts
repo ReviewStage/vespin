@@ -187,7 +187,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   memberships: Workspace[];
   readonly live: {
     readonly workspaces: PolledLive<"workspaces" | "installations" | "experiments">;
-    readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries" | "pins">;
+    readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries">;
     readonly environment: PolledLive<"variables">;
     readonly integrations: PolledLive<IntegrationsPart>;
     readonly list: PolledLive<
@@ -486,13 +486,12 @@ export function fakeService(tasks: Task[]): FakeService {
       ["workspaces", "installations", "experiments"],
       () => workspacesLiveRows(memberships),
     ),
-    sidebar: polledLive<"sections" | "entries" | "agentEntries" | "pins">(
-      ["sections", "entries", "agentEntries", "pins"],
+    sidebar: polledLive<"sections" | "entries" | "agentEntries">(
+      ["sections", "entries", "agentEntries"],
       () => ({
         sections: [],
         entries: [],
         agentEntries: [],
-        pins: [],
       }),
     ),
     environment: polledLive<"variables">(["variables"]),
@@ -808,7 +807,6 @@ export function fakeService(tasks: Task[]): FakeService {
       leave: unasked,
       delete: unasked,
     },
-    pinRepository: unasked,
     writeTaskSection: unasked,
     edit: (taskId, edit, key) =>
       Effect.sync((): TaskCallResult<DescriptionEditAnswer, EditFailure> => {

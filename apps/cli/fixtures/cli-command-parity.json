@@ -521,17 +521,6 @@
       "handWrittenOnly": ["<repository>", "<number>"],
       "generatedOnly": ["--repository", "--number"]
     },
-    "repo pins": {
-      "operation": "repositoryPins.list",
-      "output": "rows"
-    },
-    "repo pin": {
-      "operation": "repositoryPins.set",
-      "output": "rows",
-      "unsuppliedInputs": ["pinned"],
-      "handWrittenOnly": ["<repository>"],
-      "generatedOnly": ["--repository"]
-    },
     "setup show": {
       "operation": "workspaceSandboxSetup.read",
       "output": "json",
@@ -946,7 +935,6 @@
       "agent queue steer": "messages.queue",
       "manager list": "agents.listOfWorkspace",
       "repo remove": "github.setTokenRepository",
-      "repo unpin": "repositoryPins.set",
       "setup actions": "workspaceSandboxSetup.read",
       "setup actions add": "workspaceSandboxSetup.editRunAction",
       "setup actions remove": "workspaceSandboxSetup.editRunAction",

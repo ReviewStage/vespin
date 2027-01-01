@@ -120,7 +120,6 @@ export const MANAGER_COVERAGE = {
         "setAppRepository",
         "setAppRepositories",
       ],
-      repositoryPins: ["list", "set"],
     },
     rows: [SETTINGS_SEARCH_ROW.MCP_CLIENTS, SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS],
   },

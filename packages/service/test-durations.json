@@ -195,7 +195,6 @@
   "src/github/github-webhook-app.test.ts": 17815,
   "src/github/pull-requests.test.ts": 20,
   "src/github/red-pull-requests.test.ts": 4,
-  "src/github/repository-pins-procedures.test.ts": 1263,
   "src/github/repository-pull-request-procedures.test.ts": 2219,
   "src/github/repository-reads.test.ts": 1401,
   "src/github/task-items.test.ts": 4,

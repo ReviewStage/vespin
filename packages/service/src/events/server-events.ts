@@ -86,7 +86,6 @@ export const SERVER_EVENT = {
   GITHUB_ACCOUNT_LINK: "github:account_link",
   GITHUB_TOKEN_SAVE: "github:token_save",
   GITHUB_TOKEN_REJECT: "github:token_reject",
-  REPOSITORY_PIN: "repository:pin",
   PROVIDER_KEY_CREATE: "provider_key:create",
   PROVIDER_KEY_REJECT: "provider_key:reject",
   PULL_REQUEST_ACTION: "pull_request:action",
@@ -399,7 +398,6 @@ export interface ServerEventProperties {
   [SERVER_EVENT.GITHUB_ACCOUNT_LINK]: Record<string, never>;
   [SERVER_EVENT.GITHUB_TOKEN_SAVE]: Record<string, never>;
   [SERVER_EVENT.GITHUB_TOKEN_REJECT]: { rejection: GitHubTokenRejection };
-  [SERVER_EVENT.REPOSITORY_PIN]: { pinned: boolean };
   [SERVER_EVENT.PROVIDER_KEY_CREATE]: { provider: ProviderKeyProvider };
   [SERVER_EVENT.PROVIDER_KEY_REJECT]: {
     provider: ProviderKeyProvider;
@@ -468,7 +466,6 @@ type AccountEventName =
   | typeof SERVER_EVENT.WORKSPACE_INVITE_REFUSE
   | typeof SERVER_EVENT.PROVIDER_KEY_CREATE
   | typeof SERVER_EVENT.PROVIDER_KEY_REJECT
-  | typeof SERVER_EVENT.REPOSITORY_PIN
   | typeof SERVER_EVENT.HOST_INSTALL
   | typeof SERVER_EVENT.SKILL_CHANGE
   | typeof SERVER_EVENT.DICTATION_USE

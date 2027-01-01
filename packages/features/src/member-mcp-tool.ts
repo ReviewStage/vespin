@@ -117,8 +117,6 @@ export const MEMBER_MCP_TOOL = {
   READ_SLACK_BOT: "read_slack_bot",
   UPDATE_SLACK_BOT: "update_slack_bot",
   DISCONNECT_SLACK_BOT: "disconnect_slack_bot",
-  LIST_REPOSITORY_PINS: "list_repository_pins",
-  PIN_REPOSITORY: "pin_repository",
   SEND_FEEDBACK: "send_feedback",
 } as const;
 

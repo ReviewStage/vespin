@@ -164,8 +164,6 @@ export * from "./read-state.js";
 
 export * from "./red-pull-request-notice.js";
 
-export * from "./repository-pin.js";
-
 export * from "./runner-line.js";
 
 export * from "./sandbox-namespace-record.js";

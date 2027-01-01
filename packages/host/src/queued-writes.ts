@@ -8,7 +8,6 @@ export const TASK_QUEUED_WRITE = {
   SET_STANDING: "tasks.setStanding",
   PIN: "tasks.pin",
   MARK_READ: "tasks.markRead",
-  PIN_REPOSITORY: "tasks.pinRepository",
   WRITE_SECTION: "tasks.writeSection",
   EDIT_DESCRIPTION: "tasks.editDescription",
   RESTORE_DESCRIPTION: "tasks.restoreDescription",

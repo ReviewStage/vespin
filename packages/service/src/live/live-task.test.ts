@@ -33,7 +33,6 @@ import { attachment } from "@repo/database/schemas/attachment";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerMember } from "@repo/database/schemas/manager-member";
-import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
@@ -2025,7 +2024,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
 
 it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
   it.effect(
-    "a member past its sync id is answered its own sections, their tasks and agents, pins and view choices that moved, a deleted pin and a task taken out gone, and none of a teammate's, rows or gone",
+    "a member past its sync id is answered its own sections, their tasks and agents and view choices that moved, a task taken out gone, and none of a teammate's, rows or gone",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -2063,9 +2062,6 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
             ([row]) => row?.id ?? assert.fail("no section"),
           );
 
-        const pin = (userId: string, repository: string) =>
-          db.insert(repositoryPin).values({ userId, repository, pinnedAt: now });
-
         const choice = (userId: string, key: ViewChoiceKey) =>
           Effect.map(
             db
@@ -2078,8 +2074,6 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
         const danasSection = yield* section(dana, "Launch");
         const elisSection = yield* section(eli, "Billing");
         yield* place(dana, SECTION_ENTRY_TARGET.TASK, taskId, danasSection);
-        yield* pin(dana, "acme/relay");
-        yield* pin(eli, "acme/ledger");
         yield* choice(eli, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED);
 
         const sidebar = yield* askParts(SIDEBAR_READ, dana, "/api/live/sidebar", "");
@@ -2087,7 +2081,11 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
         assert.deepEqual(keysOf(sidebar.sections, "id"), [danasSection]);
         assert.deepEqual(keysOf(sidebar.entries, "taskId"), [taskId]);
         assert.deepEqual(keysOf(sidebar.agentEntries, "agentId"), []);
-        assert.deepEqual(keysOf(sidebar.pins, "repository"), ["acme/relay"]);
+        assert.deepEqual(
+          keysOf(sidebar.pins, "repository"),
+          [],
+          "a released client still reads the pins part, now always empty",
+        );
         assert.deepEqual(keysOf(choices.choices, "id"), []);
 
         const danasNext = yield* section(dana, "Docs");
@@ -2097,10 +2095,6 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
           .where(and(eq(sectionEntry.userId, dana), eq(sectionEntry.targetId, taskId)));
         yield* place(dana, SECTION_ENTRY_TARGET.AGENT, agentId, danasSection);
         yield* place(eli, SECTION_ENTRY_TARGET.TASK, taskId, elisSection);
-        yield* pin(eli, "acme/web");
-        yield* db
-          .delete(repositoryPin)
-          .where(and(eq(repositoryPin.userId, dana), eq(repositoryPin.repository, "acme/relay")));
         const danasChoice = yield* choice(dana, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED);
         yield* choice(eli, VIEW_CHOICE_KEY.SIDEBAR_FOLLOWING_FOLDED);
 
@@ -2125,22 +2119,10 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
             keysOf(movedSidebar.entries, "taskId"),
             movedSidebar.entries?.gone?.includes(taskId),
             keysOf(movedSidebar.agentEntries, "agentId"),
-            keysOf(movedSidebar.pins, "repository"),
-            movedSidebar.pins?.gone,
             keysOf(movedChoices.choices, "id"),
             movedChoices.choices?.gone,
           ],
-          [
-            [danasNext],
-            undefined,
-            [],
-            true,
-            [agentId],
-            [],
-            ["acme/relay"],
-            [danasChoice],
-            undefined,
-          ],
+          [[danasNext], undefined, [], true, [agentId], [danasChoice], undefined],
         );
       }),
   );
