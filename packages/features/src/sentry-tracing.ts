@@ -70,6 +70,8 @@ export function sentryTracesSampler({
   return KEPT_SPAN_NAMES.has(name) ? 1 : inheritOrSampleWith(SENTRY_TRACES_SAMPLE_RATE);
 }
 
+export const SENTRY_TRACE_PATTERN = /^([0-9a-f]{32})-([0-9a-f]{16})-([01])$/;
+
 export interface SendTrace {
   readonly sentryTrace: string;
   readonly baggage?: string | undefined;
