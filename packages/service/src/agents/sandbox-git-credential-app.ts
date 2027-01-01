@@ -16,6 +16,7 @@ import {
   readBodyBytesEffect,
 } from "../http/http-effect.js";
 import { createRateBrake, type RateBrake } from "../http/rate-brake.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { recordedSandbox } from "./agent-sandbox-open.js";
 import { CODER_REFUSAL } from "./coder-host/bounds.js";
@@ -37,6 +38,7 @@ import { sessionPlacedSandbox } from "./sandbox-placement.js";
 import { presentedBearer } from "./workspace-mcp/bearer.js";
 
 const GIT_CREDENTIAL_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.GIT_CREDENTIAL,
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 120,
   maxTrackedUsers: 10_000,

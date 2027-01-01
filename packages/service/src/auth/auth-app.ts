@@ -11,8 +11,15 @@ import { inviteAcceptReported, signUpReported } from "../accounts/onboarding-eve
 import { WelcomeMail } from "../accounts/welcome-mail.js";
 import { type ChiefOfStaffServices, chiefOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { SERVER_EVENT } from "../events/server-events.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { hostedNotFoundRoute } from "../http/http-effect.js";
 import { settleSetupAsks } from "../inbox/setup-asks.js";
+import {
+  AUTH_FAILURE,
+  authFailed,
+  RATE_LIMIT_SCOPE,
+  rateLimitRejected,
+} from "../observability/rejections.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { type AuthCount, recordAuthCount, withAuthCounts } from "./auth-counts.js";
 import { AUTH_BASE_PATH } from "./auth-policy.js";
@@ -104,6 +111,18 @@ function onboardingOfCount(count: AuthCount): Effect.Effect<void, never, Databas
   }
 }
 
+function rejectionCounted(status: number): Effect.Effect<void> {
+  switch (status) {
+    case HOSTED_HTTP_STATUS.TOO_MANY_REQUESTS:
+      return rateLimitRejected(RATE_LIMIT_SCOPE.AUTH);
+    case HOSTED_HTTP_STATUS.UNAUTHORIZED:
+    case HOSTED_HTTP_STATUS.FORBIDDEN:
+      return authFailed(AUTH_FAILURE.REFUSED);
+    default:
+      return Effect.void;
+  }
+}
+
 const authPassthrough = /* @__PURE__ */ Effect.fn("web/authPassthrough")(function* (
   handle: WebRequestHandler,
   workspaces: WorkspaceSeams,
@@ -120,6 +139,7 @@ const authPassthrough = /* @__PURE__ */ Effect.fn("web/authPassthrough")(functio
     withDeletionServices(services, () => withAuthCounts(() => handle(request))),
   );
 
+  yield* rejectionCounted(answer.status);
   yield* Effect.forEach(counts, (count) => workspaceOfSignUp(count, workspaces), {
     discard: true,
   });

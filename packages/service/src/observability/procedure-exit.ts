@@ -27,6 +27,7 @@ interface ProcedureCall {
   readonly span: Tracer.Span;
   readonly held: boolean;
   readonly userId: () => Option.Option<string>;
+  readonly workspaceId: () => Option.Option<string>;
 }
 
 const ERROR_STATUS = new Map<string, number>(Object.entries(HOSTED_ERROR_STATUS));
@@ -65,7 +66,7 @@ function logLevelOf(status: number, slow: boolean, sampled: boolean) {
 }
 
 const procedureExited = Effect.fnUntraced(function* (
-  { name, procedure, span, held, userId }: ProcedureCall,
+  { name, procedure, span, held, userId, workspaceId }: ProcedureCall,
   durationMs: number,
   exit: Exit.Exit<{ readonly output: unknown }, unknown>,
 ) {
@@ -91,6 +92,7 @@ const procedureExited = Effect.fnUntraced(function* (
 
   if (level === undefined) return;
   const caller = userId();
+  const workspace = workspaceId();
 
   yield* Effect.logWithLevel(level)("request finished").pipe(
     Effect.annotateLogs({
@@ -98,6 +100,7 @@ const procedureExited = Effect.fnUntraced(function* (
       durationMs,
       ...(errorCode === undefined ? undefined : { errorCode }),
       ...(Option.isNone(caller) ? undefined : { userId: caller.value }),
+      ...(Option.isNone(workspace) ? undefined : { workspaceId: workspace.value }),
     }),
   );
 });

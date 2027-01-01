@@ -15,7 +15,7 @@ import {
   oAuthProxy,
   organization,
 } from "better-auth/plugins";
-import { ManagedRuntime, Redacted } from "effect";
+import { Effect, Logger, ManagedRuntime, Redacted } from "effect";
 import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
 import { authDatabaseHooks, authOrganizationHooks } from "./auth-counts.js";
 import { authDatabase, authDatabaseAdapter } from "./auth-database.js";
@@ -58,7 +58,12 @@ const deployment = authDeployment(process.env);
 const secrets = authSecrets(process.env);
 
 if (secrets.sessionSecret === undefined) {
-  console.error("BETTER_AUTH_SECRET is not set; the auth service will refuse every request.");
+  Effect.runSync(
+    Effect.logError("the auth service will refuse every request").pipe(
+      Effect.annotateLogs({ reason: "session_secret_missing" }),
+      Effect.provide(Logger.layer([Logger.consoleJson])),
+    ),
+  );
 }
 
 const refuseWithoutSessionSecret = createAuthMiddleware(async () => {
