@@ -36,6 +36,7 @@ const settingsPort = Effect.gen(function* () {
         appVersion: "1.2.3",
         packaged: false,
         platform: PRODUCT_PLATFORM.DESKTOP,
+        machine: { os: "darwin", os_arch: "arm64" },
       }),
     ),
   );
@@ -71,7 +72,9 @@ const settingsPort = Effect.gen(function* () {
 
   const flush = Effect.provideService(settings.flushProductEvents, FetchHttpClient.Fetch, service);
 
-  return { counted, flush, loginItems, set };
+  const show = (workspaceId: string) => settings.acts.SETTINGS_WORKSPACE_SHOW({ workspaceId });
+
+  return { counted, flush, loginItems, set, show };
 }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)));
 
 it.effect("saving Open at login applies it to the login item, and no other setting does", () =>
@@ -99,5 +102,20 @@ it.effect("saving Share usage data starts the counts at once, and turning it off
     yield* set(APP_SETTING_SCHEMA.openAtLogin.field, true);
     yield* flush;
     expect(counted).toHaveLength(1);
+  }),
+);
+
+it.effect("counts name the machine and the workspace on screen", () =>
+  Effect.gen(function* () {
+    const { counted, flush, set, show } = yield* settingsPort;
+
+    yield* show("workspace-1");
+    yield* set(APP_SETTING_SCHEMA.usageData.field, true);
+    yield* flush;
+
+    expect(JSON.parse(counted[0] ?? "{}")).toMatchObject({
+      workspaceId: "workspace-1",
+      build: { os: "darwin", os_arch: "arm64" },
+    });
   }),
 );

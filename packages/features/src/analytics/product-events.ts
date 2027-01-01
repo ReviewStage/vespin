@@ -1,4 +1,11 @@
-import { isRecord, type UnparsedWireValue, type WireRecord, wireUuidSchema } from "@repo/wire";
+import {
+  DEVICE_ARCH,
+  isRecord,
+  type UnparsedWireValue,
+  type WireRecord,
+  wireUuidSchema,
+} from "@repo/wire";
+import { DEVICE_PLATFORM } from "@repo/wire/agents";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
 import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
@@ -1537,7 +1544,29 @@ export const PRODUCT_EVENT_BUILD_FIELD = {
   APP_VERSION: PRODUCT_EVENT_PROPERTY.APP_VERSION,
   PACKAGED: "packaged",
   PLATFORM: "platform",
+  OS: "os",
+  OS_ARCH: "os_arch",
 } as const;
+
+const productEventMachineFields = {
+  [PRODUCT_EVENT_BUILD_FIELD.OS]: Schema.Literals(Object.values(DEVICE_PLATFORM)),
+  [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: Schema.Literals(Object.values(DEVICE_ARCH)),
+};
+
+const productEventMachineSchema = Schema.Struct(productEventMachineFields);
+
+export type ProductEventMachine = typeof productEventMachineSchema.Type;
+
+const decodeProductEventMachine = Schema.decodeUnknownOption(productEventMachineSchema);
+
+export function productEventMachineOf(os: string, arch: string): ProductEventMachine | undefined {
+  return Option.getOrUndefined(
+    decodeProductEventMachine({
+      [PRODUCT_EVENT_BUILD_FIELD.OS]: os,
+      [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: arch,
+    }),
+  );
+}
 
 const ProductEventBuildSchema = Schema.Struct({
   [PRODUCT_EVENT_BUILD_FIELD.APP_VERSION]: Schema.optionalKey(
@@ -1549,6 +1578,12 @@ const ProductEventBuildSchema = Schema.Struct({
   [PRODUCT_EVENT_BUILD_FIELD.PLATFORM]: Schema.optionalKey(
     Schema.Literals([PRODUCT_PLATFORM.DESKTOP, PRODUCT_PLATFORM.WEB, PRODUCT_PLATFORM.IOS]),
   ),
+  [PRODUCT_EVENT_BUILD_FIELD.OS]: Schema.optionalKey(
+    productEventMachineFields[PRODUCT_EVENT_BUILD_FIELD.OS],
+  ),
+  [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: Schema.optionalKey(
+    productEventMachineFields[PRODUCT_EVENT_BUILD_FIELD.OS_ARCH],
+  ),
 });
 
 export type ProductEventBuild = typeof ProductEventBuildSchema.Type;
@@ -1559,6 +1594,14 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
   if (!isRecord(value)) return {};
 
   return Option.getOrElse(decodeProductEventBuild(value.build), () => ({}));
+}
+
+const decodeProductEventWorkspace = Schema.decodeUnknownOption(
+  Schema.Struct({ workspaceId: Schema.NonEmptyString }),
+);
+
+export function productEventWorkspaceFromWire(value: UnparsedWireValue): string | undefined {
+  return Option.getOrUndefined(decodeProductEventWorkspace(value))?.workspaceId;
 }
 
 export type RecordProductEvent = <Name extends ProductEventName>(

@@ -25,6 +25,7 @@ import {
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productEventMachineOf,
   productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
@@ -738,6 +739,20 @@ test("a batch's build is read as strictly as an event's, and is never a reason t
     {},
   );
   assert.deepEqual(productEventBuildFromWire({ events: [] }), {});
+
+  const machine = { os: "darwin", os_arch: "arm64" };
+  assert.deepEqual(productEventBuildFromWire({ events: [], build: machine }), machine);
+
+  for (const open of [{ os: "Ada's Mac" }, { os_arch: "ada-laptop" }]) {
+    assert.deepEqual(productEventBuildFromWire({ events: [], build: open }), {});
+  }
+});
+
+test("a machine is named by its OS and architecture only where both are on the closed lists", () => {
+  assert.deepEqual(productEventMachineOf("darwin", "arm64"), { os: "darwin", os_arch: "arm64" });
+  assert.deepEqual(productEventMachineOf("linux", "x64"), { os: "linux", os_arch: "x64" });
+  assert.equal(productEventMachineOf("win32", "x64"), undefined);
+  assert.equal(productEventMachineOf("darwin", "ppc64"), undefined);
 });
 
 test("a standing chip's wait to draw its change travels on a rung, with which chip it was, never the value it took", () => {
