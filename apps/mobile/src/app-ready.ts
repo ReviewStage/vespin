@@ -43,6 +43,7 @@ import {
   launchPhaseNoted,
   launchPhasesReached,
   launchStood,
+  nativeLaunchMs,
   noteLaunchPhase,
   sinceLaunch,
 } from "./launch-phases.js";
@@ -198,9 +199,10 @@ function sinceProcessStart(ms: number): number | undefined {
   try {
     const processAt = crashReportsModule.processStartedAt();
 
-    return startedAt === undefined || processAt === null
-      ? undefined
-      : ms + Math.max(0, startedAt - processAt);
+    if (startedAt === undefined || processAt === null) return undefined;
+    const native = nativeLaunchMs(processAt, startedAt);
+
+    return native === undefined ? undefined : ms + native;
   } catch {
     return undefined;
   }
