@@ -80,6 +80,7 @@ export const TurnHandedSchema = Schema.Struct({
   prefixWorkingStyle: Schema.optionalKey(Schema.String),
   prefixTokens: Schema.optionalKey(PrefixTokensSchema),
   toldPrompt: Schema.optionalKey(Schema.Boolean),
+  compacted: Schema.optionalKey(Schema.Boolean),
   experiments: Schema.optionalKey(
     Schema.Struct({
       descriptionsOn: Schema.optionalKey(Schema.Boolean),
@@ -149,6 +150,7 @@ export function handedToFreshSession(handed: TurnHanded): TurnHanded {
     ...(handed.resized === undefined ? undefined : { resized: handed.resized }),
     ...(handed.moved === undefined ? undefined : { moved: handed.moved }),
     ...(handed.switched === undefined ? undefined : { switched: handed.switched }),
+    ...(handed.compacted === true ? { compacted: true } : undefined),
   };
 }
 
@@ -171,6 +173,7 @@ export function handedAfterCompaction(handed: TurnHanded): TurnHanded {
         }),
     ...(handed.prefixTokens === undefined ? undefined : { prefixTokens: handed.prefixTokens }),
     ...(handed.toldPrompt === true ? { toldPrompt: true } : undefined),
+    compacted: true,
   };
 }
 
@@ -251,6 +254,10 @@ export function memoriesWithLead(memories: readonly StoredMemory[]): string {
   const lines = memories.map((memory) => `- ${memory.id}: ${JSON.stringify(memory.text)}`);
 
   return [TURN_MESSAGE_LEAD.MEMORIES, ...lines].join("\n");
+}
+
+export function workingBoardWords(body: string): string | undefined {
+  return body.trim() === "" ? undefined : `<working-board>${body}</working-board>`;
 }
 
 function oneLine(text: string, maximumChars: number): string {

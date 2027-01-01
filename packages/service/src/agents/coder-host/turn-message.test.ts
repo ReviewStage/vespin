@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences, writeMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import { writeWorkingBoard } from "@repo/database/models/agent-working-boards";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
@@ -14,6 +15,7 @@ import {
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentWorkingBoard } from "@repo/database/schemas";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
@@ -32,7 +34,7 @@ import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-r
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { GRADUATED_WORKSPACE_EXPERIMENT, WORKING_STYLE, workingStyleFrom } from "@repo/settings";
 import { isWireArray } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Predicate } from "effect";
 import {
   ACTION_RESULT_STATUS,
@@ -663,6 +665,92 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
         expect(changedLines((yield* typed(yield* readNativeTurnHanded(target))).text)).toEqual([]);
       }),
+  );
+
+  const BOARD = "## In flight\n\n- Invitations: waiting on review\n";
+  const BOARD_TAG = "<working-board>";
+
+  it.effect(
+    "a manager's working board is handed word for word on its first turn after each compaction, a fresh session's included, and on no other turn",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted } = yield* openManager;
+        const { target } = admitted;
+        const typed = typedWith(admitted, agent);
+        yield* writeWorkingBoard({ userId, agentId: agent.id, body: BOARD });
+
+        const nextTurn = Effect.gen(function* () {
+          const turn = yield* typed(yield* readNativeTurnHanded(target));
+          yield* recordNativeTurnHanded(target, turn.handed);
+
+          return turn.text ?? "";
+        });
+
+        expect((yield* typed({}, true, yield* heldNow(agent))).text ?? "").not.toContain(BOARD_TAG);
+        expect(yield* nextTurn).not.toContain(BOARD_TAG);
+
+        for (const _compaction of [1, 2]) {
+          yield* compactNativeTurnHanded(target);
+          expect(yield* nextTurn).toContain(`<working-board>${BOARD}</working-board>`);
+          expect(yield* nextTurn).not.toContain(BOARD_TAG);
+        }
+
+        const fresh = yield* typed(handedToFreshSession(handedAfterCompaction({})), true);
+        expect(fresh.text ?? "").toContain(BOARD);
+      }),
+  );
+
+  it.effect("a manager with no working board, or an empty one, is handed none", () =>
+    Effect.gen(function* () {
+      const { userId, agent, admitted } = yield* openManager;
+      const typed = typedWith(admitted, agent);
+      const compacted = handedAfterCompaction({});
+
+      expect((yield* typed(compacted)).text ?? "").not.toContain(BOARD_TAG);
+
+      yield* writeWorkingBoard({ userId, agentId: agent.id, body: "" });
+      expect((yield* typed(compacted)).text ?? "").not.toContain(BOARD_TAG);
+    }),
+  );
+
+  it.effect(
+    "a working board that cannot be read leaves the turn whole, and waits for the next",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted } = yield* openManager;
+        const typed = typedWith(admitted, agent);
+        yield* writeWorkingBoard({ userId, agentId: agent.id, body: BOARD });
+
+        const renamed = (from: string, to: string) =>
+          Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`)));
+
+        const unread = yield* Effect.acquireUseRelease(
+          renamed("agent_working_board", "agent_working_board_away"),
+          () => typed(handedAfterCompaction({})),
+          () => Effect.orDie(renamed("agent_working_board_away", "agent_working_board")),
+        );
+
+        expect(unread.text ?? "").not.toBe("");
+        expect(unread.text ?? "").not.toContain(BOARD_TAG);
+        expect((yield* typed(unread.handed)).text ?? "").toContain(BOARD);
+      }),
+  );
+
+  it.effect("a coding agent is handed no working board after a compaction", () =>
+    Effect.gen(function* () {
+      const { agent, admitted } = yield* openAgent;
+      const typed = typedWith(admitted, agent);
+
+      yield* Database.use((db) =>
+        db
+          .insert(agentWorkingBoard)
+          .values({ agentId: agent.id, body: BOARD, updatedAt: new Date(TURN_STARTS_AT) }),
+      );
+
+      const after = yield* typed(handedAfterCompaction({}));
+      expect(after.text ?? "").not.toContain(BOARD_TAG);
+      expect(after.handed.compacted).toBeUndefined();
+    }),
   );
 
   const reactingTo = (agent: Agent, member: string, messageId: string) => {
