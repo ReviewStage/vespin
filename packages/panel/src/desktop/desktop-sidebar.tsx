@@ -96,6 +96,7 @@ import {
   sameHistoryPage,
   useStepRouting,
 } from "../places/window-steps.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
@@ -961,7 +962,7 @@ function SidebarColumn({
       )}
 
       <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset shell-narrow:-ms-column-inset">
-        <ScrollArea ref={scroller}>
+        <ScrollArea ref={scroller} data-scroll-surface={SCROLL_SURFACE.SIDEBAR}>
           <SidebarAgentContexts groups={groups}>
             <LazyMotion features={loadDomMax}>
               <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>

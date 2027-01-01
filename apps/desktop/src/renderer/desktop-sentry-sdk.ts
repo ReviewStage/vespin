@@ -13,6 +13,7 @@ import {
   sentryTracesSampler,
 } from "@repo/features/sentry-tracing";
 import { sendShownFailure } from "@repo/features/shown-failure";
+import { observeScrollJank } from "@repo/panel/scroll-jank";
 import { sentrySendTracer } from "@repo/panel/send-traces";
 import { appStateQuery } from "@repo/panel/use-app-state";
 import {
@@ -144,6 +145,8 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
     platform: "desktop",
     distribution: metrics.distribution,
   });
+
+  observeScrollJank({ platform: "desktop", distribution: metrics.distribution });
 
   const profilerId = profileWhileInUse();
 

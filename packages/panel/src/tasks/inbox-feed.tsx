@@ -201,6 +201,7 @@ import { useFindOpen } from "../find-in-tab.js";
 import { HarnessMark } from "../harness-mark.js";
 import { chatSlackAuthor } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { centerWithin, scrollerOf, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
@@ -3825,7 +3826,11 @@ function OpenedFeed({
           closer={APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord}
           onDismiss={triage.onHideSheet}
         />
-        <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={stream}
+          data-scroll-surface={SCROLL_SURFACE.INBOX}
+          className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto"
+        >
           <div
             className={`mx-auto flex min-h-full w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset`}
           >
