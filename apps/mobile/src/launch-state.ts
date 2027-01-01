@@ -5,6 +5,8 @@ import {
   foregroundClockOver,
 } from "@repo/runtime/effect";
 import { AppState } from "react-native";
+import { appStateCrumbs } from "./app-state-crumbs.js";
+import { keepAppStateCrumb } from "./crash-reports.js";
 import { sinceLaunch } from "./launch-phases.js";
 
 let leftFront = AppState.currentState === "background";
@@ -23,6 +25,8 @@ const frontBeforeBundle = beganAway ? 0 : (sinceLaunch() ?? 0);
 
 const bundleRanAt = foreground.now();
 
+const keepMove = appStateCrumbs(AppState.currentState, keepAppStateCrumb);
+
 AppState.addEventListener("change", (state) => {
   if (state === "active") activeAt ??= sinceLaunch();
 
@@ -35,6 +39,8 @@ AppState.addEventListener("change", (state) => {
     frontAt = sinceLaunch();
     foreground.back();
   }
+
+  keepMove(state);
 });
 
 export const foregroundClock: ForegroundClock = foreground;

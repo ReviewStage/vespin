@@ -60,6 +60,7 @@ import { Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
+import type { AppStateCrumb } from "./app-state-crumbs.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import type { DroppedPushCrumb } from "./dropped-pushes.js";
 import type { KeychainOperation } from "./host/keychain-step.js";
@@ -540,6 +541,10 @@ export function keepRelayStep({ step, expected, data }: RelayStep): void {
     message: step,
     data: { ...data, app_state: AppState.currentState },
   });
+}
+
+export function keepAppStateCrumb(crumb: AppStateCrumb): void {
+  addBreadcrumb(crumb);
 }
 
 export function keepMemoryWarning(): void {
