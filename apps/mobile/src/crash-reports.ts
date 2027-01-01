@@ -244,7 +244,8 @@ function startCrashReports(): void {
   init(sentryOptions(standing, true));
 
   if (OTA_UPDATE_ID !== undefined) setTag(OTA_UPDATE_TAG, OTA_UPDATE_ID);
-  else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
+
+  if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
 
   if (standing && AppState.currentState !== "background") extendAppStart();
 
