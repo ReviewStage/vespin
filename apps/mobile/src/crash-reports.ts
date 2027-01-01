@@ -12,6 +12,7 @@ import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tracedServiceRequests } from "@repo/features/sentry-requests";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
 import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import { settledPushTelemetry } from "@repo/features/settled-push-task";
 import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import type { SignInFailure } from "@repo/features/words";
@@ -29,6 +30,7 @@ import {
   expoRouterIntegration,
   extendAppStart,
   finishExtendedAppStart,
+  flush,
   getActiveSpan,
   getClient,
   getCurrentScope,
@@ -65,7 +67,7 @@ import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import { sqliteReporting } from "./host/sqlite-reports.js";
 import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
-import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
+import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { PushFailure } from "./push-step.js";
@@ -496,6 +498,11 @@ export const crashReportsErrorReporting: Layer.Layer<never> = Layer.mergeAll(
   sentryReporterLayer({ captureException }),
   sentryTelemetryLayer(metrics),
   Layer.succeed(SqliteReports, sqliteReports),
+);
+
+export const settledPushReports = settledPushTelemetry(
+  { getCurrentScope, metrics, flush },
+  APP_BUILD,
 );
 
 startCrashReports();

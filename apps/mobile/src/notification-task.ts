@@ -1,9 +1,9 @@
+import { inboxPushOfRequest } from "@repo/features/inbox-push-wire";
 import {
-  agentsPushStateOf,
-  inboxPushOf,
-  inboxPushOfRequest,
-  PUSH_KIND,
-} from "@repo/features/inbox-push-wire";
+  handleSettledPush,
+  SETTLED_PUSH_FAILURE,
+  SETTLED_PUSH_OUTCOME,
+} from "@repo/features/settled-push-task";
 import {
   BackgroundNotificationTaskResult,
   dismissNotificationAsync,
@@ -12,6 +12,7 @@ import {
   registerTaskAsync,
 } from "expo-notifications";
 import { defineTask } from "expo-task-manager";
+import { settledPushReports } from "./crash-reports.js";
 import { settleInboxWidget } from "./inbox-widget/inbox-widget-file.js";
 import { liveActivityModule } from "./live-activity/live-activity-module.js";
 
@@ -33,61 +34,24 @@ export function dismissThreadNotifications(itemId: string): Promise<void> {
     .then(() => undefined);
 }
 
-function settledItemOf(payload: NotificationTaskPayload): string | undefined {
-  if ("actionIdentifier" in payload) return undefined;
-  const push = inboxPushOf(payload.data);
+const TASK_RESULT = {
+  [SETTLED_PUSH_OUTCOME.NEW_DATA]: BackgroundNotificationTaskResult.NewData,
+  [SETTLED_PUSH_OUTCOME.NO_DATA]: BackgroundNotificationTaskResult.NoData,
+  [SETTLED_PUSH_OUTCOME.FAILED]: BackgroundNotificationTaskResult.Failed,
+} as const;
 
-  return push?.kind === PUSH_KIND.SETTLED ? push.itemId : undefined;
-}
+defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, async (push) => {
+  const outcome = await handleSettledPush(push, {
+    keepAgentsWidget: (contentState) => liveActivityModule.keepAgentsWidget(contentState),
+    settleInboxWidget,
+    dismissThreadNotifications,
+    telemetry: settledPushReports,
+    now: () => performance.now(),
+  });
 
-function agentsStateOf(payload: NotificationTaskPayload): string | undefined {
-  if ("actionIdentifier" in payload) return undefined;
-  const state = agentsPushStateOf(payload.data);
-
-  return state === undefined ? undefined : JSON.stringify(state);
-}
-
-function keepAgentsWidget(contentState: string): Promise<BackgroundNotificationTaskResult> {
-  return liveActivityModule.keepAgentsWidget(contentState).then(
-    () => BackgroundNotificationTaskResult.NewData,
-    (cause: unknown) => {
-      console.error("Failed to update the agents widget from a background push.", cause);
-
-      return BackgroundNotificationTaskResult.Failed;
-    },
-  );
-}
-
-defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
-  if (error !== null && error !== undefined) {
-    console.error("Failed to read the settled push task payload.", error);
-
-    return Promise.resolve(BackgroundNotificationTaskResult.Failed);
-  }
-
-  const agentsState = agentsStateOf(data);
-
-  if (agentsState !== undefined) return keepAgentsWidget(agentsState);
-  const itemId = settledItemOf(data);
-
-  if (itemId === undefined) return Promise.resolve(BackgroundNotificationTaskResult.NoData);
-
-  try {
-    settleInboxWidget(itemId);
-  } catch (failure) {
-    console.error("Failed to update the Inbox widget for a settled thread.", failure);
-  }
-
-  return dismissThreadNotifications(itemId).then(
-    () => BackgroundNotificationTaskResult.NewData,
-    (cause: unknown) => {
-      console.error("Failed to dismiss the settled thread's notification.", cause);
-
-      return BackgroundNotificationTaskResult.Failed;
-    },
-  );
+  return TASK_RESULT[outcome];
 });
 
 registerTaskAsync(SETTLED_PUSH_TASK).catch((cause: unknown) =>
-  console.error("Failed to register the settled push task.", cause),
+  settledPushReports.failed(SETTLED_PUSH_FAILURE.REGISTER, cause),
 );
