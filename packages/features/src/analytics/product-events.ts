@@ -52,6 +52,7 @@ export const PRODUCT_EVENT = {
   ATTACHMENT_TOO_LARGE: "attachment:too_large",
   PULL_REQUEST_DRAWN: "pull_request:drawn",
   TAP_LAG: "tap:lag",
+  TAP_PAINT: "tap:paint",
   KEY_LAG: "key:lag",
   MENU_SHOWN: "menu:shown",
   KEPT_OPEN: "kept:open",
@@ -88,6 +89,7 @@ export const PRODUCT_SURFACE_EVENT = {
   ATTACHMENT_TOO_LARGE: PRODUCT_EVENT.ATTACHMENT_TOO_LARGE,
   PULL_REQUEST_DRAWN: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
   TAP_LAG: PRODUCT_EVENT.TAP_LAG,
+  TAP_PAINT: PRODUCT_EVENT.TAP_PAINT,
   KEY_LAG: PRODUCT_EVENT.KEY_LAG,
   MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
   KEPT_OPEN: PRODUCT_EVENT.KEPT_OPEN,
@@ -208,6 +210,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   HEADING_FROM: "heading_from",
   OPENED_FROM: "opened_from",
   LAG_MS: "lag_ms",
+  PAINT_MS: "paint_ms",
+  SCREEN: "screen",
+  CONTROL: "control",
   LONGEST_LAG_MS: "longest_lag_ms",
   KEYS: "keys",
   KEY_SURFACE: "key_surface",
@@ -916,6 +921,17 @@ export const PRODUCT_OPENED_FROM = {
 
 export type ProductOpenedFrom = (typeof PRODUCT_OPENED_FROM)[keyof typeof PRODUCT_OPENED_FROM];
 
+export const PRODUCT_CONTROL = { ...PRODUCT_OPENED_FROM, MENU: "menu" } as const;
+
+export type ProductControl = (typeof PRODUCT_CONTROL)[keyof typeof PRODUCT_CONTROL];
+
+const SCREEN_TEMPLATE_PATTERN =
+  /^\/(?:(?:[a-z]+(?:-[a-z]+)*|\[[a-zA-Z]+\])(?:\/(?:[a-z]+(?:-[a-z]+)*|\[[a-zA-Z]+\]))*)?$/;
+
+export function productScreen(template: string): string | undefined {
+  return SCREEN_TEMPLATE_PATTERN.test(template) ? template : undefined;
+}
+
 export const PRODUCT_KEY_SURFACE = {
   THREAD_REPLY: "thread_reply",
   AGENT: "agent",
@@ -1037,6 +1053,8 @@ const loadCountSchema = Schema.Literals(Object.values(PRODUCT_LOAD_COUNT));
 const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
 
 const lagMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LAG_MS));
+
+const screenSchema = Schema.String.check(Schema.isPattern(SCREEN_TEMPLATE_PATTERN));
 
 const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE));
 
@@ -1162,6 +1180,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Schema.Literals(Object.values(PRODUCT_HEADING_FROM)),
   [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: Schema.Literals(Object.values(PRODUCT_OPENED_FROM)),
   [PRODUCT_EVENT_PROPERTY.LAG_MS]: lagMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.PAINT_MS]: lagMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.SCREEN]: screenSchema,
+  [PRODUCT_EVENT_PROPERTY.CONTROL]: Schema.Literals(Object.values(PRODUCT_CONTROL)),
   [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: lagMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.KEYS]: loadCountSchema,
   [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: Schema.Literals(Object.values(PRODUCT_KEY_SURFACE)),
@@ -1297,6 +1318,7 @@ const PRODUCT_EVENT_PROPERTIES = {
   ],
   [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [PRODUCT_EVENT_PROPERTY.HEADING_FROM],
   [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.LAG_MS],
+  [PRODUCT_EVENT.TAP_PAINT]: [PRODUCT_EVENT_PROPERTY.PAINT_MS],
   [PRODUCT_EVENT.KEY_LAG]: [
     PRODUCT_EVENT_PROPERTY.KEYS,
     PRODUCT_EVENT_PROPERTY.LAG_MS,
@@ -1436,6 +1458,17 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
     PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+    PRODUCT_EVENT_PROPERTY.SURFACE,
+    PRODUCT_EVENT_PROPERTY.CONTROL,
+  ],
+  [PRODUCT_EVENT.TAP_PAINT]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
+    PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+    PRODUCT_EVENT_PROPERTY.SURFACE,
+    PRODUCT_EVENT_PROPERTY.CONTROL,
   ],
   [PRODUCT_EVENT.KEY_LAG]: [
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
@@ -1443,7 +1476,12 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
     PRODUCT_EVENT_PROPERTY.KEY_SURFACE,
   ],
-  [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.MENU_SHOWN]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+    PRODUCT_EVENT_PROPERTY.SURFACE,
+    PRODUCT_EVENT_PROPERTY.CONTROL,
+  ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
