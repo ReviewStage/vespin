@@ -1,3 +1,4 @@
+import { PRODUCT_DICTATION_OUTCOME, type ProductDictationOutcome } from "@repo/features/analytics";
 import type { AudioMode } from "expo-audio";
 import { expect, it, vi } from "vitest";
 import {
@@ -14,6 +15,7 @@ import {
   type DictationSessionPhase,
   releaseDictationAudio,
 } from "./dictation-audio.js";
+import { DICTATION_STEP, type DictationStep } from "./dictation-failure.js";
 
 function recordedSeam(overrides?: {
   readonly setAudioActive?: (active: boolean) => Promise<void>;
@@ -21,7 +23,7 @@ function recordedSeam(overrides?: {
   const steps: Array<
     | { readonly kind: "mode"; readonly mode: Partial<AudioMode> }
     | { readonly kind: "active"; readonly active: boolean }
-    | { readonly kind: "error"; readonly what: string; readonly cause: unknown }
+    | { readonly kind: "error"; readonly step: DictationStep; readonly cause: unknown }
   > = [];
 
   const seam: DictationAudioSeam = {
@@ -33,8 +35,8 @@ function recordedSeam(overrides?: {
 
       if (overrides?.setAudioActive !== undefined) await overrides.setAudioActive(active);
     },
-    onError: (what, cause) => {
-      steps.push({ kind: "error", what, cause });
+    onError: (step, cause) => {
+      steps.push({ kind: "error", step, cause });
     },
   };
 
@@ -70,7 +72,7 @@ it("still resets the audio mode to idle if deactivating the session fails", asyn
 
   expect(steps).toEqual([
     { kind: "active", active: false },
-    { kind: "error", what: "Failed to deactivate the audio session", cause: busy },
+    { kind: "error", step: DICTATION_STEP.DEACTIVATE_AUDIO, cause: busy },
     { kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE },
   ]);
 });
@@ -208,6 +210,9 @@ function sessionFixture(overrides?: {
   const words: string[] = [];
   const notes: Array<string | undefined> = [];
   const recorderEvents: string[] = [];
+  const ends: Array<readonly [ProductDictationOutcome, number | undefined]> = [];
+  const errors: Array<readonly [DictationStep, unknown]> = [];
+  let clock = 1_000;
 
   const recorder: DictationRecorderSeam & { readonly isRecording: boolean } = {
     get isRecording() {
@@ -248,14 +253,15 @@ function sessionFixture(overrides?: {
       noWords: "no-words",
       failed: "failed",
     },
-    now: () => 1_000,
+    now: () => clock,
     dropClip: (uri) => dropped.push(uri),
     transcribe: overrides?.transcribe ?? (async () => ({ text: "Hello world" })),
     onPhase: (phase) => phases.push(phase),
     onWords: (heard) => words.push(heard),
     onNote: (note) => notes.push(note),
     onBuzz: (kind) => buzzes.push(kind),
-    onError: () => undefined,
+    onEnd: (outcome, transcribeMs) => ends.push([outcome, transcribeMs]),
+    onError: (step, cause) => errors.push([step, cause]),
   });
 
   return {
@@ -269,8 +275,63 @@ function sessionFixture(overrides?: {
     dropped,
     recorder,
     recorderEvents,
+    ends,
+    errors,
+    pass: (ms: number) => {
+      clock += ms;
+    },
   };
 }
+
+it("tells how each dictation ended and how long its transcription took", async () => {
+  const offline = new Error("offline");
+
+  const answers = [
+    () => ({ text: "Hello world" }),
+    () => ({ text: " " }),
+    () => ({ failure: "unavailable" }),
+    () => {
+      throw offline;
+    },
+  ];
+
+  const fixture = sessionFixture({
+    transcribe: async () => {
+      fixture.pass(700);
+
+      return answers.shift()?.() ?? { text: "" };
+    },
+  });
+
+  while (answers.length > 0) {
+    await fixture.session.start();
+    await fixture.session.finish();
+  }
+
+  expect(fixture.ends).toEqual([
+    [PRODUCT_DICTATION_OUTCOME.WORDS, 700],
+    [PRODUCT_DICTATION_OUTCOME.NO_WORDS, 700],
+    [PRODUCT_DICTATION_OUTCOME.FAILED, 700],
+    [PRODUCT_DICTATION_OUTCOME.FAILED, 700],
+  ]);
+  expect(fixture.errors).toEqual([
+    [DICTATION_STEP.TRANSCRIBE, { failure: "unavailable" }],
+    [DICTATION_STEP.TRANSCRIBE, offline],
+  ]);
+
+  const denied = sessionFixture({ microphoneGranted: false });
+  await denied.session.start();
+  expect(denied.ends).toEqual([[PRODUCT_DICTATION_OUTCOME.MICROPHONE_DENIED, undefined]]);
+
+  const broken = sessionFixture({ prepare: () => Promise.reject(new Error("no input device")) });
+  await broken.session.start();
+  expect(broken.ends).toEqual([[PRODUCT_DICTATION_OUTCOME.MICROPHONE_FAILED, undefined]]);
+
+  const canceled = sessionFixture();
+  await canceled.session.start();
+  canceled.session.cancel();
+  expect(canceled.ends).toEqual([]);
+});
 
 it("does not create a recorder while idle or when microphone access is denied", async () => {
   const idle = sessionFixture();

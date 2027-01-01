@@ -67,6 +67,7 @@ export const PRODUCT_EVENT = {
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
   PUSH_DEVICE_STEP: "push_device:step",
+  DICTATION_END: "dictation:end",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -242,6 +243,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   PUSH_STEP: "push_step",
   PUSH_OUTCOME: "push_outcome",
   PUSH_STEP_MS: "push_step_ms",
+  DICTATION_OUTCOME: "dictation_outcome",
+  TRANSCRIBE_MS: "transcribe_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -558,6 +561,17 @@ export const PRODUCT_PUSH_OUTCOME = {
   DONE: "done",
   FAILED: "failed",
 } as const;
+
+export const PRODUCT_DICTATION_OUTCOME = {
+  WORDS: "words",
+  NO_WORDS: "no_words",
+  MICROPHONE_DENIED: "microphone_denied",
+  MICROPHONE_FAILED: "microphone_failed",
+  FAILED: "failed",
+} as const;
+
+export type ProductDictationOutcome =
+  (typeof PRODUCT_DICTATION_OUTCOME)[keyof typeof PRODUCT_DICTATION_OUTCOME];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1228,6 +1242,10 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
   [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.DICTATION_OUTCOME]: Schema.Literals(
+    Object.values(PRODUCT_DICTATION_OUTCOME),
+  ),
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS]: lagMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1392,6 +1410,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
     PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
   ],
+  [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.DICTATION_OUTCOME],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1519,6 +1538,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.CONTROL,
   ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
+  [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =
