@@ -966,7 +966,7 @@ function draftOf(agentId: string, draft: number) {
   };
 }
 
-it.effect("drafts of two transcripts landing in turn write nothing to the device", () =>
+it.effect("drafts of two transcripts landing in turn neither read nor write the device", () =>
   Effect.gen(function* () {
     const read = transcriptRead();
     const agents = [AGENT, "agent-b"];
@@ -1009,14 +1009,14 @@ it.effect("drafts of two transcripts landing in turn write nothing to the device
       });
 
     for (const agentId of agents) yield* drawn(agentId, 0);
-    const writes: string[] = [];
+    const statements: string[] = [];
     const prepare = DatabaseSync.prototype.prepare;
 
     vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
       this: DatabaseSync,
       sql: string,
     ) {
-      if (!sql.trimStart().toLowerCase().startsWith("select")) writes.push(sql);
+      statements.push(sql);
 
       return prepare.call(this, sql);
     });
@@ -1030,7 +1030,7 @@ it.effect("drafts of two transcripts landing in turn write nothing to the device
     }
 
     vi.restoreAllMocks();
-    assert.deepEqual(writes, []);
+    assert.deepEqual(statements, []);
     yield* kept.close;
   }),
 );
