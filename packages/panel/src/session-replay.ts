@@ -298,6 +298,8 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     shell.importClient ??
     (() => import("posthog-js/dist/module.no-external").then((module) => module.default));
 
+  const counts = (): boolean => sharing && started && initialized && capturing === true;
+
   const followWorkspace = (posthog: ReplayClient, workspaceId: string | undefined): void => {
     if (grouped === workspaceId) return;
     grouped = workspaceId;
@@ -443,7 +445,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     });
     posthog.resetPersonPropertiesForFlags(false);
     run(posthog, bootstrap, importRecorder);
-    installFlagClient(posthog);
+    installFlagClient(posthog, counts);
     posthog.onFeatureFlags((flags, _variants, context) => {
       if (context?.errorsLoading !== true) shell.flagsLoaded?.(flags);
     });
@@ -531,7 +533,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
   const capture: CaptureProductEvent = (event) => {
     if (!sharing) return;
 
-    if (started && initialized && capturing && client !== undefined) send(client, event);
+    if (counts() && client !== undefined) send(client, event);
     else if (waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
   };
 
