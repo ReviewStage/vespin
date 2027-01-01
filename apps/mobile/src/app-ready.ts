@@ -54,6 +54,7 @@ import {
   launchFrontAt,
   launchLeftFront,
 } from "./launch-state.js";
+import { LAUNCH_TRACE_END } from "./launch-trace.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
 
 const NOT_READY_MS = 10_000;
@@ -266,7 +267,10 @@ function countReady(count: HostCount, ready: ReadyAt): void {
 
   const native = after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(0) : undefined;
 
-  if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt, held ?? []);
+  if (after === PRODUCT_READY_AFTER.LAUNCH) {
+    finishLaunchTrace(after, { endMs: elapsed, activeMs: activeAt }, held);
+  } else finishLaunchTrace(after);
+
   rememberLaunchedBuild();
   const marks = launchMarks(landing);
 
@@ -462,6 +466,7 @@ function useReadyCount(
     if (after === PRODUCT_READY_AFTER.SIGN_IN && run.leftSinceSignIn) {
       run.counted = true;
       stopWatching();
+      finishLaunchTrace(after);
 
       return;
     }
@@ -564,6 +569,13 @@ export function useAppNotReadyCount(signedIn: boolean): void {
 
       if (run.counted || notReadyCounted || state === undefined) return;
       notReadyCounted = true;
+      const endMs = launchLeftFront() ? undefined : sinceLaunch();
+
+      finishLaunchTrace(
+        LAUNCH_TRACE_END.NOT_READY,
+        endMs === undefined ? undefined : { endMs, activeMs: launchActiveAt() },
+        heldOnTheWayToScreens(),
+      );
 
       const rung = (ms: number | undefined) =>
         ms === undefined ? undefined : productLaunchSeconds(ms);

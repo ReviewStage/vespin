@@ -31,6 +31,7 @@ import {
   getClient,
   getCurrentScope,
   getExtendedAppStartSpan,
+  getRootSpan,
   init,
   logger,
   nativeCrash,
@@ -58,7 +59,8 @@ import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
-import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
+import { launchStartedAt } from "./launch-phases.js";
+import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { PushFailure } from "./push-step.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
@@ -113,13 +115,9 @@ const LAUNCH_LONG_TASK = {
   name: "Long task before the screens",
 } as const;
 
+const LAUNCH_END_ATTRIBUTE = "launch.end";
+
 const SQLITE_OP = "db.query";
-
-const LAUNCH_READY = "ready";
-
-const LAUNCH_STOOD = "stood";
-
-const LAUNCH_ACTIVE = "active";
 
 const TEST_REPORT_WORDS = `A test report from ${PRODUCT_NAME}'s iOS app (-sentryTest js)`;
 
@@ -285,23 +283,18 @@ export function useCrashReportAccount(): void {
 }
 
 export function finishLaunchTrace(
-  readyMs: number,
-  activeMs: number | undefined,
-  heldBeforeScreens: readonly { readonly from: number; readonly to: number }[],
+  end: LaunchTraceEnd,
+  times?: LaunchTimes,
+  heldBeforeScreens: readonly { readonly from: number; readonly to: number }[] = [],
 ): void {
-  const startedAt = launchStartedAt();
   const extension = getExtendedAppStartSpan();
 
-  if (startedAt !== undefined) {
-    const spans = [
-      ...Object.values(LAUNCH_PHASE).map((phase) => ({ name: phase, ms: launchPhaseMs(phase) })),
-      { name: LAUNCH_STOOD, ms: launchStood()?.ms },
-      { name: LAUNCH_READY, ms: readyMs },
-      { name: LAUNCH_ACTIVE, ms: activeMs },
-    ];
+  if (!extension.isRecording()) return;
+  getRootSpan(extension).setAttribute(LAUNCH_END_ATTRIBUTE, end);
+  const startedAt = launchStartedAt();
 
-    for (const { name, ms } of spans) {
-      if (ms === undefined) continue;
+  if (startedAt !== undefined && times !== undefined) {
+    for (const { name, ms } of launchTraceMarks(end, times)) {
       startInactiveSpan({
         parentSpan: extension,
         op: LAUNCH_PHASE_OP,
