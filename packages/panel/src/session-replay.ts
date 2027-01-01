@@ -1,4 +1,5 @@
 import {
+  PRODUCT_PLATFORM,
   PRODUCT_RELEASE_ENVIRONMENT,
   type ProductEvent,
   type ProductPlatform,
@@ -99,7 +100,6 @@ function attributeMasked(name: string, element: Element | undefined): boolean {
 const SESSION_REPLAY_PRIVACY = {
   autocapture: false,
   capture_dead_clicks: false,
-  capture_performance: false,
   enable_recording_console_log: false,
   session_recording: {
     captureCanvas: { recordCanvas: false },
@@ -113,6 +113,12 @@ const SESSION_REPLAY_PRIVACY = {
     recordHeaders: false,
     recordBody: false,
   },
+} as const;
+
+const WEB_VITALS_ONLY = {
+  web_vitals: true,
+  web_vitals_attribution: false,
+  network_timing: false,
 } as const;
 
 declare global {
@@ -417,6 +423,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
       save_campaign_params: false,
       save_referrer: false,
       ...SESSION_REPLAY_PRIVACY,
+      capture_performance: shell.platform === PRODUCT_PLATFORM.WEB ? WEB_VITALS_ONLY : false,
       person_profiles: "always",
       persistence: bootstrap.permitted ? PERSISTENCE.SHARING : PERSISTENCE.NOT_SHARING,
       opt_out_capturing_by_default: !bootstrap.permitted,

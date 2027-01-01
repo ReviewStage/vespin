@@ -1,3 +1,4 @@
+import { workerUncaughtHint } from "@repo/features/sentry-reporting";
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { DuplicateGatewayMethod, DuplicateHostAct } from "@repo/host/effect";
@@ -64,6 +65,37 @@ const workerFailed = (worker: Worker) =>
     return Effect.sync(() => worker.removeEventListener("error", failed));
   });
 
+const ERROR_TYPES: ReadonlySet<string> = new Set([
+  "AggregateError",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+]);
+
+function errorType(message: string): string {
+  const type = /^(?:Uncaught )?(\w+):/u.exec(message)?.[1];
+
+  return type !== undefined && ERROR_TYPES.has(type) ? type : "Error";
+}
+
+function reportCrashes(
+  worker: Worker,
+  captureException: WorkerHostOptions["captureException"],
+): void {
+  const crashed = (name: string, message: string) =>
+    void captureException(errorOf({ name, message }), workerUncaughtHint());
+
+  worker.addEventListener("error", (event) =>
+    crashed(errorType(event.message), "the tab's host worker crashed"),
+  );
+  worker.addEventListener("messageerror", () =>
+    crashed("MessageError", "a message from the tab's host worker could not be read"),
+  );
+}
+
 const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
   const { history, linkPlatform, captureException, metrics } = options;
   const storage = tabStorage();
@@ -98,6 +130,7 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
     ),
     workerFailed(worker),
   );
+  reportCrashes(worker, captureException);
 
   const bridge = async (client: ActPortClient): Promise<AppBridge> => {
     const pushes = openPushStream(client);
