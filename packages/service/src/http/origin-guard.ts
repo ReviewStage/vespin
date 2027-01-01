@@ -1,7 +1,10 @@
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
+import type { Effect } from "effect";
 import { AUTH_PATH_PREFIX } from "../auth/auth-app.js";
 import { authDeployment } from "../auth/auth-deployment.js";
 import { previewNameOfHost } from "../previews/preview-links.js";
+import { EARLY_REFUSAL, refusedEarly } from "./early-refusal.js";
 import { errorResponse, HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "./http.js";
 
 const SAFE_METHOD = { GET: "GET", HEAD: "HEAD", OPTIONS: "OPTIONS" } as const;
@@ -53,23 +56,25 @@ function crossSiteCookieRequest(request: Request, ownOrigins: ReadonlySet<string
   return !betterAuthPath(request) && !sentByOwnPage(request, ownOrigins);
 }
 
-function reportRefusal(request: Request): void {
-  const path = JSON.stringify(new URL(request.url).pathname);
-  const origin = request.headers.get(REQUEST_HEADER.ORIGIN);
-  const from = origin === null ? "no origin" : JSON.stringify(origin);
-  console.warn(`Refused a cross-site cookie request to ${path} from ${from}.`);
+const SERVICE_PATHS: ReadonlySet<string> = new Set(Object.values(HOSTED_SERVICE_PATH));
+
+function servicePath(request: Request): string | undefined {
+  const { pathname } = new URL(request.url);
+
+  return SERVICE_PATHS.has(pathname) ? pathname : undefined;
 }
 
 export type CookieOriginGuard = (request: Request) => Response | undefined;
 
 export function cookieOriginGuard(
   variables: Record<string, string | undefined>,
+  report: (refused: Effect.Effect<void>) => void,
 ): CookieOriginGuard {
   const ownOrigins: ReadonlySet<string> = new Set(authDeployment(variables).ownOrigins);
 
   return (request) => {
     if (!crossSiteCookieRequest(request, ownOrigins)) return undefined;
-    reportRefusal(request);
+    report(refusedEarly(EARLY_REFUSAL.CROSS_SITE_COOKIE, servicePath(request)));
 
     return errorResponse(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED);
   };
