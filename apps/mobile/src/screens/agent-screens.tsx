@@ -200,6 +200,7 @@ import {
 import { useDraftedThreads } from "../agents/composer-drafts.js";
 import { keptTranscript } from "../agents/kept-transcript.js";
 import {
+  MANAGER_SETTINGS_FOCUS,
   managerBarGroups,
   useOpenManagerSettings,
   useOpenManagerUsage,
@@ -1869,7 +1870,9 @@ const AgentConversation = memo(function AgentConversation({
               onOpenThread={openThread}
               onEndPress={endLine.onPress}
               onEditInstructions={
-                chat && shown !== undefined ? () => openSettings(shown) : undefined
+                chat && shown !== undefined
+                  ? () => openSettings(shown, MANAGER_SETTINGS_FOCUS.INSTRUCTIONS)
+                  : undefined
               }
               undelivered={undelivered}
               waiting={chat ? chatWaiting : lineWaiting}

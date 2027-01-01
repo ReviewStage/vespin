@@ -71,7 +71,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace, softTopEdge } from "./interactions.js";
+import { keepsPlace, type OpensOn, opensOnRow, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
@@ -285,11 +285,13 @@ export function SettingsForm({
   clear = false,
   spacing = FORM_SPACING.REGULAR,
   unfolded = false,
+  opensOn,
   children,
 }: {
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
   readonly unfolded?: boolean | undefined;
+  readonly opensOn?: OpensOn | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -310,6 +312,7 @@ export function SettingsForm({
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
         softTopEdge(),
         keepsPlace(),
+        ...(opensOn === undefined ? [] : [opensOnRow(opensOn)]),
         ...(reduceMotion ? [] : [animation(Animation.default, unfolded)]),
       ]}
     >

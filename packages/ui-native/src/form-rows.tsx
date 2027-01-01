@@ -21,6 +21,7 @@ import {
   datePickerStyle,
   disabled,
   frame,
+  id,
   keyboardType,
   lineLimit,
   listRowBackground,
@@ -29,7 +30,7 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
 import { noteFieldFocus, useTrackedField, useTrackedSecret } from "./field-focus.js";
 import { font } from "./font.js";
@@ -62,6 +63,7 @@ type WordsFieldProps = {
   readonly initialWords?: string | undefined;
   readonly words?: string | undefined;
   readonly autoFocus?: boolean | undefined;
+  readonly rowId?: string | undefined;
   readonly testId?: string | undefined;
   readonly label?: string | undefined;
   readonly disabled?: boolean | undefined;
@@ -92,6 +94,7 @@ export function WordsField({
   initialWords = "",
   words,
   autoFocus = false,
+  rowId,
   testId,
   label,
   disabled = false,
@@ -105,6 +108,7 @@ export function WordsField({
   const text = useNativeState(words ?? initialWords);
   const shown = useRef(words ?? initialWords);
   const field = useTrackedField();
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     if (words === undefined || words === shown.current) return;
@@ -125,6 +129,7 @@ export function WordsField({
     SwiftModifiers.disabled(disabled),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...(label === undefined ? [] : [accessibilityLabel(label)]),
+    ...(rowId === undefined ? [] : [id(rowId)]),
   ];
 
   if (look === WORDS_LOOK.SECRET) {
@@ -150,10 +155,12 @@ export function WordsField({
       text={text}
       onFocusChange={(holds) => {
         if (field.current !== null) noteFieldFocus(field.current, holds);
+
+        if (holds) setFocused(true);
       }}
       placeholder={placeholder}
       axis={look === WORDS_LOOK.LINE ? "horizontal" : "vertical"}
-      autoFocus={autoFocus}
+      autoFocus={autoFocus && !focused}
       onTextChange={type}
       modifiers={[
         replayPrivate(),

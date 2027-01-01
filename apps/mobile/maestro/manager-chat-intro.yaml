@@ -25,7 +25,15 @@ tags: [manager-chat]
 - extendedWaitUntil:
     visible: "Manager settings"
     timeout: 10000
-- assertVisible: "Docs manager"
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    id: "manager-instructions"
 - takeScreenshot: manager-chat-intro-settings
+- inputText: "Ship notes"
+- assertVisible:
+    id: "manager-instructions"
+    text: "Ship notes"
