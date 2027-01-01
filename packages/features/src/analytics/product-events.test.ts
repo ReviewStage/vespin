@@ -627,6 +627,41 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
   );
 });
 
+test("a reply's wait travels with its phase, where it was sent, and the build, and still without them from an earlier app", () => {
+  const drawn = (changed: WireRecord = {}) => ({
+    name: PRODUCT_EVENT.REPLY_DRAWN,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.DRAWN_MS]: 200,
+      [PRODUCT_EVENT_PROPERTY.REPLY_KIND]: PRODUCT_REPLY_KIND.WORDS,
+      ...changed,
+    },
+  });
+
+  assert.deepEqual(productEventFromWire(drawn()), drawn());
+
+  for (const send_phase of ["optimistic", "ack", "reconciled"]) {
+    for (const send_kind of ["thread_post", "inbox_answer", "agent_message"]) {
+      const event = drawn({ send_phase, send_kind, app_build: "214" });
+      assert.deepEqual(productEventFromWire(event), event);
+      assert.deepEqual(
+        productEventFromWire(
+          drawn({ send_phase, send_kind, app_build: "214", text: "ship it", agent_name: "Ada" }),
+        ),
+        event,
+      );
+    }
+  }
+
+  for (const changed of [
+    { send_phase: "ship it" },
+    { send_kind: "Ada" },
+    { app_build: "Ada's phone" },
+  ]) {
+    assert.equal(productEventFromWire(drawn(changed)), undefined);
+  }
+});
+
 test("a send's result travels as its kind, outcome, and rung, never its words, ids, or error", () => {
   const sent = (changed: Readonly<Record<string, string | number>> = {}) => ({
     name: PRODUCT_EVENT.SEND_RESULT,
