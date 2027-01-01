@@ -10,6 +10,12 @@ import { WindowPushes } from "../act-port/index.js";
 import type { AppStateRead, TaskListRowsWanted } from "../app-state.js";
 import { publishAppStateChanges } from "../client/index.js";
 import { PUSH } from "../contract/index.js";
+import {
+  type SendMetric,
+  type SentryMetrics,
+  sentryMetricsOver,
+  sentryTelemetryLayer,
+} from "../sentry-telemetry.js";
 import { FILES_KEY } from "../web-store/local-storage-file-system.js";
 import { PAGE, WebClientTag, type WebHostRun, webHostLayer } from "./compose-web-host.js";
 import { mirroredStorage, type StoredItem } from "./mirrored-storage.js";
@@ -24,6 +30,7 @@ export interface WorkerFailure {
 export interface WorkerTells {
   readonly stored: (item: StoredItem) => void;
   readonly failed: (failure: WorkerFailure, hint: SentryCaptureHint) => void;
+  readonly measured: (send: keyof SentryMetrics, ...metric: Parameters<SendMetric>) => void;
 }
 
 interface WorkerStart {
@@ -161,13 +168,20 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
             },
             served,
           ),
-          sentryReporterLayer({
-            captureException: (error, hint) => {
-              page.failed(failureOf(error), hint);
+          Layer.merge(
+            sentryReporterLayer({
+              captureException: (error, hint) => {
+                page.failed(failureOf(error), hint);
 
-              return "";
-            },
-          }),
+                return "";
+              },
+            }),
+            sentryTelemetryLayer(
+              sentryMetricsOver((send, ...metric) => {
+                page.measured(send, ...metric);
+              }),
+            ),
+          ),
         ),
       );
 

@@ -68,6 +68,7 @@ export const PRODUCT_EVENT = {
   PUSH_OPEN: "push:open",
   PUSH_DEVICE_STEP: "push_device:step",
   OTA_STEP: "ota:step",
+  SEND_RESULT: "send:result",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -104,6 +105,7 @@ export const PRODUCT_SURFACE_EVENT = {
   CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
   PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
   OTA_STEP: PRODUCT_EVENT.OTA_STEP,
+  SEND_RESULT: PRODUCT_EVENT.SEND_RESULT,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -247,6 +249,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   OTA_STEP: "ota_step",
   OTA_OUTCOME: "ota_outcome",
   OTA_STEP_MS: "ota_step_ms",
+  SEND_KIND: "send_kind",
+  SEND_OUTCOME: "send_outcome",
+  SEND_MS: "send_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -576,6 +581,24 @@ export const PRODUCT_OTA_OUTCOME = {
   DONE: "done",
   FAILED: "failed",
 } as const;
+
+export const PRODUCT_SEND_KIND = {
+  AGENT_MESSAGE: "agent_message",
+  THREAD_POST: "thread_post",
+  INBOX_ANSWER: "inbox_answer",
+} as const;
+
+export type ProductSendKind = (typeof PRODUCT_SEND_KIND)[keyof typeof PRODUCT_SEND_KIND];
+
+export const PRODUCT_SEND_OUTCOME = {
+  OK: "ok",
+  NETWORK: "network",
+  TIMEOUT: "timeout",
+  REFUSED: "refused",
+  OFFLINE_QUEUED: "offline_queued",
+} as const;
+
+export type ProductSendOutcome = (typeof PRODUCT_SEND_OUTCOME)[keyof typeof PRODUCT_SEND_OUTCOME];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1249,6 +1272,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.OTA_STEP]: Schema.Literals(Object.values(PRODUCT_OTA_STEP)),
   [PRODUCT_EVENT_PROPERTY.OTA_OUTCOME]: Schema.Literals(Object.values(PRODUCT_OTA_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.SEND_KIND]: Schema.Literals(Object.values(PRODUCT_SEND_KIND)),
+  [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.SEND_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1414,6 +1440,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
   ],
   [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP, PRODUCT_EVENT_PROPERTY.OTA_OUTCOME],
+  [PRODUCT_EVENT.SEND_RESULT]: [
+    PRODUCT_EVENT_PROPERTY.SEND_KIND,
+    PRODUCT_EVENT_PROPERTY.SEND_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.SEND_MS,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {

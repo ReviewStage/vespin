@@ -10,7 +10,7 @@ interface SentMetric {
 
 const SDK_ATTRIBUTE = /^(?:sentry\.|server\.address$)/;
 
-const ownAttributes = (attributes: SentMetric["attributes"]) =>
+export const ownAttributes = (attributes: SentMetric["attributes"]) =>
   Object.fromEntries(
     Object.entries(attributes).flatMap(([name, { value }]) =>
       SDK_ATTRIBUTE.test(name) ? [] : [[name, value]],

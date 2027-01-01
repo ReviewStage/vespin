@@ -124,6 +124,7 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
   sampleJsHeap();
 
   return {
+    metrics,
     reportBlankTab: (error) => {
       captureException(error, { mechanism: BLANK_TAB_MECHANISM });
     },

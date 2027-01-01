@@ -19,6 +19,7 @@ import { sentryReportingEnabled } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
+import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import {
   addBreadcrumb,
   addIntegration,
@@ -34,6 +35,7 @@ import {
   getRootSpan,
   init,
   logger,
+  metrics,
   nativeCrash,
   type ReactNativeClient,
   reactNativeTracingIntegration,
@@ -46,7 +48,7 @@ import {
   withTouchEventBoundary,
 } from "@sentry/react-native";
 
-import { type Layer, Option, Schema } from "effect";
+import { Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
@@ -244,7 +246,8 @@ function startCrashReports(): void {
   init(sentryOptions(standing, true));
 
   if (OTA_UPDATE_ID !== undefined) setTag(OTA_UPDATE_TAG, OTA_UPDATE_ID);
-  else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
+
+  if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
 
   if (standing && AppState.currentState !== "background") extendAppStart();
 
@@ -441,8 +444,9 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
   });
 }
 
-export const crashReportsErrorReporting: Layer.Layer<never> = sentryReporterLayer({
-  captureException,
-});
+export const crashReportsErrorReporting: Layer.Layer<never> = Layer.merge(
+  sentryReporterLayer({ captureException }),
+  sentryTelemetryLayer(metrics),
+);
 
 startCrashReports();
