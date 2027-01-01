@@ -23,6 +23,7 @@ import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDrafts } from "../../device-draft-files.js";
+import { useDroppedPushCount } from "../../dropped-push-count.js";
 import {
   launchPillField,
   launchSharePage,
@@ -60,6 +61,7 @@ import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.j
 import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { useSteadyLoadCount } from "../../steady-load.js";
+import { useSwitchCount } from "../../switch-count.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
@@ -146,6 +148,7 @@ function RootKept({
   useFootprintCount();
   useOtaStepCount();
   useKeptOpenCount();
+  useDroppedPushCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
@@ -171,6 +174,7 @@ function RootKept({
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
   useWorkspaceShownTold(signedIn);
+  useSwitchCount();
 
   return null;
 }
