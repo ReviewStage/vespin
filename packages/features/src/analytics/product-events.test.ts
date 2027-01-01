@@ -8,8 +8,11 @@ import {
   PRODUCT_EVENT_PROPERTY,
   PRODUCT_EXPERIMENT,
   PRODUCT_EXPERIMENT_SCOPE,
+  PRODUCT_FILE_PROTECTION,
   PRODUCT_HEADING_FROM,
+  PRODUCT_KEPT_OPENED,
   PRODUCT_KEY_SURFACE,
+  PRODUCT_LAUNCHED_IN,
   PRODUCT_LOAD_WINDOW,
   PRODUCT_MENTION_KIND,
   PRODUCT_MENTION_SOURCE,
@@ -22,6 +25,7 @@ import {
   PRODUCT_PICTURE_CACHE,
   PRODUCT_PICTURE_FROM,
   PRODUCT_PICTURE_KIND,
+  PRODUCT_PROTECTED_DATA,
   PRODUCT_REPLY_KIND,
   PRODUCT_SEND_KIND,
   PRODUCT_SEND_OUTCOME,
@@ -367,6 +371,33 @@ test("a kept store's size travels as megabytes on a rung and its evictions as a 
     }),
     undefined,
   );
+});
+
+test("a kept store's open may say whether its launch began in front or in the background, and no other word", () => {
+  const opened = {
+    [PRODUCT_EVENT_PROPERTY.FILE_PROTECTION]: PRODUCT_FILE_PROTECTION.UNTIL_FIRST_UNLOCK,
+    [PRODUCT_EVENT_PROPERTY.PROTECTED_DATA]: PRODUCT_PROTECTED_DATA.AVAILABLE,
+    [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: PRODUCT_KEPT_OPENED.OPENED,
+  };
+
+  const sent = (properties: Readonly<Record<string, string>>) => ({
+    name: PRODUCT_EVENT.KEPT_OPEN,
+    at: AT,
+    properties: { ...opened, ...properties },
+  });
+
+  assert.deepEqual(productEventFromWire(sent({})), sent({}));
+
+  for (const launchedIn of Object.values(PRODUCT_LAUNCHED_IN)) {
+    const event = sent({ [PRODUCT_EVENT_PROPERTY.LAUNCHED_IN]: launchedIn });
+    assert.deepEqual(productEventFromWire(event), event);
+  }
+
+  assert.equal(
+    productEventFromWire(sent({ [PRODUCT_EVENT_PROPERTY.LAUNCHED_IN]: "/state/kept.sqlite" })),
+    undefined,
+  );
+  assert.deepEqual(productEventFromWire(sent({ file: "/state/kept.sqlite" })), sent({}));
 });
 
 test("the iOS app's memory footprint travels as megabytes on a rung, never the raw reading", () => {
