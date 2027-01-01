@@ -1,5 +1,5 @@
 import type { DeviceArch, DevicePlatform } from "@repo/features/device-agent-wire";
-import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
@@ -37,11 +37,3 @@ export const hostPairing = pgTable(
     index("host_pairing_device").on(table.deviceId),
   ],
 );
-
-export const hostPairingGuess = pgTable("host_pairing_guess", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  misses: integer("misses").notNull(),
-  windowEndsAt: timestamptz("window_ends_at").notNull(),
-});

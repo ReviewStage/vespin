@@ -33,6 +33,8 @@ export function storeFailureWords(failure: StoreFailure): string {
     return `${failureKind(failure)} (${failure.refusal} at message ${failure.seq} of conversation ${failure.conversationId})`;
   }
 
+  if (failure instanceof RedisFailure) return failure.message;
+
   const detail = Option.match(failureDetail(failure), {
     onNone: () => "",
     onSome: (said) => ` (${said})`,
