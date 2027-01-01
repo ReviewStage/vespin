@@ -21,6 +21,7 @@ import {
   readReadStates,
 } from "@repo/database/models/read-state";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
+import { recordScriptRun } from "@repo/database/models/workspace-sandbox-script-run-store";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -63,6 +64,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { CLOUD_SETUP_SCRIPT } from "@repo/features/workspace-sandbox-setup-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { betterAuth } from "better-auth";
@@ -380,7 +382,7 @@ it.effect(
 );
 
 it.effect(
-  "deleting an account deletes the workspace it alone belongs to with every mark of its agents, every drive it left, its own, its repositories', and its agents' sandboxes', and the view choices others kept in it, and keeps a shared workspace's",
+  "deleting an account deletes the workspace it alone belongs to with its script runs, every mark of its agents, every drive it left, its own, its repositories', and its agents' sandboxes', and the view choices others kept in it, and keeps a shared workspace's",
   () =>
     Effect.gen(function* () {
       const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
@@ -447,6 +449,17 @@ it.effect(
 
         yield* markTargetUnread(reader, thread);
 
+        for (const organizationId of [solo, shared]) {
+          yield* recordScriptRun({
+            organizationId,
+            agentId,
+            script: CLOUD_SETUP_SCRIPT.INSTALL,
+            repository: null,
+            exitCode: 0,
+            ranAt: new Date(0),
+          });
+        }
+
         const deleted = yield* route.post("delete-user", {}, ada.cookie);
 
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
@@ -481,6 +494,10 @@ it.effect(
           [{ id: items.ofGrace }],
           "the marks on every item deleted with the account or its workspace are gone",
         );
+        const redis = yield* Redis;
+        assert.deepEqual(yield* redis.use((client) => client.keys("workspace-script-runs:*")), [
+          `workspace-script-runs:${shared}`,
+        ]);
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
