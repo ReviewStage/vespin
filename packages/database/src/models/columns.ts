@@ -63,3 +63,14 @@ export const TurnUsageColumnSchema = Schema.Struct({
     ),
   ),
 });
+
+export const UsageSharesColumnSchema = Schema.Array(
+  Schema.Struct({
+    model: Schema.NullOr(Schema.String),
+    payer: Schema.NullOr(agentPayerSchema),
+    inputTokens: Schema.Number,
+    outputTokens: Schema.Number,
+    cachedInputTokens: Schema.Number,
+    cacheWriteTokens: Schema.Number,
+  }),
+);
