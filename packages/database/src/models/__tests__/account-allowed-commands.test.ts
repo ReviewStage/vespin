@@ -25,7 +25,7 @@ import {
   removeAllowedCommand,
 } from "../account-allowed-commands.js";
 
-const MIGRATION = "20261231185251_allowed_commands_into_preferences";
+const MIGRATION = "20270101034050_allowed_commands_into_preferences";
 const AT = "2026-12-30T12:00:00.000Z";
 const LATER = "2026-12-30T13:00:00.000Z";
 
