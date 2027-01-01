@@ -424,6 +424,10 @@ export interface EntityPool {
     kind: RowKind<Row, Change>,
     key: string,
   ) => Row | undefined;
+  readonly adopt: <Row extends object, Change>(
+    kind: RowKind<Row, Change>,
+    rows: readonly Row[],
+  ) => void;
   readonly rowsNow: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
     window: RowWindow<keyof Row & string>,
@@ -2281,6 +2285,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;
 
         return rows === undefined ? undefined : drawnRow(rows, key);
+      },
+      adopt: <Row extends object, Change>(kind: RowKind<Row, Change>, read: readonly Row[]) => {
+        // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
+        const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;
+        rows?.synced.adopt(read);
       },
       rowsNow: <Row extends object, Change>(
         kind: RowKind<Row, Change>,

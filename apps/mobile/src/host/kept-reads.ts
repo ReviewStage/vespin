@@ -2,9 +2,10 @@ import type { PersistenceAdapter, SqliteRow, SqliteValue } from "@repo/host/kept
 import type { KeptReadNow } from "@repo/host/local-database";
 import type { RowWindow } from "@repo/sync";
 import { UNSEQUENCED } from "@repo/sync/store-contract";
+import { INBOX_STATUS } from "@repo/wire/inbox";
 import { compileSingleRowExpression, IR, type LoadSubsetOptions } from "@tanstack/react-db";
 import { Array as Arr, Predicate } from "effect";
-import type { ChatKind } from "./chat-carried.js";
+import type { TableKind } from "./table-kinds.js";
 
 interface Sql {
   readonly sql: string;
@@ -34,13 +35,27 @@ const COMPARED = new Map([
   ["lte", "<="],
 ]);
 
-const PLACED_AT = new Set(["seq", "latest_seq"]);
+const PLACED_AT = new Set(["seq", "latest_seq", "updated_at", "created_at"]);
 
-function columnOf({ columns }: ChatKind, path: string): string | undefined {
+const ATTENTION = [`(status = ?)|${INBOX_STATUS.OPEN}`, "(unread = ?)|1", "remind_at IS NOT NULL|"];
+
+function attentionIndexed({ table }: TableKind, parts: readonly (Sql | undefined)[]) {
+  if (table !== "inbox_threads") return parts;
+  const written = parts.map((part) => part && `${part.sql}|${part.params.join()}`);
+
+  return ATTENTION.every((each) => written.includes(each))
+    ? [
+        { sql: "needs_attention = 1", params: [] },
+        ...parts.filter((_, place) => !ATTENTION.includes(written[place] ?? "")),
+      ]
+    : parts;
+}
+
+function columnOf({ columns }: TableKind, path: string): string | undefined {
   return Object.entries(columns).find(([, field]) => field === path)?.[0];
 }
 
-function refSql(kind: ChatKind, ref: IR.PropRef): Sql | undefined {
+function refSql(kind: TableKind, ref: IR.PropRef): Sql | undefined {
   const path = IR.getPropRefPropertyPath(ref);
 
   if (path.length === 0 || !path.every((field) => PLAIN_FIELD.test(field))) return undefined;
@@ -83,7 +98,7 @@ function amongSql(field: Sql | undefined, { value }: IR.Value): Sql | undefined 
   return listed && { sql: `${field.sql} IN ${listed.sql}`, params: listed.params };
 }
 
-function expressionSql(kind: ChatKind, expression: Expression): Sql | undefined {
+function expressionSql(kind: TableKind, expression: Expression): Sql | undefined {
   if (expression.type === "val") return valueSql(expression);
 
   if (expression.type === "ref") return refSql(kind, expression);
@@ -93,7 +108,9 @@ function expressionSql(kind: ChatKind, expression: Expression): Sql | undefined 
   const [first, second] = args;
   const sqlOf = (each: Expression) => expressionSql(kind, each);
 
-  if (name === "and" || name === "or") return joined(args.map(sqlOf), ` ${name.toUpperCase()} `);
+  if (name === "and") return joined(args.map(sqlOf), " AND ");
+
+  if (name === "or") return joined(attentionIndexed(kind, args.map(sqlOf)), " OR ");
 
   if (first === undefined) return undefined;
 
@@ -101,6 +118,12 @@ function expressionSql(kind: ChatKind, expression: Expression): Sql | undefined 
     const field = sqlOf(first);
 
     return field && { sql: `${field.sql} IS NULL`, params: field.params };
+  }
+
+  if (name === "not" && first.type === "func" && first.name === "isUndefined") {
+    const [field] = first.args.map(sqlOf);
+
+    return field && { sql: `${field.sql} IS NOT NULL`, params: field.params };
   }
 
   if (name === "in") return second?.type === "val" ? amongSql(sqlOf(first), second) : undefined;
@@ -117,7 +140,7 @@ function conjuncts(expression: Expression | undefined): readonly Expression[] {
     : [expression];
 }
 
-function orderedBy(kind: ChatKind, { orderBy }: LoadSubsetOptions): string | undefined {
+function orderedBy(kind: TableKind, { orderBy }: LoadSubsetOptions): string | undefined {
   const [leading] = orderBy ?? [];
 
   if (leading?.expression.type !== "ref") return undefined;
@@ -126,7 +149,7 @@ function orderedBy(kind: ChatKind, { orderBy }: LoadSubsetOptions): string | und
   return column !== undefined && PLACED_AT.has(column) ? column : undefined;
 }
 
-function selected({ table }: ChatKind, chosen: string, { sql, params }: Sql, then = ""): Sql {
+function selected({ table }: TableKind, chosen: string, { sql, params }: Sql, then = ""): Sql {
   const where = sql === "" ? "" : ` WHERE ${sql}`;
 
   return { sql: `SELECT ${chosen} FROM ${table}${where}${then}`, params };
@@ -178,7 +201,7 @@ function leadingRows(
 }
 
 async function partRows(
-  kind: ChatKind,
+  kind: TableKind,
   options: LoadSubsetOptions,
   read: ReadTables,
 ): Promise<readonly StoredRow[]> {
@@ -221,7 +244,7 @@ async function partRows(
 }
 
 export async function subsetRows(
-  kind: ChatKind,
+  kind: TableKind,
   { cursor, ...options }: LoadSubsetOptions,
   read: ReadTables,
 ): Promise<readonly StoredRow[]> {
@@ -239,7 +262,7 @@ export async function subsetRows(
   return byId(parts.flat());
 }
 
-export function windowRead(kind: ChatKind, { where, newest }: RowWindow): Sql | undefined {
+export function windowRead(kind: TableKind, { where, newest }: RowWindow): Sql | undefined {
   const conditions: Sql[] = [];
 
   for (const [field, value] of Object.entries(where)) {

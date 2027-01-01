@@ -10,8 +10,6 @@ import {
 import { type AccountDatabase, type KeptReadNow, parked } from "@repo/host/local-database";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { META_TABLE, STORED_VERSIONS, schemaStatements } from "./account-schema.js";
-import { chatCarriedOver, chatLeftBehind } from "./chat-carried.js";
-import { chatInTables } from "./chat-tables.js";
 import {
   asyncPrimitives,
   bindValues,
@@ -23,6 +21,8 @@ import {
   placed,
   primitivesOver,
 } from "./expo-connections.js";
+import { keptInTables } from "./kept-tables.js";
+import { tablesCarriedOver } from "./tables-carried.js";
 
 const CONNECTION_PRAGMAS = "PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;";
 
@@ -121,17 +121,12 @@ export async function openAccountSqlite(
 
       return { ...keptCollectionsOver(store), readNow, parking: database };
     },
-    chat: async (collectionsFile, uncarried) => {
+    tables: async (collectionsFile, uncarried) => {
       await schemaMade(evenAway);
 
-      try {
-        await chatCarriedOver(account.sql, collectionsFile);
-      } catch (cause) {
-        await uncarried(cause);
-        await chatLeftBehind(account.sql);
-      }
+      await tablesCarriedOver(account.sql, collectionsFile, uncarried);
 
-      return chatInTables(tablesOver(inFront), readNow);
+      return keptInTables(tablesOver(inFront), readNow);
     },
     synced: async () => {
       await schemaMade(evenAway);

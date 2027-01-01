@@ -5,7 +5,7 @@ import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/in
 import type { Refused, RowKind, Written } from "@repo/sync";
 import { readByField } from "@repo/sync";
 import { Deferred, Effect, Option, Schema, type Scope } from "effect";
-import { INBOX_KEPT_VERSION } from "./inbox-messages.js";
+import { DEVICE_STORED } from "./device-stored.js";
 import { confirmWrite, TX_WAIT_TIMEOUT, type TxWait } from "./live-follow.js";
 
 export const INBOX_CHANGE = {
@@ -223,9 +223,12 @@ export type InboxKeeping = (typeof INBOX_KEEPING)[keyof typeof INBOX_KEEPING];
 
 export type PlacedInboxFields = Omit<InboxItem, "thread"> & { readonly taskId: string | null };
 
+export const INBOX_THREADS_SCOPE = "threads";
+
 export const INBOX_THREAD: RowKind<PlacedInboxRow, InboxChange> = {
   key: (row) => row.id,
-  stored: { name: "inboxThread", version: INBOX_KEPT_VERSION },
+  stored: DEVICE_STORED.INBOX_THREAD,
+  scopesOf: () => [INBOX_THREADS_SCOPE],
   byKeys: readByField<PlacedInboxRow>("id"),
   indexed: [
     { field: (row) => row.id, later: true },

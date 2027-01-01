@@ -10,6 +10,7 @@ interface CachedTable {
   readonly version: number;
   readonly rows?: StoredKind;
   readonly derived?: readonly string[];
+  readonly cursorOn?: string;
   readonly create: string;
 }
 
@@ -132,6 +133,7 @@ END;`,
   {
     name: "inbox_threads",
     version: 2,
+    rows: DEVICE_STORED.INBOX_THREAD,
     create: `
 CREATE TABLE inbox_threads (
   id TEXT PRIMARY KEY,
@@ -152,8 +154,10 @@ CREATE INDEX idx_inbox_task ON inbox_threads (task_id, updated_at DESC, id DESC)
   },
   {
     name: "inbox_messages",
-    version: 1,
+    version: 2,
+    rows: DEVICE_STORED.INBOX_MESSAGE,
     derived: ["inbox_messages_fts"],
+    cursorOn: "inbox_threads",
     create: `
 CREATE TABLE inbox_messages (
   message_row INTEGER PRIMARY KEY,
@@ -177,7 +181,7 @@ END;
 CREATE TRIGGER inbox_messages_fts_removed AFTER DELETE ON inbox_messages BEGIN
   INSERT INTO inbox_messages_fts (inbox_messages_fts, rowid, words) VALUES ('delete', old.message_row, old.words);
 END;
-CREATE TRIGGER inbox_messages_fts_changed AFTER UPDATE OF words ON inbox_messages BEGIN
+CREATE TRIGGER inbox_messages_fts_changed AFTER UPDATE OF words ON inbox_messages WHEN old.words IS NOT new.words BEGIN
   INSERT INTO inbox_messages_fts (inbox_messages_fts, rowid, words) VALUES ('delete', old.message_row, old.words);
   INSERT INTO inbox_messages_fts (rowid, words) VALUES (new.message_row, new.words);
 END;`,
@@ -308,12 +312,12 @@ function storedVersion({ version, rows }: CachedTable): string {
 }
 
 function recreated(table: CachedTable): readonly SqlStatement[] {
-  const { name, derived = [], create } = table;
+  const { name, derived = [], cursorOn = name, create } = table;
 
   return [
     ...[...derived, name].map((table) => ({ sql: `DROP TABLE IF EXISTS ${table}` })),
     { sql: create },
-    { sql: "DELETE FROM sync_cursors WHERE table_name = ?", params: [name] },
+    { sql: "DELETE FROM sync_cursors WHERE table_name IN (?, ?)", params: [name, cursorOn] },
     {
       sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
       params: [`${VERSION_KEY_PREFIX}${name}`, storedVersion(table)],
