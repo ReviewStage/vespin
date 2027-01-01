@@ -105,7 +105,9 @@ env:
 - takeScreenshot: settings-provider-accounts-renamed
 - tapOn: "Reconnect"
 - waitForAnimationToEnd
-- assertVisible: "Or paste a setup token"
+- assertVisible: "claude setup-token"
+- assertVisible:
+    id: "agent-key-field"
 - takeScreenshot: settings-provider-accounts-reconnect
 - tapOn: "Cancel"
 - waitForAnimationToEnd
