@@ -13,6 +13,11 @@ import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import {
+  forgetHeldPushes,
+  holdPush,
+  takeAbsentHoldsOf,
+} from "@repo/database/models/held-push-store";
+import {
   keepMacAppIcon,
   MAC_APP_ICON_STANDING,
   readMacAppIcon,
@@ -79,6 +84,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { afterAccountDeletion } from "../accounts/account-deletion.js";
 import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
 import { nameBeforeRecorded, SESSION_TAG } from "../agents/agent-sandbox-open.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
@@ -668,6 +674,10 @@ it.effect(
 
         yield* stampPresence(ada.id);
         yield* stampPresence(grace.id);
+        const adaDb = yield* memberDb(ada.id);
+        const graceDb = yield* memberDb(grace.id);
+        yield* holdPush(adaDb, { agentId, turnId: "turn-of-ada" });
+        yield* holdPush(graceDb, { agentId: theirAgent, turnId: "turn-of-grace" });
 
         for (const { id } of [ada, grace])
           yield* keepMacAppIcon(id, "com.apple.Safari", {
@@ -746,6 +756,8 @@ it.effect(
         assert.ok(Option.isSome(yield* readLastActive(grace.id)));
         assert.ok(Option.isNone(yield* readMacAppIcon(ada.id, "com.apple.Safari")));
         assert.ok(Option.isSome(yield* readMacAppIcon(grace.id, "com.apple.Safari")));
+        assert.deepEqual(yield* takeAbsentHoldsOf(adaDb, new Date()), []);
+        assert.equal((yield* takeAbsentHoldsOf(graceDb, new Date())).length, 1);
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
@@ -820,4 +832,46 @@ it.effect(
         );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
+);
+
+it.effect("a deleted account's cleanup finishes though Redis cannot forget its held pushes", () =>
+  Effect.gen(function* () {
+    const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+      Effect.promise(() => opened.close()),
+    );
+
+    const forgotten: string[] = [];
+
+    yield* Effect.gen(function* () {
+      const { use } = yield* Redis;
+      yield* use((redis) => redis.set("held-push-holders", "not a sorted set"));
+      const db = yield* memberDb("deleted-account");
+      assert.equal((yield* Effect.flip(forgetHeldPushes(db)))._tag, "RedisFailure");
+
+      yield* afterAccountDeletion("deleted-account", {
+        grants: [],
+        signIns: [],
+        schedules: [{ id: "schedule-of-ada", organizationId: "workspace-of-ada" }],
+        inboxItemIds: [],
+        email: undefined,
+        commentThreadIds: [],
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          sqlClientOverPglite(client),
+          testRedis,
+          accountDeletionTestServices,
+          Layer.succeed(AutomationCadence, {
+            keep: () => Effect.void,
+            forget: ({ id }) => Effect.sync(() => forgotten.push(id)),
+            publish: () => Effect.void,
+            fireDue: Effect.succeed(0),
+          }),
+        ),
+      ),
+    );
+
+    assert.deepEqual(forgotten, ["schedule-of-ada"]);
+  }),
 );
