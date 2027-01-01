@@ -63,7 +63,6 @@ import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
-import { memberPresence } from "../schemas/presence.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { AGENT_BOOT } from "./agent-boot-columns.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
@@ -1908,26 +1907,10 @@ export function pauseFailingAutomation(
   );
 }
 
-const recentlyActive = (activeSince: Date) =>
-  exists(
-    queryBuilder
-      .select({ one: memberPresence.userId })
-      .from(memberPresence)
-      .where(
-        and(
-          eq(memberPresence.userId, automation.userId),
-          or(
-            gte(memberPresence.lastActiveAt, activeSince),
-            gte(memberPresence.lastMessagedAt, activeSince),
-          ),
-        ),
-      ),
-  );
-
 const writeIdlePaused = findRows({
-  Request: Schema.Struct({ id: Schema.String, activeSince: Schema.Date, now: Schema.Date }),
+  Request: Schema.Struct({ id: Schema.String, createdBy: Schema.Date, now: Schema.Date }),
   decode: AUTOMATION_ROW_DECODERS,
-  execute: ({ id, activeSince, now }) =>
+  execute: ({ id, createdBy, now }) =>
     Database.use((db) =>
       db
         .update(automation)
@@ -1941,8 +1924,7 @@ const writeIdlePaused = findRows({
           and(
             eq(automation.id, id),
             eq(automation.enabled, true),
-            lte(automation.createdAt, activeSince),
-            not(recentlyActive(activeSince)),
+            lte(automation.createdAt, createdBy),
           ),
         )
         .returning(AUTOMATION_COLUMNS),
@@ -1951,10 +1933,10 @@ const writeIdlePaused = findRows({
 
 export function pauseIdleAutomation(
   automationId: string,
-  activeSince: Date,
+  createdBy: Date,
 ): TaskStoreEffect<Option.Option<Automation>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeIdlePaused({ id: automationId, activeSince, now }), (rows) =>
+    Effect.map(writeIdlePaused({ id: automationId, createdBy, now }), (rows) =>
       Option.fromUndefinedOr(rows[0]),
     ),
   );
@@ -1985,22 +1967,15 @@ const writeIdleResumed = findRows({
   Request: Schema.Struct({
     id: Schema.String,
     nextRunAt: Schema.NullOr(Schema.Date),
-    activeSince: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
   decode: AUTOMATION_ROW_DECODERS,
-  execute: ({ id, nextRunAt, activeSince, now }) =>
+  execute: ({ id, nextRunAt, now }) =>
     Database.use((db) =>
       db
         .update(automation)
         .set({ enabled: true, pausedFor: null, nextRunAt, updatedAt: now })
-        .where(
-          and(
-            eq(automation.id, id),
-            eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE),
-            activeSince === null ? undefined : recentlyActive(activeSince),
-          ),
-        )
+        .where(and(eq(automation.id, id), eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE)))
         .returning(AUTOMATION_COLUMNS),
     ),
 });
@@ -2008,10 +1983,9 @@ const writeIdleResumed = findRows({
 export function resumeIdleAutomation(
   automationId: string,
   nextRunAt: Date | null,
-  activeSince: Date | null = null,
 ): TaskStoreEffect<Option.Option<Automation>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, activeSince, now }), (rows) =>
+    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, now }), (rows) =>
       Option.fromUndefinedOr(rows[0]),
     ),
   );

@@ -13,6 +13,7 @@ import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { readLastActive, stampPresence } from "@repo/database/models/presence-store";
 import {
   markTargetRead,
   markTargetUnread,
@@ -643,6 +644,9 @@ it.effect(
           yield* conversationOf(secretAgent),
         ];
 
+        yield* stampPresence(ada.id);
+        yield* stampPresence(grace.id);
+
         const deleted = yield* route.post("delete-user", {}, ada.cookie);
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
 
@@ -710,6 +714,8 @@ it.effect(
             .where(eq(agentTable.id, theirs.id)),
           [{ owner: grace.id }],
         );
+        assert.ok(Option.isNone(yield* readLastActive(ada.id)));
+        assert.ok(Option.isSome(yield* readLastActive(grace.id)));
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
