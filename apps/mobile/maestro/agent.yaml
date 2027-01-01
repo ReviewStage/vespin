@@ -501,15 +501,14 @@ env:
     text: "Keep the old link working until the new one is sent."
     point: "50%,15%"
 - extendedWaitUntil:
-    visible: "Look Up"
+    visible: "Copy as Markdown"
     timeout: 5000
-- assertVisible: "Copy as Markdown"
 - takeScreenshot: agent-line-selected
 - tapOn:
     text: "A resend mints a fresh link.*"
     point: "2%,95%"
 - extendedWaitUntil:
-    notVisible: "Look Up"
+    notVisible: "Copy as Markdown"
     timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml

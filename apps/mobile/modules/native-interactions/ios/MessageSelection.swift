@@ -270,7 +270,7 @@ private final class PickedWordsView: UITextView {
     isScrollEnabled = false
     backgroundColor = .clear
     textColor = .clear
-    tintColor = .clear
+    alpha = 0.02
     textContainerInset = .zero
     accessibilityElementsHidden = true
   }
@@ -289,7 +289,7 @@ private final class PickedWordsView: UITextView {
 }
 
 @MainActor
-final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDelegate,
+final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInteractionDelegate,
   UITextSelectionDisplayInteractionDelegate,
   UIGestureRecognizerDelegate
 {
