@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
 import {
   PRODUCT_EVENT,
@@ -22,9 +23,11 @@ import {
   PRODUCT_SETTING_VALUE,
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
+  PRODUCT_TASK_AFTER,
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productEventMachineOf,
   productFootprintMegabytes,
   productKeptMegabytes,
   productLagMilliseconds,
@@ -461,6 +464,34 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
   );
 });
 
+test("a steady stretch's load travels its held time by what came before it, on rungs, and nothing else", () => {
+  const steady = {
+    [PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS]: 600,
+    [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: 30,
+    [PRODUCT_EVENT_PROPERTY.LONG_TASK_MS]: 5000,
+    [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: 1000,
+    [PRODUCT_EVENT_PROPERTY.LONGEST_AFTER]: PRODUCT_TASK_AFTER.DELIVERY,
+    [PRODUCT_EVENT_PROPERTY.TAP_TASK_MS]: 500,
+    [PRODUCT_EVENT_PROPERTY.KEY_TASK_MS]: 0,
+    [PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS]: 2000,
+    [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "199",
+  };
+
+  const read = (properties: WireRecord) =>
+    productEventFromWire({ name: PRODUCT_EVENT.STEADY_LOAD, at: AT, properties });
+
+  assert.deepEqual(read({ ...steady, words: "Ship it" }), {
+    name: PRODUCT_EVENT.STEADY_LOAD,
+    at: AT,
+    properties: steady,
+  });
+  assert.equal(
+    read({ ...steady, [PRODUCT_EVENT_PROPERTY.LONGEST_AFTER]: "the Inbox thread" }),
+    undefined,
+  );
+  assert.equal(read({ ...steady, [PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS]: 2345 }), undefined);
+});
+
 test("a reply's wait to stand in its thread travels on a rung, with what it carried, never its words or the raw time", () => {
   assert.equal(productDrawnMilliseconds(640), 500);
   assert.equal(productDrawnMilliseconds(40), 0);
@@ -764,6 +795,20 @@ test("a batch's build is read as strictly as an event's, and is never a reason t
     {},
   );
   assert.deepEqual(productEventBuildFromWire({ events: [] }), {});
+
+  const machine = { os: "darwin", os_arch: "arm64" };
+  assert.deepEqual(productEventBuildFromWire({ events: [], build: machine }), machine);
+
+  for (const open of [{ os: "Ada's Mac" }, { os_arch: "ada-laptop" }]) {
+    assert.deepEqual(productEventBuildFromWire({ events: [], build: open }), {});
+  }
+});
+
+test("a machine is named by its OS and architecture only where both are on the closed lists", () => {
+  assert.deepEqual(productEventMachineOf("darwin", "arm64"), { os: "darwin", os_arch: "arm64" });
+  assert.deepEqual(productEventMachineOf("linux", "x64"), { os: "linux", os_arch: "x64" });
+  assert.equal(productEventMachineOf("win32", "x64"), undefined);
+  assert.equal(productEventMachineOf("darwin", "ppc64"), undefined);
 });
 
 test("a standing chip's wait to draw its change travels on a rung, with which chip it was, never the value it took", () => {

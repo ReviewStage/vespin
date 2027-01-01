@@ -9,3 +9,5 @@ export * from "./read-keeping.js";
 export * from "./replica-storage.js";
 
 export * from "./synced-collection.js";
+
+export * from "./telemetry.js";

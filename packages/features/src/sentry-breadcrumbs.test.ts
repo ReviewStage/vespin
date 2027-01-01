@@ -6,6 +6,7 @@ import {
   eventWithoutAccessTokens,
   SPANS_NAMING_ACCESS_TOKENS,
   spanWithoutAccessTokens,
+  transactionWithoutAccessTokens,
   withoutAccessTokens,
   withoutForeignMinidump,
 } from "./sentry-breadcrumbs.js";
@@ -467,4 +468,37 @@ test("minidumps from Electron processes and renderer-gone events are kept", asyn
   );
 
   expect(envelopes).toHaveLength(3);
+});
+
+test("a traced request in a transaction keeps its address without the words of its query", () => {
+  const address = "https://app.example.test/api/live/task-search";
+  const query = `q=fixture-words&access_token=${TOKEN}`;
+
+  const sent = transactionWithoutAccessTokens({
+    contexts: { trace: { trace_id: "trace", data: { "url.full": `${address}?${query}` } } },
+    spans: [
+      {
+        span_id: "span",
+        description: `GET ${address}?q=fixture-words`,
+        data: { url: `${address}?${query}`, "http.query": `?${query}`, "http.method": "GET" },
+      },
+    ],
+  });
+
+  const scrubbed = `${address}?q=[redacted]&access_token=[redacted]`;
+
+  assert.deepEqual(sent, {
+    contexts: { trace: { trace_id: "trace", data: { "url.full": scrubbed } } },
+    spans: [
+      {
+        span_id: "span",
+        description: `GET ${address}?q=[redacted]`,
+        data: {
+          url: scrubbed,
+          "http.query": "?q=[redacted]&access_token=[redacted]",
+          "http.method": "GET",
+        },
+      },
+    ],
+  });
 });

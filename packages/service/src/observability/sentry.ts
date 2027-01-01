@@ -25,14 +25,29 @@ import {
   References,
   Tracer,
 } from "effect";
-import { HttpMiddleware, HttpServerRequest } from "effect/http";
+import { HttpMiddleware, HttpRouter, HttpServerRequest } from "effect/http";
 
 export const SENTRY_ENVIRONMENT = {
   DSN: "SENTRY_DSN",
   DEPLOYMENT: "VERCEL_ENV",
+  RELEASE: "VERCEL_GIT_COMMIT_SHA",
+  REGION: "VERCEL_REGION",
 } as const;
 
 const UNNAMED_DEPLOYMENT = "development";
+
+const INSTANCE_ATTRIBUTE = { REGION: "vercel.region", COLD_START: "faas.coldstart" } as const;
+
+let coldStart: boolean | undefined;
+
+function instanceAttributes() {
+  const region = process.env[SENTRY_ENVIRONMENT.REGION];
+
+  return {
+    ...(region ? { [INSTANCE_ATTRIBUTE.REGION]: region } : undefined),
+    ...(coldStart === undefined ? undefined : { [INSTANCE_ATTRIBUTE.COLD_START]: coldStart }),
+  };
+}
 
 const SEVERITY_LEVEL = { Fatal: "fatal", Warn: "warning" } as const;
 
@@ -90,6 +105,17 @@ function httpServerSpanName(request: HttpServerRequest.HttpServerRequest): strin
 
   return pathname === GITHUB_WEBHOOK_PATH ? `${request.method} ${pathname}` : request.method;
 }
+
+const spanNamedForRoute = Effect.gen(function* () {
+  const { method } = yield* HttpServerRequest.HttpServerRequest;
+  const { route } = yield* HttpRouter.RouteContext;
+
+  yield* Effect.sync(() => Sentry.getActiveSpan()?.updateName(`${method} ${route.path}`));
+});
+
+export const routeNamedSpans = HttpRouter.middleware((handled) =>
+  Effect.andThen(spanNamedForRoute, handled),
+).layer;
 
 export interface AgentTraceIds {
   readonly agentId: string;
@@ -189,10 +215,10 @@ function namedForStatement<Span extends { name: string; attributes?: object }>(s
   return Predicate.isString(text) && text.length > 0 ? { ...span, name: text } : span;
 }
 
-function scrubbedSpanAttributes<Attributes extends object>(attributes: Attributes): Attributes {
+function withoutModelContent<Attributes extends object>(attributes: Attributes): Attributes {
   const kept = Object.entries(attributes).filter(([name]) => !MODEL_CONTENT_ATTRIBUTES.has(name));
 
-  // SAFETY: only whole entries are dropped, and every attribute a span or a trace context carries is optional.
+  // SAFETY: only whole entries are dropped, and every attribute a span, a trace context, or a metric carries is optional.
   return scrubbedAttributes(Object.fromEntries(kept) as Attributes);
 }
 
@@ -270,7 +296,7 @@ function scrubbedEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
       },
     }),
     ...(trace?.data && {
-      contexts: { ...contexts, trace: { ...trace, data: scrubbedSpanAttributes(trace.data) } },
+      contexts: { ...contexts, trace: { ...trace, data: withoutModelContent(trace.data) } },
     }),
     ...(breadcrumbs && {
       breadcrumbs: breadcrumbs.map((crumb) => ({
@@ -283,9 +309,12 @@ function scrubbedEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
 }
 
 export function sentryOptions(): SentryOptions {
+  const release = process.env[SENTRY_ENVIRONMENT.RELEASE];
+
   return {
     dsn: process.env[SENTRY_ENVIRONMENT.DSN],
     environment: process.env[SENTRY_ENVIRONMENT.DEPLOYMENT] ?? UNNAMED_DEPLOYMENT,
+    ...(release ? { release } : undefined),
     tracesSampler: ({ name, inheritOrSampleWith }) => {
       if (SEND_ROOT_SPAN_NAMES.has(name)) return 1;
 
@@ -300,12 +329,16 @@ export function sentryOptions(): SentryOptions {
       return kept && scrubbedEvent(kept);
     },
     beforeSendSpan: Sentry.withStreamedSpan((span) =>
-      namedForStatement({ ...span, attributes: scrubbedSpanAttributes(span.attributes) }),
+      namedForStatement({ ...span, attributes: withoutModelContent(span.attributes) }),
     ),
     beforeSendLog: (log) => ({
       ...log,
       message: Predicate.isString(log.message) ? withoutPresignedGrants(log.message) : log.message,
       ...(log.attributes && { attributes: scrubbedAttributes(log.attributes) }),
+    }),
+    beforeSendMetric: (metric) => ({
+      ...metric,
+      ...(metric.attributes && { attributes: withoutModelContent(metric.attributes) }),
     }),
   };
 }
@@ -355,6 +388,7 @@ export const sentryLogger: Logger.Logger<unknown, void> = Logger.make(
     SENTRY_LOG_METHOD[logLevel](foldedLogMessage(message), {
       ...annotations,
       ...(Predicate.isString(account) ? { [SENTRY_USER_ID]: account } : undefined),
+      ...instanceAttributes(),
       ...LOG_ORIGIN,
     });
   },
@@ -422,8 +456,8 @@ const sentryReporting = ErrorReporter.layer([sentryErrorReporter], { mergeWithEx
 
 export function sentryLayer(options: SentryOptions = sentryOptions()): Layer.Layer<never> {
   const started = Layer.effectDiscard(
-    Effect.sync(() =>
-      Sentry.init({
+    Effect.sync(() => {
+      const client = Sentry.init({
         ...options,
         profileSessionSampleRate: 1,
         profileLifecycle: "trace",
@@ -432,8 +466,12 @@ export function sentryLayer(options: SentryOptions = sentryOptions()): Layer.Lay
           Sentry.onUnhandledRejectionIntegration(),
           nodeProfilingIntegration(),
         ],
-      }),
-    ),
+      });
+
+      client?.on("spanStart", (span) => {
+        if (Sentry.getRootSpan(span) === span) span.setAttributes(instanceAttributes());
+      });
+    }),
   );
 
   return Layer.mergeAll(started, sentryReporting, sentryTelemetry);
@@ -469,6 +507,10 @@ export function sentryReportedFetch(
   keepAwake: (sending: Promise<boolean>) => void,
 ): WebFetch {
   return async (request) => {
+    const first = coldStart === undefined;
+
+    if (first) coldStart = true;
+
     try {
       return await fetch(request);
     } catch (failure) {
@@ -477,6 +519,7 @@ export function sentryReportedFetch(
       });
       throw failure;
     } finally {
+      if (first) coldStart = false;
       keepAwake(sentryQueueSent());
     }
   };

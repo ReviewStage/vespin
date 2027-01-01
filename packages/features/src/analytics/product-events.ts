@@ -1,4 +1,11 @@
-import { isRecord, type UnparsedWireValue, type WireRecord, wireUuidSchema } from "@repo/wire";
+import {
+  DEVICE_ARCH,
+  isRecord,
+  type UnparsedWireValue,
+  type WireRecord,
+  wireUuidSchema,
+} from "@repo/wire";
+import { DEVICE_PLATFORM } from "@repo/wire/agents";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
 import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
@@ -39,6 +46,7 @@ export const PRODUCT_EVENT = {
   TAB_DRAWN: "tab:drawn",
   RESUME_LOAD: "resume:load",
   LAUNCH_LOAD: "launch:load",
+  STEADY_LOAD: "steady:load",
   PAGE_SHOWN: "page:shown",
   PICTURE_SHOWN: "picture:shown",
   STANDING_DRAWN: "standing:drawn",
@@ -57,6 +65,7 @@ export const PRODUCT_EVENT = {
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
+  PUSH_DEVICE_STEP: "push_device:step",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -74,6 +83,7 @@ export const PRODUCT_SURFACE_EVENT = {
   TAB_DRAWN: PRODUCT_EVENT.TAB_DRAWN,
   RESUME_LOAD: PRODUCT_EVENT.RESUME_LOAD,
   LAUNCH_LOAD: PRODUCT_EVENT.LAUNCH_LOAD,
+  STEADY_LOAD: PRODUCT_EVENT.STEADY_LOAD,
   PAGE_SHOWN: PRODUCT_EVENT.PAGE_SHOWN,
   PICTURE_SHOWN: PRODUCT_EVENT.PICTURE_SHOWN,
   STANDING_DRAWN: PRODUCT_EVENT.STANDING_DRAWN,
@@ -190,6 +200,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   CHAT_MESSAGES: "chat_messages",
   TRANSCRIPT_MESSAGES: "transcript_messages",
   LONGEST_TASK_MS: "longest_task_ms",
+  LONGEST_AFTER: "longest_after",
+  TAP_TASK_MS: "tap_task_ms",
+  KEY_TASK_MS: "key_task_ms",
+  DELIVERY_TASK_MS: "delivery_task_ms",
   AWAY_SECONDS: "away_seconds",
   PULL_REQUEST_MS: "pull_request_ms",
   CHECKS_MS: "checks_ms",
@@ -220,6 +234,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
   PUSH_KIND: "push_kind",
+  PUSH_STEP: "push_step",
+  PUSH_OUTCOME: "push_outcome",
+  PUSH_STEP_MS: "push_step_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -523,6 +540,19 @@ export const PRODUCT_PUSH_KIND = {
 } as const;
 
 export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
+
+export const PRODUCT_PUSH_STEP = {
+  TOKEN_READ: "token_read",
+  REGISTER: "register",
+  UNREGISTER: "unregister",
+} as const;
+
+export type ProductPushStep = (typeof PRODUCT_PUSH_STEP)[keyof typeof PRODUCT_PUSH_STEP];
+
+export const PRODUCT_PUSH_OUTCOME = {
+  DONE: "done",
+  FAILED: "failed",
+} as const;
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -874,6 +904,15 @@ export const PRODUCT_LOAD_WINDOW = {
 
 export type ProductLoadWindow = (typeof PRODUCT_LOAD_WINDOW)[keyof typeof PRODUCT_LOAD_WINDOW];
 
+export const PRODUCT_TASK_AFTER = {
+  TAP: "tap",
+  KEY: "key",
+  DELIVERY: "delivery",
+  NONE: "none",
+} as const;
+
+export type ProductTaskAfter = (typeof PRODUCT_TASK_AFTER)[keyof typeof PRODUCT_TASK_AFTER];
+
 export const PRODUCT_OPEN_ORDER = {
   FIRST: "first",
   LATER: "later",
@@ -1142,6 +1181,10 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: loadCountSchema,
   [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: loadCountSchema,
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.LONGEST_AFTER]: Schema.Literals(Object.values(PRODUCT_TASK_AFTER)),
+  [PRODUCT_EVENT_PROPERTY.TAP_TASK_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.KEY_TASK_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: elapsedSecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: openMillisecondsSchema,
@@ -1161,6 +1204,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
   [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1251,6 +1297,16 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.AWAY_SECONDS,
     PRODUCT_EVENT_PROPERTY.LOAD_WINDOW,
   ],
+  [PRODUCT_EVENT.STEADY_LOAD]: [
+    PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.LONG_TASKS,
+    PRODUCT_EVENT_PROPERTY.LONG_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.LONGEST_AFTER,
+    PRODUCT_EVENT_PROPERTY.TAP_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.KEY_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.DELIVERY_TASK_MS,
+  ],
   [PRODUCT_EVENT.PAGE_SHOWN]: [
     PRODUCT_EVENT_PROPERTY.READ_MS,
     PRODUCT_EVENT_PROPERTY.SHOWN_MS,
@@ -1309,6 +1365,11 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
   [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
+  [PRODUCT_EVENT.PUSH_DEVICE_STEP]: [
+    PRODUCT_EVENT_PROPERTY.PUSH_STEP,
+    PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1393,6 +1454,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.TAB_DRAWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.LAUNCH_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.RESUME_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.STEADY_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.PAGE_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [
     PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS,
@@ -1548,7 +1610,29 @@ export const PRODUCT_EVENT_BUILD_FIELD = {
   APP_VERSION: PRODUCT_EVENT_PROPERTY.APP_VERSION,
   PACKAGED: "packaged",
   PLATFORM: "platform",
+  OS: "os",
+  OS_ARCH: "os_arch",
 } as const;
+
+const productEventMachineFields = {
+  [PRODUCT_EVENT_BUILD_FIELD.OS]: Schema.Literals(Object.values(DEVICE_PLATFORM)),
+  [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: Schema.Literals(Object.values(DEVICE_ARCH)),
+};
+
+const productEventMachineSchema = Schema.Struct(productEventMachineFields);
+
+export type ProductEventMachine = typeof productEventMachineSchema.Type;
+
+const decodeProductEventMachine = Schema.decodeUnknownOption(productEventMachineSchema);
+
+export function productEventMachineOf(os: string, arch: string): ProductEventMachine | undefined {
+  return Option.getOrUndefined(
+    decodeProductEventMachine({
+      [PRODUCT_EVENT_BUILD_FIELD.OS]: os,
+      [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: arch,
+    }),
+  );
+}
 
 const ProductEventBuildSchema = Schema.Struct({
   [PRODUCT_EVENT_BUILD_FIELD.APP_VERSION]: Schema.optionalKey(
@@ -1560,6 +1644,12 @@ const ProductEventBuildSchema = Schema.Struct({
   [PRODUCT_EVENT_BUILD_FIELD.PLATFORM]: Schema.optionalKey(
     Schema.Literals([PRODUCT_PLATFORM.DESKTOP, PRODUCT_PLATFORM.WEB, PRODUCT_PLATFORM.IOS]),
   ),
+  [PRODUCT_EVENT_BUILD_FIELD.OS]: Schema.optionalKey(
+    productEventMachineFields[PRODUCT_EVENT_BUILD_FIELD.OS],
+  ),
+  [PRODUCT_EVENT_BUILD_FIELD.OS_ARCH]: Schema.optionalKey(
+    productEventMachineFields[PRODUCT_EVENT_BUILD_FIELD.OS_ARCH],
+  ),
 });
 
 export type ProductEventBuild = typeof ProductEventBuildSchema.Type;
@@ -1570,6 +1660,14 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
   if (!isRecord(value)) return {};
 
   return Option.getOrElse(decodeProductEventBuild(value.build), () => ({}));
+}
+
+const decodeProductEventWorkspace = Schema.decodeUnknownOption(
+  Schema.Struct({ workspaceId: Schema.NonEmptyString }),
+);
+
+export function productEventWorkspaceFromWire(value: UnparsedWireValue): string | undefined {
+  return Option.getOrUndefined(decodeProductEventWorkspace(value))?.workspaceId;
 }
 
 export type RecordProductEvent = <Name extends ProductEventName>(

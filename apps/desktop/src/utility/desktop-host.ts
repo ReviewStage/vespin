@@ -11,11 +11,13 @@ import { sentryTracesSampler, spanWithLoopStall } from "@repo/features/sentry-tr
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { sentryEnvironment } from "@repo/host/sentry-environment";
 import * as Sentry from "@sentry/electron/utility";
+import { Layer } from "effect";
 import { openDesktopHost } from "../host/desktop-host";
 import type { HostFacts, HostPost } from "../host/host-contract";
 import { threadScripts } from "../host/host-scripts";
-import { mainLoopStalls, startMainLoopStalls } from "../main/services/main-loop-stalls";
+import { mainLoopStalls, mainSleeps, startMainLoopStalls } from "../main/services/main-loop-stalls";
 import { followAccountInReports, sentryTracer } from "../process-sentry";
+import { hostStallReports } from "./host-stalls";
 
 declare const PACKAGED_SENTRY_RELEASE: string;
 
@@ -50,8 +52,11 @@ const post = openDesktopHost((facts) => {
   return {
     scripts: threadScripts(facts.resourceDirectory),
     loopStalls: mainLoopStalls,
+    sleeps: mainSleeps,
     tracer: sentryTracer(Sentry),
-    errorReporting: sentryReporterLayer(Sentry),
+    errorReporting: facts.runMode.sendsNetwork
+      ? Layer.merge(sentryReporterLayer(Sentry), hostStallReports(Sentry, facts.appVersion))
+      : sentryReporterLayer(Sentry),
     followReports: (state) => followAccountInReports(Sentry, state.changes),
   };
 });

@@ -172,9 +172,85 @@ it.effect("a step PostHog refused is taken again at the next change", () =>
   }),
 );
 
+it.effect("quitting reads the flags to keep, then drains PostHog for two seconds at most", () =>
+  Effect.gen(function* () {
+    vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+    const calls: string[] = [];
+
+    const open = () => ({
+      ...openingClient(Promise.resolve(), () => {
+        calls.push("flag");
+
+        return true;
+      })(),
+      shutdown: async (timeoutMs?: number) => void calls.push(`shutdown ${timeoutMs}`),
+    });
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.buildWithScope(postHogLayer(config, open, Stream.never), yield* Scope.Scope);
+        yield* Effect.promise(() => vi.waitFor(() => assert.ok(calls.includes("flag"))));
+        assert.ok(!calls.some((call) => call.startsWith("shutdown")));
+        calls.length = 0;
+      }),
+    );
+
+    assert.equal(calls.at(0), "flag");
+    assert.equal(calls.at(-1), "shutdown 2000");
+    assert.equal(calls.filter((call) => call.startsWith("shutdown")).length, 1);
+  }),
+);
+
+it.effect("a shutdown PostHog refuses is reported, and the quit goes on", () =>
+  Effect.gen(function* () {
+    vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+    const reports: string[] = [];
+
+    const open = () => ({
+      ...openingClient(Promise.resolve(), () => false)(),
+      shutdown: () => Promise.reject(new Error("disk full")),
+    });
+
+    yield* Effect.scoped(
+      openPostHog({ ...config, report: (message) => void reports.push(message) }, open),
+    );
+
+    assert.deepEqual(reports, ["PostHog did not shut down: Error: disk full"]);
+  }),
+);
+
+it.effect("a quit while PostHog is still opening shuts it down too", () =>
+  Effect.gen(function* () {
+    vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+    const opened = Promise.withResolvers<void>();
+    let shutdowns = 0;
+
+    const open = () => {
+      opened.resolve();
+
+      return {
+        ...openingClient(new Promise<void>(() => undefined), () => false)(),
+        shutdown: async () => {
+          shutdowns += 1;
+        },
+      };
+    };
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.buildWithScope(postHogLayer(config, open, Stream.never), yield* Scope.Scope);
+        yield* Effect.promise(() => opened.promise);
+      }),
+    );
+
+    assert.equal(shutdowns, 1);
+  }),
+);
+
 function openingClient(ready: Promise<void>, enabled: () => boolean) {
   return () => ({
     ...clientLeftAs("anonymous"),
+    shutdown: async () => undefined,
     ready: () => ready,
     isFeatureEnabled: enabled,
   });

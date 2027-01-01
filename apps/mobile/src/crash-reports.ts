@@ -1,9 +1,15 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
+import type { ProductPushStep } from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
-import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
+import {
+  eventWithoutAccessTokens,
+  transactionWithoutAccessTokens,
+  withoutAccessTokens,
+} from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
+import { tracedServiceRequests } from "@repo/features/sentry-requests";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
 import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
 import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
@@ -25,6 +31,7 @@ import {
   getClient,
   getCurrentScope,
   getExtendedAppStartSpan,
+  getRootSpan,
   init,
   logger,
   nativeCrash,
@@ -49,9 +56,14 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import { SERVICE_ORIGIN } from "./host/service-origin.js";
+import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
-import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
+import { launchStartedAt } from "./launch-phases.js";
+import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import type { PushFailure } from "./push-step.js";
+import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
 
@@ -70,14 +82,22 @@ const MECHANISM = {
   HOST: { type: "auto.ios.host_start", handled: false },
   SIGN_IN: { type: "auto.ios.sign_in", handled: true },
   RENEWAL: { type: "auto.ios.renewal", handled: true },
+  SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
+  PUSH: { type: "auto.ios.push_device", handled: true },
 } as const;
 
 export const SIGN_IN_END = { CLOSED: "closed" } as const;
 
 type SignInEnd = (typeof SIGN_IN_END)[keyof typeof SIGN_IN_END] | SignInFailure;
 
-const tracing = reactNativeTracingIntegration({ traceFetch: false, traceXHR: false });
+const TRACED_REQUESTS = tracedServiceRequests(SERVICE_ORIGIN);
+
+const tracing = reactNativeTracingIntegration({
+  traceFetch: true,
+  traceXHR: true,
+  shouldCreateSpanForRequest: (url) => TRACED_REQUESTS.test(url),
+});
 
 const REPLACED_INTEGRATION = { TRACING: "ReactNativeTracing", SCREENS: "ExpoRouter" } as const;
 
@@ -91,16 +111,16 @@ const LAUNCH_PHASE_OP = "app.start.phase";
 
 const SURFACE_OPEN_OP = "ui.surface";
 
+const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
+
 const LAUNCH_LONG_TASK = {
   op: "app.start.long_task",
   name: "Long task before the screens",
 } as const;
 
-const LAUNCH_READY = "ready";
+const LAUNCH_END_ATTRIBUTE = "launch.end";
 
-const LAUNCH_STOOD = "stood";
-
-const LAUNCH_ACTIVE = "active";
+const SQLITE_OP = "db.query";
 
 const TEST_REPORT_WORDS = `A test report from ${PRODUCT_NAME}'s iOS app (-sentryTest js)`;
 
@@ -152,7 +172,8 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     },
     beforeSend: eventWithoutAccessTokens,
     beforeSendLog: (log) => logNamingAccount(log, namedAccountId),
-    beforeSendTransaction: transactionWithoutRouteKeys,
+    beforeSendTransaction: (transaction) =>
+      transactionWithoutAccessTokens(transactionWithoutRouteKeys(transaction)),
     tracesSampleRate: 1,
     ...(launch ? { profilesSampleRate: 1 } : undefined),
     enableUserInteractionTracing: true,
@@ -167,7 +188,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
       }),
       { name: "TapNames", setup: (client) => client.on("spanStart", nameTap) },
     ],
-    tracePropagationTargets: [],
+    tracePropagationTargets: [TRACED_REQUESTS],
     _experiments: { enableStandaloneAppStartTracing: true },
   };
 }
@@ -265,23 +286,18 @@ export function useCrashReportAccount(): void {
 }
 
 export function finishLaunchTrace(
-  readyMs: number,
-  activeMs: number | undefined,
-  heldBeforeScreens: readonly { readonly from: number; readonly to: number }[],
+  end: LaunchTraceEnd,
+  times?: LaunchTimes,
+  heldBeforeScreens: readonly { readonly from: number; readonly to: number }[] = [],
 ): void {
-  const startedAt = launchStartedAt();
   const extension = getExtendedAppStartSpan();
 
-  if (startedAt !== undefined) {
-    const spans = [
-      ...Object.values(LAUNCH_PHASE).map((phase) => ({ name: phase, ms: launchPhaseMs(phase) })),
-      { name: LAUNCH_STOOD, ms: launchStood()?.ms },
-      { name: LAUNCH_READY, ms: readyMs },
-      { name: LAUNCH_ACTIVE, ms: activeMs },
-    ];
+  if (!extension.isRecording()) return;
+  getRootSpan(extension).setAttribute(LAUNCH_END_ATTRIBUTE, end);
+  const startedAt = launchStartedAt();
 
-    for (const { name, ms } of spans) {
-      if (ms === undefined) continue;
+  if (startedAt !== undefined && times !== undefined) {
+    for (const { name, ms } of launchTraceMarks(end, times)) {
       startInactiveSpan({
         parentSpan: extension,
         op: LAUNCH_PHASE_OP,
@@ -308,15 +324,23 @@ export function recordSurfaceOpen(
   startedAt: number,
   endedAt: number,
   attributes: SurfaceOpenAttributes,
+  status: SurfaceOpenStatus,
 ): void {
-  startInactiveSpan({
+  const span = startInactiveSpan({
     name: SENTRY_SURFACE_SPAN.OPEN,
     op: SURFACE_OPEN_OP,
     startTime: startedAt / 1000,
     parentSpan: null,
     forceTransaction: true,
     attributes: { ...attributes },
-  }).end(endedAt / 1000);
+  });
+
+  span.setStatus(
+    status === SURFACE_OPEN_STATUS.OK
+      ? { code: SPAN_STATUS_CODE.OK }
+      : { code: SPAN_STATUS_CODE.ERROR, message: status },
+  );
+  span.end(endedAt / 1000);
 }
 
 export function keepFootprint(megabytes: number): void {
@@ -341,6 +365,20 @@ export function reportReplayFailure(cause: unknown): void {
   captureException(cause, { mechanism: MECHANISM.REPLAY });
 }
 
+export function reportPushFailure(
+  step: ProductPushStep,
+  { error, code, level }: PushFailure,
+): void {
+  captureException(error, {
+    mechanism: MECHANISM.PUSH,
+    captureContext: {
+      level,
+      fingerprint: ["ios.push_device", step, code],
+      tags: { push_step: step, push_failure: code },
+    },
+  });
+}
+
 export function keepHostLine(message: string): void {
   addBreadcrumb({ category: "host", level: "warning", message });
 
@@ -355,6 +393,34 @@ export function keepHostLine(message: string): void {
     });
   }
 }
+
+function keepSlowSqlite({ statement, mode, ms, code }: SqliteTiming): void {
+  const endedAt = Date.now();
+  const data = { mode, duration_ms: ms, ...(code === undefined ? undefined : { code }) };
+
+  addBreadcrumb({ category: "sqlite.slow", level: "warning", message: statement, data });
+  startInactiveSpan({
+    name: statement,
+    op: SQLITE_OP,
+    startTime: (endedAt - ms) / 1000,
+    onlyIfParent: true,
+    attributes: { "db.system.name": "sqlite", ...data },
+  }).end(endedAt / 1000);
+}
+
+function reportBusySqlite({ statement, mode, ms, code }: SqliteTiming): void {
+  captureException(new Error(`SQLite was busy: ${statement}`), {
+    mechanism: MECHANISM.SQLITE,
+    captureContext: {
+      level: "warning",
+      fingerprint: ["ios.sqlite_busy", statement],
+      tags: { sqlite_statement: statement, sqlite_mode: mode },
+      extra: { duration_ms: ms, code },
+    },
+  });
+}
+
+export const sqliteTold: SqliteTold = { slow: keepSlowSqlite, busy: reportBusySqlite };
 
 export function reportShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);

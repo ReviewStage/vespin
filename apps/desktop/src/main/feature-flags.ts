@@ -6,7 +6,7 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { isWireArray } from "@repo/wire";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, type Scope, Stream } from "effect";
 import type { DesktopConfig } from "./services/desktop-config";
 
 declare const PACKAGED_POSTHOG_PROJECT_API_KEY: string | undefined;
@@ -23,6 +23,8 @@ type FlagsConfig = Pick<
   DesktopConfig,
   "appVersion" | "environment" | "packaged" | "report" | "runMode" | "stateRoot"
 >;
+
+const SHUTDOWN_WAIT_MS = 2_000;
 
 const LAUNCH_FLAGS_FILE = "launch-flags.json";
 
@@ -54,34 +56,38 @@ type FollowingClient = Pick<
 
 type OpenPostHog = (
   options: Parameters<typeof init>[0],
-) => FollowingClient & Pick<PostHog, "isFeatureEnabled" | "ready">;
+) => FollowingClient & Pick<PostHog, "isFeatureEnabled" | "ready" | "shutdown">;
 
 export const openPostHog = Effect.fnUntraced(function* (
   config: FlagsConfig,
   open: OpenPostHog,
-): Effect.fn.Return<ReturnType<OpenPostHog> | undefined> {
+): Effect.fn.Return<ReturnType<OpenPostHog> | undefined, never, Scope.Scope> {
   const token = projectToken();
 
   if (!token || !config.runMode.sendsNetwork) return undefined;
 
-  return yield* Effect.tryPromise({
-    try: async () => {
-      const posthog = open({
-        projectToken: token,
-        host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
-        defaultOptIn: false,
-        captureAppLifecycleEvents: false,
-        disableGeoip: true,
-        preloadFeatureFlags: false,
-        onError: (error) => config.report(`PostHog: ${String(error)}`),
-      });
-
-      await posthog.ready();
-
-      return posthog;
-    },
-    catch: String,
-  }).pipe(
+  return yield* Effect.acquireRelease(
+    Effect.try({
+      try: () =>
+        open({
+          projectToken: token,
+          host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
+          defaultOptIn: false,
+          captureAppLifecycleEvents: false,
+          disableGeoip: true,
+          preloadFeatureFlags: false,
+          onError: (error) => config.report(`PostHog: ${String(error)}`),
+        }),
+      catch: String,
+    }),
+    (posthog) =>
+      Effect.tryPromise(() => posthog.shutdown(SHUTDOWN_WAIT_MS)).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => config.report(`PostHog did not shut down: ${String(error.cause)}`)),
+        ),
+      ),
+  ).pipe(
+    Effect.tap((posthog) => Effect.tryPromise({ try: () => posthog.ready(), catch: String })),
     Effect.catch((failure) =>
       Effect.sync(() => {
         config.report(`PostHog did not open, so launch flags stay as last kept: ${failure}`);

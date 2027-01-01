@@ -1590,6 +1590,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
+      '@sentry/core':
+        specifier: 11.9.0
+        version: 11.9.0
       '@tanstack/react-db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.10(react@19.2.8)(typescript@7.0.2)

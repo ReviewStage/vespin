@@ -1,3 +1,4 @@
+import { PRODUCT_PUSH_STEP } from "@repo/features/analytics";
 import { PUSH_NOTIFY_REFUSED } from "@repo/features/push-device-model";
 import {
   PUSH_ENVIRONMENT,
@@ -21,6 +22,7 @@ import {
 } from "expo-notifications";
 import { useEffect, useState } from "react";
 import { Settings } from "react-native";
+import { reportPushFailure } from "./crash-reports.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useAppState } from "./host/use-app-state.js";
 import {
@@ -28,6 +30,8 @@ import {
   type NotificationStanding,
   useNotificationPermission,
 } from "./notification-permission.js";
+import { pushSteps } from "./push-step.js";
+import { captureAppEvent } from "./session-replay.js";
 import { useOnSignOut } from "./use-on-sign-out.js";
 import { useWrite } from "./use-write.js";
 
@@ -35,12 +39,16 @@ const BUILD_ENVIRONMENT: PushEnvironment = __DEV__
   ? PUSH_ENVIRONMENT.SANDBOX
   : PUSH_ENVIRONMENT.PRODUCTION;
 
+const NO_TOKEN = "no_token";
+
 const FIXTURE_PUSH_TOKEN = "f1".repeat(32);
 
 export interface PushDeviceKey {
   readonly token: string;
   readonly environment: PushEnvironment;
 }
+
+const pushStep = pushSteps({ report: reportPushFailure, capture: captureAppEvent });
 
 let tokenRead: Promise<PushDeviceKey | undefined> | undefined;
 
@@ -75,19 +83,14 @@ function followDeviceKey(): void {
 function readDeviceKey(fixture: boolean): Promise<PushDeviceKey | undefined> {
   if (fixture) return Promise.resolve(FIXTURE_KEY);
   followDeviceKey();
-  tokenRead ??= getDevicePushTokenAsync().then(
-    (token) => {
-      keyRead = keyOf(token) ?? keyRead;
+  tokenRead ??= pushStep(PRODUCT_PUSH_STEP.TOKEN_READ, () =>
+    getDevicePushTokenAsync().then((token) => keyOf(token) ?? { failure: NO_TOKEN }),
+  ).then((read) => {
+    if (read === undefined) tokenRead = undefined;
+    else keyRead = read;
 
-      return keyRead;
-    },
-    (cause: unknown) => {
-      tokenRead = undefined;
-      console.error("The phone's push token could not be read.", cause);
-
-      return undefined;
-    },
-  );
+    return read ?? keyRead;
+  });
 
   return tokenRead;
 }
@@ -141,16 +144,14 @@ export function registeredPushDevice(acts: ActPortClient, key: PushDeviceKey): P
   if (registration?.token === key.token) return registration.done;
 
   const done = lastRegister
-    .then(() => acts[ACT_KIND.PUSH_DEVICE_REGISTER]({ ...key, bundleId }))
-    .then(
-      (answer) => {
-        if ("failure" in answer) registration = undefined;
-      },
-      (cause: unknown) => {
-        registration = undefined;
-        console.error("The phone was not registered for notifications.", cause);
-      },
-    );
+    .then(() =>
+      pushStep(PRODUCT_PUSH_STEP.REGISTER, () =>
+        acts[ACT_KIND.PUSH_DEVICE_REGISTER]({ ...key, bundleId }),
+      ),
+    )
+    .then((answer) => {
+      if (answer === undefined) registration = undefined;
+    });
 
   registration = { token: key.token, done };
   lastRegister = done;
@@ -181,10 +182,9 @@ export function unregisterPushDevice(acts: ActPortClient, fixture: boolean): Pro
 
     if (key === undefined) return undefined;
 
-    return acts[ACT_KIND.PUSH_DEVICE_UNREGISTER](key).then(
-      () => undefined,
-      (cause: unknown) => console.error("The phone was not unregistered.", cause),
-    );
+    return pushStep(PRODUCT_PUSH_STEP.UNREGISTER, () =>
+      acts[ACT_KIND.PUSH_DEVICE_UNREGISTER](key),
+    ).then(() => undefined);
   });
 
   lastRegister = done;

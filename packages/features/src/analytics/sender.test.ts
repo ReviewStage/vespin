@@ -300,10 +300,14 @@ it.effect(
 );
 
 it.effect(
-  "every batch says which version it came from, whether that build is packaged, and which app it is",
+  "every batch says which version it came from, whether that build is packaged, which app it is, and its machine",
   () =>
     Effect.gen(function* () {
-      const { sender, requests } = yield* sharingSender({ packaged: false });
+      const { sender, requests } = yield* sharingSender({
+        packaged: false,
+        machine: { os: "darwin", os_arch: "arm64" },
+      });
+
       sender.record(PRODUCT_EVENT.ACCOUNT_SIGN_IN, {});
       yield* sender.flush;
 
@@ -312,7 +316,39 @@ it.effect(
         app_version: APP_VERSION,
         packaged: false,
         platform: PRODUCT_PLATFORM.DESKTOP,
+        os: "darwin",
+        os_arch: "arm64",
       });
+    }),
+);
+
+it.effect(
+  "each count is posted for the workspace shown as it was recorded, or as it is sent where none was yet",
+  () =>
+    Effect.gen(function* () {
+      let shown: string | undefined;
+      const { sender, requests } = yield* sharingSender({ workspaceId: () => shown });
+
+      const posted = () =>
+        requests.map((request) => {
+          const { events, workspaceId } = JSON.parse(request.body ?? "{}");
+
+          return [workspaceId, events.map((event: { name: string }) => event.name)];
+        });
+
+      sender.record(PRODUCT_EVENT.ACCOUNT_SIGN_IN, {});
+      yield* sender.flush;
+      sender.record(PRODUCT_EVENT.APP_LAUNCH, { app_version: APP_VERSION });
+      shown = "workspace-1";
+      sender.record(PRODUCT_EVENT.ACCOUNT_SIGN_IN, {});
+      shown = "workspace-2";
+      sender.record(PRODUCT_EVENT.TAP_LAG, { lag_ms: 16 });
+      yield* sender.flush;
+      assert.deepEqual(posted(), [
+        [undefined, [PRODUCT_EVENT.ACCOUNT_SIGN_IN]],
+        ["workspace-2", [PRODUCT_EVENT.APP_LAUNCH, PRODUCT_EVENT.TAP_LAG]],
+        ["workspace-1", [PRODUCT_EVENT.ACCOUNT_SIGN_IN]],
+      ]);
     }),
 );
 
