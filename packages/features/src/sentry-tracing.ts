@@ -1,5 +1,6 @@
+import type { SendTrace } from "@repo/sync/send-trace";
 import type { TracesSamplerSamplingContext } from "@sentry/core";
-import { Context, Predicate } from "effect";
+import { Context, Layer, Predicate } from "effect";
 import { escapePattern } from "./text-escape.js";
 
 export const SENTRY_TRACES_SAMPLE_RATE = 0.1;
@@ -77,16 +78,6 @@ export function sentryTracesSampler({
 
 export const SENTRY_TRACE_PATTERN = /^([0-9a-f]{32})-([0-9a-f]{16})-([01])$/;
 
-export interface SendTrace {
-  readonly sentryTrace: string;
-  readonly baggage?: string | undefined;
-}
-
-export const SentSendTrace = Context.Reference<SendTrace | undefined>(
-  "@repo/features/SentSendTrace",
-  { defaultValue: () => undefined },
-);
-
 export function sendTraceHeaders(trace: SendTrace) {
   return {
     [SENTRY_TRACE_HEADER.TRACE]: trace.sentryTrace,
@@ -103,6 +94,62 @@ export function sendTraceOf(
   if (!Predicate.isString(sentryTrace)) return undefined;
 
   return { sentryTrace, ...(Predicate.isString(baggage) ? { baggage } : undefined) };
+}
+
+export const SENTRY_HOST_SPAN = {
+  ACT: "host.act",
+  ASK: "hosted.ask",
+} as const;
+
+type SentryHostSpan = (typeof SENTRY_HOST_SPAN)[keyof typeof SENTRY_HOST_SPAN];
+
+const SPAN_STATUS_ERROR = 2;
+
+interface SendSpan {
+  readonly trace: SendTrace;
+  readonly end: (failed: boolean) => void;
+}
+
+type StartSendSpan = (trace: SendTrace, name: SentryHostSpan) => SendSpan | undefined;
+
+export const SendSpans = Context.Reference<StartSendSpan>("@repo/features/SendSpans", {
+  defaultValue: () => () => undefined,
+});
+
+interface StartedSpan {
+  readonly setStatus: (status: { code: typeof SPAN_STATUS_ERROR }) => void;
+  readonly end: () => void;
+}
+
+export interface SendSpanSdk<Span extends StartedSpan> {
+  readonly continueTrace: <T>(
+    from: { sentryTrace: string; baggage: string | undefined },
+    callback: () => T,
+  ) => T;
+  readonly startInactiveSpan: (options: { name: string }) => Span;
+  readonly getTraceData: (options: { span: Span }) => {
+    readonly "sentry-trace"?: string;
+    readonly baggage?: string;
+  };
+}
+
+export function sentrySendSpansLayer<Span extends StartedSpan>(
+  sdk: SendSpanSdk<Span>,
+): Layer.Layer<never> {
+  return Layer.succeed(SendSpans, ({ sentryTrace, baggage }, name) => {
+    const span = sdk.continueTrace({ sentryTrace, baggage }, () => sdk.startInactiveSpan({ name }));
+    const trace = sendTraceOf(sdk.getTraceData({ span }));
+
+    if (trace === undefined) return undefined;
+
+    return {
+      trace,
+      end: (failed) => {
+        if (failed) span.setStatus({ code: SPAN_STATUS_ERROR });
+        span.end();
+      },
+    };
+  });
 }
 
 const SENTRY_LOOP_STALL_ATTRIBUTE = "main.loop_stall_ms";

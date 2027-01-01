@@ -20,6 +20,21 @@ export const ATTACHMENT_REFUSAL = {
   NO_ROOM: (name: string) => `${name} doesn't fit in the message.`,
 } as const;
 
+export const ATTACHMENT_REFUSAL_REASON = {
+  TOO_LARGE: "too_large",
+  UNREADABLE: "unreadable",
+  FULL: "full",
+  TOO_MUCH: "too_much",
+} as const;
+
+export type AttachmentRefusalReason =
+  (typeof ATTACHMENT_REFUSAL_REASON)[keyof typeof ATTACHMENT_REFUSAL_REASON];
+
+export interface AttachmentRefused {
+  readonly refusal: string;
+  readonly reason: AttachmentRefusalReason;
+}
+
 export interface AttachmentBounds<File extends MessageAttachment = AgentAttachment> {
   readonly most: number;
   readonly totalBytes: number;
@@ -30,6 +45,7 @@ export interface AttachmentBounds<File extends MessageAttachment = AgentAttachme
 export interface AttachmentsTaken<File extends MessageAttachment> {
   readonly attachments: readonly File[];
   readonly refusal: string | undefined;
+  readonly reason: AttachmentRefusalReason | undefined;
 }
 
 function requestBytesOf(file: MessageAttachment): number {
@@ -43,23 +59,29 @@ export function takeWithinBounds<File extends MessageAttachment>(
 ): AttachmentsTaken<File> {
   const attachments = [...held];
   let total = held.reduce((sum, each) => sum + requestBytesOf(each), 0);
-  let refusal: string | undefined;
+  let refused: AttachmentRefused | undefined;
 
   for (const file of adding) {
     if (attachments.length >= bounds.most) {
-      refusal ??= bounds.full;
+      refused ??= { refusal: bounds.full, reason: ATTACHMENT_REFUSAL_REASON.FULL };
       break;
     }
 
     const bytes = requestBytesOf(file);
 
     if (bounds.fileBytes !== undefined && bytes > bounds.fileBytes(file)) {
-      refusal ??= ATTACHMENT_REFUSAL.TOO_LARGE(file.name);
+      refused ??= {
+        refusal: ATTACHMENT_REFUSAL.TOO_LARGE(file.name),
+        reason: ATTACHMENT_REFUSAL_REASON.TOO_LARGE,
+      };
       continue;
     }
 
     if (total + bytes > bounds.totalBytes) {
-      refusal ??= ATTACHMENT_REFUSAL.TOO_MUCH;
+      refused ??= {
+        refusal: ATTACHMENT_REFUSAL.TOO_MUCH,
+        reason: ATTACHMENT_REFUSAL_REASON.TOO_MUCH,
+      };
       continue;
     }
 
@@ -67,5 +89,5 @@ export function takeWithinBounds<File extends MessageAttachment>(
     total += bytes;
   }
 
-  return { attachments, refusal };
+  return { attachments, refusal: refused?.refusal, reason: refused?.reason };
 }

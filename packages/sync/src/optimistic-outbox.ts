@@ -32,6 +32,7 @@ import {
   writeTiming,
 } from "./outbox-metrics.js";
 import { QUEUED_WRITE_REPLAYED_FOR_MS } from "./replay-age.js";
+import { SentSendTrace } from "./send-trace.js";
 import { SyncTelemetry, type SyncTelemetrySink } from "./telemetry.js";
 
 export const ROW_GONE: unique symbol = Symbol("the row is gone");
@@ -450,6 +451,7 @@ export function written<Row extends object, Change, Input, Answer>(
 
   return Effect.gen(function* () {
     const { reset } = queue;
+    const trace = restored === undefined ? yield* SentSendTrace : restored.trace;
     const key = restored?.key ?? (queue.options?.mintKey ?? uuidv7)();
     const departed = () => Deferred.isDoneUnsafe(reset);
 
@@ -660,9 +662,8 @@ export function written<Row extends object, Change, Input, Answer>(
           resending: timing.sending(true),
         });
 
-        const resumed = restored === undefined ? send : outbox?.resumed?.(restored, send);
-
-        return Effect.andThen(timing.sending(again), resumed ?? send).pipe(
+        return Effect.andThen(timing.sending(again), send).pipe(
+          Effect.provideService(SentSendTrace, trace),
           Effect.tap((answered) => ("refused" in answered ? Effect.void : timing.acked)),
         );
       });
