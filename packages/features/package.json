@@ -94,6 +94,7 @@
     "./settled-push-task": "./src/settled-push-task.js",
     "./shown-failure": "./src/shown-failure.js",
     "./picture-failure": "./src/picture-failure.js",
+    "./playback-health": "./src/playback-health.js",
     "./held-reminder-model": "./src/held-reminder-model.js",
     "./shown-replies-model": "./src/shown-replies-model.js",
     "./list-read-model": "./src/list-read-model.js",

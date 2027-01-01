@@ -10,6 +10,7 @@ import {
   KeyHeardContext,
   LinkedMessagesProvider,
   LinkStandingsProvider,
+  PlaybackToldContext,
   RowPickContext,
   useColors,
   WindowDimensionsProvider,
@@ -32,6 +33,7 @@ import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
 import { FacesLostCounted } from "../picture-lost.js";
 import { ListAsideKeeper, useListStandsAside } from "../place-standing.js";
+import { usePlaybackTold } from "../playback-told.js";
 import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
@@ -203,19 +205,21 @@ function KeptScreens() {
           <ChipNamesProvider useNames={useChipNames}>
             <LinkedMessagesProvider useLinked={useLinkedMessage}>
               <RowPickContext value={notePick}>
-                <KeyHeardContext value={noteKey}>
-                  <FocusHeardContext value={noteFieldFocus}>
-                    <EmojiTones>
-                      <MentionSourceProvider>
-                        <AgentListProvider>
-                          <InboxFeedProvider>
-                            <AppFrame />
-                          </InboxFeedProvider>
-                        </AgentListProvider>
-                      </MentionSourceProvider>
-                    </EmojiTones>
-                  </FocusHeardContext>
-                </KeyHeardContext>
+                <PlaybackToldContext value={usePlaybackTold()}>
+                  <KeyHeardContext value={noteKey}>
+                    <FocusHeardContext value={noteFieldFocus}>
+                      <EmojiTones>
+                        <MentionSourceProvider>
+                          <AgentListProvider>
+                            <InboxFeedProvider>
+                              <AppFrame />
+                            </InboxFeedProvider>
+                          </AgentListProvider>
+                        </MentionSourceProvider>
+                      </EmojiTones>
+                    </FocusHeardContext>
+                  </KeyHeardContext>
+                </PlaybackToldContext>
               </RowPickContext>
             </LinkedMessagesProvider>
           </ChipNamesProvider>

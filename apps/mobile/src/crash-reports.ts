@@ -82,6 +82,7 @@ import type { NetworkContext } from "./network-context.js";
 import type { NetworkCrumb } from "./network-transitions.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
+import { playbackReporter } from "./playback-reports.js";
 import type { PushOpenEnd } from "./push-open.js";
 import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
@@ -653,6 +654,8 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
     },
   });
 }
+
+export const reportPlayback = playbackReporter({ addBreadcrumb, captureException });
 
 export const sentryMetrics: SyncTelemetrySink = sentryTelemetry(metrics);
 
