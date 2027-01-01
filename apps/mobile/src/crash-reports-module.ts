@@ -13,7 +13,3 @@ declare class CrashReportsModule extends NativeModule {
 }
 
 export const crashReportsModule = requireNativeModule<CrashReportsModule>("CrashReports");
-
-export function nativeLaunchTimes(): NativeLaunchTimes {
-  return crashReportsModule.launchTimes?.() ?? {};
-}

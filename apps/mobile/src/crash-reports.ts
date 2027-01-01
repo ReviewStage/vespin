@@ -60,7 +60,7 @@ import { Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
-import { crashReportsModule, nativeLaunchTimes } from "./crash-reports-module.js";
+import { crashReportsModule } from "./crash-reports-module.js";
 import type { DroppedPushCrumb } from "./dropped-pushes.js";
 import type { KeychainOperation } from "./host/keychain-step.js";
 import {
@@ -358,7 +358,7 @@ export function finishLaunchTrace(
       }).end((startedAt + ms) / 1000);
     }
 
-    for (const { name, from, to } of launchStages(nativeLaunchTimes())) {
+    for (const { name, from, to } of launchStages(crashReportsModule)) {
       startInactiveSpan({
         parentSpan: extension,
         op: LAUNCH_STAGE_OP,

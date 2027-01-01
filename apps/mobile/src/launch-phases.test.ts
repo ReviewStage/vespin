@@ -3,6 +3,7 @@ import {
   LAUNCH_PHASE,
   launchPhaseReached,
   launchStages,
+  type NativeLaunchTimes,
   nativeLaunchMs,
   noteLaunchPhaseAt,
 } from "./launch-phases.js";
@@ -42,18 +43,20 @@ describe("the launch's stages", () => {
     noteLaunchPhaseAt(LAUNCH_PHASE.EVALUATED, 300);
   }
 
+  const stagesOf = (times: NativeLaunchTimes) => launchStages({ launchTimes: () => times });
+
   afterEach(() => vi.unstubAllGlobals());
 
   it("meet end to end on a cold launch", () => {
     bundleRan();
-    expect(launchStages(COLD)).toEqual([PRE_MAIN, NATIVE_INIT, JS_LOAD, JS_EVAL]);
+    expect(stagesOf(COLD)).toEqual([PRE_MAIN, NATIVE_INIT, JS_LOAD, JS_EVAL]);
   });
 
   it("leave out pre-main where iOS warmed the process, or the clock was set, before main", () => {
     bundleRan();
 
     for (const preMainMs of [20_000, 3_600_000, -3_600_000]) {
-      expect(launchStages({ ...COLD, preMainMs })).toEqual([NATIVE_INIT, JS_LOAD, JS_EVAL]);
+      expect(stagesOf({ ...COLD, preMainMs })).toEqual([NATIVE_INIT, JS_LOAD, JS_EVAL]);
     }
   });
 
@@ -61,20 +64,25 @@ describe("the launch's stages", () => {
     const { preMainMs, mainAt, finishedLaunchingAt } = COLD;
 
     bundleRan();
-    expect(launchStages({ mainAt, finishedLaunchingAt })).toEqual([NATIVE_INIT, JS_LOAD, JS_EVAL]);
-    expect(launchStages({ preMainMs, finishedLaunchingAt })).toEqual([JS_LOAD, JS_EVAL]);
-    expect(launchStages({ preMainMs, mainAt })).toEqual([PRE_MAIN, JS_EVAL]);
+    expect(stagesOf({ mainAt, finishedLaunchingAt })).toEqual([NATIVE_INIT, JS_LOAD, JS_EVAL]);
+    expect(stagesOf({ preMainMs, finishedLaunchingAt })).toEqual([JS_LOAD, JS_EVAL]);
+    expect(stagesOf({ preMainMs, mainAt })).toEqual([PRE_MAIN, JS_EVAL]);
+    expect(stagesOf({})).toEqual([JS_EVAL]);
+  });
+
+  it("are the bundle's alone in an app built before it told its native times", () => {
+    bundleRan();
     expect(launchStages({})).toEqual([JS_EVAL]);
   });
 
   it("leave out a stage whose ends are out of order", () => {
     bundleRan();
-    expect(launchStages({ ...COLD, finishedLaunchingAt: 49_400 })).toEqual([
+    expect(stagesOf({ ...COLD, finishedLaunchingAt: 49_400 })).toEqual([
       PRE_MAIN,
       { ...JS_LOAD, from: -600 },
       JS_EVAL,
     ]);
-    expect(launchStages({ ...COLD, finishedLaunchingAt: 50_010 })).toEqual([
+    expect(stagesOf({ ...COLD, finishedLaunchingAt: 50_010 })).toEqual([
       PRE_MAIN,
       { ...NATIVE_INIT, to: 10 },
       JS_EVAL,
@@ -83,11 +91,11 @@ describe("the launch's stages", () => {
 
   it("leave out the wait between a launch and a bundle reloaded long after it", () => {
     bundleRan(COLD.finishedLaunchingAt + 3_600_000);
-    expect(launchStages(COLD).map(({ name }) => name)).toEqual(["preMain", "nativeInit", "jsEval"]);
+    expect(stagesOf(COLD).map(({ name }) => name)).toEqual(["preMain", "nativeInit", "jsEval"]);
   });
 
   it("are none where React Native does not say when the bundle ran", () => {
     bundleRan(null);
-    expect(launchStages(COLD)).toEqual([]);
+    expect(stagesOf(COLD)).toEqual([]);
   });
 });

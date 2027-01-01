@@ -45,6 +45,10 @@ export interface NativeLaunchTimes {
   readonly finishedLaunchingAt?: number;
 }
 
+interface LaunchTimesSource {
+  launchTimes?(): NativeLaunchTimes;
+}
+
 export interface LaunchStage {
   readonly name: (typeof LAUNCH_STAGE)[keyof typeof LAUNCH_STAGE];
   readonly from: number;
@@ -151,12 +155,12 @@ export function launchPhaseMs(phase: LaunchPhase): number | undefined {
   return reached.get(phase);
 }
 
-export function launchStages(native: NativeLaunchTimes): readonly LaunchStage[] {
+export function launchStages(native: LaunchTimesSource): readonly LaunchStage[] {
   const ranAt = bundleRanAt();
 
   if (ranAt === undefined) return [];
 
-  const { preMainMs, mainAt, finishedLaunchingAt } = native;
+  const { preMainMs, mainAt, finishedLaunchingAt } = native.launchTimes?.() ?? {};
   const main = mainAt === undefined ? undefined : mainAt - ranAt;
   const finished = finishedLaunchingAt === undefined ? undefined : finishedLaunchingAt - ranAt;
   const began = main === undefined || preMainMs === undefined ? undefined : main - preMainMs;
