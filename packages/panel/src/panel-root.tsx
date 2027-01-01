@@ -1,10 +1,19 @@
+import { PRODUCT_SURFACE, PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import { CloseKeysContext } from "@repo/ui";
 import { ErrorBoundary, RELOAD_ROOM } from "@repo/ui/error-boundary";
 import type { ReactNode } from "react";
+import { appPlatform } from "./app-platform.js";
 import { PanelHostData } from "./host-data.js";
 import { queryClient } from "./query-client.js";
+
+function recordFailedChanged(failed: boolean): void {
+  appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.APP_ERROR_BOUNDARY, {
+    surface: PRODUCT_SURFACE.PANEL,
+    recovered: !failed,
+  });
+}
 
 export function PanelRoot({
   failure,
@@ -18,7 +27,12 @@ export function PanelRoot({
   children: ReactNode;
 }) {
   return (
-    <ErrorBoundary failure={failure} room={RELOAD_ROOM.WINDOW} onReload={onReload}>
+    <ErrorBoundary
+      failure={failure}
+      room={RELOAD_ROOM.WINDOW}
+      onReload={onReload}
+      onFailedChanged={recordFailedChanged}
+    >
       <PanelHostData client={queryClient} taskList={taskList}>
         <CloseKeysContext value={commandKeys(APP_COMMAND.CLOSE_TAB)}>{children}</CloseKeysContext>
       </PanelHostData>

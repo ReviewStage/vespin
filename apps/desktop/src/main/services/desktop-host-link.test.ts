@@ -31,6 +31,7 @@ const running = Effect.fnUntraced(function* (
   const lines: number[] = [];
   const heard: Parameters<HostAnswers["shell"]>[0][] = [];
   const seen = { lost: 0, restarted: 0, gaveUp: 0, stopped: 0 };
+  const settled: { readonly recovered: boolean; readonly opened: number }[] = [];
   let runs = 0;
   let microphone: string = MICROPHONE_STATUS.NOT_DETERMINED;
 
@@ -95,6 +96,7 @@ const running = Effect.fnUntraced(function* (
 
       if (quitsWhenLost) void Effect.runPromise(link.stop);
     },
+    onLossSettled: (recovered) => void settled.push({ recovered, opened: opened.length }),
     onRestarted: () => {
       seen.restarted += 1;
     },
@@ -113,6 +115,7 @@ const running = Effect.fnUntraced(function* (
       link.onceStood((post) => post({ kind: HOST_POST.LINE, window: {} as never }, []));
     },
     seen,
+    settled,
     crash: () => exits.at(-1)?.(9),
     grant: () => {
       microphone = MICROPHONE_STATUS.GRANTED;
@@ -122,11 +125,12 @@ const running = Effect.fnUntraced(function* (
 
 it.live("opens a new host with the shell as it stands when the host goes", () =>
   Effect.gen(function* () {
-    const { link, opened, heard, seen, crash, grant } = yield* running(() => true);
+    const { link, opened, heard, seen, settled, crash, grant } = yield* running(() => true);
     yield* link.stood;
     grant();
     crash();
     yield* Effect.promise(() => vi.waitFor(() => expect(seen.restarted).toBe(1)));
+    expect(settled).toEqual([{ recovered: true, opened: 2 }]);
     expect(opened.map(({ shell }) => shell.audio.microphoneStatus)).toEqual([
       MICROPHONE_STATUS.NOT_DETERMINED,
       MICROPHONE_STATUS.GRANTED,
@@ -138,13 +142,15 @@ it.live("opens a new host with the shell as it stands when the host goes", () =>
 
 it.live("asks after the third restart fails, and opens again when told to", () =>
   Effect.gen(function* () {
-    const { link, opened, seen, crash } = yield* running((nth) => nth === 1 || nth > 4);
+    const { link, opened, seen, settled, crash } = yield* running((nth) => nth === 1 || nth > 5);
     yield* link.stood;
     crash();
     yield* Effect.promise(() => vi.waitFor(() => expect(seen.gaveUp).toBe(1)));
     expect(opened.length).toBe(4);
+    expect(settled).toEqual([]);
     link.restart();
     yield* Effect.promise(() => vi.waitFor(() => expect(seen.restarted).toBe(1)));
+    expect(settled).toEqual([{ recovered: false, opened: 6 }]);
   }).pipe(Effect.scoped),
 );
 
@@ -159,8 +165,12 @@ it.live("fails the launch when the first host does not stand", () =>
 
 it.live("launches with the host main runs itself when its own process does not stand", () =>
   Effect.gen(function* () {
-    const { link, opened, seen } = yield* running((nth) => nth === 2, { recovers: true });
+    const { link, opened, seen, settled } = yield* running((nth) => nth === 2, {
+      recovers: true,
+    });
+
     yield* link.stood;
+    expect(settled).toEqual([{ recovered: true, opened: 2 }]);
     expect(opened.length).toBe(2);
     expect(seen).toMatchObject({ lost: 1, restarted: 0, gaveUp: 0 });
   }).pipe(Effect.scoped),

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
+import { PRODUCT_EVENT } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateDelivery } from "@repo/host/app-state";
@@ -13,6 +14,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { PanelRoot } from "./panel-root.js";
 import { queryClient } from "./query-client.js";
 import { fakeActPort, fakeAppBridge } from "./testing/app-bridge.js";
+import { fakeAppPlatform } from "./testing/app-platform.js";
 import { signedInAs } from "./testing/app-state.js";
 import { liveStreams } from "./testing/live-streams.js";
 import { followAppState } from "./use-app-state.js";
@@ -31,11 +33,14 @@ const suggestionQuery = agentSuggestionQuery(AGENT_ID);
 
 let root: Root | undefined;
 let stopFollowing: (() => void) | undefined;
+let uninstallPlatform: (() => void) | undefined;
 
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   stopFollowing?.();
+  uninstallPlatform?.();
+  uninstallPlatform = undefined;
   queryClient.clear();
 });
 
@@ -146,4 +151,55 @@ test("a panel whose first document never arrived still draws", () => {
   );
 
   expect(container.textContent).toBe("Drawn");
+});
+
+test("a panel that fails is counted, and counted as recovered only once Reload draws it again", () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const counted: unknown[] = [];
+  uninstallPlatform = fakeAppPlatform({
+    recordSurfaceEvent: (name, properties) => void counted.push({ name, properties }),
+  });
+  fakeAppBridge({});
+  const following = followAppState(queryClient);
+  stopFollowing = following.stop;
+  const container = document.createElement("div");
+  let broken = true;
+
+  function Surface(): string {
+    if (broken) throw new Error("/Users/dana/secret.ts could not be read");
+
+    return "Drawn";
+  }
+
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      createElement(PanelRoot, {
+        failure: "The panel failed.",
+        onReload: () => undefined,
+        taskList: following.taskList,
+        children: createElement(Surface),
+      }),
+    ),
+  );
+
+  const failed = {
+    name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
+    properties: { surface: "panel", recovered: false },
+  };
+
+  const reload = () => act(() => container.querySelector("button")?.click());
+  expect(counted).toEqual([failed]);
+
+  reload();
+  expect(counted).toEqual([failed, failed]);
+
+  broken = false;
+  reload();
+  expect(container.textContent).toBe("Drawn");
+  expect(counted).toEqual([
+    failed,
+    failed,
+    { ...failed, properties: { surface: "panel", recovered: true } },
+  ]);
 });
