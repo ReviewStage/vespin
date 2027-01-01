@@ -36,10 +36,9 @@ describe.each([
 ])("a Performance Manager named Alex, with the flag $flag", ({ personal, shown }) => {
   const names = managerNames(personal);
 
-  it(`shows as ${shown} on its rows, its Inbox threads, and in its greeting`, () => {
+  it(`shows as ${shown} on its rows and its Inbox threads`, () => {
     expect(names.nameOf(MANAGER)).toBe(shown);
     expect(names.holderNameOf(HOLDER)).toBe(shown);
-    expect(names.greetingOf(MANAGER)).toMatch(`Hi, I'm ${shown}, a Manager.`);
   });
 
   it("is found by its title, and by its personal name only where that is shown", () => {

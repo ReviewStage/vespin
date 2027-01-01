@@ -24,7 +24,6 @@ import {
 import { automationRun } from "@repo/features/model-label";
 import { toolPartName } from "@repo/wire/ui-messages";
 import { Effect, Predicate } from "effect";
-import { logStoreFailure } from "../http/store-failure.js";
 import { CODER_TOOL_SET, RETIRED_CODER_TOOL } from "./coder-host/tool-set.js";
 import { heardSlackTeammate, SLACK_TEAMMATE } from "./slack-teammate-turn.js";
 
@@ -271,11 +270,4 @@ export function pinProvenance(
 
     return { refusal: member ? undefined : PIN_PROVENANCE_REFUSAL.NOT_MEMBER, source };
   });
-}
-
-export function recallSource(agent: Agent): Effect.Effect<MemorySource, never, DatabaseServices> {
-  return Effect.catch(
-    Effect.map(turnUnderWay(agent), (turn) => sourceOf(agent, turn)),
-    (failure) => Effect.as(logStoreFailure(failure), { agentId: agent.id, messageId: null }),
-  );
 }

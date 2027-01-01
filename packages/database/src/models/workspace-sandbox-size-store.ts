@@ -1,44 +1,52 @@
 import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import type { ManagedWorkspaceDatabase } from "../core/scoped-db.js";
-import { workspaceSandboxSize as size } from "../schemas/workspace-sandbox-size.js";
+import { jsonMerged, OrganizationSettingsSchema } from "../preferences-json.js";
+import { organization } from "../schemas/auth.js";
 
 type SizeEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const VcpusSchema = Schema.Literals(SANDBOX_VCPU_SIZES);
+const STORED_VCPUS = sql`${organization.settings} #> '{sandboxSize,vcpus}'`;
 
-const findVcpus = SqlSchema.findOneOption({
+const VCPU_SIZES = sql.raw(SANDBOX_VCPU_SIZES.map((vcpus) => `'${vcpus}'::jsonb`).join(", "));
+
+export const CHOSEN_SANDBOX_VCPUS = sql<SandboxVcpus | null>`case when ${STORED_VCPUS} in (${VCPU_SIZES}) then (${STORED_VCPUS})::integer end`;
+
+const findSettings = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ vcpus: VcpusSchema }),
+  Result: Schema.Struct({ settings: OrganizationSettingsSchema }),
   execute: (organizationId) =>
     Database.use((db) =>
-      db.select({ vcpus: size.vcpus }).from(size).where(eq(size.organizationId, organizationId)),
+      db
+        .select({ settings: organization.settings })
+        .from(organization)
+        .where(eq(organization.id, organizationId)),
     ),
 });
 
-const findAllVcpus = SqlSchema.findAll({
+const findAllSettings = SqlSchema.findAll({
   Request: Schema.Array(Schema.String),
-  Result: Schema.Struct({ organizationId: Schema.String, vcpus: VcpusSchema }),
+  Result: Schema.Struct({ organizationId: Schema.String, settings: OrganizationSettingsSchema }),
   execute: (organizationIds) =>
     Database.use((db) =>
       db
-        .select({ organizationId: size.organizationId, vcpus: size.vcpus })
-        .from(size)
-        .where(inArray(size.organizationId, [...organizationIds])),
+        .select({ organizationId: organization.id, settings: organization.settings })
+        .from(organization)
+        .where(inArray(organization.id, [...organizationIds])),
     ),
 });
 
-const upsertVcpus = SqlSchema.void({
-  Request: Schema.Struct({ organizationId: Schema.String, vcpus: VcpusSchema, now: Schema.Date }),
-  execute: ({ organizationId, vcpus, now }) =>
+const mergeSettings = SqlSchema.void({
+  Request: Schema.Struct({ organizationId: Schema.String, settings: OrganizationSettingsSchema }),
+  execute: ({ organizationId, settings }) =>
     Database.use((db) =>
       db
-        .insert(size)
-        .values({ organizationId, vcpus, updatedAt: now })
-        .onConflictDoUpdate({ target: size.organizationId, set: { vcpus, updatedAt: now } }),
+        .update(organization)
+        .set({ settings: jsonMerged(organization.settings, [], settings) })
+        .where(eq(organization.id, organizationId)),
     ),
 });
 
@@ -47,8 +55,11 @@ export function readWorkspaceSandboxVcpus(
   unchosen: SandboxVcpus,
 ): SizeEffect<SandboxVcpus> {
   return Effect.map(
-    findVcpus(organizationId),
-    Option.match({ onNone: () => unchosen, onSome: (row) => row.vcpus }),
+    findSettings(organizationId),
+    Option.match({
+      onNone: () => unchosen,
+      onSome: ({ settings }) => settings.sandboxSize?.vcpus ?? unchosen,
+    }),
   );
 }
 
@@ -58,8 +69,10 @@ export function workspaceSandboxVcpusOf(
 ): SizeEffect<(organizationId: string) => SandboxVcpus> {
   if (organizationIds.length === 0) return Effect.succeed(() => unchosen);
 
-  return Effect.map(findAllVcpus([...new Set(organizationIds)]), (rows) => {
-    const chosen = new Map(rows.map((row) => [row.organizationId, row.vcpus]));
+  return Effect.map(findAllSettings([...new Set(organizationIds)]), (rows) => {
+    const chosen = new Map(
+      rows.map((row) => [row.organizationId, row.settings.sandboxSize?.vcpus]),
+    );
 
     return (organizationId) => chosen.get(organizationId) ?? unchosen;
   });
@@ -70,5 +83,8 @@ export function setWorkspaceSandboxVcpus(
   vcpus: SandboxVcpus,
   now: Date,
 ): SizeEffect<void> {
-  return upsertVcpus({ organizationId: db.workspace.id, vcpus, now });
+  return mergeSettings({
+    organizationId: db.workspace.id,
+    settings: { sandboxSize: { vcpus, updatedAt: now } },
+  });
 }

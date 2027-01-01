@@ -1,5 +1,6 @@
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
 import {
   PULL_REQUEST_IDENTITY,
@@ -16,13 +17,10 @@ import { utcDayKey } from "@repo/database/models/quota";
 import { agentPullRequest } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
-import { member, organization, session } from "@repo/database/schemas/auth";
+import { member, organization, session, user } from "@repo/database/schemas/auth";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { integrationConnection } from "@repo/database/schemas/integration";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { accountPreference } from "@repo/database/schemas/preferences";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import type { AdminMetricsWindow } from "@repo/features/admin-wire";
@@ -144,7 +142,7 @@ const AGENT_COLUMNS = {
   contextWindow: agentTable.contextWindow,
   pullRequestState: PULL_REQUEST_STATE_OF,
   brief: AGENT_BRIEF_OF_ROW,
-  boot: agentBootTable.phase,
+  boot: AGENT_BOOT.PHASE,
 };
 
 const findAgents = SqlSchema.findAll({
@@ -159,7 +157,6 @@ const findAgents = SqlSchema.findAll({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             eq(agentTable.userId, request.userId),
@@ -198,7 +195,7 @@ const findMemberships = SqlSchema.findAll({
     personal: Schema.Boolean,
   }),
   execute: (userId) => {
-    const personal = sql<boolean>`bool_or(${isNotNull(personalWorkspace.userId)})`;
+    const personal = sql<boolean>`bool_or(${organization.personalUserId} is not distinct from ${member.userId})`;
 
     return Database.use((db) =>
       db
@@ -212,13 +209,6 @@ const findMemberships = SqlSchema.findAll({
         .from(member)
         .innerJoin(organization, eq(organization.id, member.organizationId))
         .innerJoin(fellow, eq(fellow.organizationId, member.organizationId))
-        .leftJoin(
-          personalWorkspace,
-          and(
-            eq(personalWorkspace.organizationId, member.organizationId),
-            eq(personalWorkspace.userId, member.userId),
-          ),
-        )
         .where(eq(member.userId, userId))
         .groupBy(member.id, member.organizationId, organization.name, member.role, member.createdAt)
         .orderBy(asc(member.createdAt), asc(member.organizationId)),
@@ -311,13 +301,13 @@ const findDefaults = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          model: accountPreference.agentModel,
-          effort: accountPreference.agentEffort,
-          contextWindow: accountPreference.agentContextWindow,
-          experiments: accountPreference.experiments,
+          model: sql`${user.preferences} ->> 'agentModel'`,
+          effort: sql`${user.preferences} ->> 'agentEffort'`,
+          contextWindow: sql`${user.preferences} ->> 'agentContextWindow'`,
+          experiments: sql`${user.preferences} -> 'experiments'`,
         })
-        .from(accountPreference)
-        .where(eq(accountPreference.userId, userId)),
+        .from(user)
+        .where(eq(user.id, userId)),
     ),
 });
 

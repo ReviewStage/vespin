@@ -52,6 +52,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { AUTOMATION_RUN_STANDING } from "@repo/features/automation-list-model";
+import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ConnectAgent } from "@repo/features/write-via";
@@ -71,7 +72,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace, softTopEdge } from "./interactions.js";
+import { keepsPlace, type OpensOn, opensOnRow, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
@@ -89,6 +90,7 @@ import {
   ConnectAppMark,
   FailedMark,
   HarnessMark,
+  IntegrationMark,
   MANAGER_FACE_SEAT,
   MachineMark,
   ManagerFace,
@@ -285,11 +287,13 @@ export function SettingsForm({
   clear = false,
   spacing = FORM_SPACING.REGULAR,
   unfolded = false,
+  opensOn,
   children,
 }: {
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
   readonly unfolded?: boolean | undefined;
+  readonly opensOn?: OpensOn | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -310,6 +314,7 @@ export function SettingsForm({
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
         softTopEdge(),
         keepsPlace(),
+        ...(opensOn === undefined ? [] : [opensOnRow(opensOn)]),
         ...(reduceMotion ? [] : [animation(Animation.default, unfolded)]),
       ]}
     >
@@ -470,13 +475,23 @@ type PushRowProps = {
   readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly symbol?: Glyph | undefined;
+  readonly provider?: IntegrationProvider | undefined;
   readonly detail?: string | undefined;
   readonly goes: PushRowGoes;
   readonly onPress: () => void;
   readonly testId?: string | undefined;
 };
 
-export function PushRow({ ground, label, symbol, detail, goes, onPress, testId }: PushRowProps) {
+export function PushRow({
+  ground,
+  label,
+  symbol,
+  provider,
+  detail,
+  goes,
+  onPress,
+  testId,
+}: PushRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
@@ -486,7 +501,11 @@ export function PushRow({ ground, label, symbol, detail, goes, onPress, testId }
         spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
       >
-        {symbol === undefined ? null : (
+        {provider !== undefined ? (
+          <RowLead>
+            <IntegrationMark provider={provider} size={leadSize} ink={colors.TEXT_MUTED} />
+          </RowLead>
+        ) : symbol === undefined ? null : (
           <RowLead>
             <Image {...glyphImage(symbol)} size={leadSize} color={colors.TEXT_MUTED} />
           </RowLead>

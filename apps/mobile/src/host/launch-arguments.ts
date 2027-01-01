@@ -29,6 +29,7 @@ const LAUNCH_ARGUMENT = {
   MACHINE_CHIPS: "machineChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
+  ARRANGED_SIDEBAR: "arrangedSidebar",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   OFFLINE: "offline",
@@ -45,6 +46,7 @@ const LAUNCH_ARGUMENT = {
   SHARE_TO: "shareTo",
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
+  MEDIA_COMMENTS: "mediaComments",
   FLAG: "flag",
   MANAGER_PHOTO: "managerPhoto",
 } as const;
@@ -90,6 +92,7 @@ export interface FixtureScenario {
   readonly setupOwed: boolean;
   readonly emptyTasks: boolean;
   readonly noChiefOfStaff: boolean;
+  readonly arrangedSidebar: boolean;
   readonly dueReminder: boolean;
   readonly pullRequestChips: boolean;
   readonly machineChips: boolean;
@@ -228,6 +231,14 @@ export function launchBusyRender(): number | undefined {
   return launchFixtureProfile() !== undefined && Number.isInteger(ms) && ms > 0 ? ms : undefined;
 }
 
+export function launchMediaComments(): number | undefined {
+  if (launchFixtureProfile() === undefined) return undefined;
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.MEDIA_COMMENTS];
+  const count = Predicate.isString(named) && named !== "" ? Number(named) : named;
+
+  return Predicate.isNumber(count) && Number.isInteger(count) && count >= 0 ? count : undefined;
+}
+
 export function launchPillField(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
@@ -291,6 +302,7 @@ export function launchFixtureScenario(): FixtureScenario {
     setupOwed: launchSaysTrue(LAUNCH_ARGUMENT.SETUP_OWED),
     emptyTasks: launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS),
     noChiefOfStaff: launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF),
+    arrangedSidebar: launchSaysTrue(LAUNCH_ARGUMENT.ARRANGED_SIDEBAR),
     dueReminder: launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER),
     pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
     machineChips: launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_CHIPS),

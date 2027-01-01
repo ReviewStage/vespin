@@ -1,18 +1,20 @@
 import type { DraftCopy } from "@repo/features/draft-text";
-import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { dayAndTimeText } from "@repo/features/time-format";
 import { SymbolView } from "expo-symbols";
 import {
   createContext,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { useBoldText, useScaledSize } from "./accessibility.js";
+import { StyleSheet, View } from "react-native";
+import { useScaledSize } from "./accessibility.js";
 import type { TitleMark } from "./bar-title-model.js";
 import { useOverChatBackground } from "./chat-background.js";
 import { ContextMenu } from "./context-menu.js";
@@ -28,32 +30,38 @@ import {
   keepActs,
 } from "./keep-model.js";
 import { LongPressMenu } from "./long-press-menu.js";
-import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
 import { MenuButton } from "./menu-button.js";
-import { NativeText as Text } from "./native-text.js";
-import { OwnPresses, Press } from "./press.js";
-import { useRecycledRowState } from "./recycled-row.js";
+import { MessageBar } from "./message-bar.js";
+import { COPY_MESSAGE } from "./message-bar-model.js";
+import { Press } from "./press.js";
+import { useRecycledRow } from "./recycled-row.js";
 import {
   filledGroups,
   type LongPressGroup,
   ROW_ACTION_TONE,
   type RowAction,
 } from "./row-menu-model.js";
-import { NativeSelectableWords } from "./selectable-words-native.js";
+import {
+  type ListedPicture,
+  NO_PLACE,
+  originWords,
+  type PictureOrigin,
+  type PicturePlace,
+  type ThreadMediaRow,
+  threadPictures,
+  VIEWED_KIND,
+  type ViewedKind,
+  type ViewedPicture,
+} from "./thread-media-model.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
-import { LINE_HEIGHT_SCALE, TEXT_FONT } from "./tokens/type.js";
 import { type UndeliveredLine, undeliveredMenu } from "./undelivered-menu-model.js";
 
-const REGULAR_WEIGHT = 400;
-const BOLD_TEXT_WEIGHT = 500;
-
-const COPY_MESSAGE = "Copy message";
+export { type PictureOrigin, VIEWED_KIND, type ViewedPicture } from "./thread-media-model.js";
 
 const styles = StyleSheet.create({
   host: { alignSelf: "stretch" },
   hugs: { alignSelf: "flex-start" },
-  unseen: { opacity: 0 },
   acts: { flexDirection: "row" },
   act: { width: PRESS_SIZE, height: PRESS_SIZE, alignItems: "center", justifyContent: "center" },
 });
@@ -63,35 +71,6 @@ export interface HeldAct {
   readonly symbol: Glyph;
   readonly destructive?: boolean | undefined;
   readonly onPress: () => void;
-}
-
-interface PicturePlace {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-export const VIEWED_KIND = { PICTURE: "picture", VIDEO: "video" } as const;
-
-type ViewedKind = (typeof VIEWED_KIND)[keyof typeof VIEWED_KIND];
-
-export interface ViewedPicture {
-  readonly kind: ViewedKind;
-  readonly source: string;
-  readonly headers: Readonly<Record<string, string>> | undefined;
-  readonly title: string;
-  readonly subtitle: string | undefined;
-  readonly caption: string | undefined;
-  readonly mark?: TitleMark | undefined;
-  readonly startSeconds?: number | undefined;
-  readonly place: PicturePlace;
-}
-
-export interface PictureOrigin {
-  readonly by?: string | undefined;
-  readonly at?: number | undefined;
-  readonly mark?: TitleMark | undefined;
 }
 
 export interface Keeping {
@@ -120,15 +99,17 @@ export interface ThumbnailRef {
 }
 
 interface SetMember {
-  readonly picture: Omit<ViewedPicture, "place">;
+  readonly row: string | undefined;
+  readonly picture: ListedPicture;
   readonly drawn: ThumbnailRef;
 }
 
-const SetDoor = createContext<Set<SetMember> | undefined>(undefined);
+interface PictureSetHeld {
+  readonly members: Set<SetMember>;
+  readonly rows?: RefObject<() => readonly ThreadMediaRow[]> | undefined;
+}
 
-const SelectingDoor = createContext<
-  { readonly words: string; readonly done: () => void } | undefined
->(undefined);
+const SetDoor = createContext<PictureSetHeld | undefined>(undefined);
 
 export function KeepingProvider({
   keeping,
@@ -189,9 +170,27 @@ export function usePictureOrigin(): PictureOrigin | undefined {
 }
 
 function OwnPictureSet({ children }: { readonly children: ReactNode }) {
-  const [members] = useState(() => new Set<SetMember>());
+  const [set] = useState((): PictureSetHeld => ({ members: new Set() }));
 
-  return <SetDoor value={members}>{children}</SetDoor>;
+  return <SetDoor value={set}>{children}</SetDoor>;
+}
+
+export function ThreadPicturesProvider({
+  rows,
+  children,
+}: {
+  readonly rows: () => readonly ThreadMediaRow[];
+  readonly children: ReactNode;
+}) {
+  const rowsNow = useRef(rows);
+
+  useLayoutEffect(() => {
+    rowsNow.current = rows;
+  }, [rows]);
+
+  const [set] = useState((): PictureSetHeld => ({ members: new Set(), rows: rowsNow }));
+
+  return <SetDoor value={set}>{children}</SetDoor>;
 }
 
 export function PictureSetProvider({
@@ -203,7 +202,9 @@ export function PictureSetProvider({
 }) {
   const outer = useContext(SetDoor);
 
-  return outer === undefined || apart ? <OwnPictureSet>{children}</OwnPictureSet> : children;
+  const own = outer === undefined || (apart && outer.rows === undefined);
+
+  return own ? <OwnPictureSet>{children}</OwnPictureSet> : children;
 }
 
 function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
@@ -223,26 +224,25 @@ function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
 async function viewAmong(
   keeping: Keeping,
   members: readonly SetMember[],
+  rows: readonly ThreadMediaRow[] | undefined,
   pressed: SetMember,
   startSeconds: number | undefined,
 ): Promise<void> {
-  const placed = await Promise.all(
-    members.map(async (member) => ({ member, place: await placeOf(member.drawn) })),
+  const measured = await Promise.all(
+    members.map(async (member) => ({ ...member, place: await placeOf(member.drawn) })),
   );
 
-  const inOrder = placed
-    .filter((each) => each.place !== undefined || each.member === pressed)
-    .map((each) => ({ ...each, place: each.place ?? { x: 0, y: 0, width: 0, height: 0 } }))
-    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x);
-
-  keeping.view(
-    inOrder.map(({ member, place }) => ({
-      ...member.picture,
-      startSeconds: member === pressed ? startSeconds : undefined,
-      place,
-    })),
-    inOrder.findIndex((each) => each.member === pressed),
+  const placed = measured.flatMap((each) =>
+    each.place === undefined && each.drawn !== pressed.drawn
+      ? []
+      : [{ ...each, place: each.place ?? NO_PLACE }],
   );
+
+  const shown = placed.find(({ drawn }) => drawn === pressed.drawn);
+
+  if (shown === undefined) return;
+  const { pictures, index } = threadPictures(rows, placed, shown, startSeconds);
+  keeping.view(pictures, index);
 }
 
 export interface ViewedSource {
@@ -276,8 +276,8 @@ export function useMediaView(
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
   const set = useContext(SetDoor);
-  const title = origin?.by ?? name;
-  const subtitle = origin?.at === undefined ? undefined : dayAndTimeText(origin.at);
+  const row = useRecycledRow();
+  const { title, subtitle } = originWords(origin, name);
   const rawMark = origin?.mark;
   const markAsset = rawMark?.asset;
   const markInkLight = rawMark?.ink?.light;
@@ -299,29 +299,36 @@ export function useMediaView(
 
   useEffect(() => {
     if (set === undefined || viewed === undefined) return;
-    const standing: SetMember = { picture: { ...viewed, title, subtitle, caption, mark }, drawn };
-    set.add(standing);
 
-    return () => {
-      set.delete(standing);
-    };
-  }, [set, viewed, title, subtitle, caption, mark, drawn]);
-
-  if (keeping === undefined || viewed === undefined) return undefined;
-
-  return (startSeconds) => {
-    const members = set === undefined ? [] : [...set];
-
-    const pressed = members.find((each) => each.drawn === drawn) ?? {
+    const standing: SetMember = {
+      row,
       picture: { ...viewed, title, subtitle, caption, mark },
       drawn,
     };
 
-    void viewAmong(keeping, members.includes(pressed) ? members : [pressed], pressed, startSeconds);
+    set.members.add(standing);
+
+    return () => {
+      set.members.delete(standing);
+    };
+  }, [set, row, viewed, title, subtitle, caption, mark, drawn]);
+
+  if (keeping === undefined || viewed === undefined) return undefined;
+
+  return (startSeconds) => {
+    const members = set === undefined ? [] : [...set.members];
+    const pressed = members.find((each) => each.drawn === drawn);
+
+    if (pressed === undefined) {
+      const alone = { row, picture: { ...viewed, title, subtitle, caption, mark }, drawn };
+      void viewAmong(keeping, [alone], undefined, alone, startSeconds);
+
+      return;
+    }
+
+    void viewAmong(keeping, members, set?.rows?.current(), pressed, startSeconds);
   };
 }
-
-const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
 export function usePicturesView():
   | ((
@@ -355,6 +362,12 @@ export function useCopyWords(): Keeping["copyWords"] | undefined {
 
 export function useLeadActs(): readonly HeldAct[] {
   return useContext(LeadDoor);
+}
+
+export function useKeptGroups(kept: Kept | undefined): readonly LongPressGroup[] {
+  const acts = useKeptActs(kept);
+
+  return [acts.map(heldItem), ...useContext(LeadGroupsDoor)];
 }
 
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
@@ -393,7 +406,6 @@ export function useKeptOpen(): ((kept: Kept) => void) | undefined {
 
 const MESSAGE_ACT_WORDS = {
   COPY_LINK: "Copy link",
-  SELECT_TEXT: "Select text",
   SHARE: KEEP_WORDS[KEEP_ACT.SHARE],
   MORE: "More",
 } as const;
@@ -402,7 +414,6 @@ function useMessageActs(
   words: string,
   link: string | undefined,
   more: readonly HeldAct[],
-  selectText: (() => void) | undefined,
 ): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const copyWords = useCopyWords();
@@ -421,15 +432,6 @@ function useMessageActs(
           },
         ]),
     ...more,
-    ...(selectText === undefined
-      ? []
-      : [
-          {
-            label: MESSAGE_ACT_WORDS.SELECT_TEXT,
-            symbol: GLYPH.SELECT_TEXT,
-            onPress: selectText,
-          },
-        ]),
     ...(keeping === undefined
       ? []
       : [
@@ -473,16 +475,36 @@ function messageMenuContent(
   };
 }
 
+function barGroups({
+  acts,
+  groups,
+}: Pick<MessageMenuContent, "acts" | "groups">): readonly LongPressGroup[] {
+  return [acts.map(heldItem), ...groups];
+}
+
+function MessageFrame({
+  hugs,
+  children,
+}: {
+  readonly hugs: number | undefined;
+  readonly children: ReactElement;
+}) {
+  return (
+    <View style={hugs === undefined ? styles.host : [styles.hugs, { maxWidth: hugs }]}>
+      {children}
+    </View>
+  );
+}
+
 export function MessageMenu({
   words,
   at,
   link,
   more = [],
   groups = [],
-  width,
   hugs,
-  ownCorner,
   undelivered,
+  rowBar = false,
   foot,
   children,
 }: {
@@ -491,36 +513,54 @@ export function MessageMenu({
   readonly link?: string | undefined;
   readonly more?: readonly HeldAct[] | undefined;
   readonly groups?: readonly LongPressGroup[] | undefined;
-  readonly width?: number | undefined;
   readonly hugs?: number | undefined;
-  readonly ownCorner?: number | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
+  readonly rowBar?: boolean | undefined;
   readonly foot?: ReactNode | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useRecycledRowState(false);
-  const acts = useMessageActs(words, link, more, () => setSelecting(true));
-  const ground = useMessageGround();
+  const acts = useMessageActs(words, link, more);
+  const content = messageMenuContent(acts, groups, at, undelivered);
+  const framed = <MessageFrame hugs={hugs}>{children}</MessageFrame>;
 
   return (
     <MessageActsDoor value={acts}>
-      {selecting ? (
-        <Selecting words={words} onDone={() => setSelecting(false)}>
-          {children}
-        </Selecting>
+      {rowBar ? (
+        framed
       ) : (
-        <HeldMenu
-          {...messageMenuContent(acts, groups, at, undelivered)}
-          width={width}
-          hugs={hugs}
-          ownCorner={ownCorner}
-          ground={ground}
-        >
-          {children}
-        </HeldMenu>
+        <MessageBar groups={barGroups(content)} title={content.title}>
+          {framed}
+        </MessageBar>
       )}
       {foot}
     </MessageActsDoor>
+  );
+}
+
+export function MessageRowBar({
+  words,
+  at,
+  link,
+  more,
+  groups,
+  undelivered,
+  children,
+}: {
+  readonly words: string;
+  readonly at: number | undefined;
+  readonly link: string | undefined;
+  readonly more: readonly HeldAct[];
+  readonly groups: readonly LongPressGroup[];
+  readonly undelivered: UndeliveredLine | undefined;
+  readonly children: ReactElement;
+}) {
+  const acts = useMessageActs(words, link, more);
+  const content = messageMenuContent(acts, groups, at, undelivered);
+
+  return (
+    <MessageBar groups={barGroups(content)} title={content.title}>
+      {children}
+    </MessageBar>
   );
 }
 
@@ -659,16 +699,12 @@ export function HeldMenu({
   title,
   ground,
   reaches = true,
-  hugs,
-  ownCorner,
   children,
 }: {
   readonly acts: readonly HeldAct[];
   readonly groups?: readonly LongPressGroup[] | undefined;
   readonly title?: string | undefined;
   readonly width?: number | undefined;
-  readonly hugs?: number | undefined;
-  readonly ownCorner?: number | undefined;
   readonly ground?: readonly string[] | undefined;
   readonly reaches?: boolean | undefined;
   readonly children: ReactElement;
@@ -680,13 +716,6 @@ export function HeldMenu({
 
   if (filledGroups(allGroups).length === 0)
     return <ContextMenu groups={[]}>{children}</ContextMenu>;
-
-  if (ownCorner !== undefined)
-    return (
-      <ContextMenu groups={allGroups} title={title} corner={ownCorner}>
-        {children}
-      </ContextMenu>
-    );
 
   const { across, down, corner } = heldMenuFrame(ground, reaches);
 
@@ -714,12 +743,7 @@ export function HeldMenu({
     );
 
   return (
-    <View
-      style={[
-        hugs === undefined ? styles.host : [styles.hugs, { maxWidth: hugs + across * 2 }],
-        { marginHorizontal: -across, marginVertical: -down },
-      ]}
-    >
+    <View style={[styles.host, { marginHorizontal: -across, marginVertical: -down }]}>
       <ContextMenu
         groups={allGroups}
         title={title}
@@ -748,7 +772,7 @@ export function CardMenu({
   readonly undelivered?: UndeliveredLine | undefined;
   readonly children: ReactElement;
 }) {
-  const acts = useMessageActs(words, link, [], undefined);
+  const acts = useMessageActs(words, link, []);
 
   return (
     <HeldMenu
@@ -771,109 +795,46 @@ export function CardMessageActs({
   readonly link?: string | undefined;
   readonly children: ReactNode;
 }) {
-  const acts = useMessageActs(words, link, [], undefined);
+  const acts = useMessageActs(words, link, []);
 
   return <MessageActsDoor value={acts}>{children}</MessageActsDoor>;
 }
 
-export function CopyWordsMenu({
+export function CopyWordsBar({
   words,
-  width,
   hugs,
   children,
 }: {
   readonly words: string;
-  readonly width?: number | undefined;
   readonly hugs?: number | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useRecycledRowState(false);
-  const acts = useMessageActs(words, undefined, [], () => setSelecting(true));
+  const acts = useMessageActs(words, undefined, []);
+
+  return (
+    <MessageBar groups={barGroups({ acts, groups: [] })}>
+      <MessageFrame hugs={hugs}>{children}</MessageFrame>
+    </MessageBar>
+  );
+}
+
+export function CopyCardMenu({
+  words,
+  width,
+  children,
+}: {
+  readonly words: string;
+  readonly width: number;
+  readonly children: ReactElement;
+}) {
+  const acts = useMessageActs(words, undefined, []);
   const ground = useMessageGround();
 
-  if (selecting)
-    return (
-      <Selecting words={words} onDone={() => setSelecting(false)}>
+  return (
+    <MessageBar groups={barGroups({ acts, groups: [] })}>
+      <HeldMenu acts={acts} width={width} ground={ground}>
         {children}
-      </Selecting>
-    );
-
-  return (
-    <HeldMenu acts={acts} width={width} hugs={hugs} ground={ground}>
-      {children}
-    </HeldMenu>
-  );
-}
-
-function Selecting({
-  words,
-  onDone,
-  children,
-}: {
-  readonly words: string;
-  readonly onDone: () => void;
-  readonly children: ReactElement;
-}) {
-  return <SelectingDoor value={{ words, done: onDone }}>{children}</SelectingDoor>;
-}
-
-export function MessageWords({
-  inset,
-  look = MARKDOWN_LOOK.MESSAGE,
-  children,
-}: {
-  readonly inset?: number | undefined;
-  readonly look?: MarkdownLook | undefined;
-  readonly children: ReactElement;
-}) {
-  const selecting = useContext(SelectingDoor);
-
-  if (selecting === undefined) return children;
-
-  return (
-    <OwnPresses style={inset === undefined ? undefined : { padding: inset }}>
-      <SelectedWords words={selecting.words} look={look} onDone={selecting.done} />
-    </OwnPresses>
-  );
-}
-
-function SelectedWords({
-  words,
-  look,
-  onDone,
-}: {
-  readonly words: string;
-  readonly look: MarkdownLook;
-  readonly onDone: () => void;
-}) {
-  const colors = useColors();
-  const { fontScale } = useWindowDimensions();
-  const plain = markdownPlainText(words);
-  const type = proseType(look);
-  const size = type.fontSize * fontScale;
-  const lineHeight = (type.lineHeight ?? type.fontSize * LINE_HEIGHT_SCALE) * fontScale;
-  const bold = useBoldText();
-
-  return (
-    <View>
-      <Text
-        allowFontScaling={false}
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        style={[styles.unseen, { fontSize: size, lineHeight }]}
-      >
-        {plain}
-      </Text>
-      <NativeSelectableWords
-        words={plain}
-        fontSize={size}
-        fontFamily={TEXT_FONT}
-        fontWeight={bold ? BOLD_TEXT_WEIGHT : REGULAR_WEIGHT}
-        lineHeight={lineHeight}
-        color={colors.TEXT_BODY}
-        onEnd={onDone}
-        style={StyleSheet.absoluteFill}
-      />
-    </View>
+      </HeldMenu>
+    </MessageBar>
   );
 }

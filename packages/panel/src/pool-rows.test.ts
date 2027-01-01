@@ -5,12 +5,12 @@ import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, type PoolRowsKey } from "@repo/host/pool-rows";
+import { poolRowsQuery, useReadHold } from "@repo/host/react";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { LiveReadSubscription } from "./live-reads.js";
-import { usePoolRows } from "./pool-rows.js";
+import { usePoolRows, usePoolRowsRead } from "./pool-rows.js";
 import { fakeActPort, heldUntilClosed } from "./testing/app-bridge.js";
 import { signedInAs } from "./testing/app-state.js";
 import {
@@ -80,11 +80,7 @@ test("a thread's messages draw from the pool's rows at the thread's index, readi
 
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
 
   await settleQueries();
@@ -127,11 +123,7 @@ test("a viewport's rows outside what a draw opens with still open the read, roun
 
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
   await settleQueries();
 
@@ -202,4 +194,33 @@ test("one thread's rows are never drawn for the next while the next is read", as
 
   assert.equal(first, WINDOW_READ.ROWS);
   assert.deepEqual([...new Set(drawn.map(({ status }) => status))], [WINDOW_READ.READING]);
+});
+
+test("every reader of one pool key shares one follow", async () => {
+  const asked: PoolRowsKey[] = [];
+
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: (key) => {
+      asked.push(key);
+
+      return heldUntilClosed(() => undefined);
+    },
+  });
+  writeAppState(document);
+
+  function Drawing(): null {
+    useReadHold(poolRowsQuery(POOL_KIND.INBOX_THREAD, POOL_INDEX.WHOLE, "user-dana"));
+    usePoolRows(POOL_KIND.INBOX_THREAD, POOL_INDEX.WHOLE, "user-dana");
+    usePoolRowsRead(POOL_KIND.INBOX_THREAD, POOL_INDEX.WHOLE, "user-dana");
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => root?.render(withQueryClient(createElement(Drawing))));
+  await settleQueries();
+
+  assert.deepEqual(asked, [
+    { kind: POOL_KIND.INBOX_THREAD, index: POOL_INDEX.WHOLE, value: "user-dana" },
+  ]);
 });

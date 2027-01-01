@@ -15,7 +15,7 @@ import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseClient } from "../core/query.js";
 import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { attachment, descriptionCommentThread } from "../schemas/attachment.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { readState } from "../schemas/read-state.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -120,7 +120,7 @@ const findPictureCommentCounts = SqlSchema.findAll({
           unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(db.userId))
+        .leftJoin(readState, readerMarkOn(db.userId))
         .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
         .where(
           and(

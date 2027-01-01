@@ -21,10 +21,9 @@ import {
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
 import { KeptPane } from "@repo/ui";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { LiveReadSubscription } from "../live-reads.js";
 import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
@@ -127,11 +126,7 @@ async function drawn(rows: readonly Message[]): Promise<ThreadRows<ChatOlder>[]>
   writeAppState(withChat(rows));
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
   await settleQueries();
 

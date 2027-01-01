@@ -148,6 +148,15 @@ catalogs:
     '@types/ws':
       specifier: 8.18.2
       version: 8.18.2
+    '@upstash/lock':
+      specifier: 0.3.1
+      version: 0.3.1
+    '@upstash/ratelimit':
+      specifier: 2.2.4
+      version: 2.2.4
+    '@upstash/redis':
+      specifier: 1.41.1
+      version: 1.41.1
     '@vercel/blob':
       specifier: 2.9.0
       version: 2.9.0
@@ -414,6 +423,9 @@ patchedDependencies:
   react-native-webview@14.0.1:
     hash: 984cd3ce3040732a7e8334feb352d40a93f9995592ceb0cf4641352c86199bf7
     path: patches/react-native-webview@14.0.1.patch
+  valkey-wasm@0.1.1:
+    hash: 87bb2fa2246694e5172669d6a342e9a217cfbf9fc917ba0b5802e6c494e12570
+    path: patches/valkey-wasm@0.1.1.patch
 
 importers:
 
@@ -450,8 +462,8 @@ importers:
         specifier: 'catalog:'
         version: 4.23.18
       turbo:
-        specifier: 2.11.18
-        version: 2.11.18
+        specifier: 2.11.19
+        version: 2.11.19
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
@@ -1027,7 +1039,7 @@ importers:
         version: 4.4.2
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
+        version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@upstash/redis@1.41.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1241,12 +1253,21 @@ importers:
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
+      '@upstash/lock':
+        specifier: 'catalog:'
+        version: 0.3.1(typescript@7.0.2)
+      '@upstash/ratelimit':
+        specifier: 'catalog:'
+        version: 2.2.4(@upstash/redis@1.41.1)
+      '@upstash/redis':
+        specifier: 'catalog:'
+        version: 1.41.1
       ai:
         specifier: 'catalog:'
         version: 7.1.7(zod@4.6.7)
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
+        version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@upstash/redis@1.41.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1263,6 +1284,9 @@ importers:
       '@electric-sql/pglite':
         specifier: 'catalog:'
         version: 0.5.17
+      '@redis/client':
+        specifier: 6.4.0
+        version: 6.4.0(@opentelemetry/api@1.9.1)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -1281,6 +1305,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+      valkey-wasm:
+        specifier: 0.1.1
+        version: 0.1.1(patch_hash=87bb2fa2246694e5172669d6a342e9a217cfbf9fc917ba0b5802e6c494e12570)
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
@@ -1388,9 +1415,6 @@ importers:
       fractional-indexing:
         specifier: 3.4.0
         version: 3.4.0
-      ignore:
-        specifier: 7.0.18
-        version: 7.0.18
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0
@@ -1504,7 +1528,7 @@ importers:
         version: 2.0.0-beta.44(crossws@0.4.12)(effect@4.0.4)
       '@orpc/publisher':
         specifier: 'catalog:'
-        version: 2.0.0-beta.44(redis@6.2.1)
+        version: 2.0.0-beta.44(@upstash/redis@1.41.1)(redis@6.2.1)
       '@orpc/server':
         specifier: 'catalog:'
         version: 2.0.0-beta.44(crossws@0.4.12)
@@ -1557,8 +1581,8 @@ importers:
         specifier: 'catalog:'
         version: 4.0.4
       lru-cache:
-        specifier: 11.6.8
-        version: 11.6.8
+        specifier: 11.6.9
+        version: 11.6.9
       shiki:
         specifier: 4.8.3
         version: 4.8.3
@@ -1720,8 +1744,8 @@ importers:
         specifier: 'catalog:'
         version: 11.17.2
       motion:
-        specifier: 15.0.4
-        version: 15.0.4(react-dom@19.2.8)(react@19.2.8)
+        specifier: 15.1.0
+        version: 15.1.0(react-dom@19.2.8)(react@19.2.8)
       openai:
         specifier: 'catalog:'
         version: 7.83.0(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
@@ -1932,6 +1956,9 @@ importers:
       '@sentry/profiling-node':
         specifier: 'catalog:'
         version: 11.9.0
+      '@upstash/ratelimit':
+        specifier: 'catalog:'
+        version: 2.2.4(@upstash/redis@1.41.1)
       '@vercel/blob':
         specifier: 'catalog:'
         version: 2.9.0
@@ -1955,7 +1982,7 @@ importers:
         version: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
+        version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@upstash/redis@1.41.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -2137,8 +2164,8 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       motion:
-        specifier: 15.0.4
-        version: 15.0.4(react-dom@19.2.8)(react@19.2.8)
+        specifier: 15.1.0
+        version: 15.1.0(react-dom@19.2.8)(react@19.2.8)
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
@@ -5716,6 +5743,18 @@ packages:
       '@opentelemetry/api':
         optional: true
 
+  '@redis/client@6.4.0':
+    resolution: {integrity: sha512-XEFSX0W1BUVFwtWC41vk5P/U5CqvacBWypFbmYHdF1gJeIYWWmEzsM2R5mPb+65SdODFQk7xuuMPFP6s1t9nhw==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@node-rs/xxhash': ^1.1.0
+      '@opentelemetry/api': '>=1 <2'
+    peerDependenciesMeta:
+      '@node-rs/xxhash':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
+
   '@redis/json@6.2.1':
     resolution: {integrity: sha512-AFIUJ8Gj0DaaSBHYuSt8+O0oYWM+50OK1c0OmodB7XERIA8+BbyV3O4v76f9iccWasd1/7qjfZTpuzexUaZtrQ==}
     engines: {node: '>= 20.0.0'}
@@ -6908,33 +6947,33 @@ packages:
   '@tiptap/starter-kit@3.33.1':
     resolution: {integrity: sha512-kkvRaFZUbDTXe5tlzLzqErhlvuujsoR98nFLEVitPAJO8Zy6kMORrTLIyV3DbmLAaWEJ32MiZXMvPrya5irHsQ==}
 
-  '@turbo/darwin-64@2.11.18':
-    resolution: {integrity: sha512-BiZA5zR5CTvaRsRb0KsIVNKrAyGffCv6x041VPmv3daolZ0sSfndlm6L2Mcp/nvsmum+JxXjog7C77w+6n18Gw==}
+  '@turbo/darwin-64@2.11.19':
+    resolution: {integrity: sha512-QYVM/6P6/5xJDK7Tv+MNmfMM9anPaDa2bEQVEZZWRm5w5sOYnmx1jkLnAKZIDPVr7bZrC2Vih6PFBqHwPkTAEA==}
     cpu: [x64]
     os: [darwin]
 
-  '@turbo/darwin-arm64@2.11.18':
-    resolution: {integrity: sha512-Q/SFpoQmTu2RCuGUZPcmm/5iH58U/0yypf6/vHfKsDsuremwI4PaQCBxjZVqZ7rLt+U3mEg5PG1HkYuxWDBT7A==}
+  '@turbo/darwin-arm64@2.11.19':
+    resolution: {integrity: sha512-Dy/ow8uR9wGg6GHBbGeY5Fh2wToooV8FKrfj+a+ImvbN7EL98b8j+uZuy7WYwr6K2qur5sSNr/l1/fUbQwr7Ig==}
     cpu: [arm64]
     os: [darwin]
 
-  '@turbo/linux-64@2.11.18':
-    resolution: {integrity: sha512-/YdwQgGjJSLXFGxVPfk74sf1U/lClmDv3xuNIZHDkXFhcZqkYLjTgxvr8zKERRw/cPInoCm5w5Dx7Ec4ap+5lA==}
+  '@turbo/linux-64@2.11.19':
+    resolution: {integrity: sha512-I2ktJPVtooX95FYGpsnRXsaNhG6vEh9M1qneLQDGEZDolWj+MxHHfr4H2QQaNlJI46TRtj1gRoaaYiPViZYKAA==}
     cpu: [x64]
     os: [android, linux]
 
-  '@turbo/linux-arm64@2.11.18':
-    resolution: {integrity: sha512-c55CKNoKiQ++gsQvO6Dh2MjJ9mCR5DK2bI3QLlkfoiygndlbFYQn0Q6w3cQ8zpqCxcMFPDXKFdYOSHHA4D1ZHg==}
+  '@turbo/linux-arm64@2.11.19':
+    resolution: {integrity: sha512-zl/IjUj6Af0DuAULuQCsOBEpcMOXlgg9KCz9bo/VhvZ8eIpraivsfdWiSwQx42j+pxRjqCmBw0AgSIPOobc9hA==}
     cpu: [arm64]
     os: [android, linux]
 
-  '@turbo/windows-64@2.11.18':
-    resolution: {integrity: sha512-S+hbYjCEpziPeUnavfa7qejpa9FUBErrk1KIPhH1oTN8v72aCJlPToHGXNpiJhD3zcaPpeGjxIQGBR27R/wcDw==}
+  '@turbo/windows-64@2.11.19':
+    resolution: {integrity: sha512-AgWwpsa7hk9aKIzmUIAyh8wyYb/xXwO7TARXtZJDSrUgjKgpNi02kA4gWOVq4KDV/LQYDEdbZCdzcoAoiMAYbA==}
     cpu: [x64]
     os: [win32]
 
-  '@turbo/windows-arm64@2.11.18':
-    resolution: {integrity: sha512-p5/EvTfwxpdcD3ot0/cAK7DFFiopUFoUH6QcZm8JqsFuJ6oB1xNTSM84apljK0A2LrdimvjS3SCb7AHGy1R4IA==}
+  '@turbo/windows-arm64@2.11.19':
+    resolution: {integrity: sha512-qsUaYmAkRRk1aIKstiajKw5HJy6V8idqkPDc9/oaXbKguNQoqYjUDh5eT3f16o3r7oWUBUeKQp3xZ8nnJcbowA==}
     cpu: [arm64]
     os: [win32]
 
@@ -7270,6 +7309,23 @@ packages:
 
   '@upsetjs/venn.js@2.0.0':
     resolution: {integrity: sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==}
+
+  '@upstash/core-analytics@0.0.10':
+    resolution: {integrity: sha512-7qJHGxpQgQr9/vmeS1PktEwvNAF7TI4iJDi8Pu2CFZ9YUGHZH4fOP5TfYlZ4aVxfopnELiE4BS4FBjyK7V1/xQ==}
+    engines: {node: '>=16.0.0'}
+
+  '@upstash/lock@0.3.1':
+    resolution: {integrity: sha512-+8KebOhmYPYxf68E49PqTUE/sz4i+pJqgecR4vHQu5O4pberiUvx9kNz1f2GmBHdLAuYbLtsrVTZmAvN12r5cw==}
+    peerDependencies:
+      typescript: ^5.0.0
+
+  '@upstash/ratelimit@2.2.4':
+    resolution: {integrity: sha512-k58DPxT6GOTCYhMizgRRtsHX4UmEzlVXC+hfcGG2QUcyqgvYiAu0/B+hl8AfxP61oMme5HYl7B3pRRdfYe8E4w==}
+    peerDependencies:
+      '@upstash/redis': ^1.41.1
+
+  '@upstash/redis@1.41.1':
+    resolution: {integrity: sha512-HT5ixMRbylOM058GETYbh1DKV0Q5qL5bRf7YpOzpp3VR2YZNoYqsWznPvFWNFQEBTPcGANWoCDvA1+M2f6ub4w==}
 
   '@vercel/blob@2.9.0':
     resolution: {integrity: sha512-o+1CMRlT8/RvGo1aGkFv40F7v3MLdSOaVaIccepBXWrXgonKId3hHKSKGQ+iBDPoSe03crmHfhpHtTs0CCXiig==}
@@ -9435,8 +9491,8 @@ packages:
     resolution: {integrity: sha512-8J3glhz2rrpKG6KmI7wmJo3zH1VjeOpN+vTJSw1fOyO+Viqq3zX6/5NGh6oaZB2qIAYdOYuu5Dz9xp4faOO0Pg==}
     engines: {node: ^14.13.1 || >=16.0.0}
 
-  framer-motion@15.0.4:
-    resolution: {integrity: sha512-jWAu43qqeiIbLh0YRaDYcxr7mLtMb5qRiSOO6ugS4glDviqewonuEekWcvcGNPgp4kJcO9we28LA2aTsrETSFA==}
+  framer-motion@15.1.0:
+    resolution: {integrity: sha512-ciwcfC+ay/A7sgHUSGAlBszX4sR8GeNKT+hM02gLGsIt4CJQtebBUfYMfd9C6kz/L1fzUN90TLF4FTyK/DyMoA==}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
@@ -10232,8 +10288,8 @@ packages:
     resolution: {integrity: sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==}
     engines: {node: 20 || >=22}
 
-  lru-cache@11.6.8:
-    resolution: {integrity: sha512-i5hM0ZXY5JtjWdztpdosleuUR+K6aeGoSVFH/Z7lDjIqUnnBtE/2HtDUvlunLvWM1o/iGRUmjzV6mN1iDgtCyA==}
+  lru-cache@11.6.9:
+    resolution: {integrity: sha512-S9Si6keZAP3+JCmr+SK2GnQlSatozVlPCuiZfo5/afBiDKVBfn1f7m5W2VcAk5IgeztzvsfM7Qe8ndF4f5F+jQ==}
     engines: {node: 20 || >=22}
 
   lru-cache@5.1.1:
@@ -10644,14 +10700,14 @@ packages:
     resolution: {integrity: sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==}
     hasBin: true
 
-  motion-dom@15.0.4:
-    resolution: {integrity: sha512-X4ujvtQveCD7lxEyiYFHubbv1WNZ+2Pwx6Hw9f5ldkd4rCE73Leute/BpryruTXjYJJRWlBYhDD9If+jziFlZg==}
+  motion-dom@15.1.0:
+    resolution: {integrity: sha512-JQyul+6ZblWW8PtusolfCCuYaF6Aq/HudS/8MqSRML5Kb0rAFJ1EOogz1VXYzuQ1ElJF4C+G1YLHoCvjp1vFcA==}
 
   motion-utils@15.0.4:
     resolution: {integrity: sha512-7yOerg8Y64CwhdN1Fke7QwLL2FUPDVWrLZuUKzMIqXet/+5fkV7fBi4w7mwpV1F9AwsMgc3cOfjrGncTV9D6vA==}
 
-  motion@15.0.4:
-    resolution: {integrity: sha512-Kj0yA6tfkgPfTYcufHU3w+O5a1YYlvtVZkhCsMH2wIs/5Pe1xh8gKbmNFbqEPmWGOscX/btk1edrjbYAUbsr8w==}
+  motion@15.1.0:
+    resolution: {integrity: sha512-XKVFDrDOKRy0mHsexOQnTHHH+803QkMudz2fx5n82ZBgDL9JC2ZabeWn4PIP6YJb4CfpIrDnfwQ6/C2Rj2v3Yg==}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
@@ -12251,8 +12307,8 @@ packages:
     engines: {node: '>=18.0.0'}
     hasBin: true
 
-  turbo@2.11.18:
-    resolution: {integrity: sha512-5TQbihhOQGZQDBHqXR082w27+IwgoNSnC2Xg0+FMIS7vIoMVbLSbw1idmBh4jyquCXh1c027yBfUNwNsEocBVA==}
+  turbo@2.11.19:
+    resolution: {integrity: sha512-w59OBlcIVOVvHoUjI+O3HDg52oddBpObm/giA+h7xejue61rjsUz5Q0I45lB5QZYmV5Ck2ND9yCl13RN5fGM7A==}
     hasBin: true
 
   type-fest@0.13.1:
@@ -12301,6 +12357,9 @@ packages:
   unbash@6.0.4:
     resolution: {integrity: sha512-t3OptUArewg9OpYGDskTSlxhyLDahfmZ4d36hE44Efb1y3HRLLpzsVqwH+AwBVymP4t7pP71xN+nnduudn2awA==}
     engines: {node: '>=14'}
+
+  uncrypto@0.1.3:
+    resolution: {integrity: sha512-Ql87qFHB3s/De2ClA9e0gsnS6zXG27SkTiSJwjCc9MebbfapQfuPzumMIUMi38ezPZVNFcHI9sUIepeQfw8J8Q==}
 
   unctx@3.0.1:
     resolution: {integrity: sha512-5RAt2etv7g362RXyd33R82gm9u/kbtQlpoaOs9Bgm4E32GRMJ0xjbZyvdxUTmiuHk3V1IQb1aUNrp5IWY+JaWw==}
@@ -12474,6 +12533,10 @@ packages:
   validate-npm-package-name@5.0.1:
     resolution: {integrity: sha512-OljLrQ9SQdOUqTaQxqL5dEfZWrXExyyWsozYlAWFawPVNuD83igl7uJD2RTkNMbniIYgt8l81eCJGIdQF7avLQ==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
+
+  valkey-wasm@0.1.1:
+    resolution: {integrity: sha512-VsxPwLvce4gsiHkmanxdvBGBI0DP4H0L1RhsPzAvHg1KbXG/76JF9Ajxhdd65HK/en5QBPmo6fT4/Xz6I0Q3Uw==}
+    engines: {node: '>=20'}
 
   vary@1.1.2:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
@@ -12898,14 +12961,14 @@ snapshots:
       '@csstools/css-color-parser': 4.2.8(@csstools/css-parser-algorithms@4.0.3)(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-parser-algorithms': 4.0.3(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-tokenizer': 4.0.3
-      lru-cache: 11.6.8
+      lru-cache: 11.6.9
 
   '@asamuzakjp/dom-selector@10.0.8':
     dependencies:
       bidi-js: 1.1.0
       css-tree: 3.2.1
       is-potential-custom-element-name: 1.0.1
-      lru-cache: 11.6.8
+      lru-cache: 11.6.9
 
   '@babel/code-frame@7.29.7':
     dependencies:
@@ -13481,7 +13544,7 @@ snapshots:
       '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.10)(nanostores@1.5.0)
       '@better-auth/utils': 0.5.2
     optionalDependencies:
-      drizzle-orm: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@upstash/redis@1.41.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
 
   '@better-auth/electron@1.7.30(patch_hash=e7712a295ae4e075fc583a79fff8cd51d31f2daaf0eb0a8034b9b2206554261a)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)(electron@43.8.9)':
     dependencies:
@@ -15085,12 +15148,13 @@ snapshots:
       - crossws
       - fastify
 
-  '@orpc/publisher@2.0.0-beta.44(redis@6.2.1)':
+  '@orpc/publisher@2.0.0-beta.44(@upstash/redis@1.41.1)(redis@6.2.1)':
     dependencies:
       '@orpc/client': 2.0.0-beta.44
       '@orpc/shared': 2.0.0-beta.44
       '@standard-server/core': 0.10.3
     optionalDependencies:
+      '@upstash/redis': 1.41.1
       redis: 6.2.1(@opentelemetry/api@1.9.1)
 
   '@orpc/server@2.0.0-beta.44(crossws@0.4.12)':
@@ -15938,6 +16002,10 @@ snapshots:
   '@redis/client@6.2.1(@opentelemetry/api@1.9.1)':
     dependencies:
       cluster-key-slot: 1.1.2
+    optionalDependencies:
+      '@opentelemetry/api': 1.9.1
+
+  '@redis/client@6.4.0(@opentelemetry/api@1.9.1)':
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
 
@@ -16997,22 +17065,22 @@ snapshots:
       '@tiptap/extensions': 3.33.1(@tiptap/core@3.33.1)(@tiptap/pm@3.33.1)
       '@tiptap/pm': 3.33.1
 
-  '@turbo/darwin-64@2.11.18':
+  '@turbo/darwin-64@2.11.19':
     optional: true
 
-  '@turbo/darwin-arm64@2.11.18':
+  '@turbo/darwin-arm64@2.11.19':
     optional: true
 
-  '@turbo/linux-64@2.11.18':
+  '@turbo/linux-64@2.11.19':
     optional: true
 
-  '@turbo/linux-arm64@2.11.18':
+  '@turbo/linux-arm64@2.11.19':
     optional: true
 
-  '@turbo/windows-64@2.11.18':
+  '@turbo/windows-64@2.11.19':
     optional: true
 
-  '@turbo/windows-arm64@2.11.18':
+  '@turbo/windows-arm64@2.11.19':
     optional: true
 
   '@tybys/wasm-util@0.10.3':
@@ -17336,6 +17404,23 @@ snapshots:
     optionalDependencies:
       d3-selection: 3.0.0
       d3-transition: 3.0.1(d3-selection@3.0.0)
+
+  '@upstash/core-analytics@0.0.10':
+    dependencies:
+      '@upstash/redis': 1.41.1
+
+  '@upstash/lock@0.3.1(typescript@7.0.2)':
+    dependencies:
+      typescript: 7.0.2
+
+  '@upstash/ratelimit@2.2.4(@upstash/redis@1.41.1)':
+    dependencies:
+      '@upstash/core-analytics': 0.0.10
+      '@upstash/redis': 1.41.1
+
+  '@upstash/redis@1.41.1':
+    dependencies:
+      uncrypto: 0.1.3
 
   '@vercel/blob@2.9.0':
     dependencies:
@@ -18177,7 +18262,7 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       drizzle-kit: 1.0.0-rc.4
-      drizzle-orm: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@upstash/redis@1.41.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
       pg: 8.23.1
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -18930,13 +19015,14 @@ snapshots:
       get-tsconfig: 4.14.3
       jiti: 2.7.0
 
-  drizzle-orm@1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7):
+  drizzle-orm@1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@upstash/redis@1.41.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7):
     optionalDependencies:
       '@effect/sql-pg': 4.0.4(effect@4.0.4)
       '@effect/sql-pglite': 4.0.4(effect@4.0.4)
       '@electric-sql/pglite': 0.5.17
       '@opentelemetry/api': 1.9.1
       '@types/pg': 8.23.1
+      '@upstash/redis': 1.41.1
       effect: 4.0.4
       pg: 8.23.1
       zod: 4.6.7
@@ -19768,9 +19854,9 @@ snapshots:
 
   fractional-indexing@3.4.0: {}
 
-  framer-motion@15.0.4(react-dom@19.2.8)(react@19.2.8):
+  framer-motion@15.1.0(react-dom@19.2.8)(react@19.2.8):
     dependencies:
-      motion-dom: 15.0.4
+      motion-dom: 15.1.0
       motion-utils: 15.0.4
     optionalDependencies:
       react: 19.2.8
@@ -20555,7 +20641,7 @@ snapshots:
 
   lru-cache@11.5.4: {}
 
-  lru-cache@11.6.8: {}
+  lru-cache@11.6.9: {}
 
   lru-cache@5.1.1:
     dependencies:
@@ -21385,15 +21471,15 @@ snapshots:
     dependencies:
       minimist: 1.2.8
 
-  motion-dom@15.0.4:
+  motion-dom@15.1.0:
     dependencies:
       motion-utils: 15.0.4
 
   motion-utils@15.0.4: {}
 
-  motion@15.0.4(react-dom@19.2.8)(react@19.2.8):
+  motion@15.1.0(react-dom@19.2.8)(react@19.2.8):
     dependencies:
-      framer-motion: 15.0.4(react-dom@19.2.8)(react@19.2.8)
+      framer-motion: 15.1.0(react-dom@19.2.8)(react@19.2.8)
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -21804,7 +21890,7 @@ snapshots:
 
   path-scurry@2.0.2:
     dependencies:
-      lru-cache: 11.6.8
+      lru-cache: 11.6.9
       minipass: 7.1.3
 
   path-to-regexp@8.4.2: {}
@@ -23178,14 +23264,14 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
 
-  turbo@2.11.18:
+  turbo@2.11.19:
     optionalDependencies:
-      '@turbo/darwin-64': 2.11.18
-      '@turbo/darwin-arm64': 2.11.18
-      '@turbo/linux-64': 2.11.18
-      '@turbo/linux-arm64': 2.11.18
-      '@turbo/windows-64': 2.11.18
-      '@turbo/windows-arm64': 2.11.18
+      '@turbo/darwin-64': 2.11.19
+      '@turbo/darwin-arm64': 2.11.19
+      '@turbo/linux-64': 2.11.19
+      '@turbo/linux-arm64': 2.11.19
+      '@turbo/windows-64': 2.11.19
+      '@turbo/windows-arm64': 2.11.19
 
   type-fest@0.13.1:
     optional: true
@@ -23236,6 +23322,8 @@ snapshots:
   ulid@3.0.2: {}
 
   unbash@6.0.4: {}
+
+  uncrypto@0.1.3: {}
 
   unctx@3.0.1(magic-string@1.4.5)(oxc-parser@0.156.0)(rolldown@1.4.0):
     optionalDependencies:
@@ -23382,6 +23470,8 @@ snapshots:
   uuid@14.0.2: {}
 
   validate-npm-package-name@5.0.1: {}
+
+  valkey-wasm@0.1.1(patch_hash=87bb2fa2246694e5172669d6a342e9a217cfbf9fc917ba0b5802e6c494e12570): {}
 
   vary@1.1.2: {}
 

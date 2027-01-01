@@ -21,6 +21,7 @@ import { turnUnstarted } from "@repo/database/models/turn-standing";
 import { workspaceSandboxVcpusOf } from "@repo/database/models/workspace-sandbox-size-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { StoreWriter } from "@repo/database/models/writer";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -205,9 +206,16 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   yield* hostedStoreOrUnavailable(cancelAgentWakeup(agent.id));
-  yield* hostedStoreOrUnavailable(pauseQueueForStop(agent.id, yield* DateTime.nowAsDate));
+  const starting = (yield* statusOf(agent)) === AGENT_STATUS.STARTING;
+
+  const bootEnded = yield* hostedStoreOrUnavailable(
+    pauseQueueForStop(agent.id, yield* DateTime.nowAsDate, starting),
+  );
+
   yield* reconciledBeforeWrite(agent);
   const turn = (yield* standingsOf([agent.conversationId]))(agent.conversationId).turn;
+
+  if (turn === undefined) return bootEnded;
 
   if (!stoppable(turn)) return false;
   const { runtimeTurnId } = turn;
@@ -372,7 +380,7 @@ const stopsForGood = /* @__PURE__ */ Effect.fnUntraced(function* (agent: Agent) 
   const standing = (yield* standingsOf([agent.conversationId], [agent]))(agent.conversationId);
   const status = statusOfStanding(agent, standing, yield* Clock.currentTimeMillis);
 
-  if (status === AGENT_STATUS.STARTING) return false;
+  if (status === AGENT_STATUS.STARTING) return standing.boot !== BOOT_PHASE.HANDING_OFF;
 
   return status !== AGENT_STATUS.RUNNING || stoppable(standing.turn);
 });

@@ -23,14 +23,11 @@ function CostWindow(): string {
 test("an admin read held at the gate asks the service nothing until the gate opens", async () => {
   const asked: string[] = [];
 
-  const reads = adminReadsAnswering(
-    async ({ procedure }) => {
-      asked.push(procedure);
+  const reads = adminReadsAnswering(async ({ procedure }) => {
+    asked.push(procedure);
 
-      return { answer: { windowDays: 30 } };
-    },
-    async () => true,
-  );
+    return { answer: { windowDays: 30 } };
+  });
 
   const container = document.createElement("div");
 

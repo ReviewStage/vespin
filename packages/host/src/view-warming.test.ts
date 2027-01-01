@@ -6,6 +6,13 @@ import { SETTINGS_PAGE } from "@repo/settings";
 import { Clock, Duration, Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { settled, subject } from "./testing/agents-subject.js";
+import {
+  fakeService,
+  INVITES,
+  INVITES_TEXT,
+  task,
+  subject as tasksSubject,
+} from "./testing/tasks-subject.js";
 import { viewWarming } from "./view-warming.js";
 import { WARM_VIEW, type WarmView } from "./warm-view.js";
 
@@ -27,7 +34,9 @@ function countedFollows() {
   const taken: string[] = [];
 
   const follow = (name: string) => ({
-    hold: (key: { readonly workspaceId?: string | undefined } | undefined) => {
+    hold: (
+      key: { readonly workspaceId?: string | undefined; readonly taskId?: string } | undefined,
+    ) => {
       const read = `${name} ${JSON.stringify(key)}`;
 
       return Effect.asVoid(
@@ -56,6 +65,7 @@ function countedFollows() {
       AGENTS_MODELS_FOLLOW: follow("models"),
       PROVIDER_KEYS_FOLLOW: follow("providerKeys"),
       PULL_REQUESTS_PART_FOLLOW: follow("pullRequest"),
+      TASKS_HELD_FOLLOW: follow("heldTask"),
       TASKS_REPOSITORIES_FOLLOW: follow("repositories"),
       WORKSPACE_ENVIRONMENT_FOLLOW: follow("environment"),
       WORKSPACE_INTEGRATIONS_FOLLOW: follow("workspaceIntegrations"),
@@ -126,6 +136,56 @@ it.effect(
 
       assert.deepEqual(
         { cold, warm, partly, brushed },
+        {
+          cold: { waited: 300, requests: 1 },
+          warm: { waited: 0, requests: 1 },
+          partly: { waited: 180, requests: 1 },
+          brushed: { waited: 300, requests: 1 },
+        },
+      );
+    }),
+);
+
+const openedTask = (options: { readonly pointedFor: number | undefined }) =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+    const answered = service.open;
+    service.open = (taskId) =>
+      Effect.andThen(Effect.sleep(Duration.millis(SERVICE_TAKES)), answered(taskId));
+
+    const harness = yield* tasksSubject(service);
+
+    const warming = yield* viewWarming({ ...countedFollows().follows, ...harness.tasks.acts });
+
+    if (options.pointedFor !== undefined) {
+      yield* warming.point({ view: { kind: WARM_VIEW.TASK, taskId: INVITES } });
+      yield* passes(options.pointedFor);
+      yield* warming.point({});
+    }
+
+    const pressedAt = yield* Clock.currentTimeMillis;
+    yield* harness.holdDescription(INVITES);
+    yield* settled;
+
+    while (harness.description(INVITES) === undefined) yield* passes(10);
+
+    return {
+      waited: (yield* Clock.currentTimeMillis) - pressedAt,
+      requests: service.reads.filter((read) => read === `open:${INVITES}`).length,
+    };
+  });
+
+it.effect(
+  "a task pointed at before it is pressed is drawn from the read already taken, with no second request",
+  () =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        {
+          cold: yield* openedTask({ pointedFor: undefined }),
+          warm: yield* openedTask({ pointedFor: 400 }),
+          partly: yield* openedTask({ pointedFor: 200 }),
+          brushed: yield* openedTask({ pointedFor: 40 }),
+        },
         {
           cold: { waited: 300, requests: 1 },
           warm: { waited: 0, requests: 1 },
@@ -210,13 +270,18 @@ it.effect(
       const kept = pullRequestsOf(standing);
       taken.length = 0;
       yield* rested(SETTINGS_PAGE.HOSTS);
+      const hosts = taken.map((read) => read.split(" ")[0]);
+      taken.length = 0;
+      yield* rested(SETTINGS_PAGE.AGENTS);
+      const agents = [...taken];
       yield* Scope.close(scope, Exit.void);
 
       assert.deepEqual(none, []);
       assert.deepEqual(kept, [1, 2, 3, 4]);
-      assert.deepEqual(
-        taken.map((read) => read.split(" ")[0]),
-        ["hosts", "machines"],
-      );
+      assert.deepEqual(hosts, ["hosts", "machines"]);
+      assert.deepEqual(agents, [
+        `providerKeys {"workspaceId":"${WORKSPACE_ID}"}`,
+        `models {"workspaceId":"${WORKSPACE_ID}"}`,
+      ]);
     }),
 );

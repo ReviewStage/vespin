@@ -22,22 +22,32 @@ export type LiveTopics =
   | readonly SyncTopic[]
   | Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices>;
 
-function keyValues(row: SyncWindowRow, column: string): readonly string[] {
+function keyValues(
+  row: SyncWindowRow,
+  column: string,
+  where?: { readonly column: string; readonly is: string },
+): readonly string[] {
   return row.key.flatMap((key) => {
+    if (where !== undefined && key[where.column] !== where.is) return [];
     const value = key[column];
 
     return value === undefined || value === null ? [] : [String(value)];
   });
 }
 
+export type OwnMovedSource =
+  | {
+      readonly table: SyncTable;
+      readonly column: string;
+      readonly where?: { readonly column: string; readonly is: string };
+    }
+  | { readonly table: SyncTable; readonly topic: TopicKind };
+
 export function ownMovedKeys<Part extends string>(
   own: ReadonlyMap<
     Part,
     {
-      readonly sources: readonly (
-        | { readonly table: SyncTable; readonly column: string }
-        | { readonly table: SyncTable; readonly topic: TopicKind }
-      )[];
+      readonly sources: readonly OwnMovedSource[];
     }
   >,
   rows: readonly SyncWindowRow[],
@@ -51,7 +61,7 @@ export function ownMovedKeys<Part extends string>(
         .flatMap((row) =>
           "topic" in source
             ? row.topics.flatMap(([kind, id]) => (kind === source.topic ? [id] : []))
-            : keyValues(row, source.column),
+            : keyValues(row, source.column, source.where),
         ),
     );
 

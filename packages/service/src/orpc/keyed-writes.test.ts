@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -15,10 +16,10 @@ import {
 } from "@repo/database/models/live-activity-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
-import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
+import { type ReadStateMark, readReadState } from "@repo/database/models/read-state";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
-import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
@@ -32,7 +33,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { hostedContract } from "@repo/features/contract";
@@ -58,7 +58,6 @@ import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
-import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
 import { inboxProcedures } from "../inbox/inbox-procedures.js";
 import {
   acknowledgeInboxItem,
@@ -101,12 +100,10 @@ interface Asked {
 
 interface KeyedCall {
   readonly asked: Asked;
-  readonly landed: Effect.Effect<boolean, unknown, Database | SqlClient.SqlClient>;
+  readonly landed: Effect.Effect<boolean, unknown, DatabaseServices>;
 }
 
-type KeyedRow = (
-  userId: string,
-) => Effect.Effect<KeyedCall, unknown, Database | SqlClient.SqlClient>;
+type KeyedRow = (userId: string) => Effect.Effect<KeyedCall, unknown, DatabaseServices>;
 
 const DEVELOPER = { actor: DESCRIPTION_ACTOR.DEVELOPER } as const;
 
@@ -164,12 +161,16 @@ const chatted = (userId: string) =>
       now: new Date(yield* Clock.currentTimeMillis),
     });
 
-    const marked = (stands: (mark: ThreadReadMark) => boolean) =>
+    const marked = (stands: (mark: ReadStateMark) => boolean) =>
       Effect.map(
-        readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-          { agentId: manager.id, threadId: root },
-        ]),
-        (marks) => marks.some(stands),
+        Effect.flatMap(memberDb(userId), (db) =>
+          readReadState(db, {
+            kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+            agentId: manager.id,
+            threadId: root,
+          }),
+        ),
+        stands,
       );
 
     const [message] = yield* (yield* Database)
@@ -444,20 +445,6 @@ const COVERED = {
         landed: Effect.map(laterOf(userId), (items) => items.length === 0),
       })),
   },
-  repositoryPins: {
-    set: (userId) =>
-      Effect.succeed({
-        asked: {
-          method: "PUT",
-          path: "/api/repository-pins",
-          body: { repository: "acme/relay", pinned: true },
-        },
-        landed: Effect.map(
-          Effect.flatMap(memberDb(userId), listRepositoryPins),
-          (pins) => pins.length > 0,
-        ),
-      }),
-  },
 } satisfies Record<string, Record<string, KeyedRow>>;
 
 function keyedIn(
@@ -508,6 +495,7 @@ const sending = (
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+          Layer.succeed(Redis, yield* Redis),
           Layer.succeed(Database, yield* Database),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           github.layer,
@@ -539,7 +527,6 @@ const sending = (
         workspaces: yield* fakeWorkspaceSeams,
       }),
       taskSections: taskSectionsProcedures({ resolveUserId }),
-      repositoryPins: repositoryPinsProcedures({ resolveUserId }),
       later: laterProcedures({ resolveUserId }),
     });
 

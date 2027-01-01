@@ -12,8 +12,6 @@ import {
   REVIEW_DECISION,
   REVIEW_STATE,
 } from "@repo/features/agent-wire";
-import { CHAPTER_KIND, CHAPTER_RISK, LINE_REF_SIDE } from "@repo/features/pull-request-chapters";
-import { PULL_REQUEST_CHAPTERS_STATE } from "@repo/features/pull-request-chapters-wire";
 import type { RepositoryEditHistoryAnswerView } from "@repo/features/pull-request-view";
 import { MERGE_METHOD } from "@repo/features/pull-request-write-wire";
 import { LIVED_IN_PEOPLE } from "./people.js";
@@ -30,7 +28,7 @@ const MINUTE = 60_000;
 
 const { STARTED_AT } = PICTURE_COMMENTS;
 
-const { number, title, url, head, base, headSha, baseSha } = PICTURE_COMMENTS_PULL_REQUEST;
+const { number, title, url, head, base, headSha } = PICTURE_COMMENTS_PULL_REQUEST;
 
 const DEAN: GitHubPerson = { login: LIVED_IN_PEOPLE.DEAN.githubLogin, bot: false };
 const CHARLES: GitHubPerson = { login: LIVED_IN_PEOPLE.CHARLES.githubLogin, bot: false };
@@ -293,68 +291,3 @@ export const PICTURE_COMMENTS_EDITS: ReadonlyMap<string, RepositoryEditHistoryAn
     ],
   ],
 );
-
-export const PICTURE_COMMENTS_CHAPTERS = {
-  pullRequest: {
-    number,
-    generatable: true,
-    chapters: {
-      status: PULL_REQUEST_CHAPTERS_STATE.READY,
-      headSha,
-      baseSha,
-      model: "anthropic/claude-sonnet-5.5",
-      chapters: [
-        {
-          kind: CHAPTER_KIND.STORY,
-          title: "A thread is anchored to a page or a picture",
-          summary:
-            "A comment's anchor names a page, or an attachment and a region of it, and one hook reads the threads of either.",
-          hunkRefs: [
-            { path: PICTURE_COMMENTS_PATH.WIRE, oldStart: 9 },
-            { path: PICTURE_COMMENTS_PATH.THREADS, oldStart: 1 },
-          ],
-          keyChanges: [
-            {
-              content: "An anchor stored with only a page still reads.",
-              lineRefs: [
-                {
-                  path: PICTURE_COMMENTS_PATH.WIRE,
-                  side: LINE_REF_SIDE.ADDITIONS,
-                  startLine: 12,
-                  endLine: 15,
-                },
-              ],
-            },
-          ],
-          risk: CHAPTER_RISK.MEDIUM,
-          riskReasons: ["Every caller of useCommentThreads now passes an anchor, not a page id."],
-        },
-        {
-          kind: CHAPTER_KIND.STORY,
-          title: "Dragging a region on a picture",
-          summary:
-            "PictureRegion turns a drag into a region measured from 0 to 1, so it fits the picture at any size.",
-          hunkRefs: [
-            { path: PICTURE_COMMENTS_PATH.REGION, oldStart: 0 },
-            { path: PICTURE_COMMENTS_PATH.REGION_TEST, oldStart: 0 },
-          ],
-          keyChanges: [
-            {
-              content: "A drag that leaves the picture is cut at its edge.",
-              lineRefs: [
-                {
-                  path: PICTURE_COMMENTS_PATH.REGION,
-                  side: LINE_REF_SIDE.ADDITIONS,
-                  startLine: 8,
-                  endLine: 18,
-                },
-              ],
-            },
-          ],
-          risk: CHAPTER_RISK.LOW,
-          riskReasons: [],
-        },
-      ],
-    },
-  },
-};

@@ -10,6 +10,7 @@ import { AUTOMATION_DELETE_REFUSAL_WORDS } from "@repo/features/automation-words
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceAutomationsQuery } from "@repo/host/react";
 import { useConfirmDialog } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
@@ -17,7 +18,6 @@ import { useCallback, useMemo } from "react";
 import { sendAct, type Unreached, unreachedAs } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { confirmFailure } from "../failure-report.js";
-import { automationsQuery, useLiveRead } from "../live-reads.js";
 import { useRoutedMemory } from "../places/routed-exits.js";
 
 type AutomationsRead =
@@ -94,7 +94,7 @@ export function useAutomationChange(): (
 export function useAutomations(workspaceId: string | undefined) {
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CREATE));
   const change = useAutomationChange();
-  const { held, retry: reload } = useLiveRead(automationsQuery(workspaceId));
+  const { held, retry: reload } = useTransportLiveRead(workspaceAutomationsQuery(workspaceId));
   const rows = heldValue(held);
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 

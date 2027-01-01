@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import { deflateSync, gzipSync } from "node:zlib";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
@@ -356,6 +357,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Logger.layer([captureLogger]),
@@ -387,9 +389,15 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
     const mintedRepositories = () =>
       github.sent.filter(handedRepositoryMint).map((sent) => JSON.parse(sent.body).repositories);
 
+    const mintedContents = () =>
+      github.sent
+        .filter(handedRepositoryMint)
+        .map((sent) => JSON.parse(sent.body).permissions?.contents);
+
     return {
       send,
       mintedRepositories,
+      mintedContents,
       forwarded,
       logs,
       reports,
@@ -589,7 +597,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
   );
 
   it.effect(
-    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth, and strips hop-by-hop headers",
+    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth on a token scoped to the service, and strips hop-by-hop headers",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -638,6 +646,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
 
           expect(withSuffix.status).toBe(200);
           expect(box.forwarded).toHaveLength(2);
+          expect(box.mintedContents()).toEqual(["read", "write"]);
 
           const [first, second] = box.forwarded;
           expect(first?.url).toBe(

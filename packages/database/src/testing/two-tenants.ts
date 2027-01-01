@@ -57,8 +57,6 @@ import { startMediaCommentThread } from "../models/media-comments.js";
 import { MEMORY_SCOPE, rememberMemory } from "../models/memory-store.js";
 import { keepMessageQuotes } from "../models/message-quotes.js";
 import { startPageCommentThread } from "../models/page-comments.js";
-import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
-import { setRepositoryPin } from "../models/repository-pin-store.js";
 import { linkSlackInstallation } from "../models/slack-installation-store.js";
 import { syncStanding } from "../models/sync-log.js";
 import { writePage } from "../models/task-pages.js";
@@ -272,14 +270,6 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       createdBy: userId,
       updatedBy: userId,
     });
-    yield* claimChapterGeneration(yield* memberDb(userId), {
-      organizationId: workspaceId,
-      repository,
-      pullRequestNumber: TENANT_PULL_REQUEST,
-      baseSha: `${mark}-base`,
-      headSha: `${mark}-head`,
-      now,
-    });
     yield* addWorkspaceTokenRepositories(
       yield* memberDb(userId),
       workspaceId,
@@ -310,7 +300,6 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
       .where(eq(task.id, settled.id));
     yield* db.insert(taskBlock).values({ blockerTaskId: settled.id, blockedTaskId: taskId });
 
-    yield* setRepositoryPin(yield* memberDb(userId), repository, true);
     const sectionId = randomUUID();
     yield* writeTaskSections(yield* memberDb(userId), {
       kind: TASK_SECTION_WRITE.CREATE,

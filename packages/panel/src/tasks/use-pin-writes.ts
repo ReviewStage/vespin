@@ -1,7 +1,7 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSections, TaskSectionWrite } from "@repo/features/task-section-wire";
 import { NO_TASK_SECTIONS, SECTION_WRITE_FAILED_NOTE } from "@repo/features/task-sections-model";
-import type { RepositoryPin, TaskAgentPin } from "@repo/features/task-wire";
+import type { TaskAgentPin } from "@repo/features/task-wire";
 import {
   AGENT_PIN_FAILED_NOTES,
   MARK_FAILED_NOTES,
@@ -14,7 +14,6 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
-import { useMemo } from "react";
 import { askKept, firstNotKept } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useStagedSkip } from "../demo-invite.js";
@@ -34,15 +33,10 @@ const AGENT_PINNED_NOTES = {
   UNPIN: "Agent unpinned",
 } as const;
 
-const NO_REPOSITORY_PINS: readonly RepositoryPin[] = [];
-
 const NO_TASK_AGENT_PINS: readonly TaskAgentPin[] = [];
 
 const selectTaskSections = (state: AppStateSnapshot): TaskSections =>
   selectListedTasks(state).taskSections ?? NO_TASK_SECTIONS;
-
-const selectRepositoryPins = (state: AppStateSnapshot): readonly RepositoryPin[] =>
-  selectListedTasks(state).repositoryPins ?? NO_REPOSITORY_PINS;
 
 const selectTaskAgentPins = (state: AppStateSnapshot): readonly TaskAgentPin[] =>
   selectListedTasks(state).taskAgentPins ?? NO_TASK_AGENT_PINS;
@@ -55,7 +49,6 @@ export interface PinWrites {
 }
 
 interface PinViews {
-  pinnedRepositories: readonly string[];
   taskAgentPins: readonly TaskAgentPin[];
   taskSections: TaskSections;
 }
@@ -69,16 +62,9 @@ export function useTaskSections(): TaskSections {
 function usePinViews(): PinViews {
   const taskSections = useTaskSections();
 
-  const repositoryPins = useAppStateSlice(selectRepositoryPins) ?? NO_REPOSITORY_PINS;
-
   const taskAgentPins = useAppStateSlice(selectTaskAgentPins) ?? NO_TASK_AGENT_PINS;
 
-  const pinnedRepositories = useMemo(
-    () => repositoryPins.map((pin) => pin.repository),
-    [repositoryPins],
-  );
-
-  return { pinnedRepositories, taskAgentPins, taskSections };
+  return { taskAgentPins, taskSections };
 }
 
 export function useSectionWrites(): PinWrites["onWriteSections"] {

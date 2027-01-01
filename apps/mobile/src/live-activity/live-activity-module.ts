@@ -17,6 +17,7 @@ type LiveActivityEvents = {
 declare class LiveActivityModule extends NativeModule<LiveActivityEvents> {
   startFixture(contentState: string): Promise<void>;
   keepPhone(phone: string | null): void;
+  syncAgents(contentState: string): Promise<void>;
   endAll(): Promise<void>;
   startCall(attributes: string, contentState: string): Promise<void>;
   updateCall(contentState: string): Promise<void>;

@@ -12,6 +12,13 @@ import { conversations, turns } from "../schemas/storage.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { PRIMARY_REPOSITORY } from "./primary-repository.js";
+import {
+  agentsInUsageScope,
+  JOINS_USAGE_MANAGER,
+  type UsageScope,
+  UsageScopeSchema,
+  usageManager,
+} from "./usage-scope.js";
 import { agentVisibleTo, agentWithheldFrom } from "./workspace-store.js";
 
 const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usage}->'byModel') = 'array' and jsonb_array_length(${turns.usage}->'byModel') > 0 then ${turns.usage}->'byModel' else jsonb_build_array(${turns.usage} || jsonb_build_object('model', ${turns.model}::text)) end)`;
@@ -19,10 +26,9 @@ const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usag
 const COUNT_SCHEMA = Schema.NumberFromString;
 
 const MonthSchema = Schema.Struct({
-  organizationId: Schema.String,
   from: Schema.Date,
   to: Schema.Date,
-  member: Schema.NullOr(Schema.String),
+  scope: UsageScopeSchema,
   timeZone: Schema.String,
 });
 
@@ -31,6 +37,7 @@ const TOKEN_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunS
 const TokenTotalSchema = Schema.Struct({
   userId: Schema.String,
   agentId: Schema.String,
+  managerId: Schema.NullOr(Schema.String),
   withheld: Schema.Boolean,
   source: Schema.Literals(Object.values(BILLING_TOKEN_SOURCE)),
   title: Schema.NullOr(Schema.String),
@@ -53,7 +60,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
   SqlSchema.findAll({
     Request: MonthSchema,
     Result: TokenTotalSchema,
-    execute: ({ organizationId, from, to, member, timeZone }) =>
+    execute: ({ from, to, scope, timeZone }) =>
       Database.use((db) => {
         const withheld = agentWithheldFrom(viewer);
 
@@ -62,6 +69,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
             turnId: sql<string>`${turns.id}`.as("turn_id"),
             userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`.as("user_id"),
             agentId: sql<string>`${agentTable.id}`.as("agent_id"),
+            managerId: sql<string | null>`${usageManager.id}`.as("manager_id"),
             withheld: withheld.as("withheld"),
             source: TOKEN_SOURCE_SQL.as("source"),
             title: sql<
@@ -78,6 +86,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
             share: TURN_SHARES.as("share"),
           })
           .from(agentTable)
+          .leftJoin(usageManager, JOINS_USAGE_MANAGER)
           .innerJoin(
             conversations,
             or(
@@ -88,8 +97,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
           .innerJoin(turns, eq(turns.conversationId, conversations.id))
           .where(
             and(
-              eq(agentTable.organizationId, organizationId),
-              member === null ? undefined : eq(agentTable.userId, member),
+              agentsInUsageScope(viewer, scope),
               isNotNull(turns.usage),
               gte(turns.settledAt, from),
               lt(turns.settledAt, to),
@@ -107,6 +115,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
           .select({
             userId: shares.userId,
             agentId: shares.agentId,
+            managerId: shares.managerId,
             withheld: shares.withheld,
             source: shares.source,
             title: shares.title,
@@ -126,6 +135,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
           .groupBy(
             shares.userId,
             shares.agentId,
+            shares.managerId,
             shares.withheld,
             shares.source,
             shares.title,
@@ -142,14 +152,13 @@ export function workspaceTokenTotals(
   db: WorkspaceDatabase,
   from: Date,
   to: Date,
-  member: string | null,
+  scope: UsageScope,
   timeZone: string,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
   return findTokenTotals(db)({
-    organizationId: db.workspace.id,
-    member,
     from,
     to,
+    scope,
     timeZone,
   });
 }

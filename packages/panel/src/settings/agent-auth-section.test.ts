@@ -17,6 +17,7 @@ import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETUP_WORDS } from "@repo/settings";
 import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import { act, createElement, Fragment } from "react";
@@ -1314,7 +1315,7 @@ test.each([
       ),
     );
     expect(button("Skip").disabled).toBe(false);
-    expect(container.textContent).not.toContain("Connect another provider");
+    expect(container.textContent).not.toContain("Connect another agent");
 
     await chooseAdd(container, "Claude");
 
@@ -1364,7 +1365,7 @@ test.each([
       }),
     );
     expect(refused).toBe(!complete);
-    expect(container.textContent).toContain("Connect agents");
+    expect(container.textContent).toContain(SETUP_WORDS.AGENT);
     expect(addPlan()).toHaveLength(0);
     expect(container.querySelector('[aria-label="Add Builds from Stage"]')).not.toBeNull();
 

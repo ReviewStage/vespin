@@ -80,7 +80,7 @@ export const LIST_WORDS = {
   UNMARK_VIEWED: "Mark as not viewed",
 } as const;
 
-export function typingInto(target: EventTarget | null): boolean {
+function typingInto(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
 
   return target.isContentEditable || target.matches("input, textarea, select");

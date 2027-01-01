@@ -37,14 +37,12 @@ AGENTS=':is([data-row-key$="4e21"], [data-row-key$="4e24"], [data-row-key$="4e27
 node tools/bench/bench.ts \
   --build before=http://localhost:4310 --build after=http://localhost:4311 \
   --scene "open=$STAGE" --press "open=$AGENTS" \
-  --scene "new=$STAGE" --press 'new=button[aria-label="New task"]' --back "new=$AGENTS" \
-  --scene "inbox=$STAGE" --press 'inbox=main li.ui-list-row:not([data-current]) .ui-list-row-main' \
-  --once "inbox=[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Inbox')).click()" \
+  --scene "new=$STAGE" --press 'new=button[aria-label="New agent"]' --back "new=$AGENTS" \
   --warm 5 --steps 15 --settle 400 --rounds 3 --top 20
 ```
 
 `$AGENTS` are generated agents with a transcript, each on its own task. `$CHATS`,
-below, are the two Managers with a chat.
+below, are the two managers with a chat.
 
 A press that opens what the app holds must draw it in under 100 ms. `--budget`
 reads the `surface.open` measure the app takes. A transcript, chat or thread is

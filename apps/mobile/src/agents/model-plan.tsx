@@ -1,8 +1,14 @@
-import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
-import { PAYER_MARK } from "@repo/features/agent-payer-model";
+import { CREDENTIAL_WORDS, connectedPlans } from "@repo/features/agent-credentials-model";
+import {
+  PAYER_MARK,
+  type PayerMark,
+  payerWords,
+  planWordsOf,
+} from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planUsageMeters } from "@repo/features/plan-usage-model";
+import { PROVIDER_KEY_KIND, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import {
   outOfRoomWords,
   providerOutOfRoomWords,
@@ -17,17 +23,22 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
+  type RowGround,
   STANDING_TONE,
   useMinute,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { useAgentKeys, useManageChatGptUsage } from "../agent-keys/agent-keys.js";
+import { useChosenWorkspace } from "../chosen-workspace.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import type { ModelPaying } from "./use-agent-usage.js";
 
 const CONNECT = "Connect";
+
+const PAID_BY = "Paid by";
 
 const FOOTER_JOINED = " · ";
 
@@ -41,42 +52,112 @@ function unconnected(models: readonly ModelOption[], provider: ModelProvider): b
   return models.some((model) => model.provider === provider && model.disabled === true);
 }
 
-export function useOpenPlansAndKeys(): () => void {
+export function useOpenPlansAndKeys(workspaceId?: string | undefined): () => void {
   const router = useRouter();
+  const { choose } = useChosenWorkspace(useWorkspaces());
 
-  return () => router.push(SETTINGS_ROUTE.PLANS_AND_KEYS, { withAnchor: true });
+  return () => {
+    if (workspaceId !== undefined) choose(workspaceId);
+    router.push(SETTINGS_ROUTE.PLANS_AND_KEYS, { withAnchor: true });
+  };
 }
 
-export function useFreshKeys(shown: boolean): void {
-  const { retry } = useAgentKeys(false);
+export function useFreshKeys(shown: boolean, workspaceId?: string | undefined): void {
+  const { retry } = useAgentKeys(false, workspaceId);
 
   useEffect(() => {
     if (shown) retry();
   }, [shown, retry]);
 }
 
-export function ModelPlanSection({
-  paying,
-  models,
-  onConnect,
-}: {
+interface ModelPlanProps {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
+  readonly ground?: RowGround | undefined;
   readonly onConnect: () => void;
-}) {
-  const now = useMinute();
-  const manageUsage = useManageChatGptUsage();
-  const { payer, provider, plan, managesUsage } = paying;
+}
 
-  if (provider !== undefined && unconnected(models, provider)) {
+export function ModelPlanSection({ paying, models, ground, onConnect }: ModelPlanProps) {
+  const { own, payer, provider, plan, managesUsage } = paying;
+
+  if (own && provider !== undefined && unconnected(models, provider)) {
     return (
       <ListSection>
-        <PushRow label={connectWords(provider)} goes={PUSH_ROW_GOES.PAGE} onPress={onConnect} />
+        <PushRow
+          ground={ground}
+          label={connectWords(provider)}
+          goes={PUSH_ROW_GOES.PAGE}
+          onPress={onConnect}
+        />
       </ListSection>
     );
   }
 
   if (payer === undefined) return null;
+
+  return (
+    <PayerSection
+      payer={payer}
+      provider={provider}
+      plan={plan}
+      managesUsage={managesUsage}
+      ground={ground}
+    />
+  );
+}
+
+export function AllPlanSections({
+  workspaceId,
+  ...section
+}: ModelPlanProps & { readonly workspaceId: string | undefined }) {
+  const { own, payer, provider, plan: paid } = section.paying;
+  const { answer } = useAgentKeys(own, workspaceId);
+  const plans = own && answer !== undefined ? connectedPlans(answer) : [];
+  const others = plans.filter((plan) => plan.id !== paid?.id);
+
+  const unnamed =
+    payer?.mark === PAYER_MARK.PLAN &&
+    paid === undefined &&
+    others.some((plan) => plan.provider === provider);
+
+  return (
+    <>
+      {unnamed ? null : <ModelPlanSection {...section} />}
+      {others.map((plan) => (
+        <PayerSection
+          key={plan.id}
+          payer={{
+            mark: PAYER_MARK.PLAN,
+            whose: payerWords({
+              owned: true,
+              words: planWordsOf(plan, answer?.subscriptions ?? []),
+            }),
+          }}
+          provider={plan.provider}
+          plan={plan}
+          managesUsage={plan.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH}
+          ground={section.ground}
+        />
+      ))}
+    </>
+  );
+}
+
+function PayerSection({
+  payer,
+  provider,
+  plan,
+  managesUsage,
+  ground,
+}: {
+  readonly payer: { readonly mark: PayerMark; readonly whose: string };
+  readonly provider: ModelProvider | undefined;
+  readonly plan: SubscriptionKeySummary | undefined;
+  readonly managesUsage: boolean;
+  readonly ground: RowGround | undefined;
+}) {
+  const now = useMinute();
+  const manageUsage = useManageChatGptUsage();
   const meters = plan === undefined ? undefined : planUsageMeters(plan, now);
 
   const footer = [plan === undefined ? undefined : outOfRoomWords(plan, now), meters?.updated]
@@ -86,13 +167,15 @@ export function ModelPlanSection({
   return (
     <ListSection footer={footer === "" ? undefined : footer} footerComesAndGoes>
       <NoteRow
+        ground={ground}
         harness={payer.mark === PAYER_MARK.PLAN ? provider : undefined}
         symbol={payer.mark === PAYER_MARK.MAC ? GLYPH.MAC : GLYPH.KEY}
         words={payer.whose}
       />
-      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} />}
+      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} ground={ground} />}
       {managesUsage ? (
         <PushRow
+          ground={ground}
           label={CREDENTIAL_WORDS.MANAGE_USAGE}
           goes={PUSH_ROW_GOES.OUT}
           onPress={manageUsage}
@@ -120,7 +203,7 @@ export function useSheetPlan({
 }): SheetPlan {
   const openKeys = useOpenPlansAndKeys();
   const opening = useRef(false);
-  const { keys, payer, provider: chosen } = paying;
+  const { keys, paidBy, payer, provider: chosen } = paying;
   const now = useMinute();
   useFreshKeys(shown && paying.own);
 
@@ -133,6 +216,10 @@ export function useSheetPlan({
 
   return {
     standingOf: (provider) => {
+      if (paidBy !== undefined) {
+        return { words: `${PAID_BY} ${paidBy}`, tone: STANDING_TONE.NOTE };
+      }
+
       if (unconnected(models, provider)) {
         return { words: CONNECT, tone: STANDING_TONE.LINK, onPress };
       }

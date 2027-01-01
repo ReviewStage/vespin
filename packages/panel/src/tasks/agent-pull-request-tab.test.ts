@@ -234,25 +234,18 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
   const page = host.querySelector('[aria-label="Pull request conversation"]');
 
   const rows = [
-    ...(page?.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Checks, chapters, and files"] button',
-    ) ?? []),
+    ...(page?.querySelectorAll<HTMLButtonElement>('[aria-label="Checks and files"] button') ?? []),
   ];
 
   return { host, page, rows, onView, show };
 }
 
-test("a phone's pull request is one page whose rows push Checks, Chapters, and Files", async () => {
+test("a phone's pull request is one page whose rows push Checks and Files", async () => {
   const { host, page, rows, onView } = await drawnIn(SHELL_ROOM.NARROW);
 
   expect(host.querySelector('[role="tablist"]')).toBeNull();
 
-  const landmarks = new Set([
-    "HEADER",
-    "Description",
-    "Checks, chapters, and files",
-    "Conversation",
-  ]);
+  const landmarks = new Set(["HEADER", "Description", "Checks and files", "Conversation"]);
 
   const order = [...(page?.querySelectorAll("header, section") ?? [])].flatMap((part) => {
     const name = part.getAttribute("aria-label") ?? part.tagName;
@@ -262,21 +255,17 @@ test("a phone's pull request is one page whose rows push Checks, Chapters, and F
 
   expect(order).toEqual([...landmarks]);
   expect(page?.querySelector("header .merge-control")).not.toBeNull();
-  expect(rows).toHaveLength(3);
+  expect(rows).toHaveLength(2);
 
   for (const row of rows) act(() => row.click());
 
-  expect(onView.mock.calls).toEqual([
-    [PULL_REQUEST_VIEW.CHECKS],
-    [PULL_REQUEST_VIEW.CHAPTERS],
-    [PULL_REQUEST_VIEW.FILES],
-  ]);
+  expect(onView.mock.calls).toEqual([[PULL_REQUEST_VIEW.CHECKS], [PULL_REQUEST_VIEW.FILES]]);
 });
 
-test("a wide room keeps the pull request's four tabs under its header", async () => {
+test("a wide room keeps the pull request's three tabs under its header", async () => {
   const { host, page, rows } = await drawnIn(SHELL_ROOM.WIDE);
 
-  expect(host.querySelectorAll('[role="tab"]')).toHaveLength(4);
+  expect(host.querySelectorAll('[role="tab"]')).toHaveLength(3);
   expect(page?.querySelector("header")).toBeNull();
   expect(rows).toHaveLength(0);
 });

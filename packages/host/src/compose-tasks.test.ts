@@ -45,6 +45,7 @@ import {
   TASK_CALL_FAILURE,
   TASKS_READ,
 } from "@repo/features/tasks-view";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   ForegroundClock,
   foregroundClockOver,
@@ -183,6 +184,8 @@ const RESTORES_HELD_PLATFORM = Layer.mergeAll(
 interface ArchivedGate {
   reads?: Promise<void> | undefined;
 }
+
+const EXPORT = "5d2e8b17-9f43-4c6a-8e01-2b7c9d4f6a38";
 
 const ARCHIVED_ID = "4a7e0c3d-2b1f-4e5a-9c8d-";
 
@@ -349,6 +352,52 @@ it.effect(
     ),
 );
 
+it.effect(
+  "the list is said whole only once its last page has landed, and no longer once a read fails",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      const lastPage = yield* Deferred.make<void>();
+
+      const answer = (agents: readonly unknown[], page?: string) => {
+        const part = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+          capability: LIVE_POLL_URL,
+          queryFingerprint: LIVE_POLL_URL,
+          expiresAt: 0,
+          rows,
+          sync: { next: "10", ...(page === undefined ? undefined : { page }) },
+        });
+
+        return { url: LIVE_POLL_URL, queries: { tasks: part([]), agents: part(agents) } };
+      };
+
+      service.listLive = (_userId, sync, _hold, page) => {
+        if (page === "10/1") return Effect.as(Deferred.await(lastPage), answer([]));
+
+        return sync === "10" ? Effect.never : Effect.succeed(answer([], "10/1"));
+      };
+
+      const tasks = yield* subject(service);
+      yield* tasks.call("TASKS_REFRESH", undefined);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listAnswered, true);
+      assert.equal(tasks.last()?.listWhole, undefined);
+
+      yield* Deferred.succeed(lastPage, undefined);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listWhole, true);
+
+      service.listLive = () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED });
+      yield* tasks.call(GATEWAY_METHOD.TASKS_REGAINED);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listStatus, TASKS_READ.FAILED);
+      assert.equal(tasks.last()?.listWhole, undefined, "a failed read leaves nothing said whole");
+    }),
+);
+
 it.effect("the list catches up again after a reconnect whose token could not be renewed", () =>
   onForegroundClock(() =>
     Effect.gen(function* () {
@@ -507,6 +556,136 @@ it.effect(
       assert.ok(
         asked.length > 0 && asked.every((sync) => sync !== undefined && sync !== ""),
         "by the follow from the kept sync id, with no whole read asked for",
+      );
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "at a relaunch whose stored versions moved but still read the kept rows, the kept list draws first, and the whole read behind it fills in a new field and drops a task gone since",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-version-moved-");
+      const invites = task(INVITES, "Teammate invitations", "# Invites", 10);
+      const audit = task(EXPORT, "Audit log export", "# Export", 30);
+      const agent = agentListRow(INVITES, 20);
+      const goneAgent = { ...agentListRow(BILLING, 25), id: `${ARCHIVED_ID}000000000901` };
+      const launched = launchedOver(directory, "version-moved-key");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+
+      const first = yield* Scope.provide(quit)(
+        subject(fakeService([invites, task(BILLING, "Billing export", "# Billing", 20), audit]), {
+          pool: before.pool,
+        }),
+      );
+
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed([agent, goneAgent]);
+      yield* Scope.close(quit, Exit.void);
+
+      const file = join(directory, "accounts", "user-dana", "collections.sqlite");
+
+      const keptRows = (name: string) => {
+        const database = new DatabaseSync(file);
+
+        const table = database
+          .prepare(
+            "SELECT table_name AS name FROM cache_generation JOIN collection_registry ON collection_id = physical_id WHERE logical_id = ? AND retired = 0",
+          )
+          .get(name)?.name;
+
+        const rows = database.prepare(`SELECT value FROM "${table}"`).all();
+        database.close();
+
+        return rows.map(({ value }) => JSON.parse(String(value)));
+      };
+
+      const database = new DatabaseSync(file);
+
+      for (const { name, readsFrom } of [DEVICE_STORED.PLAN, DEVICE_STORED.AGENT]) {
+        const { changes } = database
+          .prepare(
+            "UPDATE collection_registry SET schema_version = ? WHERE collection_id IN (SELECT physical_id FROM cache_generation WHERE logical_id = ?)",
+          )
+          .run(readsFrom, name);
+
+        assert.equal(Number(changes), 1);
+      }
+
+      database.close();
+
+      const originRun = { runId: "run-1", automationId: "auto-1", name: "Alerts", firedAt: 5 };
+      const service = fakeService([]);
+      const lastPage = yield* Deferred.make<void>();
+      const asked: (string | undefined)[] = [];
+
+      const answer = (tasks: readonly unknown[], agents: readonly unknown[], page?: string) => {
+        const part = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+          capability: LIVE_POLL_URL,
+          queryFingerprint: LIVE_POLL_URL,
+          expiresAt: 0,
+          rows,
+          sync: { next: "10", ...(page === undefined ? undefined : { page }) },
+        });
+
+        return { url: LIVE_POLL_URL, queries: { tasks: part(tasks), agents: part(agents) } };
+      };
+
+      service.listLive = (_userId, sync, _hold, page) => {
+        if (page === "10/1") {
+          return Effect.as(Deferred.await(lastPage), answer([rowOfTask(audit)], []));
+        }
+
+        if (sync === "10") return Effect.never;
+        asked.push(sync);
+
+        return Effect.succeed(
+          answer([{ ...rowOfTask(invites), originRun }], [{ ...agent, originRun }], "10/1"),
+        );
+      };
+
+      const { pool } = yield* launched;
+      const relaunched = yield* subject(service, { pool });
+      yield* relaunched.settled;
+
+      const names = () =>
+        relaunched
+          .last()
+          ?.tasks.map((each) => each.name)
+          .toSorted();
+
+      const every = ["Audit log export", "Billing export", "Teammate invitations"];
+      assert.equal(relaunched.last()?.listed, true);
+      assert.equal(relaunched.last()?.listAnswered, undefined);
+      assert.deepEqual(names(), every, "the kept list draws before the service answers");
+
+      yield* relaunched.open;
+      yield* TestClock.adjust("1 second");
+      yield* relaunched.settled;
+      assert.deepEqual(asked, [""], "the list is read whole, once");
+      assert.deepEqual(names(), every, "the first page takes no kept task off the list");
+
+      yield* Deferred.succeed(lastPage, undefined);
+      yield* TestClock.adjust("1 second");
+      yield* relaunched.settled;
+      assert.deepEqual(names(), ["Audit log export", "Teammate invitations"]);
+      assert.deepEqual(
+        relaunched.last()?.taskAgents?.map((each) => [each.id, each.originRun]),
+        [[agent.id, originRun]],
+      );
+
+      assert.deepEqual(
+        keptRows(DEVICE_STORED.PLAN.name)
+          .map((row) => [row.name, row.originRun])
+          .toSorted(),
+        [
+          ["Audit log export", undefined],
+          ["Teammate invitations", originRun],
+        ],
+      );
+      assert.deepEqual(
+        keptRows(DEVICE_STORED.AGENT.name).map((row) => [row.id, row.originRun]),
+        [[agent.id, originRun]],
       );
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
@@ -995,6 +1174,53 @@ it.effect(
       assert.equal(yield* kept("taskHistory"), undefined);
       assert.equal(yield* kept("repositoryFile", fileKey), undefined);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect("a repository file's follow streams its read as it opens, then each answer", () =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+    const harness = yield* subject(service);
+    const file = { taskId: INVITES, path: "src/seats.ts" };
+
+    const holding = (line: string) => ({
+      file: {
+        path: file.path,
+        repository: "acme/relay",
+        branch: "main",
+        commit: line,
+        firstLine: 1,
+        lineCount: 1,
+        lines: [line],
+      },
+    });
+
+    service.files[file.path] = holding("const seats = 3;");
+    const live = harness.tasks.acts.TASKS_FILE_FOLLOW.live?.(file);
+    assert.ok(live);
+    assert.equal(live.slice, LIVE_READ.REPOSITORY_FILE);
+    assert.equal(live.read, undefined);
+
+    const streamed: unknown[] = [];
+    live.subscribe(() => streamed.push(live.read));
+
+    const toldNow = () =>
+      toldLast(harness, LIVE_READ.REPOSITORY_FILE)?.[INVITES]?.[NO_REPOSITORY]?.[AT_HEAD]?.[
+        file.path
+      ];
+
+    yield* harness.follow("TASKS_FILE_FOLLOW", file);
+    yield* followSettled;
+    const first = toldNow();
+    assert.ok(first?.rows !== undefined);
+    assert.match(JSON.stringify(first), /seats = 3/);
+    assert.deepEqual(streamed, [first]);
+
+    service.files[file.path] = holding("const seats = 5;");
+    yield* harness.retry("TASKS_FILE_FOLLOW", file);
+    yield* followSettled;
+    assert.match(JSON.stringify(live.read), /seats = 5/);
+    assert.deepEqual(streamed, [first, toldNow()]);
+  }),
 );
 
 it.effect(

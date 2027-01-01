@@ -5,7 +5,7 @@ import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { Duration } from "effect";
-import { act, createElement, type FunctionComponent } from "react";
+import { act, createElement, type FunctionComponent, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { QueryProvider, queryClient } from "../query-client.js";
@@ -53,21 +53,18 @@ function Machines() {
   return null;
 }
 
+async function drawKept(page: ReactElement, shown: boolean) {
+  root ??= createRoot(document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      createElement(QueryProvider, null, createElement(KeptPane, { shown, children: page })),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
+
 async function pollsOnlyWhileShown(page: FunctionComponent, kind: string, everyMs: number) {
-  root = createRoot(document.createElement("div"));
-
-  const draw = (shown: boolean) =>
-    act(async () => {
-      root?.render(
-        createElement(
-          QueryProvider,
-          null,
-          createElement(KeptPane, { shown, children: createElement(page) }),
-        ),
-      );
-      await vi.advanceTimersByTimeAsync(0);
-    });
-
+  const draw = (shown: boolean) => drawKept(createElement(page), shown);
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   const reads = () => asked.filter((each) => each === kind).length;
 
@@ -95,3 +92,24 @@ test("a kept page asks who is viewing its agent only while shown, and at once wh
 
 test("a kept page reads its workspace's machines only while shown, and at once when shown again", () =>
   pollsOnlyWhileShown(Machines, ACT_KIND.WORKSPACE_MACHINES_READ, MACHINES_EVERY_MS));
+
+test("a reader that asks for no machines never redraws as its kept page hides and shows", async () => {
+  let draws = 0;
+
+  function Unasked() {
+    draws += 1;
+    useWorkspaceMachines("workspace-acme", false);
+
+    return null;
+  }
+
+  const page = createElement(Unasked);
+
+  await drawKept(page, true);
+  const drawn = draws;
+
+  await drawKept(page, false);
+  await drawKept(page, true);
+  assert.equal(draws, drawn);
+  assert.deepEqual(asked, []);
+});

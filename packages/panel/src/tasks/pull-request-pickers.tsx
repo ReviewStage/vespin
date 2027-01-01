@@ -14,6 +14,7 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { VERB } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { reviewOptionsQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   BUTTON_VARIANT,
   Button,
@@ -40,7 +41,6 @@ import type { Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { type ActionSearch, ActionSearchMenu } from "../desktop/action-search-menu.js";
-import { repositoryReviewOptionsQuery, useLiveRead } from "../live-reads.js";
 import { usePendingNow } from "../pending-clock.js";
 import { useNamer } from "./pull-request-people.js";
 import { writeScopeOf } from "./pull-request-source.js";
@@ -87,8 +87,8 @@ export function useReviewOptions(pullRequest: RepositoryPullRequestParams): Revi
   const scope = writeScopeOf(pullRequest);
   const [asked, setAsked] = useState<string | undefined>(undefined);
 
-  const { held, retry, retrying } = useLiveRead(
-    repositoryReviewOptionsQuery(asked === scope ? pullRequest : undefined),
+  const { held, retry, retrying } = useTransportLiveRead(
+    reviewOptionsQuery(asked === scope ? pullRequest : undefined),
   );
 
   const answer = heldValue(held);

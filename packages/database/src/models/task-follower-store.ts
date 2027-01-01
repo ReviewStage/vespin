@@ -12,10 +12,16 @@ import {
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
-import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { member, user } from "../schemas/auth.js";
+import { follower } from "../schemas/follower.js";
 import { task } from "../schemas/task.js";
-import { taskFollower } from "../schemas/task-follower.js";
+import { FOLLOWER_TARGET } from "../storage-vocabulary.js";
+import {
+  deleteFollower,
+  followerOf,
+  insertFollower,
+  updateFollowerMachines,
+} from "./follower-rows.js";
 import { taskReadableBy } from "./workspace-store.js";
 
 export type TaskFollowerEffect<A, E = never> = Effect.Effect<A, StoreFailure | E, DatabaseServices>;
@@ -44,7 +50,11 @@ const TaskKeySchema = Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.S
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
 
-function memberOfTaskWorkspace(userId: string | typeof taskFollower.userId) {
+function taskKey(taskId: string, userId: string) {
+  return { targetKind: FOLLOWER_TARGET.TASK, targetId: taskId, userId };
+}
+
+function memberOfTaskWorkspace(userId: string | typeof follower.userId) {
   return exists(
     queryBuilder
       .select({ one: member.id })
@@ -74,7 +84,8 @@ const findFollowableTask = SqlSchema.findOneOption({
   execute: ({ db, taskId, followerId }) =>
     db
       .selectTasks({ id: task.id }, and(eq(task.id, taskId), memberOfTaskWorkspace(followerId)))
-      .limit(1),
+      .limit(1)
+      .for("key share"),
 });
 
 const findFollowers = findRows({
@@ -83,21 +94,21 @@ const findFollowers = findRows({
     Database.use((db) =>
       db
         .select({
-          userId: taskFollower.userId,
-          assignee: sql<boolean>`coalesce(${task.assigneeId} = ${taskFollower.userId}, false)`,
-          machines: taskFollower.machines,
-          followedAt: taskFollower.createdAt,
+          userId: follower.userId,
+          assignee: sql<boolean>`coalesce(${task.assigneeId} = ${follower.userId}, false)`,
+          machines: follower.machines,
+          followedAt: follower.createdAt,
         })
-        .from(taskFollower)
-        .innerJoin(task, eq(task.id, taskFollower.taskId))
+        .from(follower)
+        .innerJoin(task, followerOf(FOLLOWER_TARGET.TASK, task.id))
         .where(
           and(
-            eq(taskFollower.taskId, taskId),
-            memberOfTaskWorkspace(taskFollower.userId),
-            taskReadableBy(taskFollower.userId),
+            eq(task.id, taskId),
+            memberOfTaskWorkspace(follower.userId),
+            taskReadableBy(follower.userId),
           ),
         )
-        .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId)),
+        .orderBy(asc(follower.createdAt), asc(follower.userId)),
     ),
 });
 
@@ -107,35 +118,22 @@ const findNamedFollowers = findRows({
     db
       .selectTasks(
         {
-          taskId: taskFollower.taskId,
-          userId: taskFollower.userId,
+          taskId: task.id,
+          userId: follower.userId,
           name: user.name,
-          assignee: sql<boolean>`coalesce(${task.assigneeId} = ${taskFollower.userId}, false)`,
-          machines: taskFollower.machines,
-          followedAt: taskFollower.createdAt,
+          assignee: sql<boolean>`coalesce(${task.assigneeId} = ${follower.userId}, false)`,
+          machines: follower.machines,
+          followedAt: follower.createdAt,
         },
         and(
-          inArray(taskFollower.taskId, [...taskIds]),
-          memberOfTaskWorkspace(taskFollower.userId),
-          taskReadableBy(taskFollower.userId),
+          inArray(task.id, [...taskIds]),
+          memberOfTaskWorkspace(follower.userId),
+          taskReadableBy(follower.userId),
         ),
       )
-      .innerJoin(taskFollower, eq(taskFollower.taskId, task.id))
-      .innerJoin(user, eq(user.id, taskFollower.userId))
-      .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId)),
-});
-
-const insertFollower = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...KeySchema.fields, machines: Schema.Boolean, now: Schema.Date }),
-  Result: TxidRowSchema,
-  execute: ({ taskId, userId, machines, now }) =>
-    Database.use((db) =>
-      db
-        .insert(taskFollower)
-        .values({ taskId, userId, machines, createdAt: now })
-        .onConflictDoNothing()
-        .returning({ txid: CURRENT_TXID }),
-    ),
+      .innerJoin(follower, followerOf(FOLLOWER_TARGET.TASK, task.id))
+      .innerJoin(user, eq(user.id, follower.userId))
+      .orderBy(asc(follower.createdAt), asc(follower.userId)),
 });
 
 const upsertFollowerMachinesOn = SqlSchema.void({
@@ -143,47 +141,16 @@ const upsertFollowerMachinesOn = SqlSchema.void({
   execute: ({ taskId, userId, now }) =>
     Database.use((db) =>
       db
-        .insert(taskFollower)
-        .values({ taskId, userId, machines: true, createdAt: now })
+        .insert(follower)
+        .values({ ...taskKey(taskId, userId), machines: true, createdAt: now })
         .onConflictDoUpdate({
-          target: [taskFollower.taskId, taskFollower.userId],
+          target: [follower.targetKind, follower.targetId, follower.userId],
           set: { machines: true },
         }),
     ),
 });
 
-const updateMachines = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...KeySchema.fields, machines: Schema.Boolean }),
-  Result: TxidRowSchema,
-  execute: ({ taskId, userId, machines }) =>
-    Database.use((db) =>
-      db
-        .update(taskFollower)
-        .set({ machines })
-        .where(
-          and(
-            eq(taskFollower.taskId, taskId),
-            eq(taskFollower.userId, userId),
-            sql`${taskFollower.machines} is distinct from ${machines}`,
-          ),
-        )
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const deleteFollower = SqlSchema.findOneOption({
-  Request: KeySchema,
-  Result: TxidRowSchema,
-  execute: ({ taskId, userId }) =>
-    Database.use((db) =>
-      db
-        .delete(taskFollower)
-        .where(and(eq(taskFollower.taskId, taskId), eq(taskFollower.userId, userId)))
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-function followerOf(row: RowOf<typeof findFollowers>): TaskFollower {
+function taskFollowerOf(row: RowOf<typeof findFollowers>): TaskFollower {
   return {
     userId: row.userId,
     assignee: row.assignee,
@@ -197,7 +164,7 @@ function writtenOf(
   written: Option.Option<{ readonly txid: string }>,
 ): TaskFollowerEffect<TaskFollowersWritten> {
   return Effect.map(findFollowers(taskId), (rows) => {
-    const followers = rows.map(followerOf);
+    const followers = rows.map(taskFollowerOf);
 
     return Option.match(written, {
       onNone: () => ({ followers }),
@@ -213,7 +180,7 @@ export function listTaskFollowers(
   return Effect.gen(function* () {
     if (Option.isNone(yield* findReachableTask({ db, taskId }))) return Option.none();
 
-    return Option.some((yield* findFollowers(taskId)).map(followerOf));
+    return Option.some((yield* findFollowers(taskId)).map(taskFollowerOf));
   });
 }
 
@@ -227,7 +194,7 @@ export function listTasksFollowersNamed(
     const followers = new Map<string, NamedTaskFollower[]>();
 
     for (const row of rows) {
-      const named = { ...followerOf(row), name: row.name };
+      const named = { ...taskFollowerOf(row), name: row.name };
       followers.set(row.taskId, [...(followers.get(row.taskId) ?? []), named]);
     }
 
@@ -247,7 +214,7 @@ export function followTask(
 
       if (Option.isNone(followable)) return Option.none();
       const now = yield* DateTime.nowAsDate;
-      const written = yield* insertFollower({ taskId, userId: followerId, machines, now });
+      const written = yield* insertFollower({ ...taskKey(taskId, followerId), machines, now });
 
       return Option.some(yield* writtenOf(taskId, written));
     }),
@@ -266,7 +233,7 @@ export function unfollowTask(
       if (Option.isNone(reached)) return Option.none();
 
       if (reached.value.assigneeId === followerId) return yield* new TaskFollowerIsAssignee();
-      const written = yield* deleteFollower({ taskId, userId: followerId });
+      const written = yield* deleteFollower(taskKey(taskId, followerId));
 
       return Option.some(yield* writtenOf(taskId, written));
     }),
@@ -281,7 +248,7 @@ export function setFollowerMachines(
   return inTransaction(
     Effect.gen(function* () {
       if (Option.isNone(yield* findReachableTask({ db, taskId }))) return Option.none();
-      const written = yield* updateMachines({ taskId, userId: db.userId, machines });
+      const written = yield* updateFollowerMachines({ ...taskKey(taskId, db.userId), machines });
       const after = yield* writtenOf(taskId, written);
 
       if (!after.followers.some((follower) => follower.userId === db.userId)) return Option.none();
@@ -325,7 +292,10 @@ export function followReassignedTask(assignment: {
     if (assigneeId === previousAssigneeId) return;
 
     if (previousAssigneeId !== null) {
-      yield* updateMachines({ taskId, userId: previousAssigneeId, machines: false });
+      yield* updateFollowerMachines({
+        ...taskKey(taskId, previousAssigneeId),
+        machines: false,
+      });
     }
 
     if (assigneeId !== null) {

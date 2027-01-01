@@ -116,7 +116,6 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchParams } from "@repo/features/message-search-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
-import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import {
   isReactionRequest,
@@ -189,16 +188,15 @@ import {
 import {
   AccountPreferencesKey,
   agentDefaultWrite,
-  chaptersProviderWritten,
   heldAccountPreferences,
   holdToldPreferences,
   keptAccountPreferences,
   type PreferenceRows,
 } from "./account-preferences-follow.js";
 import {
+  type AccountWorkspaceFollow,
   type AccountWorkspaceKey,
-  type ShownWorkspace,
-  toldWorkspacesHeld,
+  accountWorkspaceFollow,
 } from "./account-workspace.js";
 import {
   AgentFollowersKey,
@@ -223,7 +221,6 @@ import {
   OWN_TRANSCRIPT,
   UNREAD,
 } from "./app-state.js";
-import { heldRepositoryChapters } from "./chapters-follow.js";
 import type { AccountAsksAgentAct, AccountAsksAgentFollow } from "./compose-account-asks.js";
 import type { Composer } from "./composer.js";
 import {
@@ -231,21 +228,13 @@ import {
   AGENT_FOLLOWS,
   type AGENT_INBOX_ACTS,
   AGENT_INBOX_FOLLOWS,
-  type CHAPTERS_ACTS,
-  CHAPTERS_FOLLOWS,
   type PULL_REQUEST_ACTS,
   PULL_REQUEST_FOLLOWS,
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import { besidePoolByKey } from "./fetch-beside.js";
-import {
-  type AccountHeld,
-  accountHeld,
-  type HeldFetch,
-  heldFetch,
-  unfetched,
-} from "./held-fetch.js";
+import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
   type HeldKept,
@@ -303,6 +292,7 @@ import {
   type HeldRows,
   type HeldSlice,
   heldSlice,
+  toldReads,
 } from "./live-collection.js";
 import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
 import { keptMessageSearch } from "./message-search-kept.js";
@@ -315,10 +305,8 @@ import {
   type PullRequestListing,
   type PullRequestParts,
   pullRequestRefusals,
-  type RepositoryPullRequestKey,
   type RepositoryPullRequestParts,
   type RepositoryPullRequestPartsDependencies,
-  repositoryKeyOf,
   repositoryPullRequestParts,
   type ViewedMark,
 } from "./pull-request-parts.js";
@@ -333,7 +321,7 @@ import {
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
 import { heldAgentSuggestions } from "./suggestion-follow.js";
-import { AGENT } from "./task-list-collections.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import { threadMarked, threadReminded } from "./thread-marks.js";
 import {
@@ -380,7 +368,6 @@ export type AgentClient = Pick<
   HostedAgentClient,
   | "models"
   | "writeDefault"
-  | "writeChaptersProvider"
   | "liveRead"
   | "list"
   | "listWorkspace"
@@ -474,7 +461,6 @@ export type PullRequestClient = Pick<
   | "reviewOptions"
   | "viewed"
   | "action"
-  | "generateChapters"
   | "githubImage"
 >;
 
@@ -496,7 +482,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   kept: KeptContent;
   focus: WindowFocus;
   keptModels: KeptModels;
-  modelsWorkspace: ShownWorkspace;
   held: HeldKeptStore | undefined;
   reader: () => InboxReader | undefined;
   inboxKeeping: () => InboxKeeping;
@@ -555,8 +540,6 @@ type AgentsActs = HostActTable<typeof AGENT_INBOX_ACTS> &
   HostActTable<typeof AGENT_INBOX_FOLLOWS> &
   HostActTable<Omit<typeof AGENT_ACTS, "HOSTS_THIS_MAC_SET" | AccountAsksAgentAct>> &
   HostActTable<Omit<typeof AGENT_FOLLOWS, AccountAsksAgentFollow>> &
-  HostActTable<typeof CHAPTERS_ACTS> &
-  HostActTable<typeof CHAPTERS_FOLLOWS> &
   HostActTable<typeof PULL_REQUEST_ACTS> &
   HostActTable<typeof PULL_REQUEST_FOLLOWS>;
 
@@ -709,6 +692,7 @@ export function composeAgents(
     );
 
     const transcriptSlice = yield* heldSlice<typeof LIVE_READ.TRANSCRIPT, TranscriptKey>({
+      slice: LIVE_READ.TRANSCRIPT,
       empty: NO_TRANSCRIPTS,
       path: (key) => [key.agentId, key.callId ?? OWN_TRANSCRIPT],
       gate,
@@ -828,26 +812,6 @@ export function composeAgents(
     });
 
     const refusals = pullRequestRefusals(dependencies.held);
-
-    const repositoryChapters = yield* heldRepositoryChapters({
-      seal: (key, poll, userId, after) =>
-        asked(
-          client.liveRead(
-            REPOSITORY_PULL_REQUEST_CHAPTERS_READ,
-            {
-              workspaceId: key.workspaceId,
-              repository: key.repository,
-              number: String(key.number),
-              userId,
-            },
-            poll ? { after } : undefined,
-          ),
-        ),
-      accountId: dependencies.accountId,
-      gate,
-      tell: liveTold(dependencies.kernel.emit, CHAPTERS_FOLLOWS.CHAPTERS_REPOSITORY_FOLLOW),
-      refusals,
-    });
 
     const origins = yield* heldAgentOrigins({
       seal: (agentId, poll, userId, after) =>
@@ -1054,7 +1018,6 @@ export function composeAgents(
         rereads,
       },
       {
-        repositoryChapters,
         origins,
         suggestions,
         followers,
@@ -1097,7 +1060,6 @@ interface SessionReads {
 }
 
 interface LiveFollows {
-  readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
   readonly suggestions: HeldSlice<string>;
   readonly followers: HeldAgentFollowers;
@@ -1113,7 +1075,7 @@ interface PartsHeld {
 interface FetchedReads {
   readonly tools: HeldFetch<string, WorkspaceToolsAnswer>;
   readonly models: HeldFetch<AccountWorkspaceKey, ModelsAnswer>;
-  readonly modelsHold: AccountHeld;
+  readonly modelsFollow: AccountWorkspaceFollow;
   readonly shownAgents: HeldFetch<string, AgentPage>;
 }
 
@@ -1200,7 +1162,15 @@ function fetchedReads(
     const { client, kernel, focus, accountId } = dependencies;
     const gate = gateOf(dependencies);
 
+    const toolsTold = toldReads<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+      slice: LIVE_READ.WORKSPACE_TOOLS,
+      empty: NO_KEYS_HELD,
+      path: (agentId) => [agentId],
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
+    });
+
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+      slice: LIVE_READ.WORKSPACE_TOOLS,
       kept: keptWhile(keptWorkspaceTools(dependencies.held), (agentId) =>
         dependencies.reaches.agent(agentId),
       ),
@@ -1212,11 +1182,7 @@ function fetchedReads(
         Effect.map(asked(client.workspaceTools(agentId)), (answer) =>
           "failure" in answer ? Option.none() : Option.some(answer),
         ),
-      tell: yield* besidePoolByKey(
-        dependencies.pool,
-        AGENT_TOOLS_KIND,
-        liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
-      ),
+      tell: yield* besidePoolByKey(dependencies.pool, AGENT_TOOLS_KIND, toolsTold.tell),
     });
 
     const modelsAsked = (workspaceId: string) =>
@@ -1225,6 +1191,7 @@ function fetchedReads(
       );
 
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, AccountWorkspaceKey>({
+      slice: LIVE_READ.MODELS,
       empty: NO_KEYS_HELD,
       path: ({ userId, workspaceId }) => [userId, workspaceId],
       gate,
@@ -1236,6 +1203,7 @@ function fetchedReads(
     });
 
     const shownAgents = yield* heldFetch<typeof LIVE_READ.SHOWN_AGENTS, string>({
+      slice: LIVE_READ.SHOWN_AGENTS,
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -1254,12 +1222,9 @@ function fetchedReads(
     });
 
     return {
-      tools,
+      tools: { ...tools, live: toolsTold.live },
       models,
-      modelsHold: yield* accountHeld(
-        toldWorkspacesHeld(models, dependencies.modelsWorkspace),
-        accountId,
-      ),
+      modelsFollow: accountWorkspaceFollow(models, accountId),
       shownAgents,
     };
   });
@@ -1283,8 +1248,8 @@ function composed(
     searchFibers,
     rereads,
   }: SessionReads,
-  { repositoryChapters, origins, suggestions, followers, threadsOlder }: LiveFollows,
-  { tools, models, modelsHold, shownAgents }: FetchedReads,
+  { origins, suggestions, followers, threadsOlder }: LiveFollows,
+  { tools, models, modelsFollow, shownAgents }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
@@ -2164,6 +2129,9 @@ function composed(
   ): DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>> =>
     declaredAfter(dependencies.inboxKeepingKnown, declaredEither(keptLean, lean, whole));
 
+  const inboxRowAt = (itemId: string) =>
+    dependencies.pool.row(INBOX_THREAD, itemId) ?? dependencies.pool.row(INBOX_ITEM, itemId);
+
   const messageWritten = messageWrites({
     pool: dependencies.pool,
     sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
@@ -2177,16 +2145,26 @@ function composed(
     now: kernel.now,
     stood: dependencies.messagesStood,
     tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, told),
-    taskIdOf: (itemId) =>
-      dependencies.pool.row(INBOX_THREAD, itemId)?.taskId ??
-      dependencies.pool.row(INBOX_ITEM, itemId)?.taskId ??
-      null,
+    taskIdOf: (itemId) => inboxRowAt(itemId)?.taskId ?? null,
+    workspaceIdOf: (sentTo) => {
+      const agentWorkspace = (agentId: string) =>
+        dependencies.pool.row(AGENT, agentId)?.workspaceId;
+
+      if ("agentId" in sentTo) return agentWorkspace(sentTo.agentId);
+      const row = inboxRowAt(sentTo.itemId);
+
+      if (row === undefined) return undefined;
+
+      const taskWorkspace =
+        row.taskId === null ? undefined : dependencies.pool.row(PLAN, row.taskId)?.workspaceId;
+
+      return taskWorkspace ?? agentWorkspace(row.agentId);
+    },
   });
 
   const chatSentUnpooled = declaredWrite(dependencies.pool, chatSent);
 
   const acts: AgentsActs = {
-    CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
     PULL_REQUESTS_EDIT_HISTORY: (key) => asked(pullRequests.editHistory(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
@@ -2246,13 +2224,6 @@ function composed(
       dependencies.pool,
       dependencies.preferenceWorkspace.shown,
       ({ choice, workspaceId }) => asked(client.writeDefault(choice, workspaceId)),
-    ),
-    AGENTS_CHAPTERS_PROVIDER_WRITE: declaredWrite(
-      dependencies.pool,
-      chaptersProviderWritten(
-        (provider) => asked(client.writeChaptersProvider(provider)),
-        dependencies.preferenceWorkspace.rows,
-      ),
     ),
     AGENTS_SET_DEFAULT_MACHINE: (pick) =>
       Effect.suspend(() =>
@@ -2470,24 +2441,20 @@ function composed(
     },
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
+      live: ({ agentId }) => origins.live(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
     },
     AGENTS_SUGGESTION_FOLLOW: {
       hold: ({ agentId }) => suggestions.hold(agentId),
+      live: ({ agentId }) => suggestions.live(agentId),
       retry: ({ agentId }) => suggestions.retry(agentId),
     },
     AGENTS_FOLLOWERS_FOLLOW: {
       hold: (key) => followers.hold(new AgentFollowersKey(key)),
+      live: (key) => followers.live(new AgentFollowersKey(key)),
       retry: (key) => followers.retry(new AgentFollowersKey(key)),
     },
-    CHAPTERS_REPOSITORY_FOLLOW: {
-      hold: (key) => repositoryChapters.hold(repositoryKeyOf(key)),
-      retry: (key) => repositoryChapters.retry(repositoryKeyOf(key)),
-    },
-    AGENTS_MODELS_FOLLOW: {
-      hold: () => modelsHold.hold,
-      retry: () => models.reread(({ userId }) => userId === dependencies.accountId()),
-    },
+    AGENTS_MODELS_FOLLOW: modelsFollow,
     AGENTS_TRANSCRIPT: {
       hold: (transcript) =>
         Effect.andThen(
@@ -2497,18 +2464,21 @@ function composed(
       now: (transcript) => transcriptSlice.now(transcriptKeyOf(transcript)),
       retry: (transcript) => transcriptSlice.retry(transcriptKeyOf(transcript)),
     },
-    AGENTS_PULL_REQUEST_FOLLOW: { hold: parts.hold, retry: parts.retry },
+    AGENTS_PULL_REQUEST_FOLLOW: { hold: parts.hold, live: parts.live, retry: parts.retry },
     PULL_REQUESTS_PART_FOLLOW: {
       hold: repositoryParts.hold,
+      live: repositoryParts.live,
       now: repositoryParts.now,
       retry: repositoryParts.retry,
     },
     AGENTS_WORKSPACE_TOOLS_FOLLOW: {
       hold: ({ agentId }) => tools.hold(agentId),
+      live: ({ agentId }) => tools.live(agentId),
       retry: ({ agentId }) => tools.retry(agentId),
     },
     AGENTS_SHOWN_FOLLOW: {
       hold: ({ agentId }) => shownAgents.hold(agentId),
+      live: ({ agentId }) => shownAgents.live(agentId),
       now: ({ agentId }) => shownAgents.now(agentId),
       retry: ({ agentId }) => shownAgents.retry(agentId),
     },
@@ -2585,7 +2555,6 @@ function composed(
   const slices = [
     transcriptSlice,
     holders,
-    repositoryChapters,
     origins,
     suggestions,
     followers,
@@ -2632,7 +2601,7 @@ function composed(
     yield* openInbox;
     yield* sessionReads.open(LIVE_READ.ACCOUNT_PREFERENCES, holdPreferences);
     yield* Effect.forEach(slices, (slice) => slice.open, { discard: true });
-    yield* modelsHold.open;
+    yield* modelsFollow.open;
 
     for (const follower of inboxFollowers) yield* follower.layKept;
   });

@@ -86,6 +86,7 @@ function outOf(asked: StartAsked): InboxStartOut {
     key: asked.clientKey,
     itemId: asked.from.itemId,
     taskId: asked.from.taskId ?? null,
+    workspaceId: asked.from.workspaceId,
     text: asked.text,
     attachments: asked.attachments ?? [],
     at: asked.at,

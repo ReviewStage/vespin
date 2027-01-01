@@ -21,6 +21,7 @@ import { memory } from "../schemas/memory.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { leaveWorkspaceManagers, type ManagerDeparture } from "./manager-member-store.js";
+import { deletePinsInWorkspace } from "./user-pin-store.js";
 
 export type OrganizationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -183,6 +184,7 @@ export function deleteWorkspaceRows(
 
       yield* deleteMembersOf(organizationId);
       yield* deleteInvitationsOf(organizationId);
+      yield* deletePinsInWorkspace(db);
       yield* deletingAttachments(deleteOrganizationRow(organizationId));
 
       return true;

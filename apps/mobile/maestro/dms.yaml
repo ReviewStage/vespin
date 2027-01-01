@@ -22,17 +22,13 @@ env:
           id: "home-tile-catch-up"
       - assertVisible:
           id: "home-tile-automations"
-      - assertVisible: "Pinned(, [0-9]+)?"
-      - assertVisible:
-          text: "Chief of Staff"
-          below:
-            text: "Pinned(, [0-9]+)?"
+      - assertNotVisible: "Pinned(, [0-9]+)?"
       - assertVisible:
           text: "Managers(, [0-9]+)?"
           below:
             text: "Chief of Staff"
       - assertVisible:
-          text: ".*Agents hidden"
+          text: ".*Agents shown"
           below:
             text: "Managers(, [0-9]+)?"
       - assertNotVisible:
@@ -41,33 +37,20 @@ env:
             text: "Managers(, [0-9]+)?"
       - assertVisible: "Managers, [0-9]+"
       - assertVisible: "View options"
-      - assertVisible: "Add"
+      - assertNotVisible: "New section"
       - assertVisible:
           text: "Release manager"
           below:
             text: "Managers(, [0-9]+)?"
-      - assertVisible:
-          text: "New Manager"
-          below:
-            text: "Release manager"
       - assertVisible: "Settings"
       - assertNotVisible: "More"
       - waitForAnimationToEnd
-      - assertNotVisible: "Cache workspace logos at the edge"
-      - takeScreenshot: dms-list
-      - tapOn:
-          text: "Release manager"
-          id: "task-row"
-          point: "94%, 50%"
-      - extendedWaitUntil:
-          visible: "Cache workspace logos at the edge"
-          timeout: 10000
       - assertVisible:
           text: "Cache workspace logos at the edge"
           below:
             text: "Release manager"
       - waitForAnimationToEnd
-      - takeScreenshot: dms-expanded
+      - takeScreenshot: dms-list
       - scrollUntilVisible:
           element: "Stop unattended Terminals after 1h"
           direction: DOWN
@@ -84,10 +67,16 @@ env:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
+      - assertVisible:
+          text: "New manager"
+          below:
+            text: "Alerts manager"
+      - assertNotVisible: "(Launch|Experiments|Ideas|Other agents)(, [0-9]+)?"
       - takeScreenshot: dms-folded
       - tapOn: "View options"
       - assertVisible: "Sort by"
       - assertVisible: "Collapse all"
+      - assertVisible: "New section"
       - waitForAnimationToEnd
       - takeScreenshot: dms-view-options
       - tapOn: "Expand all"
@@ -95,6 +84,13 @@ env:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
+      - tapOn: "View options"
+      - tapOn: "New section"
+      - assertVisible: "Create section"
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible: "Create section"
+          timeout: 5000
       - tapOn: "View options"
       - tapOn: "Collapse all"
       - extendedWaitUntil:
@@ -129,7 +125,7 @@ env:
       - tapOn:
           id: "BackButton"
       - extendedWaitUntil:
-          visible: "Docs manager"
+          visible: "Release manager"
           timeout: 10000
       - waitForAnimationToEnd
       - runFlow:

@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, lte } from "drizzle-orm";
-import { Clock, Data, Duration, Effect, Option, Schema, type Scope } from "effect";
-import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { sessionClaimTable } from "../schemas/session-claim.js";
+import { Clock, Data, Duration, Effect, Option, type Scope } from "effect";
+import { Redis, type RedisFailure } from "../core/redis.js";
 
 export const SESSION_CLAIM = {
   HOLD: Duration.seconds(60),
@@ -20,81 +17,27 @@ export class SessionClaimBusy extends Data.TaggedError("SessionClaimBusy")<{
   readonly sessionId: string;
 }> {}
 
-const claimOne = SqlSchema.findAll({
-  Request: Schema.Struct({
-    sessionId: Schema.String,
-    holder: Schema.String,
-    now: Schema.Date,
-    heldUntil: Schema.Date,
-  }),
-  Result: Schema.Struct({ holder: Schema.String }),
-  execute: ({ sessionId, holder, now, heldUntil }) =>
-    Database.use((db) =>
-      db
-        .insert(sessionClaimTable)
-        .values({ sessionId, holder, heldUntil })
-        .onConflictDoUpdate({
-          target: sessionClaimTable.sessionId,
-          set: { holder, heldUntil },
-          setWhere: lte(sessionClaimTable.heldUntil, now),
-        })
-        .returning({ holder: sessionClaimTable.holder }),
-    ),
-});
+export const sessionClaimKey = (sessionId: string) => `session-claim:${sessionId}`;
 
-const renewOne = SqlSchema.findAll({
-  Request: Schema.Struct({
-    sessionId: Schema.String,
-    holder: Schema.String,
-    heldUntil: Schema.Date,
-  }),
-  Result: Schema.Struct({ holder: Schema.String }),
-  execute: ({ sessionId, holder, heldUntil }) =>
-    Database.use((db) =>
-      db
-        .update(sessionClaimTable)
-        .set({ heldUntil })
-        .where(
-          and(eq(sessionClaimTable.sessionId, sessionId), eq(sessionClaimTable.holder, holder)),
-        )
-        .returning({ holder: sessionClaimTable.holder }),
-    ),
-});
+const lockOf = (sessionId: string, holder: string) =>
+  Effect.map(Redis, (redis) =>
+    redis.lock({
+      id: sessionClaimKey(sessionId),
+      lease: Duration.toMillis(SESSION_CLAIM.HOLD),
+      uuid: holder,
+      retry: { attempts: 1, delay: 0 },
+    }),
+  );
 
-const releaseOne = SqlSchema.void({
-  Request: Schema.Struct({ sessionId: Schema.String, holder: Schema.String }),
-  execute: ({ sessionId, holder }) =>
-    Database.use((db) =>
-      db
-        .delete(sessionClaimTable)
-        .where(
-          and(eq(sessionClaimTable.sessionId, sessionId), eq(sessionClaimTable.holder, holder)),
-        ),
-    ),
-});
-
-const evictOne = SqlSchema.void({
-  Request: Schema.String,
-  execute: (sessionId) =>
-    Database.use((db) =>
-      db.delete(sessionClaimTable).where(eq(sessionClaimTable.sessionId, sessionId)),
-    ),
-});
-
-export function evictSessionClaim(
-  sessionId: string,
-): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return evictOne(sessionId);
+export function evictSessionClaim(sessionId: string): Effect.Effect<void, RedisFailure, Redis> {
+  return Redis.use((redis) =>
+    Effect.asVoid(redis.use((client) => client.del(sessionClaimKey(sessionId)))),
+  );
 }
 
-const heldUntilFrom = (now: number) => new Date(now + Duration.toMillis(SESSION_CLAIM.HOLD));
-
 const claimedNow = (sessionId: string, holder: string) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Effect.map(
-      claimOne({ sessionId, holder, now: new Date(now), heldUntil: heldUntilFrom(now) }),
-      (rows) => rows.some((row) => row.holder === holder),
-    ),
+  Effect.flatMap(lockOf(sessionId, holder), (lock) =>
+    Effect.uninterruptible(lock.acquire({ uuid: holder })),
   );
 
 const claimedWithin = (sessionId: string, holder: string, wait: Duration.Duration) =>
@@ -110,9 +53,11 @@ const claimedWithin = (sessionId: string, holder: string, wait: Duration.Duratio
     }
   });
 
-const renewed = (sessionId: string, holder: string, now: number) =>
-  renewOne({ sessionId, holder, heldUntil: heldUntilFrom(now) }).pipe(
-    Effect.map((rows) => Option.some(rows.length > 0)),
+const renewed = (sessionId: string, holder: string, elapsed: Duration.Duration) =>
+  Effect.flatMap(lockOf(sessionId, holder), (lock) =>
+    lock.extend(Duration.toMillis(Duration.seconds(Math.round(Duration.toSeconds(elapsed))))),
+  ).pipe(
+    Effect.map(Option.some),
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning(`a session claim was not renewed: ${failure._tag}`),
@@ -128,7 +73,7 @@ const keptWhileHeld = (sessionId: string, holder: string) =>
     while (true) {
       yield* Effect.sleep(SESSION_CLAIM.RENEW);
       const now = yield* Clock.currentTimeMillis;
-      const answer = yield* renewed(sessionId, holder, now);
+      const answer = yield* renewed(sessionId, holder, Duration.millis(now - renewedAt));
 
       if (Option.isSome(answer) && answer.value) {
         renewedAt = now;
@@ -142,7 +87,7 @@ const keptWhileHeld = (sessionId: string, holder: string) =>
   });
 
 const letGo = (sessionId: string, holder: string) =>
-  releaseOne({ sessionId, holder }).pipe(
+  Effect.flatMap(lockOf(sessionId, holder), (lock) => lock.release).pipe(
     Effect.catch((failure) => Effect.logWarning(`a session claim was not let go: ${failure._tag}`)),
   );
 
@@ -152,8 +97,8 @@ export function withSessionClaim<A, E, R>(
   wait: Duration.Duration = SESSION_CLAIM.WAIT,
 ): Effect.Effect<
   A,
-  E | SessionClaimBusy | SessionClaimLost | StoreFailure,
-  Exclude<R, Scope.Scope> | DatabaseServices
+  E | SessionClaimBusy | SessionClaimLost | RedisFailure,
+  Exclude<R, Scope.Scope> | Redis
 > {
   return Effect.scoped(
     Effect.gen(function* () {

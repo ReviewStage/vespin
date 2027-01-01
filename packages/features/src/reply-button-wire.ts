@@ -3,8 +3,6 @@ import { decodedStep } from "./link-grammar.js";
 import { isLinkHome } from "./link-home.js";
 import { parsedUrl } from "./parsed-url.js";
 
-export type { ReplyButtonAction } from "@repo/wire/agents";
-
 const BUTTON_STEP = { AGENT: "agent", BUTTON: "button" } as const;
 
 export interface ReplyButtonLink {

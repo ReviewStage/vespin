@@ -22,7 +22,6 @@ import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { taskHistoryServed } from "../../live/reads/task-history.js";
 import { type TurnClock, taskContext } from "../agent-runtime/standing-context.js";
-import { recallSource } from "../memory-provenance.js";
 import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -173,7 +172,6 @@ const memoriesOf = (agent: Agent, words: string) =>
     yield* recordMemoryRecalls(
       call,
       found.map((memory) => memory.id),
-      yield* recallSource(agent),
     );
 
     return memoriesWithLead(found);

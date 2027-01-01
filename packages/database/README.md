@@ -30,5 +30,7 @@ The hosted store's schema, queries, and migrations.
   `automation_run` is null once its account is deleted. An agent with no owner is
   read-only: finders that lead to a write skip it. Account deletion deletes what
   was the member's alone (`deletePersonalAgents`), which no key does.
+- `user_pin` points at a task or an agent by kind and id, which no key reaches.
+  Code that deletes either also calls `deletePinsOn` in the same transaction.
 - Keep the history table in `public`: an old migration drops the `drizzle`
   schema.

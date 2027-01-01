@@ -21,7 +21,9 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "And the whole flow, sent to accepted:"
-- longPressOn: "And the whole flow, sent to accepted:"
+- tapOn: "And the whole flow, sent to accepted:"
+- tapOn:
+    id: "message-bar-more"
 - extendedWaitUntil:
     visible: "View raw text"
     timeout: 5000
@@ -50,7 +52,7 @@ env:
       id: "composer-field"
     timeout: 15000
 - runFlow:
-    file: subflows/hold-line.yaml
+    file: subflows/message-more.yaml
     env:
       LINE: ".*Get the invitations work ready to ship this week.*"
       MENU_ITEM: "View raw text"
@@ -138,9 +140,9 @@ env:
     env:
       POINT: "50%, 60%"
 - runFlow:
-    file: subflows/hold-line.yaml
+    file: subflows/message-more.yaml
     env:
       LINE: ".*Get the invitations work ready to ship this week.*"
-      MENU_ITEM: "Copy message"
+      MENU_ITEM: "Share"
 - assertNotVisible: "View raw text"
 - takeScreenshot: developer-mode-off-message-menu

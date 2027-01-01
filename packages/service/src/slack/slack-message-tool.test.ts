@@ -14,8 +14,8 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
+import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
@@ -674,7 +674,10 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
     Effect.gen(function* () {
       const manager = yield* openAgent(AGENT_KIND.MANAGER);
       yield* Effect.flatMap(Database, (db) =>
-        db.insert(accountPreference).values({ userId: manager.userId, slackNotifications: false }),
+        db
+          .update(user)
+          .set({ preferences: { slackNotifications: false } })
+          .where(eq(user.id, manager.userId)),
       );
 
       const slack: SlackWebApi = (method, args) => {

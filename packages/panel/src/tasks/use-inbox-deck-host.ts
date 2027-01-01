@@ -19,7 +19,13 @@ import {
 } from "react";
 import type { DeckSettled } from "./deck-sent.js";
 import { useInboxResolver } from "./inbox-close.js";
-import { type DeckDoneDoors, finishDeckCard, sendDeckCard } from "./inbox-deck-done.js";
+import {
+  type DeckDoneDoors,
+  type DeckDoneWords,
+  finishDeckCard,
+  readDeckCard,
+  sendDeckCard,
+} from "./inbox-deck-done.js";
 import { type CardDoors, type FeedTasks, useFeedActs, type ViewedThread } from "./inbox-feed.js";
 import { cardsHeld } from "./inbox-zero.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -47,7 +53,8 @@ export interface InboxDeckHost {
   readonly doors: CardDoors;
   readonly deck: InboxDeck;
   readonly setDeck: Dispatch<SetStateAction<InboxDeck>>;
-  readonly finishCard: (card: InboxDeckCard) => void;
+  readonly finishCard: (card: InboxDeckCard, words?: DeckDoneWords) => void;
+  readonly readCard: (card: InboxDeckCard) => void;
   readonly sendCard: (card: InboxDeckCard, answered: string | undefined) => DeckSettled | undefined;
   readonly holds: () => boolean;
   readonly keyed: (run: (() => void) | undefined) => (() => void) | undefined;
@@ -118,7 +125,8 @@ export function useInboxDeckHost({
     doors,
     deck,
     setDeck,
-    finishCard: (card) => finishDeckCard(card, deckDoors),
+    finishCard: (card, words) => finishDeckCard(card, deckDoors, words),
+    readCard: (card) => readDeckCard(card, deckDoors),
     sendCard: (card, answered) => sendDeckCard(card, deckDoors, answered),
     holds,
     keyed: (run) => (shown && run !== undefined ? () => (holds() ? run() : undefined) : undefined),

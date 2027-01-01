@@ -38,9 +38,6 @@ import {
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
-  CHAPTERS_GROUP_TITLE,
-  CHAPTERS_KEYS,
-  CHAPTERS_SHORTCUTS,
   commandKeys,
   FILES_CHANGED_GROUP_TITLE,
   FILES_CHANGED_KEYS_LISTED,
@@ -83,6 +80,7 @@ import { appPlatform } from "./app-platform.js";
 import { coarsePointerNow } from "./coarse-pointer.js";
 import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
+import { GITHUB_STAR_LABEL } from "./settings/github-star-section.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
 
@@ -142,6 +140,12 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       label: `${PRODUCT_NAME} for iOS`,
       page: SETTINGS_VIEW.ABOUT,
       haystack: ["iphone mobile phone app testflight beta qr code download install"],
+    },
+    {
+      id: SETTINGS_SEARCH_ROW.GITHUB_STAR,
+      label: GITHUB_STAR_LABEL,
+      page: SETTINGS_VIEW.ABOUT,
+      haystack: ["repository repo open source code stars"],
     },
     ...(input.accountDrawn
       ? [
@@ -326,12 +330,6 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       label: FILES_CHANGED_SHORTCUTS[key].label,
       page: SETTINGS_VIEW.SHORTCUTS,
       haystack: [WINDOW_SHORTCUT_WORDS, FILES_CHANGED_GROUP_TITLE],
-    })),
-    ...CHAPTERS_KEYS.map((key) => ({
-      id: key,
-      label: CHAPTERS_SHORTCUTS[key].label,
-      page: SETTINGS_VIEW.SHORTCUTS,
-      haystack: [WINDOW_SHORTCUT_WORDS, CHAPTERS_GROUP_TITLE],
     })),
   ];
 

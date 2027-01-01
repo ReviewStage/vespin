@@ -97,44 +97,65 @@ const askQuota = /* @__PURE__ */ Effect.fnUntraced(function* (token: Redacted.Re
   );
 });
 
-export function rereadClaudeUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
-  return Effect.ignore(
-    Effect.gen(function* () {
-      const token = openProviderKey(ring, { userId, ...OWNER_KIND }, row);
+const askAndKeep = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  ring: KeyRing,
+  row: ProviderKeyRow,
+  asked: Date,
+) {
+  const token = openProviderKey(ring, { userId, ...OWNER_KIND }, row);
 
-      if (Result.isFailure(token)) return;
-      const asked = yield* DateTime.nowAsDate;
-      const answer = yield* askQuota(token.success);
+  if (Result.isFailure(token)) return false;
+  const answer = yield* askQuota(token.success);
 
-      if (Option.isNone(answer)) return;
-      const { status, headers } = answer.value;
-      const heard = yield* DateTime.nowAsDate;
-      yield* Effect.forEach(
-        claudeUsageWindows(headers),
-        (window) =>
-          setPlanUsage({
-            userId,
-            provider: OWNER_KIND.provider,
-            kind: OWNER_KIND.kind,
-            window,
-            heardAt: asked,
-            savedBy: asked,
-            subscriptionId: row.id,
-          }),
-        { discard: true },
-      );
-
-      if (status < ANSWERED.FROM || status > ANSWERED.TO) return;
-      yield* setPlanStatus({
+  if (Option.isNone(answer)) return false;
+  const { status, headers } = answer.value;
+  yield* Effect.forEach(
+    claudeUsageWindows(headers),
+    (window) =>
+      setPlanUsage({
         userId,
         provider: OWNER_KIND.provider,
         kind: OWNER_KIND.kind,
-        status: PROVIDER_KEY_STATUS.VERIFIED,
-        limitResetsAt: undefined,
+        window,
+        heardAt: asked,
         savedBy: asked,
-        now: heard,
         subscriptionId: row.id,
-      });
-    }).pipe(Effect.tapError(logStoreFailure)),
+      }),
+    { discard: true },
   );
+
+  return status >= ANSWERED.FROM && status <= ANSWERED.TO;
+});
+
+const askAndLift = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  ring: KeyRing,
+  row: ProviderKeyRow,
+) {
+  const asked = yield* DateTime.nowAsDate;
+
+  if (!(yield* askAndKeep(userId, ring, row, asked))) return;
+  yield* setPlanStatus({
+    userId,
+    provider: OWNER_KIND.provider,
+    kind: OWNER_KIND.kind,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    limitResetsAt: undefined,
+    savedBy: asked,
+    now: yield* DateTime.nowAsDate,
+    subscriptionId: row.id,
+  });
+});
+
+export function keepClaudeUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
+  return Effect.ignore(
+    Effect.flatMap(DateTime.nowAsDate, (asked) => askAndKeep(userId, ring, row, asked)).pipe(
+      Effect.tapError(logStoreFailure),
+    ),
+  );
+}
+
+export function rereadClaudeUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
+  return Effect.ignore(Effect.tapError(askAndLift(userId, ring, row), logStoreFailure));
 }

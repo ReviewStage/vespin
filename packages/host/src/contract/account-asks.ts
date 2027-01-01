@@ -75,6 +75,7 @@ import {
 } from "@repo/features/later-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { slackManagerAppInstallOpenedSchema } from "@repo/features/slack-manager-app-wire";
+import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
@@ -499,7 +500,8 @@ export const ACCOUNT_ASK_FOLLOWS = liveFollows({
   }),
   PROVIDER_KEYS_FOLLOW: liveFollow({
     slice: LIVE_READ.PROVIDER_KEYS,
-    hold: HOLD.ACCOUNT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
     refusal: "Couldn't follow your API keys on this system.",
     panelOnly: true,
     retry: {

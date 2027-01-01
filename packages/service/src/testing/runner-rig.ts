@@ -8,6 +8,7 @@ import {
   type RunnerEvent,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
@@ -72,6 +73,7 @@ export interface Launched {
   readonly bearer: string;
   readonly launch: number;
   readonly firstSequence: number;
+  readonly resume: string | undefined;
   readonly ahead: readonly string[];
   readonly texts: readonly string[];
   readonly whole: readonly string[];
@@ -118,6 +120,8 @@ export const resentOf = (line: InputLine): readonly boolean[] =>
 export const launchNamed = (config: RunnerConfig) =>
   Number(new URL(config.eventsUrl).searchParams.get(LAUNCH_QUERY));
 
+export const resumedBy = (config: RunnerConfig) => ("resume" in config ? config.resume : undefined);
+
 const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
     const config = yield* launchConfig(command, readRunnerConfig);
@@ -143,6 +147,7 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
       bearer,
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      resume: resumedBy(config),
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       whole: lines.flatMap(wholeOf),
@@ -168,6 +173,7 @@ export const eventsRoute = (
     const services = Layer.mergeAll(
       memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),

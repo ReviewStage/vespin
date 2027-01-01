@@ -49,3 +49,9 @@ test("a blank proxy secret is no secret", () => {
   assert.equal(deployment.proxySecret, undefined);
   assert.equal(authDeployment({ BETTER_AUTH_PROXY_SECRET: "shared" }).proxySecret, "shared");
 });
+
+test("every deployment limits its requests, and a local server does not", () => {
+  assert.equal(authDeployment(PRODUCTION).rateLimited, true);
+  assert.equal(authDeployment({ ...PRODUCTION, VERCEL_ENV: "preview" }).rateLimited, true);
+  assert.equal(authDeployment({}).rateLimited, false);
+});

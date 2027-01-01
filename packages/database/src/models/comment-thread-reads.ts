@@ -6,12 +6,18 @@ import {
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
-import { findRow } from "../core/rows.js";
-import { CURRENT_TXID } from "../core/txid.js";
+import { SqlClient, SqlSchema } from "effect/sql";
+import type { AccountDatabase } from "../core/scoped-db.js";
+import { TxidRowSchema } from "../core/txid.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { readState } from "../schemas/read-state.js";
+import {
+  markTargetRead,
+  markTargetSeen,
+  markTargetUnread,
+  type ReadStateMarked,
+} from "./read-state.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface CommentThreadReadMark {
@@ -26,105 +32,76 @@ export const COMMENT_READS_SINCE = new Date("2026-12-16T20:00:00.000Z");
 export function readerMarkOn(readerId: string): SQL {
   return (
     and(
-      eq(commentThreadRead.threadId, descriptionCommentThread.id),
-      eq(commentThreadRead.userId, readerId),
+      eq(readState.userId, readerId),
+      eq(readState.targetKind, READ_STATE_TARGET.COMMENT_THREAD),
+      eq(readState.targetId, sql`${descriptionCommentThread.id}::text`),
+      eq(readState.scopeId, ""),
     ) ?? sql`false`
   );
 }
 
-export const READER_READ_THROUGH = sql<Date>`coalesce(${commentThreadRead.readThrough}, ${COMMENT_READS_SINCE.toISOString()}::timestamptz)`;
+export const READER_READ_THROUGH = sql<Date>`coalesce(${readState.readThrough}, ${COMMENT_READS_SINCE.toISOString()}::timestamptz)`;
 
-export const READER_MARKED_UNREAD = sql<boolean>`coalesce(${commentThreadRead.markedUnread}, false)`;
+export const READER_MARKED_UNREAD = sql<boolean>`coalesce(${readState.markedUnread}, false)`;
 
 export function openUnreadFor(readerId: string): SQL {
   return sql`(${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN} and (${READER_MARKED_UNREAD} or exists (select 1 from ${descriptionComment} where ${descriptionComment.threadId} = ${descriptionCommentThread.id} and ${descriptionComment.kind} = ${DESCRIPTION_COMMENT_ENTRY.COMMENT} and ${descriptionComment.createdAt} > ${READER_READ_THROUGH} and not (${descriptionComment.actor} = ${DESCRIPTION_COMMENT_ACTOR.MEMBER} and ${descriptionComment.userId} is not distinct from ${readerId}))))`;
 }
 
-const MarkRequestSchema = Schema.Struct({
-  userId: Schema.String,
-  threadId: Schema.String,
-  now: Schema.Date,
-});
-
-const THREAD_KEY = [commentThreadRead.userId, commentThreadRead.threadId];
-
-const MARK_RETURNING = {
-  readThrough: commentThreadRead.readThrough,
-  markedUnread: commentThreadRead.markedUnread,
-  txid: CURRENT_TXID,
-};
-
-const READ_THROUGH_KEPT = sql`greatest(${commentThreadRead.readThrough}, excluded.read_through)`;
-
-const markLooked = findRow({
-  Request: Schema.Struct({ ...MarkRequestSchema.fields, opened: Schema.Boolean }),
-  execute: ({ userId, threadId, now, opened }) =>
-    Database.use((db) =>
-      db
-        .insert(commentThreadRead)
-        .values({ userId, threadId, readThrough: now })
-        .onConflictDoUpdate({
-          target: THREAD_KEY,
-          set: {
-            readThrough: READ_THROUGH_KEPT,
-            ...(opened ? { markedUnread: false } : undefined),
-          },
-        })
-        .returning(MARK_RETURNING),
+const currentTxid = SqlSchema.findOne({
+  Request: Schema.Void,
+  Result: TxidRowSchema,
+  execute: () =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`select pg_current_xact_id()::text as txid`,
     ),
 });
 
-const markUnread = findRow({
-  Request: MarkRequestSchema,
-  execute: ({ userId, threadId }) =>
-    Database.use((db) =>
-      db
-        .insert(commentThreadRead)
-        .values({ userId, threadId, markedUnread: true })
-        .onConflictDoUpdate({ target: THREAD_KEY, set: { markedUnread: true } })
-        .returning(MARK_RETURNING),
-    ),
-});
-
-const markWritten = SqlSchema.void({
-  Request: MarkRequestSchema,
-  execute: ({ userId, threadId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(commentThreadRead)
-        .values({ userId, threadId, readThrough: now })
-        .onConflictDoUpdate({ target: THREAD_KEY, set: { readThrough: READ_THROUGH_KEPT } }),
-    ),
-});
+function targetOf(threadId: string) {
+  return { kind: READ_STATE_TARGET.COMMENT_THREAD, id: threadId } as const;
+}
 
 export function commentThreadWritten(
-  userId: string,
+  db: AccountDatabase,
   threadId: string,
   now: Date,
 ): TaskStoreEffect<void> {
-  return markWritten({ userId, threadId, now });
+  return Effect.asVoid(markTargetSeen(db, targetOf(threadId), now));
+}
+
+function markedAs(
+  db: AccountDatabase,
+  threadId: string,
+  mark: ReadMark,
+  now: Date,
+): TaskStoreEffect<ReadStateMarked> {
+  const target = targetOf(threadId);
+
+  switch (mark) {
+    case READ_MARK.READ:
+      return markTargetRead(db, target, now);
+    case READ_MARK.SEEN:
+      return markTargetSeen(db, target, now);
+    case READ_MARK.UNREAD:
+      return markTargetUnread(db, target);
+  }
 }
 
 export function commentThreadMarked(
-  userId: string,
+  db: AccountDatabase,
   threadId: string,
   mark: ReadMark,
   now: Date,
 ): TaskStoreEffect<CommentThreadReadMark> {
-  const request = { userId, threadId, now };
+  return Effect.gen(function* () {
+    const { readThrough, markedUnread, txid } = yield* markedAs(db, threadId, mark, now);
 
-  const written =
-    mark === READ_MARK.UNREAD
-      ? markUnread(request)
-      : markLooked({ ...request, opened: mark === READ_MARK.READ });
-
-  return written.pipe(
-    Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-    Effect.map(({ readThrough, markedUnread, txid }) => ({
+    return {
       id: threadId,
       ...(readThrough === null ? undefined : { readThrough: readThrough.getTime() }),
       markedUnread,
-      txid,
-    })),
-  );
+      txid: txid ?? (yield* currentTxid(undefined)).txid,
+    };
+  }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 }

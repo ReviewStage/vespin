@@ -151,7 +151,7 @@ it.effect("a call after the store's process exits fails rather than waiting on i
     yield* Effect.promise(() => store.close());
 
     const after = yield* Effect.promise(() =>
-      store.opened(KIND.name).then(
+      store.opened(KIND).then(
         () => "answered",
         () => "failed",
       ),

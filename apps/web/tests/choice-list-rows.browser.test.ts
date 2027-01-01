@@ -18,7 +18,10 @@ const OPTIONS: readonly ChoiceOption<string>[] = [
   { value: "docs", label: "docs", disabled: true },
 ];
 
-function drawnRows(props: Pick<ChoiceListOpen<string>, "nested" | "onChange">) {
+function drawnRows(
+  props: Pick<ChoiceListOpen<string>, "nested" | "onChange"> &
+    Partial<Pick<ChoiceListOpen<string>, "options">>,
+) {
   const box = document.body.appendChild(document.createElement("div"));
   const root = createRoot(box);
 
@@ -80,4 +83,31 @@ test("nested rows drop their dividers and the weight of their labels", () => {
     ["0px", "400"],
     ["0px", "400"],
   ]);
+});
+
+test("a private row's lock follows its name and centers on the row, also when the name wraps", () => {
+  const rows = drawnRows({
+    onChange: () => undefined,
+    options: [
+      { value: "api", label: "api", privateLabel: "Private" },
+      { value: "long", label: "long-name-".repeat(40), privateLabel: "Private" },
+      { value: "web", label: "web" },
+    ],
+  });
+
+  const [short, long, open] = rows.map((row) => ({
+    row: row.querySelector("button")?.getBoundingClientRect() ?? new DOMRect(),
+    lock: row.querySelector('[role="img"][aria-label="Private"]')?.getBoundingClientRect(),
+  }));
+
+  const offCenter = (drawn: typeof short) =>
+    drawn?.lock === undefined
+      ? undefined
+      : Math.abs(drawn.lock.y + drawn.lock.height / 2 - (drawn.row.y + drawn.row.height / 2));
+
+  expect(open?.lock).toBeUndefined();
+  expect(long?.row.height).toBeGreaterThan((short?.row.height ?? 0) * 1.5);
+  expect(offCenter(short)).toBeLessThan(0.6);
+  expect(offCenter(long)).toBeLessThan(0.6);
+  expect((short?.lock?.right ?? 0) - (short?.row.left ?? 0)).toBeLessThan(80);
 });

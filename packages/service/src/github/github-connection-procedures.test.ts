@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
+import { testRedis } from "@repo/database/testing/redis";
 import { GITHUB_CONNECT_CLAIM, GITHUB_CONNECT_PAGE } from "@repo/features/github-connection-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { betterAuth } from "better-auth";
@@ -113,7 +115,7 @@ const openService = Effect.gen(function* () {
     },
   });
 
-  const database = sqlClientOverPglite(client);
+  const database = Layer.merge(sqlClientOverPglite(client), testRedis);
 
   const toAuth = (browser: Browser, path: string, body?: WireValue) =>
     Effect.promise(async () =>
@@ -197,6 +199,7 @@ const openService = Effect.gen(function* () {
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+            Layer.succeed(Redis, yield* Redis),
             Layer.succeed(Database, yield* Database),
           ),
         ),

@@ -330,14 +330,23 @@ const DrawnInbox = memo(function DrawnInbox({
       : INBOX_VIEW_WORDS.INBOX;
 
   const head = phone ? (
-    <CatchUpHead choice={viewChoice} shown={tasks.shown} away={away} />
+    <CatchUpHead workspaceId={workspaceId} choice={viewChoice} shown={tasks.shown} away={away} />
   ) : (
-    <Toolbar title={title} actions={<InboxViews choice={viewChoice} open={tasks.shown} later />} />
+    <Toolbar
+      title={title}
+      actions={<InboxViews choice={viewChoice} open={tasks.shown} later={{ workspaceId }} />}
+    />
   );
 
   const phoneHead = phone
     ? (standing: FocusStanding) => (
-        <CatchUpHead choice={viewChoice} shown={tasks.shown} away={away} standing={standing} />
+        <CatchUpHead
+          workspaceId={workspaceId}
+          choice={viewChoice}
+          shown={tasks.shown}
+          away={away}
+          standing={standing}
+        />
       )
     : undefined;
 
@@ -476,7 +485,9 @@ const DrawnInbox = memo(function DrawnInbox({
                               aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
                             >
                               {head}
-                              <LaterList onOpen={openLater} />
+                              {workspaceId === undefined ? null : (
+                                <LaterList workspaceId={workspaceId} onOpen={openLater} />
+                              )}
                             </Fill>
                           ) : null}
                         </>

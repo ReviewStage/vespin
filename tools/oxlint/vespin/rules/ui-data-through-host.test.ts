@@ -22,7 +22,7 @@ tester.run("ui-data-through-host", uiDataThroughHostRule, {
     { code: "useMutation(actMutation(ACT_KIND.TASKS_RENAME));", filename: PANEL },
     { code: 'import { ORPCError } from "@orpc/client";', filename: PANEL },
     { code: 'import type { RPCLink } from "@orpc/client/message-port";', filename: PANEL },
-    { code: RAW_READ, filename: at("packages/panel/src/live-reads.ts") },
+    { code: RAW_READ, filename: at("packages/panel/src/use-app-state.ts") },
     { code: RAW_READ, filename: at("packages/panel/src/tasks/example.test.tsx") },
     { code: RAW_READ, filename: at("apps/desktop/src/main/example.ts") },
     { code: RAW_READ, filename: at("apps/mobile/src/use-skill-offer.ts") },

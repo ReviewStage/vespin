@@ -16,7 +16,6 @@ import {
   type AutomationSummary,
   type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
-import { CHAPTERS_MODEL_DEFAULT } from "@repo/features/chapters-model-choice";
 import { readerZone } from "@repo/features/date-mention";
 import {
   INTEGRATION_PROVIDER,
@@ -155,7 +154,6 @@ function holdChoices(): void {
     preferences: {
       rows: {
         agent: DEFAULT_CHOICE,
-        chaptersModel: CHAPTERS_MODEL_DEFAULT,
         sounds: { list: [], choices: { finish: undefined, ask: undefined } },
       },
     },
