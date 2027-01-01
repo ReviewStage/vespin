@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { fixedBearer, HOSTED_SERVICE_PATH } from "@repo/features";
+import type { RecordProductEvent } from "@repo/features/analytics";
 import { CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { LIVE_READ_HOLD, type LiveSocketAsk, liveSocketAskSchema } from "@repo/features/live-wire";
 import type {
@@ -20,6 +21,7 @@ import {
   Queue,
   Schema,
   Stream,
+  Tracer,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -37,6 +39,7 @@ const scriptedSocket = Effect.gen(function* () {
   const read = yield* Deferred.make<void>();
   const closed = yield* Deferred.make<void>();
   const state = { closed: false };
+  const frames: string[] = [];
 
   const opening: TerminalSocketOpening = {
     socket: {
@@ -45,12 +48,16 @@ const scriptedSocket = Effect.gen(function* () {
       ),
       send: (frame) =>
         "text" in frame
-          ? Effect.asVoid(
-              Queue.offer(
-                asked,
-                Schema.decodeUnknownSync(liveSocketAskSchema)(JSON.parse(frame.text)),
-              ),
-            )
+          ? Effect.suspend(() => {
+              frames.push(frame.text);
+
+              return Effect.asVoid(
+                Queue.offer(
+                  asked,
+                  Schema.decodeUnknownSync(liveSocketAskSchema)(JSON.parse(frame.text)),
+                ),
+              );
+            })
           : Effect.void,
     },
   };
@@ -58,6 +65,7 @@ const scriptedSocket = Effect.gen(function* () {
   return {
     opening,
     state,
+    frames,
     reading: Deferred.await(read),
     closed: Deferred.await(closed),
     asked: Queue.take(asked),
@@ -120,6 +128,10 @@ const subject = Effect.gen(function* () {
   const http = scriptedHttp();
   const stale = yield* PubSub.unbounded<void>();
   const telemetry = recordingTelemetry();
+  const counted: unknown[] = [];
+
+  const recordProductEvent: RecordProductEvent = (name, properties) =>
+    void counted.push([name, properties]);
 
   const client = yield* liveSocketClient({
     http: http.client,
@@ -128,6 +140,7 @@ const subject = Effect.gen(function* () {
     serviceBaseUrl: SERVICE,
     client: { platform: CLIENT_PLATFORM.DESKTOP, version: "0.30.0" },
     stale: Stream.fromSubscription(yield* PubSub.subscribe(stale)),
+    recordProductEvent,
   }).pipe(Effect.provideService(SyncTelemetry, telemetry.sink));
 
   const poll = Effect.forkChild(
@@ -136,7 +149,7 @@ const subject = Effect.gen(function* () {
     ),
   );
 
-  return { relay, http, client, poll, telemetry, stale: PubSub.publish(stale, undefined) };
+  return { relay, http, client, poll, telemetry, counted, stale: PubSub.publish(stale, undefined) };
 });
 
 it.effect(
@@ -361,4 +374,166 @@ it.effect(
         ]);
       }),
     ),
+);
+
+it.effect(
+  "an ask carries the trace of the read that made it, a send's own before the read's span, and no other header",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, client, poll } = yield* subject;
+        yield* Fiber.join(yield* poll);
+        const socket = yield* relay.opened;
+        yield* socket.reading;
+
+        const sent = {
+          sentryTrace: "771a43a4192642f0b136d5159a501700-b7ad6b7169203331-1",
+          baggage: "sentry-trace_id=771a43a4192642f0b136d5159a501700,sentry-sampled=true",
+        };
+
+        const pressed = yield* Effect.forkChild(
+          client.execute(
+            HttpClientRequest.get(TASKS_POLL, {
+              headers: {
+                "sentry-trace": sent.sentryTrace,
+                baggage: sent.baggage,
+                authorization: "Bearer private-token",
+                cookie: "session=private-cookie",
+              },
+            }),
+          ),
+        );
+
+        const ask = yield* socket.asked;
+        yield* socket.answer(ask.id, 200, "{}");
+        yield* Fiber.join(pressed);
+        expect(JSON.parse(socket.frames[0] ?? "")).toStrictEqual({
+          id: ask.id,
+          path: "/api/live/tasks?userId=user-1&poll=true&after=d1",
+          trace: sent,
+        });
+
+        const reading = yield* Effect.forkChild(
+          Effect.withSpan(client.execute(HttpClientRequest.get(TASKS_POLL)), "read", {
+            parent: Tracer.externalSpan({
+              traceId: "0af7651916cd43dd8448eb211c80319c",
+              spanId: "00f067aa0ba902b7",
+              sampled: false,
+            }),
+          }),
+        );
+
+        const plain = yield* socket.asked;
+        yield* socket.answer(plain.id, 200, "{}");
+        yield* Fiber.join(reading);
+        expect(plain.trace?.sentryTrace).toMatch(
+          /^0af7651916cd43dd8448eb211c80319c-[0-9a-f]{16}-0$/,
+        );
+        expect(plain.trace?.baggage).toBeUndefined();
+      }),
+    ),
+);
+
+const settled = Effect.repeat(Effect.yieldNow, { times: 20 });
+
+it.effect(
+  "an outage is counted once as the socket is lost and once as it is back, by its attempts and length on rungs",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, poll, counted } = yield* subject;
+
+        yield* Fiber.join(yield* poll);
+        const first = yield* relay.opened;
+        yield* first.reading;
+        yield* settled;
+        expect(counted, "a first connection is no reconnection").toEqual([]);
+
+        yield* first.cut;
+        yield* settled;
+        expect(counted).toEqual([["sync:disconnect", {}]]);
+
+        relay.answers.push({ refused: 503 }, { refused: 503 });
+
+        for (let tries = 0; tries < 2; tries++) {
+          yield* Fiber.join(yield* poll);
+          yield* settled;
+          yield* TestClock.adjust("36 seconds");
+        }
+
+        expect(counted, "a failed attempt is no second disconnect").toHaveLength(1);
+        yield* Fiber.join(yield* poll);
+        const second = yield* relay.opened;
+        yield* second.reading;
+        yield* settled;
+        expect(counted.slice(1)).toEqual([["sync:reconnect", { attempt: 2, offline_seconds: 60 }]]);
+      }),
+    ),
+);
+
+it.effect("a stalled socket is an outage, and one closed here to rotate or reopen is not", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { relay, poll, counted, stale } = yield* subject;
+
+      yield* Fiber.join(yield* poll);
+      const first = yield* relay.opened;
+      yield* first.reading;
+
+      yield* TestClock.adjust("725 seconds");
+      const rotating = yield* poll;
+      const ask = yield* first.asked;
+      yield* first.answer(ask.id, 200, "{}");
+      yield* Fiber.join(rotating);
+      const second = yield* relay.opened;
+      yield* second.reading;
+      yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(15)));
+      yield* first.closed;
+
+      yield* stale;
+      yield* second.closed;
+      const third = yield* relay.opened;
+      yield* third.reading;
+      yield* settled;
+      expect(counted).toEqual([]);
+
+      const stalled = yield* poll;
+      yield* third.asked;
+      yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)));
+      yield* Fiber.await(stalled);
+      yield* Fiber.join(yield* poll);
+      const fourth = yield* relay.opened;
+      yield* fourth.reading;
+      yield* settled;
+      expect(counted).toEqual([
+        ["sync:disconnect", {}],
+        ["sync:reconnect", { attempt: 1, offline_seconds: 0 }],
+      ]);
+    }),
+  ),
+);
+
+it.effect.each([
+  ["a refused credential is no outage", 401, []],
+  ["an unavailable service is one", 503, [["sync:disconnect", {}]]],
+] as const)("when a rotating socket's replacement is refused, %s", ([, refused, expected]) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { relay, poll, counted } = yield* subject;
+
+      yield* Fiber.join(yield* poll);
+      const first = yield* relay.opened;
+      yield* first.reading;
+      yield* TestClock.adjust("725 seconds");
+
+      relay.answers.push({ refused }, { refused });
+      const rotating = yield* poll;
+      const ask = yield* first.asked;
+      yield* first.answer(ask.id, 200, "{}");
+      yield* Fiber.join(rotating);
+      yield* settled;
+
+      expect(counted).toEqual(expected);
+    }),
+  ),
 );

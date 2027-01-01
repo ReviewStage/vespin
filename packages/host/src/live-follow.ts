@@ -1,4 +1,5 @@
 import { ServiceReach } from "@repo/features";
+import { PRODUCT_CATCHUP_FALLBACK_REASON } from "@repo/features/analytics";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_MODE, type LiveMode, type SlicedLiveRows } from "@repo/features/live-read";
 import {
@@ -38,6 +39,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { CatchupFallbacks } from "./catchup-fallbacks.js";
 import { type HostReporter, Reporter } from "./effect/seams.js";
 import { millisSince } from "./elapsed.js";
 import {
@@ -493,6 +495,7 @@ export function liveAnswers<Part extends string>(
     Effect.gen(function* () {
       const opened = yield* opening;
       const telemetry = yield* SyncTelemetry;
+      const countFallback = yield* CatchupFallbacks;
       let catchingUp: CatchUp | undefined = catchUpFrom(CATCH_UP_CAUSE.OPENING, first.askedAt);
       let failingSince: bigint | undefined;
       let last: HandedAnswer<Part> | undefined;
@@ -673,6 +676,7 @@ export function liveAnswers<Part extends string>(
         if (stalled) {
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
           telemetry.count(LIVE_READ_METRIC.STALL_RESETS, 1, { read: name });
+          countFallback(PRODUCT_CATCHUP_FALLBACK_REASON.STALLED);
         }
 
         const behind = behindAt !== undefined && foregroundPassed(foreground, behindAt);
@@ -702,6 +706,7 @@ export function liveAnswers<Part extends string>(
 
         if (!stalled && sync !== undefined && stood !== undefined && startsOver(parts, read)) {
           telemetry.count(LIVE_READ_METRIC.STARTED_OVER, 1, { read: name });
+          countFallback(PRODUCT_CATCHUP_FALLBACK_REASON.ANSWERED_WHOLE);
         }
 
         if (stood !== undefined && (stood.next !== sync || !stood.heldBack)) {

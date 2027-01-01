@@ -11,7 +11,7 @@ import { browserLiveServer, standBrowserLive } from "@repo/service/browser-live/
 import type { RelayServer } from "@repo/service/http/relay-upgrade";
 import { liveProcedures } from "@repo/service/live/live-procedures";
 import { liveSocketServer, standLiveSocket } from "@repo/service/live/live-socket";
-import { standReported } from "@repo/service/observability/sentry";
+import { sentryQueueSent, standReported } from "@repo/service/observability/sentry";
 import { hostedFetch } from "@repo/service/orpc/handler";
 import { PageLinks } from "@repo/service/pages/page-links";
 import { previewUpstreams } from "@repo/service/previews/preview-app";
@@ -19,6 +19,7 @@ import { previewSocketServer, standPreviewSocket } from "@repo/service/previews/
 import type { WebServices } from "@repo/service/runtime";
 import { tunnelDependencies } from "@repo/service/tunnel/production";
 import { standTunnel, tunnelServer } from "@repo/service/tunnel/service";
+import { waitUntil } from "@vercel/functions";
 import { Effect, Layer, type Scope } from "effect";
 import { runWeb } from "../runtime.js";
 
@@ -99,6 +100,7 @@ export const liveSocketFunctionServer = functionServer({
       resolveHostedUserId,
     ),
     origin: new URL(deployment.baseURL).origin,
+    flush: Effect.sync(() => waitUntil(sentryQueueSent())),
   })),
   stand: ({ dependencies, ...options }) => standLiveSocket({ ...options, ...dependencies }),
 });

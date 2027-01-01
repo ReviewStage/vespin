@@ -63,6 +63,7 @@ import {
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import { accountMiddleware, hostedKeyRing, hostedPart, keyRingMiddleware } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import {
@@ -95,12 +96,14 @@ import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.
 import { workspaceAs } from "./workspace-access.js";
 
 const SAVE_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.PROVIDER_KEY_SAVE,
   windowMs: Duration.toMillis(Duration.hours(1)),
   maxRequestsPerWindow: 10,
   maxTrackedUsers: 10_000,
 } as const;
 
 const DEVICE_POLL_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.DEVICE_LOGIN_POLL,
   windowMs: Duration.toMillis(Duration.minutes(1)),
   maxRequestsPerWindow: 30,
   maxTrackedUsers: 10_000,
