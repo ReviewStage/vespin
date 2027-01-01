@@ -2017,6 +2017,9 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     credentialSource: AGENT_CREDENTIAL_SOURCE.WORKSPACE,
+    model: "cursor/composer-2.5",
+    effort: NO_EFFORT,
+    runtime: AGENT_RUNTIME.CURSOR,
     face: MESSAGING_AGENT.face,
   },
   {

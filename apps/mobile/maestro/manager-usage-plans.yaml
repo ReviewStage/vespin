@@ -135,6 +135,8 @@ env:
       true: ${FLOATING_TABS != 'true'}
     file: subflows/full-sheet.yaml
 - assertVisible: "Workspace API key"
+- assertVisible: ".* rejected this key\\."
+- assertNotVisible: "Connect .*"
 - assertNotVisible: "Your .*"
 - waitForAnimationToEnd:
     timeout: 5000
