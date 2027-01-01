@@ -58,6 +58,10 @@ describe("selectedMarkdown", () => {
       "Esc now",
       "Esc</kbd> now",
     ],
+    ["a character written as a reference", "a &lt; b &amp; c", "a < b & c", "<", "&lt;"],
+    ["an ampersand written as a reference", "a &lt; b &amp; c", "a < b & c", "b &", "b &amp;"],
+    ["words after a reference", "a&nbsp;&lt; b &copy; c", "a\u00A0< b © c", "b © c", "b &copy; c"],
+    ["words that only look like a reference", "a &foo; b", "a &foo; b", "foo", "foo"],
     ["a word at the start of an item", "- old link", "old link", "old", "old"],
   ])("keeps the marks around %s", (_, markdown, shown, words, expected) => {
     expect(selected(markdown, shown, words)).toBe(expected);

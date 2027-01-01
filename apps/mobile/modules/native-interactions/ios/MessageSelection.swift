@@ -169,6 +169,9 @@ private final class Passage {
   func holds(_ viewPoint: CGPoint) -> Bool {
     guard length > 0 else { return false }
     let point = inWords(viewPoint)
+    let index = manager.characterIndex(
+      for: point, in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+    guard index < length else { return false }
     let glyphs = manager.glyphRange(for: container)
     var held = false
     manager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, stop in

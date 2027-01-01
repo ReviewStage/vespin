@@ -4,7 +4,15 @@ import { markdownTree } from "./markdown-tree.js";
 
 const UNSEEN = /[\s\u200B\u2060\u2063\uFFFC]/u;
 
+const PLAIN_SPACE = /[ \t\r\n]/;
+
 const CHIP = /\uFFFC[^\uFFFC]*\uFFFC/gu;
+
+const REFERENCE = /^\s*(&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);)/i;
+
+const AMPERSAND = /^&(?:amp|#38|#x26);$/i;
+
+const REFERENCE_MOST = 40;
 
 const CHIP_SOURCE: ReadonlySet<Nodes["type"]> = new Set([
   "link",
@@ -66,6 +74,22 @@ function valueStart(markdown: string, node: Text | Html | Image | InlineCode | C
   return startOf(node) + (opening?.[0].length ?? 0);
 }
 
+function referenceAt(
+  markdown: string,
+  at: number,
+  letter: string,
+): { readonly start: number; readonly end: number } | undefined {
+  if (letter !== "&" && markdown.charAt(at) === letter) return undefined;
+  const [whole, reference] = REFERENCE.exec(markdown.slice(at, at + REFERENCE_MOST)) ?? [];
+
+  if (whole === undefined || reference === undefined) return undefined;
+
+  if (letter === "&" && !AMPERSAND.test(reference)) return undefined;
+  const end = at + whole.length;
+
+  return { start: end - reference.length, end };
+}
+
 function readWords(markdown: string, seen: string): ReadWords {
   const letters: Letter[] = [];
   const spans = new Map<Nodes, Span>();
@@ -88,7 +112,21 @@ function readWords(markdown: string, seen: string): ReadWords {
       for (let index = 0; index < value.length; index += 1) {
         const letter = value.charAt(index);
 
+        const reference =
+          node.type === "text" && !PLAIN_SPACE.test(letter)
+            ? referenceAt(markdown, at, letter)
+            : undefined;
+
+        if (reference !== undefined) at = reference.end;
+
         if (UNSEEN.test(letter)) continue;
+
+        if (reference !== undefined) {
+          letters.push({ ...reference, path });
+          text += letter;
+          continue;
+        }
+
         const found = markdown.indexOf(letter, at);
         const place = found < 0 || found >= endOf(node) ? at : found;
         const escaped = node.type === "text" && place > at && markdown.charAt(place - 1) === "\\";
