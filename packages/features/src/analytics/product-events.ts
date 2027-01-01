@@ -92,6 +92,7 @@ export const PRODUCT_EVENT = {
   OTA_STEP: "ota:step",
   SEND_RESULT: "send:result",
   SWITCH_END: "switch:end",
+  NETWORK_TRANSITION: "network:transition",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -310,6 +311,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   SWITCH_KIND: "switch_kind",
   SWITCH_OUTCOME: "switch_outcome",
   SWITCH_MS: "switch_ms",
+  NETWORK_TRANSITION: "network_transition",
+  NETWORK_FROM: "network_from",
+  NETWORK_TO: "network_to",
+  ONLINE_RECONNECT_MS: "online_reconnect_ms",
   SEND_PHASE: "send_phase",
 } as const;
 
@@ -723,6 +728,26 @@ export const PRODUCT_SWITCH_OUTCOME = {
 
 export type ProductSwitchOutcome =
   (typeof PRODUCT_SWITCH_OUTCOME)[keyof typeof PRODUCT_SWITCH_OUTCOME];
+
+export const PRODUCT_NETWORK_TYPE = {
+  UNKNOWN: "unknown",
+  NONE: "none",
+  CELLULAR: "cellular",
+  WIFI: "wifi",
+  BLUETOOTH: "bluetooth",
+  ETHERNET: "ethernet",
+  WIMAX: "wimax",
+  VPN: "vpn",
+  OTHER: "other",
+} as const;
+
+export type ProductNetworkType = (typeof PRODUCT_NETWORK_TYPE)[keyof typeof PRODUCT_NETWORK_TYPE];
+
+export const PRODUCT_NETWORK_TRANSITION = {
+  OFFLINE: "offline",
+  ONLINE: "online",
+  SWITCH: "switch",
+} as const;
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1297,6 +1322,8 @@ const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
 
 const lagMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LAG_MS));
 
+const networkTypeSchema = Schema.Literals(Object.values(PRODUCT_NETWORK_TYPE));
+
 const screenSchema = Schema.String.check(Schema.isPattern(SCREEN_TEMPLATE_PATTERN));
 
 const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE));
@@ -1496,6 +1523,12 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SWITCH_KIND]: Schema.Literals(Object.values(PRODUCT_SWITCH_KIND)),
   [PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SWITCH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SWITCH_MS]: drawnMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION]: Schema.Literals(
+    Object.values(PRODUCT_NETWORK_TRANSITION),
+  ),
+  [PRODUCT_EVENT_PROPERTY.NETWORK_FROM]: networkTypeSchema,
+  [PRODUCT_EVENT_PROPERTY.NETWORK_TO]: networkTypeSchema,
+  [PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1719,6 +1752,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SWITCH_OUTCOME,
     PRODUCT_EVENT_PROPERTY.SWITCH_MS,
   ],
+  [PRODUCT_EVENT.NETWORK_TRANSITION]: [
+    PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION,
+    PRODUCT_EVENT_PROPERTY.NETWORK_FROM,
+    PRODUCT_EVENT_PROPERTY.NETWORK_TO,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1884,6 +1922,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
   [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.SWITCH_END]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.NETWORK_TRANSITION]: [
+    PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS,
+    PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =

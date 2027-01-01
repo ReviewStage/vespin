@@ -77,6 +77,7 @@ import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-bu
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { NetworkContext } from "./network-context.js";
+import type { NetworkCrumb } from "./network-transitions.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
@@ -509,6 +510,10 @@ export function keepUpdateGateStep(step: ProductUpdateGateStep): void {
 }
 
 export function keepDroppedPushCrumb(crumb: DroppedPushCrumb): void {
+  addBreadcrumb(crumb);
+}
+
+export function keepNetworkCrumb(crumb: NetworkCrumb): void {
   addBreadcrumb(crumb);
 }
 

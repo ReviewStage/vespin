@@ -13,6 +13,7 @@ import { AppState } from "react-native";
 import {
   keepHostLine,
   keepMemoryWarning,
+  keepNetworkCrumb,
   keepRelayStep,
   sqliteTold,
   tagNetwork,
@@ -28,6 +29,7 @@ import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { onNetworkContextChanged } from "../network-context.js";
+import { networkTransitions } from "../network-transitions.js";
 import { sessionContext } from "../session-context.js";
 import { captureAppEvent, flagOnAtLaunch, showNetwork } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
@@ -41,7 +43,7 @@ import { keptFilesProtected } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
 import { launchOffline } from "./launch-arguments.js";
 import { memoryWarningsOver } from "./memory-warning.js";
-import { relaySocketTelling } from "./relay-socket.js";
+import { RELAY_STEP, type RelayStep, relaySocketTelling } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
 import { timedOpen, timedOpenAsync } from "./sqlite-timing.js";
 
@@ -91,14 +93,34 @@ export function onNetworkChanged(listener: (online: boolean) => void): () => voi
   return NetInfo.addEventListener((state) => listener(!offline && state.isConnected !== false));
 }
 
+const transitions = networkTransitions({
+  keep: keepNetworkCrumb,
+  capture: captureAppEvent,
+  build: APP_BUILD,
+});
+
 export function followNetworkContext(): () => void {
-  return onNetworkContextChanged(
+  const stopTransitions = transitions.follow(onAppActiveChanged);
+
+  const stopContext = onNetworkContextChanged(
     (listener) => NetInfo.addEventListener(listener),
     (context) => {
       tagNetwork(context);
       showNetwork(context);
+      transitions.moved(context);
     },
   );
+
+  return () => {
+    stopContext();
+    stopTransitions();
+  };
+}
+
+function relayStepTold(told: RelayStep): void {
+  keepRelayStep(told);
+
+  if (told.live && told.step === RELAY_STEP.CONNECTED) transitions.reconnected();
 }
 
 const renewalWindow: AccountRenewalWindow = {
@@ -145,7 +167,7 @@ export function deviceSeams(): DeviceSeams {
       await openSignInSheet(url, landing);
     },
     openSheet: openSheetUntilClosed,
-    openSocket: relaySocketTelling(keepRelayStep),
+    openSocket: relaySocketTelling(relayStepTold),
     launchedIn,
     onAppActiveChanged,
     onMemoryWarning,
