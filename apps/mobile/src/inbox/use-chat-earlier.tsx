@@ -218,6 +218,7 @@ export function useChatEarlier(
     const parts = asked.inboxReply({ itemId, messageId: message.id });
 
     if (parts === undefined) return [];
+    const { scope: drawnFrom } = asked.chatAskMedia(itemId);
 
     return [
       {
@@ -225,7 +226,10 @@ export function useChatEarlier(
         id: message.id,
         writer: person(message.member?.name ?? "", message.member?.userId, message.via),
         at: message.createdAt,
-        answered: asked.chatAskMedia(itemId).scope?.(parts.answered) ?? parts.answered,
+        answered:
+          drawnFrom === undefined || parts.answered === undefined
+            ? parts.answered
+            : drawnFrom(parts.answered),
         settles,
       },
     ];
