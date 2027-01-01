@@ -223,7 +223,10 @@ describe("planRings", () => {
     const gemini = plan("gemini", {
       provider: GOOGLE,
       kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
-      ...used(12, SOON),
+      usageWindows: [
+        { usedPercent: 12, windowMins: 300, resetsAt: SOON, model: "Gemini" },
+        { usedPercent: 99, windowMins: 300, resetsAt: SOON, model: "Claude and GPT" },
+      ],
     });
 
     expect(rings(gemini, codex, ROOMY)).toEqual([
