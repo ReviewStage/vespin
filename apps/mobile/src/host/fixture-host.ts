@@ -160,11 +160,15 @@ import {
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
-import { FIXTURE_MANAGER_PHOTO } from "@repo/host/fixture-manager-photo";
+import {
+  FIXTURE_MANAGER_PHOTO,
+  FIXTURE_MANAGER_PHOTO_ORIGINAL,
+} from "@repo/host/fixture-manager-photo";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
+import type { ManagerPhotoBackground } from "@repo/wire/agents";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
 import type { FixtureScenario } from "./launch-arguments.js";
@@ -487,19 +491,17 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
-function withManagerPhoto(lists: TaskListParts): TaskListParts {
+function withManagerPhoto(lists: TaskListParts, photo: ManagerPhotoBackground): TaskListParts {
   const agents = lists.taskAgents;
 
   const plain = (agent: ListedAgent) =>
-    agent.kind === AGENT_KIND.MANAGER && agent.background !== FIXTURE_MANAGER_PHOTO;
+    agent.kind === AGENT_KIND.MANAGER && agent.background !== photo;
 
   if (agents === undefined || !agents.some(plain)) return lists;
 
   return {
     ...lists,
-    taskAgents: agents.map((agent) =>
-      plain(agent) ? { ...agent, background: FIXTURE_MANAGER_PHOTO } : agent,
-    ),
+    taskAgents: agents.map((agent) => (plain(agent) ? { ...agent, background: photo } : agent)),
   };
 }
 
@@ -525,7 +527,7 @@ const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
-const MANAGER_PHOTOS = new WeakSet<object>();
+const MANAGER_PHOTOS = new WeakMap<object, ManagerPhotoBackground>();
 
 const INBOX_STORED = new WeakSet<object>();
 
@@ -1226,7 +1228,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
-  if (scenario.managerPhoto) MANAGER_PHOTOS.add(state);
+  if (scenario.managerPhoto) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO);
+
+  if (scenario.managerPhotoOriginal) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO_ORIGINAL);
 
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
@@ -1381,7 +1385,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
   const chiefed = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
-  const lists = MANAGER_PHOTOS.has(state) ? withManagerPhoto(chiefed) : chiefed;
+  const photo = MANAGER_PHOTOS.get(state);
+  const lists = photo === undefined ? chiefed : withManagerPhoto(chiefed, photo);
 
   stagedLists.add(lists);
   state.update(
