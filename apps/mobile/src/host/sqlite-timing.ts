@@ -1,9 +1,23 @@
+import {
+  SQLITE_ERROR_CODE,
+  type SqliteErrorCode,
+  sqliteErrorCodeOf,
+} from "@repo/host/sqlite-error-code";
 import type { ExpoAsyncDatabase, OpenDatabaseAsync } from "./expo-connections.js";
 import type { ExpoDatabase, OpenDatabase } from "./expo-sqlite-driver.js";
 
 const SLOW_MS = 50;
 
-const SQLITE_BUSY = 5;
+const DISK_ERRORS: ReadonlySet<SqliteErrorCode | undefined> = new Set([
+  SQLITE_ERROR_CODE.FULL,
+  SQLITE_ERROR_CODE.CORRUPT,
+  SQLITE_ERROR_CODE.NOTADB,
+  SQLITE_ERROR_CODE.IOERR,
+  SQLITE_ERROR_CODE.CANTOPEN,
+  SQLITE_ERROR_CODE.READONLY,
+]);
+
+const OPENING = "open";
 
 const SQLITE_MODE = { SYNC: "sync", ASYNC: "async" } as const;
 
@@ -13,12 +27,13 @@ export interface SqliteTiming {
   readonly statement: string;
   readonly mode: SqliteMode;
   readonly ms: number;
-  readonly code: number | undefined;
+  readonly code: SqliteErrorCode | undefined;
 }
 
 export interface SqliteTold {
   readonly slow: (timing: SqliteTiming) => void;
   readonly busy: (timing: SqliteTiming) => void;
+  readonly disk: (timing: SqliteTiming) => void;
 }
 
 const TEXT_LITERAL = /'(?:[^']|'')*'/g;
@@ -41,33 +56,29 @@ function statementNamed(sql: string): string {
   return `${operation} ${COLLECTION_TABLE.test(table) ? "collection" : table}`;
 }
 
-function codeOf(cause: unknown): number | undefined {
-  const words = String(cause);
-  const code = /\bError code (\d+)/.exec(words)?.[1];
-
-  if (code !== undefined) return Number(code);
-
-  return words.includes("database is locked") ? SQLITE_BUSY : undefined;
-}
-
 function timingOf(told: SqliteTold, mode: SqliteMode, sql: string) {
   const startedAt = performance.now();
 
-  const ended = (code: number | undefined) => {
+  const ended = (code: SqliteErrorCode | undefined) => {
     const ms = Math.round(performance.now() - startedAt);
-    const busy = code === SQLITE_BUSY;
-
+    const busy = code === SQLITE_ERROR_CODE.BUSY;
+    const disk = DISK_ERRORS.has(code);
     const slow = ms > SLOW_MS;
 
-    if (!busy && !slow) return;
+    if (!busy && !disk && !slow) return;
     const timing = { statement: statementNamed(sql), mode, ms, code };
 
     if (slow) told.slow(timing);
 
     if (busy) told.busy(timing);
+
+    if (disk) told.disk(timing);
   };
 
-  return { ran: () => ended(undefined), failed: (cause: unknown) => ended(codeOf(cause)) };
+  return {
+    ran: () => ended(undefined),
+    failed: (cause: unknown) => ended(sqliteErrorCodeOf(cause)),
+  };
 }
 
 function timed<Answer>(told: SqliteTold, sql: string, run: () => Answer): Answer {
@@ -102,9 +113,41 @@ async function timedAsync<Answer>(
   }
 }
 
+function openRefused(told: SqliteTold, mode: SqliteMode, startedAt: number, cause: unknown): void {
+  const code = sqliteErrorCodeOf(cause);
+
+  if (!DISK_ERRORS.has(code)) return;
+  told.disk({ statement: OPENING, mode, ms: Math.round(performance.now() - startedAt), code });
+}
+
+function openedOrTold(told: SqliteTold, open: () => ExpoDatabase): ExpoDatabase {
+  const startedAt = performance.now();
+
+  try {
+    return open();
+  } catch (cause) {
+    openRefused(told, SQLITE_MODE.SYNC, startedAt, cause);
+    throw cause;
+  }
+}
+
+async function openedOrToldAsync(
+  told: SqliteTold,
+  open: () => Promise<ExpoAsyncDatabase>,
+): Promise<ExpoAsyncDatabase> {
+  const startedAt = performance.now();
+
+  try {
+    return await open();
+  } catch (cause) {
+    openRefused(told, SQLITE_MODE.ASYNC, startedAt, cause);
+    throw cause;
+  }
+}
+
 export function timedOpen(openDatabase: OpenDatabase, told: SqliteTold): OpenDatabase {
   return (name, options, directory): ExpoDatabase => {
-    const database = openDatabase(name, options, directory);
+    const database = openedOrTold(told, () => openDatabase(name, options, directory));
 
     return {
       execSync: (sql) => timed(told, sql, () => database.execSync(sql)),
@@ -122,7 +165,9 @@ export function timedOpenAsync(
   told: SqliteTold,
 ): OpenDatabaseAsync {
   return async (name, options, directory): Promise<ExpoAsyncDatabase> => {
-    const database = await openDatabaseAsync(name, options, directory);
+    const database = await openedOrToldAsync(told, () =>
+      openDatabaseAsync(name, options, directory),
+    );
 
     return {
       execAsync: (sql) => timedAsync(told, sql, () => database.execAsync(sql)),

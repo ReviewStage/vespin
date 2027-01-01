@@ -11,7 +11,6 @@ import {
   INSTALL_MODE,
   type InstallMode,
   UPDATE_ENDPOINT,
-  type UpdaterEngine,
   UpdateService,
 } from "@repo/host/update-service";
 import {
@@ -27,6 +26,7 @@ import { awayWatch } from "../native/away-watch";
 import { markQuietRelaunch } from "../quiet-relaunch";
 import type { DesktopConfig } from "./desktop-config";
 import type { ShellStore } from "./shell-store";
+import type { TimedUpdater } from "./update-metrics";
 
 export interface UpdateServiceHost {
   start: () => void;
@@ -56,7 +56,7 @@ type UpdaterConfig = Pick<
 interface UpdateServiceHostDependencies {
   config: UpdaterConfig;
   recordProductEvent: RecordProductEvent;
-  engine: UpdaterEngine | undefined;
+  updater: TimedUpdater | undefined;
   beforeRestart: () => Promise<void>;
   askBeforeRestart: () => Promise<boolean>;
   relaunch: () => void;
@@ -109,7 +109,7 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
       });
     };
 
-    const engine = dependencies.engine;
+    const updater = dependencies.updater;
 
     const countFailure = (update: UpdateSnapshot) => {
       if (update.status !== UPDATE_STATUS.ERROR) return;
@@ -123,7 +123,8 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
     };
 
     const quitAndInstall = (mode: InstallMode) => {
-      if (engine === undefined) return;
+      if (updater === undefined) return;
+      const { engine } = updater;
 
       if (mode === INSTALL_MODE.IDLE) {
         recordProductEvent(PRODUCT_EVENT.UPDATE_ACTION, {
@@ -133,7 +134,7 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
 
       const update = service.snapshot();
 
-      void dependencies.beforeRestart().finally(() => {
+      const install = () => {
         if (mode !== INSTALL_MODE.IDLE) {
           engine.quitAndInstall(mode);
 
@@ -148,9 +149,11 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
         setTimeout(() => {
           config.report("Idle update install did not restart the app; relaunching it");
           markQuietRelaunch(config.stateRoot, config.appVersion, config.report);
-          dependencies.relaunch();
+          void updater.stalled().finally(() => dependencies.relaunch());
         }, IDLE_INSTALL_RELAUNCH_MS);
-      });
+      };
+
+      void updater.handOff({ mode, beforeRestart: dependencies.beforeRestart, install });
     };
 
     const service = yield* UpdateService.make({
@@ -160,7 +163,7 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
         showMenu(update);
         countFailure(update);
       },
-      engine: engine === undefined ? undefined : { ...engine, quitAndInstall },
+      engine: updater === undefined ? undefined : { ...updater.engine, quitAndInstall },
       idleRestart: {
         read: () => ({ ...away.read(), ...dependencies.idleRestart() }),
       },

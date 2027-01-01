@@ -21,13 +21,16 @@ afterEach(() => {
 function told() {
   const slow: SqliteTiming[] = [];
   const busy: SqliteTiming[] = [];
+  const disk: SqliteTiming[] = [];
 
   return {
     slow,
     busy,
+    disk,
     to: {
       slow: (timing: SqliteTiming) => slow.push(timing),
       busy: (timing: SqliteTiming) => busy.push(timing),
+      disk: (timing: SqliteTiming) => disk.push(timing),
     },
   };
 }
@@ -111,9 +114,12 @@ it.effect("tells a statement another connection's lock refused, and still throws
     database.closeSync();
     holder.close();
 
-    const waited = { statement: "delete tasks", mode: "async", ms: 5_000, code: 5 };
+    const waited = { statement: "delete tasks", mode: "async", ms: 5_000, code: "SQLITE_BUSY" };
 
-    expect(heard.busy).toEqual([{ statement: "begin", mode: "sync", ms: 0, code: 5 }, waited]);
+    expect(heard.busy).toEqual([
+      { statement: "begin", mode: "sync", ms: 0, code: "SQLITE_BUSY" },
+      waited,
+    ]);
     expect(heard.slow).toEqual([waited]);
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

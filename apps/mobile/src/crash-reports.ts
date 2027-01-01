@@ -1,6 +1,10 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
-import type { ProductPushStep, ProductSwitchOutcome } from "@repo/features/analytics";
+import type {
+  ProductPushStep,
+  ProductSwitchOutcome,
+  ProductUpdateGateStep,
+} from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import {
@@ -20,6 +24,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
 import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
+import { SqliteReports } from "@repo/host/storage-telemetry";
 import {
   addBreadcrumb,
   addIntegration,
@@ -59,12 +64,15 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import type { RelayStep } from "./host/relay-socket.js";
 import { SERVICE_ORIGIN } from "./host/service-origin.js";
+import { sqliteReporting } from "./host/sqlite-reports.js";
 import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 import type { SwitchEnd } from "./switch-watch.js";
@@ -425,6 +433,10 @@ export function reportKeychainFailure(operation: KeychainOperation, code: string
   });
 }
 
+export function keepUpdateGateStep(step: ProductUpdateGateStep): void {
+  addBreadcrumb({ category: "update_gate", level: "info", message: step });
+}
+
 export function keepHostLine(message: string): void {
   addBreadcrumb({ category: "host", level: "warning", message });
 
@@ -438,6 +450,15 @@ export function keepHostLine(message: string): void {
       },
     });
   }
+}
+
+export function keepRelayStep({ step, expected, data }: RelayStep): void {
+  addBreadcrumb({
+    category: "relay.socket",
+    level: expected ? "info" : "warning",
+    message: step,
+    data: { ...data, app_state: AppState.currentState },
+  });
 }
 
 export function keepMemoryWarning(): void {
@@ -474,11 +495,19 @@ function reportBusySqlite({ statement, mode, ms, code }: SqliteTiming): void {
   });
 }
 
-export const sqliteTold: SqliteTold = { slow: keepSlowSqlite, busy: reportBusySqlite };
+const sqliteReports = sqliteReporting({ addBreadcrumb, captureException });
+
+export const sqliteTold: SqliteTold = {
+  slow: keepSlowSqlite,
+  busy: reportBusySqlite,
+  disk: sqliteReports.disk,
+};
 
 export function reportShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);
 }
+
+export const reportPictureLoss = pictureLossReporter({ addBreadcrumb, captureException });
 
 export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refusal?: Error): void {
   const error = refusal ?? new Error(`A sign-in ended without an account: ${end}`);
@@ -493,9 +522,10 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
   });
 }
 
-export const crashReportsErrorReporting: Layer.Layer<never> = Layer.merge(
+export const crashReportsErrorReporting: Layer.Layer<never> = Layer.mergeAll(
   sentryReporterLayer({ captureException }),
   sentryTelemetryLayer(metrics),
+  Layer.succeed(SqliteReports, sqliteReports),
 );
 
 startCrashReports();

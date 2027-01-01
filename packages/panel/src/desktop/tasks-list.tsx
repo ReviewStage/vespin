@@ -102,6 +102,7 @@ import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { ManagerMark } from "../tasks/task-standing.js";
@@ -929,6 +930,7 @@ export function TasksList({
       label={TASKS}
       toolbar={frame.toolbar}
       scrollRef={scroller}
+      scrollSurface={SCROLL_SURFACE.TASKS_LIST}
       filters={frame.chips}
       state={collectionState(tasks, listed.length === 0)}
       loadingLabel={READING_LINE}

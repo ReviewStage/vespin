@@ -89,6 +89,7 @@
     "./sentry-usage-data": "./src/sentry-usage-data.js",
     "./surface-open": "./src/surface-open.js",
     "./shown-failure": "./src/shown-failure.js",
+    "./picture-failure": "./src/picture-failure.js",
     "./held-reminder-model": "./src/held-reminder-model.js",
     "./shown-replies-model": "./src/shown-replies-model.js",
     "./list-read-model": "./src/list-read-model.js",

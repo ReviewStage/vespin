@@ -58,6 +58,7 @@ import { entityPool, QUEUED_ON_RESET } from "@repo/sync";
 import {
   Cause,
   Clock,
+  Context,
   Deferred,
   Duration,
   Effect,
@@ -74,6 +75,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
+import { CatchupFallbacks, catchupFallbackCount } from "./catchup-fallbacks.js";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
 import { composeAgents, type KeptModels } from "./compose-agents.js";
@@ -380,6 +382,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             serviceBaseUrl: kernel.hostedServiceBaseUrl,
             client,
             stale: yield* focus.socketsStale.heard,
+            recordProductEvent: settings.recordProductEvent,
           });
 
     if (Option.isSome(suspends)) {
@@ -395,8 +398,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const http = (yield* ServiceCallWatch)(socketAware);
 
+    const countFallback = catchupFallbackCount(settings.recordProductEvent);
+
     const served = <A, E, R>(composing: Effect.Effect<A, E, R>) =>
-      Effect.provideService(composing, HttpClient.HttpClient, http);
+      composing.pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.provideService(CatchupFallbacks, countFallback),
+      );
 
     const workspaceClient = new HostedWorkspaceClient({
       serviceBaseUrl: kernel.hostedServiceBaseUrl,
@@ -1424,7 +1432,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       commandPids: machineCommands.commandPids,
     };
 
-    return assembly;
+    return Context.make(HostAssemblyTag, assembly).pipe(
+      Context.add(CatchupFallbacks, countFallback),
+    );
   });
 
   const build = Effect.suspend(() => {
@@ -1437,7 +1447,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     HostAssemblyTag,
     DuplicateGatewayMethod | DuplicateHostAct,
     HostAssemblyRequirements | PlatformConcernRequirements[HostPlatformConcern]
-  > = Layer.effect(HostAssemblyTag, build);
+  > = Layer.effectContext(build);
 
   // SAFETY: the build asks for a platform concern's own seam only on the
   // branch that composes that concern, so a concern left out of `chosen`

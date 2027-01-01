@@ -11,6 +11,7 @@ import {
   lineLimit,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { FACE_KIND_LOST } from "@repo/features/picture-failure";
 import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
@@ -140,6 +141,7 @@ export function AttachedPictures({
                 address={picture.address}
                 size={THUMBNAIL.SIZE}
                 corner={THUMBNAIL.CORNER}
+                kind={FACE_KIND_LOST.ATTACHMENT}
                 onFail={ignore}
               />
             )}
