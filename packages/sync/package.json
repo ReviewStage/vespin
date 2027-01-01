@@ -13,6 +13,7 @@
     "./operations": "./src/operations.js",
     "./overlay": "./src/overlay.js",
     "./replay-age": "./src/replay-age.js",
+    "./send-trace": "./src/send-trace.js",
     "./store-contract": "./src/store-contract.js",
     "./testing": "./src/testing/index.js",
     "./testing/replica-storage-contract": "./src/testing/replica-storage-contract.js",
