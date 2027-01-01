@@ -30,7 +30,7 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
 import { noteFieldFocus, useTrackedField, useTrackedSecret } from "./field-focus.js";
 import { font } from "./font.js";
@@ -108,7 +108,6 @@ export function WordsField({
   const text = useNativeState(words ?? initialWords);
   const shown = useRef(words ?? initialWords);
   const field = useTrackedField();
-  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     if (words === undefined || words === shown.current) return;
@@ -155,12 +154,10 @@ export function WordsField({
       text={text}
       onFocusChange={(holds) => {
         if (field.current !== null) noteFieldFocus(field.current, holds);
-
-        if (holds) setFocused(true);
       }}
       placeholder={placeholder}
       axis={look === WORDS_LOOK.LINE ? "horizontal" : "vertical"}
-      autoFocus={autoFocus && !focused}
+      autoFocus={autoFocus}
       onTextChange={type}
       modifiers={[
         replayPrivate(),
