@@ -36,8 +36,8 @@ import {
 } from "./app-group.js";
 import { useAwayFromFront } from "./away-from-front.js";
 import { useChosenWorkspace } from "./chosen-workspace.js";
-import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
+import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import { useAppState, useWorkspaces } from "./host/use-app-state.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
 import { useMemberPictureUrls } from "./member-pictures.js";
