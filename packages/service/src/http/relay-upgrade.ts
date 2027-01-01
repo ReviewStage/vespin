@@ -152,7 +152,6 @@ export function standRelay<Asked, Admitted>(
         yield* Effect.scoped(
           Effect.gen(function* () {
             const relayed = yield* voiceSocket(webSocket);
-            yield* Effect.sync(() => webSocket.resume());
             yield* options.relay(admitted, relayed, webSocket);
           }),
         );

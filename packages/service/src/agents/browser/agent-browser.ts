@@ -19,6 +19,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import type { SocketError } from "effect/socket/Socket";
 import type { WebSocket } from "ws";
 import { EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "../../core.js";
 import { jsonOf } from "../../http/http-effect.js";
@@ -132,7 +133,7 @@ export class AgentBrowser extends Context.Service<AgentBrowser, AgentBrowserServ
 
 export interface CdpLink {
   readonly messages: Stream.Stream<string>;
-  readonly send: (message: string) => Effect.Effect<void>;
+  readonly send: (message: string) => Effect.Effect<void, SocketError>;
 }
 
 export class CdpUndialed extends Data.TaggedError("CdpUndialed")<{
@@ -278,9 +279,10 @@ function cdpSessionOver(link: CdpLink): Effect.Effect<CdpSession, never, Scope.S
 
         if (yield* Ref.get(closed))
           return yield* Effect.andThen(forget, failure(CDP_FAILURE.CLOSED));
-        yield* link.send(JSON.stringify({ id, ...command }));
 
-        return yield* Deferred.await(answer).pipe(
+        return yield* link.send(JSON.stringify({ id, ...command })).pipe(
+          Effect.mapError(() => failure(CDP_FAILURE.CLOSED)),
+          Effect.andThen(Deferred.await(answer)),
           Effect.timeoutOrElse({
             duration: AGENT_BROWSER.COMMAND_TIMEOUT,
             orElse: () => Effect.fail(failure(CDP_FAILURE.TIMED_OUT)),
@@ -328,7 +330,6 @@ function cdpSessionOver(link: CdpLink): Effect.Effect<CdpSession, never, Scope.S
 export function cdpLinkOver(socket: WebSocket): Effect.Effect<CdpLink, never, Scope.Scope> {
   return Effect.gen(function* () {
     const frames = yield* voiceSocket(socket);
-    socket.resume();
     const decoder = new TextDecoder();
 
     return {

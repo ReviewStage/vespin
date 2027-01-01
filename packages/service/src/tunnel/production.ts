@@ -83,10 +83,7 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
               proxySocket(proxy, TUNNEL_BRIDGE.PORT, tunnelBridgePath(bridgeIn(root, bridge))),
           );
 
-          const voiced = yield* voiceSocket(socket);
-          socket.resume();
-
-          return voiced;
+          return yield* voiceSocket(socket);
         }),
     };
   });
