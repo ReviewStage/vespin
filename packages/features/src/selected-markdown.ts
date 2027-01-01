@@ -203,13 +203,17 @@ function chipSpan(
   drawn: readonly (number | undefined)[],
   { letters, spans }: ReadWords,
 ): Span | undefined {
-  const chip = [...shown.matchAll(CHIP)].find(
+  const chips = [...shown.matchAll(CHIP)];
+
+  const at = chips.findIndex(
     ({ index, 0: words }) => index <= place && place < index + words.length,
   );
 
+  const chip = chips[at];
+
   if (chip === undefined) return undefined;
 
-  return drawn
+  const aligned = drawn
     .slice(chip.index, chip.index + chip[0].length)
     .map((letter) =>
       letter === undefined
@@ -218,6 +222,24 @@ function chipSpan(
     )
     .map((node) => (node === undefined ? undefined : spans.get(node)))
     .find((span) => span !== undefined);
+
+  if (aligned !== undefined) return aligned;
+
+  const before = drawn.slice(0, chip.index).findLastIndex((letter) => letter !== undefined);
+  const first = (drawn[before] ?? -1) + 1;
+  const last = drawn.slice(chip.index).find((letter) => letter !== undefined) ?? letters.length;
+
+  const sources = new Set(
+    letters
+      .slice(first, last)
+      .map(({ path }) => path.find((node) => CHIP_SOURCE.has(node.type)))
+      .filter((node) => node !== undefined),
+  );
+
+  const unnamedBefore = chips.slice(0, at).filter(({ index }) => index > before).length;
+  const source = [...sources][unnamedBefore];
+
+  return source === undefined ? undefined : spans.get(source);
 }
 
 export function selectedMarkdown({ markdown, shown, from, to }: MarkdownSelection): string {

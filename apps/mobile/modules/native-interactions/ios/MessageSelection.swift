@@ -131,7 +131,7 @@ private final class Passage {
     return beforeWordsEnd(key.string) + " "
   }
 
-  private func nameChips(in view: UIView) {
+  func nameChips(in view: UIView) {
     var names = Passage.paragraphs(under: view, ids: [wordsId], opening: true)
       .map { paragraphText($0)?.string ?? "" }[...]
     storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
@@ -560,6 +560,7 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
         if let read, read.view === view, read.frame == wordsFrame(in: view),
           read.storage.string == text.string, read.markdown == host.markdown
         {
+          read.nameChips(in: view)
           mounted.append(read)
         } else {
           let passage = Passage(
@@ -782,6 +783,7 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
   ) -> UIMenu? {
     let copy = UIAction(title: "Copy") { [weak self] _ in
       guard let self else { return }
+      self.gather()
       UIPasteboard.general.string = self.copied(self.picked)
     }
     let copyMarkdown = UIAction(title: "Copy as Markdown") { [weak self] _ in self?.copyMarkdown() }
@@ -791,8 +793,9 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
     {
       own.append(
         UIAction(title: "Select All") { [weak self] _ in
-          self?.pick(whole.0, whole.1)
-          self?.raiseMenuAgain()
+          guard let self, let whole = self.wholeMessages() else { return }
+          self.pick(whole.0, whole.1)
+          self.raiseMenuAgain()
         })
     }
     return UIMenu(children: own + systemActions(suggestedActions))
@@ -842,6 +845,7 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
   }
 
   private func copyMarkdown() {
+    gather()
     guard let scroll, let host = MessageWordsView.standing(in: scroll).first else { return }
     var messages: [[Passage]] = []
     for passage in passages {

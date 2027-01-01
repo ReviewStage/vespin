@@ -91,6 +91,15 @@ describe("selectedMarkdown", () => {
     ).toBe(`- ${second}`);
   });
 
+  it("tells chips side by side apart where their links say neither live name", () => {
+    const first = "[@ab](https://vespin.dev/acme/task/1)";
+    const second = "[@cd](https://vespin.dev/acme/task/2)";
+    const shown = `See ${chip("XX")} ${chip("YY")} now.`;
+
+    expect(selected(`See ${first} ${second} now.`, shown, chip("XX"))).toBe(first);
+    expect(selected(`See ${first} ${second} now.`, shown, chip("YY"))).toBe(second);
+  });
+
   it("keeps a chip whose live name its link does not say", () => {
     const markdown = "See [@task](https://vespin.dev/acme/task/7) first.";
 
