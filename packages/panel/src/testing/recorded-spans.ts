@@ -15,6 +15,17 @@ export function recordedSpans(platform: SurfacePlatform): PanelSpan[] {
   return recorded;
 }
 
+export function recordedInWindow(platform: SurfacePlatform): PanelSpan[] {
+  const recorded = recordedSpans(platform);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    queueMicrotask(() => frame(performance.now()));
+
+    return 0;
+  });
+
+  return recorded;
+}
+
 export function openedSpans(recorded: readonly PanelSpan[]) {
   return recorded.map((span) => {
     const each = span.attributes();

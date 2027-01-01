@@ -141,6 +141,12 @@ import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
 import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
+const SETTINGS_SURFACES = [SURFACE_KIND.SETTINGS] as const;
+
+const ADMIN_SURFACES = [SURFACE_KIND.ADMIN] as const;
+
+const AUTOMATIONS_SURFACES = [SURFACE_KIND.AUTOMATIONS] as const;
+
 const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
 
 const HISTORY_EXIT_PLACE = "description";
@@ -1499,22 +1505,24 @@ export function AutomationsRouteLoading(): React.JSX.Element {
   const { room, phoneBack } = useShellPlaces();
 
   return (
-    <CollectionPage
-      frame={PAGE_FRAME.TOOLBAR}
-      label="Automations"
-      toolbar={
-        phoneBack === null ? (
-          <AutomationsToolbar>
-            <AutomationsActsSkeleton />
-          </AutomationsToolbar>
-        ) : (
-          <PhoneHead place="automations" start={phoneBack} title="Automations" end={null} />
-        )
-      }
-      state={COLLECTION_STATE.LOADING}
-      loadingLabel={READING_AUTOMATIONS}
-      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
-    />
+    <PlaceholderScope surfaces={AUTOMATIONS_SURFACES}>
+      <CollectionPage
+        frame={PAGE_FRAME.TOOLBAR}
+        label="Automations"
+        toolbar={
+          phoneBack === null ? (
+            <AutomationsToolbar>
+              <AutomationsActsSkeleton />
+            </AutomationsToolbar>
+          ) : (
+            <PhoneHead place="automations" start={phoneBack} title="Automations" end={null} />
+          )
+        }
+        state={COLLECTION_STATE.LOADING}
+        loadingLabel={READING_AUTOMATIONS}
+        skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
+      />
+    </PlaceholderScope>
   );
 }
 
@@ -1534,15 +1542,17 @@ export function AdminRouteLoading(): React.JSX.Element {
   const view = useAdminView();
 
   return (
-    <AdminPlaceFrameProvider value={adminFrame(phoneBack, view, admin.open, admin.back)}>
-      <AdminCollectionPage
-        title={ADMIN_TITLE}
-        controls={null}
-        filters={undefined}
-        state={COLLECTION_STATE.LOADING}
-        loadingLabel={loadingWords("the dashboard")}
-      />
-    </AdminPlaceFrameProvider>
+    <PlaceholderScope surfaces={ADMIN_SURFACES}>
+      <AdminPlaceFrameProvider value={adminFrame(phoneBack, view, admin.open, admin.back)}>
+        <AdminCollectionPage
+          title={ADMIN_TITLE}
+          controls={null}
+          filters={undefined}
+          state={COLLECTION_STATE.LOADING}
+          loadingLabel={loadingWords("the dashboard")}
+        />
+      </AdminPlaceFrameProvider>
+    </PlaceholderScope>
   );
 }
 
@@ -1601,15 +1611,17 @@ export function SettingsRouteLoading(): React.JSX.Element {
   const { history, room, settingsStep } = useShellPlaces();
 
   return (
-    <SettingsFrame>
-      {(exit) => (
-        <SettingsLoading
-          onExit={exit}
-          onList={settingsStep.onList}
-          hidden={hiddenColumns(room, settingsStep.listed)}
-          look={settingsLook(room, history.away !== undefined)}
-        />
-      )}
-    </SettingsFrame>
+    <PlaceholderScope surfaces={SETTINGS_SURFACES}>
+      <SettingsFrame>
+        {(exit) => (
+          <SettingsLoading
+            onExit={exit}
+            onList={settingsStep.onList}
+            hidden={hiddenColumns(room, settingsStep.listed)}
+            look={settingsLook(room, history.away !== undefined)}
+          />
+        )}
+      </SettingsFrame>
+    </PlaceholderScope>
   );
 }
