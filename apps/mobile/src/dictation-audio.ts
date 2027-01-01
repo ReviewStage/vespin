@@ -241,14 +241,17 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     if (recorder === undefined) return;
     const opened = recorder;
     const owner = audioOwner;
-    let uri: string | null = null;
+    let uri: string;
     recorderActive = false;
 
     try {
       const stop = opened.stop();
       trackRecorderOp(stop);
       await stop;
-      uri = opened.uri;
+      const recorded = opened.uri;
+
+      if (recorded === null) throw new Error("Recording produced no file.");
+      uri = recorded;
     } catch (cause) {
       seam.onError(DICTATION_STEP.STOP_RECORDING, cause);
       capturing = false;
@@ -274,8 +277,6 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     const askedAt = now();
 
     try {
-      if (uri === null) throw new Error("Recording produced no file.");
-
       const answer = await seam.transcribe(uri, durationMs);
       const transcribeMs = now() - askedAt;
 

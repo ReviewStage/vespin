@@ -181,6 +181,7 @@ function deferred<Value = void>() {
 function sessionFixture(overrides?: {
   readonly setAudioActive?: (active: boolean) => Promise<void>;
   readonly microphoneGranted?: boolean;
+  readonly recordsFile?: boolean;
   readonly createRecorder?: () => void;
   readonly prepare?: () => Promise<void>;
   readonly transcribe?: (
@@ -224,7 +225,8 @@ function sessionFixture(overrides?: {
     prepareToRecordAsync: async () => {
       if (overrides?.prepare !== undefined) await overrides.prepare();
       clipIndex += 1;
-      currentUri = `file:///clip-${clipIndex}.m4a`;
+
+      if (overrides?.recordsFile !== false) currentUri = `file:///clip-${clipIndex}.m4a`;
     },
     record: () => {
       isRecording = true;
@@ -326,6 +328,12 @@ it("tells how each dictation ended and how long its transcription took", async (
   const broken = sessionFixture({ prepare: () => Promise.reject(new Error("no input device")) });
   await broken.session.start();
   expect(broken.ends).toEqual([[PRODUCT_DICTATION_OUTCOME.MICROPHONE_FAILED, undefined]]);
+
+  const fileless = sessionFixture({ recordsFile: false });
+  await fileless.session.start();
+  await fileless.session.finish();
+  expect(fileless.ends).toEqual([[PRODUCT_DICTATION_OUTCOME.FAILED, undefined]]);
+  expect(fileless.errors).toMatchObject([[DICTATION_STEP.STOP_RECORDING, expect.any(Error)]]);
 
   const canceled = sessionFixture();
   await canceled.session.start();
