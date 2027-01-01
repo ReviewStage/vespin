@@ -41,6 +41,7 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef } from "react";
 import { renameWrite } from "../rename-write.js";
+import { useShortcutTargetOn } from "../shortcut-target.js";
 import { useNamedTask } from "../task-list-collections.js";
 import { PullRequestCard } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
@@ -199,6 +200,8 @@ export function TaskListRow({
     },
     opened,
   });
+
+  useShortcutTargetOn(actions.keysOn);
 
   const press = useRef<HTMLButtonElement | null>(null);
   const key = task.number === undefined ? undefined : taskKey(workspaceName, task.number);
