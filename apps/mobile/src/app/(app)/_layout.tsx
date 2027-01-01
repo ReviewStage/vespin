@@ -60,6 +60,7 @@ import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.j
 import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { useSteadyLoadCount } from "../../steady-load.js";
+import { useSwitchCount } from "../../switch-count.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
@@ -171,6 +172,7 @@ function RootKept({
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
   useWorkspaceShownTold(signedIn);
+  useSwitchCount();
 
   return null;
 }

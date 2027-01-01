@@ -1,6 +1,10 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
-import type { ProductPushStep, ProductUpdateGateStep } from "@repo/features/analytics";
+import type {
+  ProductPushStep,
+  ProductSwitchOutcome,
+  ProductUpdateGateStep,
+} from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import {
@@ -78,6 +82,7 @@ import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
+import type { SwitchEnd } from "./switch-watch.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
 
@@ -135,6 +140,14 @@ const RESUME_ATTRIBUTE = {
 } as const;
 
 const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
+
+const SWITCH_OP = "ui.switch";
+
+const SWITCH_STATUS = {
+  ok: { code: SPAN_STATUS_CODE.OK },
+  canceled: { code: SPAN_STATUS_CODE.ERROR, message: "cancelled" },
+  failed: { code: SPAN_STATUS_CODE.ERROR, message: "internal_error" },
+} as const satisfies Record<ProductSwitchOutcome, Parameters<Span["setStatus"]>[0]>;
 
 const RESUME_STATUS = {
   [RESUME_OUTCOME.BACKGROUNDED]: SURFACE_OPEN_STATUS.CANCELED,
@@ -376,6 +389,20 @@ export function recordSurfaceOpen(
       ? { code: SPAN_STATUS_CODE.OK }
       : { code: SPAN_STATUS_CODE.ERROR, message: status },
   );
+  span.end(endedAt / 1000);
+}
+
+export function recordSwitch({ startedAt, endedAt, properties }: SwitchEnd): void {
+  const span = startInactiveSpan({
+    name: `${properties.switch_kind}.switch`,
+    op: SWITCH_OP,
+    startTime: startedAt / 1000,
+    parentSpan: null,
+    forceTransaction: true,
+    attributes: { ...properties },
+  });
+
+  span.setStatus(SWITCH_STATUS[properties.switch_outcome]);
   span.end(endedAt / 1000);
 }
 
