@@ -5,13 +5,18 @@ import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Layer } from "effect";
 import { afterEach, vi } from "vitest";
-import { keptSqliteStore, type SqlitePrimitives } from "./kept-sqlite.js";
+import { keptCollectionsOver, keptSqliteStore, type SqlitePrimitives } from "./kept-sqlite.js";
 import { portedKeptStore } from "./kept-sqlite-remote.js";
-import { KEPT_KINDS, LocalDatabaseDriver } from "./local-database.js";
+import { KEPT_KINDS, keptCollectionsAt, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 import { accountDatabaseAt } from "./node/node-sqlite-driver.js";
-import { type StorageTelemetry, storageTelemetry } from "./storage-telemetry.js";
+import {
+  type SqliteEvicted,
+  SqliteReports,
+  type StorageTelemetry,
+  storageTelemetry,
+} from "./storage-telemetry.js";
 import { inProcessOver } from "./testing/in-process-kept-store.js";
 import { localPlatform } from "./testing/local-store.js";
 import { recordingTelemetry } from "./testing/recording-telemetry.js";
@@ -205,7 +210,7 @@ for (const [accountDatabase, stores] of [
     false,
     [
       [TIMED.OPEN, { store: "local", outcome: "ok" }],
-      [TIMED.MIGRATION, { store: "local", outcome: "ok" }],
+      [TIMED.MIGRATION, { store: "local", migration: "tables", outcome: "ok" }],
       [TIMED.OPEN, { store: "collections", outcome: "ok" }],
     ],
   ],
@@ -213,7 +218,7 @@ for (const [accountDatabase, stores] of [
     true,
     [
       [TIMED.OPEN, { store: "account", outcome: "ok" }],
-      [TIMED.MIGRATION, { store: "account", outcome: "ok" }],
+      [TIMED.MIGRATION, { store: "account", migration: "tables", outcome: "ok" }],
     ],
   ],
 ] as const) {
@@ -259,10 +264,54 @@ it.live("records a migration that fails as failed", () => {
     assert.equal(exit._tag, "Failure");
     assert.deepEqual(openings(recording), [
       [TIMED.OPEN, { store: "local", outcome: "ok" }],
-      [TIMED.MIGRATION, { store: "local", outcome: "failed" }],
+      [TIMED.MIGRATION, { store: "local", migration: "tables", outcome: "failed" }],
     ]);
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(driverOf(false), recording.layer)));
 });
+
+it.effect(
+  "tells how many kinds a store over its budget dropped, and nothing when it dropped none",
+  () => {
+    const recording = recordingTelemetry();
+    const evictions: SqliteEvicted[] = [];
+
+    const sizedWith = (evictedKinds: number) =>
+      Effect.gen(function* () {
+        const store = yield* Effect.promise(() =>
+          keptSqliteStore(nodeSqlitePrimitives(":memory:"), { budgetBytes: UNBOUNDED }),
+        );
+
+        const kept = yield* keptCollectionsAt(
+          {
+            kept: KEPT_KINDS.EVERY,
+            open: async () => ({
+              ...keptCollectionsOver(store),
+              sized: async () => ({ fileBytes: 4096, evictedKinds }),
+            }),
+          },
+          "collections",
+          ACCOUNT,
+        );
+
+        yield* kept.sized ?? Effect.void;
+      });
+
+    return Effect.gen(function* () {
+      yield* sizedWith(0);
+      yield* sizedWith(2);
+
+      assert.deepEqual(recording.of("storage.sqlite.evicted_kinds"), [{ value: 2 }]);
+      assert.deepEqual(evictions, [{ fileBytes: 4096, evictedKinds: 2 }]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(recording.layer),
+      Effect.provideService(SqliteReports, {
+        migrated: () => undefined,
+        evicted: (evicted) => void evictions.push(evicted),
+      }),
+    );
+  },
+);
 
 it.live("records in the kept store's own process to the sink its services hold", () => {
   const recording = recordingTelemetry();

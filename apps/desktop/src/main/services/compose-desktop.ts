@@ -7,6 +7,7 @@ import { keptNotificationsAnswer } from "@repo/device/node";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { sharesUsageData } from "@repo/host/app-state";
 import { PUSH } from "@repo/host/contract";
+import { stallClockMs } from "@repo/host/main-stall";
 import {
   confirmingHold,
   type DesktopQuit,
@@ -27,6 +28,7 @@ import {
   dialog,
   MessageChannelMain,
   net,
+  powerMonitor,
   systemPreferences,
   type WebContents,
 } from "electron";
@@ -60,9 +62,13 @@ import {
   mainSentryTracer,
   type TelemetryService,
 } from "./telemetry-service";
+import { timedUpdater } from "./update-metrics";
 import { createUpdateServiceHost, type UpdateServiceHost } from "./update-service-host";
 import { utilityScripts } from "./utility-scripts";
+import { timeWakes } from "./wake-metrics";
 import { createWindowService, type WindowService } from "./window-service";
+
+const ANSWERS_AT_ONCE = "0";
 
 export interface DesktopServices {
   readonly config: DesktopConfig;
@@ -200,6 +206,14 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
       });
 
+      yield* timeWakes({
+        power: powerMonitor,
+        windowAnswers: () =>
+          windows.panels.primaryPanel()?.webContents.executeJavaScript(ANSWERS_AT_ONCE),
+        metrics: Sentry.metrics,
+        appVersion: config.appVersion,
+      });
+
       windowPushes.through({
         push: (windowId, event) => askHost((host) => host.push({ windowId, event })),
         held: (id, held) => askHost((host) => host.windowMoved({ id, held })),
@@ -291,7 +305,15 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
       const updates = yield* createUpdateServiceHost({
         config,
         recordProductEvent: telemetry.recordProductEvent,
-        engine: updateEngine,
+        updater:
+          updateEngine === undefined
+            ? undefined
+            : timedUpdater(updateEngine, {
+                sentry: Sentry,
+                sleeps: mainSleeps,
+                now: stallClockMs,
+                appVersion: config.appVersion,
+              }),
         beforeRestart: quit.teardown,
         askBeforeRestart: () => askFirst(LEAVE.RESTART),
         relaunch: () => {

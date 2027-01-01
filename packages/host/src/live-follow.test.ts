@@ -8,6 +8,7 @@ import { ForegroundClock, foregroundClockOver } from "@repo/runtime/effect";
 import { SyncTelemetry } from "@repo/sync";
 import { Clock, Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { CatchupFallbacks } from "./catchup-fallbacks.js";
 import { Reporter } from "./effect/seams.js";
 import {
   firstRead,
@@ -229,6 +230,7 @@ const measuredFollow = Effect.fnUntraced(function* (
   ) => Effect.Effect<SealedRead<MembersPart> | LiveFailure>,
 ) {
   const telemetry = recordingTelemetry();
+  const fallbacks: string[] = [];
   const clock = yield* Clock.Clock;
   const foreground = foregroundClockOver(() => clock.currentTimeMillisUnsafe(), true);
 
@@ -242,10 +244,11 @@ const measuredFollow = Effect.fnUntraced(function* (
   ).pipe(
     Effect.provideService(SyncTelemetry, telemetry.sink),
     Effect.provideService(ForegroundClock, foreground),
+    Effect.provideService(CatchupFallbacks, (reason) => void fallbacks.push(reason)),
     Effect.forkChild,
   );
 
-  return { following, telemetry };
+  return { following, telemetry, fallbacks };
 });
 
 const { rows: _rows, ...UNCHANGED } = part;
@@ -284,7 +287,7 @@ it.effect(
       let online = false;
       let asks = 0;
 
-      const { following, telemetry } = yield* measuredFollow(
+      const { following, telemetry, fallbacks } = yield* measuredFollow(
         Effect.succeed(membersAnswer({ past: "6", next: "7" }, 1)),
         () =>
           Effect.suspend((): Effect.Effect<SealedRead<MembersPart> | LiveFailure> => {
@@ -308,6 +311,7 @@ it.effect(
       ]);
       expect(telemetry.of("sync.read.catch_up_rows").map(({ value }) => value)).toEqual([1, 2]);
       expect(telemetry.of("sync.read.started_over")).toEqual([{ value: 1, ...READ }]);
+      expect(fallbacks).toEqual(["answered_whole"]);
 
       const offline = telemetry.of("sync.read.offline_duration");
       expect(offline).toEqual([{ value: expect.any(Number), ...READ }]);
@@ -320,7 +324,7 @@ it.effect("a follow whose sync stalls is counted as it asks whole, and as it cat
   Effect.gen(function* () {
     const asked: (string | undefined)[] = [];
 
-    const { following, telemetry } = yield* measuredFollow(
+    const { following, telemetry, fallbacks } = yield* measuredFollow(
       Effect.succeed(membersAnswer({ next: "7" }, 1)),
       (sync) =>
         Effect.suspend((): Effect.Effect<SealedRead<MembersPart>> => {
@@ -348,6 +352,7 @@ it.effect("a follow whose sync stalls is counted as it asks whole, and as it cat
     expect(asked).toEqual(["7", undefined, "9"]);
     expect(telemetry.of("sync.read.stall_resets")).toEqual([{ value: 1, ...READ }]);
     expect(telemetry.of("sync.read.started_over")).toEqual([]);
+    expect(fallbacks).toEqual(["stalled"]);
     expect(telemetry.of("sync.read.catch_ups")).toEqual([
       { value: 1, ...READ, mode: "snapshot", cause: "opening" },
       { value: 1, ...READ, mode: "snapshot", cause: "stall" },

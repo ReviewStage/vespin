@@ -8,6 +8,13 @@ import {
   type SqliteValue,
 } from "@repo/host/kept-sqlite";
 import { type AccountDatabase, type KeptReadNow, parked } from "@repo/host/local-database";
+import {
+  SQLITE_MIGRATION_NAME,
+  SQLITE_STORE,
+  type SqliteMigrationName,
+  type StorageTelemetry,
+  timed,
+} from "@repo/host/storage-telemetry";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { META_TABLE, STORED_VERSIONS, schemaStatements } from "./account-schema.js";
 import { chatCarriedOver, chatLeftBehind } from "./chat-carried.js";
@@ -47,18 +54,26 @@ interface Connections extends KeptConnections {
   readonly inTurn: Holding;
 }
 
-const schemaMade = (holding: Holding) =>
+type Migrating = <A>(migration: SqliteMigrationName, step: () => Promise<A>) => Promise<A>;
+
+const schemaMade = (holding: Holding, migrating: Migrating) =>
   holding((held) =>
-    inOneTransaction(held, async () => {
-      await held.exec(META_TABLE);
-      await ranEach(held, schemaStatements(await held.all(STORED_VERSIONS, [])));
-    }),
+    migrating(SQLITE_MIGRATION_NAME.SYNCED_TABLES, () =>
+      inOneTransaction(held, async () => {
+        await held.exec(META_TABLE);
+        await ranEach(held, schemaStatements(await held.all(STORED_VERSIONS, [])));
+      }),
+    ),
   );
 
 export async function openAccountSqlite(
   openDatabaseAsync: OpenDatabaseAsync,
   file: string,
+  telemetry?: StorageTelemetry,
 ): Promise<AccountSqlite> {
+  const migrating: Migrating = (migration, step) =>
+    timed(step, (timing) => telemetry?.migrated(SQLITE_STORE.ACCOUNT, migration, timing));
+
   const { name, folder } = placed(file);
 
   const opening = async (): Promise<Connections> => {
@@ -122,10 +137,12 @@ export async function openAccountSqlite(
       return { ...keptCollectionsOver(store), readNow, parking: database };
     },
     chat: async (collectionsFile, uncarried) => {
-      await schemaMade(evenAway);
+      await schemaMade(evenAway, migrating);
 
       try {
-        await chatCarriedOver(account.sql, collectionsFile);
+        await migrating(SQLITE_MIGRATION_NAME.CHAT_CARRIED, () =>
+          chatCarriedOver(account.sql, collectionsFile),
+        );
       } catch (cause) {
         await uncarried(cause);
         await chatLeftBehind(account.sql);
@@ -134,7 +151,7 @@ export async function openAccountSqlite(
       return chatInTables(tablesOver(inFront), readNow);
     },
     synced: async () => {
-      await schemaMade(evenAway);
+      await schemaMade(evenAway, migrating);
 
       return tablesOver(evenAway);
     },
