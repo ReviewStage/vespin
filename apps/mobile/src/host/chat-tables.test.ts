@@ -12,7 +12,13 @@ import { type MessagesAnswer, type MessagesSeal, messagesPool } from "@repo/host
 import { POOL_INDEX, UNSEQUENCED } from "@repo/host/pool-rows";
 import { messageRow } from "@repo/host/testing/message-row";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { entityPool, ROWS_IN_COLLECTION, type RowKind, type StoredKind } from "@repo/sync";
+import {
+  type EntityPool,
+  entityPool,
+  ROWS_IN_COLLECTION,
+  type RowKind,
+  type StoredKind,
+} from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/react-db";
 import { Effect, Layer, Queue, Schema, type Scope } from "effect";
 import { describe, expect } from "vitest";
@@ -189,6 +195,56 @@ const keptIds = (root: string) =>
 
 const OLD = [messageRow("one", 1), messageRow("two", 2)];
 
+function keyedBy<Row extends { readonly id: string }>(stored: StoredKind): RowKind<Row, never> {
+  return { key: (row) => row.id, stored, drawn: () => undefined };
+}
+
+const laidIn = <Row extends { readonly id: string }>(
+  pool: EntityPool,
+  kind: RowKind<Row, never>,
+  name: string,
+  rows: readonly Row[],
+  cursor?: { readonly at: string },
+) =>
+  Effect.gen(function* () {
+    const held = yield* pool.stand(kind, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: { name, kind: kind.stored?.name ?? name, row: ROWS_IN_COLLECTION },
+      owns: true,
+    });
+
+    yield* held.answer(rows, { gone: [], cursor });
+    yield* held.accepted;
+  });
+
+const readIn = <Row extends { readonly id: string }>(pool: EntityPool, kind: RowKind<Row, never>) =>
+  Effect.gen(function* () {
+    const collection = yield* pool.collection(kind);
+    const query = createLiveQueryCollection((q) => q.from({ row: collection }));
+    yield* Effect.promise(() => query.preload());
+    const rows = query.toArray.length;
+    yield* Effect.promise(() => query.cleanup());
+
+    return rows;
+  });
+
+const PLACED = { agentId: AGENT, call: "own", seq: 1, latestSeq: 1 };
+
+const OTHER_KINDS = [
+  { table: "turns", stored: DEVICE_STORED.TURN, read: CHAT_KEPT_READ.TURNS },
+  {
+    table: "transcript_heads",
+    stored: DEVICE_STORED.TRANSCRIPT_HEAD,
+    read: CHAT_KEPT_READ.TRANSCRIPT_HEADS,
+  },
+  {
+    table: "manager_threads",
+    stored: DEVICE_STORED.MANAGER_THREAD,
+    read: CHAT_KEPT_READ.MANAGER_THREADS,
+  },
+];
+
 const MODES = [
   { mode: "collections.sqlite beside the account file", oneFile: false },
   { mode: "one account file", oneFile: true },
@@ -302,6 +358,37 @@ WHERE generation.logical_id = 'message'`,
         { id: "two", seq: 2 },
       ]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.live.each(OTHER_KINDS)(
+    "another account reads none of its $table and changes none of them",
+    ({ table, stored, read }) =>
+      Effect.gen(function* () {
+        const root = yield* temporary;
+        const kind = keyedBy<{ id: string; text: string } & typeof PLACED>(stored);
+        const row = (text: string) => [{ id: "one", text, ...PLACED }];
+
+        yield* launched(root, { oneFile }, ({ pool }) =>
+          laidIn(pool, kind, read, row("mine"), { at: "10" }),
+        );
+
+        const kept = () => [
+          tableRows(root, `SELECT * FROM ${table}`),
+          tableRows(root, "SELECT * FROM sync_cursors"),
+        ];
+
+        const mine = kept();
+        expect(mine.map((rows) => rows.length)).toEqual([1, 1]);
+
+        const theirs = yield* launched(root, { oneFile, account: "account-2" }, ({ pool }) =>
+          Effect.tap(readIn(pool, kind), () =>
+            laidIn(pool, kind, read, row("theirs"), { at: "20" }),
+          ),
+        );
+
+        expect(theirs).toBe(0);
+        expect(kept()).toEqual(mine);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 });
 
@@ -467,21 +554,7 @@ it.live("threads tied where the window ends draw in the order the query asked fo
     });
 
     yield* launched(root, { oneFile: false }, ({ pool }) =>
-      Effect.gen(function* () {
-        const held = yield* pool.stand(kind, {
-          redraw: () => Effect.void,
-          confirmation: () => undefined,
-          kept: {
-            name: CHAT_KEPT_READ.MANAGER_THREADS,
-            kind: kind.stored?.name ?? "",
-            row: ROWS_IN_COLLECTION,
-          },
-          owns: true,
-        });
-
-        yield* held.answer(threads, { gone: [] });
-        yield* held.accepted;
-      }),
+      laidIn(pool, kind, CHAT_KEPT_READ.MANAGER_THREADS, threads),
     );
 
     const drawn = yield* launched(root, { oneFile: false }, ({ pool }) =>
@@ -514,10 +587,6 @@ const CHAT_TABLES =
 const WHOLE_TABLES = ["manager_threads", "turns"].map((table) => `SELECT payload FROM ${table}`);
 
 const isSlow = (step: string) => step.includes("SCAN") || step.includes("USE TEMP B-TREE");
-
-function keyedBy<Row extends { readonly id: string }>(stored: StoredKind): RowKind<Row, never> {
-  return { key: (row) => row.id, stored, drawn: () => undefined };
-}
 
 it.live("only a whole table's read scans, and none sorts", () =>
   Effect.gen(function* () {
