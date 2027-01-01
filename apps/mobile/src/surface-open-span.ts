@@ -50,6 +50,7 @@ interface OpenLed {
 interface OpenSnapshot extends OpenLed {
   readonly of: string;
   readonly held: SurfaceHeld;
+  readonly focused: boolean;
 }
 
 interface FirstDraw extends SurfaceOpenDraw {
@@ -109,6 +110,7 @@ interface SurfaceOpenDraw {
 export interface SurfaceOpenTiming {
   readonly of: string;
   readonly held: SurfaceHeld;
+  readonly focused: boolean;
   readonly timed: SurfaceTimed | undefined;
   readonly draw: SurfaceOpenDraw | undefined;
   readonly listenPush: ListenScreen;
@@ -144,8 +146,8 @@ function openLed(renderedAt: number): OpenLed {
   };
 }
 
-function snapshotOf(of: string, held: SurfaceHeld): OpenSnapshot {
-  return { of, held, ...openLed(performance.now()) };
+function snapshotOf(of: string, held: SurfaceHeld, focused: boolean): OpenSnapshot {
+  return { of, held, focused, ...openLed(performance.now()) };
 }
 
 function sinceTap({ snapshot }: OpenRun, at: number | undefined): number | undefined {
@@ -173,6 +175,7 @@ function openingOf({ snapshot }: OpenRun, { family, kind, sync }: SurfaceTimed):
 export function useSurfaceOpenSpan({
   of,
   held,
+  focused,
   timed,
   draw,
   listenPush,
@@ -181,9 +184,9 @@ export function useSurfaceOpenSpan({
   mark,
 }: SurfaceOpenTiming): () => void {
   const applied = useAppState(selectApplied) ?? NO_SWITCHES;
-  const [snapshot, setSnapshot] = useState(() => snapshotOf(of, held));
+  const [snapshot, setSnapshot] = useState(() => snapshotOf(of, held, focused));
 
-  if (snapshot.of !== of) setSnapshot(snapshotOf(of, held));
+  if (snapshot.of !== of) setSnapshot(snapshotOf(of, held, focused));
 
   const current = useRef<OpenRun | undefined>(undefined);
   const now = useRef({ timed, draw, applied, record, mark });
@@ -273,7 +276,7 @@ export function useSurfaceOpenSpan({
       if (drawn.rows > 0) keepContent(drawn.at);
       else {
         requestAnimationFrame(() => {
-          if (current.current === run) keepContent(performance.now());
+          if (!run.closed) keepContent(performance.now());
         });
       }
     }
@@ -286,6 +289,7 @@ export function useSurfaceOpenSpan({
   }, [tell, close]);
 
   useLayoutEffect(() => {
+    if (!snapshot.focused || current.current?.snapshot === snapshot) return;
     serials += 1;
 
     const run: OpenRun = {
@@ -329,7 +333,6 @@ export function useSurfaceOpenSpan({
       away.remove();
       clearTimeout(cap);
       cancel();
-      current.current = undefined;
     };
   }, [snapshot, listenPush, listenBlur, tell, close]);
 

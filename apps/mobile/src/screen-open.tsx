@@ -12,6 +12,7 @@ export function useScreenOpenSpan(
   timing: Pick<SurfaceOpenTiming, "of" | "held" | "timed" | "draw">,
 ): () => void {
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
+  const focused = useIsFocused();
 
   const listenPush = useCallback(
     (heard: () => void) =>
@@ -28,6 +29,7 @@ export function useScreenOpenSpan(
 
   return useSurfaceOpenSpan({
     ...timing,
+    focused,
     listenPush,
     listenBlur,
     record: recordSurfaceOpen,
