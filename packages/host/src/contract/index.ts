@@ -4,7 +4,7 @@ import type {
   InferContractRouterInputs,
   InferContractRouterOutputs,
 } from "@orpc/contract";
-import type { SendTrace } from "@repo/features/sentry-tracing";
+import type { SendTrace } from "@repo/sync/send-trace";
 import { ACCOUNT_ACTS, accountActsContract } from "./account.js";
 import { ACCOUNT_ASK_ACTS, ACCOUNT_ASK_FOLLOWS, accountAskActsContract } from "./account-asks.js";
 import { AGENT_INBOX_ACTS, AGENT_INBOX_FOLLOWS, agentInboxActsContract } from "./agent-inbox.js";

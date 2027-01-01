@@ -1,4 +1,5 @@
-import { SENTRY_SEND_OP, type SendTrace, type SentrySendSpan } from "@repo/features/sentry-tracing";
+import { SENTRY_SEND_OP, type SentrySendSpan } from "@repo/features/sentry-tracing";
+import type { SendTrace } from "@repo/sync/send-trace";
 import { generateSentryTraceHeader } from "@sentry/core";
 
 export type SendTracer = <A>(
