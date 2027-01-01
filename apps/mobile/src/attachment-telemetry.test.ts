@@ -118,21 +118,24 @@ it("counts each refusal by its reason", () => {
   expect(measured).toHaveLength(4);
 });
 
-it("counts a send's failure, then its retry under the same key", async () => {
-  const landed = { agent: {} };
-  const send = sender([async () => UNANSWERED, async () => landed, async () => landed]);
-  const input = { text: SECRET, clientKey: "message-key", attachments: [PICTURE] };
+it.each(["clientKey", "idempotencyKey", "id"])(
+  "counts a send's failure, then its retry under the same %s",
+  async (key) => {
+    const landed = { agent: {} };
+    const send = sender([async () => UNANSWERED, async () => landed, async () => landed]);
+    const input = { text: SECRET, [key]: "message-key", attachments: [PICTURE] };
 
-  expect(await send(input)).toBe(UNANSWERED);
-  expect(await send(input)).toBe(landed);
-  await send(input);
+    expect(await send(input)).toBe(UNANSWERED);
+    expect(await send(input)).toBe(landed);
+    await send(input);
 
-  expect(uploads()).toMatchObject([
-    { upload_outcome: PRODUCT_SEND_OUTCOME.NETWORK, retry_count: 0, kind: "image" },
-    { upload_outcome: PRODUCT_SEND_OUTCOME.OK, retry_count: 1, size_bucket: "under_3mb" },
-    { upload_outcome: PRODUCT_SEND_OUTCOME.OK, retry_count: 0 },
-  ]);
-});
+    expect(uploads()).toMatchObject([
+      { upload_outcome: PRODUCT_SEND_OUTCOME.NETWORK, retry_count: 0, kind: "image" },
+      { upload_outcome: PRODUCT_SEND_OUTCOME.OK, retry_count: 1, size_bucket: "under_3mb" },
+      { upload_outcome: PRODUCT_SEND_OUTCOME.OK, retry_count: 0 },
+    ]);
+  },
+);
 
 it("passes a thrown error through and tells a refusal from a lost answer", async () => {
   const refusal = new ORPCError("REFUSED", { message: `${NAME} was refused` });

@@ -113,6 +113,7 @@ function uploadOf<Input>(input: Input): Upload | undefined {
 
     const key = [
       Predicate.hasProperty(carrier, "clientKey") ? carrier.clientKey : undefined,
+      Predicate.hasProperty(carrier, "idempotencyKey") ? carrier.idempotencyKey : undefined,
       Predicate.hasProperty(carrier, "id") ? carrier.id : undefined,
     ].find(Predicate.isString);
 
