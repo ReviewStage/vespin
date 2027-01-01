@@ -359,9 +359,9 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       const unread = yield* said;
       const read = yield* said;
       const now = yield* DateTime.nowAsDate;
-      yield* markAgentRead(userId, read.agentId, now);
+      yield* markAgentRead(yield* memberDb(userId), read.agentId, now);
       const teammate = yield* memberAwayPhone;
-      yield* markAgentRead(teammate, unread.agentId, now);
+      yield* markAgentRead(yield* memberDb(teammate), unread.agentId, now);
       yield* markThreadRead(
         teammate,
         { agentId: unread.agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: unread.chatId },

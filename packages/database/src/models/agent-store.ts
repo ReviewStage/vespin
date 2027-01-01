@@ -163,6 +163,7 @@ import {
   PRIMARY_POSITION,
   PRIMARY_REPOSITORY,
 } from "./primary-repository.js";
+import { deleteReadStateForAgents } from "./read-state.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import { startedTurn } from "./turn-standing.js";
@@ -2818,6 +2819,7 @@ export function discardAgent(userId: string, agentId: string): AgentStoreEffect<
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
+      yield* deleteReadStateForAgents([agentId]);
       yield* deleteConversationRow(deleted.conversationId);
 
       return true;
@@ -2864,6 +2866,7 @@ export function deleteAgent<R = never>(
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
+      yield* deleteReadStateForAgents([agentId]);
       yield* deleteConversations([deleted.conversationId]);
 
       return Option.some({ txid: deleted.txid });
