@@ -278,7 +278,6 @@ export function PicturesProvider({
   const events = useMemo<PictureEvents>(
     () => ({
       shown: (uri, cache, loadedAt) => {
-        const shownAt = performance.now();
         const bytes = keptPictureBytes(uri);
         const pictureId = held.byUri.get(uri);
         const askedAt = pictureId === undefined ? undefined : held.askedAt.get(pictureId);
@@ -288,15 +287,12 @@ export function PicturesProvider({
         }
 
         held.counted.add(pictureId);
-        const sourcedAt = held.sourcedAt.get(pictureId);
-
-        const from =
+        count(
           cache === PICTURE_CACHE.NONE
             ? PRODUCT_PICTURE_FROM.DOWNLOADED
-            : PRODUCT_PICTURE_FROM.KEPT;
-
-        void bytes.then((read) =>
-          count(from, askedAt, { cache, bytes: read, sourcedAt, loadedAt, shownAt }),
+            : PRODUCT_PICTURE_FROM.KEPT,
+          askedAt,
+          { cache, bytes, sourcedAt: held.sourcedAt.get(pictureId), loadedAt },
         );
       },
       failed: (uri) => {
