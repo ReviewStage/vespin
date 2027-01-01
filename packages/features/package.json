@@ -90,6 +90,7 @@
     "./sentry-tunnel": "./src/sentry-tunnel.js",
     "./sentry-usage-data": "./src/sentry-usage-data.js",
     "./surface-open": "./src/surface-open.js",
+    "./switch-watch": "./src/switch-watch.js",
     "./settled-push-task": "./src/settled-push-task.js",
     "./shown-failure": "./src/shown-failure.js",
     "./picture-failure": "./src/picture-failure.js",

@@ -20,6 +20,7 @@ import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
 import { settledPushTelemetry } from "@repo/features/settled-push-task";
 import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
+import type { SwitchEnd } from "@repo/features/switch-watch";
 import type { SignInFailure } from "@repo/features/words";
 import { sentryReportingEnabled } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -55,7 +56,6 @@ import {
   startInactiveSpan,
   withTouchEventBoundary,
 } from "@sentry/react-native";
-
 import { Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
@@ -87,7 +87,6 @@ import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
-import type { SwitchEnd } from "./switch-watch.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
 

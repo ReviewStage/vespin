@@ -4,6 +4,7 @@ import {
   type AppStateBeside,
   type AppStateBridgeReads,
   followAppStateOver,
+  selectAccountId,
   shareAppState,
 } from "@repo/host/app-state-reads";
 import { type AppStateSource, appStateSlices } from "@repo/host/app-state-slices";
@@ -26,6 +27,7 @@ import { useLayoutEffect, useRef } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
+import { switches } from "./switch-watch.js";
 import { syncTelemetry } from "./sync-telemetry.js";
 import { onFixtureMoved } from "./tasks/fixture-moves.js";
 import {
@@ -183,6 +185,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
   };
 
   const shown = (state: AppStateSnapshot): void => {
+    switches.accountHeard(selectAccountId(state));
     writeAppState(client, state);
     taskList.loaded(state.tasks.listStatus === TASKS_READ.READY);
 
