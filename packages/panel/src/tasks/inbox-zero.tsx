@@ -1,6 +1,7 @@
 import { INBOX_FEED_EMPTY } from "@repo/features/inbox-list-model";
 import { EMPTY_STATE_ACTION_LOOK, EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { createContext, useContext } from "react";
 
 export const INBOX_ZERO_VIEW = {
   FOCUS: "focus",
@@ -17,6 +18,14 @@ const INBOX_ZERO_WORDS = {
     [INBOX_ZERO_VIEW.MAIL]: "Nothing needs you. New asks land here as agents send them.",
   },
 } as const;
+
+export const NO_OPEN_ASKS = "No open asks";
+
+export const BareInboxZeroContext = createContext(false);
+
+export function NoOpenAsks(): React.JSX.Element {
+  return <EmptyState icon={<GLYPH.INBOX />} title={NO_OPEN_ASKS} />;
+}
 
 const HELD_CARDS = new Set<string>();
 
@@ -41,6 +50,10 @@ export function InboxZero({
   hadCards: boolean;
   toFeed: (() => void) | undefined;
 }): React.JSX.Element {
+  const bare = useContext(BareInboxZeroContext);
+
+  if (bare) return <NoOpenAsks />;
+
   return (
     <EmptyState
       icon={<GLYPH.DONE />}

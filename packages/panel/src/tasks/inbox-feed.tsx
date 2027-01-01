@@ -253,6 +253,7 @@ import { type InboxResolver, useInboxResolver } from "./inbox-close.js";
 import { useInboxFeedAsked } from "./inbox-feed-asked.js";
 import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import { BareInboxZeroContext, NO_OPEN_ASKS } from "./inbox-zero.js";
 import { type ItemInboxes, itemInboxes } from "./item-inboxes.js";
 import { sameFields, useKept as useKeptWhile } from "./kept-draws.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
@@ -2726,6 +2727,7 @@ function InboxSections({
   slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
 }): React.JSX.Element {
   const { needsYou, needing, fresh, earlier } = laidOut;
+  const bareZero = useContext(BareInboxZeroContext);
 
   const inPlace = useMemo(() => ({ folds, openAtFirst: true }), [folds]);
   const handledPlace = useMemo(() => ({ folds, openAtFirst: false }), [folds]);
@@ -2765,7 +2767,7 @@ function InboxSections({
         >
           {needsYou.length === 0 ? (
             <GroupSectionBody>
-              <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
+              <QuietWords>{bareZero ? NO_OPEN_ASKS : INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
             </GroupSectionBody>
           ) : (
             cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)

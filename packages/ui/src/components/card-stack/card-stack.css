@@ -99,6 +99,16 @@
     gap: var(--ui-space-8);
   }
 
+  .ui-card-stack-acts {
+    container: ui-card-stack-acts / inline-size;
+  }
+
+  @container ui-card-stack-acts (width <= 360px) {
+    .ui-card-stack-acts .ui-button-face > svg {
+      display: none;
+    }
+  }
+
   .ui-card-stack[data-look="phone"] {
     gap: var(--ui-space-12);
     overflow: clip;

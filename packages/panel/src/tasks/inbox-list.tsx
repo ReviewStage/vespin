@@ -29,7 +29,7 @@ import {
 } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { memo } from "react";
+import { memo, useContext } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { type InboxRowDraft, rowDrafted, rowPicks } from "../composer-drafts.js";
 import { rowMenu } from "../desktop/action-menu.js";
@@ -47,6 +47,7 @@ import {
   useInboxStanding,
 } from "./inbox-item-parts.js";
 import { useInboxLinePieces } from "./inbox-message.js";
+import { BareInboxZeroContext, NoOpenAsks } from "./inbox-zero.js";
 import { PrivateName } from "./private-name.js";
 import { useStoredTitle } from "./stored-title.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
@@ -199,6 +200,10 @@ export const InboxItemRow = memo(function InboxItemRow({
 });
 
 export function InboxEmpty(): React.JSX.Element {
+  const bare = useContext(BareInboxZeroContext);
+
+  if (bare) return <NoOpenAsks />;
+
   return (
     <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />} title={INBOX_FEED_EMPTY.CAUGHT_UP}>
       {INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
