@@ -3,7 +3,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
-import { agentDelegationTable, agentTable } from "../schemas/agent.js";
+import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
@@ -1054,17 +1054,6 @@ export const turnsSync = defineSyncTable(turns, {
   log: LOG.EVERY,
 });
 
-export const agentDelegationSync = defineSyncTable(agentDelegationTable, {
-  topics: [
-    {
-      through: conversations,
-      key: conversations.id,
-      by: agentDelegationTable.childConversationId,
-      topics: [{ kind: TOPIC.CONVERSATION, column: conversations.parentConversationId }],
-    },
-  ],
-});
-
 const workspacePreferenceSync = defineSyncTable(workspacePreference, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspacePreference.organizationId }],
   log: LOG.EVERY,
@@ -1174,5 +1163,4 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   messagesSync,
   conversationsSync,
   turnsSync,
-  agentDelegationSync,
 ];

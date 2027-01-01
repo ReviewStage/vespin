@@ -7,7 +7,7 @@ import { heldParts } from "@repo/database/models/message-parts";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
 import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
+import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
 import { agentQueue } from "@repo/database/schemas/agent-queue";
@@ -19,7 +19,6 @@ import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentBootSync,
-  agentDelegationSync,
   agentMessageReactionSync,
   agentQueueSync,
   conversationsSync,
@@ -405,17 +404,13 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
       columns: {
         id: conversations.id,
         title: conversations.title,
-        callId: outerJoined(agentDelegationTable.callId),
+        callId: sql<string | null>`${conversations.delegation} ->> 'callId'`,
       },
     },
     (selection) =>
       queryBuilder
         .select(selection)
         .from(conversations)
-        .leftJoin(
-          agentDelegationTable,
-          eq(agentDelegationTable.childConversationId, conversations.id),
-        )
         .where(
           and(
             eq(conversations.parentConversationId, parentConversationId),
@@ -604,7 +599,6 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     messagesSync,
     conversationsSync,
     turnsSync,
-    agentDelegationSync,
     userSync,
     agentQueueSync,
     deviceAgentLineSync,

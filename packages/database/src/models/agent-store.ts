@@ -96,7 +96,6 @@ import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "
 import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import {
-  agentDelegationTable,
   agentTable,
   type StoredAgentStep,
   type StoredArchive,
@@ -118,6 +117,7 @@ import { task } from "../schemas/task.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
+  ConversationDelegationSchema,
   type ConversationRuntime,
   MANAGER_MEMBER_ROLE,
   MESSAGE_SENDER,
@@ -4139,32 +4139,24 @@ export interface AgentDelegation extends ModelChoice {
   readonly createdAt: Date;
 }
 
-const findDelegation = SqlSchema.findOneOption({
+const findDelegation = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     parentConversationId: Schema.String,
     childConversationId: Schema.String,
   }),
-  Result: Schema.Struct({
-    model: Schema.String,
-    effort: Schema.String,
-    createdAt: InstantColumnSchema,
-  }),
+  decode: { delegation: ConversationDelegationSchema },
   execute: ({ userId, parentConversationId, childConversationId }) =>
     Database.use((db) =>
       db
-        .select({
-          model: agentDelegationTable.model,
-          effort: agentDelegationTable.effort,
-          createdAt: conversations.createdAt,
-        })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .select({ delegation: conversations.delegation, createdAt: conversations.createdAt })
+        .from(conversations)
         .where(
           and(
-            eq(agentDelegationTable.childConversationId, childConversationId),
+            eq(conversations.id, childConversationId),
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
+            isNotNull(conversations.delegation),
           ),
         ),
     ),
@@ -4174,34 +4166,33 @@ export function readDelegation(
   parent: ConversationTarget,
   childConversationId: string,
 ): AgentStoreEffect<Option.Option<AgentDelegation>> {
-  return findDelegation({
-    userId: parent.userId,
-    parentConversationId: parent.conversationId,
-    childConversationId,
-  });
+  return Effect.map(
+    findDelegation({
+      userId: parent.userId,
+      parentConversationId: parent.conversationId,
+      childConversationId,
+    }),
+    Option.map(({ delegation: { model, effort }, createdAt }) => ({ model, effort, createdAt })),
+  );
 }
 
-const findDelegationStarts = SqlSchema.findAll({
+const findDelegationStarts = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     parentConversationId: Schema.String,
     childConversationIds: Schema.Array(Schema.String),
   }),
-  Result: Schema.Struct({ childConversationId: Schema.String, createdAt: InstantColumnSchema }),
   execute: ({ userId, parentConversationId, childConversationIds }) =>
     Database.use((db) =>
       db
-        .select({
-          childConversationId: agentDelegationTable.childConversationId,
-          createdAt: conversations.createdAt,
-        })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .select({ childConversationId: conversations.id, createdAt: conversations.createdAt })
+        .from(conversations)
         .where(
           and(
-            inArray(agentDelegationTable.childConversationId, [...childConversationIds]),
+            inArray(conversations.id, [...childConversationIds]),
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
+            isNotNull(conversations.delegation),
           ),
         ),
     ),
@@ -4411,32 +4402,27 @@ export interface DelegationRecord {
   readonly createdAt: Date;
 }
 
-const findDelegations = SqlSchema.findAll({
+const DELEGATION_CALL_ID = sql<string>`${conversations.delegation} ->> 'callId'`;
+
+const findDelegations = findRows({
   Request: Schema.Struct({ userId: Schema.String, parentConversationId: Schema.String }),
-  Result: Schema.Struct({
-    callId: Schema.String,
-    childConversationId: Schema.String,
-    model: Schema.String,
-    effort: Schema.String,
-    createdAt: InstantColumnSchema,
-  }),
+  decode: {
+    delegation: Schema.Struct({ ...ConversationDelegationSchema.fields, callId: Schema.String }),
+  },
   execute: ({ userId, parentConversationId }) =>
     Database.use((db) =>
       db
         .select({
-          callId: agentDelegationTable.callId,
-          childConversationId: agentDelegationTable.childConversationId,
-          model: agentDelegationTable.model,
-          effort: agentDelegationTable.effort,
+          childConversationId: conversations.id,
+          delegation: conversations.delegation,
           createdAt: conversations.createdAt,
         })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .from(conversations)
         .where(
           and(
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
-            isNotNull(agentDelegationTable.callId),
+            isNotNull(DELEGATION_CALL_ID),
           ),
         )
         .orderBy(asc(conversations.createdAt)),
@@ -4446,7 +4432,10 @@ const findDelegations = SqlSchema.findAll({
 export function delegationsOf(
   parent: ConversationTarget,
 ): AgentStoreEffect<readonly DelegationRecord[]> {
-  return findDelegations({ userId: parent.userId, parentConversationId: parent.conversationId });
+  return Effect.map(
+    findDelegations({ userId: parent.userId, parentConversationId: parent.conversationId }),
+    (rows) => rows.map(({ delegation, ...row }) => ({ ...row, ...delegation })),
+  );
 }
 
 const findDelegationTitles = SqlSchema.findAll({
@@ -4455,14 +4444,13 @@ const findDelegationTitles = SqlSchema.findAll({
   execute: ({ userId, parentConversationId }) =>
     Database.use((db) =>
       db
-        .select({ callId: agentDelegationTable.callId, title: conversations.title })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
+        .select({ callId: DELEGATION_CALL_ID, title: conversations.title })
+        .from(conversations)
         .where(
           and(
             ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
-            isNotNull(agentDelegationTable.callId),
+            isNotNull(DELEGATION_CALL_ID),
             isNotNull(conversations.title),
           ),
         )

@@ -36,6 +36,7 @@ import { task } from "../../schemas/task.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
+  type ConversationDelegation,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
@@ -75,6 +76,9 @@ import {
   ARCHIVED_AGENTS,
   archiveAgentCommitted,
   createAgent,
+  delegationStartsOf,
+  delegationsOf,
+  delegationTitlesOf,
   deleteAgent,
   listPublishedAgentsById,
   listVisibleAgentsByIdPrefix,
@@ -87,6 +91,7 @@ import {
   readAgentHeaderOfConversation,
   readAgentOfConversation,
   readAgentRouting,
+  readDelegation,
   readMessageableAgent,
   readNativeHanded,
   readRunnerTokenConversation,
@@ -1038,6 +1043,168 @@ it.layer(getTestDB())(
               const header = yield* readAgentHeaderOfConversation(starter, agent.conversationId);
 
               assert.equal(Option.getOrThrow(header).sandboxProvider, null);
+            }),
+        );
+      });
+      describe("the coding-agent store's workers an agent delegated to", () => {
+        const DELEGATION = { model: "anthropic/claude-opus-5.5", effort: "high" };
+        const createdAt = new Date("2026-10-04T12:00:00.000Z");
+
+        const openAgent = Effect.gen(function* () {
+          const userId = yield* openAccount;
+          const workspace = yield* openWorkspace(userId);
+
+          const { id: taskId } = yield* createTask(userId, {
+            organizationId: workspace,
+            name: "Flaky tests",
+          });
+
+          const id = yield* openTaskAgent(userId, workspace, taskId);
+          const { conversationId } = Option.getOrThrow(yield* readAgent(userId, id));
+
+          return { userId, conversationId };
+        });
+
+        const openWorker = (
+          parent: ConversationTarget,
+          row: Partial<typeof conversations.$inferInsert> = {},
+        ) =>
+          Effect.gen(function* () {
+            const id = randomUUID();
+            const db = yield* Database;
+            yield* db.insert(conversations).values({
+              id,
+              userId: parent.userId,
+              kind: CONVERSATION_KIND.CHILD,
+              parentConversationId: parent.conversationId,
+              title: "Run the tests",
+              createdAt,
+              ...row,
+            });
+
+            return id;
+          });
+
+        const readsOf = (parent: ConversationTarget, child: string) =>
+          Effect.all({
+            one: readDelegation(parent, child),
+            starts: delegationStartsOf(parent, [child]),
+            all: delegationsOf(parent),
+            titles: delegationTitlesOf(parent),
+          });
+
+        const NOTHING = { one: Option.none(), starts: new Map(), all: [], titles: [] };
+
+        it.effect(
+          "are read under their own agent alone, never by an account of another workspace or under its agent",
+          () =>
+            Effect.gen(function* () {
+              const own = yield* openAgent;
+              const other = yield* openAgent;
+
+              const child = yield* openWorker(own, {
+                delegation: { callId: "call-8", ...DELEGATION },
+              });
+
+              assert.deepEqual(yield* readsOf(own, child), {
+                one: Option.some({ ...DELEGATION, createdAt }),
+                starts: new Map([[child, createdAt]]),
+                all: [{ callId: "call-8", childConversationId: child, ...DELEGATION, createdAt }],
+                titles: [{ callId: "call-8", title: "Run the tests" }],
+              });
+              assert.deepEqual(yield* readsOf(other, child), NOTHING);
+              assert.deepEqual(yield* readsOf({ ...own, userId: other.userId }, child), NOTHING);
+              assert.deepEqual(
+                yield* readsOf({ ...other, conversationId: own.conversationId }, child),
+                NOTHING,
+              );
+            }),
+        );
+
+        it.effect(
+          "are listed by call only where one is kept, and a child no agent delegated is none",
+          () =>
+            Effect.gen(function* () {
+              const own = yield* openAgent;
+
+              const callless = yield* openWorker(own, {
+                delegation: { callId: null, ...DELEGATION },
+              });
+
+              const undelegated = yield* openWorker(own);
+
+              assert.deepEqual(yield* readsOf(own, callless), {
+                ...NOTHING,
+                one: Option.some({ ...DELEGATION, createdAt }),
+                starts: new Map([[callless, createdAt]]),
+              });
+              assert.deepEqual(yield* readsOf(own, undelegated), NOTHING);
+            }),
+        );
+
+        it.effect("fail to read where the stored delegation is not one", () =>
+          Effect.gen(function* () {
+            const own = yield* openAgent;
+            const child = yield* openWorker(own);
+            yield* Database.use((db) =>
+              db
+                .update(conversations)
+                .set({ delegation: sql`'{"callId": "call-8", "model": "m"}'::jsonb` })
+                .where(eq(conversations.id, child)),
+            );
+
+            const one = yield* Effect.result(readDelegation(own, child));
+            const all = yield* Effect.result(delegationsOf(own));
+
+            assert.deepEqual([Result.isFailure(one), Result.isFailure(all)], [true, true]);
+          }),
+        );
+
+        it.effect(
+          "are backfilled from agent_delegation, leaving one already moved as it stands on every run",
+          () =>
+            Effect.gen(function* () {
+              const client = yield* SqlClient.SqlClient;
+              const own = yield* openAgent;
+              const kept = { callId: "call-kept", model: "kept", effort: "low" };
+              const called = yield* openWorker(own);
+              const callless = yield* openWorker(own);
+              const moved = yield* openWorker(own, { delegation: kept });
+              const undelegated = yield* openWorker(own);
+
+              yield* client`
+                insert into agent_delegation (child_conversation_id, call_id, model, effort)
+                values (${called}, 'call-8', 'm', 'high'), (${callless}, null, 'm', 'high'),
+                  (${moved}, 'call-9', 'm', 'high')
+              `;
+
+              const statements = yield* migrationStatements(
+                "20261231183647_conversation_delegation",
+              );
+
+              const backfill = statements.filter((statement) => statement.startsWith("UPDATE"));
+              assert.equal(backfill.length, 1);
+
+              for (const _run of ["first", "second"]) {
+                yield* Effect.forEach(backfill, (statement) => client.unsafe(statement));
+
+                const rows = yield* Database.use((db) =>
+                  db
+                    .select({ id: conversations.id, delegation: conversations.delegation })
+                    .from(conversations)
+                    .where(eq(conversations.parentConversationId, own.conversationId)),
+                );
+
+                assert.deepEqual(
+                  new Map(rows.map((row) => [row.id, row.delegation])),
+                  new Map<string, ConversationDelegation | null>([
+                    [called, { callId: "call-8", model: "m", effort: "high" }],
+                    [callless, { callId: null, model: "m", effort: "high" }],
+                    [moved, kept],
+                    [undelegated, null],
+                  ]),
+                );
+              }
             }),
         );
       });
