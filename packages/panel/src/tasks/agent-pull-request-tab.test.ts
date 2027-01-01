@@ -8,6 +8,7 @@ import {
 } from "@repo/demo/picture-comments-review";
 import { CHANGED_FILE_STATUS } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { SURFACE_KIND, SURFACE_PLATFORM, SURFACE_SOURCE } from "@repo/features/surface-open";
 import { Effect } from "effect";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -18,10 +19,11 @@ import { ShellRoomContext } from "../stage-room.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { openedSpans, recordedSpans } from "../testing/recorded-spans.js";
 import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { PullRequestTab } from "./agent-pull-request-tab.js";
-import { PULL_REQUEST_VIEW } from "./task-tab-model.js";
+import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 
 const WORKSPACE_ID = "workspace-stage";
 const TASK_REPOSITORY = "acme/web";
@@ -182,6 +184,26 @@ function heldRows<Rows>(rows: Rows) {
   return { [WORKSPACE_ID]: { [TASK_REPOSITORY]: { [PULL_REQUEST_NUMBER]: { rows } } } };
 }
 
+const ONE_FILE_CHANGED = {
+  pullRequest: {
+    repository: TASK_REPOSITORY,
+    url: `https://github.com/${TASK_REPOSITORY}/pull/${PULL_REQUEST_NUMBER}`,
+    headSha: HEAD_SHA,
+    files: [
+      {
+        path: PATH,
+        previousPath: null,
+        status: CHANGED_FILE_STATUS.MODIFIED,
+        additions: 1,
+        deletions: 1,
+        patch: "@@ -4 +4 @@\n-four\n+4",
+        omitted: null,
+      },
+    ],
+    truncated: false,
+  },
+};
+
 async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
   fakeActPort({});
   handState(
@@ -189,6 +211,7 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
     {
       [LIVE_READ.REPOSITORY_PULL_REQUEST]: heldRows(PICTURE_COMMENTS_OVERVIEW),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: heldRows(PICTURE_COMMENTS_CHECKS),
+      [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: heldRows(ONE_FILE_CHANGED),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: heldRows({
         pullRequest: { ...PICTURE_COMMENTS_CONVERSATION.pullRequest, conversation: [] },
       }),
@@ -201,7 +224,11 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
   const root = createRoot(host);
   roots.push(root);
 
-  const show = async (shown: boolean, workspaceId = WORKSPACE_ID) => {
+  const show = async (
+    shown: boolean,
+    workspaceId = WORKSPACE_ID,
+    view: PullRequestView = PULL_REQUEST_VIEW.CONVERSATION,
+  ) => {
     act(() =>
       root.render(
         withQueryClient(
@@ -219,7 +246,7 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
               shown,
               repository: TASK_REPOSITORY,
               tree: { open: false, onToggle: () => undefined },
-              view: PULL_REQUEST_VIEW.CONVERSATION,
+              view,
               onView,
             }),
           ),
@@ -389,4 +416,23 @@ test("a phone's changed files are a searchable list that opens one file with its
   step("Previous file");
   step("Previous file");
   await drawn("docs/seats.md");
+});
+
+test("a pull request's conversation and its changed files each time their own open, and again when its tab is switched back to", async () => {
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
+  const { show } = await drawnIn(SHELL_ROOM.WIDE);
+  await show(true, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+  await show(false, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+  await show(true, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+
+  const opens = openedSpans(recorded);
+  expect(opens.map(({ source: _source, ...each }) => each)).toEqual([
+    { kind: SURFACE_KIND.PULL_REQUEST, switched: true, rows: 0 },
+    { kind: SURFACE_KIND.CHANGES, switched: true, rows: 1 },
+    { kind: SURFACE_KIND.CHANGES, switched: true, rows: 1 },
+  ]);
+  expect(opens.at(-1)?.source).toBe(SURFACE_SOURCE.LOCAL);
+  expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toMatch(
+    new RegExp([TASK_REPOSITORY, PATH, WORKSPACE_ID].join("|"), "u"),
+  );
 });

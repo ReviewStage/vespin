@@ -202,6 +202,7 @@ import { HarnessMark } from "../harness-mark.js";
 import { chatSlackAuthor } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import { centerWithin, scrollerOf, topWithin } from "../scroll-within.js";
+import { FIRST_DRAW } from "../surface-open-span.js";
 import {
   useFailedAgents,
   useNamedTask,
@@ -210,6 +211,7 @@ import {
 } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 import { useWindowLooked } from "../use-page-visible.js";
+import { useSurfaceOpenSpan } from "../use-surface-open-span.js";
 import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { TryAgainPress } from "./agent-end-row.js";
 import { providerOf } from "./agent-model.js";
@@ -310,7 +312,7 @@ import {
 import { ThreadFromMessage } from "./thread-from-message.js";
 import { ThreadGallery } from "./thread-gallery.js";
 import { chatThreadMedia, itemThreadMedia } from "./thread-gallery-media.js";
-import { olderStanding, useMessagesOpenSpan } from "./thread-rows.js";
+import { olderStanding, useMessagesFromDevice, useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
@@ -1191,6 +1193,16 @@ function TaskThreadBody({
     readerId,
   );
 
+  const fromDevice = useMessagesFromDevice();
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.INBOX_ITEM,
+    subject: row.id,
+    shown: allReplies && tasks.shown,
+    first: item === undefined ? undefined : fromDevice ? FIRST_DRAW.STORED : FIRST_DRAW.LIVE,
+    rows: thread.length,
+  });
+
   const noteMarking: ItemMarking = {
     marksOf,
     agent: { agentId: row.agentId, face: writer.face, onOpen: writer.onOpen },
@@ -1635,6 +1647,8 @@ function TaskThreadCard({
   );
 }
 
+const INBOX_ITEM_SURFACES = [SURFACE_KIND.INBOX_ITEM] as const;
+
 export function InboxThreadTab({
   itemId,
   groups,
@@ -1672,29 +1686,31 @@ export function InboxThreadTab({
           {THREAD_WORDS.GONE}
         </EmptyState>
       ) : (
-        <TaskThread
-          holder={found.holder}
-          row={found.row}
-          unread={shownUnread}
-          whole={whole.get(itemId)}
-          tasks={tasks}
-          agents={agents}
-          marks={marks}
-          allReplies
-          onView={undefined}
-          boxed
-          frame={(messages, box, keys) => (
-            <>
-              <Conversation keys={keys}>
-                <ConversationContent>
-                  <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
-                </ConversationContent>
-                <ConversationScrollButton />
-              </Conversation>
-              <AgentTabFoot>{box}</AgentTabFoot>
-            </>
-          )}
-        />
+        <PlaceholderScope surfaces={INBOX_ITEM_SURFACES}>
+          <TaskThread
+            holder={found.holder}
+            row={found.row}
+            unread={shownUnread}
+            whole={whole.get(itemId)}
+            tasks={tasks}
+            agents={agents}
+            marks={marks}
+            allReplies
+            onView={undefined}
+            boxed
+            frame={(messages, box, keys) => (
+              <>
+                <Conversation keys={keys}>
+                  <ConversationContent>
+                    <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
+                  </ConversationContent>
+                  <ConversationScrollButton />
+                </Conversation>
+                <AgentTabFoot>{box}</AgentTabFoot>
+              </>
+            )}
+          />
+        </PlaceholderScope>
       )}
     </AgentTabFrame>
   );

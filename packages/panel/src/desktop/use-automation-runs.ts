@@ -145,7 +145,7 @@ function useRunsRead<Run>(id: string | undefined, { held, retry }: LiveReadHeld<
     return failed ? RUNS_FAILED : undefined;
   }, [id, rows, failed]);
 
-  return { read, reload: retry };
+  return { read, standing: held.standing, reload: retry };
 }
 
 export interface RunNowOptions {

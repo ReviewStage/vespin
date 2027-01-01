@@ -47,6 +47,7 @@ import {
   SURFACE_KIND,
   SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
+  SURFACE_SOURCE,
 } from "@repo/features/surface-open";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
@@ -3138,4 +3139,35 @@ test("Later and its overdue count hold the shown workspace's items alone, for a 
     count: "Later1",
     listed: ["Personal overdue", "Personal aside", "Personal second aside"],
   });
+});
+
+test("an Inbox item opened beside the feed times its open with how many messages it drew, and none of its words", async () => {
+  handInbox([SUBJECT, BUTTON]);
+  const recorded: PanelSpan[] = [];
+  onTestFinished(installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB));
+
+  const itemOpens = () =>
+    openedSpans(recorded).filter(({ kind }) => kind === SURFACE_KIND.INBOX_ITEM);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await openFeed();
+  expect(itemOpens(), "a card in the feed is not an item opened").toEqual([]);
+
+  const reply = [...cardTitled(SUBJECT.title).querySelectorAll<HTMLElement>("button")].find(
+    (each) => each.getAttribute("aria-label") === CHAT_THREAD_WORDS.REPLY,
+  );
+
+  act(() => reply?.click());
+  await settleWindow();
+
+  expect(itemOpens()).toEqual([
+    {
+      kind: SURFACE_KIND.INBOX_ITEM,
+      source: SURFACE_SOURCE.LOCAL,
+      switched: true,
+      rows: SUBJECT.thread?.length,
+    },
+  ]);
+  expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toContain(SUBJECT.title);
 });
