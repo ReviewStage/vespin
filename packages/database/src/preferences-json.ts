@@ -38,9 +38,13 @@ const agentChoiceFields = {
   updatedAt: strictOnWrite(Schema.DateFromString),
 };
 
-const viewChoicesByKey = entriesOf(
-  Schema.Struct({ value: WireValueSchema, updatedAt: Schema.DateFromString }),
-);
+export const StoredViewChoiceSchema = Schema.Struct({
+  id: Schema.String,
+  value: WireValueSchema,
+  updatedAt: Schema.DateFromString,
+});
+
+const viewChoicesByKey = entriesOf(StoredViewChoiceSchema);
 
 export const UserPreferencesSchema = Schema.Struct({
   ...agentChoiceFields,

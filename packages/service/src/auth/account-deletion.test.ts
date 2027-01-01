@@ -16,7 +16,7 @@ import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
-import { organization as organizationTable } from "@repo/database/schemas/auth";
+import { organization as organizationTable, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { follower } from "@repo/database/schemas/follower";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -344,7 +344,7 @@ it.effect(
 );
 
 it.effect(
-  "deleting an account deletes the workspace it alone belongs to with every drive it left, its own, its repositories', and its agents' sandboxes', and keeps a shared workspace's drive",
+  "deleting an account deletes the workspace it alone belongs to with every drive it left, its own, its repositories', and its agents' sandboxes', and the view choices others kept in it, and keeps a shared workspace's",
   () =>
     Effect.gen(function* () {
       const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
@@ -357,6 +357,15 @@ it.effect(
         const ada = yield* route.signUp("ada");
         const grace = yield* route.signUp("grace");
         const { solo, shared, agentId } = yield* openWorkspaces(route, ada.id, grace.id);
+
+        const kept = {
+          sort: { id: "choice", value: "name", updatedAt: "2099-01-01T00:00:00.000Z" },
+        };
+
+        yield* db
+          .update(user)
+          .set({ preferences: { viewChoices: { workspaces: { [solo]: kept, [shared]: kept } } } })
+          .where(eq(user.id, grace.id));
         yield* db.insert(agentSessionSandboxTable).values({
           sessionId: "session-of-grace",
           agentId,
@@ -398,6 +407,13 @@ it.effect(
           yield* db.select().from(userPin).where(eq(userPin.userId, grace.id)),
           [],
           "a teammate's pin of the deleted workspace's agent",
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ preferences: user.preferences })
+            .from(user)
+            .where(eq(user.id, grace.id)),
+          [{ preferences: { viewChoices: { workspaces: { [shared]: kept } } } }],
         );
         assert.deepEqual(yield* marks.read, [false, true]);
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);

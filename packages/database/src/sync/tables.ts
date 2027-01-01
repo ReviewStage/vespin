@@ -2,7 +2,6 @@ import { getTableColumns } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
-import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
@@ -608,12 +607,6 @@ export const accountSoundChoiceSync = defineSyncTable(accountSoundChoice, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountSoundChoice.userId }],
 });
 
-export const accountViewChoiceSync = defineSyncTable(accountViewChoice, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: accountViewChoice.userId }],
-  ignore: [accountViewChoice.updatedAt],
-  log: LOG.EVERY,
-});
-
 export const integrationConnectionSync = defineSyncTable(integrationConnection, {
   topics: [{ kind: TOPIC.ACCOUNT_INTEGRATIONS, column: integrationConnection.userId }],
   ignore: [
@@ -1077,7 +1070,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   accountPreferenceSync,
   accountSoundSync,
   accountSoundChoiceSync,
-  accountViewChoiceSync,
   integrationConnectionSync,
   runnerLineSync,
   agentRunnerRecordSync,

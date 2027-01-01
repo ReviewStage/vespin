@@ -5,6 +5,7 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { writeViewChoice } from "@repo/database/models/account-view-choices";
 import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent } from "@repo/database/models/agent-follower-store";
 import {
@@ -29,7 +30,6 @@ import {
 import { startMediaCommentThread } from "@repo/database/models/media-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
-import { accountViewChoice } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
@@ -2095,13 +2095,17 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
           );
 
         const choice = (userId: string, key: ViewChoiceKey) =>
-          Effect.map(
-            db
-              .insert(accountViewChoice)
-              .values({ userId, key, organizationId: workspaceId, value: true, updatedAt: now })
-              .returning({ id: accountViewChoice.id }),
-            ([row]) => row?.id ?? assert.fail("no choice"),
-          );
+          Effect.gen(function* () {
+            const id = randomUUID();
+            yield* writeViewChoice(yield* memberDb(userId), {
+              id,
+              key,
+              organizationId: workspaceId,
+              value: true,
+            });
+
+            return id;
+          });
 
         const danasSection = yield* section(dana, "Launch");
         const elisSection = yield* section(eli, "Billing");
