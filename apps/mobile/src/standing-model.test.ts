@@ -1,6 +1,6 @@
 import { IOS_TAB } from "@repo/features/ios-app-links";
 import { expect, it } from "vitest";
-import { type StandingNavigator, whileStanding } from "./standing-model.js";
+import { anotherTabInFront, type StandingNavigator, whileStanding } from "./standing-model.js";
 
 type Route = { readonly key: string; readonly name: string };
 
@@ -85,4 +85,13 @@ it("holds its subscription under a sheet, and lets go for another page or tab", 
   stop();
   expect(log.slice(4)).toEqual(["follow", "let go"]);
   expect(stack.heard.size + tabs.heard.size).toBe(0);
+});
+
+it("tells a tab left for another from one a page or sheet covers", () => {
+  const tabs = navigatorOf({ key: "tab-1", name: "(agents)" }, { key: "tab-2", name: "(tasks)" });
+
+  expect(anotherTabInFront(tabs.navigator, IOS_TAB.AGENTS)).toBe(false);
+  tabs.front(1);
+  expect(anotherTabInFront(tabs.navigator, IOS_TAB.AGENTS)).toBe(true);
+  expect(anotherTabInFront(undefined, IOS_TAB.AGENTS)).toBe(false);
 });

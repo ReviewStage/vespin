@@ -160,6 +160,17 @@ test("every path the web app is served at sends its own Content Security Policy 
   }
 });
 
+test("the app's page, and nothing else, lets Sentry profile its scripts", () => {
+  for (const path of ["/app", "/connect/github", "/acme/plan/p1", "/acme"]) {
+    expect(servedFile(path), path).toBe("/app.html");
+    expect(answeredHeaders(path).headers.get("document-policy"), path).toBe("js-profiling");
+  }
+
+  for (const path of ["/", "/demo", "/admin", "/sign-in", "/api/live/socket", "/assets/app.js"]) {
+    expect(answeredHeaders(path).headers.has("document-policy"), path).toBe(false);
+  }
+});
+
 test("a workspace's Drafts & sent, Search, and Machines open the web app on a full page load, not the landing page", () => {
   for (const path of ["/acme/drafts", "/acme/search", "/acme/machines"]) {
     expect(servedFile(path), path).toBe("/app.html");

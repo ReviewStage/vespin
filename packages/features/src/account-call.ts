@@ -28,6 +28,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type { AccountRefreshFailure, AccountSessionToken, AccountToken } from "./account-token.js";
+import { AUTH_RETRY_OUTCOME, type AuthRetryOutcome } from "./auth-watch.js";
 
 const ACCOUNT_CALL_DEFAULTS = {
   REQUEST_TIMEOUT_MS: 10_000,
@@ -50,6 +51,7 @@ export interface CallCredential {
   renew?: () => Effect.Effect<void, AccountRefreshFailure>;
   holder?: (() => Effect.Effect<string | undefined>) | undefined;
   resolve?: (() => Effect.Effect<CallCredential>) | undefined;
+  watchRetry?: ((outcome: AuthRetryOutcome) => void) | undefined;
 }
 
 export interface HostedServiceTarget {
@@ -160,6 +162,14 @@ function transportFailure(error: { readonly errorName: string | undefined }): Ca
     fault: CALL_FAULT.NETWORK,
     ...(error.errorName === undefined ? undefined : { errorName: error.errorName }),
   };
+}
+
+export function retryOutcomeOf(status: number | undefined): AuthRetryOutcome {
+  if (status === undefined) return AUTH_RETRY_OUTCOME.NETWORK;
+
+  return status === HTTP_STATUS.UNAUTHORIZED
+    ? AUTH_RETRY_OUTCOME.REFUSED
+    : AUTH_RETRY_OUTCOME.RECOVERED;
 }
 
 function toldReach(
@@ -330,10 +340,15 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
 
       if (!("refusal" in first.read)) return first.read;
 
+      const watched = (outcome: AuthRetryOutcome) =>
+        Effect.sync(() => current.watchRetry?.(outcome));
+
       const unrenewed = yield* renew(current);
       const renewal = yield* identify(current);
 
       if (!renewal || renewal.authorization === identity.authorization) {
+        yield* watched(AUTH_RETRY_OUTCOME.NOT_RENEWED);
+
         if (unrenewed !== undefined) return { failure: unrenewed };
 
         const standing = yield* settled(withinDeadline(read(first.read.refusal)));
@@ -342,10 +357,22 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
       }
 
       if (renewal.holder !== identity.holder) {
+        yield* watched(AUTH_RETRY_OUTCOME.ACCOUNT_CHANGED);
+
         return { failure: { fault: CALL_FAULT.HOLDER_CHANGED } };
       }
 
-      const retried = yield* settled(attempt(request, renewal.authorization, read));
+      let status: number | undefined;
+
+      const retried = yield* settled(
+        attempt(request, renewal.authorization, (response) => {
+          status = response.status;
+
+          return read(response);
+        }),
+      );
+
+      yield* watched(retryOutcomeOf(status));
 
       return "read" in retried ? { answer: retried.read } : retried;
     });

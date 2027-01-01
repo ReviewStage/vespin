@@ -14,6 +14,7 @@ import {
   type TaskListCollections,
   taskListFollowing,
 } from "@repo/host/task-list-following";
+import { DELIVERY_PHASE, deliveryTimed } from "@repo/sync";
 import {
   type QueryClient,
   QueryObserver,
@@ -25,6 +26,7 @@ import { useLayoutEffect, useRef } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
+import { syncTelemetry } from "./sync-telemetry.js";
 import { onFixtureMoved } from "./tasks/fixture-moves.js";
 import {
   handFixtureClient,
@@ -102,7 +104,8 @@ export const appStateQuery = queryOptions({
       return held !== undefined && held.version >= read.version ? held : read;
     }),
   staleTime: Infinity,
-  structuralSharing: shareAppState,
+  structuralSharing: (held, next) =>
+    deliveryTimed(syncTelemetry(), DELIVERY_PHASE.SHARE_APP_STATE, () => shareAppState(held, next)),
   retry: false,
 });
 

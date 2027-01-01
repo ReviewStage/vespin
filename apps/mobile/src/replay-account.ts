@@ -6,6 +6,7 @@ import {
 import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
 import { type EventBuild, keptEvents } from "./kept-events.js";
 import { keepFlags } from "./kept-flags.js";
+import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
 
 export type ReplayClient = Pick<
   PostHog,
@@ -17,6 +18,7 @@ export type ReplayClient = Pick<
   | "screen"
   | "group"
   | "register"
+  | "registerForSession"
   | "capture"
   | "flush"
   | "optedOut"
@@ -39,6 +41,7 @@ export interface ReplayFollower {
   readonly enroll: (flag: string, on: boolean) => Promise<void>;
   readonly showScreen: (name: string) => Promise<void>;
   readonly showWorkspace: (workspaceId: string | undefined) => Promise<void>;
+  readonly showNetwork: (context: NetworkContext) => void;
   readonly capture: (event: ProductEvent) => void;
   readonly dropWaiting: () => void;
 }
@@ -124,6 +127,7 @@ export function replayFollower(
   let screen: string | undefined;
   let sentScreen: string | undefined;
   let workspace: string | undefined;
+  let network = NO_NETWORK_CONTEXT;
 
   const after = (step: (client: ReplayClient) => Promise<void>) => {
     following = following.then(async () => step(await opening)).catch(reportFailure);
@@ -144,12 +148,12 @@ export function replayFollower(
   const send = (
     client: ReplayClient,
     { name, at, properties }: ProductEvent,
-    sentBy: EventBuild,
+    sentFrom: EventBuild & Partial<NetworkContext>,
   ) => {
     client.capture(
       name,
       {
-        ...sentBy,
+        ...sentFrom,
         environment: PRODUCT_RELEASE_ENVIRONMENT,
         packaged: true,
         platform: PRODUCT_PLATFORM.IOS,
@@ -164,7 +168,10 @@ export function replayFollower(
 
     if (events.length === 0) return;
 
-    for (const { event, build: keptBy } of events) send(client, event, keptBy);
+    for (const { event, build: keptBy, network: keptOn = NO_NETWORK_CONTEXT } of events) {
+      send(client, event, { ...keptBy, ...keptOn });
+    }
+
     client.flush().catch(reportFailure);
   };
 
@@ -188,6 +195,7 @@ export function replayFollower(
 
         if (followed === undefined || !isLatest()) return;
         optedIn = followed ? client : undefined;
+        client.registerForSession(followed ? network : NO_NETWORK_CONTEXT);
         await sendWorkspace();
 
         if (followed) sendWaiting(client);
@@ -218,9 +226,13 @@ export function replayFollower(
 
       return after(sendWorkspace);
     },
+    showNetwork: (context) => {
+      network = context;
+      optedIn?.registerForSession(context);
+    },
     capture: (event) => {
       if (optedIn !== undefined) send(optedIn, event, build);
-      else if (!refused && sharesUsage()) waiting.add({ event, build });
+      else if (!refused && sharesUsage()) waiting.add({ event, build, network });
     },
     dropWaiting: waiting.clear,
   };

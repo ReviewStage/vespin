@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { portTable, servePortTable } from "@repo/host/port-table";
+import { recordingTelemetry } from "@repo/host/testing/recording-telemetry";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { Effect } from "effect";
 import { expect, vi } from "vitest";
@@ -138,6 +139,24 @@ it.live("opens a new host with the shell as it stands when the host goes", () =>
     yield* Effect.promise(() => link.answers().shell({ voiceCall: null }));
     expect(heard).toEqual([{ voiceCall: null }]);
   }).pipe(Effect.scoped),
+);
+
+it.live(
+  "measures each call main makes to the host by its name, its wait apart from its work",
+  () => {
+    const telemetry = recordingTelemetry();
+
+    return Effect.gen(function* () {
+      const { link } = yield* running(() => true);
+      yield* link.stood;
+      yield* Effect.promise(() => link.answers().shell({ voiceCall: null }));
+
+      expect(telemetry.named("ipc.act.duration_ms").map(({ attributes }) => attributes)).toEqual([
+        { link: "main_to_host", act: "shell", phase: "queue" },
+        { link: "main_to_host", act: "shell", phase: "work" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(telemetry.layer));
+  },
 );
 
 it.live("asks after the third restart fails, and opens again when told to", () =>

@@ -102,6 +102,8 @@
     "./testing/recording-telemetry": "./src/testing/recording-telemetry.js",
     "./window-focus": "./src/window-focus.js",
     "./device-concerns": "./src/device-concerns.js",
+    "./ipc-metrics": "./src/ipc-metrics.js",
+    "./ipc-timing": "./src/ipc-timing.js",
     "./port-table": "./src/port-table.js",
     "./web-host": "./src/web-host/index.js",
     "./web-store": "./src/web-store/index.js",

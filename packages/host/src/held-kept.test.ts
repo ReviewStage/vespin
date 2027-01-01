@@ -4,8 +4,11 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { SyncTelemetry } from "@repo/sync";
+import { recordingTelemetry } from "@repo/sync/testing";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { type AccountSql, accountSqlOver, inOneTurn } from "./account-sql.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { HOST_ACTS } from "./contract/index.js";
@@ -296,3 +299,27 @@ it.effect.each([
     assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
   }).pipe(Effect.scoped),
 );
+
+it.effect("a held read that takes over 50ms at once is reported by its phase alone", () => {
+  const telemetry = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    let now = 0;
+
+    const sql = yield* accountSql((reader) => (query, parameters) => {
+      now += 60;
+
+      return reader(query, parameters);
+    });
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.spyOn(performance, "now").mockImplementation(() => now)),
+      (clock) => Effect.sync(() => clock.mockRestore()),
+    );
+
+    yield* pagesKept(sql).loaded("a member's task");
+    assert.deepEqual(telemetry.of("host.delivery.slow"), [
+      { name: "host.delivery.slow", value: 60, attributes: { phase: "read_now" } },
+    ]);
+  }).pipe(Effect.scoped, Effect.provideService(SyncTelemetry, telemetry.sink));
+});

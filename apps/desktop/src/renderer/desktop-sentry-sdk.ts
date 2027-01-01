@@ -8,9 +8,9 @@ import {
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
 import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
+import { profileWhileInUse, SENTRY_PROFILING } from "@repo/features/sentry-profiling";
 import {
   apiTracePropagationTargets,
-  SENTRY_PROFILING,
   sentryTracesRequest,
   sentryTracesSampler,
 } from "@repo/features/sentry-tracing";
@@ -39,7 +39,6 @@ import {
   withStreamedSpan,
 } from "@sentry/electron/renderer";
 import type { QueryClient } from "@tanstack/react-query";
-import { Predicate } from "effect";
 import { BLANK_WINDOW, type BlankWindow, type DesktopSentry } from "./desktop-sentry";
 
 const BLANK_WINDOW_MECHANISM = {
@@ -55,70 +54,6 @@ const UNWRAPPED_CALLBACKS = {
   setInterval: false,
   setTimeout: false,
 } as const;
-
-const PROFILE_IDLE_MS = 10_000;
-
-const PROFILE_ROTATE_MS = 25_000;
-
-const IN_USE_EVENTS = ["pointerdown", "keydown", "wheel"] as const;
-
-const PROFILED_THREAD = { "thread.id": "0", "thread.name": "main" } as const;
-
-function profilerIdNow(): string | undefined {
-  const profile = getGlobalScope().getScopeData().contexts.profile;
-  const id = profile?.profiler_id;
-
-  return Predicate.isString(id) ? id : undefined;
-}
-
-function profileWhileInUse(): () => string | undefined {
-  let lastInput = 0;
-  let startedAt = 0;
-  let profiling = false;
-  let profilerId: string | undefined;
-
-  const check = () => {
-    const now = performance.now();
-
-    if (now - lastInput >= PROFILE_IDLE_MS) {
-      profiling = false;
-      uiProfiler.stopProfiler();
-
-      return;
-    }
-
-    if (now - startedAt >= PROFILE_ROTATE_MS) {
-      uiProfiler.stopProfiler();
-      uiProfiler.startProfiler();
-      startedAt = now;
-    }
-
-    const untilIdle = PROFILE_IDLE_MS - (now - lastInput);
-    const untilRotate = PROFILE_ROTATE_MS - (now - startedAt);
-
-    setTimeout(check, Math.min(untilIdle, untilRotate));
-  };
-
-  const inUse = () => {
-    lastInput = performance.now();
-
-    if (profiling) return;
-
-    profiling = true;
-    startedAt = lastInput;
-    uiProfiler.startProfiler();
-    profilerId ??= profilerIdNow();
-    setTimeout(check, PROFILE_IDLE_MS);
-  };
-
-  for (const type of IN_USE_EVENTS) {
-    window.addEventListener(type, inUse, { capture: true, passive: true });
-  }
-
-  inUse();
-
-  return () => profilerId;
-}
 
 export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
   init({
@@ -151,16 +86,10 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
 
   observeScrollJank({ platform: "desktop", distribution: metrics.distribution });
 
-  const profilerId = profileWhileInUse();
+  const nameProfiler = profileWhileInUse({ uiProfiler, getGlobalScope });
 
   getClient()?.on("spanEnd", (span) => {
-    if (!nameInteractionLongFrames(longFrames, span, spanToJSON(span))) return;
-
-    const profiler = profilerId();
-
-    if (profiler !== undefined) {
-      span.setAttributes({ "sentry.profiler_id": profiler, ...PROFILED_THREAD });
-    }
+    if (nameInteractionLongFrames(longFrames, span, spanToJSON(span))) nameProfiler(span);
   });
 
   return {
