@@ -41,6 +41,7 @@ import { cachedPicture, cachedPlayed } from "./cached-media.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useAppState } from "./host/use-app-state.js";
 import {
+  keptPictureBytes,
   knownPictureFile,
   pictureFile,
   readPictureAhead,
@@ -277,7 +278,7 @@ export function PicturesProvider({
   const events = useMemo<PictureEvents>(
     () => ({
       shown: (uri, cache, loadedAt) => {
-        void warmPictureFile(uri);
+        const bytes = keptPictureBytes(uri);
         const pictureId = held.byUri.get(uri);
         const askedAt = pictureId === undefined ? undefined : held.askedAt.get(pictureId);
 
@@ -291,7 +292,7 @@ export function PicturesProvider({
             ? PRODUCT_PICTURE_FROM.DOWNLOADED
             : PRODUCT_PICTURE_FROM.KEPT,
           askedAt,
-          { sourcedAt: held.sourcedAt.get(pictureId), loadedAt },
+          { cache, bytes, sourcedAt: held.sourcedAt.get(pictureId), loadedAt },
         );
       },
       failed: (uri) => {

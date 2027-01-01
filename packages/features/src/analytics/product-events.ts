@@ -187,6 +187,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   SHOWN_MS: "shown_ms",
   PAGE_VERSION: "page_version",
   PICTURE_FROM: "picture_from",
+  PICTURE_CACHE: "picture_cache",
   PICTURE_KIND: "picture_kind",
   PICTURE_BYTES: "picture_bytes",
   SOURCE_MS: "source_ms",
@@ -1000,6 +1001,15 @@ export const PRODUCT_PICTURE_FROM = {
 
 export type ProductPictureFrom = (typeof PRODUCT_PICTURE_FROM)[keyof typeof PRODUCT_PICTURE_FROM];
 
+export const PRODUCT_PICTURE_CACHE = {
+  NONE: "none",
+  DISK: "disk",
+  MEMORY: "memory",
+} as const;
+
+export type ProductPictureCache =
+  (typeof PRODUCT_PICTURE_CACHE)[keyof typeof PRODUCT_PICTURE_CACHE];
+
 export const PRODUCT_PICTURE_KIND = {
   AGENT: "agent",
   INBOX: "inbox",
@@ -1206,6 +1216,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SHOWN_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PAGE_VERSION]: Schema.Literals(Object.values(PRODUCT_PAGE_VERSION)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: Schema.Literals(Object.values(PRODUCT_PICTURE_FROM)),
+  [PRODUCT_EVENT_PROPERTY.PICTURE_CACHE]: Schema.Literals(Object.values(PRODUCT_PICTURE_CACHE)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: Schema.Literals(Object.values(PRODUCT_PICTURE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: Schema.Literals(Object.values(PRODUCT_PICTURE_BYTES)),
   [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: openMillisecondsSchema,
@@ -1516,6 +1527,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.PICTURE_SHOWN]: [
+    PRODUCT_EVENT_PROPERTY.PICTURE_CACHE,
     PRODUCT_EVENT_PROPERTY.PICTURE_BYTES,
     PRODUCT_EVENT_PROPERTY.SOURCE_MS,
     PRODUCT_EVENT_PROPERTY.DISPLAY_MS,
