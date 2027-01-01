@@ -8,8 +8,12 @@ declare class CrashReportsModule extends NativeModule {
   installedFromTestFlight(): boolean;
   processStartedAt(): number | null;
   physFootprintMegabytes(): number | null;
-  launchTimes(): NativeLaunchTimes;
+  launchTimes?(): NativeLaunchTimes;
   nextFrameShownAt(): Promise<number>;
 }
 
 export const crashReportsModule = requireNativeModule<CrashReportsModule>("CrashReports");
+
+export function nativeLaunchTimes(): NativeLaunchTimes {
+  return crashReportsModule.launchTimes?.() ?? {};
+}

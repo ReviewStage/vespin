@@ -24,7 +24,7 @@ import { useIsFocused } from "expo-router";
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
-import { crashReportsModule } from "./crash-reports-module.js";
+import { crashReportsModule, nativeLaunchTimes } from "./crash-reports-module.js";
 import { FIRST_FRAME_WAIT_MS } from "./first-frame.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
@@ -259,7 +259,7 @@ function countReady(count: HostCount, ready: ReadyAt): void {
         inbox_ms: inbox,
         kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
         active_ms: activeAt,
-        stages: launchStages(crashReportsModule.launchTimes()),
+        stages: launchStages(nativeLaunchTimes()),
         first_rows: firstRows,
         landing: marks.landing,
       }),
