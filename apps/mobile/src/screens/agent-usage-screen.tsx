@@ -15,7 +15,7 @@ import {
 } from "@repo/ui-native";
 import { useState } from "react";
 import { useHandedAgent } from "../agents/handed-agent.js";
-import { ModelPlanSection, useFreshKeys, useOpenPlansAndKeys } from "../agents/model-plan.js";
+import { AllPlanSections, useFreshKeys, useOpenPlansAndKeys } from "../agents/model-plan.js";
 import { useAgentTranscript, useShownAgent, useTranscriptRetry } from "../agents/use-agent.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useAgentUsage } from "../agents/use-agent-usage.js";
@@ -71,7 +71,8 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
               ))}
             </ListSection>
           )}
-          <ModelPlanSection
+          <AllPlanSections
+            workspaceId={agent?.workspaceId}
             paying={paying}
             models={models}
             ground={ROW_GROUND.SYSTEM}

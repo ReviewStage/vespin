@@ -1,8 +1,14 @@
-import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
-import { PAYER_MARK } from "@repo/features/agent-payer-model";
+import { CREDENTIAL_WORDS, connectedPlans } from "@repo/features/agent-credentials-model";
+import {
+  PAYER_MARK,
+  type PayerMark,
+  payerWords,
+  planWordsOf,
+} from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planUsageMeters } from "@repo/features/plan-usage-model";
+import { PROVIDER_KEY_KIND, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import {
   outOfRoomWords,
   providerOutOfRoomWords,
@@ -56,19 +62,14 @@ export function useFreshKeys(shown: boolean): void {
   }, [shown, retry]);
 }
 
-export function ModelPlanSection({
-  paying,
-  models,
-  ground,
-  onConnect,
-}: {
+interface ModelPlanProps {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
   readonly ground?: RowGround | undefined;
   readonly onConnect: () => void;
-}) {
-  const now = useMinute();
-  const manageUsage = useManageChatGptUsage();
+}
+
+export function ModelPlanSection({ paying, models, ground, onConnect }: ModelPlanProps) {
   const { payer, provider, plan, managesUsage } = paying;
 
   if (provider !== undefined && unconnected(models, provider)) {
@@ -85,6 +86,70 @@ export function ModelPlanSection({
   }
 
   if (payer === undefined) return null;
+
+  return (
+    <PayerSection
+      payer={payer}
+      provider={provider}
+      plan={plan}
+      managesUsage={managesUsage}
+      ground={ground}
+    />
+  );
+}
+
+export function AllPlanSections({
+  workspaceId,
+  ...section
+}: ModelPlanProps & { readonly workspaceId: string | undefined }) {
+  const { own, payer, provider, plan: paid } = section.paying;
+  const { answer } = useAgentKeys(own, workspaceId);
+  const plans = own && answer !== undefined ? connectedPlans(answer) : [];
+  const others = plans.filter((plan) => plan.id !== paid?.id);
+
+  const unnamed =
+    payer?.mark === PAYER_MARK.PLAN &&
+    paid === undefined &&
+    others.some((plan) => plan.provider === provider);
+
+  return (
+    <>
+      {unnamed ? null : <ModelPlanSection {...section} />}
+      {others.map((plan) => (
+        <PayerSection
+          key={plan.id}
+          payer={{
+            mark: PAYER_MARK.PLAN,
+            whose: payerWords({
+              owned: true,
+              words: planWordsOf(plan, answer?.subscriptions ?? []),
+            }),
+          }}
+          provider={plan.provider}
+          plan={plan}
+          managesUsage={plan.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH}
+          ground={section.ground}
+        />
+      ))}
+    </>
+  );
+}
+
+function PayerSection({
+  payer,
+  provider,
+  plan,
+  managesUsage,
+  ground,
+}: {
+  readonly payer: { readonly mark: PayerMark; readonly whose: string };
+  readonly provider: ModelProvider | undefined;
+  readonly plan: SubscriptionKeySummary | undefined;
+  readonly managesUsage: boolean;
+  readonly ground: RowGround | undefined;
+}) {
+  const now = useMinute();
+  const manageUsage = useManageChatGptUsage();
   const meters = plan === undefined ? undefined : planUsageMeters(plan, now);
 
   const footer = [plan === undefined ? undefined : outOfRoomWords(plan, now), meters?.updated]
