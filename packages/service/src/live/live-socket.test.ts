@@ -121,6 +121,7 @@ it.layer(getTestDB())("the live socket", (it) => {
             // SAFETY: the live procedures read only the store of the web runtime's services.
             services: context as Context.Context<WebServices>,
             origin: ORIGIN,
+            flush: Effect.void,
           };
 
           const danaHost = yield* hostSocket;
@@ -193,6 +194,7 @@ it.effect("a handler that throws answers 500 and logs its kind and path once", (
             // SAFETY: the handler throws before it reads any service of the web runtime's.
             services: Context.empty() as Context.Context<WebServices>,
             origin: ORIGIN,
+            flush: Effect.void,
           },
         ),
       );
@@ -242,6 +244,7 @@ const standingSocket = (
   resolveUserId: LiveSocketOptions["resolveUserId"],
   fetch: HostedFetch = credentialEcho,
   upgrading: (socket: Duplex) => void = () => undefined,
+  flush: Effect.Effect<void> = Effect.void,
 ) =>
   Effect.gen(function* () {
     const relay = liveSocketServer();
@@ -263,6 +266,7 @@ const standingSocket = (
       resolveUserId,
       fetch,
       origin: ORIGIN,
+      flush,
     }).pipe(
       Effect.provide(
         // SAFETY: the echo answers every ask from its request alone and reads no service of the web runtime's.
@@ -432,6 +436,7 @@ const observed = Effect.fnUntraced(function* <E>(
 
   return {
     lines,
+    events: sentOfType(sentry.sent, "event").map(({ text }) => JSON.parse(text)),
     values: (name: string) => named(name).map(({ value }) => value),
     tagged: (name: string, attribute: string) =>
       named(name).map(({ attributes }) => attributes[attribute]?.value),
@@ -643,6 +648,7 @@ it.effect(
                 // SAFETY: the handler answers by hand and reads no service of the web runtime's.
                 services: Context.empty() as Context.Context<WebServices>,
                 origin: ORIGIN,
+                flush: Effect.void,
               },
             ),
           );
@@ -701,5 +707,67 @@ it.effect(
         refused("/api/live/tasks", 401, 5),
         refused("other", 404, 0),
       ]);
+    }),
+);
+
+it.effect(
+  "an ask continues the trace it names, a handler that throws is reported on that trace by kind alone, and both are flushed",
+  () =>
+    Effect.gen(function* () {
+      const traceId = "771a43a4192642f0b136d5159a501700";
+
+      const trace = {
+        sentryTrace: `${traceId}-b7ad6b7169203331-1`,
+        baggage: `sentry-trace_id=${traceId},sentry-sampled=true`,
+      };
+
+      const handedOn: (readonly [string | null, string | null, string | null])[] = [];
+      let flushes = 0;
+
+      const seen = yield* observed(() =>
+        Effect.gen(function* () {
+          const url = yield* standingSocket(
+            danaOnly,
+            ({ headers }) => {
+              handedOn.push([
+                headers.get("sentry-trace"),
+                headers.get("baggage"),
+                headers.get("authorization"),
+              ]);
+
+              return handedOn.length === 1
+                ? Promise.reject(new TypeError(PRIVATE))
+                : Promise.resolve(new Response("{}"));
+            },
+            undefined,
+            Effect.sync(() => {
+              flushes += 1;
+            }),
+          );
+
+          const client = yield* dialed(url);
+          const ask: LiveSocketAsk = { id: 1, path: `/api/live/tasks?q=${PRIVATE}`, trace };
+          client.send(JSON.stringify(ask));
+          yield* Effect.promise(() => once(client, "message"));
+          yield* waited(() => expect(flushes).toBe(1));
+
+          client.send(asked(2));
+          yield* Effect.promise(() => once(client, "message"));
+          yield* waited(() => expect(flushes).toBe(2));
+
+          client.close();
+          yield* waited(() => expect(flushes).toBe(3));
+        }),
+      );
+
+      expect(handedOn, "an ask naming no trace is never given another's").toEqual([
+        [trace.sentryTrace, trace.baggage, IOS_BEARER],
+        [null, null, IOS_BEARER],
+      ]);
+      expect(seen.events).toHaveLength(1);
+      expect(seen.events[0]).toMatchObject({
+        contexts: { trace: { trace_id: traceId } },
+        tags: { failure: "TypeError", reason: "a live socket ask failed" },
+      });
     }),
 );
