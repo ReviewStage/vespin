@@ -257,6 +257,7 @@ import {
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
 } from "@repo/features/task-section-wire";
+import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionRevisionsAnswer,
@@ -279,7 +280,7 @@ import {
 import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
-import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
+import { VIEW_CHOICE_KEY, type ViewChoiceWrite } from "@repo/features/view-choice-wire";
 import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   INVITATION_ROLE,
@@ -3254,6 +3255,24 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   };
 }
 
+const CLEAN_AGENT_STARTERS: ReadonlyMap<string, string> = new Map([
+  [AGENT.ROUNDING, AGENT.TRIAGE_MANAGER],
+  [AGENT.ALERTS, AGENT.ALERTS_MANAGER],
+]);
+
+export function cleanSidebarTasksView(list: ListedTasksView): ListedTasksView {
+  return {
+    ...list,
+    taskAgents: (list.taskAgents ?? []).map((agent) => {
+      const startedByAgentId = CLEAN_AGENT_STARTERS.get(agent.id);
+
+      return startedByAgentId === undefined ? agent : { ...agent, startedByAgentId };
+    }),
+    taskAgentPins: [],
+    taskSections: NO_TASK_SECTIONS,
+  };
+}
+
 const INVITES_DESCRIPTION = [
   "## Context",
   "",
@@ -5929,6 +5948,15 @@ function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
 }
 
 export type KeptViewChoices = readonly ViewChoiceLiveRow[];
+
+export const OPENED_MANAGERS_VIEW_CHOICES: KeptViewChoices = [
+  {
+    id: "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f",
+    key: VIEW_CHOICE_KEY.SIDEBAR_OPENED_MANAGERS,
+    workspaceId: null,
+    value: [AGENT.MANAGER, AGENT.TRIAGE_MANAGER, AGENT.ALERTS_MANAGER, FIXTURE_LIMITED_MANAGER_ID],
+  },
+];
 
 export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): KeptViewChoices {
   const { id, key, workspaceId, value } = write;
