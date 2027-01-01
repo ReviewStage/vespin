@@ -1,7 +1,9 @@
+import type { HostedApiError } from "@repo/features";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
+import type { QueuePause } from "@repo/features/agent-queue-wire";
 import {
   AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
@@ -32,6 +34,7 @@ import {
   type AnyPgColumn,
   bigint,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -188,6 +191,9 @@ export const agentTable = pgTable(
     createdAt: createdAt(),
     fromMessage: jsonb("from_message").$type<FromMessage>(),
     bootState: jsonb("boot_state").$type<AgentBootState>(),
+    queueRevision: integer("queue_revision").notNull().default(0),
+    queuePausedBecause: text("queue_paused_because").$type<QueuePause>(),
+    queuePausedRefusal: text("queue_paused_refusal").$type<HostedApiError>(),
   },
   (table) => [
     uniqueIndex("agent_user_idempotency").on(table.userId, table.idempotencyKey),

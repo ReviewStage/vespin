@@ -8,6 +8,7 @@ import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { closeBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
 import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
+import { queueAgentMessage } from "@repo/database/models/agent-queue-store";
 import { createAgent, renameAgentCommitted } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
@@ -202,6 +203,19 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
             ({ body }) =>
               Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).queries.reactions?.rows,
           );
+
+        const queueOf = (agentId: string) =>
+          Effect.map(
+            askTranscript({ bearer: owner, agentId }),
+            ({ body }) =>
+              Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).queries.queueRevision
+                ?.rows,
+          );
+
+        assert.deepEqual(yield* queueOf(agent.id), [{ revision: 0 }]);
+        yield* queueAgentMessage(owner, agent.id, { id: randomUUID(), text: "Next" });
+        assert.deepEqual(yield* queueOf(agent.id), [{ revision: 1 }]);
+        assert.deepEqual(yield* queueOf(peer.id), [{ revision: 0 }]);
 
         assert.deepEqual(yield* reactionsOf(agent.id), []);
         yield* react("line-1", true);

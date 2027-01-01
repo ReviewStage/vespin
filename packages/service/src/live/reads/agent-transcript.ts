@@ -10,7 +10,6 @@ import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
-import { agentQueue } from "@repo/database/schemas/agent-queue";
 import { oauthClient, user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { messagePart } from "@repo/database/schemas/message-part";
@@ -19,7 +18,6 @@ import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentMessageReactionSync,
-  agentQueueSync,
   agentSync,
   conversationsSync,
   deviceAgentLineSync,
@@ -423,12 +421,11 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
 
   const queueRevision = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.queueRevision,
-    { ordered: false, columns: { revision: agentQueue.revision } },
-    () =>
+    { ordered: false, columns: { revision: agentTable.queueRevision } },
+    (selection) =>
       queryBuilder
-        .select({ revision: agentQueue.revision })
-        .from(agentQueue)
-        .innerJoin(agentTable, eq(agentTable.id, agentQueue.agentId))
+        .select(selection)
+        .from(agentTable)
         .where(
           and(
             eq(agentTable.conversationId, parentConversationId),
@@ -601,7 +598,6 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     conversationsSync,
     turnsSync,
     userSync,
-    agentQueueSync,
     deviceAgentLineSync,
     agentSync,
     voiceCallSync,

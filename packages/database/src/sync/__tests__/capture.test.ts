@@ -19,6 +19,7 @@ import {
   installSyncTables,
   openAccount,
   openAgentConversation,
+  openAgentOnOwnTask,
   openInboxItem,
   openManagerAgent,
   openTaskAgent,
@@ -616,6 +617,39 @@ it.layer(getTestDB())("a kept message copy's capture", (it) => {
 
       yield* expectTopicsFire(sql`delete from message_quote where holder_agent_id = ${holderId}`, [
         [TOPIC.AGENT, holderId],
+      ]);
+    }),
+  );
+});
+
+it.layer(getTestDB())("an agent's queue's capture", (it) => {
+  it.effect("wakes the agent alone, never the task or workspace its other columns wake", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+
+      const [row] = yield* sql<{
+        id: string;
+      }>`select task_id as id from agent where id = ${agentId}`;
+
+      assert.ok(row !== undefined);
+
+      yield* expectTopicsFire(
+        sql`update agent set queue_revision = queue_revision + 1 where id = ${agentId}`,
+        [[TOPIC.AGENT, agentId]],
+      );
+
+      yield* expectTopicsFire(
+        sql`update agent set queue_paused_because = 'stopped' where id = ${agentId}`,
+        [[TOPIC.AGENT, agentId]],
+      );
+
+      yield* expectTopicsFire(sql`update agent set archived_at = now() where id = ${agentId}`, [
+        [TOPIC.AGENT, agentId],
+        [TOPIC.TASK, row.id],
+        [TOPIC.WORKSPACE, workspaceId],
       ]);
     }),
   );
