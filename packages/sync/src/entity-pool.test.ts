@@ -24,6 +24,8 @@ import {
 } from "./entity-pool.js";
 import type { InvalidationEvent } from "./invalidation-bus.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
+import { SyncTelemetry } from "./telemetry.js";
+import { recordingTelemetry } from "./testing/recording-telemetry.js";
 
 const rowSchema = Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number });
 
@@ -1955,5 +1957,186 @@ it.effect(
       yield* Fiber.interrupt(renamed);
       assert.ok(seen.times > before, "the broadcast still hears a kind that names no scopes");
       assert.deepEqual([...other.taken(), ...scoped.taken()], []);
+    }).pipe(Effect.scoped),
+);
+
+const COUNTED = "tasks.rename";
+
+const countedRename = (
+  send: WriteDeclaration<Row, FieldChange<Row>, Row, string>["send"],
+): WriteDeclaration<Row, FieldChange<Row>, Row, string> => ({
+  ...RENAMES,
+  send,
+  queue: { name: COUNTED, input: rowSchema, queued: () => "waits" },
+});
+
+const unansweredRename = { refused: "not renamed", unanswered: true as const };
+
+it.effect(
+  "a write is timed from asked to sent, sent to answered, and answered to confirmed, and its resend and the queue's depth are counted",
+  () =>
+    Effect.gen(function* () {
+      const telemetry = recordingTelemetry();
+      const reachable = { now: false };
+
+      const pool = yield* Effect.provideService(entityPool(ENDLESS), SyncTelemetry, telemetry.sink);
+
+      const list = yield* pool.stand(ROW, {
+        redraw: () => Effect.void,
+        confirmation: () => () => Effect.sleep(Duration.millis(50)),
+        kept: ephemeral(NOT_KEPT.HOLDER),
+      });
+
+      yield* list.answer([TRIAGE]);
+
+      const rename = countedRename(() =>
+        reachable.now
+          ? Effect.delay(Effect.succeed({ answer: "renamed", txid: "7" }), Duration.millis(30))
+          : Effect.succeed(unansweredRename),
+      );
+
+      yield* pool.write(rename, { ...TRIAGE, name: "Shipped" });
+      yield* TestClock.adjust(Duration.seconds(1));
+      reachable.now = true;
+      yield* Effect.forkChild(pool.resend);
+      yield* settled;
+      yield* TestClock.adjust(Duration.millis(30));
+      yield* settled;
+      assert.deepEqual(telemetry.of("sync.outbox.ack_to_reconcile"), []);
+      yield* TestClock.adjust(Duration.millis(50));
+      yield* settled;
+
+      const attributes = { write: COUNTED };
+
+      const expected = {
+        "sync.outbox.enqueue_to_send": [1_000],
+        "sync.outbox.send_to_ack": [30],
+        "sync.outbox.ack_to_reconcile": [50],
+        "sync.outbox.retries": [1],
+        "sync.outbox.dead_letters": [],
+      };
+
+      for (const [name, values] of Object.entries(expected)) {
+        assert.deepEqual(
+          telemetry.of(name),
+          values.map((value) => ({ name, value, attributes })),
+        );
+      }
+
+      assert.deepEqual(
+        telemetry.of("sync.outbox.depth").map(({ value }) => value),
+        [1, 0],
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a write that joins a waiting one is counted, and a name off the list is not sent", () =>
+  Effect.gen(function* () {
+    const telemetry = recordingTelemetry();
+    const pool = yield* Effect.provideService(entityPool(ENDLESS), SyncTelemetry, telemetry.sink);
+    const rename = coalescingRename({ now: false }, []);
+
+    yield* Effect.forkChild(pool.write(rename, "first"));
+    yield* settled;
+    yield* Effect.forkChild(pool.write(rename, "second"));
+    yield* settled;
+
+    assert.deepEqual(telemetry.of("sync.outbox.coalesced"), [
+      { name: "sync.outbox.coalesced", value: 1, attributes: { write: "unlisted" } },
+    ]);
+  }).pipe(Effect.scoped),
+);
+
+const keptRename = (id: string): QueuedEntry => ({
+  name: COUNTED,
+  key: `key-${id}`,
+  input: { ...TRIAGE, id },
+  laidAt: 0,
+});
+
+const DEAD_LETTER_CASES = [
+  {
+    reason: "refused",
+    lost: "the service refuses once sent again",
+    age: 400,
+    lose: (pool: EntityPool, answers: { refused: boolean }) =>
+      Effect.gen(function* () {
+        const rename = countedRename(() =>
+          Effect.succeed(answers.refused ? { refused: "not renamed" } : unansweredRename),
+        );
+
+        yield* pool.write(rename, TRIAGE);
+        yield* TestClock.adjust(Duration.millis(400));
+        answers.refused = true;
+        yield* pool.resend;
+      }),
+  },
+  {
+    reason: "lapsed",
+    lost: "waits past its replay age",
+    age: 1_000,
+    lose: (pool: EntityPool) =>
+      Effect.gen(function* () {
+        yield* pool.write(
+          countedRename(() => Effect.succeed(unansweredRename)),
+          TRIAGE,
+        );
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* pool.resend;
+      }),
+  },
+  {
+    reason: "lapsed",
+    lost: "is laid back past its replay age",
+    age: 1_000,
+    lose: (pool: EntityPool) =>
+      Effect.gen(function* () {
+        const rename = countedRename(() => Effect.succeed(unansweredRename));
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* pool.requeue([keptRename("1")], [anyWrite(rename)]);
+      }),
+  },
+  {
+    reason: "overflow",
+    lost: "goes unanswered with the queue full",
+    age: 20,
+    lose: (pool: EntityPool) =>
+      Effect.gen(function* () {
+        const rename = countedRename(() =>
+          Effect.delay(Effect.succeed(unansweredRename), Duration.millis(20)),
+        );
+
+        const full = Array.from({ length: QUEUE_BOUND }, (_, at) => keptRename(`full-${at}`));
+        yield* pool.requeue(full, [anyWrite(rename)]);
+        const write = yield* Effect.forkChild(pool.write(rename, TRIAGE));
+        yield* settled;
+        yield* TestClock.adjust(Duration.millis(20));
+        assert.equal(yield* Fiber.join(write), "not renamed");
+      }),
+  },
+] as const;
+
+it.effect.each(DEAD_LETTER_CASES)(
+  "a write that $lost is counted once as $reason with its age",
+  ({ reason, age, lose }) =>
+    Effect.gen(function* () {
+      const telemetry = recordingTelemetry();
+
+      const pool = yield* Effect.provideService(
+        entityPool({ ...ENDLESS, replayedForMs: 1_000 }),
+        SyncTelemetry,
+        telemetry.sink,
+      );
+
+      yield* lose(pool, { refused: false });
+      yield* settled;
+
+      const attributes = { write: COUNTED, reason };
+      assert.deepEqual(telemetry.of("sync.outbox.dead_letters"), [
+        { name: "sync.outbox.dead_letters", value: 1, attributes },
+      ]);
+      assert.deepEqual(telemetry.of("sync.outbox.dead_letter_age"), [
+        { name: "sync.outbox.dead_letter_age", value: age, attributes },
+      ]);
     }).pipe(Effect.scoped),
 );
