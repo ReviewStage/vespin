@@ -906,7 +906,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           pullRequest: {
             number: 15187,
             title:
-              "feat(features,panel,mobile): route Manager messages into Needs your call and Needs your look",
+              "feat(features,panel,mobile): route manager messages into Needs your call and Needs your look",
             checks: CHECK_SUMMARY.PASSING,
             additions: 241,
             deletions: 88,

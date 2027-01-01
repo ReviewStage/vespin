@@ -7,6 +7,7 @@ import {
   MANAGER_OVERVIEW_ROWS,
   MANAGER_OVERVIEW_SECTION,
   MANAGER_OVERVIEW_WORDS,
+  type ManagerOverview as ManagerOverviewRows,
   managerOverview,
   managerOverviewHolds,
   pullRequestOpen,
@@ -100,7 +101,7 @@ interface Capped<Row> {
   readonly foot: React.JSX.Element | null;
 }
 
-function useCapped<Row>(rows: readonly Row[], cap: number): Capped<Row> {
+export function useCapped<Row>(rows: readonly Row[], cap: number): Capped<Row> {
   const [lifted, setLifted] = useState(false);
 
   return {
@@ -314,12 +315,7 @@ function ManagerAgents({
 }): React.JSX.Element | null {
   const { shown, foot } = useCapped(agents, AGENT_ROWS);
   const more = !useCoarsePointer();
-  const queryClient = useQueryClient();
-
-  const control: AgentsControl = {
-    ...placeAgents(tasks.agents),
-    readAgent: (agentId: string) => readAgentById(queryClient, agentId),
-  };
+  const control = useOverviewAgentsControl(tasks);
 
   if (agents.length === 0) return null;
 
@@ -412,6 +408,50 @@ export function useManagerOverviewHolds(
   return managerOverviewHolds(overview, waiting);
 }
 
+export interface ManagerOverviewRead {
+  readonly overview: ManagerOverviewRows;
+  readonly read: boolean;
+}
+
+export function useManagerOverview(
+  tasks: Pick<TasksControl, "agentsCarried" | "typedNames" | "workspace">,
+  managerId: string,
+): ManagerOverviewRead {
+  const now = useMinute();
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: managerId });
+  const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
+
+  const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
+    agentId: managerId,
+    taskIds: workedOn,
+  });
+
+  const listedPullRequests = useListedAgentPullRequests(tasks.agentsCarried);
+
+  const overview = useMemo(
+    () =>
+      managerOverview({
+        managerId,
+        tasks: listed,
+        agents: liveAgents,
+        pullRequests: listedPullRequests,
+        now,
+      }),
+    [managerId, listed, liveAgents, listedPullRequests, now],
+  );
+
+  return { overview, read: liveAgents !== undefined };
+}
+
+export function useOverviewAgentsControl(tasks: Pick<TasksControl, "agents">): AgentsControl {
+  const queryClient = useQueryClient();
+
+  return {
+    ...placeAgents(tasks.agents),
+    readAgent: (agentId: string) => readAgentById(queryClient, agentId),
+  };
+}
+
 export function ManagerOverview({
   tasks,
   manager,
@@ -423,29 +463,8 @@ export function ManagerOverview({
   threads: AgentThreads | undefined;
   staged: boolean;
 }): React.JSX.Element {
-  const now = useMinute();
   const unread = useUnreadTasks({ staged });
-  const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: manager.id });
-  const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
-
-  const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
-    agentId: manager.id,
-    taskIds: workedOn,
-  });
-
-  const listedPullRequests = useListedAgentPullRequests(tasks.agentsCarried);
-
-  const overview = useMemo(
-    () =>
-      managerOverview({
-        managerId: manager.id,
-        tasks: listed,
-        agents: liveAgents,
-        pullRequests: listedPullRequests,
-        now,
-      }),
-    [manager.id, listed, liveAgents, listedPullRequests, now],
-  );
+  const { overview } = useManagerOverview(tasks, manager.id);
 
   const byAgent = useMemo(
     () => new Map(overview.pullRequests.map((each) => [each.agent.id, each.pullRequest])),

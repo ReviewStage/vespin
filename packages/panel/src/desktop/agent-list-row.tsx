@@ -26,6 +26,7 @@ import {
   LIST_ROW_INK,
   ListRow,
   type ListRowFold,
+  type ListRowInk,
   type ListRowNest,
   type ListRowShortcut,
   NotDeliveredMark,
@@ -115,6 +116,7 @@ export function AgentListRow({
   started,
   failureShownBelow = false,
   look = AGENT_ROW_LOOK.LIST,
+  ink = LIST_ROW_INK.SIDEBAR,
   shortcut,
   onPress,
   onOpenPullRequest,
@@ -139,6 +141,7 @@ export function AgentListRow({
   started?: StartedAgentsStanding | undefined;
   failureShownBelow?: boolean | undefined;
   look?: AgentRowLook | undefined;
+  ink?: ListRowInk | undefined;
   shortcut?: ListRowShortcut | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
@@ -287,7 +290,7 @@ export function AgentListRow({
         <ListRow
           ref={holdPress}
           density={LIST_DENSITY.DENSE}
-          ink={LIST_ROW_INK.SIDEBAR}
+          ink={ink}
           leading={glyph}
           title={
             editor ?? (

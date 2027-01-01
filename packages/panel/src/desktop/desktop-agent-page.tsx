@@ -174,6 +174,7 @@ import {
   useManagerSidebar,
 } from "./manager-sidebar.js";
 import { ManagerSidebarAutomations } from "./manager-sidebar-automations.js";
+import { ManagerSidebarOverview } from "./manager-sidebar-overview.js";
 import { ManagerSidebarSettings } from "./manager-sidebar-settings.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
 import { AgentDetails, AgentTitleMenu, DETAILS, inboxEntry } from "./phone-agent-head.js";
@@ -1141,7 +1142,9 @@ function OwnAgentPage({
 
   const sidebarBodies: ManagerSidebarBodies = {
     [MANAGER_SIDEBAR_TAB.OVERVIEW]: () => (
-      <FindScope {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}>{overviewBody}</FindScope>
+      <FindScope {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}>
+        <ManagerSidebarOverview tasks={tasks} managerId={agent.id} />
+      </FindScope>
     ),
     [MANAGER_SIDEBAR_TAB.INBOX]: () => inboxBody,
     [MANAGER_SIDEBAR_TAB.AUTOMATIONS]: () => <ManagerSidebarAutomations />,
