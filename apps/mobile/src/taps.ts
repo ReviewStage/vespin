@@ -4,7 +4,7 @@ const TOUCH_STARTS: ReadonlySet<string> = new Set(["touchstart", "pointerdown"])
 
 const EVENT_TIMING_FLOOR_MS = 16;
 
-const SAME_TOUCH_MS = 1;
+export const SAME_TOUCH_MS = 1;
 
 const KEPT_TOUCHES = 16;
 
