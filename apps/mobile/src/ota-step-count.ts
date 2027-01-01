@@ -33,6 +33,7 @@ function readApply(): void {
   const applied = otaApplyStep({
     updateId: OTA_UPDATE_ID,
     isEmergencyLaunch: Updates.isEmergencyLaunch,
+    emergencyLaunchReason: Updates.emergencyLaunchReason,
     kept: Option.getOrUndefined(decodeKeptLaunch(Settings.get(KEPT_LAUNCH_KEY))),
     keep: (launched) => Settings.set({ [KEPT_LAUNCH_KEY]: launched }),
   });
