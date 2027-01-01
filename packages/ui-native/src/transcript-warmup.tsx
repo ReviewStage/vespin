@@ -19,7 +19,7 @@ const styles = StyleSheet.create({
 
 const nothing = () => undefined;
 
-const NO_PICTURE_EVENTS = { shown: nothing, failed: nothing };
+const NO_PICTURE_EVENTS = { shown: nothing, failed: nothing, lost: nothing };
 
 const WARM_ACTS = [
   { label: "Merge", symbol: GLYPH.CHECK, onPress: nothing },
