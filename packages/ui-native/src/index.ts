@@ -123,9 +123,7 @@ export {
 
 export {
   AppIconAskProvider,
-  ChipMarkProvider,
   type UseAskedAppIcon,
-  useChipMarkOf,
 } from "./chip-mark.js";
 
 export {
@@ -139,6 +137,8 @@ export {
   machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
+
+export { ChipMarkProvider, useChipMark, useChipMarkOf } from "./chip-marks-held.js";
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 

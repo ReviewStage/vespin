@@ -10,8 +10,9 @@ import { heldChipName } from "@repo/features/place-chip-model";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
-import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
+import { ChipMarkView, ChipSymbol } from "./chip-mark.js";
 import { CHIP_MARK, entityFound } from "./chip-mark-model.js";
+import { useChipMark } from "./chip-marks-held.js";
 import { useChipNames } from "./chip-names.js";
 import { useChipPullRequest } from "./chip-pull-requests.js";
 import { closedChipMenu } from "./closed-chip-model.js";
@@ -71,21 +72,20 @@ export function PlaceLinkChip({
 }) {
   const colors = useColors();
   const stacked = useAccessibilitySize();
-  const markOf = useChipMarkOf();
   const href = linkOf(place, workspace);
   const entity: Entity = entityOfDestination(place);
   const named = useChipNames(entity, workspace);
   const { names: known, foundTaskId, mark: namedMark } = named;
   const reach = named.reach ?? CHIP_REACH.OPEN;
   const closed = reach === CHIP_REACH.CLOSED;
-  const resolved = entityFound(entity, foundTaskId);
+  const heldMark = useChipMark(entityFound(entity, foundTaskId));
   const bare = fallback === undefined;
   const fallbackName = fallback ?? entityKindName(entity.kind);
 
   const live = known === undefined ? fallbackName : heldChipName(entity, fallbackName, bare, known);
 
   const label = reachedChipName(reach, live, fallbackName, entity.kind);
-  const mark = reach === CHIP_REACH.OPEN ? (namedMark ?? markOf(resolved)) : undefined;
+  const mark = reach === CHIP_REACH.OPEN ? (namedMark ?? heldMark) : undefined;
   const word = entityWordHeard(entity.kind, label);
   const heard = word === undefined ? label : `${word} ${label}`;
 

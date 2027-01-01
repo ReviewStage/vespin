@@ -64,8 +64,9 @@ import { BUBBLE_PADDING, BUBBLE_SHARE, Bubble, BubbleHead, chatRunOf } from "./c
 import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet } from "./chat-reaction-offers.js";
 import { chatReactionGroups } from "./chat-reaction-offers-model.js";
-import { ChipMarkView, MarkImage, useChipMarkOf } from "./chip-mark.js";
+import { ChipMarkView, MarkImage } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
+import { useChipMark } from "./chip-marks-held.js";
 import {
   ASK_SEEN_REACH,
   LATEST_REACH,
@@ -1066,13 +1067,15 @@ function AskInCallPlace({
 
 function CalledMark({ called }: { readonly called: CalledAgent }) {
   const colors = useColors();
-  const markOf = useChipMarkOf();
   const size = useScaledSize(MARK_SIZE.SMALL_GLYPH);
   const { agentId, harness } = called;
 
+  const agentMark = useChipMark(
+    agentId === undefined ? undefined : { kind: ENTITY_KIND.AGENT, agentId },
+  );
+
   const mark =
-    (agentId === undefined ? undefined : markOf({ kind: ENTITY_KIND.AGENT, agentId })) ??
-    (harness === undefined ? undefined : { kind: CHIP_MARK.HARNESS, harness });
+    agentMark ?? (harness === undefined ? undefined : { kind: CHIP_MARK.HARNESS, harness });
 
   return mark === undefined ? null : <ChipMarkView mark={mark} size={size} colors={colors} />;
 }
