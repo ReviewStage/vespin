@@ -134,7 +134,7 @@
     "hast-util-to-html": "9.0.7",
     "lucide-react": "catalog:",
     "mermaid": "catalog:",
-    "motion": "15.0.4",
+    "motion": "15.1.0",
     "openai": "catalog:",
     "posthog-js": "catalog:",
     "react": "catalog:",

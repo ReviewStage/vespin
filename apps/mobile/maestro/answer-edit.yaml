@@ -33,7 +33,9 @@ env:
     env:
       ELEMENT: "Merge it, the dialog looks right.*"
       BESIDE: ${FLOATING_TABS}
-- longPressOn: "Merge it, the dialog looks right.*"
+- tapOn: "Merge it, the dialog looks right.*"
+- tapOn:
+    id: "message-bar-more"
 - tapOn: "Edit"
 - extendedWaitUntil:
     visible: "Editing message"

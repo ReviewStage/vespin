@@ -4,6 +4,7 @@ import {
   type ReactElement,
   type ReactNode,
   type Ref,
+  useCallback,
   useMemo,
   useRef,
 } from "react";
@@ -11,7 +12,7 @@ import { type NativeSyntheticEvent, Pressable, useColorScheme } from "react-nati
 import { keptDrawing, useKept } from "./kept.js";
 import { longPressTree } from "./long-press-menu.js";
 import { messageBarActs } from "./message-bar-model.js";
-import { HOLD_IS_NOT_A_TAP, ROW_HOLD_MS } from "./press.js";
+import { HOLD_IS_NOT_A_TAP, PressAroundProvider, ROW_HOLD_MS } from "./press.js";
 import { useRecycledRow } from "./recycled-row.js";
 import { type LongPressGroup, menuPressAt } from "./row-menu-model.js";
 import { useColors } from "./tokens/colors.js";
@@ -60,6 +61,9 @@ export function MessageBar({
     };
   }, [drawing, title, colors, dark]);
 
+  const toggle = useCallback(() => void native.current?.toggle(), []);
+  const empty = quick.length + more.length === 0;
+
   return (
     <NativeMessageBar
       ref={native}
@@ -71,12 +75,12 @@ export function MessageBar({
     >
       <Pressable
         accessible={false}
-        disabled={quick.length + more.length === 0}
+        disabled={empty}
         delayLongPress={ROW_HOLD_MS}
         onLongPress={HOLD_IS_NOT_A_TAP}
-        onPress={() => void native.current?.toggle()}
+        onPress={toggle}
       >
-        {children}
+        <PressAroundProvider value={empty ? undefined : toggle}>{children}</PressAroundProvider>
       </Pressable>
     </NativeMessageBar>
   );

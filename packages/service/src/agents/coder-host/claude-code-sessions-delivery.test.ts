@@ -126,6 +126,7 @@ import { sandboxStoppedIfUnheld } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { HOST_VM_AWAY_DETAIL } from "./status.js";
 import { agentLineSender, STEER_OUTCOME, type SteerLine, steerAgent } from "./steer.js";
+import { stoppedForGood } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import {
   queuedTurnListener,
@@ -453,6 +454,40 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         { attempt: boot.attempt, failure: boot.failure, reports: reported.length },
         { attempt: 2, failure, reports },
       );
+    }).pipe(TestClock.withLive),
+  );
+
+  it.effect("a first boot stopped before its machine opens never opens one", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      const real = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const reach = yield* Effect.context<
+        Effect.Services<ReturnType<typeof stoppedForGood>>
+      >().pipe(Effect.provide(services(api)));
+
+      const stop = stoppedForGood(storeWriter({ tools: CODER_TOOL_SET }), userId, agent).pipe(
+        Effect.provideContext(reach),
+        Effect.orDie,
+      );
+
+      const sessions = {
+        ...real,
+        boot: (conversationId: string, attempt: number) =>
+          Effect.tap(real.boot(conversationId, attempt), () => stop),
+      };
+
+      yield* startBoot(sessions, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Fix the invitations.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+      }).pipe(Effect.provide(services(api)));
+
+      assert.deepEqual([api.sandboxes, api.commands], [[], []]);
+      assert.equal(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.READY);
     }).pipe(TestClock.withLive),
   );
 

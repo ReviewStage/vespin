@@ -369,7 +369,9 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-thread
-- longPressOn: ".*Good catch, it takes the request's time now.*"
+- tapOn: ".*Good catch, it takes the request's time now.*"
+- tapOn:
+    id: "message-bar-more"
 - tapOn: "Add reaction"
 - assertVisible: "Rocket"
 - waitForAnimationToEnd
