@@ -19,9 +19,9 @@ import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentEnvironmentVariable } from "../../schemas/agent-environment-variable.js";
-import { agentFollower } from "../../schemas/agent-follower.js";
 import { member, user } from "../../schemas/auth.js";
 import { automation, automationRun } from "../../schemas/automation.js";
+import { follower } from "../../schemas/follower.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { managerEveryone } from "../../schemas/manager-everyone.js";
@@ -29,9 +29,8 @@ import { managerMember } from "../../schemas/manager-member.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task as taskTable } from "../../schemas/task.js";
 import { taskBlock } from "../../schemas/task-block.js";
-import { taskFollower } from "../../schemas/task-follower.js";
 import { taskPageVersion } from "../../schemas/task-page.js";
-import { MANAGER_MEMBER_ROLE } from "../../storage-vocabulary.js";
+import { FOLLOWER_TARGET, MANAGER_MEMBER_ROLE } from "../../storage-vocabulary.js";
 import { SyncListener } from "../../sync/listener.js";
 import { SyncNotificationSchema, TOPIC } from "../../sync/notification.js";
 import {
@@ -455,7 +454,11 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const { db, manager, creator, invited, others, task } = yield* openPrivateWork;
           yield* updateTask(creator, task.id, { assigneeId: invited });
-          yield* db.insert(agentFollower).values({ agentId: manager.id, userId: invited });
+          yield* db.insert(follower).values({
+            targetKind: FOLLOWER_TARGET.AGENT,
+            targetId: manager.id,
+            userId: invited,
+          });
 
           for (const userId of others) {
             expect(
@@ -476,12 +479,7 @@ it.layer(getTestDB())(
               .from(taskTable)
               .where(eq(taskTable.id, task.id)),
           ).toEqual([{ assignee: null }]);
-          expect(
-            yield* db.select().from(taskFollower).where(eq(taskFollower.userId, invited)),
-          ).toEqual([]);
-          expect(
-            yield* db.select().from(agentFollower).where(eq(agentFollower.userId, invited)),
-          ).toEqual([]);
+          expect(yield* db.select().from(follower).where(eq(follower.userId, invited))).toEqual([]);
         }),
       );
 

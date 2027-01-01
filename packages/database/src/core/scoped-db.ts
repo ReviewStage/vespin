@@ -22,12 +22,12 @@ import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js"
 import { workspaceOf } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
-import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { follower } from "../schemas/follower.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -48,6 +48,7 @@ import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import { FOLLOWER_TARGET } from "../storage-vocabulary.js";
 import {
   Database,
   type DatabaseClient,
@@ -631,8 +632,14 @@ function workQueries(viewer: Viewer) {
     selectAgentFollowers: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)
-        .from(agentFollower)
-        .where(and(throughAgent(viewer, eq(agentTable.id, agentFollower.agentId)), where)),
+        .from(follower)
+        .where(
+          and(
+            eq(follower.targetKind, FOLLOWER_TARGET.AGENT),
+            throughAgent(viewer, eq(agentTable.id, follower.targetId)),
+            where,
+          ),
+        ),
     selectBrowserTabs: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)

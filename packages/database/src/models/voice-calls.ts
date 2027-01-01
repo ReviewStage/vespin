@@ -17,6 +17,7 @@ import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { deleteFollowers } from "./follower-rows.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { agentVisibleTo } from "./workspace-store.js";
@@ -304,12 +305,14 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
       if (said?.spoken !== false) return true;
       yield* deletingAttachments(deleteAgentById(agentId));
       yield* deleteSectionEntries({ agentIds: [agentId] });
+      yield* deleteFollowers({ agentIds: [agentId] });
       yield* deleteConversations([conversationId]);
       const locked = yield* lockCallerTask({ callerId, taskId });
 
       if (Option.isSome(locked)) {
         const emptied = yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
         yield* deleteSectionEntries({ taskIds: emptied.map(({ id }) => id) });
+        yield* deleteFollowers({ taskIds: emptied.map(({ id }) => id) });
       }
 
       return true;

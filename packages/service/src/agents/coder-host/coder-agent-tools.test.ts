@@ -4441,9 +4441,7 @@ test("create_task and read_task refuse in the task's own words when the store fa
     ),
   ).toEqual(notSaved);
   expect(
-    await withoutTable("task_follower", () =>
-      call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations }),
-    ),
+    await withoutTable("follower", () => call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })),
   ).toEqual({
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: "Not read: the task could not be read just now. The call may be made again.",
@@ -4518,9 +4516,7 @@ test("list_tasks, update_task, change_task_relation, create_section, and delete_
     );
 
   expect(
-    await withoutTable("task_follower", () =>
-      call(AGENT_TOOL.LIST_TASKS, { include: ["followers"] }),
-    ),
+    await withoutTable("follower", () => call(AGENT_TOOL.LIST_TASKS, { include: ["followers"] })),
   ).toEqual(
     refused("Not listed: the tasks could not be read just now. The call may be made again."),
   );

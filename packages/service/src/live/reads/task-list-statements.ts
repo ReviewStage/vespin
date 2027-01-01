@@ -10,6 +10,7 @@ import {
   PULL_REQUEST_ARRAY_OF_AGENT,
   PULL_REQUEST_OF_AGENT_BRANCH,
 } from "@repo/database/models/agent-store";
+import { followerOf } from "@repo/database/models/follower-rows";
 import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { AGENT_HOME_REPOSITORY, TASK_HOME_REPOSITORY } from "@repo/database/models/home-repository";
@@ -23,7 +24,7 @@ import {
   agentRead,
   conversations,
   device,
-  taskFollower,
+  follower,
   taskPin,
   taskRead,
 } from "@repo/database/schemas";
@@ -36,6 +37,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { originLink } from "@repo/database/schemas/origin";
 import { task } from "@repo/database/schemas/task";
 import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
+import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import {
   agentApprovalSync,
   agentBootSync,
@@ -49,10 +51,10 @@ import {
   automationSync,
   conversationsSync,
   deviceSync,
+  followerSync,
   messagesSync,
   originLinkSync,
   taskBlockSync,
-  taskFollowerSync,
   taskPinSync,
   taskReadSync,
   taskSync,
@@ -119,30 +121,28 @@ function subTaskCountOf(db: ScopedQueries, finished: boolean): SQL<number> {
   return sql<number>`(${children})`;
 }
 
-function followersColumnOf<Value>(
-  column: typeof taskFollower.userId | typeof taskFollower.machines,
-) {
+function followersColumnOf<Value>(column: typeof follower.userId | typeof follower.machines) {
   const followers = queryBuilder
     .select({ value: column })
-    .from(taskFollower)
+    .from(follower)
     .where(
       and(
-        eq(taskFollower.taskId, task.id),
-        taskReadableBy(taskFollower.userId),
+        followerOf(FOLLOWER_TARGET.TASK, task.id),
+        taskReadableBy(follower.userId),
         exists(
           queryBuilder
             .select({ one: sql`1` })
             .from(member)
             .where(
               and(
-                eq(member.userId, taskFollower.userId),
+                eq(member.userId, follower.userId),
                 eq(member.organizationId, task.organizationId),
               ),
             ),
         ),
       ),
     )
-    .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId));
+    .orderBy(asc(follower.createdAt), asc(follower.userId));
 
   return sql<Value[] | null>`array(${followers})`;
 }
@@ -186,8 +186,8 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         blocks: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKS),
         madeByRun: sql<boolean>`${taskMadeByRun(task.id)}`,
         markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
-        followerIds: followersColumnOf<string>(taskFollower.userId),
-        followerMachines: followersColumnOf<boolean>(taskFollower.machines),
+        followerIds: followersColumnOf<string>(follower.userId),
+        followerMachines: followersColumnOf<boolean>(follower.machines),
       },
       instants: {
         pinnedAt: outerJoined(taskPin.pinnedAt),
@@ -468,7 +468,7 @@ const PENDING_APPROVALS_OF_AGENT = sql<
 
 export const TASK_LIST_READS = [
   taskBlockSync,
-  taskFollowerSync,
+  followerSync,
   taskPinSync,
   taskReadSync,
   agentPinSync,

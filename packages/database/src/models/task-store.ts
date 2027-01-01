@@ -73,6 +73,7 @@ import { descriptionEditsSeenBy } from "./description-edit-labels.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { deleteFollowers } from "./follower-rows.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import { taskMadeByRun } from "./run-tasks.js";
@@ -2255,6 +2256,7 @@ export function deleteTaskCommitted<R = never>(
 
       if (Option.isNone(removed)) return Option.none();
       yield* deleteSectionEntries({ taskIds: [taskId], agentIds: agents.map(({ id }) => id) });
+      yield* deleteFollowers({ taskIds: [taskId], agentIds: agents.map(({ id }) => id) });
       yield* deleteConversations(conversationIds);
 
       return Option.some({ txid: removed.value.txid });

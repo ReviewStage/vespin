@@ -7,7 +7,6 @@ import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
-import { agentFollower } from "../schemas/agent-follower.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentMilestone } from "../schemas/agent-milestone.js";
 import { agentPin } from "../schemas/agent-pin.js";
@@ -24,6 +23,7 @@ import { descriptionCommentReaction } from "../schemas/description-comment-react
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { follower } from "../schemas/follower.js";
 import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
@@ -60,7 +60,6 @@ import {
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
-import { taskFollower } from "../schemas/task-follower.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
@@ -146,21 +145,17 @@ export const taskBlockSync = defineSyncTable(taskBlock, {
   log: LOG.EVERY,
 });
 
-export const taskFollowerSync = defineSyncTable(taskFollower, {
+export const followerSync = defineSyncTable(follower, {
   topics: [
-    { kind: TOPIC.TASK, column: taskFollower.taskId },
+    { kind: TOPIC.TASK, column: follower.targetId },
+    { kind: TOPIC.AGENT, column: follower.targetId },
     {
       through: task,
       key: task.id,
-      by: taskFollower.taskId,
+      by: follower.targetId,
       topics: [{ kind: TOPIC.WORKSPACE, column: task.organizationId }],
     },
   ],
-  log: LOG.EVERY,
-});
-
-export const agentFollowerSync = defineSyncTable(agentFollower, {
-  topics: [{ kind: TOPIC.AGENT, column: agentFollower.agentId }],
   log: LOG.EVERY,
 });
 
@@ -1080,7 +1075,7 @@ export const workspaceRepositoryRunActionSync = defineSyncTable(workspaceReposit
 export const SYNC_TABLES: readonly SyncTable[] = [
   taskSync,
   taskBlockSync,
-  taskFollowerSync,
+  followerSync,
   agentSync,
   agentMilestoneSync,
   agentPullRequestSync,
@@ -1131,7 +1126,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentMessageReactionSync,
   managerChatReactionSync,
   managerChatPinSync,
-  agentFollowerSync,
   messageQuoteSync,
   managerMemberSync,
   managerEveryoneSync,

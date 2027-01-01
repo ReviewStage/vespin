@@ -16,9 +16,11 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { organization as organizationTable } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
+import { follower } from "@repo/database/schemas/follower";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
+import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   DEVICE_LAYOUT,
@@ -284,6 +286,41 @@ it.effect(
             .from(organizationTable)
             .where(eq(organizationTable.id, solo))).length,
           1,
+        );
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "deleting an account clears the followers left in the workspace it alone belongs to, and keeps a shared workspace's",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const route = yield* openAuthRoute(client);
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { shared, agentId } = yield* openWorkspaces(route, ada.id, grace.id);
+
+        yield* db
+          .insert(follower)
+          .values({ targetKind: FOLLOWER_TARGET.AGENT, targetId: agentId, userId: grace.id });
+
+        const { id: kept } = yield* createTask(grace.id, {
+          organizationId: shared,
+          name: "Billing",
+        });
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(
+          yield* db.select({ id: follower.targetId, userId: follower.userId }).from(follower),
+          [{ id: kept, userId: grace.id }],
         );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),

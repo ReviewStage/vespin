@@ -89,3 +89,10 @@ export const SECTION_ENTRY_TARGET = {
 
 export type SectionEntryTargetKind =
   (typeof SECTION_ENTRY_TARGET)[keyof typeof SECTION_ENTRY_TARGET];
+
+export const FOLLOWER_TARGET = {
+  TASK: "task",
+  AGENT: "agent",
+} as const;
+
+export type FollowerTargetKind = (typeof FOLLOWER_TARGET)[keyof typeof FOLLOWER_TARGET];

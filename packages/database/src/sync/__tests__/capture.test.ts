@@ -306,6 +306,40 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
   );
 });
 
+it.layer(getTestDB())("a follower's capture", (it) => {
+  it.effect(
+    "wakes a task and its workspace, or an agent alone, on a follow, a switch, and an unfollow",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const { id: taskId, workspaceId } = yield* startTask(owner, { name: "Payroll" });
+        const { id: agentId } = yield* openManagerAgent(owner, workspaceId);
+
+        for (const [kind, id, workspace] of [
+          ["task", taskId, [[TOPIC.WORKSPACE, workspaceId]]],
+          ["agent", agentId, []],
+        ] as const) {
+          const topics = [[TOPIC.AGENT, id], [TOPIC.TASK, id], ...workspace] as const;
+
+          yield* expectTopicsFire(
+            sql`insert into follower (target_kind, target_id, user_id) values (${kind}, ${id}, ${teammate})`,
+            topics,
+          );
+          yield* expectTopicsFire(
+            sql`update follower set machines = true where target_id = ${id} and user_id = ${teammate}`,
+            topics,
+          );
+          yield* expectTopicsFire(
+            sql`delete from follower where target_id = ${id} and user_id = ${teammate}`,
+            topics,
+          );
+        }
+      }),
+  );
+});
+
 it.layer(getTestDB())("a task's reach", (it) => {
   it.effect(
     "logs the task's reach when its GitHub access changes, without notifying it to a listener",

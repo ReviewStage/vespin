@@ -18,8 +18,6 @@ export * from "./agent-desktop-driver.js";
 
 export * from "./agent-environment-variable.js";
 
-export * from "./agent-follower.js";
-
 export * from "./agent-message-reaction.js";
 
 export * from "./agent-milestone.js";
@@ -79,6 +77,8 @@ export * from "./device.js";
 export * from "./device-agent.js";
 
 export * from "./device-login-limit.js";
+
+export * from "./follower.js";
 
 export * from "./github-approval-request.js";
 
@@ -193,8 +193,6 @@ export * from "./sync-log.js";
 export * from "./task.js";
 
 export * from "./task-block.js";
-
-export * from "./task-follower.js";
 
 export * from "./task-page.js";
 
