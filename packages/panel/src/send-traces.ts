@@ -1,4 +1,5 @@
 import { SENTRY_SEND_OP, type SendTrace, type SentrySendSpan } from "@repo/features/sentry-tracing";
+import { generateSentryTraceHeader } from "@sentry/core";
 
 export type SendTracer = <A>(
   name: SentrySendSpan,
@@ -27,6 +28,9 @@ export function sentrySendTracer(sdk: SendTracingSdk): SendTracer {
       }),
     );
 }
+
+export const earlySendTracer: SendTracer = (_name, send) =>
+  send({ sentryTrace: generateSentryTraceHeader(undefined, undefined, true) });
 
 export function installSendTracer(installed: SendTracer): () => void {
   tracer = installed;

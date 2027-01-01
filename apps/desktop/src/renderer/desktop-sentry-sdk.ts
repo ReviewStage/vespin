@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { LINK_ORIGIN } from "@repo/features/link-home";
 import { logNamingAccount } from "@repo/features/sentry-account";
 import {
   eventWithoutAccessTokens,
@@ -8,6 +9,7 @@ import {
 } from "@repo/features/sentry-breadcrumbs";
 import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
 import {
+  apiTracePropagationTargets,
   SENTRY_PROFILING,
   sentryTracesRequest,
   sentryTracesSampler,
@@ -128,6 +130,7 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
       browserApiErrorsIntegration(UNWRAPPED_CALLBACKS),
     ],
     tracesSampler: sentryTracesSampler,
+    tracePropagationTargets: apiTracePropagationTargets(LINK_ORIGIN),
     ...SENTRY_PROFILING,
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: eventWithoutAccessTokens,
