@@ -3,7 +3,7 @@ import type { MediaSize } from "./media-frame.js";
 import { tileHeard } from "./media-run-model.js";
 import { Picture } from "./picture.js";
 import type { PictureRef } from "./picture-source.js";
-import { ScrolledRowPress } from "./press.js";
+import { ScrolledPress } from "./press.js";
 import { useRecycledRow } from "./recycled-row.js";
 import { LAYOUT_MARGIN, LAYOUT_SIZE, SPACE } from "./tokens/space.js";
 import { Video } from "./video.js";
@@ -108,7 +108,7 @@ export function PictureSet({
       contentContainerStyle={styles.content}
       testID="media-strip"
     >
-      <ScrolledRowPress
+      <ScrolledPress
         style={[
           styles.tiles,
           { paddingStart: bleed.start, paddingEnd: bleed.end },
@@ -120,7 +120,7 @@ export function PictureSet({
             <SetMedia picture={picture} heardAs={tileHeard(nameOf(picture), captionOf(picture))} />
           </View>
         ))}
-      </ScrolledRowPress>
+      </ScrolledPress>
     </ScrollView>
   );
 }
