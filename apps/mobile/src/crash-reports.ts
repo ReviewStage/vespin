@@ -69,6 +69,7 @@ import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { PermissionStep } from "./permission-funnel.js";
+import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
@@ -494,6 +495,8 @@ export const sqliteTold: SqliteTold = {
 export function reportShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);
 }
+
+export const reportPictureLoss = pictureLossReporter({ addBreadcrumb, captureException });
 
 export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refusal?: Error): void {
   const error = refusal ?? new Error(`A sign-in ended without an account: ${end}`);

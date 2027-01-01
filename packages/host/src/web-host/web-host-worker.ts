@@ -58,7 +58,9 @@ export interface HostWorkerTold extends Omit<PageTells, "filesChanged"> {
 export interface WorkerLaunch {
   readonly end: Endpoint;
   readonly sessionPath: string;
-  readonly onUncaught: (listener: (cause: unknown) => void) => void;
+  readonly onUncaught: (
+    listener: (cause: unknown) => { readonly pageAwaitsStart: boolean },
+  ) => void;
 }
 
 function failureOf(cause: unknown): WorkerFailure {
@@ -73,6 +75,7 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
   const pushes = new WindowPushes<typeof PAGE>();
   const early = Promise.withResolvers<EarlyAnswer | undefined>();
   let sessionTaken = false;
+  let started = false;
   let client: WebClientTag["Service"] | undefined;
   let takeStored: ((item: StoredItem) => void) | undefined;
 
@@ -186,9 +189,14 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
       );
 
       await runtime.runPromise(Effect.void);
+      started = true;
     },
   };
 
   expose(own, end);
-  onUncaught((cause) => page.failed(failureOf(cause), workerUncaughtHint()));
+  onUncaught((cause) => {
+    page.failed(failureOf(cause), workerUncaughtHint());
+
+    return { pageAwaitsStart: !started };
+  });
 }

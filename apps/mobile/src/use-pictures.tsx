@@ -47,6 +47,7 @@ import {
   readPictureAhead,
   warmPictureFile,
 } from "./picture-files.js";
+import { usePictureLost } from "./picture-lost.js";
 import { PICTURE_ORIGIN } from "./picture-origin.js";
 import { usePictureShownCount } from "./picture-shown.js";
 
@@ -261,6 +262,7 @@ export function PicturesProvider({
   const acts = useHostActs();
   const client = useQueryClient();
   const count = usePictureShownCount(kind);
+  const lost = usePictureLost(kind);
   const accountId = useAccountId();
 
   const held = useMemo<PicturesHeld>(
@@ -295,6 +297,15 @@ export function PicturesProvider({
           { cache, bytes, sourcedAt: held.sourcedAt.get(pictureId), loadedAt },
         );
       },
+      lost: (uri, media, failure) => {
+        const pictureId = held.byUri.get(uri);
+
+        lost(pictureId ?? uri, {
+          media,
+          failure,
+          renews: pictureId !== undefined && !held.renewed.has(pictureId),
+        });
+      },
       failed: (uri) => {
         const pictureId = held.byUri.get(uri);
 
@@ -315,7 +326,7 @@ export function PicturesProvider({
           );
       },
     }),
-    [acts, accountId, client, count, held],
+    [acts, accountId, client, count, held, lost],
   );
 
   return (
