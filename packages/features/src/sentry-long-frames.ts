@@ -1,3 +1,5 @@
+import { Predicate } from "effect";
+import type { ProductClientPlatform } from "./analytics/product-events.js";
 import { scrubbedUrl } from "./sentry-addresses.js";
 
 interface LongFrameScript {
@@ -10,7 +12,7 @@ interface LongFrameScript {
   readonly sourceCharPosition: number;
 }
 
-export interface LongFrame {
+interface LongFrame {
   readonly startTime: number;
   readonly duration: number;
   readonly blockingDuration: number;
@@ -37,7 +39,7 @@ const LONG_FRAME_ATTRIBUTE = {
 
 type LongFrameAttribute = (typeof LONG_FRAME_ATTRIBUTE)[keyof typeof LONG_FRAME_ATTRIBUTE];
 
-export type LongFrameAttributes = Partial<Record<LongFrameAttribute, number | string>>;
+type LongFrameAttributes = Partial<Record<LongFrameAttribute, number | string>>;
 
 const LONG_FRAMES_KEPT = 200;
 
@@ -60,10 +62,14 @@ function withoutBrackets(text: string): string {
   return kept;
 }
 
+function scriptAddress(address: string): string {
+  return scrubbedUrl(address.split(/[?#]/, 1)[0] ?? "");
+}
+
 function sentInvoker(invoker: string): string {
   const bare = withoutBrackets(invoker);
 
-  return bare.includes("://") ? scrubbedUrl(bare) : bare;
+  return bare.includes("://") ? scriptAddress(bare) : bare;
 }
 
 function longestScript(frames: readonly LongFrame[]): LongFrameScript | undefined {
@@ -105,7 +111,7 @@ function scriptAttributes(script: LongFrameScript): LongFrameAttributes {
       : { [LONG_FRAME_ATTRIBUTE.SCRIPT_FUNCTION]: script.sourceFunctionName }),
     ...(script.sourceURL === ""
       ? undefined
-      : { [LONG_FRAME_ATTRIBUTE.SCRIPT_URL]: scrubbedUrl(script.sourceURL) }),
+      : { [LONG_FRAME_ATTRIBUTE.SCRIPT_URL]: scriptAddress(script.sourceURL) }),
     ...(script.sourceCharPosition < 0
       ? undefined
       : { [LONG_FRAME_ATTRIBUTE.SCRIPT_CHAR_POSITION]: script.sourceCharPosition }),
@@ -139,12 +145,12 @@ function longFrameAttributes(
   };
 }
 
-export interface LongFrameHistory {
+interface LongFrameHistory {
   readonly add: (frames: Iterable<LongFrame>) => void;
   readonly attributesFor: (startTime: number, endTime: number) => LongFrameAttributes;
 }
 
-export function longFrameHistory(): LongFrameHistory {
+function longFrameHistory(): LongFrameHistory {
   const kept: LongFrame[] = [];
 
   return {
@@ -164,7 +170,7 @@ interface InteractionEvent {
   readonly origin: number;
 }
 
-export interface InteractionLongFrames {
+interface InteractionLongFrames {
   readonly note: (event: InteractionEvent) => void;
   readonly of: (startedAt: number) => LongFrameAttributes | undefined;
 }
@@ -189,7 +195,7 @@ function fastestOf(kept: ReadonlyMap<number, KeptInteraction>): number | undefin
   return fastest?.[0];
 }
 
-export function interactionLongFrames(history: LongFrameHistory): InteractionLongFrames {
+function interactionLongFrames(history: LongFrameHistory): InteractionLongFrames {
   const kept = new Map<number, KeptInteraction>();
 
   return {
@@ -235,4 +241,163 @@ export function interactionLongFrames(history: LongFrameHistory): InteractionLon
       return nearest?.attributes;
     },
   };
+}
+
+const LONG_ANIMATION_FRAME = "long-animation-frame";
+
+const FRAME_REPORTED_MS = 50;
+
+const SLOW_INTERACTIONS: PerformanceObserverInit & { readonly durationThreshold: number } = {
+  type: "event",
+  durationThreshold: 40,
+  buffered: true,
+};
+
+const LONG_FRAME_METRIC = {
+  DURATION: "ui.long_animation_frame.duration_ms",
+  BLOCKING: "ui.long_animation_frame.blocking_ms",
+} as const;
+
+const NO_SCRIPT = "none";
+
+const UNKNOWN_INVOKER_TYPE = "other";
+
+const INVOKER_TYPES: ReadonlySet<string> = new Set([
+  "classic-script",
+  "module-script",
+  "event-listener",
+  "user-callback",
+  "resolve-promise",
+  "reject-promise",
+]);
+
+interface LongFrameMetricOptions {
+  readonly unit: "millisecond";
+  readonly attributes: {
+    readonly "script.invoker_type": string;
+    readonly platform: ProductClientPlatform;
+  };
+}
+
+interface LongFrameMetrics {
+  readonly platform: ProductClientPlatform;
+  readonly distribution: (name: string, value: number, options: LongFrameMetricOptions) => void;
+}
+
+export interface LongFrames {
+  readonly of: (startedAt: number, endedAt: number) => LongFrameAttributes;
+  readonly ofInteraction: (startedAt: number, endedAt: number) => LongFrameAttributes;
+  readonly afterReported: (then: () => void) => void;
+}
+
+function isLongFrame(entry: PerformanceEntry): entry is PerformanceEntry & LongFrame {
+  return entry.entryType === LONG_ANIMATION_FRAME && "scripts" in entry;
+}
+
+function isInteraction(entry: PerformanceEntry): entry is PerformanceEventTiming {
+  return (
+    "interactionId" in entry && Predicate.isNumber(entry.interactionId) && entry.interactionId > 0
+  );
+}
+
+function wallOrigin(): number {
+  return Date.now() - performance.now();
+}
+
+function boundedInvokerType(script: LongFrameScript | undefined): string {
+  if (script === undefined) return NO_SCRIPT;
+
+  return INVOKER_TYPES.has(script.invokerType) ? script.invokerType : UNKNOWN_INVOKER_TYPE;
+}
+
+function measureLongFrame(frame: LongFrame, { platform, distribution }: LongFrameMetrics): void {
+  const options: LongFrameMetricOptions = {
+    unit: "millisecond",
+    attributes: {
+      "script.invoker_type": boundedInvokerType(longestScript([frame])),
+      platform,
+    },
+  };
+
+  distribution(LONG_FRAME_METRIC.DURATION, Math.round(frame.duration), options);
+  distribution(LONG_FRAME_METRIC.BLOCKING, Math.round(frame.blockingDuration), options);
+}
+
+export function observeLongFrames(metrics: LongFrameMetrics): LongFrames {
+  const history = longFrameHistory();
+  const interactions = interactionLongFrames(history);
+
+  const take = (entries: PerformanceEntryList) => {
+    const reported = entries.filter(isLongFrame);
+    history.add(reported);
+
+    for (const frame of reported) measureLongFrame(frame, metrics);
+  };
+
+  const frames = new PerformanceObserver((list) => take(list.getEntries()));
+  const caughtUp = () => take(frames.takeRecords());
+
+  const events = new PerformanceObserver((list) => {
+    const origin = wallOrigin();
+    const slow = list.getEntries().filter(isInteraction);
+
+    if (slow.length === 0) return;
+
+    setTimeout(() => {
+      caughtUp();
+
+      for (const { interactionId, startTime, duration } of slow) {
+        interactions.note({ interactionId, startTime, duration, origin });
+      }
+    }, FRAME_REPORTED_MS);
+  });
+
+  frames.observe({ type: LONG_ANIMATION_FRAME, buffered: true });
+  events.observe(SLOW_INTERACTIONS);
+
+  const of = (startedAt: number, endedAt: number) => {
+    caughtUp();
+
+    const origin = wallOrigin();
+
+    return history.attributesFor(startedAt - origin, endedAt - origin);
+  };
+
+  return {
+    of,
+    ofInteraction: (startedAt, endedAt) => interactions.of(startedAt) ?? of(startedAt, endedAt),
+    afterReported: (then) => {
+      setTimeout(then, FRAME_REPORTED_MS);
+    },
+  };
+}
+
+const INTERACTION_OP_PREFIX = "ui.interaction.";
+
+const SENTRY_OP_ATTRIBUTE = "sentry.op";
+
+interface EndedSpan {
+  readonly setAttributes: (attributes: LongFrameAttributes) => void;
+}
+
+interface EndedSpanFields {
+  readonly attributes: { readonly [SENTRY_OP_ATTRIBUTE]?: unknown };
+  readonly start_timestamp: number;
+  readonly end_timestamp?: number | undefined;
+}
+
+export function nameInteractionLongFrames(
+  longFrames: LongFrames,
+  span: EndedSpan,
+  { attributes, start_timestamp, end_timestamp }: EndedSpanFields,
+): boolean {
+  const op = attributes[SENTRY_OP_ATTRIBUTE];
+
+  if (!Predicate.isString(op) || !op.startsWith(INTERACTION_OP_PREFIX)) return false;
+
+  if (end_timestamp === undefined) return false;
+
+  span.setAttributes(longFrames.ofInteraction(start_timestamp * 1000, end_timestamp * 1000));
+
+  return true;
 }

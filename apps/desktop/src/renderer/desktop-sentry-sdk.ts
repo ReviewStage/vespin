@@ -6,12 +6,7 @@ import {
   spanWithoutAccessTokens,
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
-import {
-  interactionLongFrames,
-  type LongFrame,
-  type LongFrameAttributes,
-  longFrameHistory,
-} from "@repo/features/sentry-long-frames";
+import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
 import {
   SENTRY_PROFILING,
   sentryTracesRequest,
@@ -32,6 +27,7 @@ import {
   getTraceData,
   init,
   logger,
+  metrics,
   spanToJSON,
   startInactiveSpan,
   startNewTrace,
@@ -50,26 +46,12 @@ const BLANK_WINDOW_MECHANISM = {
 
 const PANEL_SPAN_OP = "ui.panel";
 
-const FRAME_REPORTED_MS = 50;
-
 const UNWRAPPED_CALLBACKS = {
   eventTarget: false,
   requestAnimationFrame: false,
   setInterval: false,
   setTimeout: false,
 } as const;
-
-const INTERACTION_OP_PREFIX = "ui.interaction.";
-
-const SENTRY_OP_ATTRIBUTE = "sentry.op";
-
-const LONG_ANIMATION_FRAME = "long-animation-frame";
-
-const SLOW_INTERACTIONS: PerformanceObserverInit & { readonly durationThreshold: number } = {
-  type: "event",
-  durationThreshold: 40,
-  buffered: true,
-};
 
 const PROFILE_IDLE_MS = 10_000;
 
@@ -78,71 +60,6 @@ const PROFILE_ROTATE_MS = 25_000;
 const IN_USE_EVENTS = ["pointerdown", "keydown", "wheel"] as const;
 
 const PROFILED_THREAD = { "thread.id": "0", "thread.name": "main" } as const;
-
-interface LongFrames {
-  readonly of: (startedAt: number, endedAt: number) => LongFrameAttributes;
-  readonly ofInteraction: (startedAt: number, endedAt: number) => LongFrameAttributes;
-  readonly afterReported: (then: () => void) => void;
-}
-
-function isLongFrame(entry: PerformanceEntry): entry is PerformanceEntry & LongFrame {
-  return entry.entryType === LONG_ANIMATION_FRAME && "scripts" in entry;
-}
-
-function isInteraction(entry: PerformanceEntry): entry is PerformanceEventTiming {
-  return (
-    "interactionId" in entry && Predicate.isNumber(entry.interactionId) && entry.interactionId > 0
-  );
-}
-
-function wallOrigin(): number {
-  return Date.now() - performance.now();
-}
-
-function observeLongFrames(): LongFrames {
-  const history = longFrameHistory();
-  const interactions = interactionLongFrames(history);
-
-  const frames = new PerformanceObserver((list) =>
-    history.add(list.getEntries().filter(isLongFrame)),
-  );
-
-  const caughtUp = () => history.add(frames.takeRecords().filter(isLongFrame));
-
-  const events = new PerformanceObserver((list) => {
-    const origin = wallOrigin();
-    const slow = list.getEntries().filter(isInteraction);
-
-    if (slow.length === 0) return;
-
-    setTimeout(() => {
-      caughtUp();
-
-      for (const { interactionId, startTime, duration } of slow) {
-        interactions.note({ interactionId, startTime, duration, origin });
-      }
-    }, FRAME_REPORTED_MS);
-  });
-
-  frames.observe({ type: LONG_ANIMATION_FRAME, buffered: true });
-  events.observe(SLOW_INTERACTIONS);
-
-  const of = (startedAt: number, endedAt: number) => {
-    caughtUp();
-
-    const origin = wallOrigin();
-
-    return history.attributesFor(startedAt - origin, endedAt - origin);
-  };
-
-  return {
-    of,
-    ofInteraction: (startedAt, endedAt) => interactions.of(startedAt) ?? of(startedAt, endedAt),
-    afterReported: (then) => {
-      setTimeout(then, FRAME_REPORTED_MS);
-    },
-  };
-}
 
 function profilerIdNow(): string | undefined {
   const profile = getGlobalScope().getScopeData().contexts.profile;
@@ -200,28 +117,6 @@ function profileWhileInUse(): () => string | undefined {
   return () => profilerId;
 }
 
-function followInteractionsWithLongFrames(
-  longFrames: LongFrames,
-  profilerId: () => string | undefined,
-): void {
-  getClient()?.on("spanEnd", (span) => {
-    const { attributes, start_timestamp, end_timestamp } = spanToJSON(span);
-    const op = attributes[SENTRY_OP_ATTRIBUTE];
-
-    if (!Predicate.isString(op) || !op.startsWith(INTERACTION_OP_PREFIX)) return;
-
-    if (end_timestamp === undefined) return;
-
-    span.setAttributes(longFrames.ofInteraction(start_timestamp * 1000, end_timestamp * 1000));
-
-    const profiler = profilerId();
-
-    if (profiler !== undefined) {
-      span.setAttributes({ "sentry.profiler_id": profiler, ...PROFILED_THREAD });
-    }
-  });
-}
-
 export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
   init({
     integrations: [
@@ -245,8 +140,22 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
     beforeSendSpan: withStreamedSpan(spanWithoutAccessTokens),
   });
 
-  const longFrames = observeLongFrames();
-  followInteractionsWithLongFrames(longFrames, profileWhileInUse());
+  const longFrames = observeLongFrames({
+    platform: "desktop",
+    distribution: metrics.distribution,
+  });
+
+  const profilerId = profileWhileInUse();
+
+  getClient()?.on("spanEnd", (span) => {
+    if (!nameInteractionLongFrames(longFrames, span, spanToJSON(span))) return;
+
+    const profiler = profilerId();
+
+    if (profiler !== undefined) {
+      span.setAttributes({ "sentry.profiler_id": profiler, ...PROFILED_THREAD });
+    }
+  });
 
   return {
     reportBlankWindow: (error, why) => {
