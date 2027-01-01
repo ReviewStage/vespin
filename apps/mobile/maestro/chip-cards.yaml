@@ -11,6 +11,11 @@ env:
     file: subflows/open-invite-recording.yaml
 - waitForAnimationToEnd
 - takeScreenshot: chip-cards-message
+- swipe:
+    start: "50%, 55%"
+    end: "50%, 68%"
+    duration: 900
+- waitForAnimationToEnd
 - longPressOn:
     text: ".*walked the invite flow.*"
     point: "10%, 10%"
