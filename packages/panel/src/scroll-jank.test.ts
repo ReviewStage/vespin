@@ -78,6 +78,21 @@ test("a scroll burst reports the share of frames it dropped, and no frame runs a
   expect(frames.size).toBe(0);
 });
 
+test("the same block reads the same on a 60 Hz and a 120 Hz display", () => {
+  const distribution = observed();
+  const box = scroller(SCROLL_SURFACE.TRANSCRIPT);
+
+  for (const frameMs of [FRAME_MS, FRAME_MS / 2]) {
+    for (let spent = 0; spent <= 480; spent += frameMs) drawFrame(frameMs, box);
+    drawFrame(FRAME_MS * 12, box);
+    rest();
+  }
+
+  const [at60, at120] = distribution.mock.calls.map(([, ratio]) => ratio);
+  expect(at60).toBeGreaterThan(0.2);
+  expect(at120).toBeCloseTo(at60, 2);
+});
+
 test("surfaces that scroll together are each measured on their own", () => {
   const distribution = observed();
   const transcript = scroller(SCROLL_SURFACE.TRANSCRIPT);

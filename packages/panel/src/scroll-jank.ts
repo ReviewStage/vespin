@@ -41,9 +41,9 @@ interface Burst {
   scrolled: boolean;
   lastFrameAt: number | undefined;
   lastScrollAt: number;
-  drawn: number;
+  elapsedMs: number;
   dropped: number;
-  drawnSinceScroll: number;
+  elapsedMsSinceScroll: number;
   droppedSinceScroll: number;
 }
 
@@ -59,8 +59,9 @@ function surfaceOf(target: EventTarget | null): ScrollSurface | undefined {
 
 function takeFrame(burst: Burst, at: number): void {
   if (burst.lastFrameAt !== undefined) {
-    burst.drawnSinceScroll += 1;
-    burst.droppedSinceScroll += droppedIn(at - burst.lastFrameAt);
+    const gapMs = at - burst.lastFrameAt;
+    burst.elapsedMsSinceScroll += gapMs;
+    burst.droppedSinceScroll += droppedIn(gapMs);
   }
 
   burst.lastFrameAt = at;
@@ -68,9 +69,9 @@ function takeFrame(burst: Burst, at: number): void {
   if (!burst.scrolled) return;
   burst.scrolled = false;
   burst.lastScrollAt = at;
-  burst.drawn += burst.drawnSinceScroll;
+  burst.elapsedMs += burst.elapsedMsSinceScroll;
   burst.dropped += burst.droppedSinceScroll;
-  burst.drawnSinceScroll = 0;
+  burst.elapsedMsSinceScroll = 0;
   burst.droppedSinceScroll = 0;
 }
 
@@ -78,9 +79,11 @@ export function observeScrollJank({ platform, distribution }: ScrollJankMetrics)
   const bursts = new Map<ScrollSurface, Burst>();
   let frame: number | undefined;
 
-  const report = (surface: ScrollSurface, { drawn, dropped }: Burst) => {
-    if (drawn + dropped < BURST_FRAMES_MIN) return;
-    const ratio = Math.round((dropped / (drawn + dropped)) * 1_000) / 1_000;
+  const report = (surface: ScrollSurface, { elapsedMs, dropped }: Burst) => {
+    const due = elapsedMs / FRAME_BUDGET_MS;
+
+    if (Math.round(due) < BURST_FRAMES_MIN) return;
+    const ratio = Math.round((dropped / due) * 1_000) / 1_000;
     distribution(SCROLL_JANK_METRIC, ratio, {
       unit: "ratio",
       attributes: { "scroll.surface": surface, platform },
@@ -110,9 +113,9 @@ export function observeScrollJank({ platform, distribution }: ScrollJankMetrics)
         scrolled: true,
         lastFrameAt: undefined,
         lastScrollAt: 0,
-        drawn: 0,
+        elapsedMs: 0,
         dropped: 0,
-        drawnSinceScroll: 0,
+        elapsedMsSinceScroll: 0,
         droppedSinceScroll: 0,
       });
     } else {

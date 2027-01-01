@@ -135,9 +135,9 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
 
       const update = service.snapshot();
 
-      void dependencies.beforeRestart().finally(async () => {
-        await updater.handingOff();
+      const handedOff = dependencies.beforeRestart().finally(() => updater.handingOff());
 
+      void handedOff.finally(() => {
         if (mode !== INSTALL_MODE.IDLE) {
           engine.quitAndInstall(mode);
 
