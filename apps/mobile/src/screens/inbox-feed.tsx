@@ -103,6 +103,7 @@ import {
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ASK_GLYPH,
+  type ChatAskMedia,
   type ChatCardPicture,
   chatAnswerParts,
   chatCardPictures,
@@ -1030,8 +1031,7 @@ interface ChatCardAnswer {
   readonly settles: FeedCardMessage["settles"];
 }
 
-interface ChatCardAskMedia {
-  readonly doors: OptionMediaDoors;
+interface ChatCardAskMedia extends ChatAskMedia {
   readonly scope: (drawn: ReactNode) => ReactNode;
 }
 
@@ -1042,10 +1042,10 @@ interface ChatShownAnswer {
   readonly settles: FeedCardMessage["settles"];
 }
 
-function chatCardAnswer(
+export function chatCardAnswer(
   shown: ChatShownAnswer,
   links: RowMessageLinks,
-  media: (itemId: string) => ChatCardAskMedia,
+  media: (itemId: string) => ChatAskMedia,
 ): ChatCardAnswer {
   const { answer, settles } = shown;
 
@@ -1058,7 +1058,7 @@ function chatCardAnswer(
     parts: {
       ...parts,
       answered:
-        held === undefined || parts.answered === undefined
+        held?.scope === undefined || parts.answered === undefined
           ? parts.answered
           : held.scope(parts.answered),
     },

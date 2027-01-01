@@ -612,9 +612,9 @@ tags: [inbox]
     env:
       LINK: "vespin://inbox/catch-up?item=81e2a425-6d9f-4ab7-92df-00000000004d"
 - extendedWaitUntil:
-    visible: "2 earlier messages"
+    visible: "3 earlier messages"
     timeout: 30000
-- tapOn: "2 earlier messages"
+- tapOn: "3 earlier messages"
 - extendedWaitUntil:
     visible: "The digest's layout is ready.*"
     timeout: 10000
@@ -625,4 +625,15 @@ tags: [inbox]
     direction: UP
     timeout: 10000
 - assertVisible: "The layout today"
+- assertVisible: ".*replaced this with a newer question.*"
 - takeScreenshot: catch-up-replaced-ask-pictures
+- scrollUntilVisible:
+    element: "Two subject lines fit the digest.*"
+    direction: UP
+    timeout: 10000
+- assertNotVisible: "Your week in Acme"
+- tapOn: "2 options, none picked"
+- extendedWaitUntil:
+    visible: "Your week in Acme"
+    timeout: 10000
+- takeScreenshot: catch-up-resolved-ask-unfolded

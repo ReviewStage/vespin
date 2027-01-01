@@ -1427,7 +1427,12 @@ const AGENT_INBOXES = {
 
 const DIGEST_SENDER = { ROOT: "5f1c8a3d", ASK: "5f1c8a44" } as const;
 
-const DIGEST_REVIEWS = { ROOT: "6a2d9b10", REPLACED: "6a2d9b11", ASK: "6a2d9b12" } as const;
+const DIGEST_REVIEWS = {
+  ROOT: "6a2d9b10",
+  RESOLVED: "6a2d9b13",
+  REPLACED: "6a2d9b11",
+  ASK: "6a2d9b12",
+} as const;
 
 const DIGEST_LAYOUT = {
   ITEM: fixtureId(76),
@@ -1436,11 +1441,17 @@ const DIGEST_LAYOUT = {
 } as const;
 
 const DIGEST_REVIEWS_WORDS = {
+  RESOLVED: "Two subject lines fit the digest. Which one?",
   REPLACED: "The digest's layout is ready. Merge it?",
   ASK: "The digest's schedule is ready too, so here are both. Which go out?",
 } as const;
 
-const DIGEST_REVIEWS_AGO = { ROOT: 12 * HOUR, REPLACED: 11.5 * HOUR, ASK: 11 * HOUR } as const;
+const DIGEST_REVIEWS_AGO = {
+  ROOT: 12 * HOUR,
+  RESOLVED: 11.8 * HOUR,
+  REPLACED: 11.5 * HOUR,
+  ASK: 11 * HOUR,
+} as const;
 
 const SETTLED_AFTER_REPLACING = 400;
 
@@ -1570,6 +1581,25 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
       ),
     ],
     { chatThread: DIGEST_SENDER.ROOT },
+  ),
+  item(
+    78,
+    AGENT.MANAGER,
+    DIGEST_REVIEWS.RESOLVED,
+    "Which subject line for the digest?",
+    [
+      agentSaid(780, DIGEST_REVIEWS_AGO.RESOLVED, DIGEST_REVIEWS_WORDS.RESOLVED, {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Your week in Acme" }, { label: "What shipped this week" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+      }),
+    ],
+    {
+      status: INBOX_STATUS.CLOSED,
+      closedBy: DEAN,
+      settledAt: LANDED - 11.6 * HOUR,
+      chatThread: DIGEST_REVIEWS.ROOT,
+    },
   ),
   item(
     76,
@@ -4521,6 +4551,11 @@ const DIGEST_REVIEWS_MESSAGES: readonly ManagerThreadMessage[] = [
     by: DEAN,
     ago: DIGEST_REVIEWS_AGO.ROOT,
     text: "Send me the digest's pull requests as they come ready.",
+  },
+  {
+    id: DIGEST_REVIEWS.RESOLVED,
+    ago: DIGEST_REVIEWS_AGO.RESOLVED,
+    text: DIGEST_REVIEWS_WORDS.RESOLVED,
   },
   {
     id: DIGEST_REVIEWS.REPLACED,
