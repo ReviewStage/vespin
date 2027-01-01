@@ -667,6 +667,47 @@ test("a network transition travels its closed kind, types, rungs, and build, nev
   }
 });
 
+test("changes refused after an offline spell travel as a rung, a listed network, and where, never what was written or on which network", () => {
+  const refused = {
+    name: PRODUCT_EVENT.WRITE_OFFLINE_REFUSED,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.REFUSED_WRITES]: 2,
+      [PRODUCT_EVENT_PROPERTY.NETWORK_TYPE]: PRODUCT_NETWORK_TYPE.WIFI,
+      [PRODUCT_EVENT_PROPERTY.INTERNET_REACHABLE]: false,
+      [PRODUCT_EVENT_PROPERTY.SCREEN]: "/tasks/[id]",
+      [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.TASK,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+    },
+  };
+
+  const personal = {
+    taskId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    change: "Rename to Acme launch",
+    ssid: "Home Network",
+    ipAddress: "192.0.2.14",
+    carrier: "Example Mobile",
+  };
+
+  assert.deepEqual(
+    productEventFromWire({ ...refused, properties: { ...refused.properties, ...personal } }),
+    refused,
+  );
+
+  for (const unlisted of [
+    { [PRODUCT_EVENT_PROPERTY.REFUSED_WRITES]: 3 },
+    { [PRODUCT_EVENT_PROPERTY.NETWORK_TYPE]: personal.ssid },
+    { [PRODUCT_EVENT_PROPERTY.INTERNET_REACHABLE]: personal.ipAddress },
+    { [PRODUCT_EVENT_PROPERTY.SCREEN]: personal.change },
+    { [PRODUCT_EVENT_PROPERTY.SURFACE]: personal.change },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...refused, properties: { ...refused.properties, ...unlisted } }),
+      undefined,
+    );
+  }
+});
+
 test("a sync outage travels as rungs and a catch-up fallback as a listed reason, and nothing else travels with them", () => {
   const disconnect = { name: PRODUCT_EVENT.SYNC_DISCONNECT, at: AT, properties: {} };
 

@@ -28,6 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { reportShownFailure } from "./failure-reports.js";
 import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
+import { countOfflineRefused } from "./offline-refused-count.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
 import { clearShakeUndo } from "./shake-undo/shake-undo.js";
 import type { WriteSubject, WriteSubjectKind } from "./write-subject.js";
@@ -85,6 +86,8 @@ export function useOfflineNotice(): void {
     if (mark === undefined || !OFFLINE_MARKS.has(mark)) offlineAlert.reset();
   }, [mark, accountId]);
   useEffect(() => {
+    countOfflineRefused(refused);
+
     if (refused === 0) return;
     buzz(BUZZ.ERROR);
     alertFailure({ message: offlineRefusedWords(refused) });
