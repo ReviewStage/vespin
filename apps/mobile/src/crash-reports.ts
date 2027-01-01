@@ -30,7 +30,6 @@ import {
   expoRouterIntegration,
   extendAppStart,
   finishExtendedAppStart,
-  flush,
   getActiveSpan,
   getClient,
   getCurrentScope,
@@ -501,7 +500,11 @@ export const crashReportsErrorReporting: Layer.Layer<never> = Layer.mergeAll(
 );
 
 export const settledPushReports = settledPushTelemetry(
-  { getCurrentScope, metrics, flush },
+  {
+    getCurrentScope,
+    metrics,
+    flush: (timeout) => getClient()?.flush(timeout) ?? Promise.resolve(true),
+  },
   APP_BUILD,
 );
 

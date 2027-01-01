@@ -16,7 +16,7 @@ export const SETTLED_PUSH_FAILURE = {
   DISMISS: "dismiss",
 } as const;
 
-export type SettledPushFailure = (typeof SETTLED_PUSH_FAILURE)[keyof typeof SETTLED_PUSH_FAILURE];
+type SettledPushFailure = (typeof SETTLED_PUSH_FAILURE)[keyof typeof SETTLED_PUSH_FAILURE];
 
 const FAILURE_LINE = {
   [SETTLED_PUSH_FAILURE.REGISTER]: "Failed to register the settled push task.",
@@ -28,6 +28,10 @@ const FAILURE_LINE = {
 } as const satisfies { readonly [Failure in SettledPushFailure]: string };
 
 const DURATION_METRIC = "ios.settled_push.duration";
+
+const HANDOFF_TIMEOUT_MS = 200;
+
+const REPORT_REFUSED_LINE = "Failed to report on the settled push task.";
 
 const MECHANISM = { type: "auto.ios.settled_push", handled: true } as const;
 
@@ -58,12 +62,12 @@ export interface SettledPushSentry<Scope extends SettledPushScope<Scope>> {
       },
     ) => void;
   };
-  readonly flush: () => PromiseLike<boolean>;
+  readonly flush: (timeout: number) => PromiseLike<boolean>;
 }
 
 export interface SettledPushTelemetry {
   readonly failed: (failure: SettledPushFailure, cause: unknown) => void;
-  readonly finished: (outcome: SettledPushOutcome, durationMs: number) => void;
+  readonly finished: (outcome: SettledPushOutcome, durationMs: number) => Promise<void>;
 }
 
 function scopeWithoutAccountOrConsole<Scope extends SettledPushScope<Scope>>(
@@ -77,14 +81,6 @@ function scopeWithoutAccountOrConsole<Scope extends SettledPushScope<Scope>>(
   return scope;
 }
 
-function withoutThrowing(send: () => void): void {
-  try {
-    send();
-  } catch (error) {
-    console.error("Failed to report on the settled push task.", error);
-  }
-}
-
 export function settledPushTelemetry<Scope extends SettledPushScope<Scope>>(
   sentry: SettledPushSentry<Scope>,
   appBuild: { readonly app_build: string } | undefined,
@@ -92,25 +88,29 @@ export function settledPushTelemetry<Scope extends SettledPushScope<Scope>>(
   return {
     failed: (failure, cause) => {
       console.error(FAILURE_LINE[failure], cause);
-      withoutThrowing(() => {
+
+      try {
         const scope = scopeWithoutAccountOrConsole(sentry);
 
         scope.setTags({ settled_push_failure: failure, ...appBuild });
         scope.setFingerprint(["ios.settled_push", failure]);
         scope.captureException(new Error(FAILURE_LINE[failure]), { mechanism: MECHANISM });
-      });
+      } catch (refusal) {
+        console.error(REPORT_REFUSED_LINE, refusal);
+      }
     },
-    finished: (outcome, durationMs) =>
-      withoutThrowing(() => {
+    finished: async (outcome, durationMs) => {
+      try {
         sentry.metrics.distribution(DURATION_METRIC, durationMs, {
           unit: "millisecond",
           attributes: { outcome, ...appBuild },
           scope: scopeWithoutAccountOrConsole(sentry),
         });
-        sentry.flush().then(undefined, (cause: unknown) => {
-          console.error("Failed to flush the settled push task's metric.", cause);
-        });
-      }),
+        await sentry.flush(HANDOFF_TIMEOUT_MS);
+      } catch (refusal) {
+        console.error(REPORT_REFUSED_LINE, refusal);
+      }
+    },
   };
 }
 
@@ -191,7 +191,7 @@ export async function handleSettledPush(
   const startedAt = seams.now();
   const outcome = await handled(push, seams);
 
-  seams.telemetry.finished(outcome, seams.now() - startedAt);
+  await seams.telemetry.finished(outcome, seams.now() - startedAt);
 
   return outcome;
 }

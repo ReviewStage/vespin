@@ -41,11 +41,14 @@ function startSentry(): void {
 
   Sentry.setCurrentClient(client);
   client.init();
+  client.addEventProcessor(async (event) => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    return event;
+  });
 }
 
-async function sentOf(type: string): Promise<unknown[]> {
-  await Sentry.flush();
-
+function sentOf(type: string): unknown[] {
   return sent.flatMap(([header, body]) =>
     JSON.stringify(header).includes(`"type":"${type}"`) ? [body] : [],
   );
@@ -93,7 +96,7 @@ it.each([
 ])("%s is timed under its outcome, with no error", async (_name, push, outcome) => {
   expect(await handleSettledPush(push, seams())).toBe(outcome);
 
-  const [metric, ...others] = await sentOf("trace_metric");
+  const [metric, ...others] = sentOf("trace_metric");
 
   expect(others).toEqual([]);
   expect(metric).toMatchObject({
@@ -107,7 +110,7 @@ it.each([
       },
     ],
   });
-  expect(await sentOf("event")).toEqual([]);
+  expect(sentOf("event")).toEqual([]);
   expect(JSON.stringify(sent)).not.toContain(SECRET);
 });
 
@@ -139,14 +142,14 @@ it.each([
 ])("a %s failure reaches Sentry naming only its kind", async (failure, push, changed, outcome) => {
   expect(await handleSettledPush(push, seams(changed))).toBe(outcome);
 
-  const [event, ...others] = await sentOf("event");
+  const [event, ...others] = sentOf("event");
 
   expect(others).toEqual([]);
   expect(event).toMatchObject({
     tags: { settled_push_failure: failure, app_build: "512" },
     fingerprint: ["ios.settled_push", failure],
   });
-  expect(await sentOf("trace_metric")).toMatchObject([
+  expect(sentOf("trace_metric")).toMatchObject([
     { items: [{ value: TOOK_MS, attributes: { outcome: { value: outcome } } }] },
   ]);
   expect(JSON.stringify(sent)).not.toContain(SECRET);
