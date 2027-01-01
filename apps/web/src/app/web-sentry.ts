@@ -9,7 +9,7 @@ import {
 import type { ShownFailureReporter } from "@repo/panel/failure-report";
 import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
-import type { SendTracer } from "@repo/panel/send-traces";
+import { earlySendTracer, type SendTracer } from "@repo/panel/send-traces";
 import { IDLE_TIMEOUT_MS, whenIdle } from "@repo/panel/use-when-idle";
 import { Layer } from "effect";
 import { webDeployment } from "../web-deployment";
@@ -179,8 +179,11 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
 
   return {
     reportBlankTab: (error) => sayFailure((sentry) => sentry.reportBlankTab(error)),
-    traceSend: (name, send) =>
-      standing === undefined ? send(undefined) : standing.traceSend(name, send),
+    traceSend: (name, send) => {
+      if (!build.dsn) return send(undefined);
+
+      return (standing?.traceSend ?? earlySendTracer)(name, send);
+    },
     recordSpan: (span) => {
       say((sentry) => sentry.recordSpan(span));
     },

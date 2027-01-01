@@ -192,9 +192,10 @@ test("Sentry starts only once the tab is idle, and sends what was reported befor
     attributes: recorded,
   });
   expect(sentry.reportShownFailure(UNREAD_TRANSCRIPT)).toBeUndefined();
-  expect(
-    await sentry.traceSend(SENTRY_SEND_SPAN.AGENT_SEND, async (trace) => trace),
-  ).toBeUndefined();
+  const early = () => sentry.traceSend(SENTRY_SEND_SPAN.AGENT_SEND, async (trace) => trace);
+  const first = await early();
+  expect(first).toEqual({ sentryTrace: expect.stringMatching(/^[0-9a-f]{32}-[0-9a-f]{16}-1$/) });
+  expect(await early()).not.toEqual(first);
 
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(getClient()).toBe(earlierClient);
@@ -318,4 +319,42 @@ test("nothing that fails as the page goes is reported, nor once a restored page 
 
   await getClient()?.flush();
   expect(sent).toEqual(["open"]);
+});
+
+test("a tab with no Sentry project sends no trace", async () => {
+  const sentry = startWebSentry({ ...BUILD, dsn: "" });
+
+  expect(
+    await sentry.traceSend(SENTRY_SEND_SPAN.AGENT_SEND, async (trace) => trace),
+  ).toBeUndefined();
+});
+
+test("only Vespin's API is sent trace headers", async () => {
+  await vi.waitFor(() => expect(getClient()).toBeDefined());
+  const sent = new Map<string, boolean>();
+  const asked = new WeakMap<XMLHttpRequest, string>();
+
+  const headerSet = vi
+    .spyOn(XMLHttpRequest.prototype, "setRequestHeader")
+    .mockImplementation(function (this: XMLHttpRequest, name) {
+      if (name === "sentry-trace") sent.set(asked.get(this) ?? "", true);
+    });
+
+  const asks = (url: string) => {
+    const request = new XMLHttpRequest();
+    asked.set(request, url);
+    sent.set(url, false);
+    request.open("GET", url);
+    request.send();
+    request.abort();
+  };
+
+  const api = `${location.origin}/api/tasks`;
+  const proxied = `${location.origin}/k7x2/e`;
+  const thirdParty = `https://third-party.test/?from=${location.origin}/api/`;
+
+  for (const url of [api, proxied, thirdParty]) asks(url);
+  headerSet.mockRestore();
+
+  expect(Object.fromEntries(sent)).toEqual({ [api]: true, [proxied]: false, [thirdParty]: false });
 });
