@@ -23,6 +23,7 @@ import {
   type SurfaceOpenTiming,
   useSurfaceOpenSpan,
 } from "./surface-open-span.js";
+import { keepTapEnd } from "./taps.js";
 import { taskOpenTiming } from "./tasks/task-open.js";
 import { testAppState, underHost } from "./testing/host-data.js";
 
@@ -168,6 +169,7 @@ it.each<{ readonly applied: readonly SyncSwitch[]; readonly switched: boolean }>
     });
 
     await screen.show({ ...shown, draw: DRAW });
+    await screen.leave();
 
     expect(screen.spans.map((open) => open[SURFACE_OPEN_ATTRIBUTE.SWITCH])).toEqual([switched]);
   },
@@ -251,8 +253,53 @@ it("never counts content as painted before the push that shows it", async () => 
   await screen.push();
 
   expect(screen.marks()).toMatchObject([{ push_ms: 25, content_ms: 25 }]);
-  expect(screen.spans).toHaveLength(1);
-  expect(screen.spans[0]).not.toHaveProperty([SURFACE_OPEN_ATTRIBUTE.CONTENT_MS]);
+  expect(screen.spans).toMatchObject([
+    { [SURFACE_OPEN_ATTRIBUTE.PUSH_MS]: 25, [SURFACE_OPEN_ATTRIBUTE.CONTENT_MS]: 25 },
+  ]);
+  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.OK, ms: 0 }]);
+});
+
+it.each(["blur", "leave", "cap"] as const)(
+  "times an open that no push showed from the commit it stood at, once it ends by %s",
+  async (way) => {
+    const screen = screenOn();
+    notePick();
+    vi.advanceTimersByTime(10);
+    await screen.show({ of: "a", kind: SURFACE_KIND.THREAD, held: HELD, draw: DRAW });
+    vi.advanceTimersByTime(40);
+    await screen.draws();
+
+    expect(screen.spans).toEqual([]);
+
+    vi.advanceTimersByTime(way === "cap" ? 30_000 : 5_000);
+
+    if (way !== "cap") await screen[way]();
+    await screen.push();
+    await screen.leave();
+
+    expect(screen.spans).toMatchObject([
+      { [SURFACE_OPEN_ATTRIBUTE.PUSH_MS]: 10, [SURFACE_OPEN_ATTRIBUTE.CONTENT_MS]: 50 },
+    ]);
+    expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.OK, ms: 50 }]);
+  },
+);
+
+it.each([
+  { touch: "just before it", age: 30, led: true },
+  { touch: "over a second before it", age: 1_001, led: false },
+])("starts an open no row pick led at a touch only $touch", async ({ age, led }) => {
+  const touchedAt = performance.now();
+  vi.advanceTimersByTime(age);
+  const screen = screenOn();
+  await screen.show({ of: "a", kind: SURFACE_KIND.TASK, held: HELD, draw: DRAW });
+  await screen.draws();
+  keepTapEnd(touchedAt);
+  vi.advanceTimersByTime(20);
+  await screen.push();
+
+  expect(screen.ends).toEqual([{ status: SURFACE_OPEN_STATUS.OK, ms: led ? age : 0 }]);
+  expect(screen.spans[0]?.[SURFACE_OPEN_ATTRIBUTE.PUSH_MS]).toBe(led ? age + 20 : undefined);
+  expect(screen.spans[0]?.[SURFACE_OPEN_ATTRIBUTE.CONTENT_MS]).toBe(led ? age + 20 : undefined);
 });
 
 it.each([
@@ -425,6 +472,7 @@ it("never times a row that lands after an open ended on an up-to-date empty scre
   await screen.draws();
   vi.advanceTimersByTime(5_000);
   await screen.show({ ...shown, draw: { newest: true, rows: 1 } });
+  await screen.leave();
 
   expect(screen.spans).toHaveLength(1);
   expect(screen.marks()).toMatchObject([{ content_ms: undefined }]);
