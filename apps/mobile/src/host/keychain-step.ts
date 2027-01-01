@@ -16,7 +16,7 @@ const THROWN = "thrown";
 
 const MODULE_CODE = /^ERR_[A-Z_]{1,60}$/;
 
-function moduleCode(cause: unknown): string {
+export function moduleCode(cause: unknown): string {
   return Predicate.hasProperty(cause, "code") &&
     Predicate.isString(cause.code) &&
     MODULE_CODE.test(cause.code)

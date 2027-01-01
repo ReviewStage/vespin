@@ -20,6 +20,7 @@ import {
   Stream,
   Struct,
 } from "effect";
+import { DELIVERY_PHASE, deliveryTimed, deliveryTimedEffect } from "./delivery-phase.js";
 import {
   EVERY_SCOPE,
   INVALIDATION_SOURCE,
@@ -54,6 +55,7 @@ import {
   type SyncedCollection,
   syncedCollection,
 } from "./synced-collection.js";
+import type { SyncTelemetrySink } from "./telemetry.js";
 
 export { QUEUE_BOUND, ROW_GONE } from "./optimistic-outbox.js";
 
@@ -1520,6 +1522,7 @@ function stood<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   read: PoolRead<Row, Change>,
   store: RowsStore | undefined,
+  telemetry: SyncTelemetrySink,
 ): Effect.Effect<HeldRows<Row, Change>, never, Scope.Scope> {
   const release = (holding: Holding<Row, Change>) =>
     Effect.sync(() => {
@@ -1635,25 +1638,31 @@ function stood<Row extends object, Change>(
 
           return Effect.andThen(
             restored,
-            Effect.uninterruptibleMask((restore) =>
-              Effect.suspend(() => {
-                const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
-                const taken = gone === undefined ? newer(rows, keyed, at) : keyed;
-                const laying = gone === undefined ? laidAhead(rows, taken, at) : Effect.succeed([]);
+            deliveryTimedEffect(
+              telemetry,
+              DELIVERY_PHASE.POOL_LAND,
+              Effect.uninterruptibleMask((restore) =>
+                Effect.suspend(() => {
+                  const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
+                  const taken = gone === undefined ? newer(rows, keyed, at) : keyed;
 
-                return Effect.flatMap(laying, (laid) =>
-                  Effect.suspend(() => {
-                    const settled = laid.length === 0 ? taken : stillTaken(rows, taken, at);
-                    const drawn = committed(keyed, settled, laid);
+                  const laying =
+                    gone === undefined ? laidAhead(rows, taken, at) : Effect.succeed([]);
 
-                    if (rowsStore === undefined || keptRead === undefined || rows.synced.kept)
-                      return restore(drawn);
-                    const answer = reported(rows, holding, keptRead, how);
+                  return Effect.flatMap(laying, (laid) =>
+                    Effect.suspend(() => {
+                      const settled = laid.length === 0 ? taken : stillTaken(rows, taken, at);
+                      const drawn = committed(keyed, settled, laid);
 
-                    return Effect.andThen(rowsStore.answered(answer), drawn);
-                  }),
-                );
-              }),
+                      if (rowsStore === undefined || keptRead === undefined || rows.synced.kept)
+                        return restore(drawn);
+                      const answer = reported(rows, holding, keptRead, how);
+
+                      return Effect.andThen(rowsStore.answered(answer), drawn);
+                    }),
+                  );
+                }),
+              ),
             ),
           );
         },
@@ -2223,7 +2232,9 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     return {
       stand: (kind, read) =>
-        Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
+        Effect.flatMap(rowsOf(kind), (rows) =>
+          stood(rows, read, options?.store?.rows, queue.telemetry),
+        ),
       write: (declaration, input) =>
         Effect.flatMap(rowsOf(declaration.kind), (rows) =>
           Effect.suspend(() => {
@@ -2288,7 +2299,8 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
         if (rows === undefined || rowsNow === undefined) return undefined;
         // SAFETY: a kind's table holds the rows its own collection wrote, at the version the read names.
-        const found = rowsNow(stored, window) as readonly Row[] | undefined;
+        const read = () => rowsNow(stored, window) as readonly Row[] | undefined;
+        const found = deliveryTimed(queue.telemetry, DELIVERY_PHASE.READ_NOW, read);
 
         return found === undefined ? undefined : windowOver(rows.synced, found, window);
       },

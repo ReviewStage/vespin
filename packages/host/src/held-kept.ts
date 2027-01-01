@@ -1,4 +1,11 @@
-import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
+import {
+  DELIVERY_PHASE,
+  deliveryTimed,
+  type Ephemeral,
+  ephemeral,
+  NOT_KEPT,
+  SyncTelemetry,
+} from "@repo/sync";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { inTransaction, type LocalDatabaseConnection } from "./local-database.js";
@@ -232,11 +239,17 @@ export function accountHeldKept(sql: AccountSql): HeldKeptStore {
 
       if (readNow === undefined) return queued;
 
-      const now = tried(() => {
-        const rows = isBeingWritten(name) ? undefined : readNow(HELD_READ_AT, params);
+      const now = Effect.flatMap(SyncTelemetry, (telemetry) =>
+        tried(() => {
+          const rows = isBeingWritten(name)
+            ? undefined
+            : deliveryTimed(telemetry, DELIVERY_PHASE.READ_NOW, () =>
+                readNow(HELD_READ_AT, params),
+              );
 
-        return rows === undefined ? undefined : { json: decodeKeptRows(rows)[0]?.json };
-      }, undefined);
+          return rows === undefined ? undefined : { json: decodeKeptRows(rows)[0]?.json };
+        }, undefined),
+      );
 
       return Effect.flatMap(now, (found) =>
         found === undefined ? queued : Effect.succeed(found.json),

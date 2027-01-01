@@ -1,4 +1,4 @@
-import { createORPCClient } from "@orpc/client";
+import { type ClientLink, createORPCClient } from "@orpc/client";
 import { type AccountRenewalWindow, type AuthSession, authSessionConsent } from "@repo/credentials";
 import { SHARE_TOKEN_LIFETIME_MS } from "@repo/credentials/vault-tokens";
 import { GITHUB_INSTALL_LANDING } from "@repo/features";
@@ -140,6 +140,7 @@ export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
 ) {}
 
 export interface DeviceSeams {
+  readonly appBuild?: string | undefined;
   readonly captureEvent?: (event: ProductEvent) => void;
   readonly launchedIn?: ProductLaunchedIn;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
@@ -161,9 +162,14 @@ export interface DeviceSeams {
   readonly keepLine?: (message: string) => void;
 }
 
+type ActLink = ClientLink<Record<never, never>>;
+
+type WatchActs = (link: ActLink) => ActLink;
+
 export interface MobileHostOptions {
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
   readonly watchServiceCalls?: WatchServiceCalls | undefined;
+  readonly watchActs?: WatchActs | undefined;
   readonly watchGate?: WatchGate | undefined;
   readonly firstDrawn?: Effect.Effect<void> | undefined;
   readonly fork: (effect: Effect.Effect<void>) => void;
@@ -222,6 +228,7 @@ function seamLayers(options: MobileHostOptions) {
     Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
     Layer.succeed(AppIdentity, {
       appVersion,
+      appBuild: device.appBuild,
       packaged: true,
       platform: PRODUCT_PLATFORM.IOS,
       deviceZone: device.deviceZone,
@@ -308,6 +315,7 @@ const servedActPort = (
   shells: Pick<OperatorClient["host"], "terminalList" | "terminalResume">,
   services: Context.Context<never>,
   http: HttpClient.HttpClient,
+  watchActs: WatchActs = (link) => link,
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -324,7 +332,7 @@ const servedActPort = (
         }),
       });
       channel.port2.start();
-      const link = sameProcessLink(channel.port1);
+      const link = watchActs(sameProcessLink(channel.port1));
       channel.port1.start();
 
       return { channel, acts: createORPCClient<ActPortClient>(link) };
@@ -526,6 +534,7 @@ const composedMobile = (options: MobileHostOptions) =>
         operator.host,
         services,
         yield* HttpClient.HttpClient,
+        options.watchActs,
       );
 
       return {

@@ -47,7 +47,7 @@ import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
 import { useOtaStepCount } from "../../ota-step-count.js";
 import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
-import { useResumeLoadCount } from "../../resume-load.js";
+import { useResumeLoadCount, useResumeTrace } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { SessionReplayKeeper } from "../../session-replay.js";
@@ -140,6 +140,7 @@ function RootKept({
   useAppNotReadyCount(signedIn && !updateNeeded);
   useLaunchLoadCount();
   useResumeLoadCount();
+  useResumeTrace();
   useSteadyLoadCount();
   useInputLagCount();
   useFootprintCount();

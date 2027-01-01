@@ -12,6 +12,7 @@ import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tracedServiceRequests } from "@repo/features/sentry-requests";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
 import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import { settledPushTelemetry } from "@repo/features/settled-push-task";
 import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import type { SignInFailure } from "@repo/features/words";
@@ -19,8 +20,9 @@ import { sentryReportingEnabled } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
-import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
+import { sentryTelemetry, sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import { SqliteReports } from "@repo/host/storage-telemetry";
+import type { SyncTelemetrySink } from "@repo/sync";
 import {
   addBreadcrumb,
   addIntegration,
@@ -66,11 +68,13 @@ import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import { sqliteReporting } from "./host/sqlite-reports.js";
 import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
-import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
+import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
+import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
@@ -90,6 +94,7 @@ const MECHANISM = {
   SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
   PUSH: { type: "auto.ios.push_device", handled: true },
+  NOTIFICATION_PERMISSION: { type: "auto.ios.notification_permission", handled: true },
   KEYCHAIN: { type: "auto.ios.keychain", handled: true },
 } as const;
 
@@ -117,7 +122,23 @@ const LAUNCH_PHASE_OP = "app.start.phase";
 
 const SURFACE_OPEN_OP = "ui.surface";
 
+const RESUME = { op: "app.resume", name: "Foreground resume" } as const;
+
+const RESUME_ACTIVE = { op: "app.resume.phase", name: "active" } as const;
+
+const RESUME_ATTRIBUTE = {
+  OUTCOME: "resume.outcome",
+  AWAY_SECONDS: "resume.away_seconds",
+  SCREEN: "resume.screen",
+  SURFACE: "resume.surface",
+} as const;
+
 const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
+
+const RESUME_STATUS = {
+  [RESUME_OUTCOME.BACKGROUNDED]: SURFACE_OPEN_STATUS.CANCELED,
+  [RESUME_OUTCOME.TIMED_OUT]: SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED,
+} as const;
 
 const LAUNCH_LONG_TASK = {
   op: "app.start.long_task",
@@ -352,6 +373,38 @@ export function recordSurfaceOpen(
   span.end(endedAt / 1000);
 }
 
+export function recordResume({
+  startedAt,
+  activeAt,
+  endedAt,
+  outcome,
+  awaySeconds,
+  place,
+}: ResumeEnd): void {
+  const span = startInactiveSpan({
+    ...RESUME,
+    startTime: startedAt / 1000,
+    parentSpan: null,
+    forceTransaction: true,
+    attributes: {
+      [RESUME_ATTRIBUTE.OUTCOME]: outcome,
+      [RESUME_ATTRIBUTE.AWAY_SECONDS]: awaySeconds,
+      [RESUME_ATTRIBUTE.SCREEN]: place.screen,
+      [RESUME_ATTRIBUTE.SURFACE]: place.surface,
+    },
+  });
+
+  startInactiveSpan({ ...RESUME_ACTIVE, parentSpan: span, startTime: startedAt / 1000 }).end(
+    activeAt / 1000,
+  );
+  span.setStatus(
+    outcome === RESUME_OUTCOME.SETTLED
+      ? { code: SPAN_STATUS_CODE.OK }
+      : { code: SPAN_STATUS_CODE.ERROR, message: RESUME_STATUS[outcome] },
+  );
+  span.end(endedAt / 1000);
+}
+
 export function keepFootprint(megabytes: number): void {
   setContext(MEMORY_CONTEXT, { phys_footprint_mb: Math.round(megabytes) });
 }
@@ -384,6 +437,20 @@ export function reportPushFailure(
       level,
       fingerprint: ["ios.push_device", step, code],
       tags: { push_step: step, push_failure: code },
+    },
+  });
+}
+
+export function reportPermissionFailure(
+  step: PermissionStep,
+  { error, code, level }: PushFailure,
+): void {
+  captureException(error, {
+    mechanism: MECHANISM.NOTIFICATION_PERMISSION,
+    captureContext: {
+      level,
+      fingerprint: ["ios.notification_permission", step, code],
+      tags: { permission_step: step, permission_failure: code },
     },
   });
 }
@@ -496,10 +563,21 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
   });
 }
 
+export const sentryMetrics: SyncTelemetrySink = sentryTelemetry(metrics);
+
 export const crashReportsErrorReporting: Layer.Layer<never> = Layer.mergeAll(
   sentryReporterLayer({ captureException }),
   sentryTelemetryLayer(metrics),
   Layer.succeed(SqliteReports, sqliteReports),
+);
+
+export const settledPushReports = settledPushTelemetry(
+  {
+    getCurrentScope,
+    metrics,
+    flush: (timeout) => getClient()?.flush(timeout) ?? Promise.resolve(true),
+  },
+  APP_BUILD,
 );
 
 startCrashReports();

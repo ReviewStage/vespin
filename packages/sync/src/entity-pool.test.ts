@@ -2219,3 +2219,37 @@ it.effect.each(DEAD_LETTER_CASES)(
       ]);
     }).pipe(Effect.scoped),
 );
+
+it.effect("an answer that takes over 50ms to land is reported, and a quicker one is not", () =>
+  Effect.gen(function* () {
+    const telemetry = recordingTelemetry();
+    const pool = yield* Effect.provideService(entityPool(), SyncTelemetry, telemetry.sink);
+    const list = yield* standing(pool);
+    let redrawMs = 0;
+
+    const beside = yield* pool.stand(ROW, {
+      redraw: () => Effect.sleep(redrawMs),
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.HOLDER),
+    });
+
+    const row = { id: "1", name: "a member's words", runs: 0 };
+    yield* beside.answer([row]);
+
+    const landedIn = (milliseconds: number, runs: number) =>
+      Effect.gen(function* () {
+        redrawMs = milliseconds;
+        const landing = yield* Effect.forkChild(list.rows.answer([{ ...row, runs }]));
+        yield* settled;
+        yield* TestClock.adjust(milliseconds);
+        yield* Fiber.join(landing);
+      });
+
+    yield* landedIn(50, 1);
+    assert.deepEqual(telemetry.of("host.delivery.slow"), []);
+    yield* landedIn(60, 2);
+    assert.deepEqual(telemetry.of("host.delivery.slow"), [
+      { name: "host.delivery.slow", value: 60, attributes: { phase: "pool_land" } },
+    ]);
+  }).pipe(Effect.scoped),
+);

@@ -10,6 +10,7 @@ import {
   PLATFORM_PORT_ACT_KIND,
 } from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
+import { workTimedHandling } from "../ipc-timing.js";
 import { ActPress } from "../open-address.js";
 import { type AccountProceduresDependencies, accountProcedures } from "./account-procedures.js";
 import { type AgentProceduresDependencies, agentProcedures } from "./agents-procedures.js";
@@ -123,10 +124,17 @@ export function actPortHandlerOf<Sender>(
   router: Router<ActPortContext<Sender>>,
   crossing: ActPortCrossing = ACT_PORT_CROSSING.TEXT,
 ): ActPortHandler<Sender> {
-  return new RPCHandler<ActPortContext<Sender>>(router, {
-    ...(crossing === ACT_PORT_CROSSING.SAME_PROCESS
+  const { routingInterceptors, clientInterceptors } = workTimedHandling<ActPortContext<Sender>>();
+
+  const handling =
+    crossing === ACT_PORT_CROSSING.SAME_PROCESS
       ? sameProcessHandling<ActPortContext<Sender>>()
-      : undefined),
+      : undefined;
+
+  return new RPCHandler<ActPortContext<Sender>>(router, {
+    ...handling,
+    routingInterceptors,
+    clientInterceptors: [...(handling?.clientInterceptors ?? []), ...clientInterceptors],
     interceptors: [
       async ({ next, request, context, ...options }) => {
         const trace = sendTraceOf(request.headers);

@@ -4,6 +4,7 @@ import { init } from "@posthog/electron/main";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { hostVmsWorking, smolvmPlaces } from "@repo/device/daemon";
 import { keptNotificationsAnswer } from "@repo/device/node";
+import { PRODUCT_EVENT } from "@repo/features/analytics";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { sharesUsageData } from "@repo/host/app-state";
 import { PUSH } from "@repo/host/contract";
@@ -198,6 +199,7 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
             }),
         },
         run,
+        recordProductEvent: telemetry.recordProductEvent,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
         screenRecording: () =>
@@ -399,6 +401,8 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
           config.report(lost.message);
           Sentry.captureException(lost);
         },
+        onLossSettled: (recovered) =>
+          telemetry.recordProductEvent(PRODUCT_EVENT.HOST_PROCESS_LOST, { recovered }),
         onRestarted: () => reloadLinedWindows(),
         onGaveUp: () => {
           const window = windows.panels.primaryPanel();

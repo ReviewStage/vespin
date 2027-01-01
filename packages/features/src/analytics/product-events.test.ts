@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
+import { ATTACHMENT_REFUSAL_REASON } from "../attachment-bounds.js";
 import {
+  PRODUCT_ATTACHMENT_KIND,
   PRODUCT_CATCHUP_FALLBACK_REASON,
+  PRODUCT_COMPRESS_OUTCOME,
   PRODUCT_CONTROL,
   PRODUCT_EVENT,
   PRODUCT_EVENT_PROPERTY,
@@ -34,6 +37,7 @@ import {
   PRODUCT_SURFACE,
   PRODUCT_TASK_AFTER,
   PRODUCT_UPDATE_GATE_STEP,
+  productAttachmentSize,
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
@@ -49,6 +53,8 @@ import {
   productResumeCounted,
   productReturnHeld,
   productScreen,
+  productSessionCountBucket,
+  productSidecarKilobytes,
   productUptimeSeconds,
 } from "./product-events.js";
 
@@ -400,6 +406,42 @@ test("a kept store's open may say whether its launch began in front or in the ba
   assert.deepEqual(productEventFromWire(sent({ file: "/state/kept.sqlite" })), sent({}));
 });
 
+test("a kept store's files travel on rungs with how its checkpoint went, never as raw bytes or a path", () => {
+  assert.equal(productSidecarKilobytes(0), 0);
+  assert.equal(productSidecarKilobytes(32 * 1024), 32);
+  assert.equal(productSidecarKilobytes(4_152_992), 2048);
+
+  const size = {
+    name: PRODUCT_EVENT.KEPT_SIZE,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.KEPT_MB]: 100,
+      [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: 0,
+      [PRODUCT_EVENT_PROPERTY.DATABASE_MB]: 100,
+      [PRODUCT_EVENT_PROPERTY.WAL_KB]: 4096,
+      [PRODUCT_EVENT_PROPERTY.SHM_KB]: 32,
+      [PRODUCT_EVENT_PROPERTY.CHECKPOINT_MS]: 16,
+      [PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME]: "partial",
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
+    },
+  };
+
+  assert.deepEqual(productEventFromWire(size), size);
+  assert.deepEqual(
+    productEventFromWire({ ...size, properties: { ...size.properties, path: "/accounts/a" } }),
+    size,
+  );
+
+  for (const raw of [
+    { [PRODUCT_EVENT_PROPERTY.WAL_KB]: 4_152_992 },
+    { [PRODUCT_EVENT_PROPERTY.CHECKPOINT_OUTCOME]: "/accounts/a is locked" },
+  ])
+    assert.equal(
+      productEventFromWire({ ...size, properties: { ...size.properties, ...raw } }),
+      undefined,
+    );
+});
+
 test("the iOS app's memory footprint travels as megabytes on a rung, never the raw reading", () => {
   assert.equal(productFootprintMegabytes(49.9), 0);
   assert.equal(productFootprintMegabytes(287.4), 250);
@@ -472,6 +514,49 @@ test("a sync outage travels as rungs and a catch-up fallback as a listed reason,
     [reconnect, PRODUCT_EVENT_PROPERTY.ATTEMPT, 3],
     [reconnect, PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS, 72.4],
     [fallback, PRODUCT_EVENT_PROPERTY.CATCHUP_FALLBACK_REASON, "ECONNRESET at 10.0.0.1"],
+  ] as const) {
+    assert.equal(
+      productEventFromWire({ ...event, properties: { ...event.properties, [property]: raw } }),
+      undefined,
+    );
+  }
+});
+
+test("a failed panel, a lost host, and a stuck panel travel as a surface, a recovery, and a rung, and nothing else travels with them", () => {
+  const recovered = { [PRODUCT_EVENT_PROPERTY.RECOVERED]: false };
+
+  const boundary = {
+    name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
+    at: AT,
+    properties: { ...recovered, [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.PANEL },
+  };
+
+  const lost = { name: PRODUCT_EVENT.HOST_PROCESS_LOST, at: AT, properties: recovered };
+
+  const unresponsive = {
+    name: PRODUCT_EVENT.PANEL_UNRESPONSIVE,
+    at: AT,
+    properties: { ...recovered, [PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS]: 15 },
+  };
+
+  const personal = {
+    message: "Cannot read /Users/me/acme/plan.md",
+    stack: "Error: at /Users/me/acme/index.ts:1:1",
+    document: "index.html",
+  };
+
+  for (const event of [boundary, lost, unresponsive]) {
+    assert.deepEqual(
+      productEventFromWire({ ...event, properties: { ...event.properties, ...personal } }),
+      event,
+    );
+    assert.equal(productEventFromWire({ ...event, properties: personal }), undefined);
+  }
+
+  for (const [event, property, raw] of [
+    [boundary, PRODUCT_EVENT_PROPERTY.SURFACE, "/Users/me/acme"],
+    [lost, PRODUCT_EVENT_PROPERTY.RECOVERED, "exited with code 9"],
+    [unresponsive, PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS, 17.2],
   ] as const) {
     assert.equal(
       productEventFromWire({ ...event, properties: { ...event.properties, [property]: raw } }),
@@ -620,6 +705,41 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
     }),
     undefined,
   );
+});
+
+test("a reply's wait travels with its phase, where it was sent, and the build, and still without them from an earlier app", () => {
+  const drawn = (changed: WireRecord = {}) => ({
+    name: PRODUCT_EVENT.REPLY_DRAWN,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.DRAWN_MS]: 200,
+      [PRODUCT_EVENT_PROPERTY.REPLY_KIND]: PRODUCT_REPLY_KIND.WORDS,
+      ...changed,
+    },
+  });
+
+  assert.deepEqual(productEventFromWire(drawn()), drawn());
+
+  for (const send_phase of ["optimistic", "ack", "reconciled"]) {
+    for (const send_kind of ["thread_post", "inbox_answer", "agent_message"]) {
+      const event = drawn({ send_phase, send_kind, app_build: "214" });
+      assert.deepEqual(productEventFromWire(event), event);
+      assert.deepEqual(
+        productEventFromWire(
+          drawn({ send_phase, send_kind, app_build: "214", text: "ship it", agent_name: "Ada" }),
+        ),
+        event,
+      );
+    }
+  }
+
+  for (const changed of [
+    { send_phase: "ship it" },
+    { send_kind: "Ada" },
+    { app_build: "Ada's phone" },
+  ]) {
+    assert.equal(productEventFromWire(drawn(changed)), undefined);
+  }
 });
 
 test("a send's result travels as its kind, outcome, and rung, never its words, ids, or error", () => {
@@ -1108,4 +1228,55 @@ test("a mention picker pick carries only closed-set kind, source, and had_query,
       },
     }),
   ).toBeUndefined();
+});
+
+test("an attachment's events travel as enums and rungs, never a name, address, or token", () => {
+  const leaks = {
+    name: "passport.jpg",
+    uri: "file:///private/var/mobile/ImageManipulator/1.jpg",
+    upload: "https://storage.example.com/up?X-Amz-Signature=s3cr3t",
+  };
+
+  const build = { [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412" };
+
+  const events = [
+    {
+      name: PRODUCT_EVENT.ATTACHMENT_COMPRESS,
+      properties: {
+        compress_outcome: PRODUCT_COMPRESS_OUTCOME.DONE,
+        compress_ms: productDrawnMilliseconds(640),
+        size_bucket: productAttachmentSize(2_000_000),
+        ...build,
+      },
+    },
+    {
+      name: PRODUCT_EVENT.ATTACHMENT_UPLOAD,
+      properties: {
+        upload_outcome: PRODUCT_SEND_OUTCOME.NETWORK,
+        upload_ms: productLoadMilliseconds(10_412),
+        size_bucket: productAttachmentSize(8_000_000),
+        retry_count: productSessionCountBucket(1),
+        kind: PRODUCT_ATTACHMENT_KIND.IMAGE,
+        ...build,
+      },
+    },
+    ...Object.values(ATTACHMENT_REFUSAL_REASON).map((reason) => ({
+      name: PRODUCT_EVENT.ATTACHMENT_REFUSE,
+      properties: { refusal_reason: reason, ...build },
+    })),
+  ];
+
+  for (const { name, properties } of events) {
+    const event = { name, at: AT, properties };
+    assert.deepEqual(productEventFromWire(event), event);
+    assert.deepEqual(
+      productEventFromWire({ name, at: AT, properties: { ...properties, ...leaks } }),
+      event,
+    );
+
+    for (const property of Object.keys(properties)) {
+      const leaking = { ...properties, [property]: leaks.name };
+      assert.equal(productEventFromWire({ name, at: AT, properties: leaking }), undefined);
+    }
+  }
 });
