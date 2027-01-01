@@ -19,6 +19,7 @@ import {
 import { HOSTED_REFUSAL, type HostedRefusal, upstreamRefused } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import {
   type PosthogBatch,
   type PosthogBatchItem,
@@ -48,6 +49,7 @@ const RATE_LIMIT = {
 } as const;
 
 const eventsBrake = createRateBrake({
+  scope: RATE_LIMIT_SCOPE.EVENTS,
   windowMs: RATE_LIMIT.WINDOW_MS,
   maxRequestsPerWindow: RATE_LIMIT.MAX_EVENTS_PER_WINDOW,
   maxTrackedUsers: RATE_LIMIT.MAX_TRACKED_USERS,

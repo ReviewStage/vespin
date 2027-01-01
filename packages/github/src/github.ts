@@ -10,7 +10,18 @@ import type {
   RequestParameters,
 } from "@octokit/types";
 import Bottleneck from "bottleneck";
-import { Clock, Context, Duration, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type GitHubFailure,
@@ -87,6 +98,7 @@ export interface GitHubAppOptions {
   readonly privateKey: Redacted.Redacted<string>;
   readonly userAgent: string;
   readonly throttleGroups?: GitHubThrottleGroups;
+  readonly onRateLimited?: Effect.Effect<void>;
 }
 
 export interface GitHubThrottleGroups {
@@ -664,9 +676,18 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
         catch: (error) => Option.getOrElse(decodeRejection(error), () => UNREAD_REJECTION),
       }).pipe(
         Effect.catch((rejection) =>
-          Effect.flatMap(Clock.currentTimeMillis, (now) =>
-            Effect.fail(failureOf(rejection, identity, now)),
-          ),
+          Effect.gen(function* () {
+            const failure = failureOf(rejection, identity, yield* Clock.currentTimeMillis);
+
+            const limitedByGitHub =
+              rejection.held === undefined && Predicate.isTagged(failure, "GitHubRateLimited");
+
+            if (limitedByGitHub && options.onRateLimited !== undefined) {
+              yield* options.onRateLimited;
+            }
+
+            return yield* Effect.fail(failure);
+          }),
         ),
       ),
     );

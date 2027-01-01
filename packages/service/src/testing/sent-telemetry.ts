@@ -17,7 +17,7 @@ export const ownAttributes = (attributes: SentMetric["attributes"]) =>
     ),
   );
 
-export const sentTelemetry = Effect.fnUntraced(function* <E>(run: Effect.Effect<void, E>) {
+export const sentTelemetry = Effect.fnUntraced(function* <E, R>(run: Effect.Effect<void, E, R>) {
   const sentry = recordingSentry();
   const warnings: unknown[] = [];
 

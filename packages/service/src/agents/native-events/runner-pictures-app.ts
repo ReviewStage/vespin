@@ -15,6 +15,7 @@ import {
 } from "../../http/http-effect.js";
 import { createRateBrake, type RateBrake } from "../../http/rate-brake.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { RATE_LIMIT_SCOPE } from "../../observability/rejections.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { keepPictureNote } from "../../storage/attachment-keeps.js";
 import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
@@ -22,6 +23,7 @@ import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 export const RUNNER_PICTURES_PATH = "/api/agents/runner-pictures";
 
 const RUNNER_PICTURES_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.RUNNER_PICTURES,
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 300,
   maxTrackedUsers: 10_000,
