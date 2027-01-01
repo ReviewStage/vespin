@@ -19,8 +19,9 @@ import { sentryReportingEnabled } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
-import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
+import { sentryTelemetry, sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import { SqliteReports } from "@repo/host/storage-telemetry";
+import type { SyncTelemetrySink } from "@repo/sync";
 import {
   addBreadcrumb,
   addIntegration,
@@ -491,6 +492,8 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
     },
   });
 }
+
+export const sentryMetrics: SyncTelemetrySink = sentryTelemetry(metrics);
 
 export const crashReportsErrorReporting: Layer.Layer<never> = Layer.mergeAll(
   sentryReporterLayer({ captureException }),
