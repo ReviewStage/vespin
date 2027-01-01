@@ -357,17 +357,6 @@
       },
       "changedHelp": ["--number"]
     },
-    "pr chapters": {
-      "operation": "pullRequestChapters.repositoryRead",
-      "output": "json",
-      "handWrittenOnly": ["<pr|agent>", "--generate"],
-      "generatedOnly": ["--repo"],
-      "changedForm": {
-        "--number": ["integer", "integer, required"]
-      },
-      "changedHelp": ["--number"],
-      "helpNamesMissingFlags": ["--generate"]
-    },
     "workspace list": {
       "operation": "workspaces.list",
       "output": "rows"
@@ -886,12 +875,6 @@
       "agents.changes"
     ],
     "pr viewed": ["agentPullRequests.action"],
-    "pr chapters": [
-      "pullRequestChapters.repositoryGenerate",
-      "pullRequestChapters.read",
-      "pullRequestChapters.generate",
-      "agentPullRequests.pullRequest"
-    ],
     "github token remove": ["githubToken.read"],
     "repo list": ["github.tokenRepositories"],
     "repo issue": ["github.repositoryPullRequest"],

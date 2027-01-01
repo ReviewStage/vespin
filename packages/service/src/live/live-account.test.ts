@@ -218,11 +218,15 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         });
 
         assert.equal(rows.length, 1, "one row, the account's own");
+        assert.equal(
+          rows[0]?.chaptersModel,
+          CHAPTERS_MODEL.SONNET,
+          "released clients still read it",
+        );
         assert.deepEqual(
           accountPreferencesOfLiveRows(rows, accountSoundsOfLiveRows(sounds, soundChoices)),
           {
             agent: { model: "openai/gpt-6.1-sol", effort: "medium" },
-            chaptersModel: CHAPTERS_MODEL.SONNET,
             sounds: {
               list: [danaSound],
               choices: { [SOUND_CLIP_SLOT.FINISH]: undefined, [SOUND_CLIP_SLOT.ASK]: danaSound.id },

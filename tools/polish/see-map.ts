@@ -116,10 +116,6 @@ const PROFILE_FEATURE = {
     surface: "Agent files changed",
     entry: "packages/panel/src/tasks/agent-changes-tab.tsx",
   },
-  [RUN_PROFILE.AGENT_CHAPTERS]: {
-    surface: "Agent chapters",
-    entry: "packages/panel/src/tasks/agent-chapters-tab.tsx",
-  },
   [RUN_PROFILE.AGENT_FILE]: {
     surface: "Agent file tab",
     entry: "packages/panel/src/tasks/file-tab.tsx",

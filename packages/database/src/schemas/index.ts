@@ -154,8 +154,6 @@ export * from "./preferences.js";
 
 export * from "./presence.js";
 
-export * from "./pull-request-chapters.js";
-
 export * from "./push-device.js";
 
 export * from "./read-state.js";

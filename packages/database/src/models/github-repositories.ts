@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -10,7 +10,6 @@ import { automation } from "../schemas/automation.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
-import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { task } from "../schemas/task.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
 import {
@@ -307,61 +306,6 @@ const deleteRelabeledReads = SqlSchema.void({
     ),
 });
 
-const otherChapters = alias(pullRequestChapters, "other_chapters");
-
-const deleteDuplicateChapters = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db.delete(pullRequestChapters).where(
-        and(
-          namedAs(pullRequestChapters.repository, from),
-          ne(pullRequestChapters.repository, to),
-          sql`exists ${queryBuilder
-            .select({ one: otherChapters.id })
-            .from(otherChapters)
-            .where(
-              and(
-                eq(otherChapters.organizationId, pullRequestChapters.organizationId),
-                eq(otherChapters.pullRequestNumber, pullRequestChapters.pullRequestNumber),
-                eq(otherChapters.headSha, pullRequestChapters.headSha),
-                ne(otherChapters.id, pullRequestChapters.id),
-                or(
-                  eq(otherChapters.repository, to),
-                  and(
-                    namedAs(otherChapters.repository, from),
-                    or(
-                      lt(otherChapters.createdAt, pullRequestChapters.createdAt),
-                      and(
-                        eq(otherChapters.createdAt, pullRequestChapters.createdAt),
-                        lt(otherChapters.id, pullRequestChapters.id),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            )}`,
-        ),
-      ),
-    ),
-});
-
-const relabelChapters = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .update(pullRequestChapters)
-        .set({ repository: to })
-        .where(
-          and(
-            namedAs(pullRequestChapters.repository, from),
-            ne(pullRequestChapters.repository, to),
-          ),
-        ),
-    ),
-});
-
 const otherTokenRepository = alias(workspaceTokenRepository, "other_token_repository");
 
 const deleteDuplicateTokenRepositories = SqlSchema.void({
@@ -516,8 +460,6 @@ function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
       yield* relabelRunActions(move);
     }
 
-    yield* deleteDuplicateChapters(move);
-    yield* relabelChapters(move);
     yield* deleteDuplicateTokenRepositories(move);
     yield* relabelTokenRepositories(move);
     yield* deleteDuplicateUncheckedRepositories(move);

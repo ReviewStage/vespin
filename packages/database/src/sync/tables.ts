@@ -47,7 +47,6 @@ import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
-import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { readState } from "../schemas/read-state.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
@@ -897,11 +896,6 @@ export const agentBrowserTabSync = defineSyncTable(agentBrowserTab, {
   log: LOG.EVERY,
 });
 
-export const pullRequestChaptersSync = defineSyncTable(pullRequestChapters, {
-  topics: [{ kind: TOPIC.WORKSPACE_CHAPTERS, column: pullRequestChapters.organizationId }],
-  ignore: [pullRequestChapters.requestedBy],
-});
-
 export const githubPullRequestMoveSync = defineSyncTable(githubPullRequestMove, {
   topics: [{ kind: TOPIC.GITHUB_REPOSITORY, column: githubPullRequestMove.repositoryId }],
 });
@@ -1131,7 +1125,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   descriptionRevisionSync,
   taskPageVersionSync,
   agentBrowserTabSync,
-  pullRequestChaptersSync,
   githubPullRequestMoveSync,
   memorySync,
   memoryRecallSync,

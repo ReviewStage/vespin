@@ -748,29 +748,6 @@ Marks files viewed or not viewed.
 | `paths` | array of string, required | The files, by their paths as read_pull_request's changes name them. (1 to 50 items) |
 | `viewed` | boolean, required | true to mark them viewed, false to unmark them. |
 
-### read_pull_request_chapters
-
-Reads a pull request's chapters.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
-| `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
-| `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
-
-### generate_pull_request_chapters
-
-Generates chapters on your own key of the provider you name, Anthropic or OpenAI, which you pay for.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
-| `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
-| `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
-| `provider` | `anthropic` \| `openai`, required | The provider whose API key the member saved to generate on, one of the chaptersProviders list_models answers. |
-
 ## Comments
 
 ### read_comments

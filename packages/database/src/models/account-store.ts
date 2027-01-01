@@ -5,11 +5,9 @@ import {
   CHAPTERS_PICK_LIST,
   type ChaptersPick,
   chaptersModelFrom,
-  chaptersProviderOf,
 } from "@repo/features/chapters-model-choice";
 import { LINK_OPEN_LIST, type LinkOpen } from "@repo/features/link-open";
 import type { ModelChoice } from "@repo/features/models-wire";
-import type { ModelApiProvider } from "@repo/features/provider-key-wire";
 import { type LiveVoice, LiveVoiceSchema } from "@repo/features/voices";
 import {
   type AccountPreferences,
@@ -292,14 +290,6 @@ export function readMemberPreferences(
             ...Option.getOrElse(account, () => EMPTY_PREFERENCE_ROW),
             ...Option.getOrElse(member, () => NO_MEMBER_PREFERENCE),
           }),
-  );
-}
-
-export function accountChaptersProvider(
-  db: MemberDatabase,
-): Effect.Effect<ModelApiProvider, StoreFailure, DatabaseServices> {
-  return Effect.map(readAccountPreferences(db), (row) =>
-    chaptersProviderOf(chaptersModelFrom(row?.chaptersModel)),
   );
 }
 

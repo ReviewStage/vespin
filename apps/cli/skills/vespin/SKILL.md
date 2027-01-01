@@ -48,7 +48,7 @@ Run `vespin <cmd> --help` for a group's commands and flags; `vespin --help` list
 - `task`: list, view, create, update (status, parent, blockers, section), relate, follow, delete tasks, and read their repository's files (`task cat`, `task ls`). `section`: your sidebar sections.
 - `description`: show, edit, history, restore a task's description. `comment`: list, add, reply, resolve comment threads on it. `page`: the pages agents showed.
 - `agent`: start, list, view, wait, logs, checkout, send, chat, stop, continue, update (title, a Manager's personal name, model, pin, archive), rewind, delete, wake; its queue; its pull request (`diff`, `pr ready|merge|auto-merge`); a cloud agent's ports (`ports`, `share`, `forward`), browser tabs, shells, and run actions. `manager`: list and create Managers (`create --limited --member <email>` for one only you and those named can open), `limit-access`, its `members` (add, remove), its own `env` variables (set, delete), and for one with limited access the MCP `servers` it may use (set).
-- `pr`: view any pull request the workspace reaches, mark files viewed, read or generate its chapters.
+- `pr`: view any pull request the workspace reaches, and mark files viewed.
 - `inbox`: list, view, answer, reply, close, start threads; read marks and reminders. `later`: messages you saved or set a reminder on.
 - `memory`: list, search, save, forget the workspace's shared memory. `automation`: list, view, create, update, run, delete.
 - `workspace`: list, use, create, members (remove, role), invitations (invite, uninvite), rename, slug, photo, leave, transfer, delete. `repo`: the workspace's repositories, their files, skills, issues, and your pins. `github`: your connection and classic token.
@@ -61,7 +61,6 @@ Before you act:
 - A key or token is read from stdin alone and never printed back. Pipe one in only where the person handed it to you for that use (`keys set`, `github token set`, `env set`, `manager env set`); otherwise ask them to run it.
 - `description edit` and `setup edit` replace the whole text: run `show` first and edit that (piped, `show` prints JSON; take `.body`, or `.script`).
 - `comment add|reply` reaches an agent only through a link, `[@<title>](https://vespin.dev/<workspace>/agent/<agent-id>)`; a bare `@name` asks no one. An empty `unsent` in its JSON doesn't prove a mentioned agent got it.
-- `pr chapters --generate` is a slow model call on the person's own API key: read the chapters first, and generate only where none stand or they are stale.
 - `manager members add` lets someone read a Manager's chat and tasks while its access is limited, and `manager servers set` lets it use its owner's connections: run them only when the person asked. `servers set` replaces the whole list, so run `manager servers <id>` first.
 - `integrations connect` prints a sign-in link only the person can finish, so hand it to them. `skills install` hands outside instructions to every agent its scope reaches: show the person its preview before you pass `--yes`.
 - A cloud agent's ports, tabs, shells, and run actions need its sandbox running: `agent wake` it first.
@@ -146,11 +145,4 @@ vespin agent wait "$id" --timeout 600; case $? in
   5) vespin agent logs "$id" | tail -50 ;;
   6) vespin agent send "$id" -F - <<< "Status?" ;;
 esac
-```
-
-Read a pull request's chapters, generating them only where none stand yet:
-
-```sh
-state=$(vespin pr chapters acme/app#42 --json | jq -r .pullRequest.chapters.status)
-[ "$state" = none ] && vespin pr chapters acme/app#42 --generate   # slow; spends your API key
 ```

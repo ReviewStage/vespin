@@ -7,7 +7,7 @@ the media they attach. It holds data only and imports nothing from a platform,
 so the host, the panel, and the iOS app can each import it.
 
 `picture-comments.ts` and `picture-comments-review.ts` hold one story in full,
-Picture comments (#15190): its files, reviews, checks, chapters, held approval,
+Picture comments (#15190): its files, reviews, checks, held approval,
 ports, and run actions. The `agent-*` fixture profiles open it over Stage's
 managers.
 

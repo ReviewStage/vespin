@@ -9,7 +9,6 @@ import {
   SettledTurnListener,
   type TurnPause,
 } from "@repo/database/models/writer";
-import { PULL_REQUEST_CHAPTERS_FAILURE } from "@repo/database/pull-request-chapters-vocabulary";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
@@ -61,7 +60,6 @@ export const SERVER_EVENT = {
   PULL_REQUEST_CREATE: "agent:pull_request_create",
   INBOX_ANSWER_SEND: "inbox:answer_send",
   AUTOMATION_CREATE: "automation:create",
-  PULL_REQUEST_CHAPTERS_GENERATE: "pull_request:chapters_generate",
   INTEGRATION_CONNECTION_CREATE: "integration:connection_create",
   INTEGRATION_CONNECTION_DELETE: "integration:connection_delete",
   WORKSPACE_CREATE: "workspace:create",
@@ -195,11 +193,6 @@ const TURN_DURATION_BOUNDS = [
 export const SERVER_PULL_REQUEST_OPENER = {
   DEVELOPER: "developer",
   APP: "app",
-} as const;
-
-export const SERVER_CHAPTERS_OUTCOME = {
-  READY: "ready",
-  ...PULL_REQUEST_CHAPTERS_FAILURE,
 } as const;
 
 export const SERVER_SIGN_IN_METHOD = {
@@ -343,12 +336,6 @@ export interface ServerEventProperties {
   [SERVER_EVENT.AUTOMATION_CREATE]: {
     trigger_kind: AutomationTriggerKind;
     source: Values<typeof SERVER_AUTOMATION_SOURCE>;
-  };
-  [SERVER_EVENT.PULL_REQUEST_CHAPTERS_GENERATE]: {
-    outcome: Values<typeof SERVER_CHAPTERS_OUTCOME>;
-    chapters: number;
-    hunks: number;
-    duration_ms: number;
   };
   [SERVER_EVENT.INTEGRATION_CONNECTION_CREATE]: { provider: IntegrationProvider };
   [SERVER_EVENT.INTEGRATION_CONNECTION_DELETE]: { provider: IntegrationProvider };
