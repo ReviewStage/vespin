@@ -38,7 +38,7 @@ const AGENT_IMAGE_DIRECTORY_READERS = [
 const SENTRY = {
   ORG: "stage-review",
   PROJECT: "vespin-web",
-  ENVIRONMENT: "vercel-production",
+  ENVIRONMENT: "production",
 } as const;
 
 const WORKFLOW_FUNCTION = {
