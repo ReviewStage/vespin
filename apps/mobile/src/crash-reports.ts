@@ -1,5 +1,6 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
+import type { ProductPushStep } from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
@@ -48,9 +49,11 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
+import type { PushFailure } from "./push-step.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
@@ -68,7 +71,9 @@ const MECHANISM = {
   HOST: { type: "auto.ios.host_start", handled: false },
   SIGN_IN: { type: "auto.ios.sign_in", handled: true },
   RENEWAL: { type: "auto.ios.renewal", handled: true },
+  SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
+  PUSH: { type: "auto.ios.push_device", handled: true },
 } as const;
 
 export const SIGN_IN_END = { CLOSED: "closed" } as const;
@@ -95,6 +100,8 @@ const LAUNCH_LONG_TASK = {
   op: "app.start.long_task",
   name: "Long task before the screens",
 } as const;
+
+const SQLITE_OP = "db.query";
 
 const LAUNCH_READY = "ready";
 
@@ -345,6 +352,20 @@ export function reportReplayFailure(cause: unknown): void {
   captureException(cause, { mechanism: MECHANISM.REPLAY });
 }
 
+export function reportPushFailure(
+  step: ProductPushStep,
+  { error, code, level }: PushFailure,
+): void {
+  captureException(error, {
+    mechanism: MECHANISM.PUSH,
+    captureContext: {
+      level,
+      fingerprint: ["ios.push_device", step, code],
+      tags: { push_step: step, push_failure: code },
+    },
+  });
+}
+
 export function keepHostLine(message: string): void {
   addBreadcrumb({ category: "host", level: "warning", message });
 
@@ -359,6 +380,34 @@ export function keepHostLine(message: string): void {
     });
   }
 }
+
+function keepSlowSqlite({ statement, mode, ms, code }: SqliteTiming): void {
+  const endedAt = Date.now();
+  const data = { mode, duration_ms: ms, ...(code === undefined ? undefined : { code }) };
+
+  addBreadcrumb({ category: "sqlite.slow", level: "warning", message: statement, data });
+  startInactiveSpan({
+    name: statement,
+    op: SQLITE_OP,
+    startTime: (endedAt - ms) / 1000,
+    onlyIfParent: true,
+    attributes: { "db.system.name": "sqlite", ...data },
+  }).end(endedAt / 1000);
+}
+
+function reportBusySqlite({ statement, mode, ms, code }: SqliteTiming): void {
+  captureException(new Error(`SQLite was busy: ${statement}`), {
+    mechanism: MECHANISM.SQLITE,
+    captureContext: {
+      level: "warning",
+      fingerprint: ["ios.sqlite_busy", statement],
+      tags: { sqlite_statement: statement, sqlite_mode: mode },
+      extra: { duration_ms: ms, code },
+    },
+  });
+}
+
+export const sqliteTold: SqliteTold = { slow: keepSlowSqlite, busy: reportBusySqlite };
 
 export function reportShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);

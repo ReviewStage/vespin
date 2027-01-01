@@ -68,7 +68,7 @@ import { windowPushes } from "../window/window-pushes";
 import { PanelWindows, zoomFactorOf, zoomSteer } from "../window/zoom";
 import type { DesktopConfig } from "./desktop-config";
 import type { ShellStore } from "./shell-store";
-import { reportUnresponsivePanel } from "./telemetry-service";
+import { reportRendererGone, reportUnresponsivePanel } from "./telemetry-service";
 
 const DISPLAY_SETTLE_MS = 100;
 
@@ -156,7 +156,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     quietFirstShow: quietLaunch,
     introduce: (panel) =>
       takeFirstLaunch(config, state.snapshot().account.status, quietLaunch)
-        ? introduce(panel, config)
+        ? introduce(panel, config, reportRendererGone)
         : undefined,
     onAllClosed: () => config.quit(),
     onFullScreenChanged: () => {
@@ -166,10 +166,12 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       void run(followResponsiveness(window, reportUnresponsivePanel));
     },
     onRendererGone: (reason) => config.report(`Panel renderer gone: ${reason}`),
+    reportRendererGone,
   });
 
   const callWindow = new CallWindow({
     runMode,
+    reportRendererGone,
     preloadPath,
     rendererHtmlPath: callHtmlPath,
     rendererUrl: callUrl,
@@ -184,6 +186,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
   const permissionCoach = new PermissionCoachWindow({
     runMode,
+    reportRendererGone,
     preloadPath,
     rendererHtmlPath: coachHtmlPath,
     rendererUrl: coachUrl,
@@ -206,6 +209,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
   const permissionGuide = new PermissionGuideWindow({
     runMode,
+    reportRendererGone,
     preloadPath,
     rendererHtmlPath: guideHtmlPath,
     rendererUrl: guideUrl,

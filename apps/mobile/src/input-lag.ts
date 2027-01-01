@@ -1,5 +1,6 @@
 import {
   PRODUCT_SURFACE_EVENT,
+  PRODUCT_TASK_AFTER,
   type ProductKeySurface,
   type ProductLagMilliseconds,
   productLagMilliseconds,
@@ -17,6 +18,7 @@ import { RIG_FILE, writeRigFile } from "./rig-files.js";
 import { hearTypedKey, hearTypingHold, typingHold, typingHoldMs } from "./rig-typing-hold.js";
 import { sessionContext } from "./session-context.js";
 import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
+import { noteTaskStep } from "./task-steps.js";
 
 const STRETCH_GAP_MS = 2000;
 
@@ -252,6 +254,7 @@ function tapHeard(at: number): void {
   const heardAt = performance.now();
   const lag = heardAt - at;
   keepTapEnd(at);
+  noteTaskStep(PRODUCT_TASK_AFTER.TAP, heardAt);
   keep({ name: PRODUCT_SURFACE_EVENT.TAP_LAG, lag, uptime: sinceLaunch() });
   rig?.tap_lag.push(productLagMilliseconds(lag));
   noteFirstInput(INPUT_MARK.FIRST_TAP, at);
@@ -268,6 +271,7 @@ function menuShown(ms: number): void {
 export function noteKey(typedAt: number, field: KeyField): void {
   const heardAt = performance.now();
   const lag = heardAt - typedAt;
+  noteTaskStep(PRODUCT_TASK_AFTER.KEY, heardAt);
 
   if (field !== stretch.field) {
     endStretch();

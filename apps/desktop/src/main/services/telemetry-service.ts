@@ -43,6 +43,11 @@ import { Effect, Exit, type Layer, Predicate, Schedule, Scope, Stream, type Trac
 import { powerMonitor } from "electron";
 import { sentryTracer } from "../../process-sentry";
 import {
+  CHILD_PROCESS_REPORTING,
+  rendererGoneReporter,
+  SDK_RENDERER_GONE,
+} from "../window/renderer-gone";
+import {
   type CpuSummary,
   sampleProcessCpu,
   sampleWindowMemory,
@@ -84,7 +89,9 @@ export function initializeCrashReporting(runMode: RunMode, environment: SentryEn
     integrations: [
       Sentry.startupTracingIntegration(),
       Sentry.nativeNodeFetchIntegration({ responseHook: spanWithConnection }),
+      Sentry.childProcessIntegration(CHILD_PROCESS_REPORTING),
     ],
+    ignoreErrors: [SDK_RENDERER_GONE],
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
     ignoreSpans: SPANS_NAMING_ACCESS_TOKENS,
@@ -147,6 +154,8 @@ export function reportUnresponsivePanel(episode: UnresponsiveEpisode): Effect.Ef
     });
   });
 }
+
+export const reportRendererGone = rendererGoneReporter(Sentry.captureEvent);
 
 function noteWorkingSetCrossing(crossing: WorkingSetCrossing): void {
   Sentry.addBreadcrumb({
