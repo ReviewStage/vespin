@@ -66,9 +66,11 @@ export const openAccountFile = Effect.fn("host/openAccountFile")(function* (
 
   yield* placed.pipe(Effect.mapError((cause) => new LocalDatabaseFailed({ accountId, cause })));
 
-  return yield* openAccountDatabase(accountId, {
+  const opened = yield* openAccountDatabase(accountId, {
     open: () => driver.open(file),
     setAside: () => run(Effect.andThen(setAside, placed)),
     earlier,
   });
+
+  return { ...opened, collectionsLeft: () => whereLeft(COLLECTIONS_FILE, async (left) => left) };
 });

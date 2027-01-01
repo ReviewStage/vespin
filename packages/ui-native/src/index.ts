@@ -102,6 +102,8 @@ export {
   useShownChatBackground,
 } from "./chat-background.js";
 
+export { ChatBackgroundRow } from "./chat-background-row.js";
+
 export {
   type ChatMessageMenu,
   type ChatMessageMenuDoors,
@@ -722,6 +724,7 @@ export {
 export {
   cardChoice,
   cardFields,
+  chatAnswerParts,
   doSteps,
   type OptionMediaDoors,
   optionMedia,

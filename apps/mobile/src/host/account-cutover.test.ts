@@ -136,6 +136,17 @@ it.live("takes everything unsent from the previous build once, and leaves its fi
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+const unsyncedOpenAsync: OpenDatabaseAsync = async (name, options, directory) => {
+  const database = await nodeOpenDatabaseAsync(name, options, directory);
+  await database.execAsync("PRAGMA synchronous = OFF;");
+
+  return {
+    ...database,
+    execAsync: (source) =>
+      database.execAsync(source.replaceAll("synchronous = NORMAL", "synchronous = OFF")),
+  };
+};
+
 const killedAt = (statement: number) => {
   let ran = 0;
 
@@ -147,7 +158,7 @@ const killedAt = (statement: number) => {
 
   const openAsync: OpenDatabaseAsync = async (name, options, directory) => {
     alive();
-    const database = await nodeOpenDatabaseAsync(name, options, directory);
+    const database = await unsyncedOpenAsync(name, options, directory);
 
     return {
       ...database,
@@ -184,7 +195,7 @@ it.live("loses and repeats nothing when the app is killed at any statement of th
       const { openAsync, killed } = killedAt(statement);
       yield* Effect.exit(launched(root, BUILD.THIS, () => Effect.void, openAsync));
       upgraded = !killed();
-      const kept = yield* launched(root, BUILD.THIS, keptBy);
+      const kept = yield* launched(root, BUILD.THIS, keptBy, unsyncedOpenAsync);
 
       if (JSON.stringify(kept) !== JSON.stringify(FILLED)) wrong.push({ statement, kept });
     }

@@ -113,7 +113,7 @@ import {
   pictureUri,
   usePictureRef,
 } from "./picture-source.js";
-import { OwnPresses, Press } from "./press.js";
+import { OwnPresses, Press, ScrolledPress } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
@@ -221,7 +221,9 @@ const styles = StyleSheet.create({
   codeBarTitle: { flex: 1 },
   codeCardLines: { padding: SPACE_OFF_GRID.S2_5 },
   codeCardRows: { paddingVertical: SPACE_OFF_GRID.S2_5 },
-  rows: { alignSelf: "flex-start", minWidth: "100%" },
+  sideways: { flexGrow: 1 },
+  sidewaysPress: { flexGrow: 1, flexDirection: "row", alignItems: "flex-start" },
+  rows: { flexGrow: 1 },
   codeRow: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
   excerptRow: { flexDirection: "row", borderLeftWidth: MARK_SIZE.CHANGE_BAR },
   excerptGutter: { paddingHorizontal: SPACE.S2, fontVariant: ["tabular-nums"] },
@@ -1240,7 +1242,7 @@ function SidewaysScroll({
         horizontal
         showsHorizontalScrollIndicator
         scrollEventThrottle={32}
-        contentContainerStyle={lines}
+        contentContainerStyle={styles.sideways}
         onLayout={(event) => setCard(event.nativeEvent.layout.width)}
         onContentSizeChange={(width) => setContent(width)}
         onScroll={(event) => {
@@ -1249,7 +1251,7 @@ function SidewaysScroll({
           setAtEnd(contentOffset.x + layoutMeasurement.width >= contentSize.width - EDGE_SLACK);
         }}
       >
-        {children}
+        <ScrolledPress style={[styles.sidewaysPress, lines]}>{children}</ScrolledPress>
       </ScrollView>
       {ground === undefined || !wider || atStart ? null : (
         <EdgeFade ground={ground} side={SCROLL_EDGE.START} />
