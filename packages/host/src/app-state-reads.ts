@@ -6,6 +6,7 @@ import {
   type ManagerChatSending,
 } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { PRODUCT_READ_STATE, type ProductReadState } from "@repo/features/analytics";
 import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
 import {
   agentHolder,
@@ -215,6 +216,44 @@ export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
 
   return standing;
 };
+
+function inboxReadOf(state: AppStateSnapshot): ProductReadState {
+  const read = state[LIVE_READ.INBOX_ITEMS];
+
+  if (read.failed === true) return PRODUCT_READ_STATE.FAILED;
+
+  if (read.rows === undefined) return PRODUCT_READ_STATE.OUT;
+
+  return read.kept === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.ANSWERED;
+}
+
+function tasksReadOf(state: AppStateSnapshot): ProductReadState {
+  const { listStatus, listed } = state.tasks;
+
+  if (listStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
+
+  if (listStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
+
+  return listed === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
+}
+
+function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
+  const { workspacesStatus, workspaces } = state.tasks;
+
+  if (workspacesStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
+
+  if (workspacesStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
+
+  return workspaces.length > 0 ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
+}
+
+export function launchReadStates(state: AppStateSnapshot) {
+  return {
+    inbox_read: inboxReadOf(state),
+    tasks_read: tasksReadOf(state),
+    workspaces_read: workspacesReadOf(state),
+  };
+}
 
 export const selectPendingTasks = (state: AppStateSnapshot) => state.tasks.pendingTasks;
 

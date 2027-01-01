@@ -2,14 +2,12 @@ import {
   PRODUCT_BUILD_LAUNCH,
   PRODUCT_FIRST_ROWS,
   PRODUCT_LANDING,
-  PRODUCT_READ_STATE,
   PRODUCT_READY_AFTER,
   PRODUCT_SURFACE_EVENT,
   type ProductBuildLaunch,
   type ProductFirstRows,
   type ProductLanding,
   type ProductLaunchSeconds,
-  type ProductReadState,
   type ProductReadyAfter,
   productLaunchSeconds,
   productLoadCount,
@@ -18,8 +16,8 @@ import {
   productThreadCount,
 } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { launchReadStates } from "@repo/host/app-state-reads";
 import { atForeground } from "@repo/runtime/effect";
 import { useQueryClient } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
@@ -162,36 +160,6 @@ function heldOnTheWayToScreens(): readonly LaunchLongTask[] | undefined {
 
 function heldMs(tasks: readonly LaunchLongTask[]): number {
   return tasks.reduce((sum, task) => sum + task.to - task.from, 0);
-}
-
-function inboxReadOf(state: AppStateSnapshot): ProductReadState {
-  const read = state[LIVE_READ.INBOX_ITEMS];
-
-  if (read.failed === true) return PRODUCT_READ_STATE.FAILED;
-
-  if (read.rows === undefined) return PRODUCT_READ_STATE.OUT;
-
-  return read.kept === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.ANSWERED;
-}
-
-function tasksReadOf(state: AppStateSnapshot): ProductReadState {
-  const { listStatus, listed } = state.tasks;
-
-  if (listStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
-
-  if (listStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
-
-  return listed === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
-}
-
-function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
-  const { workspacesStatus, workspaces } = state.tasks;
-
-  if (workspacesStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
-
-  if (workspacesStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
-
-  return workspaces.length > 0 ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
 }
 
 function sinceProcessStart(ms: number): number | undefined {
@@ -608,9 +576,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         deliveries: productSessionCountBucket(launchDelivered()),
         ...APP_BUILD,
         ready_after: launchLeftFront() ? PRODUCT_READY_AFTER.FRONT : PRODUCT_READY_AFTER.LAUNCH,
-        inbox_read: inboxReadOf(state),
-        tasks_read: tasksReadOf(state),
-        workspaces_read: workspacesReadOf(state),
+        ...launchReadStates(state),
         ...launchMarks(undefined),
       });
     });
