@@ -33,6 +33,7 @@ export const syncedAccountOpened = Effect.fnUntraced(function* (
 
   return {
     ...(yield* Effect.promise(synced)),
+    sql,
     readNow: sql.readNow,
     park: parking.park,
     resume: parking.resume,

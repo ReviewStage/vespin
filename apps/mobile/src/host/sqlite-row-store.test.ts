@@ -92,6 +92,7 @@ const message = (id: string, change: Partial<MessageColumns> = {}): MessageColum
   id,
   agentId: "a1",
   itemId: null,
+  chatId: null,
   threadRoot: null,
   topLevel: true,
   seq: 1,
@@ -319,6 +320,10 @@ it.effect("an Inbox message written wakes its thread and the search", () =>
 );
 
 it("takes the rows the host holds", () => {
+  expectTypeOf<PoolKindRows["message"]>().toExtend<EntityRows["message"]>();
+  expectTypeOf<PoolKindRows["turn"]>().toExtend<EntityRows["turn"]>();
+  expectTypeOf<PoolKindRows["managerThread"]>().toExtend<EntityRows["manager_thread"]>();
+  expectTypeOf<PoolKindRows["transcriptHead"]>().toExtend<EntityRows["transcript_head"]>();
   expectTypeOf<PlanRow>().toExtend<EntityRows["plan"]>();
   expectTypeOf<AgentRow>().toExtend<EntityRows["agent"]>();
   expectTypeOf<PoolKindRows["taskRecord"]>().toExtend<EntityRows["task_record"]>();

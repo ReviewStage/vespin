@@ -15,6 +15,13 @@ export const DEVICE_STORED = {
   TRANSCRIPT_HEAD: { name: "transcriptHead", version: 2 },
 } as const satisfies Record<string, StoredKind>;
 
+export const CHAT_KEPT_READ = {
+  MESSAGES: "messages",
+  TURNS: "turns",
+  TRANSCRIPT_HEADS: "transcriptHeads",
+  MANAGER_THREADS: "managerThreads",
+} as const;
+
 const INBOX_KINDS: readonly StoredKind["name"][] = [
   INBOX_THREAD.stored,
   INBOX_MESSAGE.stored,

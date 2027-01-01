@@ -70,6 +70,7 @@ function message(id: string, change: Partial<MessageColumns>): MessageColumns {
     id,
     agentId: "a1",
     itemId: null,
+    chatId: null,
     threadRoot: null,
     topLevel: true,
     seq: 1,
@@ -449,6 +450,40 @@ export function storeContract<SubjectFailure>(
           ["broadcast", "reply"],
         ]);
         expect(yield* pages({ by: MESSAGE_VIEWPORT.ITEM, itemId: "i1" })).toEqual([["item"]]);
+      }),
+    );
+
+    verify("draws a thread's root, an agent's asks, and the unsent Inbox replies", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.MESSAGE;
+        const asked = { itemId: "i1", item: { agentId: "a1" } };
+        const unsent = { seq: UNSEQUENCED, agentId: null };
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              message("root", { seq: 1, chatId: "r1" }),
+              message("reply", { seq: 2, chatId: "c2", threadRoot: "r1" }),
+              message("other-agent", { seq: 3, agentId: "a2", chatId: "r1" }),
+              message("ask", { ...asked, seq: 4, agentId: null }),
+              message("other-ask", { ...asked, seq: 5, item: { agentId: "a2" } }),
+              message("unsent", { ...unsent, itemId: "i1" }),
+              message("unsent-too", { ...unsent, itemId: "i2" }),
+              message("unsent-chat", { ...unsent, agentId: "a1" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const pages = (where: ViewportQuery<typeof kind>["where"]) =>
+          pagesOf(engine, { kind, where, limit: 1 });
+
+        expect(yield* pages({ by: MESSAGE_VIEWPORT.ROOT, agentId: "a1", root: "r1" })).toEqual([
+          ["root"],
+        ]);
+        expect(yield* pages({ by: MESSAGE_VIEWPORT.ASKED, agentId: "a1" })).toEqual([["ask"]]);
+        expect(yield* pages({ by: MESSAGE_VIEWPORT.UNSENT })).toEqual([["unsent-too"], ["unsent"]]);
       }),
     );
 

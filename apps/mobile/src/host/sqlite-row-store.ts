@@ -82,13 +82,14 @@ const TABLE: KindTables = {
       id: "id",
       agentId: "agent_id",
       itemId: "item_id",
+      chatId: "chat_id",
       threadRoot: "thread_root",
       topLevel: "top_level",
       seq: "seq",
       clientKey: "client_key",
       pinnedAt: "pinned_at",
     },
-    nested: {},
+    nested: { item: ({ item }) => ({ item_agent_id: item?.agentId ?? null }) },
   },
   plan: {
     name: "tasks",
@@ -197,10 +198,16 @@ const VIEWED: ViewportTables = {
           return { sql: "agent_id = ? AND top_level = 1", params: [where.agentId] };
         case MESSAGE_VIEWPORT.THREAD:
           return { sql: "agent_id = ? AND thread_root = ?", params: [where.agentId, where.root] };
+        case MESSAGE_VIEWPORT.ROOT:
+          return { sql: "agent_id = ? AND chat_id = ?", params: [where.agentId, where.root] };
         case MESSAGE_VIEWPORT.ITEM:
           return { sql: "item_id = ?", params: [where.itemId] };
         case MESSAGE_VIEWPORT.PINNED:
           return { sql: "agent_id = ? AND pinned_at IS NOT NULL", params: [where.agentId] };
+        case MESSAGE_VIEWPORT.ASKED:
+          return { sql: "item_agent_id = ?", params: [where.agentId] };
+        case MESSAGE_VIEWPORT.UNSENT:
+          return { sql: `seq = ${UNSEQUENCED} AND item_id IS NOT NULL`, params: [] };
       }
     },
   },

@@ -3,7 +3,6 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { SqlStatement } from "@repo/host/account-sql";
-import { UNSEQUENCED } from "@repo/host/pool-rows";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { invalidationBus } from "@repo/sync";
 import {
@@ -329,12 +328,6 @@ const QUERIES = {
       "SELECT payload FROM agents WHERE started_from_agent_id = ? ORDER BY created_at, id",
     workedForDropped: "DELETE FROM agent_works_for WHERE agent_id = ?",
   },
-  messages: {
-    chatId:
-      "SELECT payload FROM messages WHERE agent_id = ? AND chat_id = ? AND (seq, id) < (?, ?) ORDER BY seq DESC, id DESC LIMIT 50",
-    itemAgent: "SELECT payload FROM messages WHERE item_agent_id = ? ORDER BY item_id",
-    unsequenced: `SELECT payload FROM messages WHERE seq = ${UNSEQUENCED} ORDER BY item_id`,
-  },
   heldRead: {
     leastRecent: "SELECT read, key, size FROM held_read WHERE at <= ? ORDER BY at LIMIT 50",
     byKey: "SELECT json FROM held_read WHERE read = ? AND key = ? AND version = ?",
@@ -357,8 +350,11 @@ const VIEWPORTS: EveryViewport = {
   message: {
     chat: { by: MESSAGE_VIEWPORT.CHAT, agentId: "a1" },
     thread: { by: MESSAGE_VIEWPORT.THREAD, agentId: "a1", root: "r1" },
+    root: { by: MESSAGE_VIEWPORT.ROOT, agentId: "a1", root: "r1" },
     item: { by: MESSAGE_VIEWPORT.ITEM, itemId: "i1" },
     pinned: { by: MESSAGE_VIEWPORT.PINNED, agentId: "a1" },
+    asked: { by: MESSAGE_VIEWPORT.ASKED, agentId: "a1" },
+    unsent: { by: MESSAGE_VIEWPORT.UNSENT },
   },
   plan: {
     open: { by: PLAN_VIEWPORT.OPEN, workspaceId: "w1" },
@@ -422,6 +418,7 @@ const SENT: MessageColumns = {
   id: "m1",
   agentId: "a1",
   itemId: null,
+  chatId: null,
   threadRoot: null,
   topLevel: true,
   seq: 1,
