@@ -90,6 +90,7 @@ import { SqlClient } from "effect/sql";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { type GitHubRepository, text } from "../core.js";
 import { HostedEnvironment, present, presentSecret } from "../environment.js";
+import { RATE_LIMIT_SCOPE, rateLimitRejected } from "../observability/rejections.js";
 import {
   installationsOfWorkspace,
   mendInstallationStatus,
@@ -888,6 +889,7 @@ function githubAppService(
                 appId: settings.appId,
                 privateKey: settings.privateKey,
                 userAgent: GITHUB_USER_AGENT,
+                onRateLimited: rateLimitRejected(RATE_LIMIT_SCOPE.GITHUB),
                 ...(throttleGroups !== undefined && { throttleGroups }),
               }),
             ),

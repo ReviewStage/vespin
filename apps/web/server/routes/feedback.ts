@@ -13,8 +13,12 @@ import {
 import { sniffPictureType } from "@repo/features/image-signature";
 import { LINK_HOME } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { RATE_LIMIT_SCOPE, rateLimitRejected } from "@repo/service/observability/rejections";
+import { sentryLayer, sentryLogger, sentryReportedFetch } from "@repo/service/observability/sentry";
 import type { Route } from "@repo/service/route";
 import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
+import { waitUntil } from "@vercel/functions";
+import { Layer, Logger, ManagedRuntime } from "effect";
 
 const RESEND_URL = "https://api.resend.com/emails";
 
@@ -37,6 +41,8 @@ const RATE_LIMIT = {
   MAX_PER_WINDOW: 6,
   MAX_TRACKED_SENDERS: 10_000,
 };
+
+type FeedbackTelemetry = ManagedRuntime.ManagedRuntime<never, never>;
 
 interface SenderWindow {
   windowStart: number;
@@ -214,7 +220,7 @@ function refused(status: number, reason: string): Response {
   return Response.json({ reason }, { status });
 }
 
-async function deliverFeedback(request: Request): Promise<Response> {
+async function deliverFeedback(request: Request, telemetry: FeedbackTelemetry): Promise<Response> {
   if (request.method !== HTTP_METHOD.POST) {
     return new Response(null, { status: 405, headers: { allow: HTTP_METHOD.POST } });
   }
@@ -234,6 +240,8 @@ async function deliverFeedback(request: Request): Promise<Response> {
     : rateLimited(recentSenders, senderAddress(request), Date.now());
 
   if (limited) {
+    await telemetry.runPromise(rateLimitRejected(RATE_LIMIT_SCOPE.FEEDBACK));
+
     return refused(429, "Too many submissions from this sender. Try again later.");
   }
 
@@ -313,6 +321,12 @@ async function deliverFeedback(request: Request): Promise<Response> {
   return Response.json({ delivered: true });
 }
 
-const route: Route = { fetch: deliverFeedback };
+export function feedbackRoute(telemetry: FeedbackTelemetry): Route {
+  return {
+    fetch: sentryReportedFetch((request) => deliverFeedback(request, telemetry), waitUntil),
+  };
+}
 
-export default route;
+export default feedbackRoute(
+  ManagedRuntime.make(Layer.merge(sentryLayer(), Logger.layer([Logger.consoleJson, sentryLogger]))),
+);

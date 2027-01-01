@@ -422,6 +422,14 @@ export function keepAuthEvent(event: AuthEvent): void {
   addBreadcrumb(authCrumb(event));
 }
 
+export function keepMemoryWarning(): void {
+  addBreadcrumb({
+    category: "app.memory_warning",
+    level: "warning",
+    message: "iOS sent a memory warning",
+  });
+}
+
 function keepSlowSqlite({ statement, mode, ms, code }: SqliteTiming): void {
   const endedAt = Date.now();
   const data = { mode, duration_ms: ms, ...(code === undefined ? undefined : { code }) };

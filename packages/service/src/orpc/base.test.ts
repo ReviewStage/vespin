@@ -8,13 +8,15 @@ import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
-import { getTestDB, openAccounts, startTask } from "@repo/database/testing";
+import { getTestDB, openAccounts, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { HOSTED_ERRORS } from "@repo/features/contract";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { HTTP_METHOD, Viewer, type WireRecord } from "@repo/wire";
 import { Cause, Context, Effect, Logger, Option, Schema, Tracer } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
@@ -561,4 +563,99 @@ it.effect("a request its client leaves is counted as closed by the client, never
     const sent = sentOfType(sentry.sent, "trace_metric").map(({ text }) => text);
     assert.ok(sent.some((text) => text.includes('"app.orpc.responses"') && text.includes("499")));
   }),
+);
+
+it.effect(
+  "a request's logs and span name its workspace once its caller is let in, and never one it is refused",
+  () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const workspaceId = yield* openWorkspace(owner);
+
+      const routes = implement({
+        inside: wordsContract("/inside"),
+        plain: wordsContract("/plain"),
+      }).$context<HostedContext>();
+
+      const asked = Effect.fnUntraced(function* (userId: string, path: string) {
+        const lines: string[] = [];
+        const spans: Tracer.Span[] = [];
+
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+
+            return span;
+          },
+        });
+
+        const database = Context.make(SqlClient.SqlClient, yield* SqlClient.SqlClient).pipe(
+          Context.add(Database, yield* Database),
+          Context.add(Tracer.Tracer, tracer),
+          Context.add(
+            Logger.CurrentLoggers,
+            new Set([Logger.map(Logger.formatJson, (line) => void lines.push(line))]),
+          ),
+        );
+
+        const router = hostedPart.router({
+          inside: routes.inside
+            .use(accountMiddleware(() => Effect.succeedSome(userId)))
+            .effect(function* ({ context, input }) {
+              yield* workspaceAs(context.db, input.words, WORKSPACE_ROLE.MEMBER);
+              yield* Effect.logInfo("let in");
+
+              return input;
+            }),
+          plain: routes.plain.handler(({ input }) => input),
+        });
+
+        const response = yield* Effect.promise(() =>
+          hostedFetchAsClient(router)(
+            new Request(`${ORIGIN}${path}`, {
+              method: HTTP_METHOD.POST,
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ words: workspaceId }),
+            }),
+            // SAFETY: the procedures read the database alone of the web runtime's services.
+            database as Context.Context<WebServices>,
+          ),
+        );
+
+        return {
+          status: response.status,
+          logged: requestLines(lines).map(({ message, annotations }) => [
+            message,
+            annotations.workspaceId,
+          ]),
+          span: spans.find(({ name }) => name === path.slice(1))?.attributes.get("workspace.id"),
+          named: [...lines, ...spans.flatMap(({ attributes }) => [...attributes.values()])].some(
+            (text) => String(text).includes(workspaceId),
+          ),
+        };
+      });
+
+      assert.deepEqual(yield* asked(owner, "/inside"), {
+        status: HOSTED_HTTP_STATUS.OK,
+        logged: [
+          ["let in", workspaceId],
+          ["request finished", workspaceId],
+        ],
+        span: workspaceId,
+        named: true,
+      });
+
+      for (const [userId, path, status] of [
+        [other, "/inside", HOSTED_HTTP_STATUS.NOT_FOUND],
+        [owner, "/plain", HOSTED_HTTP_STATUS.OK],
+      ] as const) {
+        assert.deepEqual(yield* asked(userId, path), {
+          status,
+          logged: [["request finished", undefined]],
+          span: undefined,
+          named: false,
+        });
+      }
+    }).pipe(Effect.provide(getTestDB())),
 );

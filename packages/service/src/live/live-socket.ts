@@ -6,7 +6,8 @@ import {
   type LiveSocketAsk,
   liveSocketAskSchema,
 } from "@repo/features/live-wire";
-import { failureKind } from "@repo/runtime/effect";
+import { sendTraceHeaders } from "@repo/features/sentry-tracing";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { readEither } from "@repo/wire/effect";
 import {
   type Cause,
@@ -18,6 +19,7 @@ import {
   Result,
   type Scope,
 } from "effect";
+import { Headers as EffectHeaders } from "effect/http";
 import { CREDENTIAL_HEADER } from "../auth/session-credential.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { jsonOf } from "../http/http-effect.js";
@@ -31,6 +33,7 @@ import {
   standRelay,
 } from "../http/relay-upgrade.js";
 import { SOCKET_CLOSE_CODE, type VoiceFrame, type VoiceSocket } from "../http/socket.js";
+import { callerTrace } from "../observability/caller-trace.js";
 import type { HostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import {
@@ -48,6 +51,8 @@ const MAXIMUM_FRAME_BYTES = 64 * 1024;
 
 const MAXIMUM_OPEN_ASKS = 128;
 
+const ASK_SPAN = "live.socket.ask";
+
 const readAsk = readEither(liveSocketAskSchema);
 
 function askOf(frame: VoiceFrame): LiveSocketAsk | undefined {
@@ -57,7 +62,7 @@ function askOf(frame: VoiceFrame): LiveSocketAsk | undefined {
   return Result.isSuccess(read) ? read.success : undefined;
 }
 
-function askHeaders(credential: RelayCredential, named: URLSearchParams): Headers {
+function upgradeHeaders(credential: RelayCredential, named: URLSearchParams): Headers {
   const headers =
     "bearer" in credential
       ? new Headers({ [CREDENTIAL_HEADER.AUTHORIZATION]: credential.bearer })
@@ -72,6 +77,16 @@ function askHeaders(credential: RelayCredential, named: URLSearchParams): Header
   return headers;
 }
 
+function askHeaders(upgrade: Headers, { trace }: LiveSocketAsk): Headers {
+  const headers = new Headers(upgrade);
+
+  if (trace !== undefined) {
+    for (const [name, value] of Object.entries(sendTraceHeaders(trace))) headers.set(name, value);
+  }
+
+  return headers;
+}
+
 interface AskedUpgrade {
   readonly credential: RelayCredential;
   readonly named: URLSearchParams;
@@ -81,6 +96,7 @@ export interface LiveSocketAnswerer {
   readonly fetch: HostedFetch;
   readonly services: Context.Context<WebServices>;
   readonly origin: string;
+  readonly flush: Effect.Effect<void>;
 }
 
 const answerAsk = Effect.fnUntraced(function* (
@@ -102,7 +118,9 @@ const answerAsk = Effect.fnUntraced(function* (
 
   if (Result.isFailure(fetched)) {
     const status = HOSTED_HTTP_STATUS.INTERNAL_ERROR;
-    yield* askAnswered({ url, status, failure: failureKind(fetched.failure.cause), since });
+    const failure = failureKind(fetched.failure.cause);
+    yield* askAnswered({ url, status, failure, since });
+    yield* reportUnexpected("a live socket ask failed", { failure }, fetched.failure.cause);
 
     return { id: ask.id, status, body: "" };
   }
@@ -113,6 +131,17 @@ const answerAsk = Effect.fnUntraced(function* (
   return { id: ask.id, status, body };
 });
 
+const tracedAnswer = (ask: LiveSocketAsk, upgrade: Headers, answerer: LiveSocketAnswerer) =>
+  Effect.suspend(() => {
+    const headers = askHeaders(upgrade, ask);
+    const parent = Option.getOrUndefined(callerTrace(EffectHeaders.fromInput(headers)));
+
+    return Effect.withSpan(answerAsk(ask, headers, answerer), ASK_SPAN, {
+      kind: "server",
+      ...(parent === undefined ? undefined : { parent }),
+    });
+  }).pipe(Effect.ensuring(answerer.flush));
+
 export function answerLiveSocket(
   socket: VoiceSocket,
   credential: RelayCredential,
@@ -121,7 +150,7 @@ export function answerLiveSocket(
 ): Effect.Effect<void, never, Scope.Scope> {
   return Effect.gen(function* () {
     const asks = yield* FiberSet.make<void>();
-    const headers = askHeaders(credential, named);
+    const headers = upgradeHeaders(credential, named);
 
     const closedFor = (breach: PolicyBreach) =>
       Effect.andThen(policyBroken(breach), socket.close(SOCKET_CLOSE_CODE.POLICY_VIOLATION));
@@ -140,7 +169,7 @@ export function answerLiveSocket(
 
       yield* FiberSet.run(
         asks,
-        Effect.flatMap(answerAsk(ask, headers, answerer), (answer) =>
+        Effect.flatMap(tracedAnswer(ask, headers, answerer), (answer) =>
           socket.send({ text: JSON.stringify(answer) }),
         ),
       );
@@ -184,6 +213,7 @@ export interface LiveSocketOptions {
   ) => Effect.Effect<Option.Option<string>, Cause.UnknownError>;
   readonly fetch: HostedFetch;
   readonly origin: string;
+  readonly flush: Effect.Effect<void>;
 }
 
 export function standLiveSocket(
@@ -194,6 +224,7 @@ export function standLiveSocket(
       fetch: options.fetch,
       services: yield* Effect.context<WebServices>(),
       origin: options.origin,
+      flush: options.flush,
     };
 
     const connected = connectionMetrics();
@@ -213,7 +244,7 @@ export function standLiveSocket(
         }).pipe(Effect.map(countedRefusal)),
       relay: (admitted, socket, webSocket) =>
         Effect.andThen(
-          FiberSet.run(connections, connected(webSocket)),
+          FiberSet.run(connections, Effect.ensuring(connected(webSocket), options.flush)),
           answerLiveSocket(
             warnedOfBacklog(socket, webSocket),
             admitted.credential,

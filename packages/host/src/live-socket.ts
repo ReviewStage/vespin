@@ -8,6 +8,7 @@ import {
   type LiveSocketAnswer,
   type LiveSocketAsk,
   liveSocketAnswerSchema,
+  liveSocketTraceSchema,
 } from "@repo/features/live-wire";
 import { openedUnderCredential } from "@repo/features/relay-credential";
 import type {
@@ -15,14 +16,27 @@ import type {
   TerminalSocket,
   TerminalSocketOpening,
 } from "@repo/features/relay-socket";
+import { sendTraceOf } from "@repo/features/sentry-tracing";
 import { defineMetric, METRIC_KIND, METRIC_UNIT, SyncTelemetry } from "@repo/sync";
 import { unparsedWire } from "@repo/wire";
-import { Clock, Deferred, Duration, Effect, Exit, Result, Schema, Scope, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import {
   HttpClient,
   HttpClientError,
   type HttpClientRequest,
   HttpClientResponse,
+  HttpTraceContext,
 } from "effect/http";
 import { millisSince } from "./elapsed.js";
 
@@ -189,6 +203,18 @@ function isLiveRead(
     url.origin === serviceOrigin &&
     url.pathname.startsWith(LIVE_SOCKET.READ_PREFIX)
   );
+}
+
+const readTrace = Schema.decodeUnknownOption(liveSocketTraceSchema);
+
+function askTrace({ headers }: HttpClientRequest.HttpClientRequest): Pick<LiveSocketAsk, "trace"> {
+  const spanned = Option.map(HttpTraceContext.w3c(headers), ({ traceId, spanId, sampled }) => ({
+    sentryTrace: `${traceId}-${spanId}-${sampled ? "1" : "0"}`,
+  }));
+
+  const trace = readTrace(sendTraceOf(headers) ?? Option.getOrUndefined(spanned));
+
+  return Option.isSome(trace) ? { trace: trace.value } : {};
 }
 
 function responseOf(
@@ -401,7 +427,11 @@ export function liveSocketClient(
 
     yield* Effect.forkScoped(Stream.runForEach(options.stale, () => reopen));
 
-    const ask = (standing: StandingSocket, url: URL) =>
+    const ask = (
+      standing: StandingSocket,
+      request: HttpClientRequest.HttpClientRequest,
+      url: URL,
+    ) =>
       Effect.gen(function* () {
         const path = `${url.pathname}${url.search}`;
         const id = nextId++;
@@ -409,7 +439,7 @@ export function liveSocketClient(
 
         if (standing.ended) return yield* Effect.fail(new SocketEnded());
         standing.waiting.set(id, answered);
-        const asked: LiveSocketAsk = { id, path };
+        const asked: LiveSocketAsk = { id, path, ...askTrace(request) };
         yield* standing.socket.send({ text: JSON.stringify(asked) });
 
         const held = isHeldRead(url);
@@ -439,7 +469,7 @@ export function liveSocketClient(
         const standing = yield* socketFor;
 
         if (standing === undefined) return yield* http.execute(request);
-        const asked = yield* Effect.result(ask(standing, url));
+        const asked = yield* Effect.result(ask(standing, request, url));
 
         if (Result.isSuccess(asked) && asked.success.status !== UNAUTHORIZED) {
           return responseOf(request, asked.success);
