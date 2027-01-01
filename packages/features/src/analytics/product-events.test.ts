@@ -30,6 +30,7 @@ import {
   PRODUCT_PICTURE_KIND,
   PRODUCT_PROTECTED_DATA,
   PRODUCT_REPLY_KIND,
+  PRODUCT_SCROLL_LIST,
   PRODUCT_SEND_KIND,
   PRODUCT_SEND_OUTCOME,
   PRODUCT_SETTING_VALUE,
@@ -45,6 +46,8 @@ import {
   productEventFromWire,
   productEventMachineOf,
   productFootprintMegabytes,
+  productFrameCount,
+  productHitchRate,
   productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
@@ -57,6 +60,7 @@ import {
   productScreen,
   productSessionCountBucket,
   productSidecarKilobytes,
+  productSlowFramePercent,
   productUptimeSeconds,
 } from "./product-events.js";
 
@@ -887,6 +891,37 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
       },
     }),
+    undefined,
+  );
+});
+
+test("a scroll's hitches travel on rungs with the list's fixed name, never what it held", () => {
+  assert.equal(productHitchRate(0.4), 0);
+  assert.equal(productHitchRate(12), 10);
+  assert.equal(productSlowFramePercent(7), 5);
+  assert.equal(productFrameCount(700), 600);
+
+  const scroll = (added: Readonly<Record<string, string | number>>) => ({
+    name: PRODUCT_EVENT.SCROLL_HITCH,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.SCROLL_LIST]: PRODUCT_SCROLL_LIST.FEED,
+      [PRODUCT_EVENT_PROPERTY.HITCH_MS_PER_SECOND]: 10,
+      [PRODUCT_EVENT_PROPERTY.SLOW_FRAME_PERCENT]: 5,
+      [PRODUCT_EVENT_PROPERTY.LONGEST_HITCH_MS]: 33,
+      [PRODUCT_EVENT_PROPERTY.FRAMES]: 600,
+      [PRODUCT_EVENT_PROPERTY.SCROLL_MS]: 5000,
+      ...added,
+    },
+  });
+
+  assert.deepEqual(productEventFromWire(scroll({ title: "Secret plan" })), scroll({}));
+  assert.equal(
+    productEventFromWire(scroll({ [PRODUCT_EVENT_PROPERTY.SCROLL_LIST]: "Secret plan" })),
+    undefined,
+  );
+  assert.equal(
+    productEventFromWire(scroll({ [PRODUCT_EVENT_PROPERTY.HITCH_MS_PER_SECOND]: 12 })),
     undefined,
   );
 });

@@ -1,5 +1,6 @@
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
+import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
 import type { EmojiToneOf } from "@repo/features/emoji-model";
@@ -143,6 +144,7 @@ import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { scrollBegan } from "./scroll-watch.js";
 import { chatAnswerParts, type OptionMediaDoors, optionMedia } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
 import {
@@ -3631,10 +3633,14 @@ export function AgentTranscript({
     lookForAsk();
   }, [keepPlace, settleReveal, hasRows, lookForAsk]);
 
-  const onScrollBegin = useCallback(() => {
-    intend({ kind: SCROLL_EVENT.READER_DRAGGED });
-    setReached(true);
-  }, [intend]);
+  const onScrollBegin = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollBegan(PRODUCT_SCROLL_LIST.TRANSCRIPT, event);
+      intend({ kind: SCROLL_EVENT.READER_DRAGGED });
+      setReached(true);
+    },
+    [intend],
+  );
 
   const olderNow = useRef(older);
   useEffect(() => {
