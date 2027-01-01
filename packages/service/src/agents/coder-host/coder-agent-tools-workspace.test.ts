@@ -60,7 +60,6 @@ import {
   AGENT_CHOICE,
   CHOSEN,
   countedWith,
-  IN_THE_CLOUD,
   listedIds,
   NOTE,
   NOW,
@@ -98,6 +97,8 @@ const {
   openSides,
   idOfAgent,
 } = await openCoderAgentTools(database);
+
+const IN_THE_CLOUD = { machine: AGENT_MACHINE.VERCEL } as const;
 
 test("list_automations, save_automation, and delete_automation keep the automations of the caller's workspace as its starter may, under the automations page's own checks and access, once under the call's key, never as a webhook, and reach none of another workspace", async () => {
   const { workspaceId, agents } = await openWorkspaces();

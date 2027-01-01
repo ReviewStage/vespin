@@ -32,6 +32,7 @@ import {
 } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
+  AGENT_MACHINE,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
   type PullRequestState,
@@ -77,7 +78,6 @@ import {
   CHOSEN,
   countedWith,
   DEFAULT_BRANCH,
-  IN_THE_CLOUD,
   listedIds,
   NOW,
   openCoderAgentTools,
@@ -110,6 +110,8 @@ afterAll(() => database.close());
 
 const { hostOf, agentOn, fakeCoderSessions, peerCaller, turnOn, openWorkspaces } =
   await openCoderAgentTools(database);
+
+const IN_THE_CLOUD = { machine: AGENT_MACHINE.VERCEL } as const;
 
 const tasksCounted = (userId: string) => countedWith(userId, SERVER_EVENT.TASK_CREATE).length;
 

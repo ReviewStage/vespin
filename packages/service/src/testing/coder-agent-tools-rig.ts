@@ -23,12 +23,7 @@ import {
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import {
-  AGENT_KIND,
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  type ManagerRole,
-} from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_PAYER, type ManagerRole } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { isWireArray, unparsedWire, valueFromJsonText, type WireBoundaryInput } from "@repo/wire";
@@ -109,8 +104,6 @@ const CALLER_TITLE = "Invite expiry";
 export const OPUS = "anthropic/claude-opus-5.5";
 
 export const SOL = "openai/gpt-6.1-sol";
-
-export const IN_THE_CLOUD = { machine: AGENT_MACHINE.VERCEL } as const;
 
 export const MODE = { permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS } as const;
 

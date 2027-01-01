@@ -74,7 +74,6 @@ import {
   CATALOG,
   type CallingAgent,
   CHOSEN,
-  IN_THE_CLOUD,
   listedIds,
   NOTE,
   NOW,
@@ -112,6 +111,8 @@ const {
   openSides,
   idOfAgent,
 } = await openCoderAgentTools(database);
+
+const IN_THE_CLOUD = { machine: AGENT_MACHINE.VERCEL } as const;
 
 test("a Manager on a turn a teammate opened acts as its own starter: the agent it starts, the memory it keeps, and the task it makes are the starter's, the task assigned to the teammate", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
