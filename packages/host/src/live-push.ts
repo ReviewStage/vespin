@@ -13,6 +13,7 @@ import {
   waitOrRegained,
 } from "./live-follow.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
+import { liveReadMetricName } from "./live-read-metrics.js";
 
 function pushedFailure({ failure, cause }: LiveReadUnanswered): LiveFailure {
   const gone = failure === AGENT_CALL_FAILURE.NOT_FOUND;
@@ -86,6 +87,7 @@ export function pushLive<Part extends string, Value>(
     const rows = liveAnswers(
       { poll: (after, _cursor, sync) => dependencies.seal(true, after, sync) },
       sealed,
+      liveReadMetricName(dependencies.rows),
     );
 
     yield* Stream.runForEach(rows, (read) =>

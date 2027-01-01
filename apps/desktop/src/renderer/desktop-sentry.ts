@@ -1,5 +1,6 @@
 import { reportsOnceStarted } from "@repo/features/sentry-early-reports";
 import type { ShownFailureSent } from "@repo/features/shown-failure";
+import { type SentryMetrics, sentryMetricsOnceStarted } from "@repo/host/sentry-telemetry";
 import type { ShownFailureReporter } from "@repo/panel/failure-report";
 import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
@@ -14,6 +15,7 @@ export interface DesktopSentry {
   readonly recordSpan: PanelSpanRecorder;
   readonly traceSend: SendTracer;
   readonly reportShownFailure: ShownFailureReporter;
+  readonly metrics: SentryMetrics;
 }
 
 export interface DesktopSentryReports extends DesktopSentry {
@@ -64,6 +66,7 @@ export function startDesktopSentry(): DesktopSentryReports {
 
       return sent;
     },
+    metrics: sentryMetricsOnceStarted(started.then((sentry) => sentry?.metrics)),
     load: () => asked.resolve(),
     settled,
   };

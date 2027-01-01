@@ -8,8 +8,9 @@ import {
 import { PANEL_SPAN } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import { reportUnexpected } from "@repo/runtime/effect";
+import { defineMetric, METRIC_KIND, SyncTelemetry } from "@repo/sync";
 import { getClient, lastEventId, type Span, spanToJSON, startInactiveSpan } from "@sentry/browser";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { afterEach, expect, test, vi } from "vitest";
 import { startWebSentry } from "../src/app/web-sentry";
 import { initWebSentry } from "../src/app/web-sentry-sdk";
@@ -21,6 +22,12 @@ const UNREAD_TRANSCRIPT: ShownFailureReport = {
   about: { agentId: "agent-fixture" },
   state: { online: true, account: "signed-in", updateNeeded: false },
 };
+
+const OPENED = defineMetric({
+  kind: METRIC_KIND.COUNTER,
+  name: "test.opened",
+  attributes: { outcome: ["early", "late"] },
+});
 
 const BUILD = { dsn: "https://key@sentry.test/1", environment: "test", release: "test" };
 
@@ -237,6 +244,54 @@ test.for([
     );
   },
 );
+
+test("the host's layer sends its sync metrics to Sentry, those from before it started included", async () => {
+  await vi.waitFor(() => expect(getClient()).toBeDefined());
+  const earlierClient = getClient();
+  const idle: (() => void)[] = [];
+  vi.stubGlobal("requestIdleCallback", (work: () => void) => idle.push(work));
+  const started = startWebSentry(BUILD);
+  const sent: unknown[] = [];
+
+  const count = (outcome: "early" | "late") =>
+    Effect.runSync(
+      Effect.map(SyncTelemetry, (telemetry) => telemetry.count(OPENED, 1, { outcome })).pipe(
+        Effect.provide(started.errorReporting),
+      ),
+    );
+
+  const heard = vi.spyOn(Object.getPrototypeOf(earlierClient), "emit");
+  count("early");
+  idle[0]?.();
+  await vi.waitFor(() => expect(getClient()).not.toBe(earlierClient));
+  await vi.waitFor(() =>
+    expect(heard).toHaveBeenCalledWith(
+      "afterCaptureMetric",
+      expect.objectContaining({ name: OPENED.name }),
+    ),
+  );
+  count("late");
+
+  for (const [hook, metric] of heard.mock.calls) {
+    if (hook !== "afterCaptureMetric" || !Predicate.hasProperty(metric, "name")) continue;
+
+    if (metric.name === OPENED.name) sent.push(metric);
+  }
+
+  heard.mockRestore();
+  expect(sent).toEqual([
+    expect.objectContaining({
+      name: "test.opened",
+      value: 1,
+      attributes: expect.objectContaining({ outcome: "early" }),
+    }),
+    expect.objectContaining({
+      name: "test.opened",
+      value: 1,
+      attributes: expect.objectContaining({ outcome: "late" }),
+    }),
+  ]);
+});
 
 test("nothing that fails as the page goes is reported, nor once a restored page is loading again", async () => {
   const sent: (string | undefined)[] = [];

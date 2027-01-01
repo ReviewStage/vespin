@@ -4,6 +4,7 @@ import {
   type MetricAttributeValues,
   type MetricKind,
   SyncTelemetry,
+  type SyncTelemetrySink,
 } from "@repo/sync";
 import { Layer, Logger, References } from "effect";
 
@@ -23,6 +24,8 @@ export function recordingTelemetry() {
     attributes: Readonly<Record<string, MetricAttributeValue>>,
   ) => void metrics.push({ name, value, attributes });
 
+  const sink: SyncTelemetrySink = { count: recorded, gauge: recorded, distribution: recorded };
+
   const logger = Logger.make(({ message, logLevel, fiber }) => {
     if (logLevel === "Warn")
       warnings.push([message, fiber.getRef(References.CurrentLogAnnotations)]);
@@ -31,10 +34,12 @@ export function recordingTelemetry() {
   return {
     metrics,
     warnings,
+    sink,
+    of: (name: string) =>
+      metrics.flatMap((metric) =>
+        metric.name === name ? [{ value: metric.value, ...metric.attributes }] : [],
+      ),
     named: (name: string) => metrics.filter((metric) => metric.name === name),
-    layer: Layer.merge(
-      Layer.succeed(SyncTelemetry, { count: recorded, gauge: recorded, distribution: recorded }),
-      Logger.layer([logger]),
-    ),
+    layer: Layer.merge(Layer.succeed(SyncTelemetry, sink), Logger.layer([logger])),
   };
 }
