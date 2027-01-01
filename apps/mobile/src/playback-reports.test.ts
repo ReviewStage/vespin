@@ -70,14 +70,14 @@ it("captures a failure once a launch, and leaves a breadcrumb alone for an unrea
   ]);
 });
 
-it("leaves a video that did not load to the picture report, and keeps one that failed later", () => {
+it("leaves a failed video to the picture report, whether it failed loading or later", () => {
   const { addBreadcrumb, captureException, report } = reporter();
   const video = { ...FAIL, kind: PLAYBACK_KIND.VIDEO };
 
   report(video);
-  expect(addBreadcrumb).not.toHaveBeenCalled();
   report({ ...video, phase: PLAYBACK_PHASE.PLAY });
-  expect(captureException).toHaveBeenCalledTimes(1);
+  expect(addBreadcrumb).not.toHaveBeenCalled();
+  expect(captureException).not.toHaveBeenCalled();
 });
 
 it("leaves a breadcrumb for a play that stalled, and none for one that did not", () => {

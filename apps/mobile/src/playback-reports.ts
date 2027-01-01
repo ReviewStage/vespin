@@ -1,11 +1,5 @@
 import type { PictureFailure } from "@repo/features/picture-failure";
-import {
-  PLAYBACK_KIND,
-  PLAYBACK_PHASE,
-  PLAYBACK_TOLD,
-  type PlaybackFail,
-  type PlaybackTold,
-} from "@repo/features/playback-health";
+import { PLAYBACK_KIND, PLAYBACK_TOLD, type PlaybackTold } from "@repo/features/playback-health";
 import { UNREACHED } from "./picture-losses.js";
 
 interface PlaybackFailHint {
@@ -31,10 +25,6 @@ const CATEGORY = "playback";
 
 const MECHANISM = { type: "auto.ios.playback", handled: true } as const;
 
-function toldAsPictureLoss({ kind, phase }: PlaybackFail): boolean {
-  return kind === PLAYBACK_KIND.VIDEO && phase === PLAYBACK_PHASE.LOAD;
-}
-
 export function playbackReporter(sentry: PlaybackSentry): (told: PlaybackTold) => void {
   const captured = new Set<string>();
 
@@ -48,7 +38,7 @@ export function playbackReporter(sentry: PlaybackSentry): (told: PlaybackTold) =
       });
     }
 
-    if (told.told !== PLAYBACK_TOLD.FAIL || toldAsPictureLoss(told)) return;
+    if (told.told !== PLAYBACK_TOLD.FAIL || told.kind === PLAYBACK_KIND.VIDEO) return;
     const { kind, phase, failure } = told;
     const message = `Playback failed: ${kind}, ${phase}, ${failure}`;
     sentry.addBreadcrumb({ category: CATEGORY, level: "warning", message });

@@ -20,7 +20,7 @@ export function followPlayer(
   let state: PlaybackState = newPlayer ? STATE[player.status] : PLAYBACK_STATE.LOADING;
   let playing = newPlayer && player.playing;
 
-  if (state === PLAYBACK_STATE.READY) watch.heard({ state, playing });
+  if (state !== PLAYBACK_STATE.LOADING) watch.heard({ state, playing });
 
   const listening = [
     player.addListener("statusChange", ({ status, error }) => {

@@ -56,10 +56,14 @@ it("follows a player through its load, a stall, and its unmount, then hears noth
   ]);
 });
 
-it("takes a new player's ready status, and waits for a kept player to load its next source", () => {
+it("takes a new player's ready or failed status, and waits for a kept player to load its next source", () => {
   const fresh = watched();
   followPlayer(fakePlayer("readyToPlay").player, fresh.watch, true);
   expect(fresh.told.map(({ told }) => told)).toEqual(["ready"]);
+
+  const failed = watched();
+  followPlayer(fakePlayer("error").player, failed.watch, true);
+  expect(failed.told).toEqual([{ told: "fail", kind: "video", phase: "load", failure: "unknown" }]);
 
   const kept = watched();
   const { player, emit } = fakePlayer("readyToPlay");
