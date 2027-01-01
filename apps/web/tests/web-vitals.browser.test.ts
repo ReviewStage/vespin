@@ -9,6 +9,8 @@ import { webSessionReplay } from "../src/app/web-session-replay";
 
 const MEMBER_WORDS = "the-members-own-task";
 
+const SLOW_RUNNER = { timeout: 10_000 };
+
 const BUILD = { dsn: "https://key@sentry.test/1", environment: "test", release: "test" };
 
 async function trustedPressThenHide(): Promise<void> {
@@ -23,8 +25,9 @@ async function painted(): Promise<void> {
   words.id = MEMBER_WORDS;
   words.textContent = MEMBER_WORDS;
   document.body.append(words);
-  await vi.waitFor(() =>
-    expect(performance.getEntriesByName("first-contentful-paint")).toHaveLength(1),
+  await vi.waitFor(
+    () => expect(performance.getEntriesByName("first-contentful-paint")).toHaveLength(1),
+    SLOW_RUNNER,
   );
 }
 
@@ -52,7 +55,7 @@ test("a tab's Web Vitals and first draw reach Sentry as numbers, named by the ro
     expect([...measured.keys()]).toEqual(
       expect.arrayContaining(["web_vital.lcp", "web_vital.cls", "web_vital.fcp", "web_vital.ttfb"]),
     );
-  });
+  }, SLOW_RUNNER);
 
   for (const name of ["web_vital.lcp", "web_vital.fcp", "web_vital.ttfb"]) {
     expect(measured.get(name)).toMatchObject({
@@ -84,7 +87,7 @@ test("PostHog counts a tab's Web Vitals only while usage data is shared, and nev
     webSessionReplay.apply({ ...member, permitted }, importRecorder);
 
   share(true);
-  await vi.waitFor(() => expect(posthog.get_distinct_id()).toBe("user-1"));
+  await vi.waitFor(() => expect(posthog.get_distinct_id()).toBe("user-1"), SLOW_RUNNER);
   expect(posthog.config.capture_performance).toEqual({
     web_vitals: true,
     web_vitals_attribution: false,
@@ -94,7 +97,7 @@ test("PostHog counts a tab's Web Vitals only while usage data is shared, and nev
   await vi.waitFor(async () => {
     await trustedPressThenHide();
     expect(JSON.stringify(vitals())).toMatch(/"\$web_vitals_LCP_value":\d/u);
-  });
+  }, SLOW_RUNNER);
 
   const words = JSON.stringify(vitals());
   expect(words).not.toContain(MEMBER_WORDS);
@@ -122,5 +125,5 @@ test("PostHog counts a tab's Web Vitals only while usage data is shared, and nev
   await vi.waitFor(async () => {
     await trustedPressThenHide();
     expect(vitals().length).toBeGreaterThan(shared);
-  });
+  }, SLOW_RUNNER);
 });

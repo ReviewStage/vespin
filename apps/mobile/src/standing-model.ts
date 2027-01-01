@@ -24,12 +24,23 @@ function frontOf(navigator: StandingNavigator) {
   return state?.routes[state.index];
 }
 
+function tabInFront(tabs: StandingNavigator): IosTab | undefined {
+  return iosTabOfGroup(frontOf(tabs)?.name);
+}
+
+export function anotherTabInFront(
+  tabs: StandingNavigator | undefined,
+  own: IosTab | undefined,
+): boolean {
+  return tabs !== undefined && own !== undefined && tabInFront(tabs) !== own;
+}
+
 function stands({ navigation, tabs, routeKey, tab }: StandingScreen): boolean {
   if (navigation.isFocused()) return true;
 
   if (tabs === undefined || routeKey === undefined || tab === undefined) return false;
 
-  return frontOf(navigation)?.key === routeKey && iosTabOfGroup(frontOf(tabs)?.name) === tab;
+  return frontOf(navigation)?.key === routeKey && tabInFront(tabs) === tab;
 }
 
 export function whileStanding(screen: StandingScreen, effect: EffectCallback): () => void {

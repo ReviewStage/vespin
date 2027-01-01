@@ -10,6 +10,8 @@ export * from "./read-keeping.js";
 
 export * from "./replica-storage.js";
 
+export * from "./row-kind-name.js";
+
 export * from "./synced-collection.js";
 
 export * from "./telemetry.js";
