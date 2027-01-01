@@ -56,6 +56,7 @@ import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
 import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
+import { useSteadyLoadCount } from "../../steady-load.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
@@ -136,6 +137,7 @@ function RootKept({
   useAppNotReadyCount(signedIn && !updateNeeded);
   useLaunchLoadCount();
   useResumeLoadCount();
+  useSteadyLoadCount();
   useInputLagCount();
   useKeptOpenCount();
   usePushRegistration(signedIn);
