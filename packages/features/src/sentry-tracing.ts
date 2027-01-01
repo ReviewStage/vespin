@@ -101,11 +101,11 @@ export const SENTRY_HOST_SPAN = {
   ASK: "hosted.ask",
 } as const;
 
-export type SentryHostSpan = (typeof SENTRY_HOST_SPAN)[keyof typeof SENTRY_HOST_SPAN];
+type SentryHostSpan = (typeof SENTRY_HOST_SPAN)[keyof typeof SENTRY_HOST_SPAN];
 
 const SPAN_STATUS_ERROR = 2;
 
-export interface SendSpan {
+interface SendSpan {
   readonly trace: SendTrace;
   readonly end: (failed: boolean) => void;
 }
