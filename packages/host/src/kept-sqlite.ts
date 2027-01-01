@@ -1,3 +1,4 @@
+import { HELD_MARK, type StoredKind } from "@repo/sync";
 import {
   createSQLiteCorePersistenceAdapter,
   DEFAULT_APPLIED_TX_PRUNE_MAX_ROWS,
@@ -40,6 +41,14 @@ CREATE TABLE IF NOT EXISTS kind_opened (
 const KIND_OPENED = `
 INSERT OR REPLACE INTO kind_opened (name, at)
 VALUES (?, (SELECT COALESCE(MAX(at), 0) + 1 FROM kind_opened))
+`;
+
+const CARRIED_KIND = `
+SELECT registry.collection_id AS id
+FROM cache_generation AS generation
+JOIN collection_registry AS registry ON registry.collection_id = generation.physical_id
+WHERE generation.logical_id = ? AND generation.retired = 0
+  AND registry.schema_version >= ? AND registry.schema_version < ?
 `;
 
 export type SqliteValue = null | number | string;
@@ -256,9 +265,39 @@ export interface KeptSqliteStore {
   readonly adapterAt: (version: number) => PersistenceAdapter;
   readonly generations: CacheGenerations;
   readonly sized?: (() => Promise<KeptStoreSize>) | undefined;
-  readonly opened: (name: string) => Promise<void>;
+  readonly opened: (stored: StoredKind) => Promise<void>;
   readonly close: () => Promise<void>;
   readonly words?: (file: string) => Promise<SqlitePrimitives>;
+}
+
+async function carriedToVersion(
+  driver: SQLiteDriver,
+  name: string,
+  readsFrom: number,
+  version: number,
+): Promise<void> {
+  await driver.transaction(async (held) => {
+    const made = await held.query(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'collection_registry'",
+    );
+
+    if (made.length === 0) return;
+
+    for (const { id } of await held.query<{ readonly id: string }>(CARRIED_KIND, [
+      name,
+      readsFrom,
+      version,
+    ])) {
+      await held.run("DELETE FROM collection_metadata WHERE collection_id = ? AND key <> ?", [
+        id,
+        HELD_MARK,
+      ]);
+      await held.run("UPDATE collection_registry SET schema_version = ? WHERE collection_id = ?", [
+        version,
+        id,
+      ]);
+    }
+  });
 }
 
 function versionedAdapters(
@@ -344,12 +383,14 @@ export async function keptStoreInMade(
 
       return { fileBytes: await fileBytes(driver), evictedKinds };
     },
-    opened: (name) => {
+    opened: ({ name, version, readsFrom }) => {
       inUse.add(name);
       opening.delete(name);
       opening.add(name);
 
-      return Promise.resolve();
+      return readsFrom === undefined
+        ? Promise.resolve()
+        : carriedToVersion(driver, name, readsFrom, version);
     },
     close: () =>
       evicting.then(openingsRecorded, openingsRecorded).then(primitives.close, primitives.close),
@@ -361,7 +402,7 @@ export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsData
 
   return {
     keep: (stored) => (config) => {
-      store.opened(stored.name).catch(() => undefined);
+      store.opened(stored).catch(() => undefined);
 
       return persistedCollectionOptions({
         ...config,
