@@ -526,20 +526,20 @@
     pointer-events: var(--ui-list-row-acts-press);
   }
 
-  .ui-list:has(> .ui-list-row[data-actions="under"]) {
-    container: ui-list-under / inline-size;
+  .ui-list-row[data-actions="under"] {
+    container: ui-list-row-under / inline-size;
   }
 
   .ui-list-row[data-actions="under"] > .ui-list-row-actions {
     grid-row: 1;
   }
 
-  @container ui-list-under (width <= 360px) {
-    .ui-list-row[data-actions="under"] > .ui-list-row-main {
+  @container ui-list-row-under (width <= 360px) {
+    .ui-list-row[data-actions="under"][data-acts="true"] > .ui-list-row-main {
       padding-inline-end: var(--ui-list-row-inset-inline);
     }
 
-    .ui-list-row[data-actions="under"] > .ui-list-row-actions {
+    .ui-list-row[data-actions="under"] > .ui-list-row-actions:not(:empty) {
       flex-wrap: wrap;
       grid-row: 2;
       grid-column: text-start / -1;
