@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/effect";
 import { Effect, Layer, Logger } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
-import { sentryLogger, sentryOptions, sentryReportedFetch } from "./sentry.js";
+import { routeNamedSpans, sentryLogger, sentryOptions, sentryReportedFetch } from "./sentry.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -152,41 +152,62 @@ it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue r
 });
 
 it.effect(
-  "POST /api/github/webhook names its HTTP root span for tracesSampler while other routes keep the method name",
+  "an HTTP span is named by its method and the route it matched, never by its address",
   () =>
     Effect.gen(function* () {
       const sentry = recordingSentry();
+      const id = "1b480a3c-828f-4dee-b9e3-444eafa20fe3";
+      const answer = HttpServerResponse.text("ok");
+
       yield* Effect.gen(function* () {
         const context = yield* Effect.context<never>();
 
         const { handler, dispose } = HttpRouter.toWebHandler(
           Layer.mergeAll(
-            HttpRouter.add("POST", "/api/github/webhook", HttpServerResponse.text("ok")),
-            HttpRouter.add("POST", "/api/other", HttpServerResponse.text("ok")),
-          ),
+            HttpRouter.add("*", "/api/github/webhook", answer),
+            HttpRouter.add(
+              "*",
+              "/api/automations/webhook",
+              Effect.withSpan(Effect.succeed(answer), "child"),
+            ),
+            HttpRouter.add("*", "/api/tasks/:id/members/:email", answer),
+            HttpRouter.add("*", "/api/sandbox/git-proxy/*", answer),
+            HttpRouter.add("*", "*", HttpServerResponse.empty({ status: 404 })),
+          ).pipe(Layer.provide(routeNamedSpans)),
           { disableLogger: true },
         );
 
-        yield* Effect.promise(() =>
-          handler(new Request("https://app.test/api/github/webhook", { method: "POST" }), context),
-        );
-        yield* Effect.promise(() =>
-          handler(new Request("https://app.test/api/other", { method: "POST" }), context),
-        );
+        for (const [method, path] of [
+          ["POST", "/api/github/webhook"],
+          ["POST", `/api/automations/webhook?id=${id}&token=fixture-token`],
+          ["GET", `/api/tasks/${id}/members/fixture@app.test?token=fixture-token`],
+          ["GET", "/api/sandbox/git-proxy/fixture-owner/42.git/info/refs"],
+          ["GET", `/api/unknown/${id}/42`],
+        ] as const) {
+          yield* Effect.promise(() =>
+            handler(new Request(`https://app.test${path}`, { method }), context),
+          );
+        }
+
         yield* Effect.promise(() => dispose());
       }).pipe(Effect.provide(sentry.layer));
 
-      const names = sentOfType(sentry.sent, "span").flatMap((item) => {
-        const parsed: { readonly items?: readonly { readonly name?: string }[] } = JSON.parse(
-          item.text,
-        );
+      const spans = sentOfType(sentry.sent, "span").flatMap((item) => sentItems(item.text));
+      const requests = spans.filter(({ name }) => name !== "child");
 
-        return (parsed.items ?? []).flatMap((span) => (span.name === undefined ? [] : [span.name]));
-      });
-
-      expect(names).toContain("POST /api/github/webhook");
-      expect(names).toContain("POST");
-      expect(names).not.toContain("POST /api/other");
+      expect(requests.map(({ name }) => name)).toEqual([
+        "POST /api/github/webhook",
+        "POST /api/automations/webhook",
+        "GET /api/tasks/:id/members/:email",
+        "GET /api/sandbox/git-proxy/*",
+        "GET *",
+      ]);
+      expect(requests.slice(1).map(({ attributes }) => attributes["sentry.op"]?.value)).toEqual(
+        requests.slice(1).map(() => "http.server"),
+      );
+      expect(
+        spans.find(({ name }) => name === "child")?.attributes["sentry.segment.name"]?.value,
+      ).toBe("POST /api/automations/webhook");
     }),
 );
 

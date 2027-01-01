@@ -25,7 +25,7 @@ import {
   References,
   Tracer,
 } from "effect";
-import { HttpMiddleware, HttpServerRequest } from "effect/http";
+import { HttpMiddleware, HttpRouter, HttpServerRequest } from "effect/http";
 
 export const SENTRY_ENVIRONMENT = {
   DSN: "SENTRY_DSN",
@@ -105,6 +105,17 @@ function httpServerSpanName(request: HttpServerRequest.HttpServerRequest): strin
 
   return pathname === GITHUB_WEBHOOK_PATH ? `${request.method} ${pathname}` : request.method;
 }
+
+const spanNamedForRoute = Effect.gen(function* () {
+  const { method } = yield* HttpServerRequest.HttpServerRequest;
+  const { route } = yield* HttpRouter.RouteContext;
+
+  yield* Effect.sync(() => Sentry.getActiveSpan()?.updateName(`${method} ${route.path}`));
+});
+
+export const routeNamedSpans = HttpRouter.middleware((handled) =>
+  Effect.andThen(spanNamedForRoute, handled),
+).layer;
 
 export interface AgentTraceIds {
   readonly agentId: string;
