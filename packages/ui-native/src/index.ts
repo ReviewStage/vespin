@@ -558,6 +558,8 @@ export type { NativeBareHighlight, NativeWord } from "./pill-field-native.js";
 
 export { PlaceholderScope } from "./placeholder-scope.js";
 
+export { PlaybackToldContext } from "./playback-health.js";
+
 export { ProblemLine } from "./problem-line.js";
 
 export {

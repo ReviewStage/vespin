@@ -1,4 +1,5 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
+import { PLAYBACK_KIND } from "@repo/features/playback-health";
 import { playheadText } from "@repo/features/time-format";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayerStatus } from "expo-video";
@@ -19,6 +20,7 @@ import { MediaFailed } from "./media-failed.js";
 import { MEDIA_PLAYERS, useMediaPlayers } from "./media-players.js";
 import { NativeText as Text } from "./native-text.js";
 import { usePlaybackAudio } from "./playback-audio.js";
+import { usePlaybackHealth } from "./playback-health.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -134,6 +136,7 @@ function PlayingClip({ source, label, onRetry }: AudioClipProps) {
   });
 
   usePlaybackAudio(player);
+  const sought = usePlaybackHealth(player, source ?? undefined, PLAYBACK_KIND.AUDIO_CLIP);
 
   const [playback, setPlayback] = useState<Playback>({
     status: player.status,
@@ -183,6 +186,7 @@ function PlayingClip({ source, label, onRetry }: AudioClipProps) {
   const seekTo = (seconds: number) => {
     if (!ready || duration <= 0) return;
     const at = Math.max(0, Math.min(seconds, duration));
+    sought();
     player.currentTime = at;
     setPlayback((held) => ({ ...held, at }));
   };
