@@ -771,9 +771,7 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    guard gestureRecognizer === outsideTap, let window, let touched = touch.view else { return true }
-    guard let layer = window.subviews.first(where: { self.isDescendant(of: $0) }) else { return true }
-    return touched === window || touched.isDescendant(of: layer)
+    gestureRecognizer !== outsideTap || sharesLayer(touch, with: self)
   }
 
   func editMenuInteraction(
