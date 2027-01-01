@@ -963,7 +963,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
   );
 
   it.effect(
-    "a working state that cannot be read leaves the turn standing and is handed on the next one",
+    "a working state that cannot be read leaves the turn standing and is handed on the next one, a fresh session's included",
     () =>
       Effect.gen(function* () {
         const { agent, admitted } = yield* openManager;
@@ -978,6 +978,9 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         );
 
         expect(unread.text ?? "").not.toContain("<working-state>");
+
+        const restarted = yield* typed(handedToFreshSession(unread.handed), true);
+        expect(workingStateIn(restarted.text)).toContain("Read the checks.");
 
         const next = yield* typed(unread.handed);
         expect(workingStateIn(next.text)).toContain("Read the checks.");

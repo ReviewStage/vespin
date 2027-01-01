@@ -146,6 +146,7 @@ export function handedWithPrompt(handed: TurnHanded, held: PromptHeld | undefine
 
 export function handedToFreshSession(handed: TurnHanded): TurnHanded {
   return {
+    ...(handed.compacted === true ? { compacted: true } : undefined),
     ...(handed.reactedAt === undefined ? undefined : { reactedAt: handed.reactedAt }),
     ...(handed.resized === undefined ? undefined : { resized: handed.resized }),
     ...(handed.moved === undefined ? undefined : { moved: handed.moved }),
