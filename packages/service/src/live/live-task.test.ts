@@ -28,6 +28,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { startMediaCommentThread } from "@repo/database/models/media-comments";
 import { writePage } from "@repo/database/models/task-pages";
+import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { accountViewChoice } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -63,6 +64,7 @@ import {
   openWorkspace,
   startTask,
   updateTask,
+  workspaceDb,
 } from "@repo/database/testing";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
@@ -104,6 +106,7 @@ import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import { DESCRIPTION_ACTOR, TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { MockLanguageModelV4 } from "ai/test";
 import { and, eq } from "drizzle-orm";
@@ -1217,6 +1220,29 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
           [[danas.id], [danas.id], undefined],
         );
       }),
+  );
+
+  it.effect("a workspace's new sandbox size reaches its own agents alone, past a sync id", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const resized = yield* startTask(dana, { name: "Teammate invitations" });
+      const agentId = yield* openTaskAgent(dana, resized.workspaceId, resized.id);
+      const elsewhere = yield* openWorkspace(dana);
+      yield* openManagerAgent(dana, elsewhere);
+      const past = (yield* askTasks(dana, "")).agents.sync?.next;
+      assert.ok(past !== undefined);
+
+      const owned = yield* workspaceDb(dana, resized.workspaceId, WORKSPACE_ROLE.OWNER);
+      yield* setWorkspaceSandboxVcpus(owned, 8, new Date(yield* Clock.currentTimeMillis));
+      const moved = yield* askTasks(dana, past);
+
+      assert.deepEqual(
+        (moved.agents.rows ?? [])
+          .map((row) => Schema.decodeUnknownSync(TASK_LIST_READ.parts.agents.row)(row))
+          .map((row) => [row.id, row.sandboxVcpus]),
+        [[agentId, 8]],
+      );
+    }),
   );
 
   it.effect(

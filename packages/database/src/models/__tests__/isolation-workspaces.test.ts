@@ -147,6 +147,7 @@ import {
   setRunActions,
 } from "../workspace-sandbox-script-store.js";
 import {
+  CHOSEN_SANDBOX_VCPUS,
   readWorkspaceSandboxVcpus,
   setWorkspaceSandboxVcpus,
   workspaceSandboxVcpusOf,
@@ -556,6 +557,67 @@ it.layer(getTestDB())(
 
             assert.deepEqual([vcpusOf(acme.workspace.id), vcpusOf(beta.workspace.id)], [4, 2]);
           }),
+      );
+
+      it.effect("is set beside the workspace's other settings, and refuses an unknown size", () =>
+        Effect.gen(function* () {
+          const acme = yield* openAccountWorkspace;
+
+          const settings = Database.use((db) =>
+            db
+              .select({ settings: organization.settings })
+              .from(organization)
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+
+          yield* Database.use((db) =>
+            db
+              .update(organization)
+              .set({ settings: sql`'{"fromANewerBuild":1}'::jsonb` })
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+          yield* setWorkspaceSandboxVcpus(acme, 8, AT);
+
+          const stored = [
+            {
+              settings: {
+                fromANewerBuild: 1,
+                sandboxSize: { vcpus: 8, updatedAt: AT.toISOString() },
+              },
+            },
+          ];
+
+          assert.deepEqual(yield* settings, stored);
+          // @ts-expect-error a size the type refuses still reaches the store from an untyped caller
+          yield* Effect.flip(setWorkspaceSandboxVcpus(acme, 3, AT));
+          assert.deepEqual(yield* settings, stored);
+        }),
+      );
+
+      it.effect("reads a stored size this build does not know as unset", () =>
+        Effect.gen(function* () {
+          const acme = yield* openAccountWorkspace;
+
+          yield* Database.use((db) =>
+            db
+              .update(organization)
+              .set({
+                settings: sql`${JSON.stringify({ sandboxSize: { vcpus: 16, updatedAt: AT.toISOString() } })}::jsonb`,
+              })
+              .where(eq(organization.id, acme.workspace.id)),
+          );
+
+          assert.equal(yield* readWorkspaceSandboxVcpus(acme.workspace.id, 4), 4);
+          assert.deepEqual(
+            yield* Database.use((db) =>
+              db
+                .select({ vcpus: CHOSEN_SANDBOX_VCPUS })
+                .from(organization)
+                .where(eq(organization.id, acme.workspace.id)),
+            ),
+            [{ vcpus: null }],
+          );
+        }),
       );
     });
 
