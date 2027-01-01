@@ -51,6 +51,7 @@ import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
+import type { KeychainOperation } from "./host/keychain-step.js";
 import {
   LAUNCH_SENTRY_TEST,
   launchFixtureProfile,
@@ -85,6 +86,7 @@ const MECHANISM = {
   SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
   PUSH: { type: "auto.ios.push_device", handled: true },
+  KEYCHAIN: { type: "auto.ios.keychain", handled: true },
 } as const;
 
 export const SIGN_IN_END = { CLOSED: "closed" } as const;
@@ -377,6 +379,21 @@ export function reportPushFailure(
       level,
       fingerprint: ["ios.push_device", step, code],
       tags: { push_step: step, push_failure: code },
+    },
+  });
+}
+
+export function reportKeychainFailure(operation: KeychainOperation, code: string): void {
+  captureException(new Error(`The Keychain ${operation} failed: ${code}`), {
+    mechanism: MECHANISM.KEYCHAIN,
+    captureContext: {
+      level: "error",
+      fingerprint: ["ios.keychain", operation, code],
+      tags: {
+        keychain_operation: operation,
+        keychain_failure: code,
+        app_state: AppState.currentState,
+      },
     },
   });
 }
