@@ -1,4 +1,4 @@
-import { everyForeground, type ForegroundClock } from "@repo/runtime/effect";
+import { atForeground, everyForeground, type ForegroundClock } from "@repo/runtime/effect";
 
 const KEEP_EVERY_MS = 60_000;
 
@@ -21,13 +21,16 @@ export function watchFootprint({ clock, read, keep, count }: FootprintWatch): ()
   const keepNow = hand(keep);
   const countNow = hand(count);
 
-  keepNow();
-  countNow();
+  const stopFirst = atForeground(clock, clock.now(), () => {
+    keepNow();
+    countNow();
+  });
 
   const stopKeeping = everyForeground(clock, KEEP_EVERY_MS, keepNow);
   const stopCounting = everyForeground(clock, COUNT_EVERY_MS, countNow);
 
   return () => {
+    stopFirst();
     stopKeeping();
     stopCounting();
   };
