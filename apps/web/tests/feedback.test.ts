@@ -42,7 +42,7 @@ afterEach(() => {
 
 it("answers 502 once the mail service has not answered by its deadline", async () => {
   vi.useFakeTimers();
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
     const controller = new AbortController();
     setTimeout(() => controller.abort(), ms);
@@ -231,4 +231,90 @@ it("counts a sender past the limit as a feedback rejection, and sends nothing of
   expect(sent).toContain("rate limit rejected");
 
   for (const held of [address, "ada@mail.com", "private words"]) expect(sent).not.toContain(held);
+});
+
+const unreachable = () => Promise.reject(new Error("private words of ada@mail.com"));
+
+const refusing = (status: number) => () =>
+  Promise.resolve(new Response("private words of ada@mail.com", { status }));
+
+const accepting = () => Promise.resolve(new Response("{}"));
+
+it.each([
+  {
+    reason: "mail_unreachable",
+    mail: unreachable,
+    survey: accepting,
+    answer: 502,
+    logged: {},
+  },
+  {
+    reason: "mail_refused",
+    mail: refusing(422),
+    survey: accepting,
+    answer: 502,
+    logged: { status: 422 },
+  },
+  {
+    reason: "survey_unreachable",
+    mail: accepting,
+    survey: unreachable,
+    answer: 200,
+    logged: {},
+  },
+  {
+    reason: "survey_refused",
+    mail: accepting,
+    survey: refusing(503),
+    answer: 200,
+    logged: { status: 503 },
+  },
+])("logs $reason as one JSON line that holds nothing of the sender", async (failure) => {
+  vi.stubEnv("RESEND_API_KEY", "re_private_key");
+  vi.stubEnv("POSTHOG_PROJECT_API_KEY", "phc_private_key");
+  const printed = vi.spyOn(console, "log").mockImplementation(() => {});
+  const unstructured = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(globalThis, "fetch").mockImplementation((url) =>
+    String(url).includes("resend.com") ? failure.mail() : failure.survey(),
+  );
+
+  const address = "203.0.113.20";
+
+  const response = await feedback.fetch(
+    new Request("https://app.test/api/feedback", {
+      method: "POST",
+      headers: { "x-real-ip": address },
+      body: JSON.stringify({
+        kind: FEEDBACK_KIND.FEEDBACK,
+        message: "private words",
+        name: "Ada",
+        email: "ada@mail.com",
+        images: [],
+      }),
+    }),
+  );
+
+  expect(response.status).toBe(failure.answer);
+  expect(unstructured).not.toHaveBeenCalled();
+  expect(printed).toHaveBeenCalledTimes(1);
+
+  const line = String(printed.mock.calls[0]?.[0]);
+  expect(line).not.toContain("\n");
+
+  const entry = JSON.parse(line);
+  expect(entry).toMatchObject({ level: "ERROR", message: "feedback was not forwarded" });
+  expect(entry.annotations).toEqual({ reason: failure.reason, ...failure.logged });
+
+  for (const held of [
+    address,
+    "Ada",
+    "ada@mail.com",
+    "private words",
+    "to@app.test",
+    "from@app.test",
+    "re_private_key",
+    "phc_private_key",
+  ]) {
+    expect(line).not.toContain(held);
+  }
 });
