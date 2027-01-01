@@ -57,6 +57,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { type WebhookCredential, webhookIngress } from "../intake/webhook-ingress.js";
+import { WEBHOOK_PROVIDER } from "../intake/webhook-metrics.js";
 import { QUEUE_ACKNOWLEDGED, QUEUE_UNDECODABLE, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
@@ -87,7 +88,7 @@ const DELIVERY_HEADER = {
 } as const;
 
 const GITHUB_SIGNATURE: HmacSignature = {
-  source: "github",
+  source: WEBHOOK_PROVIDER.GITHUB,
   header: DELIVERY_HEADER.SIGNATURE,
   encoding: "hex",
   prefix: "sha256=",

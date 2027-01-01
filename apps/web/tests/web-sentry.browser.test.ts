@@ -6,12 +6,13 @@ import {
   type ShownFailureReport,
 } from "@repo/features/shown-failure";
 import { PANEL_SPAN } from "@repo/panel/panel-spans";
+import { queryClient } from "@repo/panel/query-client";
 import { reportUnexpected } from "@repo/runtime/effect";
 import { getClient, lastEventId, type Span, spanToJSON, startInactiveSpan } from "@sentry/browser";
 import { Effect } from "effect";
 import { afterEach, expect, test, vi } from "vitest";
 import { startWebSentry } from "../src/app/web-sentry";
-import "../src/app/web-sentry-sdk";
+import { initWebSentry } from "../src/app/web-sentry-sdk";
 
 const UNREAD_TRANSCRIPT: ShownFailureReport = {
   surface: FAILURE_SURFACE.AGENT_TRANSCRIPT_READ,
@@ -198,6 +199,44 @@ test("Sentry starts only once the tab is idle, and sends what was reported befor
   await vi.waitFor(() => expect(recorded).toHaveBeenCalledOnce());
   expect(lastEventId()).not.toBe(earlierEvent);
 });
+
+test.for([
+  { memory: { usedJSHeapSize: 42e6 }, heaps: [42] },
+  { memory: undefined, heaps: [] },
+])(
+  "a tab reports its JS heap every five minutes only where the browser tells it: $heaps",
+  async ({ memory, heaps }, { onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    Object.defineProperty(performance, "memory", { configurable: true, value: memory });
+    onTestFinished(() => {
+      Reflect.deleteProperty(performance, "memory");
+      vi.useRealTimers();
+    });
+    initWebSentry(BUILD, queryClient);
+    const reported: unknown[] = [];
+    getClient()?.on("processMetric", (metric) => {
+      if (metric.name === "web.memory.heap_used_mb") reported.push(metric);
+    });
+
+    vi.advanceTimersByTime(5 * 60_000 - 1);
+    expect(reported).toEqual([]);
+    vi.advanceTimersByTime(1);
+
+    expect(reported).toEqual(
+      heaps.map((value) =>
+        expect.objectContaining({
+          name: "web.memory.heap_used_mb",
+          type: "distribution",
+          unit: "megabyte",
+          value,
+          attributes: expect.objectContaining({
+            "window.state": expect.stringMatching(/^(focused|visible|hidden)$/),
+          }),
+        }),
+      ),
+    );
+  },
+);
 
 test("nothing that fails as the page goes is reported, nor once a restored page is loading again", async () => {
   const sent: (string | undefined)[] = [];

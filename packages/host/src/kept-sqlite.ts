@@ -9,6 +9,7 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
+import { SQLITE_TURN, type SqliteTurn, type StorageTelemetry, timed } from "./storage-telemetry.js";
 
 export type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
 
@@ -58,6 +59,7 @@ export type SqliteValue = null | number | string;
 export type SqliteRow = Readonly<Record<string, SqliteValue>>;
 
 export interface SqlitePrimitives {
+  readonly telemetry?: StorageTelemetry | undefined;
   readonly exec: (sql: string) => Promise<void>;
   readonly all: (sql: string, params: readonly SqliteValue[]) => Promise<readonly SqliteRow[]>;
   readonly run: (sql: string, params: readonly SqliteValue[]) => Promise<void>;
@@ -104,8 +106,24 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
   let savepoints = 0;
   const holding = primitives.held ?? ((step) => step(primitives));
 
-  const inTurn = <T>(step: (held: SqlitePrimitives) => Promise<T>): Promise<T> => {
-    const turn = () => holding(step);
+  const { telemetry } = primitives;
+
+  const inTurn = <T>(
+    operation: SqliteTurn,
+    step: (held: SqlitePrimitives) => Promise<T>,
+  ): Promise<T> => {
+    const asked = performance.now();
+
+    const turn = () =>
+      holding((held) => {
+        telemetry?.queueWaited(operation, performance.now() - asked);
+
+        return timed(
+          () => step(held),
+          ({ milliseconds }) => telemetry?.queueRan(operation, milliseconds),
+        );
+      });
+
     const next = queue.then(turn, turn);
     queue = next.catch(() => undefined);
 
@@ -143,11 +161,12 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
   };
 
   return {
-    exec: (sql) => inTurn((held) => held.exec(sql)),
-    query: (sql, params) => inTurn((held) => directOver(held).query(sql, params)),
-    run: (sql, params) => inTurn((held) => directOver(held).run(sql, params)),
+    exec: (sql) => inTurn(SQLITE_TURN.EXEC, (held) => held.exec(sql)),
+    query: (sql, params) =>
+      inTurn(SQLITE_TURN.QUERY, (held) => directOver(held).query(sql, params)),
+    run: (sql, params) => inTurn(SQLITE_TURN.RUN, (held) => directOver(held).run(sql, params)),
     readTransaction: (fn) =>
-      inTurn(async (held) => {
+      inTurn(SQLITE_TURN.READ_TRANSACTION, async (held) => {
         await held.exec("BEGIN");
 
         try {
@@ -161,7 +180,7 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
         }
       }),
     transaction: (fn) =>
-      inTurn(async (held) => {
+      inTurn(SQLITE_TURN.TRANSACTION, async (held) => {
         await held.exec("BEGIN IMMEDIATE");
         const recorded = [...opening];
         opening.clear();
@@ -196,7 +215,7 @@ async function fileBytes(driver: SQLiteDriver): Promise<number> {
   return (pages?.page_count ?? 0) * (size?.page_size ?? 0);
 }
 
-async function shrunk(driver: SQLiteDriver): Promise<void> {
+async function shrunk(driver: SQLiteDriver, telemetry?: StorageTelemetry): Promise<void> {
   const [mode] = await driver.query<SizeRow>("PRAGMA auto_vacuum");
 
   if (mode?.auto_vacuum !== AUTO_VACUUM_INCREMENTAL) return;
@@ -210,9 +229,16 @@ async function shrunk(driver: SQLiteDriver): Promise<void> {
 
   const steps = Math.ceil((free?.freelist_count ?? 0) / stepPages);
 
-  for (let step = 0; step < steps; step += 1) {
-    await driver.exec(`PRAGMA incremental_vacuum(${stepPages})`);
-  }
+  if (steps === 0) return;
+
+  await timed(
+    async () => {
+      for (let step = 0; step < steps; step += 1) {
+        await driver.exec(`PRAGMA incremental_vacuum(${stepPages})`);
+      }
+    },
+    (timing) => telemetry?.vacuumed(timing),
+  );
 }
 
 async function evictedOverBudget(
@@ -379,7 +405,7 @@ export async function keptStoreInMade(
     sized: async () => {
       const evictedKinds = await evicting;
 
-      if ((await fileBytes(driver)) > sizes.budgetBytes) await shrunk(driver);
+      if ((await fileBytes(driver)) > sizes.budgetBytes) await shrunk(driver, primitives.telemetry);
 
       await driver.exec("PRAGMA optimize");
 

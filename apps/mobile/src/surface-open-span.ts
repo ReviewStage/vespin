@@ -22,6 +22,8 @@ import { lastPressInBetween, lastTouchBetween } from "./taps.js";
 
 const OPEN_CAP_MS = 30_000;
 
+const TOUCH_LEADS_WITHIN_MS = 1_000;
+
 export const SURFACE_OPEN_STATUS = {
   OK: "ok",
   CANCELED: "cancelled",
@@ -47,8 +49,11 @@ interface OpenLed {
   readonly tappedAt: number | undefined;
 }
 
-interface OpenSnapshot extends OpenLed {
+interface OpenSnapshot {
   readonly of: string;
+  readonly renderedAt: number;
+  readonly ledFrom: number;
+  readonly led: OpenLed;
   readonly held: SurfaceHeld;
   readonly focused: boolean;
 }
@@ -71,6 +76,8 @@ interface OpenEnd {
 interface OpenRun {
   readonly serial: number;
   readonly snapshot: OpenSnapshot;
+  readonly committedAt: number;
+  led: OpenLed;
   opening: SurfaceOpening | undefined;
   drawn: FirstDraw | undefined;
   pushedAt: number | undefined;
@@ -78,6 +85,7 @@ interface OpenRun {
   content: FirstContent | undefined;
   ended: OpenEnd | undefined;
   closed: boolean;
+  send: (() => void) | undefined;
 }
 
 type RecordSurfaceOpen = (
@@ -133,8 +141,7 @@ function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
 }
 
-function openLed(renderedAt: number): OpenLed {
-  const from = picksLeadFrom(renderedAt);
+function openLed(from: number, renderedAt: number): OpenLed {
   const pickedAt = picksBetween(from, renderedAt).at(-1)?.at;
 
   if (pickedAt === undefined) return { startedAt: renderedAt, tappedAt: undefined };
@@ -147,13 +154,24 @@ function openLed(renderedAt: number): OpenLed {
 }
 
 function snapshotOf(of: string, held: SurfaceHeld, focused: boolean): OpenSnapshot {
-  return { of, held, focused, ...openLed(performance.now()) };
+  const renderedAt = performance.now();
+  const ledFrom = picksLeadFrom(renderedAt);
+
+  return { of, renderedAt, ledFrom, led: openLed(ledFrom, renderedAt), held, focused };
 }
 
-function sinceTap({ snapshot }: OpenRun, at: number | undefined): number | undefined {
-  return at === undefined || snapshot.tappedAt === undefined
-    ? undefined
-    : Math.round(at - snapshot.tappedAt);
+function leadByTouchReportedSinceMount(run: OpenRun): void {
+  if (run.led.tappedAt !== undefined) return;
+  const { renderedAt, ledFrom } = run.snapshot;
+  const from = Math.max(ledFrom, renderedAt - TOUCH_LEADS_WITHIN_MS);
+  const touchedAt = lastTouchBetween(from, renderedAt);
+
+  if (touchedAt === undefined) return;
+  run.led = { startedAt: lastPressInBetween(from, touchedAt) ?? touchedAt, tappedAt: touchedAt };
+}
+
+function sinceTap({ led }: OpenRun, at: number | undefined): number | undefined {
+  return at === undefined || led.tappedAt === undefined ? undefined : Math.round(at - led.tappedAt);
 }
 
 function contentMs(run: OpenRun): number | undefined {
@@ -196,7 +214,7 @@ export function useSurfaceOpenSpan({
   }, [timed, draw, applied, record, mark]);
 
   const tell = useCallback((run: OpenRun) => {
-    if (run.opening === undefined || run.snapshot.tappedAt === undefined) return;
+    if (run.opening === undefined || run.led.tappedAt === undefined) return;
     const { start, cold } = run.opening;
 
     now.current.mark(run.serial, {
@@ -214,11 +232,12 @@ export function useSurfaceOpenSpan({
   const close = useCallback((run: OpenRun, at: number, status: SurfaceOpenStatus) => {
     if (run.closed) return;
     run.closed = true;
+    leadByTouchReportedSinceMount(run);
     const { opening } = run;
 
     if (opening === undefined) return;
     const { draw: drawing, applied: switches, record: recorded } = now.current;
-    const { startedAt } = run.snapshot;
+    const { startedAt } = run.led;
     const late = at - startedAt >= OPEN_CAP_MS;
     const endedAt = late ? startedAt + OPEN_CAP_MS : at;
 
@@ -229,20 +248,38 @@ export function useSurfaceOpenSpan({
 
     const start = { ...opening.start, switched };
 
-    recorded(
-      epochOf(startedAt),
-      epochOf(endedAt),
-      surfaceOpenAttributes(start, {
-        rows,
-        cold: opening.cold,
-        platform: SURFACE_PLATFORM.IOS,
-        placeholder: placeholderDrawnWithin(start.kind, startedAt, endedAt),
-        pushMs: sinceTap(run, run.pushedAt),
-        contentMs: contentMs(run),
-      }),
-      late ? SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED : status,
-    );
+    const placeholder = placeholderDrawnWithin(start.kind, startedAt, endedAt);
+
+    const send = () =>
+      recorded(
+        epochOf(run.led.startedAt),
+        epochOf(endedAt),
+        surfaceOpenAttributes(start, {
+          rows,
+          cold: opening.cold,
+          platform: SURFACE_PLATFORM.IOS,
+          placeholder,
+          pushMs: sinceTap(run, run.pushedAt),
+          contentMs: contentMs(run),
+        }),
+        late ? SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED : status,
+      );
+
+    if (status === SURFACE_OPEN_STATUS.OK && run.pushedAt === undefined) run.send = send;
+    else send();
   }, []);
+
+  const stand = useCallback(
+    (run: OpenRun, at: number) => {
+      if (run.pushedAt !== undefined) return;
+      run.pushedAt = at;
+      leadByTouchReportedSinceMount(run);
+      tell(run);
+      run.send?.();
+      run.send = undefined;
+    },
+    [tell],
+  );
 
   const settle = useCallback(() => {
     const run = current.current;
@@ -256,7 +293,7 @@ export function useSurfaceOpenSpan({
     }
 
     const { opening, drawn } = run;
-    const { startedAt } = run.snapshot;
+    const { startedAt } = run.led;
 
     if (drawn === undefined || drawing === undefined) return;
     const { rows, newest } = drawing;
@@ -295,6 +332,8 @@ export function useSurfaceOpenSpan({
     const run: OpenRun = {
       serial: serials,
       snapshot,
+      committedAt: performance.now(),
+      led: snapshot.led,
       opening: undefined,
       drawn: undefined,
       pushedAt: undefined,
@@ -302,17 +341,21 @@ export function useSurfaceOpenSpan({
       content: undefined,
       ended: undefined,
       closed: false,
+      send: undefined,
     };
 
     current.current = run;
 
-    const cancel = () => close(run, performance.now(), SURFACE_OPEN_STATUS.CANCELED);
+    const standUnpushed = () => {
+      if (run.send !== undefined) stand(run, run.committedAt);
+    };
 
-    const stopPush = listenPush(() => {
-      if (run.pushedAt !== undefined) return;
-      run.pushedAt = performance.now();
-      tell(run);
-    });
+    const cancel = () => {
+      close(run, performance.now(), SURFACE_OPEN_STATUS.CANCELED);
+      standUnpushed();
+    };
+
+    const stopPush = listenPush(() => stand(run, performance.now()));
 
     const stopBlur = listenBlur(cancel);
 
@@ -320,10 +363,16 @@ export function useSurfaceOpenSpan({
       if (next === "background") cancel();
     });
 
-    const capAt = snapshot.startedAt + OPEN_CAP_MS;
+    const capAt = snapshot.led.startedAt + OPEN_CAP_MS;
 
     const cap = setTimeout(
-      () => close(run, capAt, SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED),
+      () => {
+        if (run.closed) standUnpushed();
+        else {
+          stand(run, run.committedAt);
+          close(run, capAt, SURFACE_OPEN_STATUS.DEADLINE_EXCEEDED);
+        }
+      },
       Math.max(0, capAt - performance.now()),
     );
 
@@ -334,7 +383,7 @@ export function useSurfaceOpenSpan({
       clearTimeout(cap);
       cancel();
     };
-  }, [snapshot, listenPush, listenBlur, tell, close]);
+  }, [snapshot, listenPush, listenBlur, stand, close]);
 
   useEffect(settle, [settle, snapshot, timed, draw, applied]);
 

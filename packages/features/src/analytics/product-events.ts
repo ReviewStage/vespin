@@ -39,6 +39,7 @@ export const PRODUCT_EVENT = {
   MIRROR_READY: "mirror:ready",
   APP_READY: "app:ready",
   APP_NOT_READY: "app:not_ready",
+  APP_FOOTPRINT: "app:footprint",
   ROWS_DROPPED: "rows:dropped",
   REPLY_DRAWN: "reply:drawn",
   OPEN_DRAWN: "open:drawn",
@@ -77,6 +78,7 @@ export const PRODUCT_SURFACE_EVENT = {
   SURFACE_OPEN: PRODUCT_EVENT.SURFACE_OPEN,
   APP_READY: PRODUCT_EVENT.APP_READY,
   APP_NOT_READY: PRODUCT_EVENT.APP_NOT_READY,
+  APP_FOOTPRINT: PRODUCT_EVENT.APP_FOOTPRINT,
   REPLY_DRAWN: PRODUCT_EVENT.REPLY_DRAWN,
   OPEN_DRAWN: PRODUCT_EVENT.OPEN_DRAWN,
   TAB_DRAWN: PRODUCT_EVENT.TAB_DRAWN,
@@ -158,6 +160,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   INBOX_THREADS: "inbox_threads",
   KEPT_STORE: "kept_store",
   KEPT_MB: "kept_mb",
+  FOOTPRINT_MB: "footprint_mb",
   EVICTED_KINDS: "evicted_kinds",
   QUEUED_WRITES: "queued_writes",
   ROW_KIND: "row_kind",
@@ -798,6 +801,30 @@ const rungKeptMegabytes = rungOf(PRODUCT_KEPT_MEGABYTES, PRODUCT_KEPT_MEGABYTES.
 
 export const productKeptMegabytes = (bytes: number) => rungKeptMegabytes(bytes / 1_000_000);
 
+const PRODUCT_FOOTPRINT_MEGABYTES = {
+  UNDER_50: 0,
+  MB_50: 50,
+  MB_100: 100,
+  MB_150: 150,
+  MB_200: 200,
+  MB_250: 250,
+  MB_300: 300,
+  MB_400: 400,
+  MB_500: 500,
+  MB_600: 600,
+  MB_800: 800,
+  MB_1000: 1000,
+  MB_1250: 1250,
+  MB_1500: 1500,
+  MB_2000: 2000,
+  MB_3000: 3000,
+} as const;
+
+export const productFootprintMegabytes = rungOf(
+  PRODUCT_FOOTPRINT_MEGABYTES,
+  PRODUCT_FOOTPRINT_MEGABYTES.UNDER_50,
+);
+
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
   return leftAt >= launchWindowEnd;
 }
@@ -1048,6 +1075,8 @@ const threadCountSchema = Schema.Literals(Object.values(PRODUCT_THREAD_COUNT));
 
 const keptMegabytesSchema = Schema.Literals(Object.values(PRODUCT_KEPT_MEGABYTES));
 
+const footprintMegabytesSchema = Schema.Literals(Object.values(PRODUCT_FOOTPRINT_MEGABYTES));
+
 const loadCountSchema = Schema.Literals(Object.values(PRODUCT_LOAD_COUNT));
 
 const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
@@ -1128,6 +1157,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountSchema,
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: Schema.Literals(Object.values(PRODUCT_KEPT_STORE)),
   [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesSchema,
+  [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB]: footprintMegabytesSchema,
   [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Schema.Literals(Object.values(PRODUCT_ROW_KIND)),
@@ -1258,6 +1288,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.TASKS_READ,
     PRODUCT_EVENT_PROPERTY.WORKSPACES_READ,
   ],
+  [PRODUCT_EVENT.APP_FOOTPRINT]: [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB],
   [PRODUCT_EVENT.ROWS_DROPPED]: [PRODUCT_EVENT_PROPERTY.ROW_KIND, PRODUCT_EVENT_PROPERTY.DROPPED],
   [PRODUCT_EVENT.REPLY_DRAWN]: [PRODUCT_EVENT_PROPERTY.DRAWN_MS, PRODUCT_EVENT_PROPERTY.REPLY_KIND],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
@@ -1425,6 +1456,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.LANDING,
     PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH,
+  ],
+  [PRODUCT_EVENT.APP_FOOTPRINT]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
+    PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
   ],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
     PRODUCT_EVENT_PROPERTY.APP_BUILD,

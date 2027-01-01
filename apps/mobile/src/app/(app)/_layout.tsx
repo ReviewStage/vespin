@@ -41,6 +41,7 @@ import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
+import { useFootprintCount } from "../../memory-footprint.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
@@ -140,6 +141,7 @@ function RootKept({
   useResumeLoadCount();
   useSteadyLoadCount();
   useInputLagCount();
+  useFootprintCount();
   useKeptOpenCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);

@@ -12,3 +12,32 @@ export function sentMetrics({ sent }: RecordingSentry): readonly SentMetric[] {
     ({ text }): SentMetric[] => JSON.parse(text).items,
   );
 }
+
+const SDK_ATTRIBUTE = /^(?:sentry\.|server\.address$)/;
+
+export function countedWebhooks(sentry: RecordingSentry) {
+  return sentWebhookMetrics(sentry).flatMap(({ name, attributes }) =>
+    name === "app.webhook.received" ? [[attributes.provider, attributes.outcome]] : [],
+  );
+}
+
+export function timedWebhooks(sentry: RecordingSentry) {
+  return sentWebhookMetrics(sentry).flatMap(({ name, attributes }) =>
+    name === "app.webhook.duration_ms" ? [attributes.provider] : [],
+  );
+}
+
+export function sentWebhookMetrics(sentry: RecordingSentry) {
+  return sentMetrics(sentry)
+    .filter(({ name }) => name.startsWith("app.webhook."))
+    .map(({ name, value, unit, attributes }) => ({
+      name,
+      value,
+      ...(unit === undefined ? undefined : { unit }),
+      attributes: Object.fromEntries(
+        Object.entries(attributes).flatMap(([key, attribute]) =>
+          SDK_ATTRIBUTE.test(key) ? [] : [[key, attribute.value]],
+        ),
+      ),
+    }));
+}
