@@ -49,7 +49,12 @@ import {
   quietTaskChecksTried,
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
-import { ASK_MARK, markAsksInThreads } from "@repo/database/models/thread-reads";
+import {
+  ASK_MARK,
+  markAsksInThreads,
+  threadMark,
+  threadMarkIs,
+} from "@repo/database/models/thread-reads";
 import {
   agentReachableBy,
   agentReadableBy,
@@ -69,9 +74,9 @@ import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
+import { readState } from "@repo/database/schemas/read-state";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
-import { threadRead } from "@repo/database/schemas/thread-read";
 import {
   CLOSE_NOTICE,
   type CloseNotice,
@@ -86,11 +91,10 @@ import {
   inboxMessageSync,
   laterItemSync,
   memberSync,
+  readStateSync,
   taskSync,
-  threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import {
   AGENT_KIND,
@@ -423,12 +427,12 @@ const READ = {
 };
 
 const THREAD_MARK = {
-  userId: qualified(threadRead, threadRead.userId),
-  agentId: qualified(threadRead, threadRead.agentId),
-  threadKind: qualified(threadRead, threadRead.threadKind),
-  threadId: qualified(threadRead, threadRead.threadId),
-  readThrough: qualified(threadRead, threadRead.readThrough),
-  markedUnread: qualified(threadRead, threadRead.markedUnread),
+  userId: qualified(threadMark, threadMark.userId),
+  targetKind: qualified(threadMark, threadMark.targetKind),
+  targetId: qualified(threadMark, threadMark.targetId),
+  scopeId: qualified(threadMark, threadMark.scopeId),
+  readThrough: qualified(threadMark, threadMark.readThrough),
+  markedUnread: qualified(threadMark, threadMark.markedUnread),
 };
 
 const ASKED_TABLE = alias(inboxMessage, "asked_message");
@@ -459,13 +463,14 @@ function ownMark(readerId: string): SQL {
     left join ${FROM_ASKED} on ${IS_ASKED}
     left join lateral (
       select ${THREAD_MARK.readThrough}, ${THREAD_MARK.markedUnread}
-      from ${threadRead}
-      where ${THREAD_MARK.userId} = ${readerId}
-        and ${THREAD_MARK.agentId} = ${ASKED.agentId}
-        and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
-        and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+      from ${readState} as ${threadMark}
+      where ${threadMarkIs(THREAD_MARK, {
+        userId: readerId,
+        agentId: ASKED.agentId,
+        threadId: sql`coalesce(${ASKED.threadRoot}, ${ASKED.id})`,
+      })}
       ${KEPT_FROM_FLATTENING_TO_A_JOIN}
-    ) as ${threadRead} on true
+    ) as ${threadMark} on true
     left join ${inboxItemRead} on ${ASKED.id} is null
       and ${READ.itemId} = ${ITEM_ID}
       and ${READ.userId} = ${readerId}
@@ -2319,8 +2324,12 @@ function stampsAndItemsOf(
   return { stamps, ...itemsLiveStatements(reader, whole) };
 }
 
+export function markedThreadIds(moved: SyncMoved): readonly string[] {
+  return moved.keys(readStateSync, readState.scopeId).filter((id) => id !== "");
+}
+
 function threadMarkedItems(moved: SyncMoved): SQL | undefined {
-  const threads = moved.keys(threadReadSync, threadRead.threadId);
+  const threads = markedThreadIds(moved);
 
   if (threads.length === 0) return undefined;
 
@@ -2331,7 +2340,7 @@ function threadMarkedItems(moved: SyncMoved): SQL | undefined {
       .from(inboxMessage)
       .where(
         and(
-          liveKeysIn(inboxMessage.agentId, moved.keys(threadReadSync, threadRead.agentId)),
+          liveKeysIn(inboxMessage.agentId, moved.keys(readStateSync, readState.targetId)),
           or(
             liveKeysIn(inboxMessage.chatId, threads),
             liveKeysIn(inboxMessage.threadRoot, threads),

@@ -26,12 +26,13 @@ import {
   registerPushDevice,
   setPushDeviceNotify,
 } from "@repo/database/models/push-device-store";
-import { markThreadRead } from "@repo/database/models/thread-reads";
+import { markTargetRead } from "@repo/database/models/read-state";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
   storeWriter,
 } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -45,7 +46,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -362,9 +362,13 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       yield* markAgentRead(yield* memberDb(userId), read.agentId, now);
       const teammate = yield* memberAwayPhone;
       yield* markAgentRead(yield* memberDb(teammate), unread.agentId, now);
-      yield* markThreadRead(
-        teammate,
-        { agentId: unread.agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: unread.chatId },
+      yield* markTargetRead(
+        yield* memberDb(teammate),
+        {
+          agentId: unread.agentId,
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+          threadId: unread.chatId,
+        },
         now,
       );
       expect(sender.sent).toEqual([]);

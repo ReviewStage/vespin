@@ -16,9 +16,10 @@ import {
 } from "@repo/database/models/live-activity-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
+import { type ReadStateMark, readReadState } from "@repo/database/models/read-state";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
-import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
@@ -32,7 +33,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { hostedContract } from "@repo/features/contract";
@@ -161,12 +161,16 @@ const chatted = (userId: string) =>
       now: new Date(yield* Clock.currentTimeMillis),
     });
 
-    const marked = (stands: (mark: ThreadReadMark) => boolean) =>
+    const marked = (stands: (mark: ReadStateMark) => boolean) =>
       Effect.map(
-        readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-          { agentId: manager.id, threadId: root },
-        ]),
-        (marks) => marks.some(stands),
+        Effect.flatMap(memberDb(userId), (db) =>
+          readReadState(db, {
+            kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+            agentId: manager.id,
+            threadId: root,
+          }),
+        ),
+        stands,
       );
 
     const [message] = yield* (yield* Database)
