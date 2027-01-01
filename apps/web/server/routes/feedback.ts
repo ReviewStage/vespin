@@ -12,7 +12,6 @@ import {
 } from "@repo/features/feedback";
 import { sniffPictureType } from "@repo/features/image-signature";
 import { LINK_HOME } from "@repo/features/link-home";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Route } from "@repo/service/route";
 import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
 
@@ -21,9 +20,6 @@ const RESEND_URL = "https://api.resend.com/emails";
 const FEEDBACK_SURVEY = {
   ID: "01a1a39c-6e8f-0000-b2a9-1c94c0673240",
   NAME: "Feedback",
-  QUESTION_ID: "27a12623-8bc1-494c-a0b3-58bc910437ac",
-  QUESTION: `What can we do to improve ${PRODUCT_NAME}?`,
-  RESPONSE_KEY: "$survey_response_27a12623-8bc1-494c-a0b3-58bc910437ac",
 };
 
 const POSTHOG_DEFAULT_HOST = "https://us.i.posthog.com";
@@ -163,18 +159,7 @@ function surveyResponse(submission: FeedbackSubmission, source: FeedbackSource, 
       $survey_name: FEEDBACK_SURVEY.NAME,
       $survey_submission_id: submissionId,
       $survey_completed: true,
-      $survey_questions: [
-        {
-          id: FEEDBACK_SURVEY.QUESTION_ID,
-          question: FEEDBACK_SURVEY.QUESTION,
-          response: submission.message,
-        },
-      ],
-      [FEEDBACK_SURVEY.RESPONSE_KEY]: submission.message,
       feedback_kind: submission.kind,
-      feedback_name: submission.name ?? null,
-      feedback_email: submission.email ?? null,
-      feedback_reply_to: submission.replyTo ?? null,
       feedback_source: source,
       feedback_experiment: submission.experiment ?? null,
       feedback_workspace_id: submission.workspace?.id ?? null,

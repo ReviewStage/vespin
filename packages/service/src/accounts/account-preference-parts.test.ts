@@ -313,6 +313,35 @@ it.layer(getTestDB())("a member who finishes setup", (it) => {
   );
 });
 
+it.layer(getTestDB())("a member who answers the setup survey", (it) => {
+  it.effect("has their picks recorded in analytics, never the words they wrote beside Other", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+
+      const onboardingSurvey = JSON.stringify({
+        referral: ["github", "other"],
+        referralOther: "A meetup in Turin",
+        role: ["other"],
+        roleOther: "Lighthouse keeper",
+        intent: ["other"],
+        intentOther: "Rewriting my novel",
+      });
+
+      const kept = yield* ask(request(owner, { onboardingSurvey }));
+      assert.equal(partOf(kept, "onboardingSurvey"), onboardingSurvey);
+
+      const responses = ANALYTICS.responses.filter((response) => response.userId === owner);
+      expect(responses).toHaveLength(1);
+      expect(responses[0]?.answers.map((answer) => answer.response)).toEqual([
+        ["GitHub", "Other"],
+        ["Other"],
+        ["Other"],
+      ]);
+      expect(JSON.stringify(responses)).not.toMatch(/Turin|Lighthouse|novel/);
+    }),
+  );
+});
+
 it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
   const chosen = {
     linkOpen: LINK_OPEN.MAC_APP,

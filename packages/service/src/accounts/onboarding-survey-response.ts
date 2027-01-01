@@ -1,7 +1,6 @@
 import {
   type OnboardingSurvey,
   SURVEY_INTENT_LABEL,
-  SURVEY_OTHER,
   SURVEY_QUESTION,
   SURVEY_REFERRAL_LABEL,
   SURVEY_ROLE_LABEL,
@@ -26,20 +25,11 @@ const ONBOARDING_SURVEY = {
   },
 } as const;
 
-function wordsOf<Value extends string>(
-  labels: Readonly<Record<Value, string>>,
-  answer: Value,
-  other: string | undefined,
-): string {
-  return answer === SURVEY_OTHER && other !== undefined ? other : labels[answer];
-}
-
-function responsesOf<Value extends string>(
+function labelsOf<Value extends string>(
   labels: Readonly<Record<Value, string>>,
   answers: readonly Value[] | undefined,
-  other: string | undefined,
 ): readonly string[] | undefined {
-  return answers?.map((answer) => wordsOf(labels, answer, other));
+  return answers?.map((answer) => labels[answer]);
 }
 
 export function onboardingSurveyAnswered(
@@ -51,19 +41,19 @@ export function onboardingSurveyAnswered(
       id: ONBOARDING_SURVEY.REFERRAL.ID,
       responseKey: ONBOARDING_SURVEY.REFERRAL.RESPONSE_KEY,
       question: SURVEY_QUESTION.REFERRAL,
-      response: responsesOf(SURVEY_REFERRAL_LABEL, survey.referral, survey.referralOther),
+      response: labelsOf(SURVEY_REFERRAL_LABEL, survey.referral),
     },
     {
       id: ONBOARDING_SURVEY.ROLE.ID,
       responseKey: ONBOARDING_SURVEY.ROLE.RESPONSE_KEY,
       question: SURVEY_QUESTION.ROLE,
-      response: responsesOf(SURVEY_ROLE_LABEL, survey.role, survey.roleOther),
+      response: labelsOf(SURVEY_ROLE_LABEL, survey.role),
     },
     {
       id: ONBOARDING_SURVEY.INTENT.ID,
       responseKey: ONBOARDING_SURVEY.INTENT.RESPONSE_KEY,
       question: SURVEY_QUESTION.INTENT,
-      response: responsesOf(SURVEY_INTENT_LABEL, survey.intent, survey.intentOther),
+      response: labelsOf(SURVEY_INTENT_LABEL, survey.intent),
     },
   ];
 

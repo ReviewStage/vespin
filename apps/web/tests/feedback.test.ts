@@ -118,7 +118,6 @@ it.each([
   const without = await forwarded(account, sender.headers);
   expect(without.mail.reply_to).toEqual(sender.without);
   expect(without.mail.text).not.toContain("Reply to:");
-  expect(without.survey.properties.feedback_reply_to).toBeNull();
   vi.restoreAllMocks();
 
   const given = await forwarded({ ...account, replyTo: REPLY_TO }, sender.headers);
@@ -127,9 +126,45 @@ it.each([
   expect(given.mail.text).toContain(
     `From: Ada — ${sender.email}\nReply to: ${REPLY_TO} (unverified)\n`,
   );
-  expect(given.survey.properties).toMatchObject({
-    feedback_email: sender.email,
-    feedback_reply_to: REPLY_TO,
+});
+
+it("mails a note's words and sender and records only its metadata in PostHog", async () => {
+  const written = {
+    message: "The secret roadmap list jumps",
+    name: "Ada Lovelace",
+    email: "ada@mail.com",
+    replyTo: REPLY_TO,
+    workspace: { id: "workspace-1", name: "Analytical Engines" },
+  };
+
+  const { mail, survey } = await forwarded(written, SIGNED);
+  const recorded = JSON.stringify(survey);
+
+  for (const words of [
+    written.message,
+    written.name,
+    written.email,
+    written.replyTo,
+    written.workspace.name,
+  ]) {
+    expect(mail.text).toContain(words);
+    expect(recorded).not.toContain(words);
+  }
+
+  expect(survey.event).toBe("survey sent");
+  expect(survey.properties).toEqual({
+    $survey_id: expect.any(String),
+    $survey_name: "Feedback",
+    $survey_submission_id: expect.any(String),
+    $survey_completed: true,
+    feedback_kind: FEEDBACK_KIND.FEEDBACK,
+    feedback_source: "vespin.dev",
+    feedback_experiment: null,
+    feedback_workspace_id: written.workspace.id,
+    feedback_screenshot_count: 0,
+    environment: expect.any(String),
+    $process_person_profile: false,
+    $geoip_disable: true,
   });
 });
 
