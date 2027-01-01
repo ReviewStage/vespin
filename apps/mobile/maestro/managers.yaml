@@ -353,6 +353,7 @@ env:
 - scrollUntilVisible:
     element: "Rename"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - assertVisible: "Installed as.*"
 - waitForAnimationToEnd:
