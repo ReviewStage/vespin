@@ -230,7 +230,7 @@ function DeckThreadCard({
   const leavingAs = useRef<PlannedLeave | undefined>(undefined);
   const draft = shownOf(seen, listed.item, useThreadDraft(stored).draft);
 
-  useReplyDrawnCount(listed.item.thread);
+  useReplyDrawnCount(listed.item);
 
   const chatPlace = useRef<ChatAskPlace | undefined>(undefined);
 

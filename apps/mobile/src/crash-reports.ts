@@ -23,8 +23,9 @@ import { sentryReportingEnabled } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
-import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
+import { sentryTelemetry, sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import { SqliteReports } from "@repo/host/storage-telemetry";
+import type { SyncTelemetrySink } from "@repo/sync";
 import {
   addBreadcrumb,
   addIntegration,
@@ -72,8 +73,10 @@ import { useAppState } from "./host/use-app-state.js";
 import { INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
+import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
 import type { SwitchEnd } from "./switch-watch.js";
 
@@ -82,10 +85,6 @@ const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.B
 type SentryBuild = typeof SentryBuildSchema.Type;
 
 const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
-
-const BUILD_NUMBER_TAG = "build_number";
-
-const OTA_UPDATE_TAG = "ota_update_id";
 
 const MEMORY_CONTEXT = "memory_footprint";
 
@@ -97,6 +96,7 @@ const MECHANISM = {
   SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
   PUSH: { type: "auto.ios.push_device", handled: true },
+  NOTIFICATION_PERMISSION: { type: "auto.ios.notification_permission", handled: true },
   KEYCHAIN: { type: "auto.ios.keychain", handled: true },
 } as const;
 
@@ -167,6 +167,11 @@ const reportable = sentryReportingEnabled(launchFixtureProfile() === undefined, 
 let standing = reportable && crashReportsModule.sharesUsageData();
 
 let namedAccountId: string | undefined;
+
+const sentry = sentryStart(
+  { init, setTag, setUser },
+  { buildNumber: INSTALLED_BUILD_NUMBER, otaUpdateId: OTA_UPDATE_ID },
+);
 
 function releaseOptions(): Pick<NonNullable<Parameters<typeof init>[0]>, "release" | "dist"> {
   if (OTA_UPDATE_ID !== undefined) return { dist: OTA_UPDATE_ID };
@@ -261,13 +266,7 @@ function traceScreensAfterLaunch(): void {
 }
 
 function startCrashReports(): void {
-  const buildNumber = INSTALLED_BUILD_NUMBER;
-
-  init(sentryOptions(standing, true));
-
-  if (OTA_UPDATE_ID !== undefined) setTag(OTA_UPDATE_TAG, OTA_UPDATE_ID);
-
-  if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
+  sentry.atLaunch(sentryOptions(standing, true));
 
   if (standing && AppState.currentState !== "background") extendAppStart();
 
@@ -286,7 +285,7 @@ function shareCrashReports(shares: boolean): void {
   standing = shares;
 
   if (shares) {
-    init({ ...sentryOptions(true, false), onReady: () => setUser(sentryUser(namedAccountId)) });
+    sentry.onOptIn(sentryOptions(true, false), () => namedAccountId);
     traceScreens();
   } else void close();
 }
@@ -418,6 +417,20 @@ export function reportPushFailure(
   });
 }
 
+export function reportPermissionFailure(
+  step: PermissionStep,
+  { error, code, level }: PushFailure,
+): void {
+  captureException(error, {
+    mechanism: MECHANISM.NOTIFICATION_PERMISSION,
+    captureContext: {
+      level,
+      fingerprint: ["ios.notification_permission", step, code],
+      tags: { permission_step: step, permission_failure: code },
+    },
+  });
+}
+
 export function reportKeychainFailure(operation: KeychainOperation, code: string): void {
   captureException(new Error(`The Keychain ${operation} failed: ${code}`), {
     mechanism: MECHANISM.KEYCHAIN,
@@ -521,6 +534,8 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
     },
   });
 }
+
+export const sentryMetrics: SyncTelemetrySink = sentryTelemetry(metrics);
 
 export const crashReportsErrorReporting: Layer.Layer<never> = Layer.mergeAll(
   sentryReporterLayer({ captureException }),

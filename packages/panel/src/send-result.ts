@@ -1,4 +1,3 @@
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   PRODUCT_SEND_KIND,
   PRODUCT_SEND_OUTCOME,
@@ -7,10 +6,9 @@ import {
   type ProductSendOutcome,
   productLoadMilliseconds,
 } from "@repo/features/analytics";
-import type { FailureFacts } from "@repo/features/failure-facts";
-import { deadlinePassed, WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind } from "@repo/host/contract";
+import { answeredOutcome, untakenOutcome } from "@repo/host/send-outcome";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   type ActResult,
@@ -22,12 +20,6 @@ import {
 import { appPlatform } from "./app-platform.js";
 import { selectConnected } from "./connection.js";
 import { appStateIn } from "./use-app-state.js";
-
-type SendActKind =
-  | typeof ACT_KIND.AGENTS_MESSAGE
-  | typeof ACT_KIND.AGENTS_CHAT_SEND
-  | typeof ACT_KIND.AGENTS_INBOX_MESSAGE
-  | typeof ACT_KIND.AGENTS_INBOX_ANSWER;
 
 function sendKindOf<Kind extends PortActKind>(
   kind: Kind,
@@ -49,35 +41,6 @@ function sendKindOf<Kind extends PortActKind>(
     default:
       return undefined;
   }
-}
-
-function untakenOutcome(facts: FailureFacts): ProductSendOutcome {
-  switch (writeUntakenOf(facts)) {
-    case WRITE_UNTAKEN.ALREADY_WRITTEN:
-      return PRODUCT_SEND_OUTCOME.OK;
-    case WRITE_UNTAKEN.REFUSED:
-      return PRODUCT_SEND_OUTCOME.REFUSED;
-    case WRITE_UNTAKEN.UNANSWERED:
-      return deadlinePassed(facts) ? PRODUCT_SEND_OUTCOME.TIMEOUT : PRODUCT_SEND_OUTCOME.NETWORK;
-  }
-}
-
-function answeredOutcome(answer: ActResult<SendActKind>): ProductSendOutcome {
-  if ("failure" in answer) {
-    if (answer.cause !== undefined) return untakenOutcome(answer.cause);
-
-    const heldByOutbox = answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
-
-    return heldByOutbox ? PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED : PRODUCT_SEND_OUTCOME.REFUSED;
-  }
-
-  if (!("taken" in answer)) return PRODUCT_SEND_OUTCOME.OK;
-
-  if (!answer.taken) return PRODUCT_SEND_OUTCOME.REFUSED;
-
-  const answeredByOutbox = answer.txid === undefined;
-
-  return answeredByOutbox ? PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED : PRODUCT_SEND_OUTCOME.OK;
 }
 
 function thrownOutcome(cause: unknown): ProductSendOutcome {
@@ -117,8 +80,7 @@ export function countedSend<Kind extends PortActKind>(
 
   return send().then(
     (answer) => {
-      // SAFETY: `sendKindOf` names a kind only for the sends `SendActKind` lists.
-      count(answeredOutcome(answer as ActResult<SendActKind>));
+      count(answeredOutcome(answer));
 
       return answer;
     },

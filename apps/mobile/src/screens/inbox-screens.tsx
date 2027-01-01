@@ -1026,7 +1026,7 @@ function ThreadDetail({
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const appSidebar = useAppSidebar();
-  useReplyDrawnCount(listed.item.thread);
+  useReplyDrawnCount(listed.item);
   useInboxItemSeen(listed);
   useScreenActivity((all) => threadActivity(listed, all));
   const router = useRouter();

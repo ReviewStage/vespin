@@ -24,6 +24,7 @@ import {
 } from "./entity-pool.js";
 import type { InvalidationEvent } from "./invalidation-bus.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
+import { SentSendTrace } from "./send-trace.js";
 import { SyncTelemetry } from "./telemetry.js";
 import { recordingTelemetry } from "./testing/recording-telemetry.js";
 
@@ -259,6 +260,57 @@ it.effect(
         "sent once more, under the key it was kept with",
       );
       assert.deepEqual(after.queued(), []);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "each waiting write is sent again under the trace it was asked in, never the one that woke the queue, and its entry holds no trace",
+  () =>
+    Effect.gen(function* () {
+      const reachable = { now: false };
+      const sent: unknown[] = [];
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: (name) => [name],
+        change: (name) => () => ({ name }),
+        send: (name) =>
+          Effect.map(SentSendTrace, (trace) => {
+            sent.push([name, trace?.sentryTrace]);
+
+            return reachable.now
+              ? { answer: "renamed", txid: undefined }
+              : { refused: "not renamed", unanswered: true as const };
+          }),
+        queue: { name: "rename", input: Schema.String, queued: () => "waits" },
+      };
+
+      const pool = yield* entityPool({
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([]);
+
+      const asked = (name: string, sentryTrace: string) =>
+        Effect.provideService(pool.write(rename, name), SentSendTrace, { sentryTrace });
+
+      yield* asked("traced", "trace-1");
+      yield* pool.write(rename, "untraced");
+      yield* settled;
+      const kept = JSON.stringify(pool.queued());
+      sent.splice(0);
+      reachable.now = true;
+      yield* asked("waking", "trace-2");
+      yield* settled;
+
+      assert.deepEqual(sent, [
+        ["traced", "trace-1"],
+        ["untraced", undefined],
+        ["waking", "trace-2"],
+      ]);
+      assert.ok(!kept.includes("trace-1"));
     }).pipe(Effect.scoped),
 );
 
