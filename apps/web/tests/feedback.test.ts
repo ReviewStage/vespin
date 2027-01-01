@@ -7,8 +7,12 @@ import {
   FEEDBACK_MEMBER_SIGNATURE_PURPOSE,
   type FeedbackSubmission,
 } from "@repo/features/feedback";
+import { sentryLogger } from "@repo/service/observability/sentry";
+import { sentMetrics } from "@repo/service/testing/sent-metrics";
+import { recordingSentry } from "@repo/service/testing/sentry-transport";
+import { Layer, Logger, ManagedRuntime } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import feedback from "../server/routes/feedback.js";
+import feedback, { feedbackRoute } from "../server/routes/feedback.js";
 
 const DEADLINE_MS = 15_000;
 
@@ -184,4 +188,47 @@ it.each([
   expect(mail.text.endsWith(`\nSource: ${sent.source}\nSent from ${sent.by}.`)).toBe(true);
   expect(mail.subject.startsWith("[self-hosted] ")).toBe(sent.source === "self-hosted");
   expect(survey.properties.feedback_source).toBe(sent.source);
+});
+
+it("counts a sender past the limit as a feedback rejection, and sends nothing of the sender", async () => {
+  const address = "203.0.113.9";
+  const sentry = recordingSentry();
+  const telemetry = ManagedRuntime.make(Layer.merge(sentry.layer, Logger.layer([sentryLogger])));
+  const route = feedbackRoute(telemetry);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+
+  const statuses: number[] = [];
+
+  for (let sent = 0; sent < 7; sent += 1) {
+    const response = await route.fetch(
+      new Request("https://app.test/api/feedback", {
+        method: "POST",
+        headers: { "x-real-ip": address },
+        body: JSON.stringify({
+          kind: FEEDBACK_KIND.FEEDBACK,
+          message: "private words",
+          email: "ada@mail.com",
+          images: [],
+        }),
+      }),
+    );
+
+    statuses.push(response.status);
+  }
+
+  await telemetry.dispose();
+
+  expect(statuses).toEqual([200, 200, 200, 200, 200, 200, 429]);
+  expect(
+    sentMetrics(sentry).map(({ name, value, attributes }) => [
+      name,
+      value,
+      attributes.scope?.value,
+    ]),
+  ).toEqual([["app.rate_limit.rejected", 1, "feedback"]]);
+
+  const sent = JSON.stringify(sentry.sent);
+  expect(sent).toContain("rate limit rejected");
+
+  for (const held of [address, "ada@mail.com", "private words"]) expect(sent).not.toContain(held);
 });

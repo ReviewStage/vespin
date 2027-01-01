@@ -11,6 +11,7 @@ import {
 import { poolConnections } from "../db/index.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { RelayCredential } from "../http/relay-upgrade.js";
+import { AUTH_FAILURE, authFailed } from "../observability/rejections.js";
 import { auth } from "./auth.js";
 import { USER_INFO_CLIENT_CLAIM } from "./auth-policy.js";
 import {
@@ -86,6 +87,10 @@ function userIdForAuthorization(
   return userInfo({ headers: new Headers({ authorization }) }).pipe(
     Effect.map((identity) => Option.fromUndefinedOr(identity?.sub || undefined)),
     Effect.catchIf(refusedToken, () => Effect.succeedNone),
+    Effect.tap((caller) =>
+      Option.isNone(caller) ? authFailed(AUTH_FAILURE.INVALID_TOKEN) : Effect.void,
+    ),
+    Effect.tapError(() => authFailed(AUTH_FAILURE.UNAVAILABLE)),
   );
 }
 

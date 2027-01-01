@@ -5,6 +5,7 @@ import { Cache, Duration, Effect, Exit, Option, Semaphore } from "effect";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { askedIntegrationOwner } from "../integrations/integration-owner.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { webPageAddressOf } from "./link-address.js";
@@ -38,6 +39,7 @@ function withinDeadline<R>(
 }
 
 const ASK_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.LINK_PREVIEW,
   windowMs: Duration.toMillis(Duration.minutes(1)),
   maxRequestsPerWindow: 60,
   maxTrackedUsers: 10_000,
