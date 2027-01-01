@@ -483,7 +483,7 @@ const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] 
   { was: /^\/\(inbox\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/inbox\/?(?=[?#]|$)/u, now: `$1${IOS_ROUTE.CATCH_UP}` },
   {
-    was: /^(\/\([^()/]+\))?\/agents\/([^/?#]+)\/inbox\/?$/u,
+    was: /^(\/\([^()/]+\))?\/agents\/([^/?#]+)\/inbox\/?(?:[?#].*)?$/u,
     now: `$1${IOS_ROUTE.CATCH_UP}?agent=$2`,
   },
   {
