@@ -296,6 +296,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
   PUSH_KIND: "push_kind",
+  PUSH_LAUNCH: "push_launch",
+  PUSH_ACTION: "push_action",
+  PUSH_READY_MS: "push_ready_ms",
   PUSH_STEP: "push_step",
   PUSH_OUTCOME: "push_outcome",
   PUSH_STEP_MS: "push_step_ms",
@@ -644,6 +647,24 @@ export const PRODUCT_PUSH_KIND = {
 } as const;
 
 export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
+
+export const PRODUCT_PUSH_LAUNCH = {
+  COLD: "cold",
+  WARM: "warm",
+} as const;
+
+export type ProductPushLaunch = (typeof PRODUCT_PUSH_LAUNCH)[keyof typeof PRODUCT_PUSH_LAUNCH];
+
+export const PRODUCT_PUSH_ACTION = {
+  TAP: "tap",
+  CHOOSE: "choose",
+  REPLY: "reply",
+  MARK_DONE: "mark_done",
+  REMINDER_SNOOZE_1H: "reminder_snooze_1h",
+  REMINDER_DONE: "reminder_done",
+} as const;
+
+export type ProductPushAction = (typeof PRODUCT_PUSH_ACTION)[keyof typeof PRODUCT_PUSH_ACTION];
 
 export const PRODUCT_PUSH_STEP = {
   TOKEN_READ: "token_read",
@@ -1479,6 +1500,9 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
   [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_LAUNCH]: Schema.Literals(Object.values(PRODUCT_PUSH_LAUNCH)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_ACTION]: Schema.Literals(Object.values(PRODUCT_PUSH_ACTION)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_READY_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
   [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
@@ -1881,6 +1905,12 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.UPDATE_GATE_STEP]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.PUSH_OPEN]: [
+    PRODUCT_EVENT_PROPERTY.PUSH_LAUNCH,
+    PRODUCT_EVENT_PROPERTY.PUSH_ACTION,
+    PRODUCT_EVENT_PROPERTY.PUSH_READY_MS,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
   [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
   [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.SWITCH_END]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
