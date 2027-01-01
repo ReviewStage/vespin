@@ -70,6 +70,7 @@
     "./local-database": "./src/local-database.js",
     "./local-rows": "./src/local-rows.js",
     "./local-sqlite": "./src/local-sqlite.js",
+    "./sqlite-error-code": "./src/sqlite-error-code.js",
     "./storage-telemetry": "./src/storage-telemetry.js",
     "./testing/previous-store": "./src/testing/previous-store.js",
     "./task-list-following": "./src/task-list-following.js",

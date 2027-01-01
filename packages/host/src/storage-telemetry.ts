@@ -1,11 +1,12 @@
 import { defineMetric, METRIC_KIND, METRIC_UNIT, SyncTelemetry } from "@repo/sync";
 import { Context, Effect, Exit, Option } from "effect";
+import { type SqliteErrorCode, sqliteErrorCodeOf } from "./sqlite-error-code.js";
 
 const SLOW_QUERY_MS = 50;
 
 const OTHER = "other";
 
-const STORAGE_OUTCOME = { OK: "ok", FAILED: "failed" } as const;
+export const STORAGE_OUTCOME = { OK: "ok", FAILED: "failed" } as const;
 
 type StorageOutcome = (typeof STORAGE_OUTCOME)[keyof typeof STORAGE_OUTCOME];
 
@@ -82,6 +83,15 @@ export const SQLITE_STORE = {
 
 type SqliteStore = (typeof SQLITE_STORE)[keyof typeof SQLITE_STORE];
 
+export const SQLITE_MIGRATION_NAME = {
+  TABLES: "tables",
+  SYNCED_TABLES: "synced_tables",
+  CHAT_CARRIED: "chat_carried",
+} as const;
+
+export type SqliteMigrationName =
+  (typeof SQLITE_MIGRATION_NAME)[keyof typeof SQLITE_MIGRATION_NAME];
+
 export const TAB_STORE = { ROWS: "rows", HELD: "held", QUEUES: "queues" } as const;
 
 export type TabStore = (typeof TAB_STORE)[keyof typeof TAB_STORE];
@@ -142,7 +152,17 @@ const SQLITE_MIGRATION = defineMetric({
   kind: METRIC_KIND.DISTRIBUTION,
   name: "storage.sqlite.migration",
   unit: METRIC_UNIT.MILLISECOND,
-  attributes: { store: Object.values(SQLITE_STORE), outcome: OUTCOMES },
+  attributes: {
+    store: Object.values(SQLITE_STORE),
+    migration: Object.values(SQLITE_MIGRATION_NAME),
+    outcome: OUTCOMES,
+  },
+});
+
+const SQLITE_EVICTED_KINDS = defineMetric({
+  kind: METRIC_KIND.COUNTER,
+  name: "storage.sqlite.evicted_kinds",
+  attributes: {},
 });
 
 const SQLITE_VACUUM = defineMetric({
@@ -193,12 +213,37 @@ export interface Timing {
   readonly cause?: unknown;
 }
 
+export interface SqliteMigrated {
+  readonly store: SqliteStore;
+  readonly migration: SqliteMigrationName;
+  readonly milliseconds: number;
+  readonly outcome: StorageOutcome;
+  readonly code: SqliteErrorCode | undefined;
+}
+
+export interface SqliteEvicted {
+  readonly evictedKinds: number;
+  readonly fileBytes: number;
+}
+
+export interface SqliteReportsSink {
+  readonly migrated: (migrated: SqliteMigrated) => void;
+  readonly evicted: (evicted: SqliteEvicted) => void;
+}
+
+const NO_REPORTS: SqliteReportsSink = { migrated: () => undefined, evicted: () => undefined };
+
+export const SqliteReports = Context.Reference<SqliteReportsSink>("@repo/host/SqliteReports", {
+  defaultValue: () => NO_REPORTS,
+});
+
 export interface StorageTelemetry {
   readonly queried: (sql: string, milliseconds: number) => void;
   readonly queueWaited: (turn: SqliteTurn, milliseconds: number) => void;
   readonly queueRan: (turn: SqliteTurn, milliseconds: number) => void;
   readonly opened: (store: SqliteStore, timing: Timing) => void;
-  readonly migrated: (store: SqliteStore, timing: Timing) => void;
+  readonly migrated: (store: SqliteStore, migration: SqliteMigrationName, timing: Timing) => void;
+  readonly evicted: (evicted: SqliteEvicted) => void;
   readonly vacuumed: (timing: Timing) => void;
   readonly tabOpened: (store: TabStore, timing: Timing) => void;
   readonly tabTransacted: (store: TabStore, mode: IDBTransactionMode, timing: Timing) => void;
@@ -240,6 +285,7 @@ function domExceptionOf(cause: unknown): (typeof DOM_EXCEPTIONS)[number] {
 
 export function storageTelemetryIn(services: Context.Context<never>): StorageTelemetry {
   const sink = Context.get(services, SyncTelemetry);
+  const reports = Context.get(services, SqliteReports);
   const fork = Effect.runForkWith(services);
 
   return {
@@ -262,8 +308,15 @@ export function storageTelemetryIn(services: Context.Context<never>): StorageTel
       sink.distribution(SQLITE_QUEUE_RUN, milliseconds, { operation }),
     opened: (store, { milliseconds, outcome }) =>
       sink.distribution(SQLITE_OPEN, milliseconds, { store, outcome }),
-    migrated: (store, { milliseconds, outcome }) =>
-      sink.distribution(SQLITE_MIGRATION, milliseconds, { store, outcome }),
+    migrated: (store, migration, { milliseconds, outcome, cause }) => {
+      sink.distribution(SQLITE_MIGRATION, milliseconds, { store, migration, outcome });
+      reports.migrated({ store, migration, milliseconds, outcome, code: sqliteErrorCodeOf(cause) });
+    },
+    evicted: (evicted) => {
+      if (evicted.evictedKinds === 0) return;
+      sink.count(SQLITE_EVICTED_KINDS, evicted.evictedKinds, {});
+      reports.evicted(evicted);
+    },
     vacuumed: ({ milliseconds, outcome }) =>
       sink.distribution(SQLITE_VACUUM, milliseconds, { outcome }),
     tabOpened: (store, { milliseconds, outcome, cause }) => {

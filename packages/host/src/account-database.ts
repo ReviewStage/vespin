@@ -49,7 +49,13 @@ import {
   USER_VERSION,
 } from "./local-tables.js";
 import { OTHER_DATABASE } from "./other-database.js";
-import { SQLITE_STORE, storageTelemetry, timed, timedEffect } from "./storage-telemetry.js";
+import {
+  SQLITE_MIGRATION_NAME,
+  SQLITE_STORE,
+  storageTelemetry,
+  timed,
+  timedEffect,
+} from "./storage-telemetry.js";
 
 const ACCOUNT_DATABASE_REPORT = {
   DAMAGED: "host.accountDatabase.damaged",
@@ -379,7 +385,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
     Effect.acquireRelease(
       Effect.flatMap(opening, (database) =>
         timedEffect(tablesReady(database.sql, hashes, earlier, salvaged), (timing) =>
-          telemetry.migrated(SQLITE_STORE.ACCOUNT, timing),
+          telemetry.migrated(SQLITE_STORE.ACCOUNT, SQLITE_MIGRATION_NAME.TABLES, timing),
         ).pipe(
           Effect.onError(() => closed(database)),
           Effect.as(database),
