@@ -21,7 +21,6 @@ import { member, organization, session } from "@repo/database/schemas/auth";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { integrationConnection } from "@repo/database/schemas/integration";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -197,7 +196,7 @@ const findMemberships = SqlSchema.findAll({
     personal: Schema.Boolean,
   }),
   execute: (userId) => {
-    const personal = sql<boolean>`bool_or(${isNotNull(personalWorkspace.userId)})`;
+    const personal = sql<boolean>`bool_or(${organization.personalUserId} is not distinct from ${member.userId})`;
 
     return Database.use((db) =>
       db
@@ -211,13 +210,6 @@ const findMemberships = SqlSchema.findAll({
         .from(member)
         .innerJoin(organization, eq(organization.id, member.organizationId))
         .innerJoin(fellow, eq(fellow.organizationId, member.organizationId))
-        .leftJoin(
-          personalWorkspace,
-          and(
-            eq(personalWorkspace.organizationId, member.organizationId),
-            eq(personalWorkspace.userId, member.userId),
-          ),
-        )
         .where(eq(member.userId, userId))
         .groupBy(member.id, member.organizationId, organization.name, member.role, member.createdAt)
         .orderBy(asc(member.createdAt), asc(member.organizationId)),

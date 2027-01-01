@@ -11,8 +11,12 @@ import {
   listCustomMcpServers as listServerRows,
 } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { getTestDB, openAccount as openTestAccount, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  makePersonal,
+  openAccount as openTestAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
@@ -961,9 +965,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
       Effect.gen(function* () {
         const { organizationId: personal, userId } = yield* openAccount;
         const db = yield* Database;
-        yield* db
-          .insert(personalWorkspace)
-          .values({ userId, organizationId: personal, createdAt: new Date(0) });
+        yield* makePersonal(personal, userId);
         const team = yield* openWorkspace(userId);
         const strangers = (yield* openAccount).organizationId;
 

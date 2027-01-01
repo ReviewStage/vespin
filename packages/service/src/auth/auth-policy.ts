@@ -147,7 +147,12 @@ export const ORGANIZATION_OPTIONS = {
   requireEmailVerificationOnInvitation: true,
   schema: {
     member: { additionalFields: { preferences: SERVER_ONLY_JSON } },
-    organization: { additionalFields: { settings: SERVER_ONLY_JSON } },
+    organization: {
+      additionalFields: {
+        settings: SERVER_ONLY_JSON,
+        personalUserId: { type: "string", required: false, input: false, returned: false },
+      },
+    },
   },
 } as const;
 

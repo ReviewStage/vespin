@@ -144,8 +144,6 @@ export * from "./native-call-key.js";
 
 export * from "./origin.js";
 
-export * from "./personal-workspace.js";
-
 export * from "./preferences.js";
 
 export * from "./presence.js";

@@ -307,6 +307,9 @@ export const organization = pgTable("organization", {
   createdAt: timestamptz("created_at").notNull(),
   metadata: text("metadata"),
   settings: jsonb("settings").$type<OrganizationSettingsJson>().notNull().default({}),
+  personalUserId: text("personal_user_id")
+    .unique()
+    .references(() => user.id, { onDelete: "set null" }),
 });
 
 export const member = pgTable(

@@ -42,7 +42,6 @@ import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
-import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference } from "../schemas/preferences.js";
 import { readState } from "../schemas/read-state.js";
 import { runnerLine } from "../schemas/runner-line.js";
@@ -494,15 +493,11 @@ export const invitationSync = defineSyncTable(invitation, {
 });
 
 export const organizationSync = defineSyncTable(organization, {
-  topics: [{ kind: TOPIC.WORKSPACE, column: organization.id }],
-  log: LOG.EVERY,
-});
-
-export const personalWorkspaceSync = defineSyncTable(personalWorkspace, {
   topics: [
-    { kind: TOPIC.WORKSPACE, column: personalWorkspace.organizationId },
-    { kind: TOPIC.ACCOUNT, column: personalWorkspace.userId },
+    { kind: TOPIC.WORKSPACE, column: organization.id },
+    { kind: TOPIC.ACCOUNT, column: organization.personalUserId },
   ],
+  log: LOG.EVERY,
 });
 
 export const workspaceFormerSlugSync = defineSyncTable(workspaceFormerSlug, {
@@ -1047,7 +1042,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   hostPairingSync,
   invitationSync,
   organizationSync,
-  personalWorkspaceSync,
   workspaceFormerSlugSync,
   workspaceExperimentSync,
   workspacePreferenceSync,

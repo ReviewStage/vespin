@@ -17,13 +17,13 @@ import {
   automationRun as automationRunTable,
   automation as automationTable,
 } from "@repo/database/schemas/automation";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  makePersonal,
   openChiefOfStaff,
   openRunningTurn,
   openWorkspace,
@@ -1289,11 +1289,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
         });
 
         const personal = yield* openWorkspace(owner);
-        yield* Database.use((db) =>
-          db
-            .insert(personalWorkspace)
-            .values({ userId: owner, organizationId: personal, createdAt: new Date(0) }),
-        );
+        yield* makePersonal(personal, owner);
         const installation = INSTALLATIONS[installationsConnected++];
         assert.ok(installation);
         yield* connectWorkspaceGitHub(personal, installation);

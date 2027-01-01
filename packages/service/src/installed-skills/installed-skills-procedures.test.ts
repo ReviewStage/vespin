@@ -4,11 +4,11 @@ import { gzipSync } from "node:zlib";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { sessionInstalledSkills } from "@repo/database/models/installed-skill-store";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import {
   asMember,
   getTestDB,
   joinWorkspace,
+  makePersonal,
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
@@ -727,11 +727,7 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
         yield* joinWorkspace(workspace, member, WORKSPACE_ROLE.MEMBER);
         yield* joinWorkspace(workspace, peer, WORKSPACE_ROLE.MEMBER);
         const personal = yield* openWorkspace(owner);
-        yield* Database.use((db) =>
-          db
-            .insert(personalWorkspace)
-            .values({ userId: owner, organizationId: personal, createdAt: new Date(0) }),
-        );
+        yield* makePersonal(personal, owner);
         const ask = yield* routes(githubReaching([]));
 
         const shared = (by: string, workspaceId: string, name: string) =>
