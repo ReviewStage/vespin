@@ -9,7 +9,6 @@ import {
   SettledTurnListener,
   type TurnPause,
 } from "@repo/database/models/writer";
-import { PULL_REQUEST_CHAPTERS_FAILURE } from "@repo/database/pull-request-chapters-vocabulary";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
@@ -61,7 +60,6 @@ export const SERVER_EVENT = {
   PULL_REQUEST_CREATE: "agent:pull_request_create",
   INBOX_ANSWER_SEND: "inbox:answer_send",
   AUTOMATION_CREATE: "automation:create",
-  PULL_REQUEST_CHAPTERS_GENERATE: "pull_request:chapters_generate",
   INTEGRATION_CONNECTION_CREATE: "integration:connection_create",
   INTEGRATION_CONNECTION_DELETE: "integration:connection_delete",
   WORKSPACE_CREATE: "workspace:create",
@@ -86,7 +84,6 @@ export const SERVER_EVENT = {
   GITHUB_ACCOUNT_LINK: "github:account_link",
   GITHUB_TOKEN_SAVE: "github:token_save",
   GITHUB_TOKEN_REJECT: "github:token_reject",
-  REPOSITORY_PIN: "repository:pin",
   PROVIDER_KEY_CREATE: "provider_key:create",
   PROVIDER_KEY_REJECT: "provider_key:reject",
   PULL_REQUEST_ACTION: "pull_request:action",
@@ -120,7 +117,6 @@ type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
 export const SERVER_TASK_SOURCE = {
   SIDEBAR: "sidebar",
   AGENT: "agent",
-  GITHUB: "github",
 } as const;
 
 export const SERVER_AGENT_STARTER = {
@@ -197,11 +193,6 @@ const TURN_DURATION_BOUNDS = [
 export const SERVER_PULL_REQUEST_OPENER = {
   DEVELOPER: "developer",
   APP: "app",
-} as const;
-
-export const SERVER_CHAPTERS_OUTCOME = {
-  READY: "ready",
-  ...PULL_REQUEST_CHAPTERS_FAILURE,
 } as const;
 
 export const SERVER_SIGN_IN_METHOD = {
@@ -346,12 +337,6 @@ export interface ServerEventProperties {
     trigger_kind: AutomationTriggerKind;
     source: Values<typeof SERVER_AUTOMATION_SOURCE>;
   };
-  [SERVER_EVENT.PULL_REQUEST_CHAPTERS_GENERATE]: {
-    outcome: Values<typeof SERVER_CHAPTERS_OUTCOME>;
-    chapters: number;
-    hunks: number;
-    duration_ms: number;
-  };
   [SERVER_EVENT.INTEGRATION_CONNECTION_CREATE]: { provider: IntegrationProvider };
   [SERVER_EVENT.INTEGRATION_CONNECTION_DELETE]: { provider: IntegrationProvider };
   [SERVER_EVENT.WORKSPACE_CREATE]: Record<string, never>;
@@ -400,7 +385,6 @@ export interface ServerEventProperties {
   [SERVER_EVENT.GITHUB_ACCOUNT_LINK]: Record<string, never>;
   [SERVER_EVENT.GITHUB_TOKEN_SAVE]: Record<string, never>;
   [SERVER_EVENT.GITHUB_TOKEN_REJECT]: { rejection: GitHubTokenRejection };
-  [SERVER_EVENT.REPOSITORY_PIN]: { pinned: boolean };
   [SERVER_EVENT.PROVIDER_KEY_CREATE]: { provider: ProviderKeyProvider };
   [SERVER_EVENT.PROVIDER_KEY_REJECT]: {
     provider: ProviderKeyProvider;
@@ -469,7 +453,6 @@ type AccountEventName =
   | typeof SERVER_EVENT.WORKSPACE_INVITE_REFUSE
   | typeof SERVER_EVENT.PROVIDER_KEY_CREATE
   | typeof SERVER_EVENT.PROVIDER_KEY_REJECT
-  | typeof SERVER_EVENT.REPOSITORY_PIN
   | typeof SERVER_EVENT.HOST_INSTALL
   | typeof SERVER_EVENT.SKILL_CHANGE
   | typeof SERVER_EVENT.DICTATION_USE

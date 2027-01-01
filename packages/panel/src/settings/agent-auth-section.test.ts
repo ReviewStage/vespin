@@ -17,6 +17,7 @@ import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETUP_WORDS } from "@repo/settings";
 import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import { act, createElement, Fragment } from "react";
@@ -110,19 +111,6 @@ const availableConnections = [
     sources: [{ workspaceId: "ws-personal", workspaceName: "Personal" }],
   },
 ] as const;
-
-async function pasteSetupToken(container: HTMLElement): Promise<void> {
-  const paste = await vi.waitFor(() =>
-    requireElement(
-      [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Or paste a setup token",
-      ),
-      "setup token toggle",
-    ),
-  );
-
-  act(() => paste.click());
-}
 
 async function openCursorSettings() {
   handState(
@@ -359,7 +347,6 @@ test("pasting full claude setup-token terminal output extracts the token and sen
   );
 
   act(() => planOption.click());
-  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -453,7 +440,6 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   );
 
   act(() => planOption.click());
-  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -1329,7 +1315,7 @@ test.each([
       ),
     );
     expect(button("Skip").disabled).toBe(false);
-    expect(container.textContent).not.toContain("Connect another provider");
+    expect(container.textContent).not.toContain("Connect another agent");
 
     await chooseAdd(container, "Claude");
 
@@ -1379,7 +1365,7 @@ test.each([
       }),
     );
     expect(refused).toBe(!complete);
-    expect(container.textContent).toContain("Connect agents");
+    expect(container.textContent).toContain(SETUP_WORDS.AGENT);
     expect(addPlan()).toHaveLength(0);
     expect(container.querySelector('[aria-label="Add Builds from Stage"]')).not.toBeNull();
 
@@ -1571,7 +1557,7 @@ test("a team workspace with no keys draws one row, and Add API key opens the pro
 
   await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
   expect(container.textContent).toContain(
-    "Shared with everyone in Acme. Fallback for coding agents, and used by Managers switched to workspace keys.",
+    "Shared with everyone in Acme. Fallback for coding agents, and used by managers switched to workspace keys.",
   );
   expect(container.textContent).not.toMatch(/Claude|Codex|Gemini|Grok Build/);
 

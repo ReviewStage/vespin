@@ -28,7 +28,6 @@ import { agentFeedEntries, earlierMessagesWords } from "@repo/features/inbox-fee
 import {
   holderRepository,
   INBOX_EARLIER_WORDS,
-  INBOX_READ_MARK,
   isUnread,
   knownAsk,
 } from "@repo/features/inbox-list-model";
@@ -38,9 +37,7 @@ import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
-  AskNote,
   type BarMenu,
   BUTTON_LOOK,
   BUZZ,
@@ -55,6 +52,7 @@ import {
   type FeedCardEarlier,
   GLYPH,
   glyphSymbol,
+  NativeAskNote,
   Screen,
   SWIPE_SIDE,
   SwipeCard,
@@ -81,6 +79,7 @@ import {
 } from "react";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
 import { useAppState } from "../host/use-app-state.js";
+import { inboxItemMenu } from "../inbox/inbox-item-menu.js";
 import { useChatEarlier } from "../inbox/use-chat-earlier.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
@@ -400,8 +399,19 @@ function DeckThreadCard({
     });
   };
 
-  const unread = isUnread(item);
   const { laterMenu } = thread;
+
+  const { copyLink, mark } = inboxItemMenu({
+    unread: isUnread(item),
+    onCopyLink: () =>
+      keeping.copyWords(
+        linkOf(
+          { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+          thread.workspaceStep,
+        ),
+      ),
+    onMark: (unread) => inboxActs.mark(inboxRowOf(item), unread),
+  });
 
   const cardMenu: BarMenu = {
     ...MORE,
@@ -411,28 +421,11 @@ function DeckThreadCard({
       {
         items: [
           { label: CATCH_UP_WORDS.OPEN_THREAD, symbol: GLYPH.THREAD, onPress: openThread },
-          {
-            label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
-            symbol: GLYPH.LINK,
-            onPress: () =>
-              keeping.copyWords(
-                linkOf(
-                  { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
-                  thread.workspaceStep,
-                ),
-              ),
-          },
+          copyLink,
         ],
       },
       {
-        items: [
-          {
-            label: unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
-            symbol: unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
-            onPress: () => inboxActs.mark(inboxRowOf(item), !unread),
-          },
-          laterMenu,
-        ],
+        items: [mark, laterMenu],
       },
     ],
   };
@@ -497,7 +490,7 @@ function DeckThreadCard({
                     card: (
                       <>
                         {thread.asking.card}
-                        <AskNote words={refusal} />
+                        <NativeAskNote words={refusal} />
                       </>
                     ),
                   }

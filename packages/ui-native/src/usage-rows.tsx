@@ -4,9 +4,10 @@ import {
   accessibilityElement,
   accessibilityLabel,
   accessibilityValue,
+  fixedSize,
   foregroundStyle,
   frame,
-  listRowBackground,
+  lineLimit,
   monospacedDigit,
   onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
@@ -26,13 +27,20 @@ import {
 } from "@repo/features/agent-usage-model";
 import type { AgentBrief, AgentContext } from "@repo/features/agent-wire";
 import { useState } from "react";
-import { useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FOLD_HEARD, FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HarnessMark } from "./marks.js";
-import { PressedRow, RowLead, VALUE_INK, ValueRow, WordsAndEnd } from "./settings-form.js";
+import {
+  PressedRow,
+  ROW_GROUND,
+  RowLead,
+  VALUE_INK,
+  ValueRow,
+  WordsAndEnd,
+} from "./settings-form.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -99,7 +107,6 @@ function PartRow({ row }: { readonly row: ContextRow }) {
     <HStack
       spacing={SPACE.S2}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(row.label),
         accessibilityValue(value),
@@ -123,13 +130,16 @@ export function ContextRows({
   context,
   brief,
   now,
+  open,
+  onToggle,
 }: {
   readonly context: AgentContext;
   readonly brief: AgentBrief | undefined;
   readonly now: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }) {
   const colors = useColors();
-  const [open, setOpen] = useState(false);
   const rows = contextRows(context, brief);
   const label = contextFullLine(context);
   const total = contextTotalLine(context);
@@ -137,11 +147,12 @@ export function ContextRows({
   return (
     <>
       <PressedRow
+        ground={ROW_GROUND.SYSTEM}
         label={label}
         value={[total, open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT]}
         onPress={() => {
           buzz(BUZZ.SELECTION);
-          setOpen(!open);
+          onToggle();
         }}
       >
         <VStack alignment="leading" spacing={SPACE.S2}>
@@ -162,7 +173,12 @@ export function ContextRows({
       {open ? rows.map((row) => <PartRow key={row.part} row={row} />) : null}
       {open
         ? contextStats(context, now).map((stat) => (
-            <ValueRow key={stat.label} label={stat.label} value={stat.value} />
+            <ValueRow
+              key={stat.label}
+              ground={ROW_GROUND.SYSTEM}
+              label={stat.label}
+              value={stat.value}
+            />
           ))
         : null}
     </>
@@ -180,43 +196,48 @@ export function ModelCostRow({
   const colors = useColors();
   const markSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const keySize = useScaledSize(MARK_SIZE.SMALL_GLYPH);
-  const heard = [payer, tokens, cost].filter((part) => part !== undefined).join(", ");
+  const large = useAccessibilitySize();
+  const oneLine = large ? [] : [lineLimit(1)];
+
+  const under = [
+    font({ textStyle: TYPE_ROLE.ROW_LINE }),
+    foregroundStyle(colors.TEXT_MUTED),
+    ...oneLine,
+  ];
+
+  const heard = [payer, cost, tokens].filter((part) => part !== undefined).join(", ");
 
   const words = (
     <VStack alignment="leading" spacing={SPACE.S1}>
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{model}</Text>
+      <Text modifiers={[foregroundStyle(colors.TEXT), ...oneLine]}>{model}</Text>
       {payer === undefined ? null : (
         <HStack spacing={SPACE.S1}>
           {onApiKey ? (
             <Image {...glyphImage(GLYPH.KEY)} size={keySize} color={colors.TEXT_MUTED} />
           ) : null}
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT_MUTED),
-            ]}
-          >
-            {payer}
-          </Text>
+          <Text modifiers={under}>{payer}</Text>
         </HStack>
       )}
     </VStack>
   );
 
   const end = (
-    <HStack spacing={SPACE.S3}>
-      <Text modifiers={[foregroundStyle(VALUE_INK), monospacedDigit()]}>{tokens}</Text>
+    <VStack
+      alignment={large ? "leading" : "trailing"}
+      spacing={SPACE.S1}
+      modifiers={large ? [] : [fixedSize({ horizontal: true, vertical: false })]}
+    >
       {cost === undefined ? null : (
         <Text modifiers={[foregroundStyle(colors.TEXT), monospacedDigit()]}>{cost}</Text>
       )}
-    </HStack>
+      <Text modifiers={[...under, monospacedDigit()]}>{tokens}</Text>
+    </VStack>
   );
 
   return (
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(model),
         accessibilityValue(heard),

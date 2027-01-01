@@ -19,12 +19,17 @@ import {
   sessionSnapshotTakingOf,
   takingSessionSandboxes,
 } from "@repo/database/models/agent-session-sandboxes";
-import { SESSION_CLAIM } from "@repo/database/models/session-claims";
-import { sessionClaimTable } from "@repo/database/schemas";
+import { evictSessionClaim, SESSION_CLAIM } from "@repo/database/models/session-claims";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  holdSessionElsewhere,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   PUT_AWAY,
@@ -44,13 +49,12 @@ import {
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Clock, Deferred, Duration, Effect, Exit, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-import { UsageQueues } from "../billing/usage-queues.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
 import {
@@ -78,8 +82,6 @@ const PRODUCTION = memorySandbox().service;
 
 const PROVIDER_ID = "sb_fixture0123";
 
-const HELD_ELSEWHERE_UNTIL = new Date("2100-01-01T00:00:00Z");
-
 const inProduction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.provideService(effect, SandboxRegistry, sandboxRegistryOver(PRODUCTION));
 
@@ -91,6 +93,24 @@ const openRecordedSandbox = Effect.gen(function* () {
 
   return { sessionId, agentId, name };
 });
+
+const whileOwnerUnrecordable = <A, E, R>(agentId: string, open: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Database.use((db) =>
+      db.execute(
+        sql.raw(
+          `alter table sandbox_owner add constraint owner_unrecordable check (agent_id <> '${agentId}') not valid`,
+        ),
+      ),
+    ),
+    () => open,
+    () =>
+      Effect.orDie(
+        Database.use((db) =>
+          db.execute(sql`alter table sandbox_owner drop constraint owner_unrecordable`),
+        ),
+      ),
+  );
 
 const forkedFrom = (sourceId: string, snapshot: string) =>
   Effect.gen(function* () {
@@ -427,11 +447,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
   it.effect("opens nothing while another holds its session's claim", () =>
     Effect.gen(function* () {
       const { sessionId, agentId } = yield* openRecordedSandbox;
-      yield* Database.use((db) =>
-        db
-          .insert(sessionClaimTable)
-          .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
-      );
+      yield* holdSessionElsewhere(sessionId);
       const sandboxes = memorySandbox();
 
       const opening = yield* Effect.forkChild(
@@ -543,7 +559,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
   );
 
   it.effect(
-    "deletes the box it made when its usage check cannot be booked, before its session names it, and the next open makes another",
+    "deletes the box it made when its owner cannot be recorded, before its session names it, and the next open makes another",
     () =>
       Effect.gen(function* () {
         const { sessionId, agentId } = yield* openRecordedSandbox;
@@ -565,11 +581,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
           Effect.provideService(AgentImage, fixtureAgentImage()),
         );
 
-        const refused = yield* Effect.exit(
-          Effect.provideService(open, UsageQueues, {
-            check: () => Effect.die(new Error("usage check not published")),
-          }),
-        );
+        const refused = yield* Effect.exit(whileOwnerUnrecordable(agentId, open));
 
         assert.equal(refused._tag, "Failure");
         assert.deepEqual([...sandboxes.state.sandboxes.keys()], []);
@@ -853,11 +865,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const { sessionId, name } = yield* openRecordedSandbox;
         const sandboxes = memorySandbox(hooks);
         sandboxes.stand({ name });
-        yield* Database.use((db) =>
-          db
-            .insert(sessionClaimTable)
-            .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
-        );
+        yield* holdSessionElsewhere(sessionId);
 
         const putting = yield* Effect.forkChild(Effect.exit(putAway(sandboxes, sessionId, name)));
 
@@ -1318,11 +1326,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const taken = yield* takenUnrecorded(sandboxes, sessionId, resumed.name);
         const home = homeOf(sandboxes.service);
 
-        yield* Database.use((db) =>
-          db
-            .insert(sessionClaimTable)
-            .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
-        );
+        yield* holdSessionElsewhere(sessionId);
 
         const opening = yield* Effect.forkChild(
           openAgentSandbox(of).pipe(
@@ -1334,9 +1338,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         yield* TestClock.adjust(Duration.times(SESSION_CLAIM.POLL, 4));
         const markedWhileHeld = yield* sessionSnapshotTakingOf(sessionId, home);
 
-        yield* Database.use((db) =>
-          db.delete(sessionClaimTable).where(eq(sessionClaimTable.sessionId, sessionId)),
-        );
+        yield* evictSessionClaim(sessionId);
 
         while (opening.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
         const { sandbox } = yield* Fiber.join(opening);
@@ -1927,7 +1929,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
 it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to disk", (it) => {
   it.effect(
-    "whose usage check cannot be booked fails its open before the move to disk starts, with its work still on its drive",
+    "whose owner cannot be recorded fails its open before the move to disk starts, with its work still on its drive",
     (t) =>
       Effect.gen(function* () {
         const { sessionId, agentId, name } = yield* openRecordedSandbox;
@@ -1936,10 +1938,8 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
         sandboxes.stand({ name, tags: { sessionId, agentId }, status: SANDBOX_STATUS.STOPPED });
         sandboxes.state.volumes.add(ownDriveOf(name));
 
-        const opened = yield* Effect.exit(reopened(sandboxes, sessionId)).pipe(
-          Effect.provideService(UsageQueues, {
-            check: () => Effect.die(new Error("usage check not published")),
-          }),
+        const opened = yield* Effect.exit(
+          whileOwnerUnrecordable(agentId, reopened(sandboxes, sessionId)),
         );
 
         assert.equal(opened._tag, "Failure");

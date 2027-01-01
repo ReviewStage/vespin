@@ -48,6 +48,12 @@ export function resolvedWords(items: readonly InboxItem[]): string {
     : `${countWords(items.length, TERM.INBOX_ITEM)} resolved`;
 }
 
+export function dismissedWords(items: readonly unknown[]): string {
+  return items.length === 1
+    ? "Dismissed"
+    : `${countWords(items.length, TERM.INBOX_ITEM)} dismissed`;
+}
+
 export const NOT_RESOLVED = {
   [INBOX_STATUS.OPEN]: "The agent changed this item before you resolved it.",
   [INBOX_STATUS.ANSWERED]: "This item was already answered.",

@@ -6,11 +6,14 @@
   "description": "The iOS app's design system: React Native components over @expo/ui's SwiftUI, and the brand's tokens for them",
   "exports": {
     ".": "./src/index.js",
+    "./composer-hold": "./src/composer-hold.js",
     "./haptics-model": "./src/haptics-model.js",
     "./held-value": "./src/held-value.js",
+    "./kept": "./src/kept.js",
     "./sent-pictures-model": "./src/sent-pictures-model.js",
     "./thread-panel-model": "./src/thread-panel-model.js",
-    "./share-sheet": "./src/share-sheet.js"
+    "./share-sheet": "./src/share-sheet.js",
+    "./transcript-model": "./src/transcript-model.js"
   },
   "types": "./src/index.ts",
   "scripts": {

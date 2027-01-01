@@ -45,7 +45,9 @@ const LAUNCH_ARGUMENT = {
   SHARE_TO: "shareTo",
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
+  MEDIA_COMMENTS: "mediaComments",
   FLAG: "flag",
+  MANAGER_PHOTO: "managerPhoto",
 } as const;
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
@@ -109,6 +111,7 @@ export interface FixtureScenario {
   readonly offline: boolean;
   readonly mediaOrigin: string | undefined;
   readonly streamTurn: number | undefined;
+  readonly managerPhoto: boolean;
 }
 
 const STUB_AUTH_SERVER = "stub";
@@ -226,6 +229,14 @@ export function launchBusyRender(): number | undefined {
   return launchFixtureProfile() !== undefined && Number.isInteger(ms) && ms > 0 ? ms : undefined;
 }
 
+export function launchMediaComments(): number | undefined {
+  if (launchFixtureProfile() === undefined) return undefined;
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.MEDIA_COMMENTS];
+  const count = Predicate.isString(named) && named !== "" ? Number(named) : named;
+
+  return Predicate.isNumber(count) && Number.isInteger(count) && count >= 0 ? count : undefined;
+}
+
 export function launchPillField(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
@@ -309,6 +320,7 @@ export function launchFixtureScenario(): FixtureScenario {
     offline: launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE),
     mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),
     streamTurn: launchStreamTurn(),
+    managerPhoto: launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_PHOTO),
   };
 }
 

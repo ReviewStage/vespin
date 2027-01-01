@@ -38,6 +38,7 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -292,6 +293,64 @@ test("View options expands and collapses every Manager, each offered only where 
   expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "false", [FOLD_OF.SUPPORT]: "false" });
 });
 
+test("View options ends with New section, which names a section in place: Escape hands focus back, Enter creates it", async () => {
+  const sent: AnyAct[] = [];
+
+  const managers = await drawSidebar(undefined, undefined, undefined, undefined, (request) => {
+    sent.push(request);
+
+    return Promise.resolve(
+      request.kind === ACT_KIND.TASKS_WRITE_SECTION
+        ? { status: FAKE_ANSWER.DONE, value: true }
+        : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+    );
+  });
+
+  const nameField = () =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Section name"]');
+
+  const askSection = async (): Promise<HTMLInputElement> => {
+    await openViewOptions(managers);
+    expect(menuWords()).toEqual(["Sort by", "Expand all", "Collapse all", "New section"]);
+    await click(menuItem("New section"));
+    const field = nameField();
+
+    if (field === null) throw new Error("No Section name field.");
+    expect(document.activeElement).toBe(field);
+
+    return field;
+  };
+
+  const press = async (field: HTMLInputElement, key: string) => {
+    act(() => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    await settleWindow();
+  };
+
+  expect(buttonsOf(managers)).not.toContain("New section");
+
+  await press(await askSection(), "Escape");
+  expect(nameField()).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("View options");
+
+  const field = await askSection();
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "Launch week",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(field, "Enter");
+
+  expect(sent.filter((each) => each.kind === ACT_KIND.TASKS_WRITE_SECTION)).toMatchObject([
+    {
+      payload: { writes: [{ kind: "create", workspaceId: ACME.id, title: "Launch week" }] },
+    },
+  ]);
+});
+
 test("expanding and collapsing every Manager here leaves a Manager opened in another workspace open", async () => {
   localStorage.setItem(OPENED_MANAGERS, JSON.stringify([ELSEWHERE]));
   const managers = await drawSidebar();
@@ -328,6 +387,59 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   await click(row);
 
   expect(dialogNames()).toContain("New Manager");
+});
+
+function buttonNamed(label: string): HTMLButtonElement {
+  const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (each) => each.textContent?.trim() === label,
+  );
+
+  if (button === undefined) throw new Error(`No ${label} button.`);
+
+  return button;
+}
+
+test("the New Manager form reads nothing until it is opened, and lets go of its reads once it closes", async () => {
+  await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
+
+  const machineReads = () =>
+    testQueryClientNow()
+      .getQueryCache()
+      .find({ queryKey: [QUERY_ROOT.RUNS_ON_PICK] })
+      ?.getObserversCount() ?? 0;
+
+  expect(machineReads()).toBe(0);
+
+  await click(buttonNamed("New Manager"));
+  expect(dialogNames()).toContain("New Manager");
+  expect(machineReads()).toBeGreaterThan(0);
+
+  await click(buttonNamed("Cancel"));
+  await vi.waitFor(() => expect(dialogNames()).not.toContain("New Manager"));
+  await settleWindow();
+  expect(machineReads()).toBe(0);
+});
+
+test("Edit on a refused create opens the New Manager form again with what was sent", async () => {
+  await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`, "Managers", {
+    [LIVE_READ.ACCOUNT_PREFERENCES]: { [READER.id]: { [ACME.id]: { rows: PREFERENCES } } },
+  });
+
+  await click(buttonNamed("New Manager"));
+  const template = document.querySelector<HTMLElement>('button[data-value="backend"]');
+
+  if (template === null) throw new Error("No Backend Engineer template.");
+  await click(template);
+  await click(buttonNamed("Create"));
+  await vi.waitFor(() => expect(dialogNames()).not.toContain("New Manager"));
+
+  await click(buttonNamed("Edit"));
+  expect(dialogNames()).toContain("New Manager");
+  expect(
+    [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].map(
+      (input) => input.value,
+    ),
+  ).toContain("Backend Engineer");
 });
 
 function groupNamed(label: string): HTMLElement {

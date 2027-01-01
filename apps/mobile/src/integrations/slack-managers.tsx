@@ -12,6 +12,7 @@ import {
   SLACK_HANDLE_TOO_LONG_WORDS,
   type SlackTokenFailure,
   slackHandleClashWords,
+  slackInstalledHandleWords,
   slackManagerAppRefusalWords,
   slackTokenFailureOf,
 } from "@repo/features/slack-manager-app-view";
@@ -87,6 +88,7 @@ function ManagerRow({
   const face = useWorkspaceManagers(workspaceId).find((each) => each.id === agentId)?.face;
   const name = manager.title ?? MANAGER_WORDS;
   const installed = state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
+  const handleShown = slackInstalledHandleWords(manager);
   const refusal = installing.refusal ?? rename.note;
 
   const install = (picked: string | undefined) =>
@@ -161,7 +163,10 @@ function ManagerRow({
       name={name}
       face={face ?? undefined}
       symbol={GLYPH.MANAGER}
-      lines={refusal === undefined ? [] : [{ text: refusal, problem: true }]}
+      lines={[
+        ...(handleShown === undefined ? [] : [{ text: handleShown }]),
+        ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
+      ]}
       act={
         installed
           ? undefined

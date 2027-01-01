@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
@@ -17,15 +18,22 @@ import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import {
   claimedRedPullRequestNotice,
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
+import {
+  checkedAppRepositoryIds,
+  setAppRepositoriesChecked,
+} from "@repo/database/models/workspace-repositories";
+import {
+  addWorkspaceTokenRepositories,
+  listWorkspaceTokenRepositories,
+} from "@repo/database/models/workspace-token-repository-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
 import { githubPullRequestMove } from "@repo/database/schemas/github-pull-request-move";
 import { githubRepository } from "@repo/database/schemas/github-repository";
@@ -37,6 +45,8 @@ import {
   openHost,
   openManagerAgent,
   openRunningTurn,
+  openWorkspace,
+  setAgentBoot,
   startTask,
   updateTask,
 } from "@repo/database/testing";
@@ -58,16 +68,10 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
-import { RUN_STATUS } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
-import {
-  GITHUB_LINE_EVENT,
-  MESSAGE_CHANNEL,
-  TURN_STATUS,
-  type WireBoundaryInput,
-} from "@repo/wire";
+import { GITHUB_LINE_EVENT, MESSAGE_CHANNEL, type WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, DateTime, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -76,22 +80,16 @@ import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
 import type { SessionsForAccount } from "../automations/automation-runs.js";
 import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import {
-  recordingProductAnalytics,
-  SERVER_EVENT,
-  SERVER_TASK_SOURCE,
-} from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { tasksRead } from "../live/reads/tasks.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
-import { endedAt } from "../testing/agent-turns.js";
 import {
   connectWorkspaceGitHub,
   type FakeGitHub,
   GITHUB_FIXTURE,
-  GITHUB_FIXTURE_MEMBER,
   githubReaching,
   openGithubUser,
   type SentToGitHub,
@@ -106,7 +104,6 @@ import {
 } from "./agent-wakes.js";
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
-import { postTurnToGitHub } from "./github-mentions.js";
 import {
   type DeliveryToRead,
   GitHubDeliveryReads,
@@ -312,6 +309,7 @@ const openWebhook = (
     const services = Layer.mergeAll(
       memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, client),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, { ...environment(secret), ...held }),
@@ -447,61 +445,6 @@ const openAgent = (pull: PullRequestFixture, number = 41) =>
   });
 
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
-
-interface CommentWriter {
-  readonly login: string;
-  readonly id: number;
-  readonly association: string;
-}
-
-const MEMBER_WRITER: CommentWriter = {
-  login: GITHUB_FIXTURE_MEMBER.LOGIN,
-  id: Number(GITHUB_FIXTURE_MEMBER.ID),
-  association: "MEMBER",
-};
-
-let nextCommentId = 1;
-
-function commentDelivery(
-  installationId: number,
-  on: { readonly number: number; readonly pullRequest: boolean },
-  body: string,
-  writer: CommentWriter,
-  commentId: number = nextCommentId++,
-) {
-  const kind = on.pullRequest ? "pull" : "issues";
-
-  return {
-    action: "created",
-    installation: { id: installationId },
-    repository,
-    issue: {
-      number: on.number,
-      title: "Invitations expire too early",
-      html_url: `https://github.com/${RELAY_FULL_NAME}/${kind}/${on.number}`,
-      ...(on.pullRequest && { pull_request: { url: "ignored" } }),
-    },
-    comment: {
-      id: commentId,
-      body,
-      html_url: `https://github.com/${RELAY_FULL_NAME}/${kind}/${on.number}#issuecomment-${commentId}`,
-      created_at: "2026-11-13T12:00:00Z",
-      author_association: writer.association,
-      user: { login: writer.login, id: writer.id, type: "User" },
-    },
-    sender: { login: writer.login, id: writer.id, type: "User" },
-  };
-}
-
-function appWrites(
-  github: FakeGitHub,
-): readonly { readonly path: string; readonly body: string }[] {
-  const base = `/repos/${RELAY.owner}/${RELAY.name}/issues`;
-
-  return github.sent
-    .filter((sent) => sent.method === "POST" && new URL(sent.url).pathname.startsWith(base))
-    .map((sent) => ({ path: new URL(sent.url).pathname.slice(base.length), body: sent.body }));
-}
 
 it.layer(SUITE)("the GitHub App's webhook", (it) => {
   it.effect(
@@ -780,7 +723,74 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
 
-  it.effect("repositories granted on GitHub build the seed of the workspace's Mac", () =>
+  it.effect(
+    "a repository granted or created on GitHub is checked in the installation's workspace alone and leaves a member's token, one a member unchecked stays unchecked, and a late grant keeps a newer name",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(yield* openGithubUser());
+        const [installation, other] = [installationOfRelay(), installationOfRelay()];
+        yield* connectWorkspaceGitHub(workspace, { ...installation, repositories: [] });
+        yield* connectWorkspaceGitHub(elsewhere, { ...other, repositories: [] });
+        const [granted, created, hidden] = [8_810_001, 8_810_002, 8_810_003];
+        const nameOf = (id: number) => `acme/repository-${id}`;
+        const renamed = `${nameOf(granted)}-renamed`;
+        const owners = yield* memberDb(owner);
+        yield* noteGitHubRepository({ id: granted, fullName: renamed, updatedAt: new Date(1) });
+        yield* addWorkspaceTokenRepositories(owners, workspace, [renamed], new Date(1));
+
+        yield* setAppRepositoriesChecked(
+          owners,
+          workspace,
+          [{ id: hidden, fullName: `${nameOf(hidden)}-renamed`, updatedAt: new Date(1) }],
+          false,
+          new Date(2),
+        );
+        const github = githubReaching([installation]);
+
+        const added = yield* answer(
+          github,
+          SECRET,
+          delivery("installation_repositories", {
+            action: "added",
+            installation: { id: installation.id },
+            repositories_added: [granted, hidden].map((id) => ({ id, full_name: nameOf(id) })),
+          }),
+        );
+
+        const made = yield* answer(
+          github,
+          SECRET,
+          delivery("repository", {
+            action: "created",
+            installation: { id: installation.id },
+            repository: {
+              id: created,
+              name: `repository-${created}`,
+              full_name: nameOf(created),
+              owner: { login: "acme" },
+              updated_at: "2026-12-30T00:00:00Z",
+            },
+          }),
+        );
+
+        const [named] = yield* Database.use((db) =>
+          db
+            .select({ fullName: githubRepository.fullName })
+            .from(githubRepository)
+            .where(eq(githubRepository.id, granted)),
+        );
+
+        expect([added.status, made.status]).toEqual([200, 200]);
+        expect(yield* checkedAppRepositoryIds(workspace)).toEqual(new Set([granted, created]));
+        expect(yield* checkedAppRepositoryIds(elsewhere)).toEqual(new Set());
+        expect(yield* listWorkspaceTokenRepositories(owners, workspace)).toEqual([]);
+        expect(named?.fullName).toBe(renamed);
+      }),
+  );
+
+  it.effect("repositories granted or created on GitHub build the seed of the workspace's Mac", () =>
     Effect.gen(function* () {
       const owner = yield* openGithubUser();
       const mac = yield* openHost(owner);
@@ -793,16 +803,37 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       const installation = installationOfRelay();
       yield* connectWorkspaceGitHub(mac.organizationId, installation);
 
+      const github = githubReaching([installation]);
+
       const granted = yield* answer(
-        githubReaching([installation]),
+        github,
         SECRET,
         delivery("installation_repositories", {
           action: "added",
           installation: { id: installation.id },
+          repositories_added: [],
         }),
       );
 
       expect(granted.status).toBe(200);
+      expect(SEEDS_ASKED).toEqual([mac]);
+
+      SEEDS_ASKED.length = 0;
+      yield* answer(
+        github,
+        SECRET,
+        delivery("repository", {
+          action: "created",
+          installation: { id: installation.id },
+          repository: {
+            id: 8_810_004,
+            name: "seeded",
+            full_name: "acme/seeded",
+            owner: { login: "acme" },
+            updated_at: "2026-12-30T00:00:00Z",
+          },
+        }),
+      );
       expect(SEEDS_ASKED).toEqual([mac]);
     }),
   );
@@ -906,171 +937,6 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
   it.effect(
-    "a mention inside code or by a writer without write access is not heard, and one by a writer who is no member is answered so and starts nothing",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openGithubUser();
-        const installation = installationOfRelay();
-        const { workspaceId } = yield* startTask(owner, { name: "Elsewhere" });
-        yield* connectWorkspaceGitHub(workspaceId, installation);
-        const github = githubReaching([installation]);
-        const on = { number: 9, pullRequest: false };
-        const words = `@${GITHUB_FIXTURE.SLUG} please fix this`;
-
-        const quoted = `~~~\n${words}\n~~~`;
-
-        yield* answer(
-          github,
-          SECRET,
-          delivery("issue_comment", commentDelivery(installation.id, on, quoted, MEMBER_WRITER)),
-        );
-
-        assert.deepEqual(appWrites(github), []);
-
-        const outsider = { ...MEMBER_WRITER, association: "CONTRIBUTOR" };
-        yield* answer(
-          github,
-          SECRET,
-          delivery("issue_comment", commentDelivery(installation.id, on, words, outsider)),
-        );
-        assert.deepEqual(appWrites(github), []);
-
-        const stranger = { login: "stranger", id: 777_001, association: "COLLABORATOR" };
-        yield* answer(
-          github,
-          SECRET,
-          delivery("issue_comment", commentDelivery(installation.id, on, words, stranger)),
-        );
-
-        assert.deepEqual(
-          appWrites(github).map((write) => write.path),
-          ["/9/comments"],
-        );
-
-        const started = yield* Database.use((db) =>
-          db.select().from(agentTable).where(eq(agentTable.userId, owner)),
-        );
-
-        assert.deepEqual(started, []);
-      }),
-  );
-  it.effect(
-    "a member's mention on an issue counts one task made, however often GitHub sends it",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openGithubUser();
-        const installation = installationOfRelay();
-        const { workspaceId } = yield* startTask(owner, { name: "Elsewhere" });
-        yield* connectWorkspaceGitHub(workspaceId, installation);
-        const github = githubReaching([installation]);
-
-        const comment = commentDelivery(
-          installation.id,
-          { number: 9, pullRequest: false },
-          `@${GITHUB_FIXTURE.SLUG} please fix this`,
-          MEMBER_WRITER,
-        );
-
-        const tasksCounted = () =>
-          ANALYTICS.recorded.filter(
-            (event) => event.userId === owner && event.name === SERVER_EVENT.TASK_CREATE,
-          );
-
-        const counted = [
-          {
-            name: SERVER_EVENT.TASK_CREATE,
-            userId: owner,
-            workspaceId,
-            properties: { source: SERVER_TASK_SOURCE.GITHUB },
-          },
-        ];
-
-        yield* answer(github, SECRET, delivery("issue_comment", comment));
-        expect(tasksCounted()).toEqual(counted);
-
-        yield* answer(github, SECRET, delivery("issue_comment", comment));
-        expect(tasksCounted()).toEqual(counted);
-      }),
-  );
-  it.effect(
-    "a member's mention hands the agent on its pull request no message it links to read",
-    () =>
-      Effect.gen(function* () {
-        const number = 41_091;
-        const pull = { state: "open", merged: false, conclusion: "success" } as const;
-        const { github, ref, agent, installation } = yield* openAgent({ ...pull }, number);
-        yield* answer(
-          github,
-          SECRET,
-          delivery("pull_request", pullRequestDelivery("opened", ref, number)),
-        );
-        yield* beginAgentBoot(agent.id, new Date(yield* Clock.currentTimeMillis), undefined);
-        const linked = `https://vespin.dev/acme/agent/${agent.id}/message/a1a1a1a1`;
-        const words = `@${GITHUB_FIXTURE.SLUG} please fix this: ${linked}`;
-
-        const comment = commentDelivery(
-          installation.id,
-          { number, pullRequest: true },
-          words,
-          MEMBER_WRITER,
-        );
-
-        yield* answer(github, SECRET, delivery("issue_comment", comment));
-        const [line] = (yield* agentQueueNow(agent.id)).messages;
-        expect(line?.text).toContain(linked);
-        expect(line?.line?.serverWords?.trim()).toBe(`@${GITHUB_FIXTURE.SLUG} please fix this:`);
-      }),
-  );
-  it.effect(
-    "an agent's answer to a mention is posted on GitHub with every credential redacted and its links kept",
-    () =>
-      Effect.gen(function* () {
-        const { github, agent } = yield* openAgent({
-          state: "open",
-          merged: false,
-          conclusion: "success",
-        });
-
-        yield* recordGitHubMentionAgent({
-          agentId: agent.id,
-          userId: agent.userId,
-          repository: RELAY_FULL_NAME,
-          number: 41,
-        });
-        const jwt = `eyJ${"a".repeat(20)}.${"b".repeat(20)}.${"c".repeat(20)}`;
-        const token = `ghp_${"f".repeat(36)}`;
-        const link = `https://github.com/${RELAY_FULL_NAME}/blob/main/packages/invitations/src/expiry.ts`;
-        const pull = "https://github.com/ReviewStage/vespin/pull/15290";
-
-        const turnId = yield* endedAt(
-          agent,
-          RUN_STATUS.SUCCEEDED,
-          yield* Clock.currentTimeMillis,
-          `Pushed with ${token} after curl -H "Authorization: Bearer ${jwt}" passed.\n\nThe fix is in [expiry.ts](${link}), as ${pull} did.`,
-        );
-
-        yield* postTurnToGitHub(
-          {
-            userId: agent.userId,
-            conversationId: agent.conversationId,
-            turnId,
-            status: TURN_STATUS.SETTLED,
-            failure: null,
-            failureDetail: null,
-            ranMs: 0,
-          },
-          Option.some(agent),
-        ).pipe(Effect.provide(github.layer));
-
-        const [posted] = appWrites(github);
-        assert.ok(posted !== undefined, "nothing was posted on GitHub");
-        expect(posted.path).toBe("/41/comments");
-        expect(JSON.parse(posted.body).body).toContain(
-          `Pushed with [redacted] after curl -H "Authorization: [redacted] passed.\n\nThe fix is in [expiry.ts](${link}), as ${pull} did.\n\n[Open in `,
-        );
-      }),
-  );
-  it.effect(
     "a review our App posts while an agent's first launch still boots waits in its queue behind the boot rather than being dropped, and one posted while its first turn runs is not told",
     () =>
       Effect.gen(function* () {
@@ -1109,12 +975,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         assert.equal(yield* reviewed(5_001), 1);
         assert.equal((yield* agentQueueNow(agent.id)).messages.length, 1);
 
-        yield* Database.use((db) =>
-          db
-            .update(agentBootTable)
-            .set({ phase: BOOT_PHASE.HANDING_OFF })
-            .where(eq(agentBootTable.agentId, agent.id)),
-        );
+        const handingOffAt = yield* DateTime.nowAsDate;
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.HANDING_OFF,
+          phaseAt: handingOffAt,
+          deadlineAt: new Date(handingOffAt.getTime() + 60_000),
+        });
         yield* openRunningTurn(agent, []);
 
         assert.equal(yield* reviewed(5_002), 0);
@@ -2145,7 +2011,6 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           organizationId: agent.organizationId,
           repository: RELAY_FULL_NAME.toLowerCase(),
           number: prNumber,
-          managerAgentId: manager.id,
           at: new Date(now),
         };
 
@@ -2301,7 +2166,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
-    "hands off a mention, and any other delivery only when an agent is on its branches, head, or pull request",
+    "hands off a delivery only when an agent is on its branches, head, or pull request",
     () =>
       Effect.gen(function* () {
         const recorded: DeliveryToRead[] = [];
@@ -2322,6 +2187,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             const services = Layer.mergeAll(
               memorySandbox().layer,
               Layer.succeed(SqlClient.SqlClient, client),
+              Layer.succeed(Redis, yield* Redis),
               Layer.succeed(Database, yield* Database),
               Layer.succeed(Clock.Clock, yield* Clock.Clock),
               Layer.succeed(HostedEnvironment, environment(SECRET)),
@@ -2391,36 +2257,18 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           pull_request: { number, head: { ref: headBranch } },
         });
 
-        const commentPayload = (
-          repo: typeof lowerRepo,
-          number: number,
-          body: string,
-          installationId?: number,
-        ) => {
-          const base = {
-            action: "created",
-            repository: repo,
-            sender: { login: "alice" },
-            issue: {
-              number,
-              title: "Teammate invitations",
-              html_url: `https://github.com/${repo.full_name}/pull/${number}`,
-              pull_request: {},
-            },
-            comment: {
-              id: 88_001,
-              html_url: `https://github.com/${repo.full_name}/pull/${number}#issuecomment-88001`,
-              created_at: "2026-12-18T12:00:00Z",
-              body,
-              author_association: "MEMBER",
-              user: { id: 101, login: "alice", type: "User" },
-            },
-          };
-
-          if (installationId === undefined) return base;
-
-          return { ...base, installation: { id: installationId } };
-        };
+        const commentPayload = (repo: typeof lowerRepo, number: number, body: string) => ({
+          action: "created",
+          repository: repo,
+          sender: { login: "alice" },
+          issue: { number, pull_request: {} },
+          comment: {
+            id: 88_001,
+            html_url: `https://github.com/${repo.full_name}/pull/${number}#issuecomment-88001`,
+            created_at: "2026-12-18T12:00:00Z",
+            body,
+          },
+        });
 
         const checkSuitePayload = (repo: typeof lowerRepo, headBranch: string, number: number) => ({
           action: "requested",
@@ -2448,18 +2296,6 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             pull_requests: [{ number }],
           },
         });
-
-        expect(
-          (yield* sendRecorded(
-            github,
-            delivery(
-              "issue_comment",
-              commentPayload(unmatchedRepo, 999, `@${GITHUB_FIXTURE.SLUG} please check`, 1),
-            ),
-          )).status,
-        ).toBe(200);
-        expect(recorded).toHaveLength(1);
-        recorded.length = 0;
 
         expect(
           (yield* sendRecorded(

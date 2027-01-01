@@ -10,7 +10,6 @@ import {
 import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
-import { noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   WORKSPACE_SERVICE_LABEL,
@@ -27,18 +26,15 @@ import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   AccountWords,
-  ANNOUNCE,
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
   CONFIRM_LOSS,
   ConfirmDialog,
-  ErrorLine,
-  GAP,
-  Inline,
   SETTINGS_ROW_CONTROLS,
   SettingsGroup,
   SettingsRow,
@@ -55,21 +51,12 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct, useConfirmAtOnce } from "../confirm-act.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useHeldElsewhere } from "../onboarding/setup-github.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
 import { useConnectSize } from "./integration-provider-page.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { GitHubAccountRows } from "./workspace-github-accounts.js";
-import {
-  AddTokenRepository,
-  TOKEN_REPOSITORIES_READ,
-  TokenOwnerRows,
-  useTokenRepositories,
-} from "./workspace-token-repositories.js";
+import { WorkspaceRepositories } from "./workspace-github-accounts.js";
 
 const GITHUB_APP = "GitHub App";
 
@@ -203,20 +190,11 @@ function GitHubConnectMenu({
 
 function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const connections = activeGitHubAccounts(workspace);
-  const repositories = useTokenRepositories(workspace.id);
   const opening = useGitHubConnect(workspace.id);
   const size = useConnectSize();
-  const [addRefusal, setAddRefusal] = useState<string>();
-  const [editing, setEditing] = useState(false);
   const connected = connections.length > 0;
   const manages = managesWorkspace(workspace);
   const movable = useHeldElsewhere(workspace.id).filter((held) => held.canMove);
-  const edits = useEditsRepositories(workspace.id, connected, repositories);
-
-  const owns =
-    connected ||
-    repositories.read === TOKEN_REPOSITORIES_READ.FAILED ||
-    repositories.listed.length > 0;
 
   return (
     <>
@@ -258,43 +236,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
       ) : connected ? null : (
         <SettingsSection empty={githubApprovalLine(workspace) ?? NO_ACCOUNT_WORDS} />
       )}
-      {editing ? (
-        <GitHubRepositoriesEditor
-          workspaceId={workspace.id}
-          connected={connected}
-          onClose={() => setEditing(false)}
-        />
-      ) : owns || edits ? (
-        <SettingsSection
-          {...settingsSectionHead(SECTION.GITHUB_ACCOUNTS)}
-          action={
-            <Inline gap={GAP.CONTROL}>
-              <AddTokenRepository
-                workspaceId={workspace.id}
-                repositories={repositories}
-                onRefused={setAddRefusal}
-              />
-              {edits ? (
-                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setEditing(true)}>
-                  Edit
-                </Button>
-              ) : null}
-            </Inline>
-          }
-          empty={owns ? undefined : noneYetWords(TERM.REPOSITORY)}
-        >
-          {owns ? (
-            <>
-              <GitHubAccountRows workspaceId={workspace.id} connections={connections} />
-              <TokenOwnerRows repositories={repositories} />
-            </>
-          ) : null}
-        </SettingsSection>
-      ) : null}
-      <ErrorLine
-        level={ANNOUNCE.ALERT}
-        error={replayMaskedError(refusedShown(addRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
-      />
+      <WorkspaceRepositories workspace={workspace} connections={connections} />
     </>
   );
 }
@@ -454,7 +396,7 @@ function ServiceGroup({
   workspace: Workspace;
   service: ConnectedService;
 }): React.JSX.Element | null {
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(workspaceIntegrationsQuery(workspace.id));
   const integrations = heldValue(held);
 
   if (integrations === undefined) {

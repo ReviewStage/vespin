@@ -15,6 +15,7 @@ import {
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
+import { checkGrantedAppRepositories } from "@repo/database/models/workspace-repositories";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -26,6 +27,7 @@ import {
   Config,
   ConfigProvider,
   Context,
+  DateTime,
   Duration,
   Effect,
   Layer,
@@ -74,7 +76,6 @@ import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
 import { decodeGitHubDelivery, type GitHubDelivery } from "./github-delivery.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
 import { setInstallationStatus } from "./github-installations.js";
-import { actOnGitHubMention, githubMentionOf, type MentionServices } from "./github-mentions.js";
 import { GITHUB_WEBHOOK_EVENT, HANDLED_WEBHOOK_EVENTS } from "./github-webhook-event.js";
 
 const GITHUB_WEBHOOK_PATH = "/api/github/webhook";
@@ -93,6 +94,7 @@ const GITHUB_SIGNATURE: HmacSignature = {
 };
 
 const REPOSITORY_ACTION = {
+  CREATED: "created",
   RENAMED: "renamed",
   TRANSFERRED: "transferred",
 } as const;
@@ -343,6 +345,25 @@ const noteSighting = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* Cache.set(noted, sighting.id, Option.some(sighting.fullName));
 });
 
+const checkGranted = /* @__PURE__ */ Effect.fnUntraced(function* (
+  installationId: number,
+  granted: readonly RepositorySighting[],
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
+  const now = yield* DateTime.nowAsDate;
+  yield* hostedStoreOrUnavailable(checkGrantedAppRepositories(installationId, granted, now));
+  yield* installationMacSeedsWarmed(installationId);
+});
+
+const checkCreated = /* @__PURE__ */ Effect.fnUntraced(function* (
+  payload: UnparsedWireValue,
+  sighting: RepositorySighting,
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
+  const read = yield* decodeGitHubDelivery(GITHUB_WEBHOOK_EVENT.REPOSITORY, payload);
+
+  if (read?.action !== REPOSITORY_ACTION.CREATED || read.installation === undefined) return;
+  yield* checkGranted(read.installation.id, [sighting]);
+});
+
 const readAgainOnBranches = /* @__PURE__ */ Effect.fn("web/githubWebhookReadAgain")(function* (
   target: DeliveryTarget,
 ): Effect.fn.Return<
@@ -385,22 +406,15 @@ interface DeliveryReadCounts {
   readonly told: number;
 }
 
-type DeliveryReadServices =
-  | DatabaseServices
-  | HttpClient.HttpClient
-  | GitHubApp
-  | SandboxRegistry
-  | MentionServices;
+type DeliveryReadServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry;
 
 const NOTHING_READ: DeliveryReadCounts = { read: 0, told: 0 };
 
 const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsReads")(function* (
   event: string,
   payload: UnparsedWireValue,
-  agentLogin: string | undefined,
   now: number,
 ): Effect.fn.Return<boolean, never, DatabaseServices> {
-  if ((yield* githubMentionOf(event, payload, agentLogin)) !== undefined) return true;
   const target = yield* deliveryTarget(event, payload);
 
   const wakes = [
@@ -443,8 +457,6 @@ const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(funct
   payload,
 }: DeliveryToRead): Effect.fn.Return<DeliveryReadCounts, HostedRefusal, DeliveryReadServices> {
   const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
-  const mention = yield* githubMentionOf(event, payload, agentLogin);
-  const taken = mention === undefined ? false : yield* actOnGitHubMention(mention);
 
   const target =
     (yield* deliveryTarget(event, payload)) ?? (yield* checksStartedOf(event, payload));
@@ -460,7 +472,7 @@ const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(funct
       ? Effect.succeed(0)
       : wakeAgents(sessionsForAccount, wake, deliveryId, agentLogin);
 
-  const told = yield* toldOf(taken ? undefined : yield* agentWakeOf(event, payload, now));
+  const told = yield* toldOf(yield* agentWakeOf(event, payload, now));
 
   if (told > 0) return { read, told };
 
@@ -566,6 +578,17 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
 
     if (read === undefined) return hostedJsonResponse(200, { read: 0 });
 
+    if (read.action === GRANT_CHANGE_ACTION.ADDED && "repositories_added" in read) {
+      yield* checkGranted(
+        read.installation.id,
+        read.repositories_added.map((one) => ({
+          id: one.id,
+          fullName: one.full_name,
+          updatedAt: new Date(0),
+        })),
+      );
+    }
+
     const status =
       event === GITHUB_WEBHOOK_EVENT.INSTALLATION
         ? INSTALLATION_ACTION_STATUS.get(read.action)
@@ -580,10 +603,6 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
       read.action === GRANT_CHANGE_ACTION.REMOVED
     ) {
       yield* installationSeedsBuilt(read.installation.id);
-    }
-
-    if (read.action === GRANT_CHANGE_ACTION.ADDED) {
-      yield* installationMacSeedsWarmed(read.installation.id);
     }
 
     return hostedJsonResponse(200, { read: 0 });
@@ -609,14 +628,19 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
     yield* hostedStoreOrUnavailable(noteMoved(sighting.id, moved, at));
   }
 
-  if (event === GITHUB_WEBHOOK_EVENT.REPOSITORY) return hostedJsonResponse(200, { read: 0 });
+  if (event === GITHUB_WEBHOOK_EVENT.REPOSITORY) {
+    if (sighting !== undefined) yield* checkCreated(payload, sighting);
+
+    return hostedJsonResponse(200, { read: 0 });
+  }
+
   const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
 
   const queued = yield* cadenceOrUnavailable(
     queueGithubRuns(deliveryId, event, payload, agentLogin),
   );
 
-  if (!(yield* deliveryNeedsReads(event, payload, agentLogin, yield* Clock.currentTimeMillis))) {
+  if (!(yield* deliveryNeedsReads(event, payload, yield* Clock.currentTimeMillis))) {
     return hostedJsonResponse(200, { ...NOTHING_READ, queued });
   }
 
@@ -652,7 +676,7 @@ const deliveryEndpoint = webhookIngress<
   handle: actOnDelivery,
 }).pipe(Effect.withSpan("web/githubWebhookEndpoint"));
 
-export function githubWebhookApp(): WebRoutes<DeliveryReadServices> {
+export function githubWebhookApp(): WebRoutes<HostedEnvironment | DeliveryReadServices> {
   return Layer.mergeAll(
     Layer.unwrap(
       Effect.map(notedRepositories, (noted) =>

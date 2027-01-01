@@ -2,33 +2,68 @@ import { createHash } from "node:crypto";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   drawableManagerFace,
-  glyphManagerFace,
+  MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
   MANAGER_FACE_PICK_COLORS,
   type ManagerFace,
   type ManagerFaceColor,
   managerFaceSchema,
 } from "@repo/features/manager-face";
-import { glyphKey } from "@repo/features/section-icon-model";
-import { TASK_SECTION_GLYPH } from "@repo/features/task-section-wire";
 import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 
-const GLYPHS = Object.values(TASK_SECTION_GLYPH);
+const EMOJI = [
+  "🦊",
+  "🐼",
+  "🐨",
+  "🐯",
+  "🦁",
+  "🐸",
+  "🐙",
+  "🦉",
+  "🐧",
+  "🐢",
+  "🐳",
+  "🐬",
+  "🦋",
+  "🐝",
+  "🦄",
+  "🦖",
+  "🌵",
+  "🌻",
+  "🍀",
+  "🍄",
+  "🌈",
+  "🌊",
+  "🍋",
+  "🍉",
+  "🍒",
+  "🥑",
+  "🥨",
+  "🍩",
+  "🚀",
+  "⛵",
+  "🎈",
+  "🎸",
+  "🎲",
+  "🧩",
+  "🧭",
+  "🔭",
+  "💎",
+  "🪁",
+] as const;
 
 const COLORS = MANAGER_FACE_PICK_COLORS;
 
 const FACES: readonly ManagerFace[] = COLORS.flatMap((_, diagonal) =>
-  GLYPHS.map((glyph, step) =>
-    glyphManagerFace(
-      undefined,
-      glyph,
-      COLORS[(step + diagonal) % COLORS.length] ?? MANAGER_FACE_COLOR.YELLOW,
-    ),
-  ),
+  EMOJI.map((emoji, step) => ({
+    character: MANAGER_FACE_CHARACTER.GHOST,
+    color: COLORS[(step + diagonal) % COLORS.length] ?? MANAGER_FACE_COLOR.YELLOW,
+    emoji,
+  })),
 );
 
 const FACE_SEED_DIGITS = 8;
@@ -43,22 +78,16 @@ function drawnColor(color: ManagerFaceColor): ManagerFaceColor {
   return color === MANAGER_FACE_COLOR.PEACH ? MANAGER_FACE_COLOR.ORANGE : color;
 }
 
-function sameGlyph(one: ManagerFace, other: ManagerFace): boolean {
-  return (
-    one.glyph !== undefined &&
-    other.glyph !== undefined &&
-    glyphKey(one.glyph) === glyphKey(other.glyph)
-  );
-}
-
 function faceFor(agentId: string, worn: readonly ManagerFace[]): ManagerFace {
   const seed = seedOf(agentId);
 
-  const free = (face: ManagerFace) =>
-    !worn.some((other) => sameGlyph(other, face) && drawnColor(other.color) === face.color);
+  const unwornEmoji = (face: ManagerFace) => !worn.some((other) => other.emoji === face.emoji);
+
+  const unwornPair = (face: ManagerFace) =>
+    !worn.some((other) => other.emoji === face.emoji && drawnColor(other.color) === face.color);
 
   const walk = [...FACES.slice(seed), ...FACES.slice(0, seed)];
-  const picked = walk.find(free) ?? walk[0];
+  const picked = walk.find(unwornEmoji) ?? walk.find(unwornPair) ?? walk[0];
 
   if (picked === undefined) throw new Error("the faces are empty");
 

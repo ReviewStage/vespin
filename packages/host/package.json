@@ -22,7 +22,9 @@
     "./message-chat": "./src/message-chat.js",
     "./thread-view": "./src/thread-view.js",
     "./sending-line": "./src/sending-line.js",
+    "./read-transport": "./src/read-transport.js",
     "./read-window": "./src/read-window.js",
+    "./held-kept": "./src/held-kept.js",
     "./held-read": "./src/held-read.js",
     "./kept-now": "./src/kept-now.js",
     "./warm-view": "./src/warm-view.js",
@@ -30,6 +32,7 @@
     "./fixture-stage": "./src/fixture-stage.js",
     "./fixture-device-turns": "./src/fixture-device-turns.js",
     "./fixture-inbox": "./src/fixture-inbox.js",
+    "./fixture-manager-photo": "./src/fixture-manager-photo.js",
     "./fixture-custom-mcp": "./src/fixture-custom-mcp.js",
     "./bridge": "./src/bridge.js",
     "./bridge-channels": "./src/bridge-channels.js",
@@ -54,8 +57,10 @@
     "./task-code-worker": "./src/task-code-worker.js",
     "./mirror-match-remote": "./src/mirror-match-remote.js",
     "./mirror-match-worker": "./src/mirror-match-worker.js",
+    "./account-database": "./src/account-database.js",
     "./account-sql": "./src/account-sql.js",
     "./account-store": "./src/account-store.js",
+    "./other-database": "./src/other-database.js",
     "./kept-sqlite": "./src/kept-sqlite.js",
     "./kept-sqlite-remote": "./src/kept-sqlite-remote.js",
     "./kept-sqlite-worker": "./src/kept-sqlite-worker.js",
@@ -85,6 +90,8 @@
     "./live-follow": "./src/live-follow.js",
     "./machine-command-ask": "./src/machine-command-ask.js",
     "./seams": "./src/effect/seams.js",
+    "./testing/message-row": "./src/testing/message-row.js",
+    "./testing/pool-on-disk": "./src/testing/pool-on-disk.js",
     "./testing/memory-file-system": "./src/testing/memory-file-system.js",
     "./testing/recording-emit": "./src/testing/recording-emit.js",
     "./window-focus": "./src/window-focus.js",
@@ -92,7 +99,8 @@
     "./port-table": "./src/port-table.js",
     "./web-host": "./src/web-host/index.js",
     "./web-store": "./src/web-store/index.js",
-    "./web-kept-sqlite": "./src/web-store/web-kept-sqlite.js"
+    "./web-kept-sqlite": "./src/web-store/web-kept-sqlite.js",
+    "./react": "./src/react/index.js"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -122,12 +130,35 @@
     "@tanstack/store": "catalog:",
     "comlink": "catalog:",
     "effect": "catalog:",
+    "lru-cache": "11.6.9",
     "shiki": "4.8.3"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@tanstack/react-db": "catalog:",
+    "@tanstack/react-query": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-test-renderer": "19.3.1",
+    "react": "catalog:",
+    "react-test-renderer": "19.2.8",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@tanstack/react-db": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-db": {
+      "optional": true
+    },
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   }
 }

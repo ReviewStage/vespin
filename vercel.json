@@ -160,16 +160,20 @@
           "dest": "/api/default.js?route=agents/picture&id=$1&picture=$2"
         },
         {
+          "src": "/api/agents/([^/]+)/background/upload",
+          "dest": "/api/manager-photo.js?route=agents/background-upload&id=$1"
+        },
+        {
+          "src": "/api/agents/([^/]+)/background/photo",
+          "dest": "/api/manager-photo.js?route=agents/background-photo&id=$1"
+        },
+        {
+          "src": "/api/agents/([^/]+)/background/([^/]+)",
+          "dest": "/api/default.js?route=agents/background&id=$1&picture=$2"
+        },
+        {
           "src": "/api/agents/([^/]+)/github-image",
           "dest": "/api/default.js?route=agents/github-image&id=$1"
-        },
-        {
-          "src": "/api/agents/([^/]+)/chapters",
-          "dest": "/api/pull-request-chapters.js?route=agents/chapters&route-path=agents/$1/chapters"
-        },
-        {
-          "src": "/api/pull-requests/chapters",
-          "dest": "/api/pull-request-chapters.js?route=pull-requests/chapters&route-path=pull-requests/chapters"
         },
         {
           "src": "/api/voice/session",
@@ -224,6 +228,10 @@
           "dest": "/api/default.js?route=account/custom-mcp-servers/begin"
         },
         {
+          "src": "/api/account/custom-mcp-servers/client-metadata",
+          "dest": "/api/default.js?route=account/custom-mcp-servers/client-metadata"
+        },
+        {
           "src": "/api/account/custom-mcp-servers/connected",
           "dest": "/api/default.js?route=account/custom-mcp-servers/connected"
         },
@@ -258,10 +266,6 @@
         {
           "src": "/api/agents/runner-transcripts",
           "dest": "/api/default.js?route=agents/runner-transcripts"
-        },
-        {
-          "src": "/api/billing/stripe-webhook",
-          "dest": "/api/default.js?route=billing/stripe-webhook"
         },
         {
           "src": "/api/envelopes/forward",
@@ -504,7 +508,7 @@
           "src": "/download/?",
           "status": 302,
           "headers": {
-            "Location": "https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg"
+            "Location": "https://github.com/stageinc/vespin/releases/latest/download/Vespin.dmg"
           }
         },
         {
@@ -644,7 +648,7 @@
           }
         },
         {
-          "src": "/(about|llm-info|privacy|changelog|changelog/page/\\d+|changelog/\\d+\\.\\d+\\.\\d+|guides|guides/[a-z0-9]+(?:-[a-z0-9]+)*)/",
+          "src": "/(about|download/thanks|llm-info|privacy|changelog|changelog/page/\\d+|changelog/\\d+\\.\\d+\\.\\d+|guides|guides/[a-z0-9]+(?:-[a-z0-9]+)*)/",
           "status": 308,
           "headers": {
             "Location": "/$1"
@@ -671,6 +675,10 @@
         {
           "src": "/about",
           "dest": "/about.html"
+        },
+        {
+          "src": "/download/thanks",
+          "dest": "/download/thanks.html"
         },
         {
           "src": "/llm-info",

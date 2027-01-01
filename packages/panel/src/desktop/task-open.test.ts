@@ -28,7 +28,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { agentTab, changesTab, pageTab, STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
-import { act, createElement } from "react";
+import { act, createElement, Profiler } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
@@ -47,6 +47,7 @@ import { usePlaceLeave } from "../places/place-leave.js";
 import { useWindowPlace } from "../places/routed-places.js";
 import { useRoutedStanding, useWindowHistory } from "../places/window-history.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useTaskRoute } from "../task-route.js";
 import { withPullRequest } from "../tasks/by-pull-request.js";
 import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
@@ -57,7 +58,7 @@ import { useTaskWorkspaceOf } from "../tasks/use-task-relation-writes.js";
 import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
-import { handState } from "../testing/app-state.js";
+import { handState, writeExperiments } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
@@ -176,6 +177,7 @@ test("a task opened on an agent whose list is still read follows the agent's tra
   const held = heldTranscript();
 
   await prefetchAgentPlaces();
+  writeExperiments({});
   mount(opened({ read: true, listed: false }));
   await settle();
 
@@ -350,6 +352,66 @@ test("a phone's head names the pull request, and Back from a pushed Checks goes 
   await settle();
   expect(title()).toBe("seats.ts");
   expect(page.container.querySelector('[aria-label="Back to Files changed"]')).not.toBeNull();
+});
+
+const STATUS_KEYS = [APP_COMMAND.SET_STATUS];
+
+function StatusKeyHolder(): null {
+  useShortcutTarget(shortcutSubject(SHORTCUT_SUBJECT.TASK, TASK.id), STATUS_KEYS);
+
+  return null;
+}
+
+test("a place taking or leaving a task's keys does not redraw its open page, whose menu prints them", async () => {
+  const row = { ...ROW, status: TASK_STATUS.TODO, priority: TASK_PRIORITY.NONE };
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [row] } });
+  const read = opened({ read: true, listed: true });
+  let draws = 0;
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const holder = createRoot(document.createElement("div"));
+  roots.push(root, holder);
+
+  act(() =>
+    root.render(
+      windowRouter().provide(
+        withQueryClient(
+          createElement(
+            Profiler,
+            {
+              id: "page",
+              onRender: () => {
+                draws += 1;
+              },
+            },
+            createElement(DesktopTasks, {
+              looks: NO_LOOKS,
+              tasks: { ...read, mainTabs: { ...read.mainTabs, tab: MAIN_TAB.OVERVIEW } },
+              room: SHELL_ROOM.NARROW,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+  await settle();
+
+  const settled = draws;
+  act(() => holder.render(createElement(StatusKeyHolder)));
+  act(() => holder.render(null));
+  expect(draws).toBe(settled);
+
+  act(() => container.querySelector<HTMLElement>('[aria-label="Task actions"]')?.click());
+  await settle();
+
+  const statusItem = [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((each) =>
+    each.textContent?.startsWith("Status"),
+  );
+
+  assert.ok(statusItem);
+  expect(statusItem.querySelector("kbd")).toBeNull();
+  act(() => holder.render(createElement(StatusKeyHolder)));
+  expect(statusItem.querySelector("kbd")).not.toBeNull();
 });
 
 test("the open task's menu offers every member of its workspace as assignee", async () => {

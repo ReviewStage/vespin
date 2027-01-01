@@ -1,6 +1,7 @@
 import {
   type AgentOverviewPullRequest,
   type CheckSummary,
+  type ConversationEntry,
   PULL_REQUEST_STATE,
   type PullRequestCheck,
   type PullRequestStackEntry,
@@ -10,7 +11,6 @@ import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { filesWords } from "@repo/features/changed-files";
 import {
   iosAgentPullRequestOf,
-  iosPullRequestChaptersRoute,
   iosPullRequestChecksRoute,
   iosPullRequestFilesRoute,
   iosPullRequestThreadRoute,
@@ -26,13 +26,6 @@ import {
 import { formatCount } from "@repo/features/number-format";
 import { ORIGIN_ROOT, ORIGIN_WORDS } from "@repo/features/origin-trail-model";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
-import { type Chapter, chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
-import {
-  CHAPTERS_SHOWN,
-  CHAPTERS_WORDS,
-  type ChaptersShown,
-  chaptersShown,
-} from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_SUMMARY_WORDS,
   CLOSE_WORDS,
@@ -108,6 +101,9 @@ import {
   ConversationEntryRow,
   ConversationSkeleton,
   EmptyState,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   type FieldAct,
   type FieldMenu,
   GLYPH,
@@ -118,11 +114,10 @@ import {
   type HeadStack,
   LIST_LOOK,
   LinkRow,
-  ListSection,
   MarkRow,
   MergeActRow,
   markdownShows,
-  OriginSection,
+  OriginStripRow,
   PATH_PART,
   PullRequestHead,
   PullRequestHeadSkeleton,
@@ -131,7 +126,6 @@ import {
   ROW_ACTION_TONE,
   type RowAction,
   type RowCount,
-  RowList,
   Screen,
   SHAKE_UNDO_ACTION,
   STATUS_TONE,
@@ -171,10 +165,6 @@ import {
   usePullRequestChangesHeld,
 } from "../pull-requests/use-pull-request-changes.js";
 import {
-  type PullRequestChapters,
-  usePullRequestChapters,
-} from "../pull-requests/use-pull-request-chapters.js";
-import {
   usePullRequestViewed,
   usePullRequestViewedRefresh,
 } from "../pull-requests/use-pull-request-viewed.js";
@@ -191,6 +181,7 @@ import {
   useListedPullRequestOpener,
   useOriginMessage,
 } from "../tasks/use-origin-trail.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 
 const MENU_WORDS = {
@@ -210,19 +201,17 @@ const CONVERSATION_WORDS = "Conversation";
 
 const PAGE_ROW = {
   CHECKS: "checks",
-  CHAPTERS: "chapters",
   FILES: "files",
 } as const;
 
 const PAGE_ROW_WORDS = {
   CHECKS: "Checks",
-  CHAPTERS: CHAPTERS_WORDS.CHAPTERS,
   FILES_CHANGED: "Files changed",
 } as const;
 
 const COMMENT_WORDS = "Comment";
 
-function PullRequestOriginSection({
+function useOriginSection({
   openerId,
   repository,
   number,
@@ -234,24 +223,28 @@ function PullRequestOriginSection({
   readonly number: number;
   readonly openedAt: number | undefined;
   readonly openLink: (href: string) => void;
-}) {
+}): ReactNode {
   const listed = useListedPullRequestOpener(repository, number, openerId === undefined);
   const held = useAgentOriginTrail(openerId ?? listed);
   const stepOf = useWorkspaceStepOf();
   const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
   const message = useOriginMessage(from);
 
-  if (held === undefined) return null;
+  const workspace = held === undefined ? undefined : stepOf(held.workspaceId);
+
+  if (held === undefined || workspace === undefined) return null;
 
   return (
-    <OriginSection
-      trail={held.trail}
-      workspace={stepOf(held.workspaceId)}
-      endedAt={openedAt}
-      endedWords={ORIGIN_WORDS.OPENED}
-      message={message}
-      onOpenLink={openLink}
-    />
+    <FabricListSection title={ORIGIN_WORDS.TITLE}>
+      <OriginStripRow
+        trail={held.trail}
+        workspace={workspace}
+        endedAt={openedAt}
+        endedWords={ORIGIN_WORDS.OPENED}
+        message={message}
+        onOpenLink={openLink}
+      />
+    </FabricListSection>
   );
 }
 
@@ -410,99 +403,31 @@ function checksRowCount(
   };
 }
 
-const CHAPTERS_ROW_HEARD = {
-  GENERATING: "generating",
-  FAILED: "failed",
-  STALE: "out of date",
-} as const;
-
-function chaptersRowCount(
-  shown: ChaptersShown,
-  headKnown: boolean,
-  viewed: (chapter: Chapter) => boolean,
-): RowCount | undefined {
-  switch (shown.kind) {
-    case CHAPTERS_SHOWN.GENERATING:
-      return {
-        words: "",
-        tone: STATUS_TONE.NEUTRAL,
-        glyph: GLYPH.CHECK_RUNNING,
-        heard: CHAPTERS_ROW_HEARD.GENERATING,
-      };
-    case CHAPTERS_SHOWN.GENERATION_FAILED:
-      return {
-        words: "",
-        tone: STATUS_TONE.DANGER,
-        glyph: GLYPH.REMOVE,
-        heard: CHAPTERS_ROW_HEARD.FAILED,
-      };
-    case CHAPTERS_SHOWN.READY: {
-      const total = shown.chapters.length;
-      const words = formatCount(total);
-
-      return shown.stale && headKnown
-        ? {
-            words,
-            tone: STATUS_TONE.ATTENTION,
-            glyph: GLYPH.FAILED,
-            heard: `${words}, ${CHAPTERS_ROW_HEARD.STALE}`,
-          }
-        : viewedRowCount(shown.chapters.filter(viewed).length, total, words);
-    }
-
-    default:
-      return undefined;
-  }
-}
-
-interface ChangesRowsProps {
-  readonly chapters: PullRequestChapters;
-  readonly headSha: string | undefined;
+interface ChangesRowProps {
   readonly published: number | undefined;
   readonly held: PullRequestChangesHeld | undefined;
   readonly viewed: (path: string) => boolean;
 }
 
-function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRowsProps) {
-  const filesHead = held === undefined ? headSha : held.headSha;
-
-  const chapterIsViewed = (chapter: Chapter) =>
-    held !== undefined && chapterViewed(chapterPaths(chapter, held.files), viewed);
-
+function ChangesRow({ published, held, viewed }: ChangesRowProps) {
   return (
-    <>
-      <MarkRow
-        id={PAGE_ROW.CHAPTERS}
-        mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
-        title={PAGE_ROW_WORDS.CHAPTERS}
-        count={chaptersRowCount(
-          chaptersShown(chapters.answer, chapters.generating, {
-            pullRequest: headSha,
-            files: filesHead,
-          }),
-          headSha !== undefined,
-          chapterIsViewed,
-        )}
-        pushes
-      />
-      <MarkRow
-        id={PAGE_ROW.FILES}
-        mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
-        title={PAGE_ROW_WORDS.FILES_CHANGED}
-        count={filesRowCount(published, held, viewed)}
-        pushes
-      />
-    </>
+    <MarkRow
+      id={PAGE_ROW.FILES}
+      mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
+      title={PAGE_ROW_WORDS.FILES_CHANGED}
+      count={filesRowCount(published, held, viewed)}
+      pushes
+    />
   );
 }
 
-function ViewedChangesRows({
+function ViewedChangesRow({
   pullRequestKey,
-  ...rows
-}: Omit<ChangesRowsProps, "viewed"> & { readonly pullRequestKey: PullRequestKey }) {
+  ...row
+}: Omit<ChangesRowProps, "viewed"> & { readonly pullRequestKey: PullRequestKey }) {
   const { viewed } = usePullRequestViewed(pullRequestKey);
 
-  return <ChangesRows {...rows} viewed={viewed} />;
+  return <ChangesRow {...row} viewed={viewed} />;
 }
 
 function pickerNote(options: ReviewOptions, offered: number, none: string): readonly FieldAct[] {
@@ -839,6 +764,24 @@ export function AgentPullRequestScreen() {
   );
 }
 
+type SaidThread = {
+  readonly thread: ReviewThread;
+  readonly first: ReviewThread["comments"][number];
+  readonly acts: readonly RowAction[];
+};
+
+type SaidRow = SaidThread | { readonly entry: ConversationEntry };
+
+function saidThread(thread: ReviewThread, acts: readonly RowAction[]): readonly SaidThread[] {
+  const [first] = thread.comments;
+
+  return first === undefined ? [] : [{ thread, first, acts }];
+}
+
+function saidKey(said: SaidRow): string {
+  return "thread" in said ? said.first.url : (said.entry.id ?? said.entry.url);
+}
+
 function PullRequestPage({
   pullRequest: key,
   agentId = "",
@@ -851,6 +794,7 @@ function PullRequestPage({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const colors = useColors();
+  const barRoom = useBarRoom();
   const openLink = useOpenLink(key.workspaceId);
   const agent = useAgentRow(id);
 
@@ -872,7 +816,6 @@ function PullRequestPage({
   const writes = usePullRequestWrites(key);
   const commentWrites = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
-  const chapters = usePullRequestChapters(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
   const [unfolded, setUnfolded] = useState(false);
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
@@ -884,6 +827,18 @@ function PullRequestPage({
   const checks = heldValue(parts.checks)?.pullRequest?.checks;
   const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
   const older = useConversationOlderPages(key, conversation);
+  const [pagedBack, setPagedBack] = useState(false);
+
+  if (older !== undefined && !pagedBack) setPagedBack(true);
+
+  const origin = useOriginSection({
+    openerId: agent?.id,
+    repository: key.repository,
+    number: key.number,
+    openedAt: pullRequest?.createdAt,
+    openLink,
+  });
+
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
 
@@ -1089,10 +1044,10 @@ function PullRequestPage({
             />
           }
         >
-          <Screen>{view}</Screen>
+          {view}
         </GlassDock>
       ) : (
-        <Screen>{view}</Screen>
+        view
       )}
       {asks}
     </LinkWorkspace>
@@ -1132,12 +1087,14 @@ function PullRequestPage({
 
   if ((title === undefined || state === undefined) && readFailed) {
     return page(
-      <EmptyState
-        title={PULL_REQUEST_READ_WORDS.FAILED}
-        symbol={GLYPH.FAILED}
-        readFailed
-        retry={() => void retry()}
-      />,
+      <Screen>
+        <EmptyState
+          title={PULL_REQUEST_READ_WORDS.FAILED}
+          symbol={GLYPH.FAILED}
+          readFailed
+          retry={() => void retry()}
+        />
+      </Screen>,
     );
   }
 
@@ -1168,7 +1125,6 @@ function PullRequestPage({
 
   const pushes = new Map<string, string>([
     [PAGE_ROW.CHECKS, iosPullRequestChecksRoute(key)],
-    [PAGE_ROW.CHAPTERS, iosPullRequestChaptersRoute(key)],
     [PAGE_ROW.FILES, iosPullRequestFilesRoute(key)],
   ]);
 
@@ -1187,15 +1143,11 @@ function PullRequestPage({
   const drafts = conversation?.pendingReview?.drafts ?? [];
   const pendingIds = new Set(drafts.map((draft) => draft.id));
 
-  const threadRow = (thread: ReviewThread, acts: readonly RowAction[]) => {
-    const first = thread.comments[0];
-
-    if (first === undefined) return [];
+  const threadRow = ({ thread, first, acts }: SaidThread) => {
     const pending = pendingIds.has(first.url);
 
-    return [
+    return (
       <ThreadRow
-        key={first.url}
         id={first.url}
         path={thread.path}
         lines={threadLineSpan(thread)}
@@ -1213,9 +1165,24 @@ function PullRequestPage({
         repository={agent?.repository}
         onOpenLink={openLink}
         acts={acts}
-      />,
-    ];
+      />
+    );
   };
+
+  const said: readonly SaidRow[] =
+    conversation === undefined
+      ? []
+      : [
+          ...conversation.conversation.flatMap((entry): readonly SaidRow[] => [
+            { entry },
+            ...(entry.threads ?? []).flatMap((thread) =>
+              saidThread(withPendingReplies(thread, drafts), threadActs(thread)),
+            ),
+          ]),
+          ...pendingStarts(reviewThreadsOf(conversation.conversation), drafts).flatMap((thread) =>
+            saidThread(thread, []),
+          ),
+        ];
 
   const headPickers =
     pullRequest === undefined
@@ -1228,10 +1195,11 @@ function PullRequestPage({
         );
 
   return page(
-    <RowList
+    <FabricRowList
       look={LIST_LOOK.PLAIN}
+      bar={barRoom}
       headersPin
-      holdsRows={older !== undefined}
+      holdsRows={pagedBack}
       onSelect={(row) => {
         const route = pushes.get(row);
 
@@ -1253,7 +1221,7 @@ function PullRequestPage({
         await Promise.all([retry(), held === undefined ? undefined : rereadMarks()]);
       }}
     >
-      <ListSection>
+      <FabricListSection>
         {title === undefined || state === undefined ? (
           <PullRequestHeadSkeleton number={key.number} heard={PULL_REQUEST_READ_WORDS.READING} />
         ) : (
@@ -1339,16 +1307,10 @@ function PullRequestPage({
             }}
           />
         )}
-      </ListSection>
-      <PullRequestOriginSection
-        openerId={agent?.id}
-        repository={key.repository}
-        number={key.number}
-        openedAt={pullRequest?.createdAt}
-        openLink={openLink}
-      />
+      </FabricListSection>
+      {origin}
       {described ? (
-        <ListSection title={DESCRIPTION_WORDS} foldable>
+        <FabricListSection title={DESCRIPTION_WORDS} foldable>
           <WordsRow
             words={description}
             repository={agent?.repository}
@@ -1378,9 +1340,9 @@ function PullRequestPage({
               onPress={() => setUnfolded(folded)}
             />
           ) : null}
-        </ListSection>
+        </FabricListSection>
       ) : null}
-      <ListSection>
+      <FabricListSection>
         <MarkRow
           id={PAGE_ROW.CHECKS}
           mark={{ symbol: GLYPH.CHECKS, tone: STATUS_TONE.NEUTRAL }}
@@ -1389,24 +1351,12 @@ function PullRequestPage({
           pushes
         />
         {held === undefined ? (
-          <ChangesRows
-            chapters={chapters}
-            headSha={pullRequest?.merging?.headSha}
-            published={listed?.changedFiles}
-            held={undefined}
-            viewed={NONE_VIEWED}
-          />
+          <ChangesRow published={listed?.changedFiles} held={undefined} viewed={NONE_VIEWED} />
         ) : (
-          <ViewedChangesRows
-            pullRequestKey={key}
-            chapters={chapters}
-            headSha={pullRequest?.merging?.headSha}
-            published={listed?.changedFiles}
-            held={held}
-          />
+          <ViewedChangesRow pullRequestKey={key} published={listed?.changedFiles} held={held} />
         )}
-      </ListSection>
-      <ListSection
+      </FabricListSection>
+      <FabricListSection
         title={CONVERSATION_WORDS}
         count={conversation === undefined ? undefined : conversationCount(conversation)}
         foldable
@@ -1455,36 +1405,43 @@ function PullRequestPage({
                 rule={false}
               />
             )}
-            {conversation.conversation.flatMap((entry) => [
-              <ConversationEntryRow
-                key={entry.id ?? entry.url}
-                id={entry.url}
-                by={githubFace(entry.by)}
-                standing={
-                  entry.state === undefined
-                    ? undefined
-                    : { mark: REVIEW_LOOK[entry.state], words: REVIEW_WORDS[entry.state] }
-                }
-                at={entry.at}
-                now={now}
-                words={entry.markdown ?? entry.body}
-                open={opened.has(entry.url)}
-                repository={agent?.repository}
-                onOpenLink={openLink}
-                reactions={reactionPills(entry.subject, entry.reactions, writes, false)}
-                submenus={reactionMenu(entry.subject, entry.reactions, writes)}
-              />,
-              ...(entry.threads ?? []).flatMap((thread) =>
-                threadRow(withPendingReplies(thread, drafts), threadActs(thread)),
-              ),
-            ])}
-            {pendingStarts(reviewThreadsOf(conversation.conversation), drafts).flatMap((thread) =>
-              threadRow(thread, []),
-            )}
+            <FabricRowForEach data={said} keyOf={saidKey}>
+              {(each) =>
+                "thread" in each ? (
+                  threadRow(each)
+                ) : (
+                  <ConversationEntryRow
+                    id={each.entry.url}
+                    by={githubFace(each.entry.by)}
+                    standing={
+                      each.entry.state === undefined
+                        ? undefined
+                        : {
+                            mark: REVIEW_LOOK[each.entry.state],
+                            words: REVIEW_WORDS[each.entry.state],
+                          }
+                    }
+                    at={each.entry.at}
+                    now={now}
+                    words={each.entry.markdown ?? each.entry.body}
+                    open={opened.has(each.entry.url)}
+                    repository={agent?.repository}
+                    onOpenLink={openLink}
+                    reactions={reactionPills(
+                      each.entry.subject,
+                      each.entry.reactions,
+                      writes,
+                      false,
+                    )}
+                    submenus={reactionMenu(each.entry.subject, each.entry.reactions, writes)}
+                  />
+                )
+              }
+            </FabricRowForEach>
           </>
         )}
-      </ListSection>
-    </RowList>,
+      </FabricListSection>
+    </FabricRowList>,
     <>
       {writing === undefined ? null : (
         <ReviewSheet

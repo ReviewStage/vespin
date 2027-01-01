@@ -29,16 +29,17 @@ catalog:
   "@orpc/publisher": 2.0.0-beta.44
   "@orpc/server": 2.0.0-beta.44
   "@orpc/shared": 2.0.0-beta.44
+  "@playwright/test": 1.64.1
   "@sailresearch/sdk": 0.18.3
   "@sentry/node": 11.9.0
   "@sentry/profiling-node": 11.9.0
   "@tailwindcss/node": 4.3.5
   "@tailwindcss/vite": 4.3.5
-  "@tanstack/browser-db-sqlite-persistence": 1.0.0-rc.1.5
-  "@tanstack/db": 1.0.0-rc.1.5
-  "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
+  "@tanstack/browser-db-sqlite-persistence": 1.0.0-rc.1.10
+  "@tanstack/db": 1.0.0-rc.1.10
+  "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.10
   "@tanstack/pacer-lite": 0.3.0
-  "@tanstack/react-db": 1.0.0-rc.1.5
+  "@tanstack/react-db": 1.0.0-rc.1.10
   "@tanstack/react-query": 5.109.0
   "@tanstack/react-router": 1.172.1
   "@tanstack/react-store": 0.11.4
@@ -51,6 +52,9 @@ catalog:
   "@types/react-dom": 19.2.6
   "@types/tar-stream": 3.1.5
   "@types/ws": 8.18.2
+  "@upstash/lock": 0.3.1
+  "@upstash/ratelimit": 2.2.4
+  "@upstash/redis": 1.41.1
   "@vercel/blob": 2.9.0
   "@vercel/functions": 3.11.3
   "@vercel/oidc": 4.0.9
@@ -75,9 +79,8 @@ catalog:
   jsdom: ^30.1.3
   lucide-react: 1.53.0
   mermaid: 11.17.2
-  openai: 7.82.1
+  openai: 7.83.0
   pg: 8.23.1
-  "@playwright/test": 1.64.1
   playwright: 1.64.1
   posthog-js: 1.418.17
   react: 19.2.8
@@ -157,8 +160,8 @@ overrides:
   "preact-render-to-string@>=6.0.0 <6.8.1": 6.8.4
   "prosemirror-view@>=1.42.0 <1.42.9": 1.42.9
   "qs@>=6.16.0 <6.16.2": 6.16.3
-  "seroval@>=1.9.0 <1.9.12": 1.9.12
   "seroval-plugins@>=1.9.0 <1.9.4": 1.9.4
+  "seroval@>=1.9.0 <1.9.12": 1.9.12
   "smol-toml@<1.9.0": 1.9.1
   "source-map-js@>=1.0.0 <1.2.2": 1.2.2
   "srvx@>=1.0.0 <1.0.9": 1.0.11
@@ -184,9 +187,9 @@ patchedDependencies:
   "@sailresearch/sdk@0.18.3": patches/@sailresearch__sdk@0.18.3.patch
   "@sentry/browser@11.8.0": patches/@sentry__browser@11.8.0.patch
   "@shopify/flash-list@2.3.2": patches/@shopify__flash-list@2.3.2.patch
-  "@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5": patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
-  "@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5": patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.5.patch
-  "@tanstack/db@1.0.0-rc.1.5": patches/@tanstack__db@1.0.0-rc.1.5.patch
+  "@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.10": patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.10.patch
+  "@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.10": patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.10.patch
+  "@tanstack/db@1.0.0-rc.1.10": patches/@tanstack__db@1.0.0-rc.1.10.patch
   "@tiptap/extension-list@3.33.1": patches/@tiptap__extension-list@3.33.1.patch
   "@tiptap/markdown@3.33.1": patches/@tiptap__markdown@3.33.1.patch
   "@xterm/addon-webgl@0.19.0": patches/@xterm__addon-webgl@0.19.0.patch
@@ -198,3 +201,4 @@ patchedDependencies:
   expo-symbols@58.0.4: patches/expo-symbols@58.0.4.patch
   react-native-screens@4.31.0: patches/react-native-screens@4.31.0.patch
   react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
+  valkey-wasm@0.1.1: patches/valkey-wasm@0.1.1.patch

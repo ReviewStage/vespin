@@ -47,6 +47,7 @@ const readsUnderWay = new Map<string, Promise<ServiceFile>>();
 function folderOf(picture: PictureSourceParams): Directory {
   switch (picture.owner) {
     case PICTURE_OWNER.AGENT:
+    case PICTURE_OWNER.AGENT_BACKGROUND:
       return new Directory(
         Paths.cache,
         FILES_FOLDER,

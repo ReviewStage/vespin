@@ -13,6 +13,7 @@ import {
   installSlackManagerApp,
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
@@ -26,19 +27,30 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import {
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace,
+} from "@repo/features/manager-face";
+import {
   SLACK_MANAGER_APP_ROW_STATE,
   type SlackManagerAppRow,
 } from "@repo/features/slack-manager-app-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { AGENT_CALLER, runUpdateAgent } from "../agents/agent-tools.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { modelCatalogLayer } from "../providers/model-catalog.js";
+import { fakeAgentSessions } from "../testing/agents-app-support.js";
 import { sessionOfBearer } from "../testing/bearer-session.js";
+import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
+import { managerFacePictureUrl } from "./manager-face-picture-app.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import {
   pushedManagerSlackApp,
@@ -55,6 +67,7 @@ const TEAM_ID = "T0001";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
   ...noHostedEnvironment,
+  deploymentOrigin: ORIGIN,
   providerKeyEncryptionKeys: Redacted.make(RING),
 };
 
@@ -281,6 +294,25 @@ const openManagerWithToken = (
         );
       });
 
+    const facedByTool = (face: ManagerFace) => {
+      const agentSessions = fakeAgentSessions().agentSessions(userId);
+
+      return runUpdateAgent(
+        {
+          caller: { kind: AGENT_CALLER.MEMBER, userId, workspaceId, clientId: "client-fixture" },
+          agentSessions,
+          agentSessionsAs: () => agentSessions,
+          writer: storeWriter({ tools: {} }),
+          clientKey: randomUUID(),
+        },
+        { agentId: agent.id, face: { ...face } },
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(NO_GITHUB, memorySandbox().layer, modelCatalogLayer, services),
+        ),
+      );
+    };
+
     const teammate = Effect.gen(function* () {
       const teammateId = yield* openAccount;
 
@@ -312,6 +344,7 @@ const openManagerWithToken = (
       installed,
       list,
       renamed,
+      facedByTool,
       teammate,
       madePrivate,
       creatorLeaves,
@@ -555,6 +588,20 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         ]),
         [["release-bot", "release-bot"]],
       );
+    }),
+  );
+
+  it.effect("sets the app's icon when update_agent changes only the Manager's face", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer);
+      const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
+
+      yield* manager.create();
+      const answer = yield* manager.facedByTool(face);
+
+      assert.equal(answer.status, "accepted", JSON.stringify(answer));
+      assert.deepEqual(slack.icons.slice(1), [[slack.appId, managerFacePictureUrl(ORIGIN, face)]]);
     }),
   );
 

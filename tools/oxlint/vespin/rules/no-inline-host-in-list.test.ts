@@ -92,6 +92,12 @@ tester.run("no-inline-host-in-list", noInlineHostInListRule, {
       errors: [...hostInList("Host"), ...hostInList("Host")],
     },
     {
+      name: "an island in a place of no list row's name",
+      code: 'import { Island } from "@repo/ui-native";\nfunction Reply() { return <Island><Words /></Island>; }',
+      filename: SCREEN_FILE,
+      errors: hostInList("Island"),
+    },
+    {
       name: "a kept place's name in another file",
       code: `${INLINE_HOST}${EMPTY_LIST}`,
       filename: SCREEN_FILE,

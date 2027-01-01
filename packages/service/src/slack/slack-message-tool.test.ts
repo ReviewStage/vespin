@@ -14,11 +14,19 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
+import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openChiefOfStaff,
+  openPrivateManager,
+  openWorkspace,
+} from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
@@ -666,7 +674,10 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
     Effect.gen(function* () {
       const manager = yield* openAgent(AGENT_KIND.MANAGER);
       yield* Effect.flatMap(Database, (db) =>
-        db.insert(accountPreference).values({ userId: manager.userId, slackNotifications: false }),
+        db
+          .update(user)
+          .set({ preferences: { slackNotifications: false } })
+          .where(eq(user.id, manager.userId)),
       );
 
       const slack: SlackWebApi = (method, args) => {
@@ -690,6 +701,62 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
 
       expect(answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
     }),
+  );
+
+  it.effect(
+    "a Chief of Staff DMs its owner alone, and reaches Slack for no teammate or channel; a private Manager sends nothing",
+    () =>
+      Effect.gen(function* () {
+        const { userId: owner, organizationId } = yield* openAgent(AGENT_KIND.MANAGER);
+        const teammate = yield* openAccount;
+        yield* joinWorkspace(organizationId, teammate);
+        const chief = yield* openChiefOfStaff(owner, organizationId);
+        const privateManager = yield* openPrivateManager(owner, organizationId);
+
+        const send = (agent: Agent, place: Record<string, string>) =>
+          Effect.gen(function* () {
+            const called: string[] = [];
+
+            const slack: SlackWebApi = (method, args) => {
+              called.push(method);
+
+              switch (method) {
+                case "users.lookupByEmail":
+                  return Effect.succeed({ ok: true, user: { id: "U0MEMBER" } });
+                case "conversations.open":
+                  return Effect.succeed({ ok: true, channel: { id: "D0001" } });
+                default:
+                  return slackWithChannel(method, args);
+              }
+            };
+
+            const answer = yield* runSendSlackMessage(
+              { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+              unparsedWire({ text: "Pricing ships Friday.", thread: "new", ...place }),
+              () => Promise.reject(new Error("the sandbox was opened")),
+            ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+            return { answer, called };
+          });
+
+        const toOwner = yield* send(chief, { member: owner });
+        expect(toOwner.answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(toOwner.called).toContain("chat.postMessage");
+
+        for (const [agent, place, reason] of [
+          [chief, { member: teammate }, "private to its owner"],
+          [chief, { channel: CHANNEL }, "private to its owner"],
+          [privateManager, { member: owner }, "limited access"],
+        ] as const) {
+          expect(yield* send(agent, place)).toEqual({
+            answer: {
+              status: ACTION_RESULT_STATUS.REJECTED,
+              reason: expect.stringContaining(reason),
+            },
+            called: [],
+          });
+        }
+      }),
   );
 
   it.effect("a Manager's post moves its saidAt, so its chat reads as newly said", () =>

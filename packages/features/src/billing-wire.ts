@@ -14,17 +14,17 @@ export {
   type BillingTokenSource,
   type BillingTokensAnswer,
   billingActivityAnswerSchema,
+  billingActivityQuerySchema,
   billingActivityRequestSchema,
   billingBreakdownAnswerSchema,
   billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
   billingMonthRequestSchema,
+  billingRangeQuerySchema,
   billingRangeRequestSchema,
   billingStatusAnswerSchema,
   billingTokensAnswerSchema,
   PRIVATE_WORK,
 } from "@repo/wire/billing";
-
-export const BILLING_USAGE_KIND = { SANDBOX_SESSION: "sandbox_session" } as const;
 
 export const BILLING_RANGE_MAX_DAYS = 90;

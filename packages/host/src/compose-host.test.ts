@@ -33,7 +33,7 @@ import {
 } from "./effect/host.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { KEPT_LIST } from "./kept-lists.js";
-import { LocalStoreBackend } from "./local-copy.js";
+import { KEEPS_INBOX, LocalStoreBackend } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -866,8 +866,15 @@ describe("the account's local database", () => {
 
           yield* Effect.scoped(
             Effect.gen(function* () {
+              const { liveReads } = Context.get(first.built, HostAssemblyTag);
+              const tools = liveReads.of(LIVE_READ.WORKSPACE_TOOLS);
+              const woken: unknown[] = [];
+              tools?.subscribeKey([ACME_AGENT.id], () =>
+                woken.push(tools.readKey([ACME_AGENT.id])?.rows),
+              );
               yield* first.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
-              yield* settled(() => toolsOf().some((tools) => tools.rows !== undefined));
+              yield* settled(() => toolsOf().some((told) => told.rows !== undefined));
+              assert.deepEqual(woken.at(-1), toolsOf().at(-1)?.rows);
             }),
           );
         }),
@@ -950,6 +957,50 @@ describe("the account's local database", () => {
         ),
       ),
     );
+
+  const inboxReadFirst = (onDisk: boolean) =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const service = listedService(() => true);
+
+      const inboxKept = Layer.effect(
+        LocalStoreBackend,
+        Effect.map(sqliteBackend(stateRoot), (backend) => ({
+          ...backend,
+          keepsInbox: KEEPS_INBOX.ONCE_OPENED,
+          keepsOnDisk: Effect.succeed(onDisk),
+        })),
+      ).pipe(Layer.provide(Layer.mergeAll(keepingEvery, NodeFileSystem.layer, NodePath.layer)));
+
+      const { built } = yield* tabOver(
+        inboxKept,
+        stateRoot,
+        hostStandingBesideOpeningLayer,
+        service,
+      );
+
+      const askedAt = (pathname: string) =>
+        service.requests.findIndex((request) => request.pathname === pathname);
+
+      const inboxAt = () => askedAt(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS);
+      const tasksAt = () => askedAt(HOSTED_SERVICE_PATH.LIVE_TASKS);
+      const opening = Context.get(built, HostOpeningTag);
+      yield* opening.begin;
+      yield* opening.opened;
+      yield* settled(() => inboxAt() >= 0 && tasksAt() >= 0);
+      assert.ok(inboxAt() >= 0 && tasksAt() >= 0);
+
+      return inboxAt() < tasksAt();
+    }).pipe(Effect.scoped);
+
+  it.effect("opens the inbox lean only where the store turns out to keep it on disk", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        { onDisk: yield* inboxReadFirst(true), refused: yield* inboxReadFirst(false) },
+        { onDisk: true, refused: false },
+      );
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
 
   it.effect("tidies the kept store at a relaunch only once the kept task list stood", () =>
     Effect.gen(function* () {
@@ -1148,6 +1199,70 @@ describe("the account's local database", () => {
         );
 
         assert.deepEqual(drawn, [{ rows: [] }]);
+      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect.each([
+    [
+      "a chat",
+      HOSTED_SERVICE_PATH.LIVE_MESSAGES,
+      { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: "manager-acme" },
+    ],
+    [
+      "the manager threads list",
+      HOSTED_SERVICE_PATH.LIVE_MANAGER_THREAD_ROWS,
+      { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: SIGNED_IN.id },
+    ],
+  ] as const)(
+    "reopens %s from its kept cursor with a read the service answers at once, and holds only the polls after it",
+    ([, pathname, follow]) =>
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const sync = { next: "5" };
+
+        const service = recordingHttpClient((request) => {
+          if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+            return polled(WORKSPACES.queries);
+          }
+
+          return request.pathname === pathname
+            ? polled({ threads: { sync }, messages: { sync }, files: { sync } })
+            : new Response(null, { status: 503 });
+        });
+
+        const asked = () =>
+          service.requests
+            .filter((request) => request.pathname === pathname)
+            .map(({ searchParams }) => ({
+              poll: searchParams.has("poll"),
+              sync: searchParams.get("sync"),
+              hold: searchParams.get("hold"),
+            }));
+
+        const openedOnce = ({ acts }: Pick<Effect.Success<ReturnType<typeof tab>>, "acts">) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const before = asked().length;
+              yield* acts.POOL_ROWS_FOLLOW.hold(follow);
+              yield* settled(() => asked().length > before);
+              yield* TestClock.adjust("1 second");
+              yield* settled(() => asked().length > before + 1);
+
+              return asked().slice(before, before + 2);
+            }),
+          );
+
+        const [first, reopened] = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* tab(stateRoot, hostStandingLayer, service);
+
+            return [yield* openedOnce(host), yield* openedOnce(host)] as const;
+          }),
+        );
+
+        const held = { poll: true, sync: "5", hold: null };
+        assert.deepEqual(first, [{ poll: false, sync: "", hold: null }, held]);
+        assert.deepEqual(reopened, [{ poll: false, sync: "5", hold: "false" }, held]);
       }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 });

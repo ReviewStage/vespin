@@ -76,7 +76,7 @@ export const reachedRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { bearer, access, subject, repositoryId: repository.id } satisfies ReachedRepository;
 });
 
-export const reachedByNumber = <A, R>(
+const reachedByNumber = <A, R>(
   db: MemberDatabase,
   query: PullRequestQuery,
   read: (

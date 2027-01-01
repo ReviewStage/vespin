@@ -32,14 +32,12 @@ function seams(asked: string[], viewer: AdminViewer | null = ADMIN): AdminProced
     readCatalog: behind("catalog"),
     readMetrics: behind("metrics"),
     readCost: behind("cost"),
-    readBilling: behind("billing"),
     readUsers: behind("users"),
     readUser: behind("user"),
     readDay: behind("day"),
     readWorkspaces: behind("workspaces"),
     readWorkspace: behind("workspace"),
     readReliability: behind("reliability"),
-    writeFavorite: behind("favorite"),
   };
 }
 
@@ -130,7 +128,7 @@ it.effect("what the gate admits runs on the admin's own system handle", () =>
   }),
 );
 
-it.effect("nothing behind the gate runs for a caller it refuses, a write included", () =>
+it.effect("nothing behind the gate runs for a caller it refuses", () =>
   Effect.gen(function* () {
     const asked: string[] = [];
 
@@ -145,15 +143,6 @@ it.effect("nothing behind the gate runs for a caller it refuses, a write include
       "/api/admin/workspaces",
     ]) {
       assert.equal((yield* send(seams(asked, MEMBER), request(path))).status, 403);
-    }
-
-    for (const method of ["PUT", "DELETE"]) {
-      const answer = yield* send(
-        seams(asked, MEMBER),
-        request("/api/admin/favorite?id=user-2", method),
-      );
-
-      assert.equal(answer.status, 403);
     }
 
     assert.deepEqual(asked, []);

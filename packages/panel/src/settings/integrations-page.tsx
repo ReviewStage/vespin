@@ -1,36 +1,26 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import {
-  foundProviderGroups,
-  namedServers,
-  type ProviderGroup,
-  SERVER_SECTION,
-  type ServerRow,
-  searchServers,
-  serverRows,
-} from "@repo/features/agent-servers-model";
+import { namedServers, type ServerRow, serverRows } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
-import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
-  INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
-import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
-import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import {
-  workspaceServiceAccounts,
   workspaceServiceFromWire,
   workspaceServiceOffered,
 } from "@repo/features/workspace-services";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceIntegrationsQuery } from "@repo/host/react";
+import { integrationGroups } from "@repo/settings/integration-groups";
 import {
   isRepositorySubPage,
   SETTINGS_SCOPE_HEADING,
@@ -57,7 +47,6 @@ import {
   TextButton,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
@@ -68,7 +57,6 @@ import {
   useIntegrationStatuses,
 } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -160,7 +148,7 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
 
 function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses {
   const statuses = useIntegrationStatuses();
-  const integrations = useQuery(workspaceIntegrationsQuery(workspaceId)).data;
+  const integrations = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)));
 
   const offeredToWorkspace = (server: string) => {
     if (server === GITHUB) return workspaceId !== undefined;
@@ -185,63 +173,6 @@ function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses
   };
 }
 
-function workspaceAccountNames(
-  provider: IntegrationProvider,
-  workspace: Workspace | undefined,
-  integrations: WorkspaceIntegrations | undefined,
-): readonly string[] | undefined {
-  if (provider === GITHUB) {
-    const accounts = workspace === undefined ? [] : activeGitHubAccounts(workspace);
-
-    return accounts.length === 0 ? undefined : accounts.map(({ login }) => login);
-  }
-
-  const service = workspaceServiceFromWire(provider);
-
-  const accounts =
-    service === undefined || integrations === undefined
-      ? []
-      : workspaceServiceAccounts(service, integrations);
-
-  return accounts.length === 0 ? undefined : accounts.flatMap(({ name }) => name ?? []);
-}
-
-interface ListedApp {
-  readonly rows: readonly ServerRow[];
-  readonly workspaceNames: readonly string[] | undefined;
-}
-
-const { YOU, WORKSPACE } = SETTINGS_SCOPE_HEADING;
-
-const LISTED_HEADINGS = [undefined, YOU, WORKSPACE, SERVER_SECTION.NOT_CONNECTED] as const;
-
-interface ListedGroup {
-  readonly heading: (typeof LISTED_HEADINGS)[number];
-  readonly apps: readonly ListedApp[];
-}
-
-function listedGroups(
-  groups: readonly ProviderGroup[],
-  workspaceNamesOf: (provider: IntegrationProvider) => readonly string[] | undefined,
-): readonly ListedGroup[] {
-  const listed = groups.flatMap(({ heading, providers }) =>
-    providers.map((rows) => {
-      if (heading === SERVER_SECTION.CONNECTED) {
-        return { heading: YOU, rows, workspaceNames: undefined };
-      }
-
-      const workspaceNames = rows[0] && workspaceNamesOf(rows[0].provider);
-
-      return { heading: workspaceNames === undefined ? heading : WORKSPACE, rows, workspaceNames };
-    }),
-  );
-
-  return LISTED_HEADINGS.map((heading) => ({
-    heading,
-    apps: listed.filter((app) => app.heading === heading),
-  }));
-}
-
 function IntegrationRows({
   filter,
   workspace,
@@ -253,7 +184,7 @@ function IntegrationRows({
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
   const statuses = useListedStatuses(workspaceId);
-  const { held } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
+  const held = useRead(workspaceIntegrationsQuery(workspaceId));
 
   const { reads } = useIntegrationToolReads(
     namedServers({
@@ -292,20 +223,7 @@ function IntegrationRows({
 
   const integrations = heldValue(held);
 
-  const workspaceNamesOf = (provider: IntegrationProvider) =>
-    workspaceAccountNames(provider, workspace, integrations);
-
-  const searched = new Set(searchServers(rows, query).map((row) => row.provider));
-
-  const matching = rows.filter(
-    ({ provider }) =>
-      searched.has(provider) ||
-      matchesTokens([INTEGRATION_NAME[provider], ...(workspaceNamesOf(provider) ?? [])], tokens),
-  );
-
-  const found = listedGroups(foundProviderGroups(matching, ""), workspaceNamesOf).filter(
-    (group) => group.apps.length > 0,
-  );
+  const found = integrationGroups(rows, query, { workspace, integrations });
 
   return (
     <Stack gap={GAP.PAGE}>

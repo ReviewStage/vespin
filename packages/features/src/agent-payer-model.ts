@@ -75,7 +75,7 @@ export function planWordsOf(
   return planNamesOf(provider, alike).get(plan.id) ?? PLAN_NAME[provider];
 }
 
-export function apiKeyWords(provider: ModelProvider): string {
+function apiKeyWords(provider: ModelProvider): string {
   return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
 }
 
@@ -126,7 +126,10 @@ export function agentPayerParts(
   };
 }
 
-export function payerWords(parts: PayerParts, teammate?: string | undefined): string {
+export function payerWords(
+  parts: Pick<PayerParts, "owned" | "words">,
+  teammate?: string | undefined,
+): string {
   if (!parts.owned) return parts.words;
 
   return `${teammate === undefined ? "Your" : `${teammate}’s`} ${parts.words}`;

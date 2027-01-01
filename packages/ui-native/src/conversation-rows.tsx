@@ -1,60 +1,28 @@
-import { HStack, Spacer, VStack } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  foregroundStyle,
-  lineLimit,
-  monospacedDigit,
-  padding,
-  redacted,
-} from "@expo/ui/swift-ui/modifiers";
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
-import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { agoText } from "@repo/features/time-format";
-import { countWords, TERM } from "@repo/features/words";
 import { type ReactNode, useMemo } from "react";
+import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { type ReactionPill, ReactionPills } from "./button.js";
-import { font } from "./font.js";
+import type { ReactionPill } from "./button.js";
+import { commentsWords, entryHeard, previewOf, threadHeard } from "./conversation-rows-model.js";
 import { GLYPH, type MarkLook } from "./glyph.js";
-import { HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
-import { RowFrame } from "./list-row.js";
 import { Markdown } from "./markdown.js";
-import { Avatar, type Face, ToneGlyph } from "./marks.js";
+import type { Face } from "./marks.js";
+import { NativeAvatar } from "./message-row.js";
+import { NativeRowFrame } from "./native-row-frame.js";
+import { NativeToneGlyph, RowWords } from "./native-row-parts.js";
+import { ReactionPillChips } from "./reaction-chips.js";
 import type { RowAction, RowSubmenu } from "./row-menu-model.js";
-import { Text } from "./text.js";
-import { STATUS_TONE, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
-
-const PREVIEW_SOURCE_CHARS = 600;
+import { useColors } from "./tokens/colors.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { STATUS_TONE } from "./tokens/status-tone.js";
+import { ROLE_SIZE } from "./tokens/type.js";
 
 const PREVIEW_LINES = 3;
 
-function commentsWords(count: number): string {
-  return countWords(count, TERM.COMMENT);
-}
-
-function previewOf(markdown: string): string {
-  return markdownPlainText(markdown.slice(0, PREVIEW_SOURCE_CHARS)).replaceAll("\n", " ").trim();
-}
-
 export type EntryStanding = { readonly mark: MarkLook; readonly words: string };
-
-function Margin({ children }: { readonly children: ReactNode }) {
-  const inset = useRowInset();
-
-  return (
-    <VStack
-      alignment="leading"
-      spacing={0}
-      modifiers={[padding({ leading: inset.lead - inset.dotted })]}
-    >
-      {children}
-    </VStack>
-  );
-}
 
 type Said = {
   readonly by: Face;
@@ -62,6 +30,7 @@ type Said = {
   readonly at: number;
   readonly now: number;
   readonly words: string;
+  readonly preview: string;
   readonly open: boolean;
   readonly pending?: boolean | undefined;
   readonly quiet?: boolean | undefined;
@@ -70,122 +39,165 @@ type Said = {
   readonly reactions?: readonly ReactionPill[] | undefined;
 };
 
-function SaidWords({ said, role }: { readonly said: Said; readonly role: TypeRole }) {
+const styles = StyleSheet.create({
+  line: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.REGULAR },
+  block: { flexDirection: "row", alignItems: "flex-start" },
+  body: { flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: SPACE.S1 },
+  over: { height: 0 },
+  foot: { gap: SPACE.S1, paddingTop: SPACE.S1 },
+  thread: { paddingTop: SPACE.S2 },
+  states: { marginLeft: "auto", flexShrink: 0 },
+  preview: { alignSelf: "flex-start", borderRadius: RADIUS.S, overflow: "hidden" },
+});
+
+function Margin({ children }: { readonly children: ReactNode }) {
+  const inset = useRowInset();
+
+  return <View style={{ paddingLeft: inset.lead - inset.dotted }}>{children}</View>;
+}
+
+function Placeheld({ held, children }: { readonly held: boolean; readonly children: ReactNode }) {
   const colors = useColors();
-  const muted = said.pending === true || said.quiet === true;
-  const preview = useMemo(() => (said.open ? "" : previewOf(said.words)), [said.open, said.words]);
 
-  if (said.open ? said.words.trim() === "" : preview === "") return null;
-
-  if (said.open) {
-    return (
-      <HostedViews matchContents={{ vertical: true }}>
-        <Markdown
-          words={said.words}
-          repository={said.repository}
-          onOpenLink={said.onOpenLink}
-          githubWords
-        />
-      </HostedViews>
-    );
-  }
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: role }),
-        foregroundStyle(muted ? colors.TEXT_MUTED : colors.TEXT_BODY),
-        lineLimit(PREVIEW_LINES),
-      ]}
-    >
-      {preview}
-    </Text>
+  return held ? (
+    <View style={[styles.preview, { backgroundColor: colors.CHIP_EDGE }]}>{children}</View>
+  ) : (
+    children
   );
 }
 
-function HeadWords({
+function SaidPreview({ said, size }: { readonly said: Said; readonly size: number }) {
+  const colors = useColors();
+  const held = said.quiet === true;
+  const muted = said.pending === true;
+
+  if (said.preview === "") return null;
+
+  return (
+    <Placeheld held={held}>
+      <RowWords
+        size={size}
+        ink={held ? "transparent" : muted ? colors.TEXT_MUTED : colors.TEXT_BODY}
+        lines={PREVIEW_LINES}
+      >
+        {said.preview}
+      </RowWords>
+    </Placeheld>
+  );
+}
+
+function HeadWords({ said, size }: { readonly said: Said; readonly size: number }) {
+  const colors = useColors();
+  const held = said.quiet === true;
+
+  const muted = (words: string) => (
+    <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED} lines={1} figures>
+      {words}
+    </RowWords>
+  );
+
+  const name = (
+    <RowWords size={size} weight="600" ink={held ? "transparent" : colors.TEXT} lines={1}>
+      {said.by.name}
+    </RowWords>
+  );
+
+  if (held) return <Placeheld held>{name}</Placeheld>;
+
+  return (
+    <View style={styles.line}>
+      {name}
+      {said.by.bot === true ? muted(BOT_TAG_WORDS) : null}
+      {said.pending === true ? muted(PENDING_WORD) : null}
+      {said.standing === undefined ? null : (
+        <NativeToneGlyph glyph={said.standing.mark.symbol} tone={said.standing.mark.tone} />
+      )}
+      {said.standing === undefined ? null : muted(said.standing.words)}
+      {muted(agoText(said.at, said.now))}
+    </View>
+  );
+}
+
+function SaidFace({ said, size }: { readonly said: Said; readonly size: number }) {
+  const colors = useColors();
+
+  return said.quiet === true ? (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: colors.CHIP_EDGE,
+      }}
+    />
+  ) : (
+    <NativeAvatar name={said.by.name} picture={said.by.picture} kind={said.by.kind} size={size} />
+  );
+}
+
+function SaidHead({
   said,
-  nameRole,
-  nameInk,
+  reply = false,
+  under = false,
 }: {
   readonly said: Said;
-  readonly nameRole: TypeRole;
-  readonly nameInk: string;
+  readonly reply?: boolean | undefined;
+  readonly under?: boolean | undefined;
 }) {
-  const colors = useColors();
-
-  const muted = [
-    font({ textStyle: TYPE_ROLE.TIME }),
-    foregroundStyle(colors.TEXT_MUTED),
-    lineLimit(1),
-  ];
+  const face = useScaledSize(reply ? MARK_SIZE.WRITER : MARK_SIZE.MESSAGE_FACE);
+  const size = reply ? ROLE_SIZE.ROW_LINE : ROLE_SIZE.ROW_TITLE;
 
   return (
-    <HStack spacing={GLYPH_GAP.REGULAR}>
-      <Text
-        modifiers={[
-          font({ textStyle: nameRole, weight: "semibold" }),
-          foregroundStyle(nameInk),
-          lineLimit(1),
-        ]}
-      >
-        {said.by.name}
-      </Text>
-      {said.by.bot === true ? (
-        <Text modifiers={[...muted, accessibilityHidden()]}>{BOT_TAG_WORDS}</Text>
-      ) : null}
-      {said.pending === true ? <Text modifiers={muted}>{PENDING_WORD}</Text> : null}
-      {said.standing === undefined ? null : (
-        <ToneGlyph
-          glyph={said.standing.mark.symbol}
-          tone={said.standing.mark.tone}
-          textStyle={TYPE_ROLE.TIME}
-          hidden
-        />
-      )}
-      {said.standing === undefined ? null : (
-        <Text modifiers={[...muted, accessibilityHidden()]}>{said.standing.words}</Text>
-      )}
-      <Text modifiers={[...muted, monospacedDigit()]}>{agoText(said.at, said.now)}</Text>
-      <Spacer />
-    </HStack>
+    <View style={[styles.block, { gap: reply ? GLYPH_GAP.ROW : GLYPH_GAP.MESSAGE }]}>
+      <View style={under ? styles.over : undefined}>
+        <SaidFace said={said} size={face} />
+      </View>
+      <View style={styles.body}>
+        <HeadWords said={said} size={size} />
+        {said.open ? null : <SaidPreview said={said} size={size} />}
+      </View>
+    </View>
   );
 }
 
-function Reactions({ said }: { readonly said: Said }) {
-  if (said.reactions === undefined || said.reactions.length === 0) return null;
-
-  return <ReactionPills pills={said.reactions} />;
+function hasFoot(said: Said): boolean {
+  return (said.open && said.words.trim() !== "") || (said.reactions ?? []).length > 0;
 }
 
-function SaidBlock({
+function SaidFoot({
   said,
   reply = false,
 }: {
   readonly said: Said;
   readonly reply?: boolean | undefined;
 }) {
-  const colors = useColors();
-  const small = useScaledSize(MARK_SIZE.WRITER);
-  const large = useScaledSize(MARK_SIZE.MESSAGE_FACE);
-  const ink = said.quiet === true ? colors.TEXT_MUTED : colors.TEXT;
-  const role = reply ? TYPE_ROLE.ROW_LINE : TYPE_ROLE.WRITER;
+  const face = useScaledSize(reply ? MARK_SIZE.WRITER : MARK_SIZE.MESSAGE_FACE);
 
   return (
-    <HStack alignment="top" spacing={reply ? GLYPH_GAP.ROW : GLYPH_GAP.MESSAGE}>
-      <Avatar
-        name={said.by.name}
-        picture={said.by.picture}
-        kind={said.by.kind}
-        size={reply ? small : large}
-        placeholder={said.quiet === true}
-      />
-      <VStack alignment="leading" spacing={SPACE.S1}>
-        <HeadWords said={said} nameRole={role} nameInk={ink} />
-        <SaidWords said={said} role={role} />
-        <Reactions said={said} />
-      </VStack>
-    </HStack>
+    <View
+      style={[styles.foot, { paddingLeft: face + (reply ? GLYPH_GAP.ROW : GLYPH_GAP.MESSAGE) }]}
+    >
+      {said.open && said.words.trim() !== "" ? (
+        <Markdown
+          words={said.words}
+          repository={said.repository}
+          onOpenLink={said.onOpenLink}
+          githubWords
+        />
+      ) : null}
+      <ReactionPillChips pills={said.reactions ?? []} />
+    </View>
+  );
+}
+
+function SaidReply({ said }: { readonly said: Said }) {
+  const foot = hasFoot(said);
+
+  return (
+    <View>
+      <SaidHead said={said} reply under={foot} />
+      {foot ? <SaidFoot said={said} reply /> : null}
+    </View>
   );
 }
 
@@ -218,47 +230,53 @@ export function ConversationEntryRow({
   submenus = [],
   placeholder,
 }: ConversationEntryRowProps) {
+  const preview = useMemo(() => (open ? "" : previewOf(words)), [open, words]);
+
+  const said: Said = {
+    by,
+    standing: placeholder === undefined ? standing : undefined,
+    at,
+    now,
+    words,
+    preview,
+    open,
+    quiet: placeholder !== undefined,
+    repository,
+    onOpenLink,
+    reactions,
+  };
+
+  const opened = open && words.trim() !== "";
+  const foot = hasFoot(said);
+
   return (
-    <RowFrame
+    <NativeRowFrame
       id={id}
       rule={false}
       vertical={SPACE.S2}
       menu={[submenus]}
       row={
         <Margin>
-          <VStack
-            alignment="leading"
-            spacing={0}
-            modifiers={placeholder === undefined ? [] : [redacted()]}
-          >
-            <SaidBlock
-              said={{
-                by,
-                standing: placeholder === undefined ? standing : undefined,
-                at,
-                now,
-                words,
-                open,
-                quiet: placeholder !== undefined,
-                repository,
-                onOpenLink,
-                reactions,
-              }}
-            />
-          </VStack>
+          <SaidHead said={said} under={opened} />
         </Margin>
+      }
+      opened={
+        foot ? (
+          <Margin>
+            <SaidFoot said={said} />
+          </Margin>
+        ) : undefined
       }
       heard={
         placeholder === undefined
-          ? {
-              label: by.name,
-              value: [
-                by.bot === true && BOT_TAG_WORDS,
-                standing?.words,
-                agoText(at, now),
-                ...(reactions ?? []).map((pill) => pill.who),
-              ],
-            }
+          ? entryHeard({
+              by: by.name,
+              bot: by.bot === true,
+              standing: standing?.words,
+              preview,
+              ago: agoText(at, now),
+              reactions: (reactions ?? []).map((pill) => pill.who),
+            })
           : { label: placeholder, value: [] }
       }
     />
@@ -303,63 +321,60 @@ export function ThreadRow({
   const colors = useColors();
   const faceColumn = useScaledSize(MARK_SIZE.MESSAGE_FACE);
   const first = comments[0];
+  const firstWords = first?.words ?? "";
+  const preview = useMemo(() => (open ? "" : previewOf(firstWords)), [open, firstWords]);
   const where = lines === undefined ? path : `${path} ${lines}`;
 
-  const muted = [
-    font({ textStyle: TYPE_ROLE.TIME }),
-    foregroundStyle(colors.TEXT_MUTED),
-    lineLimit(1),
-  ];
+  const saidOf = (comment: ThreadComment): Said => ({
+    by: comment.by,
+    at: comment.at,
+    now,
+    words: comment.words,
+    preview,
+    open,
+    pending: comment.pending,
+    repository,
+    onOpenLink,
+  });
 
-  const shown = open ? comments : first === undefined ? [] : [first];
+  const thread = { gap: SPACE.S2, paddingLeft: faceColumn + GLYPH_GAP.MESSAGE };
 
   return (
-    <RowFrame
+    <NativeRowFrame
       id={id}
       rule={false}
       vertical={SPACE.S1}
       trailingActions={acts}
       row={
         <Margin>
-          <VStack
-            alignment="leading"
-            spacing={SPACE.S2}
-            modifiers={[padding({ leading: faceColumn + GLYPH_GAP.MESSAGE })]}
-          >
-            <HStack spacing={GLYPH_GAP.REGULAR}>
-              <ToneGlyph
-                glyph={GLYPH.THREAD}
-                tone={STATUS_TONE.NEUTRAL}
-                textStyle={TYPE_ROLE.TIME}
-                hidden
-              />
-              <Text modifiers={[...muted]}>{where}</Text>
-              <Spacer />
-              <Text modifiers={muted}>{[...states, commentsWords(count)].join(" · ")}</Text>
-            </HStack>
-            {shown.map((comment) => (
-              <SaidBlock
-                key={comment.id}
-                reply
-                said={{
-                  by: comment.by,
-                  at: comment.at,
-                  now,
-                  words: comment.words,
-                  open,
-                  pending: comment.pending,
-                  repository,
-                  onOpenLink,
-                }}
-              />
-            ))}
-          </VStack>
+          <View style={thread}>
+            <View style={styles.line}>
+              <NativeToneGlyph glyph={GLYPH.THREAD} tone={STATUS_TONE.NEUTRAL} />
+              <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED} lines={1}>
+                {where}
+              </RowWords>
+              <View style={styles.states}>
+                <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED} lines={1}>
+                  {[...states, commentsWords(count)].join(" · ")}
+                </RowWords>
+              </View>
+            </View>
+            {open || first === undefined ? null : <SaidReply said={saidOf(first)} />}
+          </View>
         </Margin>
       }
-      heard={{
-        label: where,
-        value: [...states, commentsWords(count), first === undefined ? undefined : first.by.name],
-      }}
+      opened={
+        open && comments.length > 0 ? (
+          <Margin>
+            <View style={[thread, styles.thread]}>
+              {comments.map((comment) => (
+                <SaidReply key={comment.id} said={saidOf(comment)} />
+              ))}
+            </View>
+          </Margin>
+        ) : undefined
+      }
+      heard={threadHeard({ where, states, count, by: first?.by.name, preview })}
     />
   );
 }

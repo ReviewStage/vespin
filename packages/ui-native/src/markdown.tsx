@@ -26,12 +26,12 @@ import {
   type HostInstance,
   type LayoutChangeEvent,
   PixelRatio,
+  type ScaledSize,
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
   type TextLayoutEvent,
   type TextStyle,
-  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -97,7 +97,7 @@ import { MessageLinkCard } from "./message-link-card.js";
 import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Picture, unreadWords } from "./picture.js";
-import { PictureSet, type SetPicture } from "./picture-set.js";
+import { PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import {
   LoaderImage,
   PICTURE_FIT,
@@ -130,6 +130,7 @@ import {
   TEXT_SIZE,
 } from "./tokens/type.js";
 import { standsAlone, Video } from "./video.js";
+import { withWindowDimensions } from "./window-dimensions.js";
 
 const HEADING_LOOK: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, TextStyle>> = {
   1: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
@@ -290,6 +291,7 @@ interface Drawing {
   readonly wordPicture: (name: string) => MarkdownWordPicture | undefined;
   readonly viewPictures: ReturnType<typeof usePicturesView>;
   readonly listDepth?: number | undefined;
+  readonly stripBleed?: StripBleed | undefined;
   readonly openMarked: ((id: string) => void) | undefined;
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
   readonly loneCards: boolean;
@@ -1162,6 +1164,7 @@ function ListItem({
         drawing={{
           ...drawing,
           lineWidth: drawing.lineWidth - indent,
+          stripBleed: undefined,
           listDepth: (drawing.listDepth ?? 0) + 1,
         }}
         gap={NESTED_GAP}
@@ -1600,7 +1603,11 @@ function AlertView({
       </View>
       <Blocks
         blocks={block.blocks}
-        drawing={{ ...drawing, lineWidth: drawing.lineWidth - QUOTE_INSET }}
+        drawing={{
+          ...drawing,
+          lineWidth: drawing.lineWidth - QUOTE_INSET,
+          stripBleed: undefined,
+        }}
         gap={NESTED_GAP}
       />
     </View>
@@ -1692,7 +1699,11 @@ function BlockView({
         <Quote>
           <Blocks
             blocks={block.blocks}
-            drawing={{ ...drawing, lineWidth: drawing.lineWidth - QUOTE_INSET }}
+            drawing={{
+              ...drawing,
+              lineWidth: drawing.lineWidth - QUOTE_INSET,
+              stripBleed: undefined,
+            }}
             gap={NESTED_GAP}
           />
         </Quote>
@@ -1795,6 +1806,7 @@ function Blocks({
       >
         {run.length > 1 ? (
           <PictureSet
+            bleed={drawing.stripBleed}
             pictures={run.flatMap(([place, each]) => {
               const media = stripMedia(each, drawing);
 
@@ -1855,6 +1867,7 @@ type MarkdownProps = {
   readonly linkCards?: boolean | undefined;
   readonly quoteHolder?: LinkedMessageKey | undefined;
   readonly hugged?: boolean | undefined;
+  readonly stripBleed?: StripBleed | undefined;
 };
 
 export interface MarkdownWordPicture {
@@ -1897,7 +1910,7 @@ function noWordPicture(): undefined {
   return undefined;
 }
 
-export function Markdown({
+function MarkdownInWindow({
   words,
   look = MARKDOWN_LOOK.MESSAGE,
   repository = null,
@@ -1921,9 +1934,10 @@ export function Markdown({
   linkCards = false,
   quoteHolder,
   hugged = false,
-}: MarkdownProps) {
+  stripBleed,
+  window: { fontScale, width },
+}: MarkdownProps & { readonly window: ScaledSize }) {
   const colors = useColors();
-  const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   const row = useRecycledRow();
@@ -1993,6 +2007,7 @@ export function Markdown({
     viewPictures,
     openMarked: onOpenMarked,
     linkCards: cards,
+    stripBleed,
     loneCards: linkCards,
     quoteHolder,
   };
@@ -2038,3 +2053,5 @@ export function Markdown({
     </PictureSetProvider>
   );
 }
+
+export const Markdown = withWindowDimensions<MarkdownProps>(MarkdownInWindow);

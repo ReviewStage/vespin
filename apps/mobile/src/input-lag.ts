@@ -10,11 +10,12 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
-import { APP_BUILD } from "./installed-build.js";
+import { APP_BUILD, OTA_UPDATE_ID } from "./installed-build.js";
 import { LAUNCH_PHASE, type LaunchPhase, launchPhaseMs, sinceLaunch } from "./launch-phases.js";
 import { hearInputs } from "./native-interactions-module.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
 import { hearTypedKey, hearTypingHold, typingHold, typingHoldMs } from "./rig-typing-hold.js";
+import { sessionContext } from "./session-context.js";
 import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
 
 const STRETCH_GAP_MS = 2000;
@@ -52,13 +53,18 @@ interface EventTimingInit extends PerformanceObserverInit {
 }
 
 type HeardCount =
-  | { readonly name: typeof PRODUCT_SURFACE_EVENT.TAP_LAG; readonly lag: number }
+  | {
+      readonly name: typeof PRODUCT_SURFACE_EVENT.TAP_LAG;
+      readonly lag: number;
+      readonly uptime: number | undefined;
+    }
   | {
       readonly name: typeof PRODUCT_SURFACE_EVENT.KEY_LAG;
       readonly keys: number;
       readonly p95: number;
       readonly longest: number;
       readonly surface: ProductKeySurface | undefined;
+      readonly uptime: number | undefined;
     }
   | { readonly name: typeof PRODUCT_SURFACE_EVENT.MENU_SHOWN; readonly ms: number };
 
@@ -128,13 +134,18 @@ function handToHost(): void {
 
   for (const heard of waiting.splice(0)) {
     if (heard.name === PRODUCT_SURFACE_EVENT.TAP_LAG) {
-      count(heard.name, { lag_ms: productLagMilliseconds(heard.lag), ...APP_BUILD });
+      count(heard.name, {
+        lag_ms: productLagMilliseconds(heard.lag),
+        ...sessionContext(OTA_UPDATE_ID, heard.uptime),
+        ...APP_BUILD,
+      });
     } else if (heard.name === PRODUCT_SURFACE_EVENT.KEY_LAG) {
       count(heard.name, {
         keys: productLoadCount(heard.keys),
         lag_ms: productLagMilliseconds(heard.p95),
         longest_lag_ms: productLagMilliseconds(heard.longest),
         ...(heard.surface === undefined ? undefined : { key_surface: heard.surface }),
+        ...sessionContext(OTA_UPDATE_ID, heard.uptime),
         ...APP_BUILD,
       });
     } else {
@@ -218,6 +229,7 @@ function endStretch(): void {
     p95: percentile95(lags),
     longest: Math.max(...lags),
     surface: stretch.field?.surface,
+    uptime: sinceLaunch(),
   });
 }
 
@@ -240,7 +252,7 @@ function tapHeard(at: number): void {
   const heardAt = performance.now();
   const lag = heardAt - at;
   keepTapEnd(at);
-  keep({ name: PRODUCT_SURFACE_EVENT.TAP_LAG, lag });
+  keep({ name: PRODUCT_SURFACE_EVENT.TAP_LAG, lag, uptime: sinceLaunch() });
   rig?.tap_lag.push(productLagMilliseconds(lag));
   noteFirstInput(INPUT_MARK.FIRST_TAP, at);
   noteRecordCost(heardAt);

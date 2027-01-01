@@ -3,10 +3,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import {
-  claimAgentRunnerLease,
-  releaseAgentRunnerLease,
-} from "@repo/database/models/agent-runner-lease";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
@@ -88,6 +84,7 @@ import {
   requestOf,
 } from "../../testing/host-mac-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
+import { agentRunnerLease } from "../coder-host/runner-lease.js";
 import { agentFailureOf } from "../coder-host/status.js";
 import { removeAccountHost } from "../hosts-procedures.js";
 import { copyCredentialsWritten } from "../repository-copies.js";
@@ -103,9 +100,9 @@ const DIGEST = `sha256:${"ab".repeat(32)}`;
 
 const READY_DIGEST = `sha256:${"cd".repeat(32)}`;
 
-const PINNED_IMAGE = `ghcr.io/reviewstage/agent-image@${DIGEST}`;
+const PINNED_IMAGE = `ghcr.io/stageinc/agent-image@${DIGEST}`;
 
-const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(64)}`;
+const PLACEHOLDER_IMAGE = `ghcr.io/stageinc/agent-image@sha256:${"0".repeat(64)}`;
 
 const SECRET = "fixture-secret-7c41e9";
 
@@ -815,8 +812,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         );
 
         const heldAt = yield* Clock.currentTimeMillis;
-        const holder = randomUUID();
-        yield* claimAgentRunnerLease(agentId, holder, new Date(heldAt), new Date(heldAt + 60_000));
+        const lease = yield* agentRunnerLease(agentId, Duration.minutes(1));
+        assert.ok(yield* lease.acquire());
         yield* macSeenNow(deviceId);
 
         const whileHeld = yield* idleCheck
@@ -827,7 +824,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           );
 
         const stateWhileHeld = mac.vms.get(ask.label);
-        yield* releaseAgentRunnerLease(agentId, holder);
+        yield* lease.release;
         const afterRelease = yield* deliveredAt(heldAt + idle);
 
         assert.deepEqual(
@@ -942,13 +939,12 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
       yield* macSeenNow(deviceId);
-      const now = yield* Clock.currentTimeMillis;
-      const holder = randomUUID();
-      yield* claimAgentRunnerLease(agentId, holder, new Date(now), new Date(now + 60_000));
+      const lease = yield* agentRunnerLease(agentId, Duration.minutes(1));
+      assert.ok(yield* lease.acquire());
       yield* checked;
       const stateWhileHeld = mac.vms.get(ask.label);
 
-      yield* releaseAgentRunnerLease(agentId, holder);
+      yield* lease.release;
       const afterRelease = yield* checked;
 
       assert.equal(stateWhileHeld, SANDBOX_VM_STATE.RUNNING);
@@ -961,30 +957,31 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
   it.effect("pauses an idle VM off its runner lease, leaving a wake standing", () =>
     Effect.gen(function* () {
-      const { api, ask, mac, answering: answered, deviceId, agentId } = yield* openHostAgent(true);
-
-      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+      const host = yield* openHostAgent(true);
+      const { api, ask, mac, deviceId, userId, agentId } = host;
+      const answering = Effect.andThen(macSeenNow(deviceId), host.answering);
 
       yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
       yield* macSeenNow(deviceId);
       mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
-      const now = yield* Clock.currentTimeMillis;
 
       const stopping = yield* Effect.forkChild(idleChecked(api, ask.label));
 
-      yield* answering;
-      yield* TestClock.adjust(DEVICE_POLL);
-      const holder = randomUUID();
-
-      const leaseFree = yield* claimAgentRunnerLease(
-        agentId,
-        holder,
-        new Date(now),
-        new Date(now + 60_000),
+      const putAwayWaiting = Effect.map(
+        sandboxRequestsWaiting(yield* deviceDb(userId, deviceId)),
+        (waiting) => waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
       );
 
-      yield* releaseAgentRunnerLease(agentId, holder);
+      while (!(yield* putAwayWaiting)) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      const lease = yield* agentRunnerLease(agentId, Duration.minutes(1));
+      const leaseFree = yield* lease.acquire();
+
+      yield* lease.release;
 
       yield* answeredUntilDone(openedOn(api, ask), answering);
       mac.silentOn.delete(SANDBOX_REQUEST_KIND.STOP);

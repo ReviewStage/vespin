@@ -68,7 +68,6 @@ import {
   ASK_GLYPH,
   AskActs,
   archivedChip,
-  type BarAction,
   type BarMenu,
   CHOICE_LIST_LOOK,
   ChoiceList,
@@ -93,6 +92,7 @@ import {
   NativeUndeliveredReply,
   OpenAskCard,
   type OptionMediaDoors,
+  optionMedia,
   SettledAskCard,
   StepList,
   SteppedBack,
@@ -240,11 +240,7 @@ export function threadAsking(
     return {
       messageId: setup.messageId,
       head: { glyph: ASK_GLYPH[INBOX_ASK.SETUP], words: setup.ask.title },
-      card: (
-        <HostedCard>
-          <SetupAskCard item={item} answer={forOther ? undefined : answer} />
-        </HostedCard>
-      ),
+      card: <SetupAskCard item={item} answer={forOther ? undefined : answer} />,
     };
 
   if (forOther) return undefined;
@@ -257,11 +253,8 @@ export function threadAsking(
   return {
     messageId: asking.message.id,
     head,
-    card: (
-      <HostedCard>
-        <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />
-      </HostedCard>
-    ),
+    card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
+    media: knownAsk(asking.ask) ? optionMedia(asking.ask, doors) : undefined,
   };
 }
 
@@ -409,6 +402,7 @@ export function answerEditHead(answering: AnswerEditing | undefined): ReactNode 
 
 interface AnsweredParts {
   readonly answered: ThreadMessage["answered"];
+  readonly answeredMedia: ThreadMessage["answeredMedia"];
   readonly stamp: ThreadMessage["stamp"];
   readonly values: ThreadMessage["values"];
 }
@@ -436,6 +430,10 @@ export function answeredParts(
           folded={answered.folded}
         />
       ),
+    answeredMedia:
+      answered === undefined || answered.folded || card.doors === undefined
+        ? undefined
+        : optionMedia(answered.ask, card.doors),
     values: answered === undefined ? message.values : undefined,
     stamp:
       stamp === undefined || answered !== undefined
@@ -512,6 +510,17 @@ export function rowMessageParts(
   });
 }
 
+export function heldAskShown(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+  readerId: string | undefined,
+  surface: ChatAskSurface,
+): InboxKnownAsk | undefined {
+  const ask = chatAskOf(rowItem(row), readerId);
+
+  return ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatSetAsideAsk(row, kept, surface);
+}
+
 export function heldChatAsk(
   row: InboxRow | undefined,
   kept: readonly InboxMessage[] | undefined,
@@ -523,7 +532,7 @@ export function heldChatAsk(
   if (row === undefined) return undefined;
   const ask = chatAskOf(rowItem(row), readerId);
   const forOther = ask?.kind === CHAT_ASK.OTHER;
-  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept, surface);
+  const shown = heldAskShown(row, kept, readerId, surface);
 
   if (shown === undefined) return undefined;
   const held = media?.(row.id);
@@ -938,12 +947,6 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
     ],
     submenus: [doors.later],
   };
-}
-
-export function threadActs(item: InboxItem, answer: ThreadAnswer): readonly BarAction[] {
-  return item.status === INBOX_STATUS.OPEN
-    ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
-    : [];
 }
 
 export function undeliveredLineOf(

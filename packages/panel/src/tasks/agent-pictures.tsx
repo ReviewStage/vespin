@@ -10,7 +10,7 @@ import {
   type AgentTranscriptMessage,
   agentAttachmentTypeOf,
 } from "@repo/features/agent-wire";
-import type { FileChip } from "@repo/features/attachment-model";
+import { type FileChip, pictureFileName } from "@repo/features/attachment-model";
 import { isPlayedType, type KeptPicture } from "@repo/features/conversation-picture-wire";
 import type { CommentHolder } from "@repo/features/link-grammar";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
@@ -45,6 +45,7 @@ import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
 import { PictureCommentHolderProvider, PictureShownByProvider } from "./media-comments-context.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface AgentPictureDoor {
@@ -131,12 +132,6 @@ export function useMessagePictureDoor(
   );
 }
 
-function viewerName(words: string, picture: KeptPicture): string {
-  const extension = picture.mediaType.slice(picture.mediaType.indexOf("/") + 1);
-
-  return `${words.replaceAll(/[/\\:]/gu, "-")}.${extension}`;
-}
-
 interface HeldFile {
   readonly file: FileChip;
   readonly id: string;
@@ -175,7 +170,7 @@ function heldFiles(
     );
 
     const file: FileChip = {
-      name: viewerName(words, picture),
+      name: pictureFileName(words, picture.mediaType),
       mediaType: picture.mediaType,
       url: state.url,
       mediaId: picture.id,
@@ -256,10 +251,13 @@ function useViewer(door: AgentPictureDoor | undefined): PictureViewer {
     | undefined
   >();
 
+  const openInThread = useOpenInThread();
+
   const open = useCallback(
-    (items: readonly ViewedPicture[], id: string, withComments = false) =>
-      setViewing({ items, id, withComments }),
-    [],
+    (items: readonly ViewedPicture[], id: string, withComments = false) => {
+      if (!openInThread(id, withComments)) setViewing({ items, id, withComments });
+    },
+    [openInThread],
   );
 
   const viewer =
@@ -896,10 +894,22 @@ export function KeptFileChips({
   const rest = chips.filter((chip) => !playsInLine(chip));
   const playedComments = useMediaCommentCounts(played.map((chip) => chip.mediaId));
 
-  useOpenOnPictureAsk(mediaIdsOf(played), (mediaId) => {
-    setCommentsAsked(true);
-    setViewing(played.findIndex((chip) => chip.mediaId === mediaId));
-  });
+  const openInThread = useOpenInThread();
+
+  const open = (index: number, withComments: boolean) => {
+    const chip = played[index];
+
+    if (openInThread(chip?.mediaId ?? chip?.url, withComments)) return;
+    setCommentsAsked(withComments);
+    setViewing(index);
+  };
+
+  useOpenOnPictureAsk(mediaIdsOf(played), (mediaId) =>
+    open(
+      played.findIndex((chip) => chip.mediaId === mediaId),
+      true,
+    ),
+  );
 
   return (
     <>
@@ -911,14 +921,8 @@ export function KeptFileChips({
           caption={undefined}
           marks={chip.marks}
           comparison={chip.comparison}
-          onOpen={() => {
-            setCommentsAsked(false);
-            setViewing(index);
-          }}
-          onOpenComments={() => {
-            setCommentsAsked(true);
-            setViewing(index);
-          }}
+          onOpen={() => open(index, false)}
+          onOpenComments={() => open(index, true)}
           openComments={playedComments[index]?.open}
           unreadComments={playedComments[index]?.unread}
         />

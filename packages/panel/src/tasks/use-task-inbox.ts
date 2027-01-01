@@ -49,6 +49,7 @@ import type { AppInboxItems } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { sentAttachments } from "@repo/host/message-chat";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { holderInboxQuery, useTransportLiveRead } from "@repo/host/react";
 import { WINDOW_READ } from "@repo/host/read-window";
 import {
   changesOn,
@@ -61,7 +62,7 @@ import {
   takeOverlay,
 } from "@repo/sync/overlay";
 import { useMinute } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
 import { Equal } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -81,7 +82,6 @@ import {
   useThreadPicksStandings,
   withoutPicks,
 } from "../composer-drafts.js";
-import { holderInboxQuery, useLiveRead } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { usePoolRows } from "../pool-rows.js";
 import { useSendQueue } from "../send-queue.js";
@@ -92,7 +92,7 @@ import { undeliveredReplies } from "./inbox-undelivered.js";
 import { pendingOf } from "./item-thread-rows.js";
 import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
-import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, useInboxItems, useRetryInboxItems } from "./use-inbox-items.js";
 
 const NOT_SENDING: ReadonlySet<string> = new Set();
 
@@ -532,24 +532,29 @@ export function useHeldTaskInbox(input: {
   const readable = (agents.heldIds?.length ?? 0) > 0 || waiting;
   const active = shown && taskId !== undefined && readable;
   const holderKey = active ? { kind: INBOX_SCOPE_KIND.TASK, id: taskId } : undefined;
-  const holder = useQuery(holderInboxQuery(holderKey));
-  const { held: holderHeld, retry: retryHolder } = useLiveRead(holderInboxQuery(holderKey));
-  const holderKept = holderHeld.standing === HELD_STANDING.KEPT;
+  const { held: holder, retry: retryHolder } = useTransportLiveRead(holderInboxQuery(holderKey));
+  const holderItems = heldValue(holder);
+  const holderKept = holder.standing === HELD_STANDING.KEPT;
   const holderId = holderKey?.id;
 
+  const retryInboxItems = useRetryInboxItems();
   const feedHolds = agentId !== undefined;
 
   const onRetry = useCallback(() => {
     if (holderId !== undefined) void retryHolder();
     else if (feedHolds) retryInboxItems();
-  }, [retryHolder, holderId, feedHolds]);
+  }, [retryHolder, retryInboxItems, holderId, feedHolds]);
 
   const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
   const fed = fedItemsOf(heldValue(feed), taskId, agentId);
-  const pushed = holder.data ?? fed;
+  const pushed = holderItems ?? fed;
   const byFeed = agentId !== undefined && shown;
-  const read = holder.isSuccess || (byFeed && standingHolds(feed.standing));
-  const failed = holder.isError || (byFeed && feed.standing === HELD_STANDING.NEVER_FAILED);
+  const read = standingHolds(holder.standing) || (byFeed && standingHolds(feed.standing));
+
+  const failed =
+    holder.standing === HELD_STANDING.NEVER_FAILED ||
+    (byFeed && feed.standing === HELD_STANDING.NEVER_FAILED);
+
   const [held, setHeld] = useState<Held>(() => fresh(taskId, agentId, pushed));
 
   if (held.taskId !== taskId || held.agentId !== agentId) setHeld(fresh(taskId, agentId, pushed));
@@ -697,7 +702,7 @@ export function useHeldTaskInbox(input: {
     return fromDevice ? [...outboxUndelivered(unsent, draftsOn), ...legacy] : legacy;
   }, [fromDevice, unsent, undeliveredAll, draftsOn]);
 
-  const whole = holderKept ? undefined : holder.data;
+  const whole = holderKept ? undefined : holderItems;
   useEffect(() => {
     if (!held.drawn || (held.taskId ?? null) !== draftsOn) return;
 

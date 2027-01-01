@@ -20,8 +20,10 @@ import {
   choiceModelId,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
+  MORE_MODELS_LABEL,
   type ModelChoiceRead,
   modelSearchRows,
+  moreModels,
   offeredModels,
   readModelChoice,
   speedsOf,
@@ -30,6 +32,7 @@ import {
   type CatalogModel,
   MODEL_SPEED,
   type ModelChoice,
+  type ModelProvider,
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
@@ -37,6 +40,7 @@ import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { useRead } from "@repo/host/react";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
@@ -47,10 +51,12 @@ import {
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
+import { PlusIcon } from "@repo/ui/icons";
+import { useDisclosure } from "@repo/ui/use-disclosure";
+import { useId, useRef, useState } from "react";
 import { useOfferedModelsQuery } from "../account-choices.js";
 import { readFailedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
-import { useLiveRead } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import {
   type AgentModeControl,
@@ -73,6 +79,8 @@ const MENU_NOTE = {
   NONE: "No models are offered right now.",
 } as const;
 
+const MORE_ROW_ID = "more-models";
+
 const FOOT_ROW = {
   EFFORT: "effort",
   CONTEXT: "context",
@@ -89,8 +97,9 @@ export function modelRows(
 ): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
 
-  return modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
+  const rows = modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
     id: model.id,
+    provider: model.provider,
     label,
     icon: <HarnessMark provider={model.provider} />,
     section: grouped ? harnessNameOf(model.provider) : undefined,
@@ -102,6 +111,38 @@ export function modelRows(
     searchOnly,
     end: modelConnectWords(model),
   }));
+
+  return [...rows, ...moreModelsRow(rows)];
+}
+
+function moreModelsRow(
+  rows: readonly (MenuRow & { readonly provider: ModelProvider })[],
+): readonly MenuRow[] {
+  const providers = moreModels(rows).map(({ provider, models }) => ({
+    id: `${MORE_ROW_ID}/${provider}`,
+    label: harnessNameOf(provider),
+    icon: <HarnessMark provider={provider} />,
+    end: String(models.length),
+    page: {
+      label: harnessNameOf(provider),
+      placeholder: MODELS_SEARCH_PROMPT,
+      rows: models.map((row) => ({ ...row, section: undefined, searchOnly: false })),
+    },
+  }));
+
+  const [first, ...others] = providers;
+
+  if (first === undefined) return [];
+
+  return [
+    {
+      id: MORE_ROW_ID,
+      label: MORE_MODELS_LABEL,
+      icon: <PlusIcon />,
+      ruled: true,
+      page: others.length === 0 ? first.page : { label: MORE_MODELS_LABEL, rows: providers },
+    },
+  ];
 }
 
 export function ModelsUnread({
@@ -111,8 +152,11 @@ export function ModelsUnread({
   children: React.ReactNode;
   onRetry: (() => void) | undefined;
 }): React.JSX.Element {
-  const { held } = useLiveRead(useOfferedModelsQuery());
-  const cause = held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined;
+  const held = useRead(useOfferedModelsQuery());
+  const [lastFailed, setLastFailed] = useState(held);
+
+  if (held.standing === HELD_STANDING.NEVER_FAILED && held !== lastFailed) setLastFailed(held);
+  const cause = lastFailed.standing === HELD_STANDING.NEVER_FAILED ? lastFailed.cause : undefined;
 
   return (
     <ErrorState failure={readFailedShown(FAILURE_SURFACE.MODELS_READ, cause)} onRetry={onRetry}>
@@ -144,6 +188,46 @@ export function settledChoice(
   if (models === undefined || choice === undefined) return undefined;
 
   return choiceAtModel(models, choice.model, choice);
+}
+
+interface DrawnModelMenu {
+  readonly id: string;
+  readonly leaving: boolean;
+  readonly ref: (element: HTMLElement | null) => void;
+  readonly onClose: () => void;
+  readonly onLeave: (left: EventTarget | null) => void;
+}
+
+export function useModelMenu<Root extends HTMLElement>() {
+  const [open, setOpen] = useState(false);
+  const { mounted, leaving, ref } = useDisclosure(open);
+  const id = useId();
+  const root = useRef<Root>(null);
+  const focusOnClose = useRef<HTMLButtonElement>(null);
+
+  const drawn: DrawnModelMenu | undefined = mounted
+    ? {
+        id,
+        leaving,
+        ref,
+        onClose: () => {
+          setOpen(false);
+          focusOnClose.current?.focus();
+        },
+        onLeave: (left) => {
+          if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
+        },
+      }
+    : undefined;
+
+  const trigger = {
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": open,
+    "aria-controls": open ? id : undefined,
+    onClick: () => setOpen(!open),
+  };
+
+  return { open, setOpen, root, focusOnClose, trigger, drawn };
 }
 
 export function ModelMenu(props: {

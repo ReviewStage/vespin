@@ -12,8 +12,8 @@ import {
 import { findRows } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentEnvironmentVariable as variable } from "../schemas/agent-environment-variable.js";
 import { user } from "../schemas/auth.js";
+import { workspaceEnvironmentVariable as variable } from "../schemas/workspace-environment-variable.js";
 import { InstantColumnSchema } from "./columns.js";
 import { SHARED_MANAGER } from "./manager-member-store.js";
 import {
@@ -77,10 +77,13 @@ const findListed = findRows({
 
 const lockManager = SqlSchema.findOneOption({
   Request: ManagerKeySchema,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ organizationId: Schema.String }),
   execute: ({ db, managerId }) =>
     db
-      .selectAgents({ id: agentTable.id }, and(eq(agentTable.id, managerId), SHARED_MANAGER))
+      .selectAgents(
+        { organizationId: agentTable.organizationId },
+        and(eq(agentTable.id, managerId), SHARED_MANAGER),
+      )
       .for("update"),
 });
 
@@ -112,6 +115,7 @@ const findStamps = SqlSchema.findAll({
 
 const upsertRow = SqlSchema.void({
   Request: Schema.Struct({
+    organizationId: Schema.String,
     agentId: Schema.String,
     ...SealedRowSchema.fields,
     by: Schema.String,
@@ -123,7 +127,7 @@ const upsertRow = SqlSchema.void({
         .insert(variable)
         .values({ ...row, createdBy: by, createdAt: now, updatedAt: now })
         .onConflictDoUpdate({
-          target: [variable.agentId, variable.name],
+          target: [variable.organizationId, variable.agentId, variable.name],
           set: {
             keyVersion: row.keyVersion,
             sealedDataKey: row.sealedDataKey,
@@ -147,12 +151,14 @@ const deleteRow = SqlSchema.void({
 function asMember(
   db: MemberDatabase,
   managerId: string,
-  write: EnvironmentEffect<void>,
+  write: (organizationId: string) => EnvironmentEffect<void>,
 ): EnvironmentEffect<boolean> {
   return inTransaction(
     Effect.gen(function* () {
-      if (Option.isNone(yield* lockManager({ db, managerId }))) return false;
-      yield* write;
+      const manager = yield* lockManager({ db, managerId });
+
+      if (Option.isNone(manager)) return false;
+      yield* write(manager.value.organizationId);
 
       return true;
     }),
@@ -173,13 +179,19 @@ export function setAgentVariables(
   secret: boolean,
   now: Date,
 ): EnvironmentEffect<boolean> {
-  return asMember(
-    db,
-    managerId,
+  return asMember(db, managerId, (organizationId) =>
     Effect.forEach(
       variables,
       ({ name, sealed }) =>
-        upsertRow({ agentId: managerId, name, ...sealed, secret, by: db.userId, now }),
+        upsertRow({
+          organizationId,
+          agentId: managerId,
+          name,
+          ...sealed,
+          secret,
+          by: db.userId,
+          now,
+        }),
       { discard: true },
     ),
   );
@@ -190,7 +202,7 @@ export function removeAgentVariable(
   managerId: string,
   name: string,
 ): EnvironmentEffect<boolean> {
-  return asMember(db, managerId, deleteRow({ managerId, name }));
+  return asMember(db, managerId, () => deleteRow({ managerId, name }));
 }
 
 export function agentVariableStamps(

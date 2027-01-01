@@ -15,26 +15,32 @@ import {
 import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import { UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Exit, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../../read-state-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
-import { agentPin } from "../../schemas/agent-pin.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
+import { follower } from "../../schemas/follower.js";
 import { githubPersonalToken } from "../../schemas/github-personal-token.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
+import { userPin } from "../../schemas/user-pin.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
+  type ConversationDelegation,
+  FOLLOWER_TARGET,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
@@ -74,6 +80,9 @@ import {
   ARCHIVED_AGENTS,
   archiveAgentCommitted,
   createAgent,
+  delegationStartsOf,
+  delegationsOf,
+  delegationTitlesOf,
   deleteAgent,
   listPublishedAgentsById,
   listVisibleAgentsByIdPrefix,
@@ -86,6 +95,7 @@ import {
   readAgentHeaderOfConversation,
   readAgentOfConversation,
   readAgentRouting,
+  readDelegation,
   readMessageableAgent,
   readNativeHanded,
   readRunnerTokenConversation,
@@ -99,6 +109,7 @@ import {
   taskNamesOf,
   updateAgentBranch,
   updateAgentTargetDevice,
+  updateManagerBackgroundCommitted,
   updateManagerInstructionsCommitted,
   updateManagerPersonalNameCommitted,
 } from "../agent-store.js";
@@ -113,12 +124,16 @@ import { registerDevice } from "../device-store.js";
 import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repository-reads.js";
 import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
+import { markTargetUnread, readReadState } from "../read-state.js";
+import { readTaskCounts } from "../task-counts.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
 import { endVoiceCall, insertVoiceCall, listStandingVoiceCalls } from "../voice-calls.js";
 import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
+const WASH: ManagerBackground = { kind: MANAGER_BACKGROUND_KIND.WASH };
+const AURORA: ManagerBackground = { kind: MANAGER_BACKGROUND_KIND.AURORA };
 
 it.layer(getTestDB())(
   "an agent and its conversation, which no account outside its reach reads or writes",
@@ -367,6 +382,91 @@ it.layer(getTestDB())(
               );
               assert.deepEqual(yield* read(starter, manager.id), Option.some("Ada"));
               assert.deepEqual(yield* read(starter, chief.id), Option.some("Grace"));
+              assert.deepEqual(yield* read(starter, coder.agentId), Option.some(null));
+              assert.deepEqual(yield* read(outsider, manager.id), Option.none());
+              assert.deepEqual(yield* read(teammate, chief.id), Option.none());
+            }),
+        );
+      });
+
+      describe("a manager's background", () => {
+        it.effect("starts unset, is kept, clears on null, and reads an unknown kind as none", () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const manager = yield* openManagerAgent(owner);
+            const db = yield* memberDb(owner);
+
+            const read = Effect.map(
+              readAgent(owner, manager.id),
+              (agent) => Option.getOrThrow(agent).background,
+            );
+
+            const kept = (background: ManagerBackground | null) =>
+              Effect.andThen(
+                updateManagerBackgroundCommitted({ db, agentId: manager.id, background }),
+                read,
+              );
+
+            assert.equal(manager.background, null);
+            assert.deepEqual(yield* kept(WASH), WASH);
+            assert.deepEqual(yield* kept(AURORA), AURORA);
+            assert.equal(yield* kept(null), null);
+
+            yield* Database.use((database) =>
+              database
+                .update(agentTable)
+                .set({ background: sql`'{"kind":"later"}'::jsonb` })
+                .where(eq(agentTable.id, manager.id)),
+            );
+            assert.equal(yield* read, null);
+          }),
+        );
+
+        it.effect(
+          "a teammate changes a manager's, while an account outside the workspace neither reads nor changes it, a teammate never another member's Chief of Staff's, and a coding agent takes none",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(starter, workspace);
+              const chief = yield* openChiefOfStaff(starter, workspace);
+              const coder = yield* workspaceAgent(starter, workspace);
+
+              const wrote = (
+                userId: string,
+                agentId: string,
+                background: ManagerBackground | null,
+              ) =>
+                Effect.map(
+                  Effect.flatMap(memberDb(userId), (db) =>
+                    updateManagerBackgroundCommitted({ db, agentId, background }),
+                  ),
+                  Option.isSome,
+                );
+
+              const read = (userId: string, agentId: string) =>
+                Effect.map(
+                  readAgent(userId, agentId),
+                  Option.map((agent) => agent.background),
+                );
+
+              assert.deepEqual(
+                [
+                  yield* wrote(teammate, manager.id, WASH),
+                  yield* wrote(starter, chief.id, AURORA),
+                  yield* wrote(outsider, manager.id, AURORA),
+                  yield* wrote(outsider, manager.id, null),
+                  yield* wrote(teammate, chief.id, WASH),
+                  yield* wrote(starter, coder.agentId, WASH),
+                ],
+                [true, true, false, false, false, false],
+              );
+              assert.deepEqual(yield* read(starter, manager.id), Option.some(WASH));
+              assert.deepEqual(yield* read(starter, chief.id), Option.some(AURORA));
               assert.deepEqual(yield* read(starter, coder.agentId), Option.some(null));
               assert.deepEqual(yield* read(outsider, manager.id), Option.none());
               assert.deepEqual(yield* read(teammate, chief.id), Option.none());
@@ -951,6 +1051,168 @@ it.layer(getTestDB())(
             }),
         );
       });
+      describe("the coding-agent store's workers an agent delegated to", () => {
+        const DELEGATION = { model: "anthropic/claude-opus-5.5", effort: "high" };
+        const createdAt = new Date("2026-10-04T12:00:00.000Z");
+
+        const openAgent = Effect.gen(function* () {
+          const userId = yield* openAccount;
+          const workspace = yield* openWorkspace(userId);
+
+          const { id: taskId } = yield* createTask(userId, {
+            organizationId: workspace,
+            name: "Flaky tests",
+          });
+
+          const id = yield* openTaskAgent(userId, workspace, taskId);
+          const { conversationId } = Option.getOrThrow(yield* readAgent(userId, id));
+
+          return { userId, conversationId };
+        });
+
+        const openWorker = (
+          parent: ConversationTarget,
+          row: Partial<typeof conversations.$inferInsert> = {},
+        ) =>
+          Effect.gen(function* () {
+            const id = randomUUID();
+            const db = yield* Database;
+            yield* db.insert(conversations).values({
+              id,
+              userId: parent.userId,
+              kind: CONVERSATION_KIND.CHILD,
+              parentConversationId: parent.conversationId,
+              title: "Run the tests",
+              createdAt,
+              ...row,
+            });
+
+            return id;
+          });
+
+        const readsOf = (parent: ConversationTarget, child: string) =>
+          Effect.all({
+            one: readDelegation(parent, child),
+            starts: delegationStartsOf(parent, [child]),
+            all: delegationsOf(parent),
+            titles: delegationTitlesOf(parent),
+          });
+
+        const NOTHING = { one: Option.none(), starts: new Map(), all: [], titles: [] };
+
+        it.effect(
+          "are read under their own agent alone, never by an account of another workspace or under its agent",
+          () =>
+            Effect.gen(function* () {
+              const own = yield* openAgent;
+              const other = yield* openAgent;
+
+              const child = yield* openWorker(own, {
+                delegation: { callId: "call-8", ...DELEGATION },
+              });
+
+              assert.deepEqual(yield* readsOf(own, child), {
+                one: Option.some({ ...DELEGATION, createdAt }),
+                starts: new Map([[child, createdAt]]),
+                all: [{ callId: "call-8", childConversationId: child, ...DELEGATION, createdAt }],
+                titles: [{ callId: "call-8", title: "Run the tests" }],
+              });
+              assert.deepEqual(yield* readsOf(other, child), NOTHING);
+              assert.deepEqual(yield* readsOf({ ...own, userId: other.userId }, child), NOTHING);
+              assert.deepEqual(
+                yield* readsOf({ ...other, conversationId: own.conversationId }, child),
+                NOTHING,
+              );
+            }),
+        );
+
+        it.effect(
+          "are listed by call only where one is kept, and a child no agent delegated is none",
+          () =>
+            Effect.gen(function* () {
+              const own = yield* openAgent;
+
+              const callless = yield* openWorker(own, {
+                delegation: { callId: null, ...DELEGATION },
+              });
+
+              const undelegated = yield* openWorker(own);
+
+              assert.deepEqual(yield* readsOf(own, callless), {
+                ...NOTHING,
+                one: Option.some({ ...DELEGATION, createdAt }),
+                starts: new Map([[callless, createdAt]]),
+              });
+              assert.deepEqual(yield* readsOf(own, undelegated), NOTHING);
+            }),
+        );
+
+        it.effect("fail to read where the stored delegation is not one", () =>
+          Effect.gen(function* () {
+            const own = yield* openAgent;
+            const child = yield* openWorker(own);
+            yield* Database.use((db) =>
+              db
+                .update(conversations)
+                .set({ delegation: sql`'{"callId": "call-8", "model": "m"}'::jsonb` })
+                .where(eq(conversations.id, child)),
+            );
+
+            const one = yield* Effect.result(readDelegation(own, child));
+            const all = yield* Effect.result(delegationsOf(own));
+
+            assert.deepEqual([Result.isFailure(one), Result.isFailure(all)], [true, true]);
+          }),
+        );
+
+        it.effect(
+          "are backfilled from agent_delegation, leaving one already moved as it stands on every run",
+          () =>
+            Effect.gen(function* () {
+              const client = yield* SqlClient.SqlClient;
+              const own = yield* openAgent;
+              const kept = { callId: "call-kept", model: "kept", effort: "low" };
+              const called = yield* openWorker(own);
+              const callless = yield* openWorker(own);
+              const moved = yield* openWorker(own, { delegation: kept });
+              const undelegated = yield* openWorker(own);
+
+              yield* client`
+                insert into agent_delegation (child_conversation_id, call_id, model, effort)
+                values (${called}, 'call-8', 'm', 'high'), (${callless}, null, 'm', 'high'),
+                  (${moved}, 'call-9', 'm', 'high')
+              `;
+
+              const statements = yield* migrationStatements(
+                "20261231183647_conversation_delegation",
+              );
+
+              const backfill = statements.filter((statement) => statement.startsWith("UPDATE"));
+              assert.equal(backfill.length, 1);
+
+              for (const _run of ["first", "second"]) {
+                yield* Effect.forEach(backfill, (statement) => client.unsafe(statement));
+
+                const rows = yield* Database.use((db) =>
+                  db
+                    .select({ id: conversations.id, delegation: conversations.delegation })
+                    .from(conversations)
+                    .where(eq(conversations.parentConversationId, own.conversationId)),
+                );
+
+                assert.deepEqual(
+                  new Map(rows.map((row) => [row.id, row.delegation])),
+                  new Map<string, ConversationDelegation | null>([
+                    [called, { callId: "call-8", model: "m", effort: "high" }],
+                    [callless, { callId: null, model: "m", effort: "high" }],
+                    [moved, kept],
+                    [undelegated, null],
+                  ]),
+                );
+              }
+            }),
+        );
+      });
       describe("the coding-agent store's delete of an agent", () => {
         it.effect(
           "a teammate's delete takes the agent and its pins, and stamps its conversation deleted; one that no longer stands stopped refuses with nothing written",
@@ -985,9 +1247,9 @@ it.layer(getTestDB())(
               const db = yield* Database;
 
               const pins = yield* db
-                .select({ userId: agentPin.userId })
-                .from(agentPin)
-                .where(eq(agentPin.agentId, agentId));
+                .select({ userId: userPin.userId })
+                .from(userPin)
+                .where(eq(userPin.targetId, agentId));
 
               const left = yield* db
                 .select({ id: conversations.id })
@@ -1513,6 +1775,11 @@ it.layer(getTestDB())(
           assert.ok(taskId !== null);
           assert.equal((yield* readTaskPullRequests(yield* memberDb(dean), taskId)).length, 1);
           assert.deepEqual(yield* readTaskPullRequests(yield* memberDb(outsider), taskId), []);
+          assert.deepEqual((yield* readTaskCounts(yield* memberDb(dean), [taskId])).get(taskId), {
+            openPrCount: 1,
+            activeAgentCount: 0,
+          });
+          assert.equal((yield* readTaskCounts(yield* memberDb(outsider), [taskId])).size, 0);
           assert.deepEqual(yield* statesOf(dean, agentId), [[41, PULL_REQUEST_STATE.OPEN]]);
         }),
       );
@@ -1894,6 +2161,11 @@ it.layer(getTestDB())(
 
             const ofAgent = eq(agentTable.id, call.agentId);
             yield* db.update(agentTable).set({ descriptionSnapshot: null }).where(ofAgent);
+            yield* db.insert(follower).values({
+              targetKind: FOLLOWER_TARGET.AGENT,
+              targetId: call.agentId,
+              userId: callerId,
+            });
 
             const endedAt = (now: Date) =>
               Effect.gen(function* () {
@@ -1914,6 +2186,48 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* endedAt(STARTED_AT), [{ id: call.agentId }]);
             assert.deepEqual(yield* endedAt(LEASE_UNTIL), []);
+            assert.deepEqual(
+              yield* db.select().from(follower).where(eq(follower.targetId, call.agentId)),
+              [],
+            );
+          }),
+      );
+
+      it.effect(
+        "a blank task cleared away with its call takes every reader's mark, and one that stays keeps them",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const reader = yield* memberDb(yield* openAccount);
+
+            const markLeft = (name: string) =>
+              Effect.gen(function* () {
+                const { callerId, call } = yield* openCall;
+                const ofAgent = eq(agentTable.id, call.agentId);
+
+                const [agent] = yield* db
+                  .update(agentTable)
+                  .set({ descriptionSnapshot: null })
+                  .where(ofAgent)
+                  .returning({ taskId: agentTable.taskId });
+
+                const id = agent?.taskId ?? assert.fail("the call's agent is on no task");
+                yield* db.update(task).set({ name }).where(eq(task.id, id));
+                const target = { kind: READ_STATE_TARGET.TASK, id };
+                yield* markTargetUnread(reader, target);
+                yield* endVoiceCall(callerId, call.id);
+
+                const standing = yield* db.select().from(task).where(eq(task.id, id));
+                const { markedUnread } = yield* readReadState(reader, target);
+
+                return { tasks: standing.length, markedUnread };
+              });
+
+            assert.deepEqual(yield* markLeft(UNTITLED_TASK_NAME), {
+              tasks: 0,
+              markedUnread: false,
+            });
+            assert.deepEqual(yield* markLeft("Invitations"), { tasks: 1, markedUnread: true });
           }),
       );
     });

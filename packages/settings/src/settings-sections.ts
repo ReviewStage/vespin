@@ -16,11 +16,7 @@ import {
   type SettingsSubPage,
   type SettingsView,
 } from "@repo/settings/settings-views";
-import {
-  CHAPTERS_GROUP_TITLE,
-  FILES_CHANGED_GROUP_TITLE,
-  WRITING_GROUP_TITLE,
-} from "@repo/settings/shortcuts";
+import { FILES_CHANGED_GROUP_TITLE, WRITING_GROUP_TITLE } from "@repo/settings/shortcuts";
 
 export interface SettingsSearchEntry {
   id: string;
@@ -140,7 +136,6 @@ export const SECTION = {
   AGENT_PREFERENCES: "agent-preferences",
   PROVIDERS: "providers",
   WORKSPACE_API_KEYS: "workspace-api-keys",
-  VOICE: "voice",
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
@@ -151,7 +146,6 @@ export const SECTION = {
   SHORTCUTS_GROUP: "shortcuts-group",
   SHORTCUTS_WRITING: "shortcuts-writing",
   SHORTCUTS_FILES_CHANGED: "shortcuts-files-changed",
-  SHORTCUTS_CHAPTERS: "shortcuts-chapters",
 } as const;
 
 export type SettingsSectionKey = (typeof SECTION)[keyof typeof SECTION];
@@ -343,11 +337,6 @@ export const SETTINGS_SECTIONS = {
       "workspace api key keys shared team provider providers anthropic openai cursor google gateway base url",
     drawn: teamWorkspaceShown,
   },
-  [SECTION.VOICE]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-    head: "Voice",
-  },
   [SECTION.PERMISSIONS]: {
     found: SECTION_FOUND.PAGE,
     head: "Permissions",
@@ -448,11 +437,6 @@ export const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SHORTCUTS,
     head: FILES_CHANGED_GROUP_TITLE,
-  },
-  [SECTION.SHORTCUTS_CHAPTERS]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SHORTCUTS,
-    head: CHAPTERS_GROUP_TITLE,
   },
 } as const satisfies Record<SettingsSectionKey, SectionDeclaration>;
 

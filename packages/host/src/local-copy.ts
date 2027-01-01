@@ -24,11 +24,12 @@ import {
   keepsKind,
   type LocalDatabaseFailed,
 } from "./local-database.js";
-import type {
-  LocalDrafts,
-  LocalQueueReadFailed,
-  LocalQueues,
-  LocalRefused,
+import {
+  type LocalDrafts,
+  type LocalQueueReadFailed,
+  type LocalQueues,
+  type LocalRefused,
+  resumedInTrace,
 } from "./local-queues.js";
 
 export type { LocalQueues } from "./local-queues.js";
@@ -94,6 +95,7 @@ export interface LocalStoreBackendSeam extends ReplicaStorage<LocalStoreFailure>
   ) => Effect.Effect<LocalStoreOpened, LocalDatabaseFailed, Scope.Scope>;
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
   readonly keepsInbox: KeepsInbox;
+  readonly keepsOnDisk: Effect.Effect<boolean>;
 }
 
 export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalStoreBackendSeam>()(
@@ -119,7 +121,11 @@ interface Opened {
 }
 
 function reported(kind: string, failure: LocalStoreFailure): Effect.Effect<void> {
-  return reportUnexpected(kind, { failure: failure._tag, cause: failureKind(failure.cause) });
+  return reportUnexpected(
+    kind,
+    { failure: failure._tag, cause: failureKind(failure.cause) },
+    failure.cause,
+  );
 }
 
 const keptOpened = (
@@ -195,7 +201,7 @@ export const queuedWritesKept = (
   );
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
-  const { keepsInbox } = backend;
+  const { keepsInbox, keepsOnDisk } = backend;
   let opened: Opened | undefined;
   let unopenedWords = keptWordsInMemory();
   let account: string | undefined;
@@ -238,6 +244,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
       replaced: (entry: QueuedEntry) => opened?.outbox?.replaced(entry) ?? Effect.void,
+      resumed: resumedInTrace,
     },
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,
@@ -338,7 +345,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
           drafts: queues?.drafts,
           held: store.success.held,
           collections: undefined,
-          words: keptWordsOnceOpen(wordsOpening),
+          words: keptWordsOnceOpen(() => wordsOpening),
           settled: Deferred.await(settling),
           unparked: Effect.void,
           scope,
@@ -405,6 +412,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     store,
     open,
     keepsInbox,
+    keepsOnDisk,
     words,
     held,
     drafts,

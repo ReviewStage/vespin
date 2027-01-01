@@ -1,6 +1,4 @@
-import type { Agent } from "@repo/database/models/agent-store";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { managerFacePictureUrl } from "./manager-face-picture-app.js";
 
 function nameKey(name: string): string {
   return name.trim().toLowerCase().split(/\s+/u).join(" ");
@@ -25,12 +23,4 @@ export function slackShownName(
   if (!taken.has(nameKey(bounded))) return bounded;
 
   return `${title.slice(0, maxChars - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
-}
-
-export function managerFaceUrl(agent: Agent, origin: string | undefined): string | undefined {
-  const face = agent.face ?? undefined;
-
-  if (origin === undefined || face === undefined) return undefined;
-
-  return managerFacePictureUrl(origin, face);
 }

@@ -22,7 +22,7 @@ tags: [account]
 - takeScreenshot: setup-survey
 - tapOn: "Skip"
 - waitForAnimationToEnd
-- assertVisible: "Connect a provider"
+- assertVisible: "Connect agents"
 - assertVisible: "Claude"
 - assertVisible: "Codex"
 - assertVisible: "Gemini"
@@ -31,9 +31,9 @@ tags: [account]
 - takeScreenshot: setup-agent
 - tapOn: "Gemini"
 - waitForAnimationToEnd
-- assertVisible: "Add API key"
+- assertVisible: "Add plan or key"
 - takeScreenshot: setup-provider-gemini
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- assertVisible: "Connect a provider"
+- assertVisible: "Connect agents"

@@ -198,9 +198,7 @@ function RoleTile({
       <CardPress aria-pressed={picked} label={name} disabled={disabled} onPress={() => onPick()}>
         <span className="flex flex-col gap-ui-8">
           <span className="flex items-start justify-between">
-            <span className="inline-flex size-ui-32 [&>.ui-manager-face]:size-full">
-              <ManagerFace face={face} size={MANAGER_FACE_SIZE.HEADER} />
-            </span>
+            <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />
             <span
               className={`flex size-ui-16 items-center justify-center rounded-choice-box border border-solid ${
                 picked

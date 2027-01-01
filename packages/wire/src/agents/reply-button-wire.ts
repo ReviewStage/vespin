@@ -25,8 +25,6 @@ const sendActionSchema = EffectSchema.Struct({
 
 const replyButtonActionSchema = EffectSchema.Union([startActionSchema, sendActionSchema]);
 
-export type ReplyButtonAction = typeof replyButtonActionSchema.Type;
-
 export const replyButtonSentSchema = EffectSchema.Struct({
   words: agentStartRequestFields.note.schema,
   attachments: agentStartRequestFields.attachments,

@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
-import { access, mkdir, readdir, rm } from "node:fs/promises";
+import { access, appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { accountDatabaseOf, accountStoreOver } from "@repo/host/account-store";
 import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
-import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
+import {
+  KEEPS_INBOX,
+  type LocalQueues,
+  LocalStoreBackend,
+  type LocalStoreBackendSeam,
+} from "@repo/host/effect";
+import {
+  HELD_KEPT_CHARACTERS,
+  HELD_KEPT_CHARACTERS_A_SWEEP,
+  HELD_KEPT_CHARACTERS_EACH,
+} from "@repo/host/held-kept";
 import {
   keptCollectionsOver,
   keptSqliteStore,
@@ -24,12 +34,13 @@ import {
   type TabLocks,
   usableOpfsDisk,
   webLocalStore,
+  webStoreLayer,
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
-import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
+import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { IDBDatabase, IDBFactory, IDBIndex, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
 import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
@@ -49,6 +60,7 @@ const RENAME: QueuedEntry = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const answer = (change: Partial<KeptAnswer>): KeptAnswer => ({
@@ -210,11 +222,17 @@ const folderIn = (folder: string) => ({
     rm(join(folder, entry), options).catch((failure: NodeJS.ErrnoException) => {
       throw failure.code === "ENOENT" ? new DOMException(entry, "NotFoundError") : failure;
     }),
-  getFileHandle: (entry: string) =>
-    access(join(folder, entry)).then(
-      () => ({ kind: "file" }),
-      () => Promise.reject(new DOMException(entry, "NotFoundError")),
-    ),
+  getFileHandle: async (entry: string, { create }: { readonly create: boolean }) => {
+    const file = join(folder, entry);
+
+    if (create) await appendFile(file, "");
+    else
+      await access(file).catch(() => {
+        throw new DOMException(entry, "NotFoundError");
+      });
+
+    return { kind: "file" };
+  },
   getDirectoryHandle: (name: string) => directoryIn(join(folder, name)),
 });
 
@@ -365,6 +383,42 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+it.effect("closes the words store with the account when nothing was searched", () =>
+  Effect.gen(function* () {
+    const onDisk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+    let live = 0;
+
+    const disk: CollectionsDisk = {
+      ...onDisk,
+      words: async (path) => {
+        const words = await onDisk.words?.(path);
+        assert.ok(words !== undefined);
+        live += 1;
+
+        return {
+          ...words,
+          close: async () => {
+            live -= 1;
+            await words.close();
+          },
+        };
+      },
+    };
+
+    const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
+
+    const whileOpen = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* (yield* store.open(ACCOUNT)).collections;
+
+        return live;
+      }),
+    );
+
+    assert.deepEqual({ whileOpen, afterClose: live }, { whileOpen: 1, afterClose: 0 });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
 it.effect(
   "keeps a tab's words in memory when their store never opens, and still forgets the account at a sign-out",
   () =>
@@ -482,6 +536,40 @@ it.effect("deletes every other account's store as an account signs in, and keeps
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
     assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
   }),
+);
+
+it.effect(
+  "reopens an account's stores beside each other, writing nothing where nothing changed",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const first = yield* tabOpened(on);
+      yield* (yield* queuesOf(first)).outbox.added(RENAME);
+      yield* first.close;
+
+      const heldName = `vespin.local:${ACCOUNT}:held`;
+      const holding = on.databases.open(heldName);
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(holding.readyState, "done")));
+      on.databases.deleteDatabase(heldName);
+
+      const opens = vi.spyOn(on.databases, "open");
+      const transactions = vi.spyOn(IDBDatabase.prototype, "transaction");
+      const opening = yield* Effect.forkChild(tabOpened(on), { startImmediately: true });
+
+      yield* Effect.promise(() =>
+        vi.waitFor(() =>
+          assert.deepEqual(opens.mock.calls.map(([name]) => name).toSorted(), [
+            `vespin.local:${ACCOUNT}`,
+            heldName,
+            `vespin.local:${ACCOUNT}:queues`,
+          ]),
+        ),
+      ).pipe(Effect.ensuring(Effect.sync(() => holding.result.close())));
+
+      const reopened = yield* Fiber.join(opening);
+      assert.deepEqual([...new Set(transactions.mock.calls.map(([, mode]) => mode))], ["readonly"]);
+      assert.deepEqual(yield* restored(reopened), [RENAME]);
+    }),
 );
 
 it.effect(
@@ -635,23 +723,76 @@ it.effect(
     }),
 );
 
+const heldRoom = (on: Browser) =>
+  Effect.promise(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const opening = on.databases.open(`vespin.local:${ACCOUNT}:held`);
+
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const all = database.transaction(["heldRead"]).objectStore("heldRead").getAll();
+
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            database.close();
+            resolve(all.result.reduce((total, { size }) => total + size, 0));
+          };
+        };
+      }),
+  );
+
+it.effect("stays within the held reads' room without sizing every kept answer at each write", () =>
+  Effect.gen(function* () {
+    const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
+    const on = browser();
+    const { held } = yield* tabOpened(on);
+    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+
+    for (let key = 0; key < writes; key += 1) {
+      yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
+      const room = yield* heldRoom(on);
+      assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
+    }
+
+    assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
+    assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
+
+    const scans = cursors.mock.calls.filter(
+      ([range, direction]) => range === null && direction !== "prev",
+    ).length;
+
+    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
+  }),
+);
+
 it.effect(
   "keeps the rows an older build kept at older shapes, letting go of those that no longer read",
   () =>
     Effect.gen(function* () {
       const on = browser();
-      const pins = { read: "sidebar.pins", kind: "repositoryPin", workspace: undefined } as const;
-      const pin = { repository: "acme/widgets", pinnedAt: 1 };
+
+      const former = {
+        read: "workspaceFormer",
+        kind: "workspaceFormer",
+        workspace: undefined,
+      } as const;
+
+      const member = { userId: "user-1", name: "Dana", image: null };
 
       const older = yield* tabOpened(on);
       yield* older.answered({
-        ...pins,
+        ...former,
         upserted: [
-          { key: pin.repository, row: pin },
+          { key: member.userId, row: member },
           { key: "gone/shape", row: {} },
         ],
         deleted: [],
-        held: { every: [pin.repository, "gone/shape"] },
+        held: { every: [member.userId, "gone/shape"] },
         cursor: { syncId: "s1" },
       });
       yield* older.close;
@@ -661,7 +802,7 @@ it.effect(
       });
 
       const later = yield* tabOpened(on);
-      assert.deepEqual(yield* later.loadedOf(pins), { rows: [pin], cursor: undefined });
+      assert.deepEqual(yield* later.loadedOf(former), { rows: [member], cursor: undefined });
     }),
 );
 
@@ -729,6 +870,33 @@ it.effect("keeps the inbox whole in memory at once where the browser refuses OPF
       { disk, keepsInbox: store.keepsInbox },
       { disk: undefined, keepsInbox: KEEPS_INBOX.NEVER },
     );
+  }),
+);
+
+it.effect("stands the store before OPFS answers, and learns of a refusal at the first open", () =>
+  Effect.gen(function* () {
+    const { databases, keyRange, locks } = browser();
+    const directory = Promise.withResolvers<never>();
+    let answered = false;
+
+    vi.stubGlobal("indexedDB", databases);
+    vi.stubGlobal("IDBKeyRange", keyRange);
+    vi.stubGlobal("navigator", { locks, storage: { getDirectory: () => directory.promise } });
+
+    const built = yield* Layer.build(webStoreLayer(memoryOf().memory));
+    const backend = Context.getUnsafe(built, LocalStoreBackend);
+
+    const onDisk = yield* Effect.forkChild(
+      Effect.tap(backend.keepsOnDisk, () => Effect.sync(() => assert.ok(answered))),
+      { startImmediately: true },
+    );
+
+    answered = true;
+    directory.reject(new DOMException("private window", "SecurityError"));
+
+    assert.equal(yield* Fiber.join(onDisk), false);
+    const opened = yield* backend.open(ACCOUNT);
+    assert.equal(yield* opened.collections, undefined);
   }),
 );
 
@@ -984,6 +1152,55 @@ it.effect("moves a tab's stores into one database and back, losing and repeating
     assert.deepEqual(yield* inTab(false, () => Effect.void), back);
     yield* inTab(false, ({ outbox }) => outbox.removed({ ...RENAME, key: "key-2" }));
     assert.deepEqual(yield* inTab(true, () => Effect.void), { ...back, outbox: ["key-3"] });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("opens the tab's own stores again only after a launch the one database failed", () =>
+  Effect.gen(function* () {
+    const { memory } = memoryOf();
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const on = browser();
+    const open = vi.spyOn(on.databases, "open");
+    const refused = () => Promise.reject(new Error("the file would not open"));
+
+    const launch = (watch: RawWatch, added?: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          open.mockClear();
+
+          const opened = yield* webLocalStore({
+            ...on,
+            kept: KEPT_WITH_INBOX,
+            disk: earlyDisk(rawDiskIn(directory, watch), memory, FREE),
+            accountDatabase: true,
+          }).open(ACCOUNT);
+
+          if (added !== undefined)
+            yield* (yield* queuesOf(opened)).outbox.added({ ...RENAME, key: added });
+
+          return { outbox: (yield* queuesKept(opened)).outbox, opens: open.mock.calls.length };
+        }),
+      );
+
+    yield* launch({}, "key-1");
+    assert.deepEqual(yield* launch({}), { outbox: ["key-1"], opens: 0 });
+
+    yield* launch({ held: refused }, "key-2");
+    const marker = join(directory, "vc", ACCOUNT, "a.tab-queues-used");
+    yield* Effect.promise(async () => {
+      await rm(marker);
+      await mkdir(join(marker, "undeletable"), { recursive: true });
+    });
+    assert.deepEqual((yield* launch({})).outbox, ["key-1", "key-2"]);
+
+    yield* Effect.promise(async () => {
+      await rm(marker, { recursive: true });
+      await appendFile(marker, "");
+    });
+    const after = yield* launch({});
+    assert.deepEqual(after.outbox, ["key-1", "key-2"]);
+    assert.ok(after.opens > 0);
+    assert.deepEqual(yield* launch({}), { ...after, opens: 0 });
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 

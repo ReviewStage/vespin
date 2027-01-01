@@ -40,6 +40,7 @@ import {
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -59,6 +60,7 @@ import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
+import { MANAGER_SETTINGS_FOCUS } from "../agents/manager-menu.js";
 import {
   ModelPlanSection,
   menuModelOptions,
@@ -92,7 +94,7 @@ import { useWorkspaceMark } from "../workspace-switcher.js";
 import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
 const WORDS = {
-  NEW_MANAGER: "New Manager",
+  NEW_MANAGER: "New manager",
   SETTINGS: "Manager settings",
   TITLE: "Title",
   TITLE_PLACEHOLDER: "Release captain",
@@ -290,7 +292,7 @@ function AccessSection({
           onPress={held.retry}
         />
       ) : (
-        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} ground={ROW_GROUND.RAISED} />
       )}
     </ListSection>
   );
@@ -570,7 +572,8 @@ function UsageSection({
 
 export function ManagerSettingsScreen() {
   const connect = useOpenPlansAndKeys();
-  const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
+  const { agent: agentId = "", focus } = useLocalSearchParams<{ agent: string; focus?: string }>();
+  const toInstructions = focus === MANAGER_SETTINGS_FOCUS.INSTRUCTIONS;
   const leave = useCloseSheet();
   const read = useShownAgentRead(agentId);
   const { standing, retry } = read;
@@ -616,7 +619,13 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm>
+        <SettingsForm
+          opensOn={
+            toInstructions
+              ? { row: INSTRUCTIONS_FIELD_ID, ready: agent !== undefined && kept !== undefined }
+              : undefined
+          }
+        >
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (
@@ -658,14 +667,14 @@ export function ManagerSettingsScreen() {
                   model={model.model}
                   paying={model.paying}
                   onModel={model.pickModel}
-                  disabled={!settled}
+                  disabled={!settled || model.loading}
                 />
                 <MenuPickRow
                   label={WORDS.EFFORT}
                   options={model.efforts}
                   picked={model.effort}
                   onPick={model.pickEffort}
-                  disabled={!settled}
+                  disabled={!settled || model.loading}
                 />
               </ListSection>
               <ModelPlanSection paying={model.paying} models={model.models} onConnect={connect} />
@@ -691,6 +700,8 @@ export function ManagerSettingsScreen() {
                     words={instructing}
                     onWords={setInstructing}
                     maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                    autoFocus={toInstructions}
+                    rowId={INSTRUCTIONS_FIELD_ID}
                     testId={INSTRUCTIONS_FIELD_ID}
                   />
                 ) : instructions.failed ? (

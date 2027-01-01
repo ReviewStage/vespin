@@ -9,7 +9,6 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { Config, Effect, Layer, Option, type Redacted, Result } from "effect";
 import { HttpClient } from "effect/http";
-import { HostedEnvironment } from "../environment.js";
 import { IntegrationConnect } from "../integrations/integration-connect.js";
 import { SlackApp } from "./slack-app.js";
 import {
@@ -21,7 +20,6 @@ import {
 } from "./slack-bot-contract.js";
 import { sendSlackFile, slackFileTransfer, slackWebApi } from "./slack-bot-transport.js";
 import { memberVoiceOf, voiceBorrowableOf } from "./slack-member-voice.js";
-import { managerFaceUrl } from "./slack-sender.js";
 import { slackWorkspaceBotOver } from "./slack-workspace-bot.js";
 
 export const slackBotConfigured: Effect.Effect<boolean, never, SlackBot | SlackApp> = Effect.gen(
@@ -60,7 +58,7 @@ const deploymentKeyRing = Effect.gen(function* () {
 export const slackBotFromEnvironment: Layer.Layer<
   SlackBot,
   Config.ConfigError,
-  HostedEnvironment | HttpClient.HttpClient | IntegrationConnect
+  HttpClient.HttpClient | IntegrationConnect
 > = Layer.effect(
   SlackBot,
   Effect.gen(function* () {
@@ -69,14 +67,12 @@ export const slackBotFromEnvironment: Layer.Layer<
     if (Option.isNone(ring)) return slackBotOver(undefined);
     const members = (yield* IntegrationConnect)[INTEGRATION_PROVIDER.SLACK];
     const client = yield* HttpClient.HttpClient;
-    const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
-    const botOver = (organizationId: string, token: Redacted.Redacted<string>, ownFace?: string) =>
+    const botOver = (organizationId: string, token: Redacted.Redacted<string>) =>
       slackWorkspaceBotOver(
         organizationId,
         slackWebApi(token, members, client),
         slackFileTransfer(token, client),
-        ownFace,
       );
 
     const forWorkspace: SlackBotService["forWorkspace"] = (organizationId) =>
@@ -120,8 +116,7 @@ export const slackBotFromEnvironment: Layer.Layer<
 
         return Option.match(installed, {
           onNone: () => slackWorkspaceBotOver(agent.organizationId, undefined),
-          onSome: ({ token }) =>
-            botOver(agent.organizationId, token, managerFaceUrl(agent, origin)),
+          onSome: ({ token }) => botOver(agent.organizationId, token),
         });
       });
 

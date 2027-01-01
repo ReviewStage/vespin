@@ -11,6 +11,7 @@ import {
   openMigratedPglite,
   sqlClientOverPglite,
 } from "@repo/database/testing";
+import { testRedis } from "@repo/database/testing/redis";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireRecord } from "@repo/wire";
 import { betterAuth } from "better-auth";
@@ -26,7 +27,6 @@ import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { authDatabaseAdapter } from "../auth/auth-database.js";
 import {
   AUTH_BASE_PATH,
-  AUTH_RATE_LIMIT,
   DISABLED_AUTH_PATHS,
   denyOAuthClientPrivileges,
   denyOAuthResourcePrivileges,
@@ -138,7 +138,6 @@ function memberMcpTestAuth(
     secret: SECRET,
     database: authDatabaseAdapter(drizzle({ client })),
     emailAndPassword: { enabled: true },
-    rateLimit: AUTH_RATE_LIMIT,
     disabledPaths: [...DISABLED_AUTH_PATHS],
     plugins,
   });
@@ -206,7 +205,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
 
     const services = Layer.mergeAll(
       memorySandbox().layer,
-      Layer.succeedContext(yield* Layer.build(sqlClientOverPglite(client))),
+      Layer.succeedContext(yield* Layer.build(Layer.merge(sqlClientOverPglite(client), testRedis))),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       options.github ?? NO_GITHUB,
       modelCatalogOf(options.catalog ?? []),

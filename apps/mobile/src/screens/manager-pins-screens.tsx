@@ -8,12 +8,10 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import {
-  BUTTON_LOOK,
   EmptyState,
   FacesAtRest,
   FEED_CARD_LOOK,
   GLYPH,
-  Screen,
   TRY_AGAIN_WORDS,
   useMinute,
 } from "@repo/ui-native";
@@ -27,10 +25,9 @@ import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useInboxStanding } from "../inbox/inbox-standing.js";
 import { useEntriesKept, useInboxItemsRetry } from "../inbox/use-inbox-feed.js";
 import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
-import { useLater } from "../later/use-later.js";
 import { useAgentRow } from "../tasks/task-windows.js";
+import { FeedNotRead } from "./feed-not-read.js";
 import { InboxFeedList } from "./inbox-feed.js";
-import { useRemind } from "./inbox-remind.js";
 import { AgentFeedBar } from "./inbox-screens.js";
 
 const PINS_TITLE = MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS];
@@ -55,14 +52,7 @@ function PinsEmpty({
     return <EmptyState title={PINS_WORDS.READING} symbol={GLYPH.PIN} loading />;
 
   if (standing === HELD_STANDING.NEVER_FAILED) {
-    return (
-      <EmptyState
-        title={PINS_WORDS.FAILED}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
-      />
-    );
+    return <FeedNotRead title={PINS_WORDS.FAILED} onRetry={retry} />;
   }
 
   return <EmptyState title={CHAT_PINS_TAB_WORDS.EMPTY_TITLE} symbol={GLYPH.PIN} />;
@@ -110,8 +100,6 @@ export function ManagerPinsList({
   const inbox = useInboxStanding(inboxRead);
   const retryInbox = useInboxItemsRetry();
   const workspaceId = useAgentRow(id)?.workspaceId;
-  const { removeDue } = useRemind();
-  const later = useLater();
   const sections = useMemo(() => [{ key: MANAGER_VIEW.CHAT_PINS, entries }], [entries]);
 
   const refresh = useCallback(async () => {
@@ -121,29 +109,24 @@ export function ManagerPinsList({
   return (
     <FacesAtRest>
       <AgentFeedBar agentId={id} words={PINS_TITLE} views={views} />
-      <Screen>
-        <InboxFeedList
-          sections={sections}
-          readerId={readerId}
-          workspaceId={workspaceId}
-          onOpenItem={opensNoItem}
-          onRefresh={refresh}
-          empty={
-            entries.length > 0 ? undefined : (
-              <PinsEmpty standing={standing} retry={() => void retry()} />
-            )
-          }
-          later={later}
-          removeDue={removeDue}
-          failure={
-            inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
-              ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
-              : undefined
-          }
-          look={FEED_CARD_LOOK.THREAD}
-        />
-      </Screen>
-      {later.sheet}
+      <InboxFeedList
+        sections={sections}
+        readerId={readerId}
+        workspaceId={workspaceId}
+        onOpenItem={opensNoItem}
+        onRefresh={refresh}
+        empty={
+          entries.length > 0 ? undefined : (
+            <PinsEmpty standing={standing} retry={() => void retry()} />
+          )
+        }
+        failure={
+          inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
+            ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
+            : undefined
+        }
+        look={FEED_CARD_LOOK.THREAD}
+      />
     </FacesAtRest>
   );
 }

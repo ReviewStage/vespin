@@ -4,7 +4,6 @@ import { it } from "@effect/vitest";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   beatDevice,
-  commandsAwayDue,
   hostAwayDue,
   joinCommandDevice,
   registerDevice,
@@ -13,7 +12,13 @@ import {
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { enrollOwnDevice } from "@repo/database/models/host-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
-import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccounts } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  deviceDb,
+  getTestDB,
+  machineGoesQuiet,
+  openAccounts,
+} from "@repo/database/testing";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -196,8 +201,21 @@ it.layer(getTestDB())("a device's away timer", (it) => {
           assert.deepEqual(armed, [first]);
 
           assert.deepEqual(yield* delivered(first), dueCheckMoved(start + 75_000));
+          const { overdue } = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.COMMANDS_AWAY];
+
+          const goneQuiet = Effect.map(overdue(start + 75_000, 0, 1_000), (items) =>
+            items.some((item) => item.id === deviceId),
+          );
+
+          assert.equal(yield* goneQuiet, false, "still listening");
+
+          yield* machineGoesQuiet(deviceId);
+          assert.equal(yield* goneQuiet, true, "quiet, and not stamped away");
           assert.deepEqual(yield* delivered({ ...first, dueAt: start + 75_000 }), DUE_CHECK_ACTED);
-          assert.ok(Option.isNone(yield* commandsAwayDue(deviceId)));
+          assert.equal(yield* goneQuiet, false, "stamped away");
+
+          yield* markMachineListening(yield* memberDb(owner), deviceId);
+          assert.deepEqual(armed[1], { ...first, dueAt: start + 120_000 }, "back again");
         }),
       ),
   );

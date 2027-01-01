@@ -3,6 +3,7 @@ import {
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
+  type NumberedAddress,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -20,12 +21,11 @@ import {
   taskOriginTrailOf,
 } from "@repo/features/origin-trail-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
-import type { TaskSummary } from "@repo/features/task-wire";
+import type { ListedPullRequest, TaskSummary } from "@repo/features/task-wire";
 import { TIME_LOOK } from "@repo/features/time-look";
+import { listenToGroups, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import { FACTS_LOOK, Fact, Facts, MessageQuoteCard, useMinute } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
-import { useLiveQuery } from "@tanstack/react-db";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { useCreator } from "../member-directory.js";
@@ -153,20 +153,32 @@ function SlackOriginMark({ from }: { from: FromMessage }): ReactNode {
   return fromSlack ? <SlackThreadMark href={href} onOpen={openLink} /> : null;
 }
 
+function addressGroup({ repository, number }: NumberedAddress): string {
+  return `${repository.toLowerCase()}#${number}`;
+}
+
+function addressOfListed({ pullRequest }: ListedPullRequest): string | undefined {
+  const address = pullRequestAddressOf(pullRequest.url);
+
+  return address === undefined ? undefined : addressGroup(address);
+}
+
 function useListedOpener(pullRequest: RepositoryPullRequestParams): string | undefined {
   const { agentPullRequests } = useTaskListCollections();
+  const group = addressGroup(pullRequest);
 
-  const { data } = useLiveQuery((q) =>
-    q
-      .from({ listed: agentPullRequests })
-      .select(({ listed }) => ({ agentId: listed.agentId, url: listed.pullRequest.url })),
+  const subscribe = useCallback(
+    (heard: () => void) =>
+      listenToGroups(agentPullRequests, addressOfListed, (touched) => {
+        if (touched.has(group)) heard();
+      }),
+    [agentPullRequests, group],
   );
 
-  return data?.find((row) => {
-    const address = pullRequestAddressOf(row.url);
+  const read = (): string | undefined =>
+    [...rowKeysInGroup(agentPullRequests, addressOfListed, group)].sort()[0];
 
-    return address !== undefined && samePullRequestAddress(address, pullRequest);
-  })?.agentId;
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 function useTaskOriginTrail(
@@ -411,6 +423,7 @@ function OriginMessageCard({
       >
         <SentMessageWords
           agentId={from.agentId}
+          messageId={message.id}
           files={chatFileChips(message)}
           words={message.text}
         />

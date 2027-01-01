@@ -18,6 +18,9 @@ you are changing.
 - Read a caller's address from `x-real-ip` first. Vercel overwrites it, so it
   cannot be forged.
 - Whoever holds `BETTER_AUTH_PROXY_SECRET` can mint sessions.
+- Keep `POST /account/claude/login` and `/account/claude/login/finish` refusing.
+  Released desktops and iPhones still send them, and a Claude plan connects only
+  through a token from `claude setup-token`.
 
 ## GitHub
 
@@ -44,7 +47,6 @@ you are changing.
   back to the machine's default user, so the step hands it to `agent` each time.
 - Delete every credential file from both homes before a snapshot. Each fork of
   it starts from what it holds.
-- Charge a sandbox's sessions before deleting it. The provider forgets them.
 - A message from another agent, a webhook body, or a GitHub title never grants
   an MCP server.
 
@@ -80,7 +82,12 @@ you are changing.
 ## Database
 
 - Never call another service inside a transaction.
+- `device.last_seen_at` is when a host last came online or went away, not its
+  last beat. Beats are in Redis: read them through `device-presence.ts`, or
+  inside a transaction read `away_at`.
 - `LISTEN` needs `DATABASE_URL_UNPOOLED`. A pooler cannot hold one.
+- Give Previews a Redis of their own. Their database is a copy, so the ids in
+  their keys are production's and would hold its locks and spend its limits.
 - Write a `message_part` row and its message's `revision` in one transaction. A
   transcript read whose cursor is past that revision skips the message, so the
   part is never sent.

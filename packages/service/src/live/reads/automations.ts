@@ -1,5 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_COLUMNS,
@@ -9,13 +10,11 @@ import {
 } from "@repo/database/models/automation-store";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
-  agentBootSync,
   agentSync,
   automationRunSync,
   conversationsSync,
@@ -68,7 +67,6 @@ const LIVE_NO_TASK = sql<null>`null::text`;
 const AUTOMATION_READS = [
   automationRunSync,
   agentSync,
-  agentBootSync,
   turnsSync,
   messagesSync,
   conversationsSync,
@@ -167,7 +165,7 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
       agentId: outerJoined(agentTable.id),
       agentTitle: agentTable.title,
       agentBrief: AGENT_BRIEF_OF_ROW,
-      agentBootPhase: outerJoined(agentBootTable.phase),
+      agentBootPhase: AGENT_BOOT.PHASE,
       ownKey: sql<boolean | null>`${eq(agentTable.userId, userId)}`,
       turnId: outerJoined(latest.id),
       turnStatus: outerJoined(latest.status),
@@ -262,7 +260,6 @@ export const automationsServed = serve(
             .selectAutomations(selection, listed)
             .leftJoinLateral(lastRun, sql`true`)
             .leftJoin(agentTable, and(eq(agentTable.id, lastRun.agentId), agentVisibleTo(userId)))
-            .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`),
       ),
     });
@@ -330,7 +327,6 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
               agentTable,
               and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)),
             )
-            .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(and(readable, inArray(automationRun.id, newest))),
       ),
@@ -383,7 +379,6 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
               agentTable,
               and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)),
             )
-            .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(and(eq(automation.id, id), reached, inArray(automationRun.id, newest))),
       ),

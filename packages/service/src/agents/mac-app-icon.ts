@@ -4,9 +4,9 @@ import {
   type KeptMacAppIcon,
   keepMacAppIcon,
   keepMacAppIconUnlessMoved,
+  MAC_APP_ICON_STANDING,
   readMacAppIcon,
 } from "@repo/database/models/mac-app-icon-store";
-import { MAC_APP_ICON_STANDING } from "@repo/database/schemas/mac-app-icon";
 import type { MacAppIconAnswer } from "@repo/features/host-wire";
 import {
   MACHINE_COMMAND_KIND,

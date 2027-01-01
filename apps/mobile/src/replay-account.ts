@@ -4,10 +4,10 @@ import {
   type ProductEvent,
 } from "@repo/features/analytics";
 import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
+import { keepFlags } from "./kept-flags.js";
 
 export type ReplayClient = Pick<
   PostHog,
-  | "ready"
   | "reset"
   | "optIn"
   | "optOut"
@@ -66,17 +66,20 @@ export function recordsReplay(launch: ReplayLaunch): boolean {
   );
 }
 
+function forgetAccount(client: ReplayClient): void {
+  client.reset();
+  keepFlags([]);
+}
+
 async function followAccount(
   client: ReplayClient,
   account: FollowedAccount | undefined,
   isLatest: () => boolean,
 ): Promise<boolean | undefined> {
-  await client.ready();
-
   if (!isLatest()) return undefined;
 
   if (account === undefined) {
-    client.reset();
+    forgetAccount(client);
     await client.optOut();
 
     return false;
@@ -85,7 +88,7 @@ async function followAccount(
   const { accountId, sharing } = account;
   const switched = client.getDistinctId() !== accountId;
 
-  if (switched) client.reset();
+  if (switched) forgetAccount(client);
 
   await (sharing ? client.optIn() : client.optOut());
 
@@ -98,13 +101,13 @@ async function followAccount(
 }
 
 export function replayFollower(
-  client: ReplayClient,
+  opening: Promise<ReplayClient>,
   appVersion: string,
   reportFailure: (cause: unknown) => void,
 ): ReplayFollower {
   let following = Promise.resolve();
   let latest = 0;
-  let optedIn = false;
+  let optedIn: ReplayClient | undefined;
   let refused = false;
   let screen: string | undefined;
   let sentScreen: string | undefined;
@@ -112,23 +115,23 @@ export function replayFollower(
   let waiting: ProductEvent[] = [];
   let waitingUnder: string | undefined;
 
-  const after = (step: () => Promise<void>) => {
-    following = following.then(step).catch(reportFailure);
+  const after = (step: (client: ReplayClient) => Promise<void>) => {
+    following = following.then(async () => step(await opening)).catch(reportFailure);
 
     return following;
   };
 
   const sendScreen = async () => {
-    if (!optedIn || screen === undefined || screen === sentScreen) return;
+    if (optedIn === undefined || screen === undefined || screen === sentScreen) return;
     sentScreen = screen;
-    await client.screen(screen);
+    await optedIn.screen(screen);
   };
 
   const sendWorkspace = async () => {
-    if (optedIn && workspace !== undefined) client.group(WORKSPACE_GROUP_TYPE, workspace);
+    if (workspace !== undefined) optedIn?.group(WORKSPACE_GROUP_TYPE, workspace);
   };
 
-  const send = ({ name, at, properties }: ProductEvent) => {
+  const send = (client: ReplayClient, { name, at, properties }: ProductEvent) => {
     client.capture(
       name,
       {
@@ -156,22 +159,22 @@ export function replayFollower(
       if (refused || (waitingUnder !== undefined && waitingUnder !== accountId)) waiting = [];
 
       waitingUnder = accountId;
-      optedIn = false;
+      optedIn = undefined;
       sentScreen = undefined;
 
-      return after(async () => {
+      return after(async (client) => {
         const followed = await followAccount(client, account, isLatest);
 
         if (followed === undefined || !isLatest()) return;
-        optedIn = followed;
+        optedIn = followed ? client : undefined;
         await sendWorkspace();
 
-        if (optedIn) for (const event of waiting.splice(0)) send(event);
+        if (followed) for (const event of waiting.splice(0)) send(client, event);
         await sendScreen();
       });
     },
     enroll: (flag, on) =>
-      after(async () => {
+      after(async (client) => {
         const enrollment = `$feature_enrollment/${flag}`;
         const { optedOut } = client;
         const optingIn = optedOut ? client.optIn() : undefined;
@@ -195,7 +198,7 @@ export function replayFollower(
       return after(sendWorkspace);
     },
     capture: (event) => {
-      if (optedIn) send(event);
+      if (optedIn !== undefined) send(optedIn, event);
       else if (!refused && waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
     },
     dropWaiting: () => {

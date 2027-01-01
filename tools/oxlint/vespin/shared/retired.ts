@@ -64,7 +64,7 @@ export interface Retirement {
   readonly instead: string;
 }
 
-function parseRetiredFile(file: string, text: string): readonly Retirement[] {
+export function parseRetiredFile(file: string, text: string): readonly Retirement[] {
   let decoded: typeof RetiredFileSchema.Type;
   try {
     decoded = decodeRetiredFile(text);
@@ -102,12 +102,13 @@ function parseRetiredFile(file: string, text: string): readonly Retirement[] {
   ];
 }
 
-export const RETIRED: readonly Retirement[] = readdirSync(RETIRED_DIRECTORY)
+export const RETIRED_FILES: readonly string[] = readdirSync(RETIRED_DIRECTORY)
   .filter((name) => name.endsWith(".json"))
-  .sort()
-  .flatMap((name) =>
-    parseRetiredFile(name, readFileSync(path.join(RETIRED_DIRECTORY, name), "utf8")),
-  );
+  .sort();
+
+export const RETIRED: readonly Retirement[] = RETIRED_FILES.flatMap((name) =>
+  parseRetiredFile(name, readFileSync(path.join(RETIRED_DIRECTORY, name), "utf8")),
+);
 
 export function isAllowed(retirement: Retirement, file: string): boolean {
   return retirement.allow.some((prefix) => file.startsWith(prefix));

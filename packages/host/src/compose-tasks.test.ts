@@ -45,6 +45,7 @@ import {
   TASK_CALL_FAILURE,
   TASKS_READ,
 } from "@repo/features/tasks-view";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   ForegroundClock,
   foregroundClockOver,
@@ -347,6 +348,52 @@ it.effect(
         assert.ok(tasks.told.every((view) => view.live !== HOST_LIVE.CATCHING_UP));
       }),
     ),
+);
+
+it.effect(
+  "the list is said whole only once its last page has landed, and no longer once a read fails",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      const lastPage = yield* Deferred.make<void>();
+
+      const answer = (agents: readonly unknown[], page?: string) => {
+        const part = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+          capability: LIVE_POLL_URL,
+          queryFingerprint: LIVE_POLL_URL,
+          expiresAt: 0,
+          rows,
+          sync: { next: "10", ...(page === undefined ? undefined : { page }) },
+        });
+
+        return { url: LIVE_POLL_URL, queries: { tasks: part([]), agents: part(agents) } };
+      };
+
+      service.listLive = (_userId, sync, _hold, page) => {
+        if (page === "10/1") return Effect.as(Deferred.await(lastPage), answer([]));
+
+        return sync === "10" ? Effect.never : Effect.succeed(answer([], "10/1"));
+      };
+
+      const tasks = yield* subject(service);
+      yield* tasks.call("TASKS_REFRESH", undefined);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listAnswered, true);
+      assert.equal(tasks.last()?.listWhole, undefined);
+
+      yield* Deferred.succeed(lastPage, undefined);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listWhole, true);
+
+      service.listLive = () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED });
+      yield* tasks.call(GATEWAY_METHOD.TASKS_REGAINED);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listStatus, TASKS_READ.FAILED);
+      assert.equal(tasks.last()?.listWhole, undefined, "a failed read leaves nothing said whole");
+    }),
 );
 
 it.effect("the list catches up again after a reconnect whose token could not be renewed", () =>
@@ -995,6 +1042,53 @@ it.effect(
       assert.equal(yield* kept("taskHistory"), undefined);
       assert.equal(yield* kept("repositoryFile", fileKey), undefined);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect("a repository file's follow streams its read as it opens, then each answer", () =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+    const harness = yield* subject(service);
+    const file = { taskId: INVITES, path: "src/seats.ts" };
+
+    const holding = (line: string) => ({
+      file: {
+        path: file.path,
+        repository: "acme/relay",
+        branch: "main",
+        commit: line,
+        firstLine: 1,
+        lineCount: 1,
+        lines: [line],
+      },
+    });
+
+    service.files[file.path] = holding("const seats = 3;");
+    const live = harness.tasks.acts.TASKS_FILE_FOLLOW.live?.(file);
+    assert.ok(live);
+    assert.equal(live.slice, LIVE_READ.REPOSITORY_FILE);
+    assert.equal(live.read, undefined);
+
+    const streamed: unknown[] = [];
+    live.subscribe(() => streamed.push(live.read));
+
+    const toldNow = () =>
+      toldLast(harness, LIVE_READ.REPOSITORY_FILE)?.[INVITES]?.[NO_REPOSITORY]?.[AT_HEAD]?.[
+        file.path
+      ];
+
+    yield* harness.follow("TASKS_FILE_FOLLOW", file);
+    yield* followSettled;
+    const first = toldNow();
+    assert.ok(first?.rows !== undefined);
+    assert.match(JSON.stringify(first), /seats = 3/);
+    assert.deepEqual(streamed, [first]);
+
+    service.files[file.path] = holding("const seats = 5;");
+    yield* harness.retry("TASKS_FILE_FOLLOW", file);
+    yield* followSettled;
+    assert.match(JSON.stringify(live.read), /seats = 5/);
+    assert.deepEqual(streamed, [first, toldNow()]);
+  }),
 );
 
 it.effect(

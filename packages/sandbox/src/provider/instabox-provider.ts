@@ -15,7 +15,6 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { commandLine } from "../command-line.js";
-import { BeforeSandboxDelete } from "../sandbox.js";
 import { redactedDetail, scrubbedOutput } from "../scrubbed-output.js";
 import {
   type CommandAsk,
@@ -285,6 +284,7 @@ function errorOf(call: SandboxCall, refusal: InstaboxRefused): SandboxError {
   return new SandboxUnavailable({
     call,
     ...(retryable ? { retryable } : undefined),
+    ...(retryable && status === HTTP.TOO_MANY_REQUESTS ? { rateLimited: true } : undefined),
     ...(retryAfterSeconds === undefined ? undefined : { retryAfterSeconds }),
     detail,
   });
@@ -519,16 +519,12 @@ export function instaboxProvider({
     });
 
   const destroyed = (name: string) =>
-    Effect.gen(function* () {
-      const before = yield* BeforeSandboxDelete;
-      yield* before({ name, provider: SANDBOX_PROVIDER.INSTABOX });
-      yield* operated(() =>
-        HttpClientRequest.delete(machinePath(name)).pipe(
-          HttpClientRequest.setHeader(HEADER.CONFIRM_DELETE, name),
-          changing,
-        ),
-      ).pipe(Effect.catchIf(isGone, () => Effect.void));
-    });
+    operated(() =>
+      HttpClientRequest.delete(machinePath(name)).pipe(
+        HttpClientRequest.setHeader(HEADER.CONFIRM_DELETE, name),
+        changing,
+      ),
+    ).pipe(Effect.catchIf(isGone, () => Effect.void));
 
   const unmade = (name: string) =>
     Effect.interruptible(destroyed(name)).pipe(

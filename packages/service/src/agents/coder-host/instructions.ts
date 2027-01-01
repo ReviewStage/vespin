@@ -31,7 +31,6 @@ import {
   type WorkingStyle,
 } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
-import { senderLabel } from "../attached-files.js";
 import { runsInCloudSandbox, runsInSandbox } from "../machine/in-sandbox.js";
 import {
   agentCwdOf,
@@ -251,6 +250,20 @@ function checkoutCopyLines(
   ];
 }
 
+const turnEnvelopeLine = (answering: string) =>
+  "Each turn opens on a `<turn>` with the time (`now`, `tz`) and one `<event>` for each thing that started it; one that lands while you work comes as a bare `<event>`. " +
+  `Its \`sender\` is who it is from, ${answering}, and \`agent-id\` the agent to answer, left out where you cannot. ` +
+  "`<ask-answer>` names the ask of yours it answers and what they chose. " +
+  '`<message>` holds the sender\'s words, or a notice the app wrote, such as a `kind="app"` event, an ask resolved, or an answer edited; an event with none came without words.';
+
+const MANAGER_ENVELOPE_LINE = turnEnvelopeLine(
+  "`from` the id to pass as fromMessage (one of them where it lists several), `thread` the thread to answer in, else `from`",
+);
+
+const CODER_ENVELOPE_LINE = turnEnvelopeLine(
+  "`thread` the key of the Inbox thread it was written on",
+);
+
 function ownLine(
   ownTask: OwnTask | undefined,
   own: OwnAgent,
@@ -277,10 +290,10 @@ function ownLine(
   const yours = `Your own values, for a tool input that asks for yours: ${values.join(", ")}.`;
 
   if (!manager) {
-    return `${yours} The developer you work for: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take them.`;
+    return `${yours} The developer you work for: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take them. ${CODER_ENVELOPE_LINE}`;
   }
 
-  return `${yours} You work for the members of this workspace: each line a member sends you opens on \`${senderLabel("<their mention>")}\`, naming who sent it, so act for whoever asked. Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
+  return `${yours} You work for the members of this workspace: act for whoever asked. ${MANAGER_ENVELOPE_LINE} Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
 const WHOSE_IDENTITY = {
@@ -407,7 +420,7 @@ function namingLines(
   return [
     `Name what the developer can open as a mention, \`[@name](target)\`, which ${PRODUCT_NAME} draws as a chip:${things}.`,
     `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} \`/task/<task-id>/page/<page-id>\`, or \`/agent/<agent-id>/page/<page-id>\` for a page on no task.`,
-    "Name a pull request or a task by its link every time, to people and agents: never `#42`, `PR #42`, or a task's key, such as `ACME-42`, plain or in backticks.",
+    "Name a pull request, a task, or an automation by its mention link every time, to people and agents: never `#42`, `PR #42`, a task's key, such as `ACME-42`, or an automation's name, plain, bold, or in backticks.",
     "Tag a person by their mention link, never a bare `@Name`.",
     "Write a date or time to people as a date chip, `[@<label>](mention://date/<ISO>)`, with its offset for a time (`mention://date/2026-11-24T20:49-05:00`) and a range as `<start>/<end>`, never as typed UTC.",
   ];

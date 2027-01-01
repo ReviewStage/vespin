@@ -158,6 +158,13 @@ const REPOSITORIES: readonly ChoiceOption<string>[] = [
   { value: "docs", label: "docs", state: "northwind-labs" },
 ];
 
+const LOCKED_REPOSITORIES: readonly ChoiceOption<string>[] = [
+  { value: "api", label: "api" },
+  { value: "web", label: "web", badge: "Added by a teammate", locked: true },
+  { value: "infra", label: "infra", locked: true },
+  { value: "docs", label: "docs" },
+];
+
 const OPEN = () => undefined;
 
 function filed(
@@ -246,6 +253,7 @@ function Held({
   numbered,
   flow,
   density,
+  nested,
 }: {
   options: readonly ChoiceOption<string>[];
   start: readonly string[];
@@ -256,6 +264,7 @@ function Held({
   numbered?: boolean;
   flow?: ChoiceFlow;
   density?: ChoiceDensity;
+  nested?: boolean;
 }): React.JSX.Element {
   const [value, setValue] = useState(start);
 
@@ -269,6 +278,7 @@ function Held({
       numbered={numbered}
       flow={flow}
       density={density}
+      nested={nested}
       clearable
       disabled={disabled}
       onChange={setValue}
@@ -365,6 +375,19 @@ function ChoiceLists(): React.JSX.Element {
             select={CHOICE_SELECT.MANY}
             look={CHOICE_LOOK.ROWS}
             density={CHOICE_DENSITY.COMPACT}
+          />
+        </SettingsSection>
+      </CatalogSection>
+      <CatalogSection id="choice-list-locked" title="Nested rows, some locked">
+        <SettingsSection title="Repositories">
+          <Held
+            legend="Agents reach"
+            options={LOCKED_REPOSITORIES}
+            start={["api", "web"]}
+            select={CHOICE_SELECT.MANY}
+            look={CHOICE_LOOK.ROWS}
+            density={CHOICE_DENSITY.COMPACT}
+            nested
           />
         </SettingsSection>
       </CatalogSection>

@@ -97,7 +97,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
   face: Schema.optionalKey(
     describeWire(
       managerFacePickSchema,
-      "The face it wears: a color, and one Lucide icon, by its kebab-case name, or one emoji, drawn in place of its character; left out, the template's, or an icon is picked.",
+      "The face it wears: a color, and one Lucide icon, by its kebab-case name, or one emoji, drawn in place of its character; left out, the template's, or an emoji is picked.",
     ),
   ),
   instructions: Schema.optionalKey(
@@ -248,9 +248,10 @@ const sharedWithOf = (userId: string, workspaceId: string, made: ManagerMade) =>
 
 const managerRunsOnOf = Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   made: ManagerMade,
 ): Effect.fn.Return<Result.Result<AgentRunsOnRequest, string>, StoreFailure, DatabaseServices> {
-  const named = yield* runsOnOfStart(userId, made.runsOn);
+  const named = yield* runsOnOfStart(userId, workspaceId, made.runsOn);
 
   if (Result.isFailure(named)) return Result.fail(named.failure);
   const runsOn: AgentRunsOnRequest = named.success ?? { machine: AGENT_MACHINE.VERCEL };
@@ -299,7 +300,7 @@ export function runCreateManager(
       const sharedWith = yield* sharedWithOf(userId, workspace.value, made);
 
       if (Result.isFailure(sharedWith)) return agentToolRejected(sharedWith.failure);
-      const runsOn = yield* managerRunsOnOf(userId, made);
+      const runsOn = yield* managerRunsOnOf(userId, workspace.value, made);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
 
@@ -369,7 +370,7 @@ export function runCreateOrProposeManager(
 
       if (Result.isFailure(asked)) return agentToolRejected(asked.failure);
       const sharedWith = asked.success;
-      const runsOn = yield* managerRunsOnOf(userId, made);
+      const runsOn = yield* managerRunsOnOf(userId, workspace.value, made);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const names = yield* readAccountNames(sharedWith ?? []);

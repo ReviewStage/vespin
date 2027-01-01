@@ -7,14 +7,15 @@ import {
 } from "@repo/features/machine-ask-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { machinesQuery, useRead } from "@repo/host/react";
 import { STATUS_TONE, useSecond } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { pressMutation } from "./act-mutations.js";
 import { AppAsk } from "./app-ask.js";
 import { CommandAsk } from "./command-ask.js";
 import { copyThroughShell } from "./copy-feedback.js";
-import { machinesQuery } from "./live-reads.js";
 import { useOtherMachinesAsks } from "./machine-asks.js";
 import { macAppIconAddress } from "./tasks/mac-apps.js";
 import { showToast } from "./toast.js";
@@ -27,7 +28,7 @@ const ANSWER_REFUSED = "Couldn't send your answer.";
 
 function useMachineNames(): ReadonlyMap<string, string> {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const machines = useQuery(machinesQuery(accountId)).data ?? [];
+  const machines = heldValue(useRead(machinesQuery(accountId))) ?? [];
 
   return new Map(machines.map((machine) => [machine.id, machine.name]));
 }
@@ -43,9 +44,24 @@ function askShown(
 }
 
 export function MachineAskCard(): React.JSX.Element | null {
+  const asks = waitingMachineAsks(useOtherMachinesAsks());
+  const [dialogDrawn, setDialogDrawn] = useState(false);
+
+  if (asks.length === 0 && !dialogDrawn) return null;
+
+  return <WaitingMachineAsk asks={asks} onDrawn={setDialogDrawn} />;
+}
+
+function WaitingMachineAsk({
+  asks,
+  onDrawn,
+}: {
+  asks: readonly MachineAskLine[];
+  onDrawn: (drawn: boolean) => void;
+}): React.JSX.Element | null {
   const names = useMachineNames();
   const [opened, setOpened] = useState<string | undefined>(undefined);
-  const shown = askShown(waitingMachineAsks(useOtherMachinesAsks()), opened, useSecond());
+  const shown = askShown(asks, opened, useSecond());
 
   const { mutate: answerAsk } = useMutation({
     ...pressMutation(ACT_KIND.MACHINE_ASK_ANSWER),
@@ -64,8 +80,10 @@ export function MachineAskCard(): React.JSX.Element | null {
   });
 
   const { held: ask, onExited } = useHeldThroughExit(shown);
+  const drawn = ask !== undefined;
 
   useEffect(() => setOpened(shown?.id), [shown?.id]);
+  useEffect(() => onDrawn(drawn), [onDrawn, drawn]);
 
   if (ask === undefined) return null;
 

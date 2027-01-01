@@ -290,6 +290,7 @@ export function heldIntegrations(
     const follows = new Map<string, Followed>();
 
     const slice = yield* heldSlice<typeof LIVE_READ.INTEGRATIONS, string>({
+      slice: LIVE_READ.INTEGRATIONS,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate: dependencies.gate,

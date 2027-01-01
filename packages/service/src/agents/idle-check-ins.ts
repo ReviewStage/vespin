@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -8,7 +9,7 @@ import {
   readAutomationToRun,
   resumeIdleAutomation,
 } from "@repo/database/models/automation-store";
-import { stampMessaged } from "@repo/database/models/presence-store";
+import { memberActiveSince, stampMessaged } from "@repo/database/models/presence-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { nextScheduledRun } from "@repo/features/automation-schedule";
@@ -83,8 +84,14 @@ export const checkInFiringSkipped = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const activeSince = new Date(now - Duration.toMillis(IDLE_CHECK_IN.AFTER));
 
+  const ownerActive =
+    automation.userId === null
+      ? Effect.succeed(false)
+      : Effect.flatMap(memberDb(automation.userId), (db) => memberActiveSince(db, activeSince));
+
   if (automation.pausedFor === AUTOMATION_PAUSED_REASON.IDLE) {
-    const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now), activeSince);
+    if (!(yield* ownerActive)) return true;
+    const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now));
 
     if (Option.isNone(back)) return true;
     yield* welcomedOrLogged(back.value);
@@ -92,13 +99,14 @@ export const checkInFiringSkipped = /* @__PURE__ */ Effect.fnUntraced(function* 
     return false;
   }
 
-  if (!automation.enabled || !checkIn) return false;
+  if (!automation.enabled || !checkIn || (yield* ownerActive)) return false;
 
   const paused = yield* pauseIdleAutomation(automationId, activeSince);
 
   if (Option.isNone(paused)) return false;
 
-  const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now), activeSince);
+  if (!(yield* ownerActive)) return true;
+  const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now));
 
   return Option.isNone(back);
 });

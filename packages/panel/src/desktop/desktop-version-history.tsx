@@ -12,6 +12,8 @@ import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceMembersQuery } from "@repo/host/react";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -58,7 +60,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type ComponentProps, type RefObject, useEffect, useMemo, useRef } from "react";
 import { type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard, LeftWords } from "../actor-ref.js";
@@ -71,7 +73,6 @@ import { useCopyToast } from "../copy-feedback.js";
 import { linkItems, openInTabOf } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
-import { workspaceMembersQuery } from "../live-reads.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import { centerWithin } from "../scroll-within.js";
@@ -696,7 +697,7 @@ function DesktopVersionHistoryBody({
 
   const { opened } = versions.spot ?? {};
   const edge = useListEdge(sidebar);
-  const people = useQuery(workspaceMembersQuery(subject.workspace?.id)).data;
+  const people = heldValue(useRead(workspaceMembersQuery(subject.workspace?.id)));
   const copy = useCopyToast();
   useShortcutTargetsOf(APP_COMMAND.COPY_LINK);
   const numbered = useNumberedPlace();

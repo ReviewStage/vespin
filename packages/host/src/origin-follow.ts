@@ -6,7 +6,7 @@ import {
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
 import { type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";
@@ -68,6 +68,7 @@ export function heldAgentOrigins(
   dependencies: OriginFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.AGENT_ORIGINS, string>({
+    slice: LIVE_READ.AGENT_ORIGINS,
     kept: keptWhile(
       keptAsIs(dependencies.held, {
         read: "agent-origin",

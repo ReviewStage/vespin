@@ -1,5 +1,4 @@
 import { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
-import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
@@ -15,11 +14,6 @@ import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
 import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
 import { automationCadenceFromEnvironment } from "./automations/automation-run-consumer.js";
-import { billingEnvironment } from "./billing/billing-environment.js";
-import {
-  endedSessionsChargedOnDelete,
-  usageQueuesFromEnvironment,
-} from "./billing/usage-queues.js";
 import { webSqlClient } from "./db/sql-client.js";
 import { discordServerFromEnvironment } from "./discord/discord-server.js";
 import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
@@ -61,32 +55,18 @@ const githubApp = githubAppFromEnvironment.pipe(
 );
 
 const slackBot = slackBotFromEnvironment.pipe(
-  Layer.provide(
-    Layer.mergeAll(FetchHttpClient.layer, hostedEnvironment, integrationConnectFromEnvironment),
-  ),
+  Layer.provide(Layer.mergeAll(FetchHttpClient.layer, integrationConnectFromEnvironment)),
 );
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));
-
-const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
-
-const usageQueues = usageQueuesFromEnvironment.pipe(
-  Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
-);
 
 export const webServices = Layer.mergeAll(
   Layer.effect(SandboxRegistry, Effect.service(SandboxRegistry)),
   Layer.effect(VercelSnapshots, Effect.service(VercelSnapshots)),
   Layer.effect(HostSandbox, Effect.service(HostSandbox)),
-  sandboxSessionsHanded,
-  endedSessionsChargedOnDelete.pipe(
-    Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
-  ),
-  usageQueues,
   FetchHttpClient.layer,
   webSqlClient,
   hostedEnvironment,
-  billingEnvironment,
   githubApp,
   signInRevocationFromEnvironment.pipe(Layer.provide(githubApp)),
   settledTurnListener.pipe(

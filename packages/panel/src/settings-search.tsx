@@ -38,9 +38,6 @@ import {
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
-  CHAPTERS_GROUP_TITLE,
-  CHAPTERS_KEYS,
-  CHAPTERS_SHORTCUTS,
   commandKeys,
   FILES_CHANGED_GROUP_TITLE,
   FILES_CHANGED_KEYS_LISTED,
@@ -83,6 +80,7 @@ import { appPlatform } from "./app-platform.js";
 import { coarsePointerNow } from "./coarse-pointer.js";
 import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
+import { GITHUB_STAR_LABEL } from "./settings/github-star-section.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
 
@@ -90,7 +88,6 @@ const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
 
 export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
-  billing?: boolean | undefined;
   features?: readonly EarlyAccessFeature[] | undefined;
 };
 
@@ -143,6 +140,12 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       label: `${PRODUCT_NAME} for iOS`,
       page: SETTINGS_VIEW.ABOUT,
       haystack: ["iphone mobile phone app testflight beta qr code download install"],
+    },
+    {
+      id: SETTINGS_SEARCH_ROW.GITHUB_STAR,
+      label: GITHUB_STAR_LABEL,
+      page: SETTINGS_VIEW.ABOUT,
+      haystack: ["repository repo open source code stars"],
     },
     ...(input.accountDrawn
       ? [
@@ -328,12 +331,6 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       page: SETTINGS_VIEW.SHORTCUTS,
       haystack: [WINDOW_SHORTCUT_WORDS, FILES_CHANGED_GROUP_TITLE],
     })),
-    ...CHAPTERS_KEYS.map((key) => ({
-      id: key,
-      label: CHAPTERS_SHORTCUTS[key].label,
-      page: SETTINGS_VIEW.SHORTCUTS,
-      haystack: [WINDOW_SHORTCUT_WORDS, CHAPTERS_GROUP_TITLE],
-    })),
   ];
 
   return entries.filter((entry): entry is SettingsSearchEntry => entry !== undefined);
@@ -363,9 +360,7 @@ export function settingsSearchEntries(input: SettingsSearchInput): readonly Sett
 
   const fixed = [...settingsSectionEntries(input), ...fixedEntries(input)];
 
-  const pages = SETTINGS_PAGE_LIST.filter((page) =>
-    settingsPageShown(page, input.capabilities, input.billing === true),
-  );
+  const pages = SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, input.capabilities));
 
   return pages
     .flatMap((page) => [
@@ -385,9 +380,7 @@ export interface SettingsSearchCorpus {
 
 export function settingsSearchCorpus(input: SettingsSearchInput): SettingsSearchCorpus {
   return {
-    pages: SETTINGS_PAGE_LIST.filter((page) =>
-      settingsPageShown(page, input.capabilities, input.billing === true),
-    ),
+    pages: SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, input.capabilities)),
     entries: settingsSearchEntries(input),
   };
 }

@@ -85,11 +85,13 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "workspace",
+        "include",
         "nameContains",
         "repository",
         "manager",
         "status",
         "assignee",
+        "parentTaskId",
         "offset"
       ],
       "generatedInputs": [
@@ -580,6 +582,7 @@
         "body.instructions",
         "body.credentialSource",
         "body.personalName",
+        "body.background",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -992,23 +995,6 @@
       "byteEqual": false,
       "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
     },
-    "read_pull_request_chapters": {
-      "operation": "pullRequestChapters.repositoryRead",
-      "furtherOperations": [
-        "agentPullRequests.pullRequest",
-        "pullRequestChapters.read"
-      ],
-      "byteEqual": false,
-      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
-    },
-    "generate_pull_request_chapters": {
-      "operation": "pullRequestChapters.repositoryGenerate",
-      "furtherOperations": [
-        "pullRequestChapters.generate"
-      ],
-      "byteEqual": false,
-      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
-    },
     "read_comments": {
       "operation": "descriptionComments.read",
       "byteEqual": false,
@@ -1048,6 +1034,7 @@
         "body.text",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.page",
         "body.element",
         "body.held",
@@ -1072,6 +1059,7 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",
@@ -1396,20 +1384,6 @@
     "disconnect_slack_bot": {
       "operation": "workspaceSlackBot.disconnect",
       "byteEqual": true
-    },
-    "list_repository_pins": {
-      "operation": "repositoryPins.list",
-      "byteEqual": true
-    },
-    "pin_repository": {
-      "operation": "repositoryPins.set",
-      "byteEqual": false,
-      "handWrittenInputs": [],
-      "generatedInputs": [],
-      "changedInputs": [
-        "repository",
-        "pinned"
-      ]
     },
     "list_environment_variables": {
       "operation": "workspaceEnvironment.list",

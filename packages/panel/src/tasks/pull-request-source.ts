@@ -1,9 +1,5 @@
 import type { AgentPullRequest } from "@repo/features/agent-wire";
 import {
-  PULL_REQUEST_CHAPTERS_CALL_FAILURE,
-  type PullRequestChaptersAnswerView,
-} from "@repo/features/pull-request-chapters-view";
-import {
   REPOSITORY_PULL_REQUEST_CALL_FAILURE,
   type RepositoryPullRequestParams,
   type RepositoryPullRequestWriteAnswerView,
@@ -18,7 +14,6 @@ export interface PullRequestSource {
   readonly pullRequest: RepositoryPullRequestParams;
   readonly place: WritePlace;
   readonly published: AgentPullRequest | undefined;
-  readonly generateChapters: () => Promise<PullRequestChaptersAnswerView>;
   readonly write: (
     request: PullRequestActionRequest,
   ) => Promise<RepositoryPullRequestWriteAnswerView>;
@@ -39,10 +34,6 @@ export function writeScopeOf({
 }: RepositoryPullRequestParams): string {
   return JSON.stringify([workspaceId, repository.toLowerCase(), number]);
 }
-
-const CHAPTERS_UNANSWERED: PullRequestChaptersAnswerView = {
-  failure: PULL_REQUEST_CHAPTERS_CALL_FAILURE.UNANSWERED,
-};
 
 function repositoryPullRequestWrite(
   pullRequest: RepositoryPullRequestParams,
@@ -69,10 +60,6 @@ export function usePullRequestSourceOf(
 
     return {
       pullRequest: named,
-      generateChapters: () =>
-        sendAct(ACT_KIND.CHAPTERS_REPOSITORY_GENERATE, named).catch(
-          (): PullRequestChaptersAnswerView => CHAPTERS_UNANSWERED,
-        ),
       write: repositoryPullRequestWrite(named),
     };
   }, [workspaceId, repository, number]);

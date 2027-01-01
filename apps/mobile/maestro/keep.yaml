@@ -105,7 +105,7 @@ env:
       - waitForAnimationToEnd
       - takeScreenshot: keep-viewer-share
       - tapOn:
-          point: "50%, 80%"
+          point: "50%, 30%"
       - waitForAnimationToEnd
       - assertNotVisible: "Save Image"
       - assertVisible:

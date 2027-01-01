@@ -1,6 +1,8 @@
 import { Option, Schema } from "effect";
-import { OTHER_DATABASE, type SqlStatement } from "./account-sql.js";
+import type { SqlStatement } from "./account-sql.js";
+import type { SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
 import { metaIn } from "./local-tables.js";
+import { OTHER_DATABASE } from "./other-database.js";
 
 const COUNT_KEY = { OPENS: "handoverOpens", SEEN: "handoverSeen" } as const;
 
@@ -11,6 +13,8 @@ const outboxRowSchema = Schema.Struct({
   idempotency_key: Schema.String,
   input: Schema.String,
   kept_at: Schema.NullOr(Schema.Number),
+  trace_parent: Schema.optional(Schema.NullOr(Schema.String)),
+  baggage: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const refusedRowSchema = Schema.Struct({ entry: Schema.String });
@@ -62,9 +66,13 @@ export function countRecords({ opens, seen }: OpenCounts) {
 
 export const COUNT_KEYS: readonly string[] = Object.values(COUNT_KEY);
 
-export const OTHER_COLUMNS = `SELECT tables.name AS name, columns.name AS "column"
-FROM ${OTHER_DATABASE}.sqlite_master AS tables, pragma_table_info(tables.name, '${OTHER_DATABASE}') AS columns
+const columnsIn = (database: string) => `SELECT tables.name AS name, columns.name AS "column"
+FROM ${database}.sqlite_master AS tables, pragma_table_info(tables.name, '${database}') AS columns
 WHERE tables.type = 'table'`;
+
+export const OTHER_COLUMNS = columnsIn(OTHER_DATABASE);
+
+export const OWN_COLUMNS = columnsIn("main");
 
 const decodeColumns = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ name: Schema.String, column: Schema.String })),
@@ -85,7 +93,7 @@ export function columnsByTable(rows: readonly unknown[]): TableColumns {
 const QUEUE_READS = [
   {
     table: "outbox",
-    columns: ["name", "idempotency_key", "input", "kept_at"],
+    columns: ["name", "idempotency_key", "input", "kept_at", "trace_parent", "baggage"],
     order: " ORDER BY seq",
   },
   { table: "refused", columns: ["entry"], order: " ORDER BY seq" },
@@ -106,6 +114,17 @@ export function queueReads(database: string, there?: TableColumns): readonly str
 
     return `SELECT ${named.join(", ")} FROM ${database}.${table}${order}`;
   });
+}
+
+export async function queueRowsIn(
+  all: SqlitePrimitives["all"],
+): Promise<readonly (readonly SqliteRow[])[]> {
+  const columns = columnsByTable(await all(OTHER_COLUMNS, []));
+  const answers: (readonly SqliteRow[])[] = [];
+
+  for (const sql of queueReads(OTHER_DATABASE, columns)) answers.push(await all(sql, []));
+
+  return answers;
 }
 
 const decodeOutboxRow = Schema.decodeUnknownOption(outboxRowSchema);
@@ -137,9 +156,9 @@ export function queueStatements(
 
   return [
     ...(handover === HANDOVER.REPLACED ? QUEUES_CLEARED : []),
-    ...outbox.map(({ name, idempotency_key, input, kept_at }) => ({
-      sql: "INSERT OR IGNORE INTO main.outbox (name, idempotency_key, input, kept_at) VALUES (?, ?, ?, ?)",
-      params: [name, idempotency_key, input, kept_at],
+    ...outbox.map(({ name, idempotency_key, input, kept_at, trace_parent, baggage }) => ({
+      sql: "INSERT OR IGNORE INTO main.outbox (name, idempotency_key, input, kept_at, trace_parent, baggage) VALUES (?, ?, ?, ?, ?, ?)",
+      params: [name, idempotency_key, input, kept_at, trace_parent ?? null, baggage ?? null],
     })),
     ...refused.map(({ entry }) => ({
       sql: "INSERT INTO main.refused (entry) SELECT value FROM json_each(json_array(?)) WHERE value NOT IN (SELECT entry FROM main.refused)",

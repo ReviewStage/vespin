@@ -88,6 +88,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { RecordingComparisonPlayer } from "../recording-comparison-player.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { holdsLockedFloat } from "./comment-float.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
@@ -156,7 +157,7 @@ const VIEWER_CHORD = {
   CLOSE: { key: SHORTCUT_KEY.ESCAPE, bare: true },
 } as const satisfies Record<string, ShortcutChord>;
 
-const EMPTY_COMMENT_FIELD = '.comment-field[data-words="false"][data-held="false"]';
+const EMPTY_COMMENT_FIELD = '.comment-composer[data-words="false"][data-held="false"]';
 
 function inEmptyComment(event: React.KeyboardEvent): boolean {
   return event.target instanceof Element && event.target.closest(EMPTY_COMMENT_FIELD) !== null;
@@ -724,7 +725,7 @@ export function AttachmentViewer({
 
   const picture = view === ATTACHMENT_VIEW.IMAGE ? file?.url : diagram.picture;
   const words = picture === undefined ? text : undefined;
-  const [opened] = useState({ at, url: file?.url });
+  const [openedUrl] = useState(file?.url);
   const [railOpen, setRailOpen] = useState(true);
   const [commenting, setCommenting] = useState(false);
   const [commentsOpen, changeCommentsOpen] = useCommentsColumn(COMMENTS_COLUMN.MEDIA, withComments);
@@ -772,10 +773,11 @@ export function AttachmentViewer({
   }, [openComments, unreadOpen, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
-  const [commentsFor, setCommentsFor] = useState({ at, mediaId });
+  const commentsOn = mediaId ?? at;
+  const [commentsFor, setCommentsFor] = useState(commentsOn);
 
-  if (commentsFor.at !== at || commentsFor.mediaId !== mediaId) {
-    setCommentsFor({ at, mediaId });
+  if (commentsFor !== commentsOn) {
+    setCommentsFor(commentsOn);
     setCommenting(false);
     setPending(undefined);
     setOpenThreadId(undefined);
@@ -834,7 +836,7 @@ export function AttachmentViewer({
     setFloatRoom(node);
   }, []);
 
-  const expand = usePictureExpand(at === opened.at && file?.url === opened.url);
+  const expand = usePictureExpand(file?.url === openedUrl);
   const close = () => expand.close(onClose);
   const walk = (step: number) => onAt((at + step + files.length) % files.length);
 
@@ -852,7 +854,7 @@ export function AttachmentViewer({
     }
 
     if (openThreadId !== undefined) {
-      setOpenThreadId(undefined);
+      if (!holdsLockedFloat(viewer)) setOpenThreadId(undefined);
 
       return true;
     }
@@ -860,7 +862,10 @@ export function AttachmentViewer({
     return false;
   };
 
-  const cardOverPicture = pending !== undefined || (openThreadId !== undefined && !commentsOpen);
+  const openInColumn =
+    commentsOpen && commentsControl?.threads.some((thread) => thread.id === openThreadId) === true;
+
+  const cardOverPicture = pending !== undefined || (openThreadId !== undefined && !openInColumn);
 
   const zoom = useImageZoom(file?.name ?? "", picture ?? file?.url ?? "", {
     opening,
@@ -945,8 +950,6 @@ export function AttachmentViewer({
       ? 0
       : unreadComments(mediaComments.control.threads, mediaComments.doors.me);
 
-  const hug = !phone && video && file.comparison === undefined && !commentsOpen;
-
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) return;
 
@@ -968,7 +971,7 @@ export function AttachmentViewer({
       (event.target instanceof Node && !event.currentTarget.contains(event.target)) ||
       event.target instanceof HTMLVideoElement ||
       (event.target instanceof Element &&
-        event.target.closest(".attachment-viewer-step-rail") !== null)
+        event.target.closest('.attachment-viewer-step-rail, [role="menu"]') !== null)
     )
       return;
     event.preventDefault();
@@ -1098,7 +1101,6 @@ export function AttachmentViewer({
         className={`attachment-viewer ${REPLAY_PRIVATE} relative flex size-full min-h-0 flex-col gap-ui-16`}
         data-view={view}
         data-opening={opening}
-        data-hug={hug}
         {...DIALOG_VEIL}
       >
         <div
@@ -1117,7 +1119,7 @@ export function AttachmentViewer({
             className="attachment-viewer-room grid min-h-0 min-w-0 flex-auto self-stretch place-items-center"
             {...DIALOG_VEIL}
           >
-            <DialogCard hug={hug}>
+            <DialogCard>
               {phone ? (
                 <PhoneHead
                   place="attachment-viewer"

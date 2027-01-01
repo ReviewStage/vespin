@@ -33,6 +33,8 @@ import {
 import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_TARGET, type ToolCallView, type ToolTarget } from "@repo/features/tool-call-model";
 import { CALL_KIND } from "@repo/features/turn-rows";
+import { heldValue } from "@repo/host/held-read";
+import { agentPullRequestQuery, useRead } from "@repo/host/react";
 import {
   BUTTON_VARIANT,
   Button,
@@ -54,7 +56,6 @@ import {
 import { ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
 import { ChevronsUpIcon, SplitIcon, TextQuoteIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "../actor-model.js";
@@ -63,7 +64,6 @@ import { Message, RECEIVED_MESSAGE_CLASS } from "../ai-elements/message.js";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
-import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { Time } from "../time.js";
 import { lineSender, providerOf } from "./agent-model.js";
@@ -522,7 +522,7 @@ function ReplayFoot({
   agentId: string;
   place: ReplayPlace;
 }): React.JSX.Element | null {
-  const held = useQuery(pullRequestPublishedQuery(agentId)).data;
+  const held = heldValue(useRead(agentPullRequestQuery(agentId)));
   const published = held === undefined || "failure" in held ? undefined : held;
   const doors = useMentionDoors();
   const pullRequest = place.pullRequests.get(agentId) ?? published?.pullRequest;

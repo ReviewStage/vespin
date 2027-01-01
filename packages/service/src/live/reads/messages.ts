@@ -30,7 +30,6 @@ import {
   slackAgentThreadSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -62,8 +61,9 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
+  filesStatement,
+  filesWhere,
   itemWindowMessages,
-  NOT_A_PAIRED_BEFORE,
   WAITS_ON,
   WAITS_ON_NAME,
 } from "../../inbox/inbox-store.js";
@@ -143,16 +143,30 @@ function shownPinned(agentId: string, narrowed?: SQL): SQL | undefined {
   );
 }
 
-function chosenOf({ kind, id, root }: ThreadKey): SQL | undefined {
-  switch (kind) {
+const NAMED_MESSAGE = alias(inboxMessage, "named_message");
+
+function threadRootOf({ id, root }: ThreadKey): SQL {
+  const named = queryBuilder
+    .select({ root: sql`coalesce(${NAMED_MESSAGE.threadRoot}, ${NAMED_MESSAGE.chatId})` })
+    .from(NAMED_MESSAGE)
+    .where(and(eq(NAMED_MESSAGE.agentId, id), eq(NAMED_MESSAGE.chatId, root)));
+
+  return sql`coalesce((${named}), ${root})`;
+}
+
+function chosenOf(key: ThreadKey): SQL | undefined {
+  switch (key.kind) {
     case THREAD_KEY.ITEM:
       return undefined;
     case THREAD_KEY.PINNED:
-      return shownPinned(id);
-    case THREAD_KEY.CHAT:
-      return root === ""
-        ? or(isNull(inboxMessage.threadRoot), eq(inboxMessage.broadcast, true))
-        : or(eq(inboxMessage.chatId, root), eq(inboxMessage.threadRoot, root));
+      return shownPinned(key.id);
+    case THREAD_KEY.CHAT: {
+      if (key.root === "")
+        return or(isNull(inboxMessage.threadRoot), eq(inboxMessage.broadcast, true));
+      const root = threadRootOf(key);
+
+      return or(eq(inboxMessage.chatId, root), eq(inboxMessage.threadRoot, root));
+    }
   }
 }
 
@@ -164,10 +178,16 @@ function keyRows(key: ReachedKey): SQL {
   return and(homeOf(key), chosenOf(key), beforeOf(key)) ?? sql`true`;
 }
 
-function anchorsOf({ kind, id, root, before }: ThreadKey): SQL | undefined {
+function anchorsOf(key: ThreadKey): SQL | undefined {
+  const { kind, id, root, before } = key;
+
   if (before !== "") return undefined;
 
-  if (kind === THREAD_KEY.CHAT) return root === "" ? undefined : eq(inboxMessage.chatId, root);
+  if (kind === THREAD_KEY.CHAT) {
+    return root === ""
+      ? undefined
+      : or(eq(inboxMessage.chatId, root), eq(inboxMessage.chatId, threadRootOf(key)));
+  }
 
   if (kind === THREAD_KEY.PINNED) return undefined;
 
@@ -316,39 +336,6 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
       },
     },
     (selection) => queryBuilder.select(selection).from(inboxMessage).where(where),
-  );
-}
-
-function ofMessages(where: SQL): SQL {
-  return inArray(
-    attachment.inboxMessageId,
-    queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
-  );
-}
-
-export function filesStatement(where: SQL) {
-  return filesWhere(ofMessages(where));
-}
-
-function filesWhere(where: SQL) {
-  return liveRowsStatement(
-    SCOPE_INBOX_PARTS.files,
-    {
-      ordered: false,
-      columns: {
-        attachmentId: attachment.id,
-        messageId: attachment.inboxMessageId,
-        name: columnAs<string>(attachment.name),
-        mediaType: attachment.contentType,
-        width: attachment.width,
-        height: attachment.height,
-        marks: attachment.marks,
-        comparison: attachment.comparison,
-        position: attachment.position,
-      },
-    },
-    (selection) =>
-      queryBuilder.select(selection).from(attachment).where(and(where, NOT_A_PAIRED_BEFORE)),
   );
 }
 
@@ -563,8 +550,15 @@ function pinMovedOf({ kind, id }: ThreadKey, moved: SyncMoved): SQL | undefined 
     : undefined;
 }
 
-function deltaOf(key: ReachedKey, moved: SyncMoved) {
+function deltaHomeOf(key: ReachedKey): SQL {
   const home = homeOf(key);
+  const inOneThread = key.kind === THREAD_KEY.CHAT && key.root !== "";
+
+  return inOneThread ? sql`(${home} and ${chosenOf(key)})` : home;
+}
+
+function deltaOf(key: ReachedKey, moved: SyncMoved) {
+  const home = deltaHomeOf(key);
   const messages = sql`(${home} and ${or(movedMessages(moved), pinMovedOf(key, moved))})`;
 
   const asked = askedOf(key, keyRows({ ...key, before: "" }));

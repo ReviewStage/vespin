@@ -82,7 +82,7 @@ Conductor is [part of Meta](https://www.conductor.build/announcement). It previo
 
 ## Vespin
 
-[Vespin](https://github.com/ReviewStage/vespin) is what we build. It's a Slack-style workspace where a chief of staff and manager agents delegate your work to coding agents, and anything that needs a decision lands in your inbox. Each cloud agent runs in its own sandbox and opens its own pull request.
+[Vespin](https://github.com/stageinc/vespin) is what we build. It's a Slack-style workspace where a chief of staff and manager agents delegate your work to coding agents, and anything that needs a decision lands in your inbox. Each cloud agent runs in its own sandbox and opens its own pull request.
 
 Vespin runs Claude Code, Codex, and Antigravity on your own subscriptions or API keys, and Grok Build on an API key. The hosted version is free for now, and you can also [run agents on your own Mac or Linux server](https://vespin.dev/docs/machines). Apache-2.0.
 

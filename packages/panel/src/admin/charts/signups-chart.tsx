@@ -117,7 +117,14 @@ export function SignInMethodsChart({
       >
         <BarChart data={rows} layout="vertical" margin={{ right: 160 }}>
           <XAxis type="number" hide />
-          <YAxis dataKey="method" type="category" tickLine={false} axisLine={false} width={56} />
+          <YAxis
+            dataKey="method"
+            type="category"
+            tick={{ fill: "var(--ui-color-text-muted)" }}
+            tickLine={false}
+            axisLine={false}
+            width={56}
+          />
           <ChartTooltip content={<ChartTooltipContent />} />
           <Bar dataKey="accounts" fill="var(--color-accounts)" radius={barRadius()} barSize={18}>
             <LabelList

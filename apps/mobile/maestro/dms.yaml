@@ -31,15 +31,23 @@ env:
           text: "Managers(, [0-9]+)?"
           below:
             text: "Chief of Staff"
-      - assertNotVisible: "Agents of Chief of Staff"
+      - assertVisible:
+          text: ".*Agents hidden"
+          below:
+            text: "Managers(, [0-9]+)?"
+      - assertNotVisible:
+          text: ".*Agents (hidden|shown)"
+          above:
+            text: "Managers(, [0-9]+)?"
+      - assertVisible: "Managers, [0-9]+"
       - assertVisible: "View options"
-      - assertVisible: "Add"
+      - assertNotVisible: "New section"
       - assertVisible:
           text: "Release manager"
           below:
             text: "Managers(, [0-9]+)?"
       - assertVisible:
-          text: "New Manager"
+          text: "New manager"
           below:
             text: "Release manager"
       - assertVisible: "Settings"
@@ -47,7 +55,10 @@ env:
       - waitForAnimationToEnd
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
-      - tapOn: "Agents of Release manager"
+      - tapOn:
+          text: "Release manager"
+          id: "task-row"
+          point: "94%, 50%"
       - extendedWaitUntil:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
@@ -65,7 +76,10 @@ env:
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
-      - tapOn: "Agents of Release manager"
+      - tapOn:
+          text: "Release manager"
+          id: "task-row"
+          point: "94%, 50%"
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
@@ -74,6 +88,7 @@ env:
       - tapOn: "View options"
       - assertVisible: "Sort by"
       - assertVisible: "Collapse all"
+      - assertVisible: "New section"
       - waitForAnimationToEnd
       - takeScreenshot: dms-view-options
       - tapOn: "Expand all"
@@ -81,6 +96,13 @@ env:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
+      - tapOn: "View options"
+      - tapOn: "New section"
+      - assertVisible: "Create section"
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible: "Create section"
+          timeout: 5000
       - tapOn: "View options"
       - tapOn: "Collapse all"
       - extendedWaitUntil:

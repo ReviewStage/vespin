@@ -1,7 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
-import { NEW_SECTION } from "@repo/features/task-sections-model";
 import type { TaskAgentPin } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
 import {
@@ -25,7 +24,6 @@ import {
   ArrowUpDownIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
-  FolderPlusIcon,
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
@@ -40,6 +38,7 @@ import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
+import { newSectionAction } from "./section-dialogs.js";
 import {
   AgentRun,
   type SidebarAgentGroups,
@@ -83,12 +82,15 @@ function ManagerViewOptions({
   shown,
   control,
   groups,
+  onNewSection,
 }: {
   shown: boolean;
   control: ManagerSortControl;
   groups: SidebarAgentGroups;
+  onNewSection: ((from: HTMLElement | null) => void) | undefined;
 }): React.JSX.Element {
   const menu = useMenu(shown);
+  const button = useRef<HTMLButtonElement | null>(null);
 
   const sortBy: MenuSubmenu = {
     label: SORT_BY,
@@ -116,10 +118,14 @@ function ManagerViewOptions({
     },
   ];
 
+  const adding =
+    onNewSection === undefined ? [] : [[newSectionAction(() => onNewSection(button.current))]];
+
   return (
     <GroupAction state={GROUP_ACTION_STATE.IDLE}>
       <Tooltip label={VIEW_OPTIONS} fixedCopy>
         <IconButton
+          ref={button}
           icon={<SlidersHorizontalIcon />}
           label={VIEW_OPTIONS}
           size={BUTTON_SIZE.COMPACT}
@@ -130,7 +136,7 @@ function ManagerViewOptions({
         <ActionMenu
           label={VIEW_OPTIONS}
           menu={menu.drawn}
-          groups={[[sortBy], foldAll]}
+          groups={[[sortBy], foldAll, ...adding]}
           onClose={menu.close}
         />
       )}
@@ -146,7 +152,7 @@ function NewManagerCard({
   tasks: SidebarTasksControl;
   asking: RefObject<() => void>;
   onOpen: (agentId: string, home?: string, landed?: () => void) => void;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const newManager = useNewManagerDialog({ tasks, onOpen });
   asking.current = newManager.ask;
 
@@ -194,7 +200,7 @@ export function SidebarManagers({
   folds,
   inSight,
   runs,
-  newSection,
+  onNewSection,
   foldered,
   onOpen,
 }: {
@@ -205,9 +211,7 @@ export function SidebarManagers({
   folds: FoldedGroups;
   inSight: boolean;
   runs: SidebarRunsPlace;
-  newSection:
-    | { readonly ref: RefObject<HTMLButtonElement | null>; readonly onAsk: () => void }
-    | undefined;
+  onNewSection: ((from: HTMLElement | null) => void) | undefined;
   onOpen: (agentId: string, home?: string, landed?: () => void) => void;
 }): React.JSX.Element | null {
   const { listed, sorted, sorting } = tops;
@@ -282,18 +286,12 @@ export function SidebarManagers({
                 onClick={() => askNewManager.current()}
               />
             </Tooltip>
-            {newSection === undefined ? null : (
-              <Tooltip label={NEW_SECTION} fixedCopy>
-                <IconButton
-                  ref={newSection.ref}
-                  icon={<FolderPlusIcon />}
-                  label={NEW_SECTION}
-                  size={BUTTON_SIZE.COMPACT}
-                  onClick={newSection.onAsk}
-                />
-              </Tooltip>
-            )}
-            <ManagerViewOptions shown={shown} control={sorting} groups={groups} />
+            <ManagerViewOptions
+              shown={shown}
+              control={sorting}
+              groups={groups}
+              onNewSection={onNewSection}
+            />
           </>
         }
       >

@@ -44,20 +44,20 @@ const README = { path: "README.md", folder: false };
 describe("repositoriesPathCandidates", () => {
   it("offers a lone repository's files as a task agent's picker does, with no repository folder", () => {
     const rows = repositoriesPathCandidates(
-      [{ repository: "ReviewStage/vespin", paths: [README] }],
+      [{ repository: "stageinc/vespin", paths: [README] }],
       "stage",
     );
 
     expect(offeredFiles(rows, "files:")).toEqual([
-      { name: "README.md", target: "https://github.com/ReviewStage/vespin/blob/HEAD/README.md" },
+      { name: "README.md", target: "https://github.com/stageinc/vespin/blob/HEAD/README.md" },
     ]);
   });
 
   it("browses each of several repositories under a folder named for it, and finds a path in each", () => {
     const rows = repositoriesPathCandidates(
       [
-        { repository: "ReviewStage/vespin", paths: [README] },
-        { repository: "ReviewStage/site", paths: [README] },
+        { repository: "stageinc/vespin", paths: [README] },
+        { repository: "stageinc/site", paths: [README] },
       ],
       "stage",
     );
@@ -65,13 +65,13 @@ describe("repositoriesPathCandidates", () => {
     expect(offeredFiles(rows, "files:").map((row) => row.name)).toEqual(["vespin/", "site/"]);
 
     expect(offeredFiles(rows, "files:site/")).toEqual([
-      { name: "site/", target: "https://github.com/ReviewStage/site" },
-      { name: "README.md", target: "https://github.com/ReviewStage/site/blob/HEAD/README.md" },
+      { name: "site/", target: "https://github.com/stageinc/site" },
+      { name: "README.md", target: "https://github.com/stageinc/site/blob/HEAD/README.md" },
     ]);
 
     expect(offeredFiles(rows, "files:readme").map((row) => row.target)).toEqual([
-      "https://github.com/ReviewStage/vespin/blob/HEAD/README.md",
-      "https://github.com/ReviewStage/site/blob/HEAD/README.md",
+      "https://github.com/stageinc/vespin/blob/HEAD/README.md",
+      "https://github.com/stageinc/site/blob/HEAD/README.md",
     ]);
   });
 
@@ -189,12 +189,13 @@ describe("mentionOffer category order", () => {
     ]);
   });
 
-  it("matches the same usage order across search result groups", () => {
+  it("orders equal matches by usage, with Machines beside People and Agents", () => {
     const offered = mentionOffer(allSources, "Alpha");
 
     expect(offered.groups.map((group) => group.title)).toEqual([
       "Managers",
       "People",
+      "Machines",
       "Agents",
       "Tasks",
       "Pull requests",
@@ -204,7 +205,6 @@ describe("mentionOffer category order", () => {
       "Automations",
       "Description",
       "Skills",
-      "Machines",
       "Apps",
       "MCP servers",
     ]);
@@ -342,6 +342,29 @@ describe("mentionOffer category order", () => {
     expect(firstOf("Studio MacBook")).toEqual({ title: "Machines", ids: ["this-mac"] });
   });
 
+  it("offers the machine a term names first, with the Machines category last under Browse", () => {
+    const sources: MentionSources = {
+      ...allSources,
+      agents: [{ ...row(MENTION_OFFER_KIND.AGENT, "agent"), name: "Mac mic fix" }],
+      tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Mac release" }],
+      machines: [{ ...row(MENTION_OFFER_KIND.MACHINE, "studio"), name: "Mac Studio" }],
+    };
+
+    const namesOf = (query: string) =>
+      mentionOffer(sources, query).groups.map((group) => [
+        group.title,
+        ...group.rows.map((item) => item.name),
+      ]);
+
+    expect(namesOf("mac")).toEqual([
+      ["Machines", "Mac Studio"],
+      ["Agents", "Mac mic fix"],
+      ["Tasks", "Mac release"],
+      ["Browse", "Machines"],
+    ]);
+    expect(namesOf("studio")).toEqual([["Machines", "Mac Studio"]]);
+  });
+
   it("narrows connected integration servers with provider metadata for the crumb", () => {
     const offered = mentionOffer(
       {
@@ -366,7 +389,7 @@ describe("mentionOffer category order", () => {
     const rows = repositoriesPathCandidates(
       [
         {
-          repository: "ReviewStage/vespin",
+          repository: "stageinc/vespin",
           paths: [
             { path: "src", folder: true },
             { path: "src/invites.ts", folder: false },

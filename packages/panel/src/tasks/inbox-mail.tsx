@@ -2,7 +2,7 @@ import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { isVideoType } from "@repo/features/conversation-picture-wire";
 import { filesMarked } from "@repo/features/file-marker";
-import { cardPutOff, DECK_START, deckView } from "@repo/features/inbox-deck-model";
+import { cardPutOff, DECK_START, deckCardAsk, deckView } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
@@ -12,6 +12,7 @@ import {
   inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { dismissedWords } from "@repo/features/inbox-write-words";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
@@ -21,6 +22,8 @@ import {
   BACK_BUTTON_LOOK,
   BackButton,
   BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   EmptyState,
   FoldingButton,
   type FoldingButtonHint,
@@ -52,17 +55,11 @@ import {
   useNearView,
   useSideSplit,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { GLYPH, MailIcon, MailOpenIcon } from "@repo/ui/icons";
 import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
-import {
-  AnimatePresence,
-  domMax,
-  type HTMLMotionProps,
-  LazyMotion,
-  MotionConfig,
-} from "motion/react";
+import { AnimatePresence, type HTMLMotionProps, LazyMotion, MotionConfig } from "motion/react";
 import {
   Fragment,
   type ReactNode,
@@ -73,8 +70,9 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
-import { FEED_CARD_LOOK, FeedCardLookContext } from "../feed-card.js";
+import { FEED_CARD_LOOK, FeedCardLookContext, MailThreadCornerContext } from "../feed-card.js";
 import type { InboxMailThread } from "../inbox-route.js";
+import { loadDomMax } from "../load-dom-max.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -84,7 +82,7 @@ import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
 import { DROPPED_KINDS, handDrop, handedOf } from "./handed-drops.js";
 import { deckCardLater, laterDeckCard } from "./inbox-deck-done.js";
-import { InboxFocusCard, useReadWhileShown } from "./inbox-feed.js";
+import { entryHolding, InboxFocusCard, toggleEntryRead, useReadWhileShown } from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_LATEST,
@@ -121,7 +119,9 @@ const MAIL_WORDS = {
   RESIZE: "Resize the thread list",
   BACK: "Threads",
   BACK_PLACE: "the thread list",
-  DONE: "Done",
+  DISMISS: "Dismiss",
+  MARK_READ: "Mark read",
+  MARK_UNREAD: "Mark unread",
   LATER: "Later",
   PREVIOUS: "Previous thread",
   NEXT: "Next thread",
@@ -140,7 +140,8 @@ function hintKeyed(label: string, command: KeyedCommand): FoldingButtonHint {
   };
 }
 
-const DoneHint = hintKeyed(MAIL_WORDS.DONE, APP_COMMAND.RESOLVE);
+const MarkReadHint = hintKeyed(MAIL_WORDS.MARK_READ, APP_COMMAND.TOGGLE_READ);
+const MarkUnreadHint = hintKeyed(MAIL_WORDS.MARK_UNREAD, APP_COMMAND.TOGGLE_READ);
 const LaterHint = hintKeyed(MAIL_WORDS.LATER, APP_COMMAND.REMIND_ME);
 
 const LIST_BOUNDS = { MIN: 240, MAX: 520, DEFAULT: 340 } as const;
@@ -246,7 +247,7 @@ function TaskPreview({
   markdown?: typeof inboxPreviewMarkdown;
 }): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
-  const { words, files } = markdown(item, nameOf);
+  const { messageId, words, files } = markdown(item, nameOf);
 
   const onLine = new Set(
     clippedLineFiles(words, files, PREVIEW_CHARS).map((file) => file.attachmentId),
@@ -270,7 +271,13 @@ function TaskPreview({
   );
 
   return (
-    <SentMessageWords agentId={item.agentId} files={chips} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={item.agentId}
+      messageId={messageId}
+      files={chips}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 }
 
@@ -300,7 +307,13 @@ function ThreadPreview({
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
   const drawn = (
-    <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={message.agentId}
+      messageId={message.id}
+      files={files}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 
   if (reply === undefined) return drawn;
@@ -530,7 +543,15 @@ function MailPanes({
   const list = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
   const [width, setWidth] = useState<number | undefined>(undefined);
-  const [opened, setOpened] = useState(routed.thread !== undefined);
+  const [opened, setOpened] = useState(routed.thread !== undefined || routed.itemId !== undefined);
+
+  const [itemShown, setItemShown] = useState(routed.itemId);
+
+  if (routed.itemId !== itemShown) {
+    setItemShown(routed.itemId);
+
+    if (routed.itemId !== undefined) setOpened(true);
+  }
 
   const split = useSideSplit({
     at: SIDE_SPLIT_AT.START,
@@ -553,14 +574,23 @@ function MailPanes({
 
   if (view.deck !== deck) setDeck(view.deck);
 
-  const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
+  const itemKey = routed.itemId === undefined ? undefined : entryHolding(cards, routed.itemId)?.key;
+
+  const pickedKey = routed.thread ?? itemKey;
+  const pick: MailPick = pickedKey === undefined ? MAIL_START : { key: pickedKey };
   const listed = mailListed(cards, view);
   const [hold, setHold] = useState<MailHold | undefined>(undefined);
   const nextHold = mailHoldOf(hold, listed, cards, pick);
 
   if (nextHold !== hold) setHold(nextHold);
 
-  const remaining = mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now));
+  const remaining = mailHeld(
+    listed,
+    cards,
+    nextHold,
+    (card) => card.key !== itemKey && cardPutOff(card, now),
+  );
+
   const picked = mailPicked(remaining, pick);
 
   const { current, at } = picked;
@@ -598,7 +628,7 @@ function MailPanes({
   }, [currentKey, listShown]);
 
   const show = (next: MailPick | undefined, replace: boolean) => {
-    if (next !== undefined) routed.onThread(next.key, replace);
+    if (next !== undefined && next.key !== pick.key) routed.onThread(next.key, replace);
   };
 
   const stepBy = (by: MailStep) => show(mailStep(remaining, pick, by), false);
@@ -618,13 +648,17 @@ function MailPanes({
       true,
     );
 
-  const finish =
-    current === undefined
+  const asking = current !== undefined && deckCardAsk(current) !== undefined;
+
+  const dismissAsk =
+    current === undefined || !asking
       ? undefined
       : () => {
           moveOff();
-          finishCard(current);
+          finishCard(current, dismissedWords);
         };
+
+  const toggleRead = current === undefined ? undefined : () => toggleEntryRead(current, doors.acts);
 
   const laterDoors = { itemLaters: useItemLaters(), messageLaters: useMessageLaters() };
   const currentLater = current === undefined ? undefined : deckCardLater(current, laterDoors);
@@ -647,7 +681,8 @@ function MailPanes({
 
   useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, keyed(previous), holds);
 
-  useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+  useAppCommand(APP_COMMAND.RESOLVE, keyed(dismissAsk), holds);
+  useAppCommand(APP_COMMAND.TOGGLE_READ, keyed(toggleRead), holds);
   useAppCommand(APP_COMMAND.REMIND_ME, keyed(putLater), holds);
 
   if (remaining.length === 0) {
@@ -679,7 +714,7 @@ function MailPanes({
       <ScrollArea ref={list}>
         <div className="p-row-inset">
           <ReplayPrivate>
-            <LazyMotion features={domMax}>
+            <LazyMotion features={loadDomMax}>
               <MotionConfig reducedMotion="user" transition={ROW_GLIDE}>
                 <List
                   label={MAIL_WORDS.LIST}
@@ -729,11 +764,11 @@ function MailPanes({
                 />
               ) : null}
               <FoldingButton
-                label={MAIL_WORDS.DONE}
-                icon={<GLYPH.DONE />}
+                label={current.unread ? MAIL_WORDS.MARK_READ : MAIL_WORDS.MARK_UNREAD}
+                icon={current.unread ? <MailOpenIcon /> : <MailIcon />}
                 size={BUTTON_SIZE.COMPACT}
-                hint={DoneHint}
-                onClick={finish}
+                hint={current.unread ? MarkReadHint : MarkUnreadHint}
+                onClick={toggleRead}
               />
               <FoldingButton
                 label={MAIL_WORDS.LATER}
@@ -765,7 +800,23 @@ function MailPanes({
           <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
             <ReplayPrivate>
               <FeedCardLookContext value={FEED_CARD_LOOK.MAIL}>
-                <InboxFocusCard card={current} whole={whole} doors={doors} />
+                <MailThreadCornerContext
+                  value={
+                    dismissAsk === undefined ? null : (
+                      <Tooltip label={MAIL_WORDS.DISMISS} keys={commandKeys(APP_COMMAND.RESOLVE)}>
+                        <Button
+                          variant={BUTTON_VARIANT.QUIET}
+                          size={BUTTON_SIZE.COMPACT}
+                          onClick={dismissAsk}
+                        >
+                          {MAIL_WORDS.DISMISS}
+                        </Button>
+                      </Tooltip>
+                    )
+                  }
+                >
+                  <InboxFocusCard card={current} whole={whole} doors={doors} />
+                </MailThreadCornerContext>
               </FeedCardLookContext>
             </ReplayPrivate>
           </div>

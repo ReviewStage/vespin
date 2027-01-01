@@ -50,7 +50,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
-import { domMax, LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
+import { LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
@@ -62,6 +62,7 @@ import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
+import { loadDomMax } from "../load-dom-max.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
   endWindowSpan,
@@ -722,7 +723,6 @@ function SidebarColumn({
   useEffect(() => {
     settled.current = { folds, inSight: overlay.inSight, workspaceId };
   });
-  const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
   const marking = onTasks && !standingIn && placeStands;
   useSidebarMarking(marking);
@@ -818,7 +818,7 @@ function SidebarColumn({
     [sectionsShown, dropOut],
   );
 
-  const askNewSection = useSteadyDoor(() => {
+  const askNewSection = useSteadyDoor((from: HTMLElement | null) => {
     const { workspace } = tasks;
 
     if (demo) {
@@ -827,13 +827,8 @@ function SidebarColumn({
       return;
     }
 
-    if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, newSectionButton.current);
+    if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, from);
   });
-
-  const newSection = useMemo(
-    () => (sectionsShown ? { ref: newSectionButton, onAsk: askNewSection } : undefined),
-    [sectionsShown, askNewSection],
-  );
 
   const onOpenManager = useSteadyDoor(chosen(openManager));
 
@@ -966,7 +961,7 @@ function SidebarColumn({
       <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset shell-narrow:-ms-column-inset">
         <ScrollArea ref={scroller}>
           <SidebarAgentContexts groups={groups}>
-            <LazyMotion features={domMax}>
+            <LazyMotion features={loadDomMax}>
               <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
                 <LayoutGroup>
                   <div
@@ -1005,7 +1000,7 @@ function SidebarColumn({
                       folds={folds}
                       inSight={overlay.inSight}
                       runs={runsPlace}
-                      newSection={newSection}
+                      onNewSection={sectionsShown ? askNewSection : undefined}
                       foldered={lists.sections.length > 0}
                       onOpen={onOpenManager}
                     />

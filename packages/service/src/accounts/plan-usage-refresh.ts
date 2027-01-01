@@ -9,8 +9,8 @@ import { DateTime, Deferred, Duration, Effect, Exit, Option, Result } from "effe
 import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { rereadPlanUsage } from "./chatgpt-usage.js";
-import { rereadClaudeUsage } from "./claude-usage.js";
+import { keepPlanUsage, rereadPlanUsage } from "./chatgpt-usage.js";
+import { keepClaudeUsage, rereadClaudeUsage } from "./claude-usage.js";
 
 const PLAN_USAGE_FRESH = Duration.minutes(1);
 
@@ -35,12 +35,14 @@ export const readWithinWait = <E, R>(
     Effect.asVoid(Effect.timeoutOption(Deferred.await(ended), wait)),
   );
 
-function rereadOf(row: ProviderKeyRow, userId: string, ring: KeyRing) {
+function rereadOf(row: ProviderKeyRow, userId: string, ring: KeyRing, now: number) {
+  const limited = namedLimitResetsAt(row, now) !== undefined;
+
   switch (row.kind) {
     case PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN:
-      return rereadClaudeUsage(userId, ring, row);
+      return (limited ? keepClaudeUsage : rereadClaudeUsage)(userId, ring, row);
     case PROVIDER_KEY_KIND.CHATGPT_OAUTH:
-      return rereadPlanUsage(userId, ring, row);
+      return (limited ? keepPlanUsage : rereadPlanUsage)(userId, ring, row);
     default:
       return undefined;
   }
@@ -50,9 +52,7 @@ const staleSince = (row: ProviderKeyRow, since: Date): boolean =>
   [row.usageHeardAt, row.usageAskedAt].every((at) => at === null || at <= since);
 
 export const usageDue = (row: ProviderKeyRow, now: number): boolean =>
-  stopsAtUsage(row.kind) &&
-  namedLimitResetsAt(row, now) === undefined &&
-  staleSince(row, new Date(now - Duration.toMillis(PLAN_USAGE_FRESH)));
+  stopsAtUsage(row.kind) && staleSince(row, new Date(now - Duration.toMillis(PLAN_USAGE_FRESH)));
 
 export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKeyRow[]) =>
   Effect.gen(function* () {
@@ -70,7 +70,7 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
       plans.filter((row) => staleSince(row, since)),
       (row) =>
         Effect.gen(function* () {
-          const reread = rereadOf(row, userId, ring);
+          const reread = rereadOf(row, userId, ring, now.getTime());
 
           if (reread === undefined) return [];
 

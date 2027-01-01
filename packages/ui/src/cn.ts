@@ -15,7 +15,14 @@ const PANEL_PLACES = {
 
 const PANEL_WORK_COLUMN = {
   "font-weight": ["ui-medium", "ui-regular", "ui-semibold"],
-  spacing: ["attention-mark", "call-window-card", "column-inset", "find-field", "ring-reach"],
+  spacing: [
+    "attention-mark",
+    "call-window-card",
+    "column-inset",
+    "find-field",
+    "message-search-field",
+    "ring-reach",
+  ],
   radius: ["disc"],
   animate: ["edit-composer-in", "edit-composer-out", "call-card-in", "call-card-out"],
 } as const;
@@ -63,6 +70,7 @@ const FEEDBACK_DISPLAY = {
     "chip-compact-inset",
     "chip-field",
     "chip-field-half",
+    "chip-field-wide",
     "chip-inset",
     "chip-inset-wide",
     "chip-min-field",
@@ -484,6 +492,7 @@ const merge = extendTailwindMerge({
       container: [
         "dialog-confirm",
         "dialog-wide",
+        "dialog-message",
         "dialog-composer",
         "dialog-composer-reach",
         "dialog-sections",

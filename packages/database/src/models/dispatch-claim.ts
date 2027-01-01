@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { cappedExponential } from "@repo/wire/effect";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Data, DateTime, Duration, Effect, Option, Schedule, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { conversations, dispatchWaiters } from "../schemas/storage.js";
+import { Redis } from "../core/redis.js";
+import { conversations } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 
 export const DISPATCH_CLAIM = {
@@ -74,79 +75,38 @@ const clearClaim = SqlSchema.void({
     ),
 });
 
-const waiterStaleBefore = sql`now() - (${Duration.toMillis(WAITER_STALE)} * interval '1 millisecond')`;
+const PLACE_KEY = "dispatch-waiter-place";
 
-const queueWaiter = SqlSchema.findAll({
-  Request: ConversationIdSchema,
-  Result: Schema.Struct({ place: Schema.Number }),
-  execute: ({ conversationId }) =>
-    Database.use((db) =>
-      db
-        .insert(dispatchWaiters)
-        .select(
-          db
-            .select({ conversationId: conversations.id })
-            .from(conversations)
-            .where(eq(conversations.id, conversationId)),
-        )
-        .returning({ place: dispatchWaiters.place }),
+const waitersKey = (conversationId: string) => `dispatch-waiters:${conversationId}`;
+
+const newPlace = Redis.use((redis) => redis.use((client) => client.incr(PLACE_KEY)));
+
+const waiterStandsAhead = (conversationId: string, place: number) =>
+  Redis.use((redis) =>
+    Effect.map(
+      redis.use((client) =>
+        client
+          .multi()
+          .hsetex(
+            waitersKey(conversationId),
+            { expiration: { px: Duration.toMillis(WAITER_STALE) } },
+            { [place]: 1 },
+          )
+          .hkeys(waitersKey(conversationId))
+          .exec(),
+      ),
+      ([, places]) => places.some((other) => Number(other) < place),
     ),
-});
+  );
 
-const NO_PLACE = 0;
-
-const PlaceSchema = Schema.Struct({ place: Schema.Number });
-
-const refreshWaiter = SqlSchema.void({
-  Request: PlaceSchema,
-  execute: ({ place }) =>
-    Database.use((db) =>
-      db
-        .update(dispatchWaiters)
-        .set({ seenAt: sql`now()` })
-        .where(eq(dispatchWaiters.place, place)),
+const removeWaiter = (conversationId: string, place: number) =>
+  Redis.use((redis) =>
+    redis.use((client) => client.hdel(waitersKey(conversationId), String(place))),
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a dispatch waiter was left to expire: ${failure.message}`),
     ),
-});
-
-const removeWaiter = SqlSchema.void({
-  Request: PlaceSchema,
-  execute: ({ place }) =>
-    Database.use((db) => db.delete(dispatchWaiters).where(eq(dispatchWaiters.place, place))),
-});
-
-const removeStaleWaiters = SqlSchema.void({
-  Request: ConversationIdSchema,
-  execute: ({ conversationId }) =>
-    Database.use((db) =>
-      db
-        .delete(dispatchWaiters)
-        .where(
-          and(
-            eq(dispatchWaiters.conversationId, conversationId),
-            sql`${dispatchWaiters.seenAt} <= ${waiterStaleBefore}`,
-          ),
-        ),
-    ),
-});
-
-const findWaiterAhead = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, place: Schema.Number }),
-  Result: PlaceSchema,
-  execute: ({ conversationId, place }) =>
-    Database.use((db) =>
-      db
-        .select({ place: dispatchWaiters.place })
-        .from(dispatchWaiters)
-        .where(
-          and(
-            eq(dispatchWaiters.conversationId, conversationId),
-            sql`${dispatchWaiters.seenAt} > ${waiterStaleBefore}`,
-            lt(dispatchWaiters.place, place),
-          ),
-        )
-        .limit(1),
-    ),
-});
+  );
 
 function claimLive(claimedAt: Date, now: Date): boolean {
   return now.getTime() - claimedAt.getTime() < Duration.toMillis(DISPATCH_CLAIM.EXPIRY);
@@ -169,25 +129,18 @@ const claimStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const dispatchClaimStands = /* @__PURE__ */ Effect.fnUntraced(function* (
   conversationId: string,
-  place: number,
 ): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
   const row = yield* lockClaim({ conversationId });
 
-  if (yield* claimStanding(conversationId, row)) return true;
-  const ahead = yield* findWaiterAhead({ conversationId, place });
-
-  return ahead.length > 0;
+  return yield* claimStanding(conversationId, row);
 });
 
 export const takeDispatchClaim = /* @__PURE__ */ Effect.fnUntraced(function* (
   conversationId: string,
-  place: number,
   line?: string,
 ): Effect.fn.Return<string, StoreFailure, DatabaseServices> {
   const claim = randomUUID();
   yield* writeClaim({ conversationId, claim, at: yield* DateTime.nowAsDate, line: line ?? null });
-  yield* removeWaiter({ place });
-  yield* removeStaleWaiters({ conversationId });
 
   return claim;
 });
@@ -216,27 +169,20 @@ export function releaseDispatchClaim(
 
 export function waitingOutDispatchClaim<A, E, R>(
   conversationId: string,
-  attempt: (place: number) => Effect.Effect<A, E | DispatchClaimHeld, R>,
+  attempt: Effect.Effect<A, E | DispatchClaimHeld, R>,
   bound: Duration.Duration = DISPATCH_CLAIM.WAIT,
 ): Effect.Effect<A, E | DispatchClaimHeld | StoreFailure, R | DatabaseServices> {
   return Effect.gen(function* () {
-    const [waiter] = yield* queueWaiter({ conversationId });
+    const place = yield* newPlace;
 
-    if (waiter === undefined) return yield* attempt(NO_PLACE);
-
-    const [waited, exit] = yield* Effect.timed(
-      Effect.exit(
-        Effect.retry(
-          Effect.andThen(refreshWaiter({ place: waiter.place }), attempt(waiter.place)),
-          {
-            schedule: claimRetry(bound),
-            while: (failure) => failure instanceof DispatchClaimHeld,
-          },
-        ),
-      ),
+    const inTurn = Effect.flatMap(waiterStandsAhead(conversationId, place), (ahead) =>
+      ahead ? Effect.fail(new DispatchClaimHeld()) : attempt,
     );
 
-    yield* removeWaiter({ place: waiter.place });
+    const [waited, exit] = yield* Effect.retry(inTurn, {
+      schedule: claimRetry(bound),
+      while: (failure) => failure instanceof DispatchClaimHeld,
+    }).pipe(Effect.ensuring(removeWaiter(conversationId, place)), Effect.exit, Effect.timed);
 
     if (Duration.isGreaterThanOrEqualTo(waited, CLAIM_WAIT_LOGGED)) {
       yield* Effect.logInfo("a write waited for its conversation's dispatch claim", {
@@ -256,14 +202,15 @@ export function underDispatchClaim<A, E, R>(
   return Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    const claim = yield* waitingOutDispatchClaim(conversationId, (place) =>
+    const claim = yield* waitingOutDispatchClaim(
+      conversationId,
       client.withTransaction(
         Effect.gen(function* () {
-          if (yield* dispatchClaimStands(conversationId, place)) {
+          if (yield* dispatchClaimStands(conversationId)) {
             return yield* new DispatchClaimHeld();
           }
 
-          return yield* takeDispatchClaim(conversationId, place);
+          return yield* takeDispatchClaim(conversationId);
         }),
       ),
     );

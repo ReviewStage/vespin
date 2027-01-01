@@ -357,17 +357,6 @@
       },
       "changedHelp": ["--number"]
     },
-    "pr chapters": {
-      "operation": "pullRequestChapters.repositoryRead",
-      "output": "json",
-      "handWrittenOnly": ["<pr|agent>", "--generate"],
-      "generatedOnly": ["--repo"],
-      "changedForm": {
-        "--number": ["integer", "integer, required"]
-      },
-      "changedHelp": ["--number"],
-      "helpNamesMissingFlags": ["--generate"]
-    },
     "workspace list": {
       "operation": "workspaces.list",
       "output": "rows"
@@ -520,17 +509,6 @@
       "output": "json",
       "handWrittenOnly": ["<repository>", "<number>"],
       "generatedOnly": ["--repository", "--number"]
-    },
-    "repo pins": {
-      "operation": "repositoryPins.list",
-      "output": "rows"
-    },
-    "repo pin": {
-      "operation": "repositoryPins.set",
-      "output": "rows",
-      "unsuppliedInputs": ["pinned"],
-      "handWrittenOnly": ["<repository>"],
-      "generatedOnly": ["--repository"]
     },
     "setup show": {
       "operation": "workspaceSandboxSetup.read",
@@ -897,12 +875,6 @@
       "agents.changes"
     ],
     "pr viewed": ["agentPullRequests.action"],
-    "pr chapters": [
-      "pullRequestChapters.repositoryGenerate",
-      "pullRequestChapters.read",
-      "pullRequestChapters.generate",
-      "agentPullRequests.pullRequest"
-    ],
     "github token remove": ["githubToken.read"],
     "repo list": ["github.tokenRepositories"],
     "repo issue": ["github.repositoryPullRequest"],
@@ -946,7 +918,6 @@
       "agent queue steer": "messages.queue",
       "manager list": "agents.listOfWorkspace",
       "repo remove": "github.setTokenRepository",
-      "repo unpin": "repositoryPins.set",
       "setup actions": "workspaceSandboxSetup.read",
       "setup actions add": "workspaceSandboxSetup.editRunAction",
       "setup actions remove": "workspaceSandboxSetup.editRunAction",

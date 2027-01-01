@@ -3,10 +3,10 @@ import {
   type IntegrationToolsView,
   integrationServerOf,
 } from "@repo/features/integration-view";
-import { useQueries } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { integrationToolsQuery, useReadAgain, useReads } from "@repo/host/react";
 import { useCallback } from "react";
 import { useCurrentWorkspaceId } from "./current-workspace.js";
-import { integrationToolsQuery, retryLiveRead } from "./live-reads.js";
 
 export type IntegrationToolsReads = Readonly<Record<string, IntegrationToolsView>>;
 
@@ -25,26 +25,26 @@ export function useIntegrationToolReads(connected: readonly string[]): Integrati
   const names = connected.filter((name) => integrationServerOf(name) !== undefined);
   const workspaceId = useCurrentWorkspaceId();
 
-  const reads = useQueries({
-    queries: names.map((name) => integrationToolsQuery(workspaceId, name)),
-    combine: (results) =>
-      Object.fromEntries(
-        results.flatMap((result, at): [string, IntegrationToolsView][] => {
-          const name = names[at];
+  const readAgain = useReadAgain();
+  const helds = useReads(names.map((name) => integrationToolsQuery(workspaceId, name)));
 
-          if (name === undefined) return [];
+  const reads = Object.fromEntries(
+    names.flatMap((name, at): [string, IntegrationToolsView][] => {
+      const held = helds[at];
 
-          if (result.data !== undefined) return [[name, result.data]];
+      if (held === undefined) return [];
 
-          return result.isError ? [[name, UNANSWERED]] : [];
-        }),
-      ),
-  });
+      if (held.standing === HELD_STANDING.NEVER_FAILED) return [[name, UNANSWERED]];
+      const read = heldValue(held);
+
+      return read === undefined ? [] : [[name, read]];
+    }),
+  );
 
   const retry = useCallback(
     (name: string) =>
-      void retryLiveRead(integrationToolsQuery(workspaceId, name)).catch(() => undefined),
-    [workspaceId],
+      void readAgain(integrationToolsQuery(workspaceId, name)).catch(() => undefined),
+    [readAgain, workspaceId],
   );
 
   return { reads, retry };

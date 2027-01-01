@@ -18,17 +18,18 @@ import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import {
   DESCRIPTION_COMMENT_CALL_FAILURE,
   type TasksCommentAnswer,
+  type TasksCommentsFollow,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { descriptionCommentsQuery, useTransportLiveRead } from "@repo/host/react";
 import { windowRows } from "@repo/host/read-window";
 import { STATUS_TONE } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
-import { type CommentSubject, descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -38,6 +39,7 @@ import {
   type SurfaceOpening,
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
+import { useCommentDefault } from "./comment-default.js";
 import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { useRecountMediaComment } from "./media-comment-counts.js";
 
@@ -69,7 +71,7 @@ function coversEvery(
 
 function storedThreads(
   rows: readonly StoredThread[],
-  subject: CommentSubject | undefined,
+  subject: TasksCommentsFollow | undefined,
 ): readonly DescriptionCommentThread[] | undefined {
   if (subject === undefined) return undefined;
   const own = ownCommentThreads(rows, subject);
@@ -77,9 +79,8 @@ function storedThreads(
   return own.length === 0 ? undefined : own;
 }
 
-function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
-  const read = useQuery(descriptionCommentsQuery(subject));
-  const { held, retry } = useLiveRead(descriptionCommentsQuery(subject));
+function useDrawnComments(subject: TasksCommentsFollow | undefined): DrawnComments {
+  const { held, retry } = useTransportLiveRead(descriptionCommentsQuery(subject));
   const pageId = subject?.pageId;
 
   const kept = usePoolRows(
@@ -90,18 +91,17 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
 
   const keptRows = windowRows(kept);
   const stored = useMemo(() => storedThreads(keptRows, subject), [keptRows, subject]);
-  const { isSuccess, isError } = read;
   const { standing } = held;
-  const rows = read.data ?? heldValue(held);
+  const rows = heldValue(held);
   const heldLive = standing === HELD_STANDING.LIVE;
   const heldKept = standing === HELD_STANDING.KEPT;
-  const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
+  const failed = standing === HELD_STANDING.NEVER_FAILED;
 
-  const turnedAway =
+  const refused =
     standing === HELD_STANDING.NEVER_FAILED && held.cause?._tag === FAILURE_FACT.HOSTED_REFUSED;
 
   return useMemo(() => {
-    if (stored !== undefined && !refused && !heldLive && coversEvery(stored, rows)) {
+    if (stored !== undefined && !failed && !heldLive && coversEvery(stored, rows)) {
       return {
         threads: stored,
         read: true,
@@ -113,19 +113,19 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
       };
     }
 
-    const drawn = isSuccess || rows !== undefined;
+    const drawn = rows !== undefined;
     const from = !drawn ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
     return {
       threads: rows,
       read: drawn,
-      failed: isError,
-      refused: turnedAway && rows === undefined,
+      failed,
+      refused,
       local: heldLive,
       from,
       retry,
     };
-  }, [rows, refused, turnedAway, stored, isSuccess, isError, heldLive, heldKept, retry]);
+  }, [rows, failed, refused, stored, heldLive, heldKept, retry]);
 }
 
 function useCommentsOpenSpan(
@@ -194,7 +194,7 @@ function surfaceOf(action: DescriptionCommentActionRequest["action"]): FailureSu
 }
 
 export function useDescriptionComments(
-  subject: CommentSubject | undefined,
+  subject: TasksCommentsFollow | undefined,
   onScreen: boolean,
   holder?: CommentHolder,
   shownBy?: string,
@@ -214,6 +214,11 @@ export function useDescriptionComments(
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
   const taskId = subject?.taskId;
   const home = taskId ?? subject?.pageId ?? subject?.mediaId;
+
+  const { to, toTaskId } = useCommentDefault(
+    taskId ?? (holder !== undefined && "taskId" in holder ? holder.taskId : undefined),
+    shownBy,
+  );
 
   const takenBack = useCallback(
     (words: string, surface: FailureSurface, answer: TasksCommentAnswer) =>
@@ -241,8 +246,9 @@ export function useDescriptionComments(
   }, []);
 
   const start = useCallback(
-    async (begun: DescriptionCommentStart) => {
+    async (start: DescriptionCommentStart) => {
       if (home === undefined) return { note: COMMENT_NOTE.NOT_POSTED };
+      const begun = to === undefined ? start : { ...start, to };
 
       const answer = await sendStart(
         taskId === undefined ? { start: begun } : { taskId, start: begun },
@@ -261,7 +267,7 @@ export function useDescriptionComments(
 
       return { thread: answer.thread };
     },
-    [home, taskId, sendStart, note, takenBack],
+    [home, taskId, to, sendStart, note, takenBack],
   );
 
   const act = useCallback(
@@ -276,7 +282,10 @@ export function useDescriptionComments(
       const answer = await sendCommentAct({
         ...(taskId === undefined ? undefined : { taskId }),
         threadId,
-        action,
+        action:
+          action.action === DESCRIPTION_COMMENT_ACTION.REPLY && to !== undefined
+            ? { ...action, to }
+            : action,
         ...(emoji === undefined ? undefined : { emoji }),
       }).catch((): TasksCommentAnswer => UNANSWERED);
 
@@ -311,7 +320,7 @@ export function useDescriptionComments(
 
       return false;
     },
-    [home, taskId, sendCommentAct, note, takenBack, drafts],
+    [home, taskId, to, sendCommentAct, note, takenBack, drafts],
   );
 
   const { threads: rows, read: isSuccess, failed: isError, refused, retry } = drawn;
@@ -340,6 +349,8 @@ export function useDescriptionComments(
             ...(mediaId === undefined ? undefined : { mediaId }),
             ...(holder === undefined ? undefined : { holder }),
             ...(shownBy === undefined ? undefined : { shownBy }),
+            ...(to === undefined ? undefined : { to }),
+            ...(toTaskId === undefined ? undefined : { toTaskId }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
             failed: isError,
@@ -356,6 +367,8 @@ export function useDescriptionComments(
       mediaId,
       holder,
       shownBy,
+      to,
+      toTaskId,
       refused,
       rows,
       isSuccess,

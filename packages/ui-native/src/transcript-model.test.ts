@@ -31,6 +31,7 @@ import {
   addressedMediaIds,
   chatCardPictures,
   deliveredMessageLink,
+  itemKey,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -166,6 +167,38 @@ function threadOf(rows: readonly TranscriptItem[], seq: number) {
   return row?.kind === TRANSCRIPT_ITEM.SAID ? row.thread : undefined;
 }
 
+describe("a transcript item's key", () => {
+  it("differs wherever any field of its place does, and holds for an equal place", () => {
+    const line = { message: "a", row: "bc", member: undefined, piece: "line" } as const;
+
+    const places = [
+      line,
+      { ...line, message: "ab", row: "c" },
+      { ...line, row: "b" },
+      { ...line, member: 0 },
+      { ...line, member: 1 },
+      { ...line, work: "message" },
+      { ...line, work: "live" },
+      { ...line, piece: "page" },
+      { ...line, piece: "pull-request" },
+      { ...line, piece: "setup" },
+      { ...line, piece: "media" },
+      { ...line, piece: "foot" },
+      { ...line, piece: "working" },
+      { ...line, piece: "rule" },
+      { ...line, piece: "notice" },
+      { ...line, piece: "end" },
+      { ...line, piece: "call-start" },
+      { ...line, piece: "call-end" },
+      { ...line, piece: "gap" },
+      { ...line, piece: "day" },
+    ] as const;
+
+    expect(new Set(places.map((place) => itemKey({ place }))).size).toBe(places.length);
+    expect(itemKey({ place: { ...line } })).toBe(itemKey({ place: line }));
+  });
+});
+
 describe("a Manager's chat read by its own messages", () => {
   it("says each of a Chief of Staff's 30 threads' replies from its own row, with none of the replies held", () => {
     const messages = CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count));
@@ -259,11 +292,11 @@ describe("a Manager's chat read by its own messages", () => {
   });
 });
 
-const GREETING = "Hi, I'm your Chief of Staff.";
+const INTRO = { name: "Qodo", chief: false };
 
 function headsDrawn(
   newestFirst: readonly ManagerChatLiveMessage[],
-  greeting: string | undefined,
+  intro: typeof INTRO | undefined,
 ): readonly string[] {
   const view = managerChatView(newestFirst, [], { running: undefined });
 
@@ -273,7 +306,7 @@ function headsDrawn(
     toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
     now: new Date(2026, 11, 6, 12, 0).getTime(),
     pullRequests: [],
-    greeting,
+    intro,
   });
 
   return items.map((item) => {
@@ -286,7 +319,7 @@ function headsDrawn(
 }
 
 describe("a Manager's chat parted by day", () => {
-  it("heads the Chief's greeting with its first message's time, joins that message under it, and opens each day with one rule", () => {
+  it("opens on its intro, says the manager's own first message once under its own head, and opens each day with one rule", () => {
     const wednesday = new Date(2026, 11, 2, 11, 34).getTime();
     const sunday = new Date(2026, 11, 6, 9, 31).getTime();
 
@@ -296,10 +329,17 @@ describe("a Manager's chat parted by day", () => {
         { ...said(2), createdAt: sunday },
         { ...said(1), createdAt: wednesday },
       ],
-      GREETING,
+      INTRO,
     );
 
-    expect(drawn).toEqual(["Wednesday, Dec 2", "11:34 AM", "joined", "Today", "9:31 AM", "joined"]);
+    expect(drawn).toEqual([
+      TRANSCRIPT_ITEM.INTRO,
+      "Wednesday, Dec 2",
+      "11:34 AM",
+      "Today",
+      "9:31 AM",
+      "joined",
+    ]);
   });
 
   it("opens a new day's first message with its own head and rule, even a minute after the same writer's last", () => {
@@ -314,12 +354,8 @@ describe("a Manager's chat parted by day", () => {
     expect(drawn).toEqual(["Yesterday", "11:58 PM", "Today", "12:01 AM"]);
   });
 
-  it("keeps a first message mirrored from Slack under its own head beside the greeting", () => {
-    const at = new Date(2026, 11, 6, 9, 31).getTime();
-
-    const drawn = headsDrawn([{ ...said(1), createdAt: at, slackMirrored: true }], GREETING);
-
-    expect(drawn).toEqual(["Today", "9:31 AM", "9:31 AM"]);
+  it("holds its intro alone before anyone writes", () => {
+    expect(headsDrawn([], INTRO)).toEqual([TRANSCRIPT_ITEM.INTRO]);
   });
 });
 

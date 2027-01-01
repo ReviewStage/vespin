@@ -18,6 +18,7 @@ import { KEPT_KIND } from "./keep-model.js";
 import { MediaFailed } from "./media-failed.js";
 import { MEDIA_PLAYERS, useMediaPlayers } from "./media-players.js";
 import { NativeText as Text } from "./native-text.js";
+import { usePlaybackAudio } from "./playback-audio.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -131,6 +132,8 @@ function PlayingClip({ source, label, onRetry }: AudioClipProps) {
   const player = useVideoPlayer(source ?? null, (made) => {
     made.timeUpdateEventInterval = TIME_STEP_SECONDS;
   });
+
+  usePlaybackAudio(player);
 
   const [playback, setPlayback] = useState<Playback>({
     status: player.status,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
-import { newestRuns, newLineFrom, threadRuns } from "./thread-group-model.js";
+import { newLineFrom, threadRuns } from "./thread-group-model.js";
 
 const MINUTE = 60_000;
 
@@ -72,19 +72,6 @@ test("a run breaks before each message named as leading one", () => {
   assert.deepEqual(
     threadRuns(thread, undefined, ["b", "d"]).map((run) => run.map(({ id }) => id)),
     [["a"], ["b", "c"], ["d"]],
-  );
-});
-
-test("the first runs drawn reach back to the run holding the message a card opens on", () => {
-  const runs = [
-    [comment("a", "octocat", 0)],
-    [comment("b", "hubot", 0)],
-    [comment("c", "octocat", 0)],
-  ];
-
-  assert.deepEqual(
-    newestRuns(runs, 1, "a").map((run) => run.map(({ id }) => id)),
-    [["a"], ["b"], ["c"]],
   );
 });
 

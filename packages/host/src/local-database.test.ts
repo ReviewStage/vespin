@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -19,7 +20,7 @@ import {
 } from "./local-database.js";
 import { localRows } from "./local-rows.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { nodeSqliteDriverLayer } from "./node/index.js";
+import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 
 const ACCOUNT = "account-1";
 
@@ -103,12 +104,19 @@ it.effect("sorts in memory, never spilling a sort to a file on main's disk", () 
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+const INVITATION = {
+  id: "invitation-1",
+  email: "grace@app.test",
+  role: null,
+  expiresAt: 1,
+  workspaceId: "workspace-1",
+};
+
 it.effect("keeps the kept rows and held reads an older build left at older shapes", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
-    const { name: read, kind } = KEPT_LIST.SIDEBAR_PINS;
-    const pins = { read, kind, workspace: undefined };
-    const pin = { repository: "acme/widgets", pinnedAt: 1 };
+    const { name: read, kind } = KEPT_LIST.INVITATIONS;
+    const invitations = { read, kind, workspace: undefined };
     const held = { read: "memories", version: 1, key: "workspace-1" };
     const answer = '"older \u{1F642}"';
 
@@ -116,6 +124,7 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
     yield* Effect.scoped(
       Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
         database.exec(`
+          PRAGMA user_version = 0;
           DELETE FROM meta;
           INSERT INTO meta VALUES ('schemaHash', 'older shapes');
           DROP TABLE held_read;
@@ -133,40 +142,40 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
           .run(held.read, held.key, held.version, 1, answer);
         database
           .prepare("INSERT INTO row VALUES (?, ?, ?)")
-          .run(pins.kind, pin.repository, JSON.stringify(pin));
-        database.prepare("INSERT INTO row VALUES (?, ?, ?)").run(pins.kind, "gone/shape", "{}");
+          .run(invitations.kind, INVITATION.id, JSON.stringify(INVITATION));
+        database
+          .prepare("INSERT INTO row VALUES (?, ?, ?)")
+          .run(invitations.kind, "gone/shape", "{}");
 
-        for (const [position, key] of [pin.repository, "gone/shape"].entries())
+        for (const [position, key] of [INVITATION.id, "gone/shape"].entries())
           database
             .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
-            .run(pins.read, "", pins.kind, key, position);
-        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(pins.read, "", '"7"');
+            .run(invitations.read, "", invitations.kind, key, position);
+        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(invitations.read, "", '"7"');
       }),
     );
 
     const [loaded, kept, size] = yield* Effect.scoped(
       Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
         Effect.all([
-          localRows(database).loaded(pins),
+          localRows(database).loaded(invitations),
           localHeldKept(database).loaded(held),
           Effect.sync(() => database.prepare("SELECT size FROM held_read").all()[0]?.size),
         ]),
       ),
     );
 
-    assert.deepEqual(loaded, { rows: [pin], cursor: undefined });
+    assert.deepEqual(loaded, { rows: [INVITATION], cursor: undefined });
     assert.equal(kept, answer);
     assert.equal(size, answer.length);
     assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-const PIN = { repository: "acme/widgets", pinnedAt: 1 };
-
 const MEMBER = { userId: "user-1", name: "Dana", image: null };
 
 const KEPT_READS = [
-  { ...KEPT_LIST.SIDEBAR_PINS, key: PIN.repository, row: PIN },
+  { ...KEPT_LIST.INVITATIONS, key: INVITATION.id, row: INVITATION },
   { ...KEPT_LIST.FORMER, key: MEMBER.userId, row: MEMBER },
 ];
 
@@ -207,14 +216,14 @@ const keptReadsAfter = Effect.fnUntraced(function* (
       const cursorOf = (read: string) =>
         database.prepare("SELECT cursor FROM cursor WHERE read = ?").all(read)[0]?.cursor;
 
-      const [pins, former] = KEPT_READS.map(({ name, kind }) => ({
+      const [invitations, former] = KEPT_READS.map(({ name, kind }) => ({
         rows: keys("row", kind),
         held: keys("held", kind),
         cursor: cursorOf(name),
       }));
 
       return {
-        pins,
+        invitations,
         former,
         retired: { rows: keys("row", "retiredKind"), cursor: cursorOf("retiredRead") },
         wholeHash: database.prepare("SELECT value FROM meta WHERE key = 'schemaHash'").all(),
@@ -232,7 +241,7 @@ const untouched = (key: string) => {
 const readAgain = (key: string) => ({ rows: [key], held: [key], cursor: null });
 
 const NOTHING_CHANGED = {
-  pins: untouched(PIN.repository),
+  invitations: untouched(INVITATION.id),
   former: untouched(MEMBER.userId),
   retired: { rows: [], cursor: '"7"' },
   wholeHash: [],
@@ -240,12 +249,12 @@ const NOTHING_CHANGED = {
 
 const RETIRED_GONE = { ...NOTHING_CHANGED, retired: { rows: [], cursor: null } };
 
-const PINS_CHANGED = { ...RETIRED_GONE, pins: readAgain(PIN.repository) };
+const INVITATIONS_CHANGED = { ...RETIRED_GONE, invitations: readAgain(INVITATION.id) };
 
-const EVERY_KIND_CHANGED = { ...PINS_CHANGED, former: readAgain(MEMBER.userId) };
+const EVERY_KIND_CHANGED = { ...INVITATIONS_CHANGED, former: readAgain(MEMBER.userId) };
 
-const PINS_HASH_OLDER = `
-  UPDATE meta SET value = 'older shape' WHERE key = 'schemaHash:repositoryPin';
+const INVITATIONS_HASH_OLDER = `
+  UPDATE meta SET value = 'older shape' WHERE key = 'schemaHash:workspaceInvitation';
 `;
 
 const RETIRED_KIND_LAID = `
@@ -261,8 +270,8 @@ it.effect.each([
   ["touches nothing where no kind's schema changed", () => "", NOTHING_CHANGED],
   [
     "lets go of the misshapen and corrupt rows and the cursors of the changed kind alone",
-    () => PINS_HASH_OLDER,
-    PINS_CHANGED,
+    () => INVITATIONS_HASH_OLDER,
+    INVITATIONS_CHANGED,
   ],
   [
     "lets go of the rows of a kind no longer kept, leaving the kept kinds alone",
@@ -506,6 +515,7 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
     yield* Effect.scoped(
       Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
         database.exec(`
+          PRAGMA user_version = 0;
           DROP TABLE held_read;
           CREATE TABLE held_read (
             read TEXT NOT NULL,
@@ -537,17 +547,43 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+it.effect("migrates an older build's tables at the first open alone", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+    const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+
+    const migrationsAtOpen = Effect.gen(function* () {
+      prepare.mockClear();
+      exec.mockClear();
+      yield* Effect.scoped(openLocalDatabase(root, ACCOUNT));
+
+      return [...prepare.mock.calls, ...exec.mock.calls].flatMap(([sql]) =>
+        /table_info|DELETE FROM held_read/u.test(sql) ? [sql] : [],
+      );
+    });
+
+    assert.deepEqual(yield* migrationsAtOpen, [
+      "PRAGMA table_info(held_read)",
+      "PRAGMA table_info(outbox)",
+      "DELETE FROM held_read WHERE size = 0",
+    ]);
+    assert.deepEqual(yield* migrationsAtOpen, []);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 it.effect("lets go of a held read an older build kept in a sized table at the next open", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
     const name = { read: "memories", version: 1, key: "workspace-1" };
 
     yield* Effect.scoped(
-      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec("PRAGMA user_version = 0;");
         database
           .prepare("INSERT INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)")
-          .run(name.read, name.key, name.version, 1, '"unsized"'),
-      ),
+          .run(name.read, name.key, name.version, 1, '"unsized"');
+      }),
     );
 
     const loaded = yield* Effect.scoped(
@@ -643,4 +679,73 @@ it.effect("the desktop keeps the Inbox's words store", () =>
       );
     }),
   ).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, DEVICE_KEPT_DRIVER))),
+);
+
+it.effect("opens the words store at the first search, waiting while the app is away", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped("local-database-words-");
+    const node = yield* LocalDatabaseDriver;
+    const { collections } = node;
+    assert.ok(collections !== undefined);
+    const wordsOpens: string[] = [];
+    let live = 0;
+    let changed: (away: boolean) => Promise<void> = () => Promise.resolve();
+
+    const driver = LocalDatabaseDriver.of({
+      ...node,
+      collections: {
+        kept: DEVICE_KEPT_KINDS,
+        open: async (file) => ({ ...(await collections.open(file)), words: undefined }),
+      },
+      words: async (file) => {
+        wordsOpens.push(file);
+        const database = nodeSqlitePrimitives(file);
+        live += 1;
+
+        return {
+          ...database,
+          close: async () => {
+            live -= 1;
+            await database.close();
+          },
+        };
+      },
+      away: (listener) => {
+        changed = listener;
+
+        return () => undefined;
+      },
+    });
+
+    const opened = Effect.flatMap(
+      Effect.provideService(sqliteBackend(root), LocalDatabaseDriver, driver),
+      (backend) => Effect.flatMap(backend.open(ACCOUNT), (store) => store.collections),
+    );
+
+    yield* Effect.scoped(opened);
+    assert.equal(wordsOpens.length, 0, "a launch that never searches opens no words");
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const kept = yield* opened;
+        assert.ok(kept !== undefined);
+
+        yield* Effect.promise(() => changed(true));
+        const search = kept.words.threadsSaying(["ship"]);
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        assert.equal(wordsOpens.length, 0, "the app is away");
+
+        yield* Effect.promise(() => changed(false));
+        assert.deepEqual(yield* Effect.promise(() => search), new Map());
+        yield* Effect.promise(() => kept.words.threadsSaying(["ship"]));
+        assert.deepEqual({ opens: wordsOpens.length, live }, { opens: 1, live: 1 });
+
+        yield* Effect.promise(() => changed(true));
+        assert.equal(live, 0, "parked with the app");
+        yield* Effect.promise(() => changed(false));
+        assert.equal(live, 1);
+      }),
+    );
+    assert.equal(live, 0, "closed with the account");
+  }).pipe(Effect.scoped, Effect.provide(platform)),
 );

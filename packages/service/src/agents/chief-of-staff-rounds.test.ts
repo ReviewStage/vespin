@@ -6,6 +6,7 @@ import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { stampMessaged, stampPresence } from "@repo/database/models/presence-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { getTestDB, openAccount, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -84,6 +85,18 @@ const withSteers = <A, E, R>(test: (steered: Steered[]) => Effect.Effect<A, E, R
     ),
   );
 };
+
+it.each(Object.entries(ROUND_PROMPT))(
+  "the %s prompt has the Chief of Staff groom open asks through the managers that own them",
+  (_name, prompt) => {
+    const grooming = prompt.split("\n").filter((line) => line.startsWith("Groom their open asks"));
+
+    expect(grooming).toHaveLength(1);
+    expect(grooming[0]).toContain(`\`${AGENT_TOOL.MESSAGE_AGENT}\``);
+    expect(grooming[0]).toContain(`\`${AGENT_TOOL.WITHDRAW_ASK}\``);
+    expect(prompt.split("It's your round.")).toHaveLength(2);
+  },
+);
 
 it.layer(services)("a Chief of Staff's rounds", (it) => {
   it.effect(

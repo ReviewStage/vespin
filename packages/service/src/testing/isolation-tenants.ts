@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { OpenAPILink } from "@orpc/openapi/fetch";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { addAllowedCommand } from "@repo/database/models/account-allowed-commands";
 import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
@@ -48,7 +49,7 @@ import { COMPUTER_ACTION, MACHINE_COMMAND_KIND } from "@repo/features/machine-co
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
-import { memorySandbox, memorySandboxSessions, memoryVercelSnapshots } from "@repo/sandbox/testing";
+import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import {
   ACTION_RESULT_STATUS,
   MESSAGE_AUTHOR,
@@ -80,7 +81,6 @@ import { HostSandbox } from "../agents/machine/host-sandbox.js";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { HOST_VERSION, hostSecretHash } from "../auth/device-secret.js";
-import { BillingEnvironment } from "../billing/billing-environment.js";
 import { RUN_STATUS } from "../core.js";
 import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment } from "../environment.js";
@@ -180,6 +180,29 @@ export const restoreRows = (standing: readonly StoredRow[]) =>
       }
     }).pipe(Effect.ensuring(Effect.orDie(sql`set session_replication_role = origin`)));
   });
+
+const COPIED_KEY = "isolation-copy:";
+
+export const copiedKeys = Effect.gen(function* () {
+  const { use } = yield* Redis;
+  const stored = yield* use((client) => client.keys("*"));
+  const standing = stored.filter((key) => !key.startsWith(COPIED_KEY));
+
+  const copied = (from: string, to: string) =>
+    use((client) => client.copy(from, to, { replace: true }));
+
+  yield* Effect.forEach(standing, (key) => copied(key, `${COPIED_KEY}${key}`), { discard: true });
+
+  const restore = Effect.gen(function* () {
+    const now = yield* use((client) => client.keys("*"));
+    const live = now.filter((key) => !key.startsWith(COPIED_KEY));
+
+    if (live.length > 0) yield* use((client) => client.del(...live));
+    yield* Effect.forEach(standing, (key) => copied(`${COPIED_KEY}${key}`, key), { discard: true });
+  });
+
+  return { restore };
+});
 
 const deviceSecretOf = (tenant: TestTenant) => `${HOST_WIRE.DEVICE_SECRET_PREFIX}${tenant.mark}`;
 
@@ -438,6 +461,7 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
 
     return Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, {
         currentTimeMillis: clock.currentTimeMillis,
@@ -455,15 +479,8 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
         ...noHostedEnvironment,
         providerKeyEncryptionKeys: AGENT_KEY_RING,
       }),
-      Layer.succeed(BillingEnvironment, {
-        live: false,
-        stripeSecretKey: undefined,
-        stripeWebhookSecret: undefined,
-        exemptWorkspaceId: undefined,
-      }),
       sandbox.layer,
       Layer.succeed(HostSandbox, hostSandboxOver(sandbox.service)),
-      memorySandboxSessions().layer,
       memoryVercelSnapshots().layer,
       githubReaching(installations).layer,
       blobs.layer,

@@ -12,12 +12,13 @@ import {
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
 import { reactManagerChat, reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { keepMessageQuotes } from "@repo/database/models/message-quotes";
+import { markTargetUnread } from "@repo/database/models/read-state";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
-import { markThreadUnread } from "@repo/database/models/thread-reads";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
@@ -47,7 +48,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -455,9 +455,9 @@ it.layer(getTestDB())("the messages read", (it) => {
         const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
         const reply = yield* sayInChat(eli, agentId, "Tonight", root);
 
-        yield* markThreadUnread(
-          eli,
-          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: root },
+        yield* markTargetUnread(
+          yield* memberDb(eli),
+          { agentId, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: root },
           new Date("2026-11-24T11:00:00Z"),
         );
 
@@ -505,9 +505,9 @@ it.layer(getTestDB())("the messages read", (it) => {
       const next = replied.threads.sync?.next;
       assert.ok(next !== undefined);
 
-      yield* markThreadUnread(
-        dana,
-        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: second },
+      yield* markTargetUnread(
+        yield* memberDb(dana),
+        { agentId, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: second },
         new Date("2026-11-24T11:00:00Z"),
       );
 
@@ -580,9 +580,9 @@ it.layer(getTestDB())("the messages read", (it) => {
         yield* pinInChat(dana, agentId, pinnedReply, true);
         yield* pinInChat(dana, agentId, second, true);
 
-        yield* markThreadUnread(
-          dana,
-          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: first },
+        yield* markTargetUnread(
+          yield* memberDb(dana),
+          { agentId, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: first },
           new Date("2026-11-24T11:00:00Z"),
         );
 
@@ -1324,6 +1324,59 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "a thread named by one of its replies is answered whole, as by its root, and an id its chat does not hold is answered nothing",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { agentId: elsewhere } = yield* openChat(dana);
+        const root = yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const first = yield* sayInChat(dana, agentId, "Yes, behind the flag.", root);
+        const second = yield* sayInChat(dana, agentId, "Tonight.", root);
+        yield* sayInChat(dana, agentId, "And the banner?", null);
+        const foreignRoot = yield* sayInChat(dana, elsewhere, "Another chat.", null);
+        const foreign = yield* sayInChat(dana, elsewhere, "Its reply.", foreignRoot);
+
+        const threadBy = (named: string) =>
+          Effect.map(
+            askMessages(dana, `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${named}`, ""),
+            ({ messages }) => chatIdsOf(messages),
+          );
+
+        const whole = [root, first, second].toSorted();
+        assert.deepEqual(yield* threadBy(first), whole);
+        assert.deepEqual(yield* threadBy(root), whole);
+        assert.deepEqual(yield* threadBy(foreign), []);
+        assert.deepEqual(yield* threadBy("unknown"), []);
+      }),
+  );
+
+  it.effect(
+    "a thread named by a reply older than its newest page is answered that reply and the root beside the page",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const root = yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const named = yield* sayInChat(dana, agentId, "Yes, behind the flag.", root);
+        const skipped = yield* sayInChat(dana, agentId, "Tonight.", root);
+
+        const newest = yield* Effect.forEach(
+          Array.from({ length: MESSAGES_PAGE + 1 }, (_, at) => `Step ${at}`),
+          (text) => sayInChat(dana, agentId, text, root),
+        );
+
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${named}`;
+        const { messages } = yield* askMessages(dana, query, "");
+        assert.deepEqual(chatIdsOf(messages), [root, named, ...newest].toSorted());
+
+        const before = chatRowOf(messages, newest[0] ?? assert.fail("no reply")).seq;
+        const older = yield* askMessages(dana, `${query}&before=${before}`);
+        assert.deepEqual(chatIdsOf(older.messages), [root, named, skipped].toSorted());
+      }),
+  );
+
+  it.effect(
     "a thread's reader past its sync id is answered a new reply and its root with the reply counted and a reaction on it, and a deleted reply gone",
     () =>
       Effect.gen(function* () {
@@ -1367,6 +1420,45 @@ it.layer(getTestDB())("the messages read", (it) => {
         const deleted = yield* askMovedMessages(dana, query, next);
         assert.deepEqual(deleted.messages.gone, [replyId]);
         assert.equal(chatRowOf(deleted.messages, root).thread, null);
+      }),
+  );
+
+  it.effect(
+    "a thread's reader past its sync id, by its root or a reply, is answered its own new reply and none of another thread's, while the chat's reader is answered both",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const chat = `kind=${THREAD_KEY.CHAT}&id=${agentId}`;
+        const root = yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const named = yield* sayInChat(dana, agentId, "Yes, behind the flag.", root);
+        const other = yield* sayInChat(dana, agentId, "And the billing page?", null);
+        const queries = [`${chat}&root=${root}`, `${chat}&root=${named}`, chat];
+
+        const pasts = yield* Effect.forEach(queries, (query) =>
+          Effect.map(
+            askMessages(dana, query, ""),
+            ({ messages }) => messages.sync?.next ?? assert.fail("no sync id"),
+          ),
+        );
+
+        const movedPast = Effect.forEach(queries, (query, at) =>
+          Effect.map(
+            askMovedMessages(dana, query, pasts[at] ?? assert.fail("no sync id")),
+            ({ messages }) => ({ chatIds: chatIdsOf(messages), gone: messages.gone ?? [] }),
+          ),
+        );
+
+        const elsewhere = yield* sayInChat(dana, agentId, "Next week.", other);
+        const top = yield* sayInChat(dana, agentId, "And the banner?", null);
+        const outside = { chatIds: [other, elsewhere, top].toSorted(), gone: [] };
+        const nothing = { chatIds: [], gone: [] };
+        assert.deepEqual(yield* movedPast, [nothing, nothing, outside]);
+
+        const reply = yield* sayInChat(dana, agentId, "Tonight.", root);
+        const own = { chatIds: [root, reply].toSorted(), gone: [] };
+        const both = { chatIds: [...own.chatIds, ...outside.chatIds].toSorted(), gone: [] };
+        assert.deepEqual(yield* movedPast, [own, own, both]);
       }),
   );
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { BRAND_PALETTE } from "@repo/brand/palette";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
@@ -9,6 +10,7 @@ import {
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -21,6 +23,7 @@ import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
 import { relayout } from "@repo/ui/testing/resize-observer";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -32,8 +35,10 @@ import {
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
@@ -188,7 +193,7 @@ async function mountManagerPage(
   people: readonly string[] = [],
 ) {
   fakeActs({
-    act: ({ kind }) =>
+    act: ({ kind, payload }) =>
       Promise.resolve(
         kind === ACT_KIND.AGENTS_MEMBERS && people.length > 0
           ? {
@@ -199,9 +204,14 @@ async function mountManagerPage(
                 taskCount: 0,
               },
             }
-          : kind === ACT_KIND.POOL_ROWS_OLDER
-            ? { status: FAKE_ANSWER.DONE, value: { more: false } }
-            : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+          : kind === ACT_KIND.AGENTS_PICTURE
+            ? {
+                status: FAKE_ANSWER.DONE,
+                value: { contentType: "image/webp", base64: payload.pictureId },
+              }
+            : kind === ACT_KIND.POOL_ROWS_OLDER
+              ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+              : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
       ),
   });
 
@@ -893,3 +903,120 @@ test("Call pressed on a Manager's Inbox tab leaves the reader on Inbox", async (
 
   expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.INBOX);
 });
+
+test("a manager's chosen background draws behind its chat alone, only with the flag on", async () => {
+  const background = { kind: MANAGER_BACKGROUND_KIND.AURORA };
+
+  const mounted = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    background,
+  });
+
+  const drawn = () => mounted.container.querySelector<HTMLElement>(".manager-chat-background");
+
+  expect(drawn()).toBeNull();
+
+  let stop = () => {};
+
+  act(() => {
+    stop = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS]));
+  });
+  expect(drawn()?.dataset.kind).toBe(MANAGER_BACKGROUND_KIND.AURORA);
+
+  act(() => mounted.held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.OVERVIEW));
+  await settleQueries();
+  expect(drawn()).toBeNull();
+
+  act(() => stop());
+});
+
+test("a manager's photo draws behind its chat, masked from session replay", async () => {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
+  const light = "0197f3a0-0000-7000-8000-00000000000e";
+
+  const { container } = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    background: {
+      kind: MANAGER_BACKGROUND_KIND.PHOTO,
+      dark: "0197f3a0-0000-7000-8000-00000000000d",
+      light,
+    },
+  });
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector(".manager-chat-background .ph-mask img")?.getAttribute("src"),
+    ).toBe(`data:image/webp;base64,${light}`),
+  );
+  expect(container.querySelector(".manager-chat-background filter")).toBeNull();
+  expect(container.querySelector<HTMLElement>(".manager-chat-background img")?.style.filter).toBe(
+    "",
+  );
+});
+
+function luminanceOf([red, green, blue]: readonly [number, number, number]): number {
+  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+function inkLuminance(hex: string): number {
+  const channel = (at: number) => Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+
+  return luminanceOf([channel(1), channel(3), channel(5)]);
+}
+
+test.each([
+  { theme: "dark", palette: BRAND_PALETTE.DARK },
+  { theme: "light", palette: BRAND_PALETTE.LIGHT },
+])(
+  "a photo kept as uploaded is blurred and toned for $theme, so words read over any of it",
+  async ({ theme, palette }) => {
+    onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
+    document.documentElement.setAttribute("data-ui-theme", theme);
+    onTestFinished(() => document.documentElement.removeAttribute("data-ui-theme"));
+    const photo = "0197f3a0-0000-7000-8000-00000000000d";
+
+    const { container } = await mountManagerPage(true, undefined, false, undefined, {
+      ...MANAGER,
+      background: { kind: MANAGER_BACKGROUND_KIND.PHOTO, dark: photo, light: photo },
+    });
+
+    const filter = container.querySelector(".manager-chat-background filter");
+
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector<HTMLElement>(".manager-chat-background img")?.style.filter,
+      ).toContain(`#${filter?.id}`),
+    );
+    expect(
+      Number(filter?.querySelector("feGaussianBlur")?.getAttribute("stdDeviation")),
+    ).toBeGreaterThan(0);
+
+    const ends = ["feFuncR", "feFuncG", "feFuncB"].map((name) => {
+      const tone = filter?.querySelector(name);
+      const offset = Number(tone?.getAttribute("offset"));
+
+      return [offset, offset + Number(tone?.getAttribute("amplitude"))] as const;
+    });
+
+    const [red, green, blue] = ends;
+
+    if (red === undefined || green === undefined || blue === undefined) throw new Error("No tones");
+
+    for (const end of [0, 1] as const) {
+      const ground = luminanceOf([red[end], green[end], blue[end]]);
+
+      const contrast = (ink: string) => {
+        const drawn = inkLuminance(ink);
+
+        return (Math.max(drawn, ground) + 0.05) / (Math.min(drawn, ground) + 0.05);
+      };
+
+      expect(contrast(palette.TEXT_BODY)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(palette.TEXT_MUTED)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(palette.ACCENT_TEXT)).toBeGreaterThanOrEqual(3);
+      expect(contrast(palette.DANGER_TEXT)).toBeGreaterThanOrEqual(3);
+    }
+  },
+);

@@ -13,6 +13,7 @@ import {
   type RunnerEvent,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
@@ -149,6 +150,7 @@ const standingWith = (
     const services = Layer.mergeAll(
       memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       ANALYTICS.layer,
@@ -568,6 +570,37 @@ it.layer(SUITE)("the runner events route", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("a running turn's step leaves its agent's row alone, which keeps it once it ends", () =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentWithBearer;
+      const other = yield* agentWithBearer;
+      const events = workflowTurn(agent.lineId);
+
+      const stepsOf = ({ userId, agentId }: typeof agent) =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ lastStep: agentTable.lastStep })
+            .from(agentTable)
+            .where(eq(agentTable.id, agentId));
+
+          const context = Option.getOrThrow(yield* readAgentContext(userId, agentId));
+
+          return { row: row?.lastStep?.inputTokens, read: context.lastStep?.inputTokens };
+        });
+
+      yield* post(agent.bearer, events.slice(0, 13));
+      const running = yield* stepsOf(agent);
+      yield* post(agent.bearer, events.slice(13));
+
+      expect(running).toEqual({ row: undefined, read: 3 });
+      expect(yield* stepsOf(agent)).toEqual({ row: 3, read: 3 });
+      expect(yield* stepsOf(other)).toEqual({ row: undefined, read: undefined });
+    }),
   );
 
   it.effect("a call's canonical shape is stored beside its native one, running and settled", () =>
@@ -1022,6 +1055,76 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           [PROVIDER_KEY_STATUS.UNVERIFIED],
         );
         assert.deepEqual(reported, [unknown.agentId]);
+      }),
+  );
+
+  it.effect(
+    "an HTTP failure from the custom endpoint a Codex key names opens no issue, where one from OpenAI opens one",
+    () =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+
+        const refusedOn = (baseUrl: string | null, codexErrorInfo: WireRecord) =>
+          Effect.gen(function* () {
+            const agent = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
+
+            const key = yield* saveProviderKey({
+              userId: agent.userId,
+              workspaceId: agent.workspaceId,
+              provider: PROVIDER_KEY_PROVIDER.OPENAI,
+              kind: PROVIDER_KEY_KIND.API_KEY,
+              sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-key" },
+              hint: "sk…",
+              fastAccess: null,
+              now: new Date(0),
+              placement: { baseUrl },
+            });
+
+            yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
+            yield* post(
+              agent.bearer,
+              refusedLaunch(agent.lineId, 0, {
+                message: "the provider refused the request",
+                codexErrorInfo,
+                additionalDetails: null,
+              }),
+            );
+
+            return agent;
+          });
+
+        const failures: readonly WireRecord[] = [
+          { httpConnectionFailed: { httpStatusCode: 404 } },
+          { httpConnectionFailed: { httpStatusCode: 502 } },
+          { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
+        ];
+
+        const gateway = yield* Effect.forEach(failures, (info) =>
+          refusedOn("https://gateway.example.com/v1", info),
+        );
+
+        const straight = yield* Effect.forEach(failures, (info) => refusedOn(null, info));
+
+        const turnsOf = yield* Effect.forEach([...gateway, ...straight], (agent) =>
+          transcriptOf(agent.target.conversationId),
+        );
+
+        assert.deepEqual(
+          turnsOf.map((each) => each.turns.map((turn) => turn.status)),
+          turnsOf.map(() => [TURN_STATUS.FAILED]),
+        );
+        assert.deepEqual(
+          reported,
+          straight.map((agent) => agent.agentId),
+        );
       }),
   );
 

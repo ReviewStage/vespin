@@ -1,4 +1,4 @@
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppHeldById, NO_KEYS_HELD } from "./app-state.js";
 import type { ComputerUseStatus } from "./contract/index.js";
@@ -27,6 +27,7 @@ export function computerUseRead(
   const { held: store, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.COMPUTER_USE_STATUS, string>({
+    slice: LIVE_READ.COMPUTER_USE_STATUS,
     kept: keptAsIs(store, {
       read: "computer-use-status",
       version: 1,

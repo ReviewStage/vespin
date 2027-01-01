@@ -55,9 +55,7 @@
     background: var(--ui-display-landing-bar);
     backdrop-filter: blur(16px);
     white-space: nowrap;
-    transition-property:
-      transform, left, right, max-width, height, padding, border-radius, border-color,
-      background-color;
+    transition-property: background-color;
     transition-duration: var(--ui-duration-shape);
     transition-timing-function: var(--ui-motion-pane);
   }
@@ -219,8 +217,7 @@
   }
 
   .ui-hero-app,
-  .ui-landing-desktop,
-  .ui-landing-phone-screen {
+  .ui-landing-desktop {
     --ui-color-border-strong: var(--ui-color-border);
   }
 
@@ -605,6 +602,29 @@
     letter-spacing: var(--ui-display-landing-feature-tracking);
   }
 
+  .ui-landing-thanks {
+    grid-template-columns: minmax(360px, 440px) minmax(0, 530px);
+    flex-grow: 1;
+    justify-content: space-between;
+  }
+
+  .ui-landing-thanks-art {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .ui-landing-thanks-steps {
+    margin: 40px 0;
+  }
+
+  .ui-landing-thanks-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin-top: 24px;
+  }
+
   .ui-landing-rule + .ui-landing-foot > .ui-landing-foot-links {
     padding-top: 40px;
   }
@@ -749,22 +769,17 @@
     box-shadow: var(--ui-display-landing-screen-glow);
   }
 
-  .ui-landing-window-fit,
-  .ui-landing-phone-fit {
+  .ui-landing-window-fit {
     width: 100%;
     height: 100%;
     overflow: hidden;
   }
 
-  .ui-landing-window-screen,
-  .ui-landing-phone-screen {
+  .ui-landing-window-screen {
     position: relative;
     transform: scale(var(--ui-landing-fit, 1));
     transform-origin: 0 0;
     color: var(--ui-color-text);
-  }
-
-  .ui-landing-window-screen {
     width: 1280px;
     height: 800px;
     background: var(--ui-color-sidebar);
@@ -789,7 +804,6 @@
     position: relative;
     box-sizing: border-box;
     width: 100%;
-    aspect-ratio: 393 / 852;
     padding: 3.5cqw;
     border-radius: var(--ui-display-phone-radius);
     background: var(--ui-color-sidebar);
@@ -798,20 +812,16 @@
       var(--ui-display-landing-screen-glow);
   }
 
-  .ui-landing-phone-fit {
-    border-radius: var(--ui-display-phone-screen-radius);
-    background: var(--ui-color-ground);
-  }
-
   .ui-landing-phone-screen {
-    width: 393px;
-    height: 852px;
-    background: var(--ui-color-ground);
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--ui-display-phone-screen-radius);
   }
 
   .ui-landing-phone-island {
     position: absolute;
-    top: 7.9cqw;
+    top: 6.6cqw;
     left: 50%;
     width: 30cqw;
     height: 8.7cqw;
@@ -910,7 +920,8 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    padding-top: var(--ui-space-8);
+    margin-inline: calc(-1 * var(--ui-space-12));
+    padding: var(--ui-space-8) var(--ui-space-12) 0;
     overflow: hidden;
   }
 
@@ -982,23 +993,6 @@
       inset 0 0 0 1px var(--ui-color-border),
       0 0 0 2.5cqw var(--ui-color-ground),
       0 6cqw 16cqw var(--ui-color-shadow-deep);
-  }
-
-  .ui-landing-phone-app {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    height: 100%;
-    padding-top: 54px;
-    box-sizing: border-box;
-    color: var(--ui-color-text);
-  }
-
-  .ui-landing-phone-places {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-12);
-    padding: var(--ui-space-8) var(--ui-space-12) var(--ui-space-20);
-    background: var(--ui-color-ground);
   }
 
   .ui-landing-starts {
@@ -1121,7 +1115,7 @@
   }
 
   .ui-landing-manager-head > *,
-  .ui-landing-inbox-head[data-ruled="true"] {
+  .ui-landing-inbox-head {
     border-bottom: 1px solid var(--ui-color-border);
   }
 
@@ -1161,7 +1155,12 @@
   .ui-landing-roster {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-list-gap);
+    gap: var(--ui-section-gap);
+  }
+
+  .ui-landing-roster .ui-list-row[data-depth="1"] {
+    --ui-list-row-depth: 1;
+    --ui-list-row-lineage-back: 1;
   }
 
   .ui-landing-ask-presses {
@@ -1316,15 +1315,6 @@
     gap: var(--ui-control-gap);
   }
 
-  .ui-landing-phone-feed {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-block-gap);
-    min-height: 0;
-    overflow: hidden;
-    padding: var(--ui-row-inset) var(--ui-space-12);
-  }
-
   @container (width < 1000px) {
     .ui-landing-more-body {
       grid-template-columns: minmax(0, 1fr);
@@ -1345,13 +1335,6 @@
     .ui-landing-bar-call,
     .ui-landing-bar-pages {
       display: none;
-    }
-
-    .ui-landing-bar[data-floating="true"] .ui-landing-bar-in {
-      right: 10px;
-      left: 10px;
-      padding: 0 14px;
-      transform: translateY(10px);
     }
 
     .ui-landing-hero-words {

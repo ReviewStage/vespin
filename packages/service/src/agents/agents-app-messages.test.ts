@@ -19,15 +19,15 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
+import { markTargetDone, readReadState } from "@repo/database/models/read-state";
 import {
   linkSlackInstallation,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
 import { readTask } from "@repo/database/models/task-store";
-import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
@@ -42,9 +42,9 @@ import {
   madeManagerInPlace,
   messagePinsOf,
   openWorkspace,
+  setAgentBoot,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { endLineParts } from "@repo/features/agent-end-line";
@@ -140,6 +140,7 @@ import {
 } from "../testing/agents-app-support.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { firstIntegrationAccount } from "../testing/integration-connect.js";
+import { newestLineHeard } from "../testing/line-heard.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
 import { runnerContent } from "./coder-host/runner-message.js";
@@ -1276,7 +1277,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, other, task, ask, sent } = yield* messagedAgent(agentSessions, {
+        const { owner, other, agent, task, ask, sent } = yield* messagedAgent(agentSessions, {
           running: true,
         });
 
@@ -1301,20 +1302,19 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* sent(words);
 
-        const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Arr.isArray(message));
-        const part = message[1];
-        assert.ok(part?.type === "text");
+        assert.equal(agentSessions.sent.at(-1)?.message.message, words);
+        const heard = yield* newestLineHeard(owner, agent.id, words);
+        const noted = heard.slice(heard.indexOf("</event>"));
         assert.match(
-          part.text,
+          noted,
           new RegExp(
             `another agent of your workspace on the task "Billing", "[^"]+" \\(id \`${onBilling.agent.id}\`\\)`,
             "u",
           ),
         );
-        assert.equal(part.text.match(/To message it, call `message_agent`/gu)?.length, 1);
-        assert.match(part.text, /The agent "Stranger": not found in your workspace\./u);
-        assert.ok(!part.text.includes(`id \`${foreign.agent.id}\``), part.text);
+        assert.equal(noted.match(/To message it, call `message_agent`/gu)?.length, 1);
+        assert.match(noted, /The agent "Stranger": not found in your workspace\./u);
+        assert.ok(!noted.includes(`id \`${foreign.agent.id}\``), noted);
       }),
   );
 
@@ -1323,7 +1323,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { owner, other, task, sent } = yield* messagedAgent(agentSessions, { running: true });
+
+        const { owner, other, agent, task, sent } = yield* messagedAgent(agentSessions, {
+          running: true,
+        });
+
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const place = { workspace: "acme", repository: task.repository };
@@ -1335,16 +1339,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* sent(words);
 
-        const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Arr.isArray(message));
-        const part = message[1];
-        assert.ok(part?.type === "text");
-        assert.match(
-          part.text,
-          /The developer pointed you at [^\n]+, an owner of your workspace\./u,
-        );
-        assert.ok(!part.text.includes("@"), part.text);
-        assert.match(part.text, /The person "Stranger": not a member of your workspace\./u);
+        assert.equal(agentSessions.sent.at(-1)?.message.message, words);
+        const heard = yield* newestLineHeard(owner, agent.id, words);
+        const noted = heard.slice(heard.indexOf("</event>"));
+        assert.match(noted, /The developer pointed you at [^\n]+, an owner of your workspace\./u);
+        assert.ok(!noted.includes("@"), noted);
+        assert.match(noted, /The person "Stranger": not a member of your workspace\./u);
       }),
   );
 
@@ -1561,18 +1561,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* madeManagerInPlace(agent.id);
         yield* joinWorkspace(task.workspaceId, other);
-        yield* db
-          .insert(agentBootTable)
-          .values({
-            agentId: agent.id,
-            phase: BOOT_PHASE.STARTING,
-            phaseAt: new Date(now),
-            deadlineAt: new Date(now + 60_000),
-          })
-          .onConflictDoUpdate({
-            target: agentBootTable.agentId,
-            set: { phase: BOOT_PHASE.STARTING },
-          });
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.STARTING,
+          phaseAt: new Date(now),
+          deadlineAt: new Date(now + 60_000),
+        });
 
         const id = randomUUID();
 
@@ -1846,10 +1839,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const doneMarks = (userId: string) =>
           Effect.map(
-            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-              { agentId: agent.id, threadId: release },
-            ]),
-            (marks) => marks.map((mark) => mark.doneThrough?.getTime()),
+            Effect.flatMap(memberDb(userId), (db) =>
+              readReadState(db, {
+                kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+                agentId: agent.id,
+                threadId: release,
+              }),
+            ),
+            ({ doneThrough }) => [doneThrough?.getTime()],
           );
 
         assert.deepEqual(
@@ -1874,9 +1871,9 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* done(owner, true),
         );
 
-        const stale = yield* markThreadDone(
-          owner,
-          { agentId: agent.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: release },
+        const stale = yield* markTargetDone(
+          yield* memberDb(owner),
+          { agentId: agent.id, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: release },
           new Date(0),
         );
 

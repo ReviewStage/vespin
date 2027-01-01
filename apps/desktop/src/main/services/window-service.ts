@@ -515,11 +515,12 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       }
 
       sharePicks.end();
-      callWindow.closeForGood();
+      const callWindowClosed = callWindow.closeForGood();
       permissionGuide.close();
       notificationPrompt.end();
       permissionCoach.close();
       guideHelper.stop();
+      await callWindowClosed;
     },
   };
 }

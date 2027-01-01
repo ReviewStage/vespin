@@ -13,11 +13,11 @@ const PRESSED_OPACITY = 0.35;
 
 const PRESSED = { opacity: PRESSED_OPACITY } as const;
 
-const ROW_HOLD_MS = 350;
+export const ROW_HOLD_MS = 350;
 
 const ROW_PRESS_DELAY_MS = 120;
 
-const HOLD_IS_NOT_A_TAP = () => undefined;
+export const HOLD_IS_NOT_A_TAP = () => undefined;
 
 const KEEPS_ITS_PRESSES = () => true;
 
@@ -41,7 +41,7 @@ export function RowPress({
   onPress,
   children,
 }: {
-  readonly onPress: () => void;
+  readonly onPress: (() => void) | undefined;
   readonly children: ReactNode;
 }) {
   const heldStyle = ({ pressed }: PressableStateCallbackType) => (pressed ? PRESSED : undefined);
@@ -52,6 +52,7 @@ export function RowPress({
       unstable_pressDelay={ROW_PRESS_DELAY_MS}
       delayLongPress={ROW_HOLD_MS}
       onLongPress={HOLD_IS_NOT_A_TAP}
+      disabled={onPress === undefined}
       onPress={onPress}
       style={heldStyle}
     >

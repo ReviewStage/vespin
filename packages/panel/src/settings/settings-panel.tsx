@@ -14,15 +14,14 @@ import {
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
-import { useBillingShown } from "../billing.js";
 import { AccountSection } from "./account-section.js";
 import { AgentsPage } from "./agents-page.js";
-import { BillingPage } from "./billing-page.js";
 import { CliSection } from "./cli-section.js";
 import { CloudEnvironmentPage } from "./cloud-environment-page.js";
 import { DeveloperSection } from "./developer-section.js";
 import { ExperimentalPage } from "./experimental-page.js";
 import { GitPage } from "./git-page.js";
+import { GitHubStarSection } from "./github-star-section.js";
 import { HostsSection } from "./hosts-section.js";
 import { type IntegrationsFilter, IntegrationsSection } from "./integrations-page.js";
 import { IosAppSection } from "./ios-app-section.js";
@@ -70,8 +69,7 @@ export function SettingsPanel({
   integrationsFilter?: IntegrationsFilter | undefined;
 }): React.JSX.Element {
   const shown = workspace ? shownWorkspace(workspace) : undefined;
-  const billing = useBillingShown(shown);
-  const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
+  const panelView = settingsRowsInput({ settings, account, capabilities, workspace });
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
   return (
@@ -125,10 +123,6 @@ export function SettingsPanel({
           {SIGNED_OUT_WORDS}
         </Text>
       )}
-
-      {view === SETTINGS_VIEW.BILLING && billing && shown ? (
-        <BillingPage workspace={shown} readerId={signedIn ? account.id : undefined} />
-      ) : null}
 
       {view !== SETTINGS_VIEW.ENVIRONMENT ? null : signedIn ? (
         <CloudEnvironmentPage
@@ -205,6 +199,8 @@ export function SettingsPanel({
       ) : null}
 
       {view === SETTINGS_VIEW.ABOUT ? <IosAppSection /> : null}
+
+      {view === SETTINGS_VIEW.ABOUT ? <GitHubStarSection /> : null}
 
       {view === SETTINGS_VIEW.ABOUT && panelView ? <DeveloperSection view={panelView} /> : null}
 

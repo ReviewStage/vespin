@@ -19,6 +19,7 @@ import {
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { useOnSignOut } from "../use-on-sign-out.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
+import { useLiveActivitySync } from "./use-live-activity-sync.js";
 
 const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000 } as const;
 
@@ -250,6 +251,7 @@ export function useLiveActivity(signedIn: boolean): void {
       );
     }
   }, [acts, phone, activity, ends, told, retries]);
+  useLiveActivitySync(signedIn && !fixture);
   useOnSignOut(signedIn, endLiveActivities);
   useEffect(() => {
     if (!fixture) return;

@@ -7,10 +7,6 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
-  claimAgentRunnerLease,
-  releaseAgentRunnerLease,
-} from "@repo/database/models/agent-runner-lease";
-import {
   type Agent,
   createAgent,
   discardAgent,
@@ -22,7 +18,8 @@ import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-stor
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { DISPATCH_CLAIM, takeDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
-import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
+import { claimRuntimeSession } from "@repo/database/models/recorded-session";
+import { ANY_LAUNCH, pruneRunnerLines } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -96,7 +93,7 @@ import {
 } from "../../testing/claude-code-sessions-rig.js";
 import { requestOf } from "../../testing/host-mac-fake.js";
 import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
-import { sandboxLaunch } from "../../testing/runner-rig.js";
+import { writtenLine as memberLine, sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchConfig,
   launchLines,
@@ -122,11 +119,14 @@ import { AgentImage } from "./agent-image.js";
 import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
+import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
+import { agentRunnerLease } from "./runner-lease.js";
 import { sandboxStoppedIfUnheld } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { HOST_VM_AWAY_DETAIL } from "./status.js";
-import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
+import { agentLineSender, STEER_OUTCOME, type SteerLine, steerAgent } from "./steer.js";
+import { stoppedForGood } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import {
   queuedTurnListener,
@@ -184,7 +184,7 @@ const turnQueuedFor = (
 
     for (let second = 0; second < 120; second += 1) {
       yield* TestClock.adjust(Duration.seconds(1));
-      yield* newestTurn(agent);
+      yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
     }
   }).pipe(Effect.provide(Layer.merge(queuedTurnListener, reached)));
 };
@@ -212,9 +212,8 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
       );
 
       const sent = yield* mySessions.send(opened.sessionId, message(mine.agent, "Not yours."));
-      const now = new Date(yield* Clock.currentTimeMillis);
-      const until = new Date(now.getTime() + Duration.toMillis(CODER.RUNNER_LEASE.HOLD));
-      assert.equal(yield* claimAgentRunnerLease(mine.agent.id, randomUUID(), now, until), true);
+      const lease = yield* agentRunnerLease(mine.agent.id, CODER.RUNNER_LEASE.HOLD);
+      assert.equal(yield* lease.acquire(), true);
 
       const queuedBehind = yield* mySessions.send(
         opened.sessionId,
@@ -458,6 +457,40 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
     }).pipe(TestClock.withLive),
   );
 
+  it.effect("a first boot stopped before its machine opens never opens one", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      const real = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const reach = yield* Effect.context<
+        Effect.Services<ReturnType<typeof stoppedForGood>>
+      >().pipe(Effect.provide(services(api)));
+
+      const stop = stoppedForGood(storeWriter({ tools: CODER_TOOL_SET }), userId, agent).pipe(
+        Effect.provideContext(reach),
+        Effect.orDie,
+      );
+
+      const sessions = {
+        ...real,
+        boot: (conversationId: string, attempt: number) =>
+          Effect.tap(real.boot(conversationId, attempt), () => stop),
+      };
+
+      yield* startBoot(sessions, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Fix the invitations.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+      }).pipe(Effect.provide(services(api)));
+
+      assert.deepEqual([api.sandboxes, api.commands], [[], []]);
+      assert.equal(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.READY);
+    }).pipe(TestClock.withLive),
+  );
+
   it.effect("a rate-limited first boot stays starting until the wait its provider asked for", () =>
     Effect.gen(function* () {
       const api = runnerSandboxApi();
@@ -618,7 +651,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
             Effect.die("killed"),
           ),
         );
-        yield* takeDispatchClaim(agent.conversationId, 0);
+        yield* takeDispatchClaim(agent.conversationId);
 
         const early = yield* Effect.forkChild(
           sessions.deliverTurn(booted.sessionId, agent.conversationId),
@@ -626,7 +659,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
 
         while (early.pollUnsafe() === undefined) {
           yield* TestClock.adjust(Duration.millis(400));
-          yield* newestTurn(agent);
+          yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
         }
 
         const first = api.commands[0];
@@ -686,6 +719,101 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
   );
 
   it.effect(
+    "a runner launched for a line that has long waited gets its own full grace to take it, and is replaced past it",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const deliver = sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        yield* TestClock.adjust(Duration.sum(TURN_DELIVERY.TAKE_GRACE, Duration.seconds(1)));
+        yield* deliver;
+        expect(api.commands).toHaveLength(1);
+
+        yield* TestClock.adjust(TURN_DELIVERY.BUSY_AGAIN);
+        expect(yield* deliver).toBe(TURN_HANDOVER.AWAITED);
+        expect(api.commands).toHaveLength(1);
+
+        yield* TestClock.adjust(TURN_DELIVERY.TAKE_GRACE);
+        yield* deliver;
+        expect(api.commands).toHaveLength(2);
+      }),
+  );
+
+  it.effect("a retry after its turn's line was pruned hands the runner that line again", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+      const line = yield* writtenLine(agent, "Fix the invitations.");
+      const opened = yield* deliveredOpen(sessions, line);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* runnerTook(agent.id);
+      yield* openTurnsEnded(agent);
+
+      const linesKept = Database.use((db) =>
+        db
+          .select({ lineId: runnerLine.lineId, acceptedAt: runnerLine.acceptedAt })
+          .from(runnerLine)
+          .where(and(eq(runnerLine.agentId, agent.id), isNotNull(runnerLine.lineId))),
+      );
+
+      yield* TestClock.adjust(Duration.hours(25));
+      yield* pruneRunnerLines(new Date(yield* Clock.currentTimeMillis));
+      expect(yield* linesKept).toEqual([]);
+
+      const retried = yield* sessions.retry(opened.sessionId, line);
+
+      expect(retried.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+      expect(yield* linesKept).toEqual([{ lineId: line.lineId, acceptedAt: null }]);
+    }),
+  );
+
+  it.effect(
+    "a runner that takes its line past its grace, as the delivery reads its sandbox, is kept",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const context = yield* Effect.context<DatabaseServices>();
+        let taking = false;
+
+        const takesAsRead = registrySlowed((sandbox) => ({
+          ...sandbox,
+          get: (name) =>
+            Effect.suspend(() => (taking ? runnerTook(agent.id) : Effect.void)).pipe(
+              Effect.provide(context),
+              Effect.orDie,
+              Effect.andThen(sandbox.get(name)),
+            ),
+        })).pipe(Layer.provide(api.layer));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api, Layer.merge(api.layer, takesAsRead))),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const deliver = sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* deliver;
+
+        yield* TestClock.adjust(Duration.sum(TURN_DELIVERY.TAKE_GRACE, Duration.seconds(1)));
+        taking = true;
+
+        expect(yield* deliver).toBe(TURN_HANDOVER.AWAITED);
+        expect(api.commands).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
     "a line sent again on a new turn after its launch failed waits its own full retry window",
     () =>
       Effect.gen(function* () {
@@ -733,6 +861,60 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         assert.ok(Result.isFailure(again));
         assert.equal(afterResend, TURN_STATUS.QUEUED);
         assert.equal(last, TURN_HANDOVER.FAILED);
+      }),
+  );
+
+  it.effect(
+    "a message sent after a switch of harness reaches the session its refused predecessor opened",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const target = { userId: agent.userId, conversationId: agent.conversationId };
+        const write = storeWriter({ tools: CODER_TOOL_SET });
+        const sender = { kind: MESSAGE_SENDER.MEMBER, userId } as const;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        yield* claimRuntimeSession(
+          target,
+          `${NATIVE_SESSION_PREFIX.codex}000000000000-${randomUUID()}`,
+          new Date(0),
+        );
+
+        yield* (yield* write).writeAwaitingLine(
+          target,
+          { text: "Fix the invitations.", clientKey: randomUUID(), sender },
+          Effect.succeed({
+            refused: {
+              failure: TURN_FAILURE.PLAN_LIMIT,
+              failureDetail: "The plan is at its limit.",
+            },
+          }),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        const sent = yield* steerAgent(sessions, write, userId, agent, {
+          text: "Go on.",
+          clientKey: randomUUID(),
+          sender,
+        }).pipe(Effect.provide(services(api)));
+
+        const lines = yield* Database.use((db) =>
+          db
+            .select({ text: runnerLine.text })
+            .from(runnerLine)
+            .where(eq(runnerLine.agentId, agent.id))
+            .orderBy(asc(runnerLine.seq)),
+        );
+
+        assert.equal(sent, STEER_OUTCOME.SENT);
+        assert.equal(lines.length, 2);
+        assert.match(lines[0]?.text ?? "", /Fix the invitations\./u);
+        assert.match(lines[1]?.text ?? "", /Go on\./u);
       }),
   );
 
@@ -1247,6 +1429,41 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
       }),
   );
 
+  it.effect(
+    "a coding agent's first message reaches its runner in the turn's envelope, and its starter's command as the last block",
+    () =>
+      Effect.gen(function* () {
+        const launchedOn = (text: string) =>
+          Effect.gen(function* () {
+            const api = runnerSandboxApi();
+            const { userId, agent } = yield* openAgent;
+
+            const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+              Effect.provide(services(api)),
+            );
+
+            const written = yield* memberLine(agent, text, userId);
+            const opened = yield* deliveredOpen(sessions, written);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            const [launch] = api.commands;
+            assert.ok(launch !== undefined);
+
+            return (yield* sandboxLaunch(userId, launch)).blocks[0] ?? [];
+          });
+
+        const worded = (yield* launchedOn("Fix the invitations.")).at(-1) ?? "";
+        assert.match(worded, /^<turn now="[^"]+" tz="[^"]+">\n {2}<event kind="member" sender="/u);
+        assert.match(
+          worded,
+          /<message>Fix the invitations\.<\/message>\n {2}<\/event>\n<\/turn>$/u,
+        );
+
+        const commanded = yield* launchedOn("/compact");
+        assert.equal(commanded.at(-1), "/compact");
+        assert.match(commanded.at(-2) ?? "", /^<turn [\s\S]*<\/turn>$/u);
+      }),
+  );
+
   const gatheringManager = Effect.gen(function* () {
     const api = runnerSandboxApi();
     const blobs = memoryBlobStore();
@@ -1293,12 +1510,14 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         gathers: true,
       });
 
-    const handed = Effect.gen(function* () {
+    const launched = Effect.gen(function* () {
       const [launch] = api.commands;
       assert.ok(launch !== undefined);
 
-      return (yield* sandboxLaunch(agent.userId, launch)).texts;
+      return yield* sandboxLaunch(agent.userId, launch);
     });
+
+    const handed = Effect.map(launched, ({ texts }) => texts);
 
     const stored = Database.use((db) =>
       db
@@ -1321,6 +1540,8 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
       steered,
       reported,
       handed,
+      wrapped: Effect.map(launched, ({ whole }) => whole),
+      blocks: Effect.map(launched, (read) => read.blocks),
       stored,
       delivered: sessions
         .deliverTurn(opened.sessionId, agent.conversationId)
@@ -1332,7 +1553,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
     "agents' messages to an idle Manager gather behind one delayed delivery, then go to its runner together in order, each keeping its sender, origins, and picture",
     () =>
       Effect.gen(function* () {
-        const { published, reported, handed, stored, delivered } = yield* gatheringManager;
+        const { published, reported, handed, wrapped, stored, delivered } = yield* gatheringManager;
         const { agent: first } = yield* openAgent;
         const { agent: second } = yield* openAgent;
         const before = yield* handed;
@@ -1376,6 +1597,17 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         assert.match(picture ?? "", /^Image red\.png is attachment [0-9a-f-]{36}$/u);
         assert.deepEqual(texts, ["The fix is up.", "The tests are red.", "The fix is merged."]);
 
+        const gathered = (yield* wrapped).slice(-3);
+        assert.deepEqual(
+          gathered.map((line) => [/<turn now=/u.test(line), line.match(/<event /gu)?.length]),
+          [
+            [true, 1],
+            [false, 1],
+            [false, 1],
+          ],
+          "the turn's time is written once",
+        );
+
         yield* delivered;
         assert.equal((yield* handed).length, before.length + 4);
       }),
@@ -1406,6 +1638,27 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         assert.deepEqual((yield* handed).slice(before.length), texts);
         assert.equal(texts.filter((text) => text === "The fix is up.").length, 1);
         assert.equal(published.filter(({ how }) => how === TURN_PUBLISH.GATHERED).length, 1);
+      }),
+  );
+
+  it.effect(
+    "a member's command to a Manager stands last and alone, where Claude Code runs it, and an agent's stays words",
+    () =>
+      Effect.gen(function* () {
+        const { manager, steered, reported, blocks, delivered } = yield* gatheringManager;
+        const { agent: worker } = yield* openAgent;
+
+        yield* steered({
+          text: "/compact",
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+        });
+        yield* reported(worker, "/compact");
+        yield* delivered;
+
+        const [asked = [], relayed = []] = (yield* blocks).slice(-2);
+        assert.equal(asked.at(-1), "/compact");
+        assert.match(asked.at(-2) ?? "", /<event kind="member" [\s\S]*<\/turn>$/u);
+        assert.match(relayed.at(-1) ?? "", /<message>\/compact<\/message>\n {2}<\/event>$/u);
       }),
   );
 
@@ -1987,10 +2240,8 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
 
         expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const now = new Date(yield* Clock.currentTimeMillis);
-        const until = new Date(now.getTime() + Duration.toMillis(CODER.RUNNER_LEASE.HOLD));
-        const holder = randomUUID();
-        expect(yield* claimAgentRunnerLease(agent.id, holder, now, until)).toBe(true);
+        const lease = yield* agentRunnerLease(agent.id, CODER.RUNNER_LEASE.HOLD);
+        expect(yield* lease.acquire()).toBe(true);
 
         const sentWhileBusy = yield* sessions.send(
           sessionId,
@@ -2006,7 +2257,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
 
         expect(wrongAgent).toEqual({ outcome: SESSION_SEND_OUTCOME.RETIRED });
 
-        yield* releaseAgentRunnerLease(agent.id, holder);
+        yield* lease.release;
 
         const recovered = yield* sessionsFor(agent.userId, { next: 2 }).pipe(
           Effect.provide(services(api)),

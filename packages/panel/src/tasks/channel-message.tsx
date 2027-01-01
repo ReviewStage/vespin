@@ -80,6 +80,7 @@ export function ChannelMessage({
   mark,
   continues = false,
   open = false,
+  asks = false,
   actions,
   contextMenu,
   held = false,
@@ -103,6 +104,7 @@ export function ChannelMessage({
   mark?: ReactNode;
   continues?: boolean | undefined;
   open?: boolean | undefined;
+  asks?: boolean | undefined;
   actions?: ReactNode;
   contextMenu?: ContextMenuProps | undefined;
   held?: boolean | undefined;
@@ -130,6 +132,7 @@ export function ChannelMessage({
       data-reminded={later?.standing === LATER_MARK.DUE ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
+      data-asks={asks ? "" : undefined}
       data-pinned={pinned === undefined ? undefined : ""}
       data-message-id={messageId}
     >

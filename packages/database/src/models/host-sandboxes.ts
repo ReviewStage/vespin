@@ -5,8 +5,8 @@ import {
   type DeviceArch,
 } from "@repo/features/device-agent-wire";
 import { readingUnknownAs, SANDBOX_PROVIDER } from "@repo/wire";
-import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, not, sql } from "drizzle-orm";
-import { Effect, type Option, Schema } from "effect";
+import { and, eq, inArray, isNotNull, isNull, lt, ne, not, sql } from "drizzle-orm";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DeviceDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -19,6 +19,7 @@ import {
   type HostSandboxState,
   hostSandboxTable,
 } from "../schemas/host-sandbox.js";
+import { seenSince, withLatestBeat } from "./device-presence.js";
 
 type HostSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -307,12 +308,18 @@ const setUsed = SqlSchema.findAll({
 });
 
 const findIdle = SqlSchema.findAll({
-  Request: Schema.Struct({ before: Schema.Date, seenSince: Schema.Date, limit: Schema.Number }),
-  Result: HostSandboxSchema,
-  execute: ({ before, seenSince, limit }) =>
+  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Number }),
+  Result: Schema.Struct({
+    sandbox: HostSandboxSchema,
+    host: Schema.Struct({ id: Schema.String, userId: Schema.String, lastSeenAt: Schema.Date }),
+  }),
+  execute: ({ before, limit }) =>
     Database.use((db) =>
       db
-        .select(HOST_SANDBOX_COLUMNS)
+        .select({
+          sandbox: HOST_SANDBOX_COLUMNS,
+          host: { id: device.id, userId: device.userId, lastSeenAt: device.lastSeenAt },
+        })
         .from(hostSandboxTable)
         .innerJoin(device, eq(device.id, hostSandboxTable.deviceId))
         .where(
@@ -320,7 +327,7 @@ const findIdle = SqlSchema.findAll({
             eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
             lt(hostSandboxTable.lastUsedAt, before),
             isNull(device.removedAt),
-            gte(device.lastSeenAt, seenSince),
+            isNull(device.awayAt),
             deviceTakesVmRequests,
           ),
         )
@@ -475,7 +482,15 @@ export function hostMachineOf(
   userId: string,
   deviceId: string,
 ): HostSandboxEffect<Option.Option<HostMachine>> {
-  return findMachine({ userId, deviceId });
+  return Effect.gen(function* () {
+    const machine = yield* findMachine({ userId, deviceId });
+
+    const [seen] = yield* withLatestBeat(
+      Option.toArray(machine).map((row) => ({ ...row, userId, id: deviceId })),
+    );
+
+    return Option.fromNullishOr(seen);
+  });
 }
 
 export function hostSandboxNamed(name: string): HostSandboxEffect<Option.Option<HostSandbox>> {
@@ -537,10 +552,19 @@ export function beginHostSandboxRun(name: string, at: Date): HostSandboxEffect<v
 
 export function idleHostSandboxes(
   before: Date,
-  seenSince: Date,
+  since: Date,
   limit: number,
 ): HostSandboxEffect<readonly HostSandbox[]> {
-  return findIdle({ before, seenSince, limit });
+  return Effect.gen(function* () {
+    const idle = yield* findIdle({ before, limit });
+
+    const online = yield* seenSince(
+      idle.map(({ sandbox, host }) => ({ ...host, sandbox })),
+      since,
+    );
+
+    return online.map(({ sandbox }) => sandbox);
+  });
 }
 
 export function hostSandboxesWantedOn(

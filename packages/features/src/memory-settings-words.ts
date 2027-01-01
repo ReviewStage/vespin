@@ -21,8 +21,8 @@ export const MEMORY_SCOPE = {
 export type MemoryScopeKind = (typeof MEMORY_SCOPE)[keyof typeof MEMORY_SCOPE];
 
 export const MANAGER_MEMORY_WORDS = {
-  CAPTION: "Only this Manager recalls these, including any you add here.",
-  EMPTY: "This Manager hasn't remembered anything yet.",
+  CAPTION: "Only this manager recalls these, including any you add here.",
+  EMPTY: "This manager hasn't remembered anything yet.",
 } as const;
 
 export const MEMORY_ACT = {
@@ -40,7 +40,7 @@ export const MEMORY_GROUP = {
 
 export const MEMORY_PINNED_CAPTION = {
   [MEMORY_SCOPE.WORKSPACE]: `In every agent's prompt. Up to ${MEMORY_BOUNDS.MAX_PINNED}.`,
-  [MEMORY_SCOPE.MANAGER]: "In this Manager's prompt.",
+  [MEMORY_SCOPE.MANAGER]: "In this manager's prompt.",
 } as const satisfies Record<MemoryScopeKind, string>;
 
 export const MEMORY_PINS_FULL = `This workspace already has ${MEMORY_BOUNDS.MAX_PINNED} pinned memories. Unpin one first.`;
@@ -82,7 +82,6 @@ export function memorySaveRefusal(
 }
 
 export const MEMORY_UNRECALLED_WORDS = {
-  NONE: "No recalls",
   LAST: "Last",
   NEVER: "Never recalled",
 } as const;
@@ -127,7 +126,7 @@ export function forgetQuestion(
 
   const body =
     scope === MEMORY_SCOPE.MANAGER
-      ? `This Manager will no longer recall ${them}.`
+      ? `This manager will no longer recall ${them}.`
       : `No agent will recall ${them} in any later task in this workspace, for anyone.`;
 
   const kept =

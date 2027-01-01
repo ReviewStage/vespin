@@ -2,7 +2,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
-  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -10,6 +9,13 @@ import {
   useState,
 } from "react";
 import { joinRefs } from "../../join-refs.js";
+import {
+  POPOVER_ALIGN,
+  POPOVER_GAP,
+  POPOVER_SIDE,
+  popoverPlace,
+} from "../anchored-popover/popover-place.js";
+import { usePressAway } from "../anchored-popover/press-away.js";
 
 export type TimePickerProps = {
   value?: string | null | undefined;
@@ -329,22 +335,7 @@ export function TimePicker({
       center.current = false;
     } else row.scrollIntoView({ block: "nearest" });
   }, [active, open]);
-  useEffect(() => {
-    if (!open) return;
-
-    const down = (e: PointerEvent) => {
-      const { target } = e;
-
-      if (!(target instanceof Node)) return;
-
-      if (box.current?.contains(target) || list.current?.contains(target)) return;
-      hide();
-    };
-
-    document.addEventListener("pointerdown", down, true);
-
-    return () => document.removeEventListener("pointerdown", down, true);
-  }, [open]);
+  usePressAway(list, () => box.current, { onPressAway: open ? hide : undefined });
 
   const move = (by: number) => {
     if (!open) return show();
@@ -539,23 +530,37 @@ export function TimePicker({
 const SIZES = ["sm", "md", "lg"];
 const shows = (v: ReactNode) => v != null && v !== true && v !== false && v !== "";
 
+const LEAST_WIDTH = 120;
+const LEAST_HEIGHT = 120;
+const MOST_HEIGHT = 264;
+const TURN_HEIGHT = 160;
+
 function place(el: HTMLElement, field: HTMLElement) {
-  const r = field.getBoundingClientRect();
-  const gap = 4;
-  const edge = 8;
-  const vw = document.documentElement.clientWidth || window.innerWidth;
-  const vh = window.innerHeight;
-  const width = Math.min(Math.max(r.width, 120), vw - 2 * edge);
+  const { left, top, right, bottom } = field.getBoundingClientRect();
+  const wide = Math.max(right - left, LEAST_WIDTH);
+  const asWideAsList = { left, top, right: left + wide, bottom };
+  const want = Math.min(el.scrollHeight, MOST_HEIGHT);
+
+  const { side, inset, width, room } = popoverPlace({
+    anchor: asWideAsList,
+    room: {
+      left: 0,
+      top: 0,
+      right: document.documentElement.clientWidth || window.innerWidth,
+      bottom: window.innerHeight,
+    },
+    width: wide,
+    height: Math.min(want, TURN_HEIGHT),
+    align: POPOVER_ALIGN.START,
+    side: POPOVER_SIDE.BELOW,
+  });
+
+  const up = side === POPOVER_SIDE.ABOVE;
+  const most = Math.max(LEAST_HEIGHT, Math.min(MOST_HEIGHT, room));
   el.style.width = `${width}px`;
-  const want = Math.min(el.scrollHeight, 264);
-  const below = vh - r.bottom - gap - edge;
-  const above = r.top - gap - edge;
-  const up = below < Math.min(want, 160) && above > below;
-  const room = Math.max(120, Math.min(264, up ? above : below));
-  el.style.maxHeight = `${room}px`;
-  const h = Math.min(want, room);
-  el.style.left = `${Math.round(Math.min(Math.max(edge, r.left), vw - edge - width))}px`;
-  el.style.top = `${Math.round(up ? r.top - gap - h : r.bottom + gap)}px`;
+  el.style.maxHeight = `${most}px`;
+  el.style.left = `${Math.round(left + inset)}px`;
+  el.style.top = `${Math.round(up ? top - POPOVER_GAP - Math.min(want, most) : bottom + POPOVER_GAP)}px`;
   el.toggleAttribute("data-up", up);
 }
 

@@ -11,16 +11,16 @@ import type {
 import type { DayRange } from "@repo/features/day-range";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { askAct } from "../act.js";
-import { actMutation } from "../act-mutations.js";
 import {
   automationRunsQuery,
   automationWorkspaceRunsQuery,
   type LiveReadHeld,
-  useLiveRead,
-} from "../live-reads.js";
+  useTransportLiveRead,
+} from "@repo/host/react";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askAct } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { QUERY_ROOT } from "../query-keys.js";
 
 export type RunsRead =
@@ -156,7 +156,7 @@ export interface RunNowOptions {
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
 
-  const held = useRunsRead(automationId, useLiveRead(automationRunsQuery(automationId)));
+  const held = useRunsRead(automationId, useTransportLiveRead(automationRunsQuery(automationId)));
 
   const heldRead = held.read;
 
@@ -239,7 +239,7 @@ export type WorkspaceRunsRead =
   | undefined;
 
 export function useWorkspaceRuns(workspaceId: string | undefined) {
-  return useRunsRead(workspaceId, useLiveRead(automationWorkspaceRunsQuery(workspaceId)));
+  return useRunsRead(workspaceId, useTransportLiveRead(automationWorkspaceRunsQuery(workspaceId)));
 }
 
 export interface OlderWorkspaceRuns {

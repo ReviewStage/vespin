@@ -77,8 +77,6 @@ export const MEMBER_MCP_TOOL = {
   AGENT_PULL_REQUEST_ACTION: "agent_pull_request_action",
   READ_PULL_REQUEST: "read_pull_request",
   MARK_PULL_REQUEST_FILES_VIEWED: "mark_pull_request_files_viewed",
-  READ_PULL_REQUEST_CHAPTERS: "read_pull_request_chapters",
-  GENERATE_PULL_REQUEST_CHAPTERS: "generate_pull_request_chapters",
   READ_COMMENTS: AGENT_TOOL.READ_COMMENTS,
   COMMENT_ON_DESCRIPTION: "comment_on_description",
   REPLY_TO_COMMENT: AGENT_TOOL.REPLY_TO_COMMENT,
@@ -117,8 +115,6 @@ export const MEMBER_MCP_TOOL = {
   READ_SLACK_BOT: "read_slack_bot",
   UPDATE_SLACK_BOT: "update_slack_bot",
   DISCONNECT_SLACK_BOT: "disconnect_slack_bot",
-  LIST_REPOSITORY_PINS: "list_repository_pins",
-  PIN_REPOSITORY: "pin_repository",
   SEND_FEEDBACK: "send_feedback",
 } as const;
 

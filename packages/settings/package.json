@@ -10,6 +10,7 @@
     "./wire": "./src/wire.js",
     "./settings-views": "./src/settings-views.js",
     "./settings-sections": "./src/settings-sections.js",
+    "./integration-groups": "./src/integration-groups.js",
     "./settings-anchors": "./src/settings-anchors.js",
     "./experimental-page": "./src/experimental-page.js",
     "./inbox-view": "./src/inbox-view.js",

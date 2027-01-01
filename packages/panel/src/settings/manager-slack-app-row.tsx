@@ -8,6 +8,7 @@ import {
   type SlackManagerAppRenamed,
   type SlackTokenFailure,
   slackHandleClashWords,
+  slackInstalledHandleWords,
   slackManagerAppRefusalWords,
   slackManagerAppRenameRefusal,
   slackManagerAppStandingOf,
@@ -21,7 +22,10 @@ import {
 } from "@repo/features/slack-manager-app-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import {
+  AccountWords,
   BUTTON_VARIANT,
   Button,
   DIALOG_TONE,
@@ -44,7 +48,6 @@ import { askAct } from "../act.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
@@ -303,7 +306,7 @@ export function useManagerSlackSetup(workspaceId: string, agentId: string) {
   }>();
 
   const asked = { workspaceId, agentId };
-  const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+  const slack = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)))?.slack;
   const tokenRead = useQuery(slackConfigTokenQuery(workspaceId, useSignedInAccountId()));
 
   const waitingSince =
@@ -502,6 +505,12 @@ export function ManagerSlackSetupRow({
 
   const standingWords = installed && named === undefined ? WORDS.INSTALLED : nameWords;
   const shownWords = manager === undefined ? standingWords : undefined;
+
+  const handleShown =
+    manager === undefined || standing === undefined
+      ? undefined
+      : slackInstalledHandleWords(standing);
+
   const description = unmade ? handleWords : shownWords;
 
   const renameAction =
@@ -586,6 +595,12 @@ export function ManagerSlackSetupRow({
           leading: manager?.mark ?? SLACK_MARK,
           label:
             manager === undefined ? WORDS.LABEL : <ReplayPrivate>{manager.name}</ReplayPrivate>,
+          adornment:
+            handleShown === undefined ? undefined : (
+              <AccountWords words={handleShown}>
+                <ReplayPrivate>{handleShown}</ReplayPrivate>
+              </AccountWords>
+            ),
           description:
             description === undefined ? undefined : <ReplayPrivate>{description}</ReplayPrivate>,
           error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),

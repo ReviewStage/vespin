@@ -165,6 +165,7 @@
         "body.instructions",
         "body.credentialSource",
         "body.personalName",
+        "body.background",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -190,11 +191,13 @@
       "operation": "tasks.list",
       "byteEqual": false,
       "handWrittenInputs": [
+        "include",
         "nameContains",
         "repository",
         "manager",
         "status",
         "assignee",
+        "parentTaskId",
         "offset"
       ],
       "generatedInputs": [
@@ -419,6 +422,7 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",

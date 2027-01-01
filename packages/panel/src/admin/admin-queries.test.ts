@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { AdminDoorsProvider, adminReadsAnswering } from "./admin-doors.js";
-import { adminBillingQuery, useAdminRead } from "./admin-queries.js";
+import { adminCostQuery, useAdminRead } from "./admin-queries.js";
 
 let root: Root | undefined;
 
@@ -14,23 +14,20 @@ afterEach(() => {
   root = undefined;
 });
 
-function BillingMonth(): string {
-  const { read } = useAdminRead((reads) => adminBillingQuery(reads, {}));
+function CostWindow(): string {
+  const { read } = useAdminRead((reads) => adminCostQuery(reads, {}));
 
-  return read.data?.month ?? "unread";
+  return read.data === undefined ? "unread" : String(read.data.windowDays);
 }
 
 test("an admin read held at the gate asks the service nothing until the gate opens", async () => {
   const asked: string[] = [];
 
-  const reads = adminReadsAnswering(
-    async ({ procedure }) => {
-      asked.push(procedure);
+  const reads = adminReadsAnswering(async ({ procedure }) => {
+    asked.push(procedure);
 
-      return { answer: { month: "2026-12" } };
-    },
-    async () => true,
-  );
+    return { answer: { windowDays: 30 } };
+  });
 
   const container = document.createElement("div");
 
@@ -46,11 +43,7 @@ test("an admin read held at the gate asks the service nothing until the gate ope
     act(() =>
       root?.render(
         withQueryClient(
-          createElement(
-            AdminDoorsProvider,
-            { value: { reads, gate } },
-            createElement(BillingMonth),
-          ),
+          createElement(AdminDoorsProvider, { value: { reads, gate } }, createElement(CostWindow)),
         ),
       ),
     );
@@ -62,6 +55,6 @@ test("an admin read held at the gate asks the service nothing until the gate ope
   expect(container.textContent).toBe("unread");
 
   await draw(false);
-  expect(asked).toEqual(["billing"]);
-  expect(container.textContent).toBe("2026-12");
+  expect(asked).toEqual(["cost"]);
+  expect(container.textContent).toBe("30");
 });

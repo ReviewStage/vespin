@@ -20,7 +20,6 @@ import {
   opacity,
   resizable,
   scaleEffect,
-  strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
@@ -46,12 +45,9 @@ import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { cornerDot, replayPrivate, workingBreath } from "./interactions.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
@@ -362,10 +358,19 @@ export function AgentTile({
   readonly face?: ManagerFaceValue | undefined;
   readonly working?: boolean | undefined;
 }) {
+  const showsWork = useFacesShowWork();
   const colors = useColors();
   const glyph = size * TILE_GLYPH_SCALE;
 
   if (face !== undefined) return <ManagerFace face={face} size={size} working={working} />;
+
+  if (working && showsWork) {
+    return (
+      <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
+        <WorkingMark />
+      </ZStack>
+    );
+  }
 
   return (
     <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
@@ -423,7 +428,6 @@ export const ManagerFace = memo(function ManagerFace({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC.LEAST, size * FACE_DISC.SCALE);
-  const edge = managerFaceEdge(dark);
   const glyph = managerFaceGlyph(face);
 
   return (
@@ -446,28 +450,16 @@ export const ManagerFace = memo(function ManagerFace({
           modifiers={[resizable(), frame({ width: size, height: size })]}
         />
       ) : (
-        <ZStack
+        <Text
           modifiers={[
+            font({ size: size * MANAGER_FACE_EMOJI_SCALE }),
+            lineLimit(1),
+            fixedSize(),
             frame({ width: size, height: size }),
-            ...(edge === undefined
-              ? []
-              : [
-                  strokeBorder({
-                    content: edge,
-                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-                    shape: "circle",
-                    style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
-                  }),
-                ]),
           ]}
         >
-          <Circle modifiers={[foregroundStyle(managerFaceFill(face, dark))]} />
-          <Text
-            modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
-          >
-            {emojiPresentation(face.emoji)}
-          </Text>
-        </ZStack>
+          {emojiPresentation(face.emoji)}
+        </Text>
       )}
       {working && seat === MANAGER_FACE_SEAT.MARK ? (
         <ZStack

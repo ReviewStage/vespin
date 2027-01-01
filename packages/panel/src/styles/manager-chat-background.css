@@ -1,0 +1,79 @@
+.agent-page[data-background] {
+  --chat-glass: color-mix(in srgb, var(--ui-color-ground) 55%, transparent);
+  --chat-glass-card: color-mix(in srgb, var(--ui-color-ground) 68%, transparent);
+  --chat-glass-edge: var(--ui-color-chat-glass-edge);
+  position: relative;
+  isolation: isolate;
+}
+
+.agent-page[data-background]
+  :is(.ui-toolbar, .ui-side-split > :not(.ui-side-split-pane) > .ui-pane-bar) {
+  background: var(--chat-glass);
+}
+
+.agent-page[data-background] .ui-side-split-pane {
+  background: var(--ui-color-ground);
+}
+
+.agent-page[data-background] .agent-tab-foot .ui-composer-frame {
+  background: var(--chat-glass-card);
+}
+
+.agent-page[data-background] .ui-channel-message[data-asks] {
+  background: var(--chat-glass-card);
+  box-shadow: 0 0 0 1px var(--chat-glass-edge);
+}
+
+.manager-chat-background {
+  position: absolute;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  inset: 0;
+}
+
+.manager-chat-background[data-kind="wash"] {
+  background:
+    radial-gradient(90% 80% at 8% 0%, var(--ui-color-chat-wash), transparent),
+    radial-gradient(
+      75% 65% at 100% 104%,
+      color-mix(in srgb, var(--ui-color-chat-wash) 65%, transparent),
+      transparent
+    );
+}
+
+.manager-chat-background[data-kind="aurora"] {
+  background: var(--ui-color-chat-aurora-ground);
+}
+
+.manager-chat-background [data-hue="own"] {
+  fill: var(--ui-color-chat-aurora-own);
+}
+
+.manager-chat-background [data-hue="after"] {
+  fill: var(--ui-color-chat-aurora-after);
+}
+
+.manager-chat-background [data-hue="before"] {
+  fill: var(--ui-color-chat-aurora-before);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .agent-page[data-background] {
+    --chat-glass: var(--ui-color-ground);
+    --chat-glass-card: var(--ui-color-ground);
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .agent-page[data-background] {
+    --chat-glass: var(--ui-color-ground);
+    --chat-glass-card: var(--ui-color-ground);
+    --chat-glass-edge: var(--ui-color-border-strong);
+  }
+
+  .manager-chat-background {
+    display: none;
+  }
+}

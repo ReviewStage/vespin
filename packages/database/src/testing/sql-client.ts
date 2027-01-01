@@ -11,6 +11,7 @@ import { Database, type DatabaseServices } from "../core/query.js";
 import { sqlClientOverUrl } from "../core/sql-client.js";
 import { SyncListener, syncListenerOverUrl, syncNotifyOver } from "../sync/listener.js";
 import { SYNC_CHANNEL } from "../sync/notification.js";
+import { testRedis } from "./redis.js";
 import { cloneStoreTestPostgres, STORE_TEST_DATABASE_ENVIRONMENT } from "./test-postgres.js";
 
 const PGLITE_OPTIONS = {
@@ -110,8 +111,10 @@ function pgliteSqlClientOver(open: () => Promise<PGlite>) {
 
 const pgliteSqlClient = pgliteSqlClientOver(openMigratedPglite);
 
-export const unmigratedPgliteSqlClient: Layer.Layer<DatabaseServices, SqlError> =
-  pgliteSqlClientOver(async () => new PGlite(PGLITE_OPTIONS));
+export const unmigratedPgliteSqlClient: Layer.Layer<DatabaseServices, SqlError> = Layer.merge(
+  pgliteSqlClientOver(async () => new PGlite(PGLITE_OPTIONS)),
+  testRedis,
+);
 
 function postgresSqlClient(connectionString: string) {
   return Layer.unwrap(
@@ -135,4 +138,7 @@ function postgresSqlClient(connectionString: string) {
 const connectionString = process.env[STORE_TEST_DATABASE_ENVIRONMENT.URL];
 
 export const getTestDB = (): Layer.Layer<DatabaseServices | SyncListener, SqlError> =>
-  connectionString === undefined ? pgliteSqlClient : postgresSqlClient(connectionString);
+  Layer.merge(
+    connectionString === undefined ? pgliteSqlClient : postgresSqlClient(connectionString),
+    testRedis,
+  );

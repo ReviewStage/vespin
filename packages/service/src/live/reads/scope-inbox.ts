@@ -3,13 +3,12 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
   attachmentSync,
-  inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
   memberSync,
+  readStateSync,
   taskSync,
-  threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { TASK_INBOX_READ } from "@repo/features/inbox-live";
@@ -24,8 +23,7 @@ import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 export const INBOX_THREAD_TABLES = [
   inboxMessageSync,
-  inboxItemReadSync,
-  threadReadSync,
+  readStateSync,
   laterItemSync,
   attachmentSync,
   userSync,

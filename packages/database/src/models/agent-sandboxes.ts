@@ -31,6 +31,7 @@ import {
   Database,
   type DatabaseClient,
   type DatabaseServices,
+  inTransaction,
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
@@ -47,7 +48,7 @@ import { device } from "../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../schemas/host-sandbox.js";
 import { sandboxNamespaceRecordTable } from "../schemas/sandbox-namespace-record.js";
 import { conversations, turns } from "../schemas/storage.js";
-import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
+import { forgetAgentSandboxBeats, forgetAgentSandboxTerminals } from "./agent-sandbox-holds.js";
 import {
   recordSessionInstanceDeleted,
   recordSessionSnapshotTaken,
@@ -55,6 +56,7 @@ import {
   type SessionSnapshotTake,
   type SessionSnapshotTaken,
 } from "./agent-session-sandboxes.js";
+import { seenSince } from "./device-presence.js";
 import { deviceTakesVmRequests } from "./host-sandboxes.js";
 import { agentAtWork } from "./turn-standing.js";
 
@@ -245,13 +247,22 @@ const findReleasable = SqlSchema.findAll({
     providers: Schema.Array(Schema.String),
     limit: Schema.Int,
     releasing: Schema.Boolean,
-    seenSince: Schema.Date,
   }),
-  Result: Schema.Struct({ sandboxName: Schema.String, state: StateSchema }),
-  execute: ({ namespace, providers, limit, releasing, seenSince, ...bounds }) =>
+  Result: Schema.Struct({
+    sandboxName: Schema.String,
+    state: StateSchema,
+    host: Schema.NullOr(
+      Schema.Struct({ id: Schema.String, userId: Schema.String, lastSeenAt: Schema.Date }),
+    ),
+  }),
+  execute: ({ namespace, providers, limit, releasing, ...bounds }) =>
     Database.use((db) =>
       db
-        .select({ sandboxName: agentSandboxTable.sandboxName, state: agentSandboxTable.state })
+        .select({
+          sandboxName: agentSandboxTable.sandboxName,
+          state: agentSandboxTable.state,
+          host: { id: device.id, userId: device.userId, lastSeenAt: device.lastSeenAt },
+        })
         .from(agentSandboxTable)
         .leftJoin(hostSandboxTable, eq(hostSandboxTable.name, agentSandboxTable.sandboxName))
         .leftJoin(device, eq(device.id, hostSandboxTable.deviceId))
@@ -263,7 +274,7 @@ const findReleasable = SqlSchema.findAll({
               and(
                 isNotNull(hostSandboxTable.name),
                 isNull(device.removedAt),
-                gte(device.lastSeenAt, seenSince),
+                isNull(device.awayAt),
                 deviceTakesVmRequests,
               ),
             ),
@@ -828,23 +839,29 @@ export function recordAgentSandboxBootFailed(
   return clearBooting({ sandboxName, usedAt: null });
 }
 
+function forgettingHolds(
+  sandboxName: string,
+  mark: SandboxUseEffect<void>,
+): SandboxUseEffect<void> {
+  return Effect.andThen(
+    inTransaction(Effect.andThen(forgetAgentSandboxTerminals(sandboxName), mark)),
+    forgetAgentSandboxBeats([sandboxName]),
+  );
+}
+
 export function recordAgentSandboxDiscarded(sandboxName: string): SandboxUseEffect<void> {
-  return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markReleased({ sandboxName }));
+  return forgettingHolds(sandboxName, markReleased({ sandboxName }));
 }
 
 export function recordAgentSandboxReplaced(sandboxName: string): SandboxUseEffect<void> {
-  return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markReleased({ sandboxName }));
+  return forgettingHolds(sandboxName, markReleased({ sandboxName }));
 }
 
 export function recordAgentSandboxReplacedUndeleted(
   sandboxName: string,
   at: Date,
 ): SandboxUseEffect<void> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.andThen(forgetAgentSandboxHolds(sandboxName), markDeletePending({ sandboxName, at })),
-    ),
-  );
+  return forgettingHolds(sandboxName, markDeletePending({ sandboxName, at }));
 }
 
 export function recordAgentSandboxOpen(
@@ -864,7 +881,7 @@ export function recordAgentSandboxStopped(
   sandboxName: string,
   usedAt: Date,
 ): SandboxUseEffect<void> {
-  return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markStopped({ sandboxName, usedAt }));
+  return forgettingHolds(sandboxName, markStopped({ sandboxName, usedAt }));
 }
 
 export function recordAgentSandboxesUnused(agentId: string, usedAt: Date): SandboxUseEffect<void> {
@@ -893,17 +910,29 @@ export function releasableAgentSandboxes(
   scope: SandboxReleaseScope,
   bounds: AgentSandboxReleaseBounds,
   limit: number,
-  seenSince: Date,
+  since: Date,
 ): SandboxUseEffect<
   ReadonlyArray<{ readonly sandboxName: string; readonly state: AgentSandboxState }>
 > {
-  return Effect.map(
-    Effect.all([
-      findReleasable({ ...scope, ...bounds, limit, releasing: false, seenSince }),
-      findReleasable({ ...scope, ...bounds, limit, releasing: true, seenSince }),
-    ]),
-    ([due, releasing]) => [...due, ...releasing],
-  );
+  return Effect.gen(function* () {
+    const [due, releasing] = yield* Effect.all([
+      findReleasable({ ...scope, ...bounds, limit, releasing: false }),
+      findReleasable({ ...scope, ...bounds, limit, releasing: true }),
+    ]);
+
+    const rows = [...due, ...releasing];
+
+    const hosts = yield* seenSince(
+      rows.flatMap(({ host }) => (host === null ? [] : [host])),
+      since,
+    );
+
+    const online = new Set(hosts.map((host) => host.id));
+
+    return rows.flatMap(({ sandboxName, state, host }) =>
+      host === null || online.has(host.id) ? [{ sandboxName, state }] : [],
+    );
+  });
 }
 
 export function settleDeletedHostSandboxReleases(
@@ -913,14 +942,19 @@ export function settleDeletedHostSandboxReleases(
   const settled = Effect.gen(function* () {
     const rows = yield* settleDeletedHostReleases({ ...bounds, limit });
 
-    yield* Effect.forEach(rows, ({ sandboxName }) => forgetAgentSandboxHolds(sandboxName), {
+    yield* Effect.forEach(rows, ({ sandboxName }) => forgetAgentSandboxTerminals(sandboxName), {
       discard: true,
     });
 
-    return rows.length;
+    return rows.map(({ sandboxName }) => sandboxName);
   });
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(settled));
+  return Effect.gen(function* () {
+    const sandboxNames = yield* inTransaction(settled);
+    yield* forgetAgentSandboxBeats(sandboxNames);
+
+    return sandboxNames.length;
+  });
 }
 
 export function recordAgentSandboxReleasesAttempted(
@@ -947,10 +981,9 @@ export function settleAgentSandboxRelease(
   sandboxName: string,
   state: typeof AGENT_SANDBOX_STATE.LIVE | typeof AGENT_SANDBOX_STATE.RELEASED,
 ): SandboxUseEffect<void> {
-  return Effect.andThen(
-    state === AGENT_SANDBOX_STATE.RELEASED ? forgetAgentSandboxHolds(sandboxName) : Effect.void,
-    settleReleasing({ sandboxName, state }),
-  );
+  const settled = settleReleasing({ sandboxName, state });
+
+  return state === AGENT_SANDBOX_STATE.RELEASED ? forgettingHolds(sandboxName, settled) : settled;
 }
 
 export function runningAgentSandboxesOf(

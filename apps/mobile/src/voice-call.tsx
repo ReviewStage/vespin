@@ -26,24 +26,18 @@ import { VOICE_CALL_STAGE, type VoiceCallStage } from "@repo/features/voice-wire
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
+import { selectAppSettingsView } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { transcriptQuery, useHeld } from "@repo/host/react";
 import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
 import { alertFailure, BUZZ, buzz, CallDock, DockGuestHost, useAnnounced } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
 import { usePathname, useRouter } from "expo-router";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MediaStream } from "react-native-webrtc";
 import { reportShownFailure } from "./crash-reports.js";
 import { fixtureCall } from "./host/fixture-call.js";
-import { useHostActs, useHostFollow } from "./host/host-provider.js";
+import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
 import { lowerKeyboard } from "./native-interactions-module.js";
@@ -201,21 +195,18 @@ async function connect(
 }
 
 function useStandingFacts(call: VoiceCallState | undefined) {
-  const agentId = call?.agentId ?? "";
-  const agent = useAgentRow(call?.agentId);
+  const agentId = call?.agentId;
+  const agent = useAgentRow(agentId);
 
-  const selectRows = useMemo(
-    () => selectTranscript({ kind: TRANSCRIPT_KIND.AGENT, agentId }),
-    [agentId],
+  const transcript = useHeld(
+    transcriptQuery(agentId === undefined ? undefined : { kind: TRANSCRIPT_KIND.AGENT, agentId }),
   );
-
-  const messages = useAppState(selectRows)?.rows?.messages;
 
   return {
     agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
     provider: agent === undefined ? undefined : providerOf(agent.model),
     face: agent?.face,
-    agent: callAgentLine(agent?.status, messages ?? []),
+    agent: callAgentLine(agent?.status, heldValue(transcript)?.messages ?? []),
   };
 }
 
@@ -224,7 +215,6 @@ const selectCallable = (state: AppStateSnapshot) =>
 
 export function VoiceCallProvider({ children }: { readonly children: ReactNode }) {
   const acts = useHostActs();
-  const follow = useHostFollow();
   const callable = useAppState(selectCallable) ?? false;
 
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
@@ -310,17 +300,6 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     if (!callable) presses.hangUp();
   }, [callable, presses]);
   useEffect(() => () => presses.hangUp(), [presses]);
-
-  const followedAgent = call?.agentId;
-  useEffect(() => {
-    if (followedAgent === undefined) return undefined;
-
-    return follow(
-      () =>
-        acts[ACT_KIND.AGENTS_TRANSCRIPT]({ kind: TRANSCRIPT_KIND.AGENT, agentId: followedAgent }),
-      () => undefined,
-    );
-  }, [acts, follow, followedAgent]);
 
   const facts = useStandingFacts(call);
 

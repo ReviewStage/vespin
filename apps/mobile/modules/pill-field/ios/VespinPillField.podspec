@@ -11,6 +11,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
+  s.dependency 'VespinPlaybackAudio'
   s.dependency 'SDWebImage', '~> 5.21.0'
   s.frameworks = 'AVFoundation'
 

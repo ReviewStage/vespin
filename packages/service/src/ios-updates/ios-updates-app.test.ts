@@ -437,7 +437,7 @@ it.effect(
             IOS_UPDATES.COMMIT_PATH,
             { channel: "testflight", runtimeVersion: RUNTIME, manifest: manifestOf() },
             signer.mint({
-              job_workflow_ref: "ReviewStage/vespin/.github/workflows/ci.yml@refs/heads/main",
+              job_workflow_ref: "stageinc/vespin/.github/workflows/ci.yml@refs/heads/main",
             }),
           ),
         ],

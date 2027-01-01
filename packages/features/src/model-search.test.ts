@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { modelSearchRows, speedRead, unlistedModel } from "./model-search.js";
+import {
+  matchingModels,
+  modelSearchRows,
+  moreModels,
+  speedRead,
+  unlistedModel,
+} from "./model-search.js";
 import {
   type CatalogModel,
   MODEL_PROVIDER,
@@ -28,6 +34,43 @@ it("only featured models and the chosen one stand before a search, a newer unfea
 
   expect(unsearched(models)).toEqual([OPUS.id, NEON.id]);
   expect(unsearched(models, HAIKU.id)).toEqual([OPUS.id, HAIKU.id, NEON.id]);
+});
+
+it("Grok Build's models stand behind a search by the same rule as every other provider's", () => {
+  const auto = model("cursor/auto", MODEL_PROVIDER.CURSOR, true);
+  const muse = model("cursor/muse-spark-1.3", MODEL_PROVIDER.CURSOR);
+
+  expect(unsearched([OPUS, muse, auto])).toEqual([OPUS.id, auto.id]);
+});
+
+it("more models lists every model under its provider, and nothing when none stands behind a search", () => {
+  const more = (models: readonly CatalogModel[]) =>
+    moreModels(modelSearchRows(models, undefined).map((row) => ({ ...row, ...row.model }))).map(
+      (group) => [group.provider, group.models.map((row) => row.id)],
+    );
+
+  expect(more([OPUS, NEON, HAIKU, CARBON])).toEqual([
+    [MODEL_PROVIDER.ANTHROPIC, [OPUS.id, HAIKU.id]],
+    [MODEL_PROVIDER.GOOGLE, [NEON.id, CARBON.id]],
+  ]);
+  expect(more([OPUS, NEON])).toEqual([]);
+});
+
+it("a search finds a model behind More models by its name, its id or the name its provider goes by", () => {
+  const composer = model("cursor/composer-2.5", MODEL_PROVIDER.CURSOR, true);
+  const muse = model("cursor/muse-spark-1.3", MODEL_PROVIDER.CURSOR);
+
+  const rows = modelSearchRows([OPUS, composer, muse], undefined).map(({ label, ...row }) => ({
+    ...row,
+    ...row.model,
+    label,
+  }));
+
+  const found = (query: string) => matchingModels(rows, query).map((row) => row.id);
+
+  expect(found("muse")).toEqual([muse.id]);
+  expect(found("cursor/muse")).toEqual([muse.id]);
+  expect(found("grok build")).toEqual([composer.id, muse.id]);
 });
 
 it("a provider whose featured models are not offered still shows its leading one", () => {

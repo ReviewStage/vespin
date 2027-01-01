@@ -16,6 +16,7 @@ import {
   type AgentSummary,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import type { BillingTokensAnswer } from "@repo/features/billing-wire";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   INTEGRATION_PROVIDER,
@@ -34,7 +35,10 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { KeptPane } from "@repo/ui";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { MANAGER_BACKGROUND_KIND, MANAGER_PHOTO_REFUSAL } from "@repo/wire/agents";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
 import { act, type ComponentProps, createElement, Fragment } from "react";
@@ -44,6 +48,7 @@ import type { AgentActAnswer } from "../act.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
+import { OpenSettingsProvider } from "../open-settings.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
@@ -383,14 +388,181 @@ test("a Manager's face in General opens the face picker, and a pick is saved and
 
   await vi.waitFor(() => expect(document.querySelector('button[aria-label="brain"]')).toBeTruthy());
   await pressIn('button[aria-label="brain"]');
-  await pressIn('[role="toolbar"] button[aria-label="Teal"]');
 
   expect(onFace).toHaveBeenCalledExactlyOnceWith(MANAGER.id, {
     ...face,
-    color: MANAGER_FACE_COLOR.TEAL,
     emoji: "🧠",
   });
   expect(well?.getAttribute("aria-expanded")).toBe("false");
+});
+
+const PHOTO = {
+  kind: MANAGER_BACKGROUND_KIND.PHOTO,
+  dark: "0197f3a0-0000-7000-8000-00000000000d",
+  light: "0197f3a0-0000-7000-8000-00000000000e",
+} as const;
+
+const PRESIGNED = { upload: "signed", url: "https://storage.test/original", headers: {} };
+
+function photoActs(
+  answers: Partial<Record<AnyAct["kind"], Extract<FakeActAnswer, { value: unknown }>["value"]>>,
+): Pick<AnyAct, "kind" | "payload">[] {
+  const sent: Pick<AnyAct, "kind" | "payload">[] = [];
+
+  fakeActs({
+    act: ({ kind, payload }): Promise<FakeActAnswer> => {
+      const value = answers[kind];
+
+      if (value === undefined) {
+        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      }
+
+      sent.push({ kind, payload });
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
+    },
+  });
+
+  return sent;
+}
+
+function backgroundsOn(): void {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
+}
+
+function photoTile(label: string): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+}
+
+async function choosePhoto(file: File): Promise<void> {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (input === null) throw new Error("Photo input not found");
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+}
+
+test("a manager's background row is drawn only with its flag on", () => {
+  drawBody({});
+  expect(photoTile("Add photo")).toBeNull();
+
+  act(() => backgroundsOn());
+  expect(photoTile("Add photo")).not.toBeNull();
+});
+
+test("a chosen photo goes straight to storage and is then kept as the manager's background", async () => {
+  backgroundsOn();
+
+  const sent = photoActs({
+    [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: PRESIGNED,
+    [ACT_KIND.AGENTS_MANAGER_CHANGE]: SAVED_AGENT,
+  });
+
+  const put = vi.fn(() => Promise.resolve(new Response(null, { status: 200 })));
+  vi.stubGlobal("fetch", put);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  drawBody({});
+  const file = new File(["photo"], "beach.jpg", { type: "image/jpeg" });
+  await choosePhoto(file);
+
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      {
+        kind: ACT_KIND.AGENTS_ATTACHMENT_UPLOAD,
+        payload: { agentId: MANAGER.id, mediaType: "image/jpeg", byteCount: 5 },
+      },
+      {
+        kind: ACT_KIND.AGENTS_MANAGER_CHANGE,
+        payload: { agentId: MANAGER.id, photo: { upload: "signed", mediaType: "image/jpeg" } },
+      },
+    ]),
+  );
+  expect(put).toHaveBeenCalledExactlyOnceWith(PRESIGNED.url, {
+    method: "PUT",
+    headers: {},
+    body: file,
+  });
+  expect(document.querySelector('[role="alert"]')?.textContent ?? "").toBe("");
+});
+
+test.each([
+  {
+    file: new File(["photo"], "beach.heic"),
+    answers: {
+      [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: {
+        failure: AGENT_CALL_FAILURE.PHOTO_REFUSED,
+        photoRefusal: MANAGER_PHOTO_REFUSAL.HEIC,
+      },
+    },
+    words: "HEIC and AVIF photos aren't supported. Choose a JPEG, PNG, WebP, or GIF.",
+  },
+  {
+    file: new File(["photo"], "beach.jpg", { type: "image/jpeg" }),
+    answers: {
+      [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: PRESIGNED,
+      [ACT_KIND.AGENTS_MANAGER_CHANGE]: {
+        failure: AGENT_CALL_FAILURE.PHOTO_REFUSED,
+        photoRefusal: MANAGER_PHOTO_REFUSAL.SMALL,
+      },
+    },
+    words: "Choose a photo at least 480 pixels on each side.",
+  },
+  {
+    file: new File(["photo"], "beach.jpg", { type: "image/jpeg" }),
+    answers: {},
+    words: "The photo was not saved.",
+  },
+])("a photo that is refused says why: $words", async ({ file, answers, words }) => {
+  backgroundsOn();
+  photoActs(answers);
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 200 })));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  drawBody({});
+  await choosePhoto(file);
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain(words));
+  expect(photoTile("Add photo")?.disabled).toBe(false);
+});
+
+test("a manager's photo is previewed from its own route and deleted only once confirmed", async () => {
+  backgroundsOn();
+
+  const sent = photoActs({
+    [ACT_KIND.AGENTS_PICTURE]: { contentType: "image/webp", base64: "AAAA" },
+    [ACT_KIND.AGENTS_MANAGER_CHANGE]: SAVED_AGENT,
+  });
+
+  drawBody({ agent: { ...MANAGER, background: PHOTO } });
+
+  await vi.waitFor(() =>
+    expect(document.querySelector(".ph-mask img")?.getAttribute("src")).toBe(
+      "data:image/webp;base64,AAAA",
+    ),
+  );
+  expect(document.querySelector<HTMLElement>(".ph-mask img")?.style.filter).toBe("");
+  expect(document.querySelector(".ph-mask")?.parentElement?.children).toHaveLength(1);
+  expect(sent).toEqual([
+    {
+      kind: ACT_KIND.AGENTS_PICTURE,
+      payload: { agentId: MANAGER.id, pictureId: PHOTO.light, background: true },
+    },
+  ]);
+
+  await act(async () => photoTile("Change photo")?.click());
+  await vi.waitFor(() => expect(menuItem("Replace photo")).toBeDefined());
+  await act(async () => menuItem("Delete photo")?.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Delete this background photo?"),
+  );
+  expect(sent).toHaveLength(1);
+
+  await press("Delete photo");
+  await vi.waitFor(() =>
+    expect(sent[1]).toEqual({
+      kind: ACT_KIND.AGENTS_MANAGER_CHANGE,
+      payload: { agentId: MANAGER.id, background: null },
+    }),
+  );
 });
 
 test("a private Manager's and a Chief of Staff's settings each hold a Slack app", async () => {
@@ -998,4 +1170,128 @@ test("a Manager's settings change its permission mode among those its harness ta
 
   draw({});
   expect(permissionsField()).toBeNull();
+});
+
+function managerTokens(managerAgentId: string | undefined, chatOnly: boolean): BillingTokensAnswer {
+  const tokens = chatOnly ? 400_000 : 2_400_000;
+
+  return {
+    month: "2026-12",
+    from: "2026-11-08",
+    to: "2026-12-07",
+    months: ["2026-12"],
+    generatedAt: Date.parse("2026-12-07T15:00:00Z"),
+    days: [
+      { day: "2026-12-07", userId: "user-reader", model: "anthropic/claude-opus-5.5", tokens },
+    ],
+    repositories: [],
+    agents: [],
+    rows: [],
+    managers:
+      managerAgentId !== MANAGER.id
+        ? []
+        : [
+            {
+              agentId: MANAGER.id,
+              title: MANAGER.title,
+              userId: "user-reader",
+              agents: chatOnly ? 1 : 8,
+              inputTokens: tokens,
+              outputTokens: 0,
+              cachedInputTokens: 0,
+              unpricedTokens: chatOnly ? 0 : 300_000,
+              listPriceMicroUsd: chatOnly ? 1_200_000 : 7_830_000,
+            },
+          ],
+  };
+}
+
+test("a Manager's Usage settings show the reader's own last 30 days, masked, with or without its agents, and open them in Settings", async () => {
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> =>
+      Promise.resolve(
+        request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: managerTokens(
+                request.payload.managerAgentId,
+                request.payload.includeAgents === false,
+              ),
+            }
+          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
+  });
+
+  const member: Workspace = {
+    id: MANAGER_PAGE.workspaceId,
+    name: "Acme",
+    role: WORKSPACE_ROLE.MEMBER,
+    github: null,
+  };
+
+  handState(
+    {},
+    {
+      tasks: {
+        ...stateWith({}, {}).tasks,
+        workspaces: [member],
+        workspacesStatus: TASKS_READ.READY,
+      },
+    },
+  );
+
+  const opened = vi.fn();
+  const onClose = vi.fn();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(
+          OpenSettingsProvider,
+          { value: opened },
+          createElement(ManagerSettingsBody, {
+            agent: MANAGER,
+            agents: AGENTS,
+            acts: ACTS,
+            section: MANAGER_SETTINGS_SECTION.USAGE,
+            onClose,
+            page: settingsPage(""),
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const included = "2.4M tokens · ~$7.83 · 300K unpriced";
+  await vi.waitFor(() => expect(document.body.textContent).toContain(included));
+  expect(document.body.textContent).toContain("Your last 30 days");
+  expect(document.body.textContent).toContain(
+    "Counts this manager's chat and the agents it started.",
+  );
+
+  const totals = [...document.querySelectorAll("*")].findLast(
+    (each) => each.textContent === included,
+  );
+
+  expect(totals?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+
+  const toggle = document.querySelector<HTMLElement>(
+    '[role="switch"][aria-label="Include agents"]',
+  );
+
+  expect(toggle?.getAttribute("aria-checked")).toBe("true");
+  act(() => toggle?.click());
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain("400K tokens · ~$1.20"));
+  expect(document.body.textContent).toContain("Counts this manager's chat only.");
+  expect(document.body.textContent).not.toContain(included);
+
+  act(() => buttonNamed("Open in Settings")?.click());
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(opened).toHaveBeenCalledWith({
+    page: SETTINGS_VIEW.USAGE,
+    workspaceId: MANAGER_PAGE.workspaceId,
+    usageManager: { agentId: MANAGER.id, title: MANAGER.title },
+  });
 });

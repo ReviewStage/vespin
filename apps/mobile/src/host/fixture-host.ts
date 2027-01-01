@@ -13,7 +13,6 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
-import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -21,6 +20,10 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type {
+  GitHubRepositoriesAnswer,
+  WorkspaceTokenRepository,
+} from "@repo/features/github-repositories-wire";
 import {
   GITHUB_TOKEN_STATUS,
   type GitHubTokenSummary,
@@ -30,7 +33,7 @@ import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import type { ModelChoice } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   PROVIDER_KEY_STATUS,
@@ -40,7 +43,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, type TaskSummary, taskStatusColumns } from "@repo/features/task-wire";
 import {
   COMMENT_SUBJECT,
   FOLLOWER_CALL_FAILURE,
@@ -50,6 +53,7 @@ import {
   TASK_CALL_FAILURE,
   TASKS_READ,
   type TaskListParts,
+  type TasksSetStandingParams,
   type TasksView,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -156,6 +160,7 @@ import {
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
+import { FIXTURE_MANAGER_PHOTO } from "@repo/host/fixture-manager-photo";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
@@ -193,15 +198,64 @@ function markedTasksView(list: ListedTasksView, marks: KeptReadMarks): ListedTas
   return tasks.every((task, place) => task === list.tasks[place]) ? list : { ...list, tasks };
 }
 
+type StandingField = "status" | "completedAt" | "priority" | "assignee" | "manager";
+
+type KeptStanding = { readonly [Field in StandingField]?: NonNullable<TaskSummary[Field]> | null };
+
+type KeptStandings = ReadonlyMap<string, KeptStanding>;
+
+function standingAfter(press: TasksSetStandingParams, at: number): KeptStanding {
+  const { status, priority, assigneeId, assigneeName, managerAgentId, manager } = press;
+
+  return {
+    ...(status === undefined ? undefined : taskStatusColumns(status, at)),
+    ...(priority === undefined ? undefined : { priority }),
+    ...(assigneeId === undefined
+      ? undefined
+      : {
+          assignee: assigneeId === null ? null : { userId: assigneeId, name: assigneeName ?? "" },
+        }),
+    ...(managerAgentId === undefined ? undefined : { manager: manager ?? null }),
+  };
+}
+
+function stoodTask(task: TaskSummary, kept: KeptStanding): TaskSummary {
+  if (Struct.keys(kept).every((field) => (task[field] ?? null) === kept[field])) return task;
+  const { status, completedAt, priority, assignee, manager, ...rest } = { ...task, ...kept };
+
+  return {
+    ...rest,
+    ...(Predicate.isNotNullish(status) ? { status } : undefined),
+    ...(Predicate.isNotNullish(completedAt) ? { completedAt } : undefined),
+    ...(Predicate.isNotNullish(priority) ? { priority } : undefined),
+    ...(Predicate.isNotNullish(assignee) ? { assignee } : undefined),
+    ...(Predicate.isNotNullish(manager) ? { manager } : undefined),
+  };
+}
+
+function stoodTasksView(list: ListedTasksView, standings: KeptStandings): ListedTasksView {
+  if (standings.size === 0) return list;
+
+  const tasks = list.tasks.map((task) => {
+    const kept = standings.get(task.id);
+
+    return kept === undefined ? task : stoodTask(task, kept);
+  });
+
+  return tasks.every((task, place) => task === list.tasks[place]) ? list : { ...list, tasks };
+}
+
 function stagedTasks(
   held: AppStateSnapshot,
   lists: TaskListParts,
   choices: AgentChoices,
   marks: KeptReadMarks,
+  standings: KeptStandings,
 ): ListedApart {
   const view = { ...held.tasks, ...lists };
   const listed = stagedLists.has(lists) ? view : inboxTasksView(held.run.profile, view);
-  const apart = listedApart(markedTasksView(chosenTasksView(listed, choices), marks));
+  const marked = markedTasksView(chosenTasksView(listed, choices), marks);
+  const apart = listedApart(stoodTasksView(marked, standings));
   stagedLists.add(apart.lists);
 
   return apart;
@@ -371,6 +425,10 @@ const READ_MARKS = new WeakMap<object, KeptReadMarks>();
 
 const NO_READ_MARKS: KeptReadMarks = new Map();
 
+const STANDINGS = new WeakMap<object, KeptStandings>();
+
+const NO_STANDINGS: KeptStandings = new Map();
+
 type StorePatch = Parameters<AppStateStore["update"]>[0];
 
 function stagedPatch(held: AppStateSnapshot, staged: AppStateSnapshot): StorePatch {
@@ -429,6 +487,22 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
+function withManagerPhoto(lists: TaskListParts): TaskListParts {
+  const agents = lists.taskAgents;
+
+  const plain = (agent: ListedAgent) =>
+    agent.kind === AGENT_KIND.MANAGER && agent.background !== FIXTURE_MANAGER_PHOTO;
+
+  if (agents === undefined || !agents.some(plain)) return lists;
+
+  return {
+    ...lists,
+    taskAgents: agents.map((agent) =>
+      plain(agent) ? { ...agent, background: FIXTURE_MANAGER_PHOTO } : agent,
+    ),
+  };
+}
+
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
   const automations = held[LIVE_READ.AUTOMATIONS];
   const listed = automations?.[FIXTURE_IDS.WORKSPACE];
@@ -450,6 +524,8 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
+
+const MANAGER_PHOTOS = new WeakSet<object>();
 
 const INBOX_STORED = new WeakSet<object>();
 
@@ -613,7 +689,7 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 const MERGED_FOLLOW_UP = {
   number: 131,
   title: "Let an owner resend an invite that expired from the members page, with a fresh link",
-  url: "https://github.com/ReviewStage/vespin/pull/131",
+  url: "https://github.com/stageinc/vespin/pull/131",
 } as const;
 
 const MERGED = new WeakMap<
@@ -703,6 +779,28 @@ function stagedKeys(
       ...kept,
     },
   };
+}
+
+function stagedModels(
+  held: AppStateSnapshot,
+  state: FixtureState,
+): AppStateSnapshot[typeof LIVE_READ.MODELS] {
+  const accountId = signedInAccountId(held.account);
+  const read = held[LIVE_READ.MODELS];
+
+  if (accountId === undefined || !PROVIDER_ACCOUNTS.has(state)) return read;
+
+  const unconnected = Object.entries(read[accountId] ?? {}).map(([workspaceId, answer]) => {
+    if (answer.rows === undefined) return [workspaceId, answer] as const;
+
+    const models = answer.rows.models.map((model) =>
+      model.provider === MODEL_PROVIDER.CURSOR ? { ...model, credentialMissing: true } : model,
+    );
+
+    return [workspaceId, { ...answer, rows: { ...answer.rows, models } }] as const;
+  });
+
+  return { ...read, [accountId]: Object.fromEntries(unconnected) };
 }
 
 function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
@@ -815,23 +913,71 @@ function keepGitHubToken(
   return { token: GITHUB_TOKENS.get(state) ?? null };
 }
 
-const FIXTURE_BILLING: BillingStatusAnswer = {
-  live: true,
-  setUp: true,
-  blocked: false,
-  usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_480_000 }],
-  includedMicroUsd: 20_000_000,
-  owedMicroUsd: 0,
-};
+type RepositoryListings = Readonly<Record<string, { readonly rows: GitHubRepositoriesAnswer }>>;
 
-function stagedBilling(
-  held: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.WORKSPACE_BILLING] {
-  const billing = held[LIVE_READ.WORKSPACE_BILLING];
+const APP_REPOSITORIES = new WeakMap<object, RepositoryListings>();
 
-  if (billing[FIXTURE_IDS.WORKSPACE]?.rows !== undefined) return billing;
+function keepAppRepositories(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET> | undefined {
+  if (act.kind !== ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET) return undefined;
+  const { workspaceId, repositories, checked, alsoUnchecked = [] } = act.payload;
+  const held = state.snapshot()[LIVE_READ.REPOSITORY_LISTS][workspaceId]?.rows;
 
-  return { ...billing, [FIXTURE_IDS.WORKSPACE]: { rows: FIXTURE_BILLING } };
+  if (held === undefined) return undefined;
+  const removed = new Set(checked ? alsoUnchecked : repositories);
+
+  const added = new Set(
+    [...held.repositories.map((one) => one.fullName), ...(checked ? repositories : [])].filter(
+      (name) => !removed.has(name),
+    ),
+  );
+
+  const every = [...held.repositories, ...(held.unchecked ?? [])];
+
+  const rows = {
+    ...held,
+    repositories: every.filter((one) => added.has(one.fullName)),
+    unchecked: every.filter((one) => !added.has(one.fullName)),
+  };
+
+  APP_REPOSITORIES.set(state, { ...APP_REPOSITORIES.get(state), [workspaceId]: { rows } });
+  stageFixture(state);
+
+  return rows;
+}
+
+type TokenListings = Readonly<
+  Record<string, { readonly rows: readonly WorkspaceTokenRepository[] }>
+>;
+
+const TOKEN_REPOSITORIES = new WeakMap<object, TokenListings>();
+
+function keepTokenRepositories(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET> | undefined {
+  if (act.kind !== ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET) return undefined;
+  const { workspaceId, repositories, added, alsoRemoved = [] } = act.payload;
+  const held = state.snapshot()[LIVE_READ.TOKEN_REPOSITORIES][workspaceId]?.rows;
+
+  if (held === undefined) return undefined;
+  const removed = new Set(added ? alsoRemoved : repositories);
+
+  const arrived = (added ? repositories : []).map((fullName) => ({
+    fullName,
+    addedBy: "Dean Stratakos",
+    addedAt: Date.now(),
+    removable: true,
+  }));
+
+  const rows = [...arrived, ...held.filter((one) => !removed.has(one.fullName))];
+
+  TOKEN_REPOSITORIES.set(state, { ...TOKEN_REPOSITORIES.get(state), [workspaceId]: { rows } });
+  stageFixture(state);
+
+  return rows;
 }
 
 const KEPT_SENDS = new WeakMap<object, ReadonlyMap<string, readonly SendingMessage[]>>();
@@ -1080,6 +1226,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
+  if (scenario.managerPhoto) MANAGER_PHOTOS.add(state);
+
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
   if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
@@ -1187,6 +1335,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     reading?.lists ?? state.taskList(),
     CHOICES.get(state) ?? NO_CHOICES,
     READ_MARKS.get(state) ?? NO_READ_MARKS,
+    STANDINGS.get(state) ?? NO_STANDINGS,
   );
 
   const chosen = laterAppState(
@@ -1209,8 +1358,16 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
-    [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
+    [LIVE_READ.MODELS]: stagedModels(inbox, state),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
+    [LIVE_READ.REPOSITORY_LISTS]: {
+      ...inbox[LIVE_READ.REPOSITORY_LISTS],
+      ...APP_REPOSITORIES.get(state),
+    },
+    [LIVE_READ.TOKEN_REPOSITORIES]: {
+      ...inbox[LIVE_READ.TOKEN_REPOSITORIES],
+      ...TOKEN_REPOSITORIES.get(state),
+    },
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -1223,7 +1380,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
-  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const chiefed = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const lists = MANAGER_PHOTOS.has(state) ? withManagerPhoto(chiefed) : chiefed;
 
   stagedLists.add(lists);
   state.update(
@@ -1618,6 +1776,15 @@ function keepReadMark(state: FixtureState, act: PortActCall): boolean {
   stageFixture(state);
 
   return true;
+}
+
+function keepStanding(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.TASKS_SET_STANDING) return;
+  const { taskId } = act.payload;
+  const held = STANDINGS.get(state) ?? NO_STANDINGS;
+  const standing = { ...held.get(taskId), ...standingAfter(act.payload, Date.now()) };
+  STANDINGS.set(state, new Map(held).set(taskId, standing));
+  stageFixture(state);
 }
 
 function keepViewChoice(state: FixtureState, act: PortActCall): boolean {
@@ -2031,6 +2198,10 @@ export function fixtureActs(
 
         if (token !== undefined) return Promise.resolve(token);
 
+        const repositories = keepAppRepositories(state, act) ?? keepTokenRepositories(state, act);
+
+        if (repositories !== undefined) return Promise.resolve(repositories);
+
         const accounts = keepProviderAccounts(state, act);
 
         if (accounts !== undefined) return Promise.resolve(accounts);
@@ -2064,6 +2235,7 @@ export function fixtureActs(
         }
 
         keepMove(state, act);
+        keepStanding(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);
         keepThreadMark(state, act);

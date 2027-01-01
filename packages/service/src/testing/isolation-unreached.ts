@@ -1,5 +1,7 @@
 const REFUSED_TO_ITS_OWNER = {
   REFUSES_EVERY_CALLER: [
+    "account.finishClaudeLogin",
+    "account.startClaudeLogin",
     "agents.boot",
     "agents.pressButton",
     "agents.readButton",
@@ -37,7 +39,6 @@ const REFUSED_TO_ITS_OWNER = {
   ],
   ASKS_FOR_A_PULL_REQUEST_GITHUB_LACKS: [
     "agentPullRequests.action",
-    "pullRequestChapters.repositoryGenerate",
     "pullRequests.action",
     "pullRequests.changes",
     "pullRequests.editHistory",
@@ -98,4 +99,4 @@ const REFUSED_TO_ITS_OWNER = {
 
 export const UNREACHED: ReadonlySet<string> = new Set(Object.values(REFUSED_TO_ITS_OWNER).flat());
 
-export const MOST_UNREACHED = 83;
+export const MOST_UNREACHED = 84;

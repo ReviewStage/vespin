@@ -11,16 +11,18 @@ import {
   readManagerChatMessage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { readersMarkOn } from "@repo/database/models/read-state";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentRead } from "@repo/database/schemas/agent-read";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { readState } from "@repo/database/schemas/read-state";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -153,16 +155,16 @@ it.layer(getTestDB())("chat_edit", (it) => {
       const { owner, manager } = yield* openChat;
       yield* written(manager, "a1b2c3d4", undefined);
       yield* db.update(agentTable).set({ saidAt: SAID_AT }).where(eq(agentTable.id, manager.id));
-      yield* markAgentRead(owner, manager.id, READ_AT);
+      yield* markAgentRead(yield* memberDb(owner), manager.id, READ_AT);
 
       const answer = yield* edited(manager, "a1b2c3d4");
 
       const [read] = yield* db
-        .select({ saidAt: agentTable.saidAt, readThrough: agentRead.readThrough })
+        .select({ saidAt: agentTable.saidAt, readThrough: readState.readThrough })
         .from(agentTable)
         .innerJoin(
-          agentRead,
-          and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, owner)),
+          readState,
+          readersMarkOn({ userId: owner }, READ_STATE_TARGET.AGENT, agentTable.id),
         )
         .where(eq(agentTable.id, manager.id));
 
@@ -517,7 +519,7 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
 
         const read = yield* runReadChatThread(
           callOf(manager),
-          unparsedWire({ message_id: "c7208bf1", response_format: "concise" }),
+          unparsedWire({ thread: "c7208bf1" }),
         );
 
         expect(read).toMatchObject({
@@ -528,6 +530,16 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
               media: [{ id: video, type: "video/mp4", caption: "Onboarding flow" }],
             },
           ],
+        });
+        expect(read).not.toHaveProperty("messages.0.at");
+
+        const detailed = yield* runReadChatThread(
+          callOf(manager),
+          unparsedWire({ thread: "c7208bf1", response_format: "detailed" }),
+        );
+
+        expect(detailed).toMatchObject({
+          messages: [{ at: SAID_AT.toISOString(), reply_count: 0 }],
         });
       }),
   );
@@ -642,7 +654,7 @@ it.layer(getTestDB())("chat_search across chats", (it) => {
 
       expect(Result.isSuccess(forwarded)).toBe(true);
 
-      const thread = yield* runReadChatThread(callOf(shared), unparsedWire({ message_id: link }));
+      const thread = yield* runReadChatThread(callOf(shared), unparsedWire({ thread: link }));
       expect(rowsOf(thread).map((row) => [row.message_id, row.from])).toEqual([
         ["other000", "Ada Lovelace"],
         ["other001", "Product"],
@@ -651,7 +663,7 @@ it.layer(getTestDB())("chat_search across chats", (it) => {
       const closed = yield* runReadChatThread(
         callOf(shared),
         unparsedWire({
-          message_id: `https://vespin.dev/acme/agent/${secret.id}/message/secret00`,
+          thread: `https://vespin.dev/acme/agent/${secret.id}/message/secret00`,
         }),
       );
 

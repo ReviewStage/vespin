@@ -3,15 +3,16 @@ import { queryBuilder } from "@repo/database/core/query";
 import { workspaceScope } from "@repo/database/core/scope";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { agentReadableBy } from "@repo/database/models/workspace-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
+import { readState } from "@repo/database/schemas/read-state";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
-  inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
+  readStateSync,
 } from "@repo/database/sync/tables";
 import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
@@ -45,7 +46,14 @@ import { INBOX_THREAD_TABLES } from "./scope-inbox.js";
 
 const ITEMS_A_PAGE = 100;
 
-const ITEM_MOVES = [inboxItemSync, { table: inboxItemReadSync, column: inboxItemRead.itemId }];
+const ITEM_MOVES = [
+  inboxItemSync,
+  {
+    table: readStateSync,
+    column: readState.targetId,
+    where: { column: readState.targetKind, is: READ_STATE_TARGET.INBOX_ITEM },
+  },
+];
 
 interface ItemsReaderParams {
   readonly userId: string;

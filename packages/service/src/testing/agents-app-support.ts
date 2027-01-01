@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -12,6 +13,7 @@ import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { fakeWorkspaceSeams, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { firstMessageParts } from "@repo/features/agent-replay";
 import {
   type AgentTranscriptMessage,
@@ -19,7 +21,13 @@ import {
   agentMessageAnswerSchema,
   agentMessagesAnswerSchema,
 } from "@repo/features/agent-wire";
-import { INBOX_ASK_STATUS, INBOX_IMAGE_TYPE, type InboxItem } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK_STATUS,
+  INBOX_IMAGE_TYPE,
+  type InboxItem,
+  inboxAnswerSchema,
+  inboxTakenBackSchema,
+} from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
@@ -29,6 +37,7 @@ import {
   Array as Arr,
   Clock,
   type Context,
+  DateTime,
   Duration,
   Effect,
   Layer,
@@ -87,7 +96,7 @@ import { PULL_REQUEST_QUEUED_OPERATION } from "../github/pull-request-merging.js
 import type { AfterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { inboxProcedures } from "../inbox/inbox-procedures.js";
-import type { postInboxThread } from "../inbox/inbox-store.js";
+import { postInboxThread } from "../inbox/inbox-store.js";
 import { type MemberMcpAuth, memberMcpApp } from "../member-mcp/app.js";
 import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
@@ -232,17 +241,17 @@ export interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-interface Opened {
+type Opened = {
   readonly authorization: string;
   readonly message: SessionMessage;
   readonly sessionId: string;
-}
+};
 
-interface Sent {
+type Sent = {
   readonly authorization: string;
   readonly sessionId: string;
   readonly message: SessionMessage;
-}
+};
 
 export function sessionCookieOf(userId: string): string {
   return `better-auth.session_token=${userId}`;
@@ -424,6 +433,7 @@ export const standing = (
       afterResponse,
       blobs.layer,
       Layer.succeed(SqlClient.SqlClient, client),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       clock,
       Layer.succeed(HostedEnvironment, NO_KEYS),
@@ -931,11 +941,11 @@ export const TASK_INBOX = "/api/tasks/{id}/inbox";
 export const INBOX_ITEM = "/api/inbox/{id}";
 export const ACCOUNT_INBOX = "/api/inbox";
 export const INBOX_ATTACHMENT = "/api/inbox/attachment";
-export const INBOX_MESSAGES = "/api/inbox/{id}/messages";
+const INBOX_MESSAGES = "/api/inbox/{id}/messages";
 export const INBOX_ITEM_READ = "/api/inbox/{id}/read";
 export const INBOX_ITEM_READ_MARK = "/api/inbox/{id}/read-mark";
 export const INBOX_CLOSE = "/api/inbox/{id}/close";
-export const INBOX_ITEM_TAKE_BACK = "/api/inbox/{id}/take-back";
+const INBOX_ITEM_TAKE_BACK = "/api/inbox/{id}/take-back";
 export const INBOX_READ = "/api/inbox/read";
 
 export type ThreadPost = Parameters<typeof postInboxThread>[1];
@@ -1109,3 +1119,71 @@ export const agentStartedOn = (
 
 export const AGENT_STOP = "/api/agents/stop";
 export const AGENT_TERMINALS = "/api/agents/terminals";
+
+export const openInbox = (agentSessions = fakeAgentSessions(), slack?: SlackWebApi) =>
+  Effect.gen(function* () {
+    const opened = yield* openTask({
+      agentSessions,
+      ...(slack === undefined ? undefined : { slack }),
+    });
+
+    const { agent, target } = yield* startedAgent(opened.owner, opened.task.id, opened.ask);
+    const sessionId = agentSessions.opened[0]?.sessionId ?? "";
+    assert.equal(yield* claimRuntimeSession(target, sessionId, yield* DateTime.nowAsDate), true);
+    const owned = { userId: opened.owner, taskId: opened.task.id, agentId: agent.id };
+
+    const post = (value: ThreadPost, pictures?: Parameters<typeof postInboxThread>[2]) =>
+      postInboxThread(owned, value, pictures).pipe(Effect.provide(opened.blobs.layer));
+
+    const read = () =>
+      Effect.map(
+        opened.ask(request(TASK_INBOX, opened.owner, { id: opened.task.id })),
+        (answered) => readAnswer(inboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
+      );
+
+    const close = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
+      opened.ask(request(INBOX_CLOSE, bearer, { method: "POST", id: itemId, body }));
+
+    const takeBack = (itemId: string, clientKey: string, bearer = opened.owner) =>
+      Effect.map(
+        opened.ask(
+          request(INBOX_ITEM_TAKE_BACK, bearer, {
+            method: "POST",
+            id: itemId,
+            body: { clientKey },
+          }),
+        ),
+        (answered) => readAnswer(inboxTakenBackSchema, HOSTED_HTTP_STATUS.OK, answered),
+      );
+
+    const waiting = (after?: string, bearer = opened.owner) =>
+      Effect.map(
+        opened.ask(request(ACCOUNT_INBOX, bearer, after === undefined ? undefined : { after })),
+        (answered) => readAnswer(accountInboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
+      );
+
+    const message = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
+      opened.ask(request(INBOX_MESSAGES, bearer, { method: "POST", id: itemId, body }));
+
+    const transcript = () =>
+      Effect.map(
+        opened.ask(request(AGENT_MESSAGES, opened.owner, { id: agent.id })),
+        (answered) => {
+          const page = readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
+
+          return { lines: userTexts(page), status: page.status };
+        },
+      );
+
+    return {
+      ...opened,
+      agent,
+      post,
+      read,
+      close,
+      takeBack,
+      waiting,
+      message,
+      transcript,
+    };
+  });

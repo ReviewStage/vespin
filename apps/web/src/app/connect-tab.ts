@@ -80,8 +80,6 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
     const linear = client[WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL];
     const managerSlack = client[ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL];
     const memberSlack = client[ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT];
-    const billingSetup = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP];
-    const billingPortal = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL];
     const customMcpAdd = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD];
     const customMcpUpdate = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE];
     const customMcpSignIn = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN];
@@ -107,10 +105,6 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
         press(options, (pressed) => managerSlack(input, pressed)),
       [ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: (input, options) =>
         press(options, (pressed) => memberSlack(input, pressed)),
-      [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: (input, options) =>
-        press(options, (pressed) => billingSetup(input, pressed)),
-      [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL]: (input, options) =>
-        press(options, (pressed) => billingPortal(input, pressed)),
       [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: (input, options) =>
         input.auth === CUSTOM_MCP_AUTH.OAUTH
           ? press(options, (pressed) => customMcpAdd(input, pressed))

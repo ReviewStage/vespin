@@ -148,6 +148,11 @@ export interface MemberTaskWords {
   readonly noTask: string;
 }
 
+export const LIST_TASK_WORDS = {
+  opening: "Not run",
+  noTask: `Not run: the member can open no task with that id or key; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
+} as const;
+
 const TASK_KEY_REFUSAL = {
   NUMBER_ALONE: (opening: string) =>
     `${opening}: a number alone names a task in no one workspace, so write its key whole, such ` +

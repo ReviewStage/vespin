@@ -167,7 +167,7 @@ export const CREDENTIAL_WORDS = {
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   FROM_OTHER_WORKSPACES: "From other workspaces",
   COPY_FAILED: "Couldn't add your connections. Try again.",
-  COPY_PARTIAL: "Some connections are no longer available. Check your providers.",
+  COPY_PARTIAL: "Some connections are no longer available. Check your plans & API keys.",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   CHECKING: "Checking",
@@ -183,8 +183,6 @@ export const CREDENTIAL_WORDS = {
   PASTE_KEY: "Paste the key",
   RUN_THEN_PASTE: "Run in a terminal, then paste the token",
   TOKEN: "Token",
-  OR_PASTE_SETUP_TOKEN: "Or paste a setup token",
-  OR_SIGN_IN_CLAUDE: "Or sign in with Claude",
   KEY: "Key",
   ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
@@ -198,11 +196,11 @@ export const CREDENTIAL_WORDS = {
   COMMAND: "command",
   TOKEN_INVALID: "Token rejected",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
-  TOKEN_UNREADABLE: "This sign-in can no longer be read. Sign in again.",
+  TOKEN_UNREADABLE: "This token can no longer be loaded. Paste a new one.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
   SIGN_IN_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
-  CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
+  CHATGPT_UNREADABLE: "This sign-in can no longer be loaded.",
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
   GEMINI_FREE_TIER:
@@ -359,6 +357,12 @@ export function planStanding(plan: SubscriptionKeySummary): boolean {
     plan.status === PROVIDER_KEY_STATUS.VERIFIED ||
     plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
   );
+}
+
+export function connectedPlans(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+): readonly SubscriptionKeySummary[] {
+  return HARNESSES_DRAWN.flatMap((provider) => plansOf(answer, provider)).filter(planStanding);
 }
 
 export function usageNeverRead(plan: SubscriptionKeySummary): boolean {
@@ -603,7 +607,7 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
       return `Out of credit at ${name}.`;
     case PROVIDER_KEY_STATUS.UNREADABLE:
-      return "This key can no longer be read.";
+      return "This key can no longer be loaded.";
   }
 }
 
@@ -618,7 +622,7 @@ export function workspaceKeysCaption(workspace: Workspace): string {
   const shared = `Shared with everyone in ${workspace.name}`;
 
   return managesWorkspace(workspace)
-    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
+    ? `${shared}. Fallback for coding agents, and used by managers switched to workspace keys.`
     : `${shared}. Managed by workspace admins.`;
 }
 
@@ -642,7 +646,7 @@ export function keyRejectionWords(
     case PROVIDER_KEY_REJECTION.INVALID:
       return `${name} didn't accept this key. Check it and try again.`;
     case PROVIDER_KEY_REJECTION.WRONG_PROVIDER:
-      return `This isn't ${HARNESS_INFO[provider].keyNoun}. Paste it under the provider it's for.`;
+      return `This isn't ${HARNESS_INFO[provider].keyNoun}. Paste it under the agent it's for.`;
 
     case PROVIDER_KEY_REJECTION.UNREACHABLE:
       return `Couldn't reach ${name} to check this key. Try again.`;
@@ -701,35 +705,6 @@ export function pastedKeyRejectionWords(
   return target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
     ? tokenRejectionWords(PROVIDER_KEY_REJECTION.INVALID)
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
-}
-
-export const CLAUDE_LOGIN_WORDS = {
-  STARTING: "Getting Claude's sign-in link",
-  SIGN_IN: "Sign in with Claude",
-  CODE: "Code",
-  SENDING: "Signing in",
-  START_FAILED: "Couldn't start Claude's sign-in. Try again.",
-  FINISH_FAILED: "Couldn't finish signing in. Try again.",
-} as const;
-
-export function claudeLoginRejection(finish: {
-  readonly isError: boolean;
-  readonly data: ProviderKeysAnswerView | undefined;
-}): ProviderKeyRejection | undefined {
-  return finish.isError || (finish.data !== undefined && "failure" in finish.data)
-    ? PROVIDER_KEY_REJECTION.UNREACHABLE
-    : finish.data?.rejected;
-}
-
-export function claudeLoginRejectionWords(rejection: ProviderKeyRejection): string {
-  switch (rejection) {
-    case PROVIDER_KEY_REJECTION.INVALID:
-      return "Claude didn't take this code. Sign in again for a new one.";
-    case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
-      return tokenRejectionWords(rejection);
-    default:
-      return CLAUDE_LOGIN_WORDS.FINISH_FAILED;
-  }
 }
 
 export const GEMINI_PLAN_LOGIN_WORDS = {

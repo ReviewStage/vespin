@@ -38,3 +38,23 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: private-manager-quote-open
+- tapOn: "Left before it ships.*"
+- extendedWaitUntil:
+    notVisible: "Go with this plan:.*"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Left before it ships.*"
+- takeScreenshot: private-manager-quote-landed
+- runFlow: subflows/back.yaml
+- tapOn:
+    text: "The onboarding guide needs.*"
+    below: "Go with this plan:.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "I can open one pull request for each.*"
+- takeScreenshot: private-manager-quote-in-place
+- runFlow: subflows/back.yaml
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 15000

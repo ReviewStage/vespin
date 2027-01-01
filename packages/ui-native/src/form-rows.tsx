@@ -21,14 +21,12 @@ import {
   datePickerStyle,
   disabled,
   frame,
+  id,
   keyboardType,
-  labelsHidden,
   lineLimit,
   listRowBackground,
-  listRowInsets,
   menuIndicator,
   pickerStyle,
-  tag,
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -65,6 +63,7 @@ type WordsFieldProps = {
   readonly initialWords?: string | undefined;
   readonly words?: string | undefined;
   readonly autoFocus?: boolean | undefined;
+  readonly rowId?: string | undefined;
   readonly testId?: string | undefined;
   readonly label?: string | undefined;
   readonly disabled?: boolean | undefined;
@@ -95,6 +94,7 @@ export function WordsField({
   initialWords = "",
   words,
   autoFocus = false,
+  rowId,
   testId,
   label,
   disabled = false,
@@ -128,6 +128,7 @@ export function WordsField({
     SwiftModifiers.disabled(disabled),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...(label === undefined ? [] : [accessibilityLabel(label)]),
+    ...(rowId === undefined ? [] : [id(rowId)]),
   ];
 
   if (look === WORDS_LOOK.SECRET) {
@@ -317,38 +318,6 @@ export function MenuPickRow({
         )}
       </Menu>
     </LabeledContent>
-  );
-}
-
-export function SegmentedRow({
-  label,
-  options,
-  picked,
-  onPick,
-  disabled: off = false,
-}: PickRowProps) {
-  const picker = useHeldSelection<string | null>(picked ?? null, (id) => {
-    if (id !== null) onPick(id);
-  });
-
-  return (
-    <Picker<string | null>
-      label={label}
-      {...picker}
-      modifiers={[
-        pickerStyle("segmented"),
-        labelsHidden(),
-        disabled(off),
-        listRowBackground("clear"),
-        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-      ]}
-    >
-      {options.map((option) => (
-        <Text key={option.id} modifiers={[tag(option.id)]}>
-          {option.label}
-        </Text>
-      ))}
-    </Picker>
   );
 }
 

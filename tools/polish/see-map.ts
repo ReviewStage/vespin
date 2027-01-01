@@ -120,10 +120,6 @@ const PROFILE_FEATURE = {
     surface: "Agent files changed",
     entry: "packages/panel/src/tasks/agent-changes-tab.tsx",
   },
-  [RUN_PROFILE.AGENT_CHAPTERS]: {
-    surface: "Agent chapters",
-    entry: "packages/panel/src/tasks/agent-chapters-tab.tsx",
-  },
   [RUN_PROFILE.AGENT_FILE]: {
     surface: "Agent file tab",
     entry: "packages/panel/src/tasks/file-tab.tsx",
@@ -179,10 +175,6 @@ const PROFILE_FEATURE = {
   [RUN_PROFILE.SETTINGS_USAGE]: {
     surface: "Settings: Usage",
     entry: "packages/panel/src/settings/usage-page.tsx",
-  },
-  [RUN_PROFILE.SETTINGS_BILLING]: {
-    surface: "Settings: Billing",
-    entry: "packages/panel/src/settings/billing-page.tsx",
   },
   [RUN_PROFILE.SETTINGS_MEMORY]: {
     surface: "Settings: Memory",

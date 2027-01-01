@@ -9,6 +9,7 @@ export const INTEGRATION_MARK_ASSET = {
   [INTEGRATION_PROVIDER.GOOGLE_DRIVE]: "IntegrationMarks/google-drive",
   [INTEGRATION_PROVIDER.GRANOLA]: "IntegrationMarks/granola",
   [INTEGRATION_PROVIDER.LINEAR]: "IntegrationMarks/linear",
+  [INTEGRATION_PROVIDER.LUMA]: "IntegrationMarks/luma",
   [INTEGRATION_PROVIDER.MERCURY]: "IntegrationMarks/mercury",
   [INTEGRATION_PROVIDER.NEON]: "IntegrationMarks/neon",
   [INTEGRATION_PROVIDER.NOTION]: "IntegrationMarks/notion",
@@ -41,6 +42,13 @@ export const LINK_SITE_MARK_ASSET = {
 export const INTEGRATION_MARK_TEMPLATE: ReadonlySet<IntegrationProvider | LinkSite> = new Set([
   INTEGRATION_PROVIDER.GITHUB,
   INTEGRATION_PROVIDER.LINEAR,
+  INTEGRATION_PROVIDER.LUMA,
   INTEGRATION_PROVIDER.VERCEL,
   LINK_SITE.X,
 ]);
+
+export const TEMPLATE_MARK_ASSETS: ReadonlySet<IntegrationMarkAsset> = new Set(
+  Object.values(INTEGRATION_PROVIDER)
+    .filter((provider) => INTEGRATION_MARK_TEMPLATE.has(provider))
+    .map((provider) => INTEGRATION_MARK_ASSET[provider]),
+);

@@ -64,7 +64,6 @@ import {
   PROVIDER_KEY_STATUS,
   type ProviderKeySummary,
 } from "@repo/features/provider-key-wire";
-import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -83,7 +82,6 @@ import {
 import {
   type AccountAsksClient,
   type AccountAsksComposer,
-  type AccountAsksDependencies,
   composeAccountAsks,
 } from "../compose-account-asks.js";
 import {
@@ -427,7 +425,6 @@ function fakeService() {
         Effect.sync(() => ({ models: offeredModels })),
       ),
     writeDefault: unasked,
-    writeChaptersProvider: unasked,
     // SAFETY: each declared read the client is asked for answers its own script's rows, as its declaration's answer.
     liveRead: ((
       read: { readonly name: string },
@@ -474,8 +471,6 @@ function fakeService() {
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
             return answered(live.memories);
-          case PULL_REQUEST_CHAPTERS_READ.name:
-            return Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED });
           case AGENT_TRANSCRIPT_READ.name:
             return transcriptLive(params.id, params.call, poll !== undefined, poll?.after);
           case TASK_INBOX_READ.name:
@@ -576,6 +571,9 @@ function fakeService() {
     startFrom: unasked,
     createManager: unasked,
     attachmentUpload: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    managerPhotoUpload: unasked,
+    managerPhoto: unasked,
+    managerBackgroundPicture: unasked,
     messagesNow: (agentId, after, callId) =>
       Effect.andThen(
         Effect.suspend(() => pageGate),
@@ -772,8 +770,6 @@ function fakeService() {
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     cancelChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    startClaudeLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    finishClaudeLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     startGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     sendGeminiPlanLoginCode: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
@@ -1117,11 +1113,6 @@ export const NOW = 1_800_000_100_000;
 
 export const KEYS_WORKSPACE = "workspace-a";
 
-const SHOWN_KEYS_WORKSPACE: AccountAsksDependencies["keysWorkspace"] = {
-  shown: () => Effect.succeed(KEYS_WORKSPACE),
-  moved: Effect.succeed(Stream.never),
-};
-
 export type TranscriptLive = PolledLive<(typeof TRANSCRIPT_PARTS)[number], typeof LIVE_SIGNED_OUT>;
 
 export type ItemsLive = PolledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>;
@@ -1317,7 +1308,6 @@ const NO_PULL_REQUESTS: PullRequestClient = {
   reviewOptions: () => Effect.succeed(UNANSWERED_CALL),
   viewed: () => Effect.succeed(UNANSWERED_CALL),
   action: () => Effect.succeed(UNANSWERED_CALL),
-  generateChapters: () => Effect.succeed(UNANSWERED_CALL),
   githubImage: () => Effect.succeed(UNANSWERED_CALL),
 };
 
@@ -1394,7 +1384,6 @@ export function subject(
     held?: HeldKeptStore;
     pullRequests?: Partial<PullRequestClient>;
     agentClient?: Partial<AgentClient>;
-    keysWorkspace?: AccountAsksDependencies["keysWorkspace"];
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1441,7 +1430,6 @@ export function subject(
       pullRequestListings: Effect.succeed(Stream.empty),
       openedOutside: () => Effect.void,
       inboxNamed: () => Effect.void,
-      modelsWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       held: options.held,
       recordProductEvent: () => undefined,
       account,
@@ -1481,7 +1469,6 @@ export function subject(
       client: service.client,
       pool,
       held: options.held,
-      keysWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       modelsMoved: composer.modelsMoved,
       member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       repositoriesMoved: Effect.void,

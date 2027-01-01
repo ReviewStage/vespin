@@ -1322,6 +1322,7 @@ export function mentionGroups<Row extends MentionCandidate>(
   const ranked = [
     listed(MENTION_FROM.MANAGERS),
     listed(MENTION_FROM.PEOPLE),
+    listed(MENTION_FROM.MACHINES),
     listed(MENTION_FROM.AGENTS),
     tasks,
     listed(MENTION_FROM.PULL_REQUESTS),
@@ -1333,19 +1334,18 @@ export function mentionGroups<Row extends MentionCandidate>(
   ].filter((each) => each !== keyedGroup);
 
   return shown([
-    { title: MENTION_BROWSE, rows: matching(browsed, term) },
     { title: FROM_GROUP[MENTION_FROM.DATES], rows: sources.dates(term) },
     ...(keyedGroup === undefined ? [] : [keyedGroup]),
     ...byBestMatch(
       [
         ...ranked,
         listed(MENTION_FROM.SKILLS),
-        listed(MENTION_FROM.MACHINES),
         listed(MENTION_FROM.APPS),
         group(MENTION_FROM.SERVERS, matching(sources.servers?.(undefined, true) ?? [], term)),
       ],
       term,
     ),
+    { title: MENTION_BROWSE, rows: matching(browsed, term) },
   ]);
 }
 

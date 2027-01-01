@@ -14,5 +14,3 @@ export const modelProviderSchema = EffectSchema.Literals(Object.values(MODEL_PRO
 export const MODEL_API_PROVIDERS = [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI] as const;
 
 export type ModelApiProvider = (typeof MODEL_API_PROVIDERS)[number];
-
-export const modelApiProviderSchema = EffectSchema.Literals(MODEL_API_PROVIDERS);

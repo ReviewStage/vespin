@@ -8,27 +8,41 @@ import { Database } from "@repo/database/core/query";
 import {
   addCustomMcpServer as addServerRow,
   type CustomMcpOwner,
+  listCustomMcpServers as listServerRows,
 } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { getTestDB, openAccount as openTestAccount, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  makePersonal,
+  openAccount as openTestAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
   customMcpServersAnswerSchema,
 } from "@repo/features/custom-mcp-wire";
+import { INBOX_ASK, INBOX_STATUS, SETUP_CARD } from "@repo/features/inbox-wire";
 import { INTEGRATION_LANDING_STATUS } from "@repo/features/integration-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SETTINGS_PAGE } from "@repo/settings";
+import type { WireBoundaryInput } from "@repo/wire";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
-import { Effect, Layer, Logger, Option, Result, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Context, Effect, Layer, Logger, Option, Result, Schema } from "effect";
+import { FetchHttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import type { WebServices } from "../runtime.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
+import { openInbox } from "../testing/agents-app-support.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
+import { customMcpApp, customMcpClientMetadataApp } from "./custom-mcp-app.js";
+import { ClientMetadataOrigins } from "./custom-mcp-oauth.js";
 import { customMcpProcedures } from "./custom-mcp-procedures.js";
 import {
   addCustomMcpServer,
@@ -40,6 +54,7 @@ import {
   updateCustomMcpServer,
 } from "./custom-mcp-servers.js";
 import { DRAFT_REFUSAL, runDraftMcpServer } from "./draft-tool.js";
+import { MemberServerFetch } from "./public-fetch.js";
 
 const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
 
@@ -57,6 +72,8 @@ const KEY = "fixture-key";
 const ORIGIN = "https://vespin.example.test";
 
 const SERVICE = `${ORIGIN}/api/account/custom-mcp-servers`;
+
+const CLIENT_METADATA_URL = `${SERVICE}/client-metadata`;
 
 const openAccount = Effect.gen(function* () {
   const userId = yield* openTestAccount;
@@ -93,8 +110,20 @@ const ISSUER = "https://93.184.215.15";
 
 const GRANTED = "granted-access-token";
 
+interface ClientRegistration {
+  readonly registration_endpoint?: string;
+  readonly client_id_metadata_document_supported?: boolean;
+}
+
+const DYNAMIC_REGISTRATION: ClientRegistration = { registration_endpoint: `${ISSUER}/register` };
+
+const METADATA_DOCUMENT: ClientRegistration = { client_id_metadata_document_supported: true };
+
 const oauthFetchWith =
-  (authorizationEndpoint: string): typeof globalThis.fetch =>
+  (
+    authorizationEndpoint: string,
+    registration: ClientRegistration = DYNAMIC_REGISTRATION,
+  ): typeof globalThis.fetch =>
   async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);
 
@@ -107,20 +136,23 @@ const oauthFetchWith =
         issuer: ISSUER,
         authorization_endpoint: authorizationEndpoint,
         token_endpoint: `${ISSUER}/token`,
-        registration_endpoint: `${ISSUER}/register`,
+        ...registration,
         response_types_supported: ["code"],
         code_challenge_methods_supported: ["S256"],
       });
     }
 
-    if (url.href === `${ISSUER}/register`) {
+    if (url.href === `${ISSUER}/register` && registration === DYNAMIC_REGISTRATION) {
       return Response.json({ client_id: "registered-client", redirect_uris: [] }, { status: 201 });
     }
 
     if (url.href === `${ISSUER}/token`) {
       const form = new URLSearchParams(String(init.body));
 
-      return form.get("code") === "fixture-code"
+      const known =
+        registration === DYNAMIC_REGISTRATION || form.get("client_id") === CLIENT_METADATA_URL;
+
+      return known && form.get("code") === "fixture-code"
         ? Response.json({ access_token: GRANTED, token_type: "Bearer", refresh_token: "refresh" })
         : Response.json({ error: "invalid_grant" }, { status: 400 });
     }
@@ -140,6 +172,16 @@ const oauthFetchWith =
 const oauthServer = Layer.mergeAll(
   FetchHttpClient.layer,
   Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith(`${ISSUER}/authorize`)),
+);
+
+const LOCAL_ORIGINS = ["http://localhost:5173", "https://localhost:5173"];
+
+const ownOrigins = Layer.succeed(ClientMetadataOrigins, new Set([ORIGIN, ...LOCAL_ORIGINS]));
+
+const metadataDocumentServer = Layer.mergeAll(
+  ownOrigins,
+  FetchHttpClient.layer,
+  Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith(`${ISSUER}/authorize`, METADATA_DOCUMENT)),
 );
 
 const keyedServerListing = (tools: readonly object[]) =>
@@ -196,7 +238,162 @@ function withKey(name: string, headerValue: string) {
   } as const;
 }
 
+const memberServerFetch: typeof globalThis.fetch = (input, init = {}) => {
+  const url = input instanceof Request ? input.url : String(input);
+
+  return url === SERVER_URL && new Headers(init.headers).get("x-api-key") === KEY
+    ? mcpAnswer(url, init)
+    : oauthFetchWith(`${ISSUER}/authorize`)(input, init);
+};
+
+const setupCardsOpened = Effect.gen(function* () {
+  const { owner, task, post, read, run } = yield* openInbox();
+
+  const cardPosted = (key: string, name?: string, url = SERVER_URL) =>
+    Effect.map(
+      post({
+        key,
+        title: "Add an MCP server",
+        body: "Add the server.",
+        ask: {
+          type: INBOX_ASK.SETUP,
+          card: SETUP_CARD.HAND_OFF,
+          key: SETTINGS_PAGE.CONNECTED_ACCOUNTS,
+          title: "Add an MCP server",
+          ...(name === undefined ? undefined : { subject: name, proposal: { name, url } }),
+        },
+        needsReply: false,
+      }),
+      (asked) => Result.getOrThrow(asked).id,
+    );
+
+  const cards = {
+    tracker: yield* cardPosted("add-tracker", "tracker"),
+    docs: yield* cardPosted("add-docs", "docs", MOVED_URL),
+    unnamed: yield* cardPosted("add-any"),
+  };
+
+  const openCards = Effect.map(read(), ({ items }) =>
+    Object.entries(cards)
+      .filter(([, id]) => items.find((each) => each.id === id)?.status === INBOX_STATUS.OPEN)
+      .map(([card]) => card),
+  );
+
+  const services = (yield* run(Effect.context<WebServices>())).pipe(
+    Context.add(HostedEnvironment, {
+      ...noHostedEnvironment,
+      providerKeyEncryptionKeys: AGENT_KEY_RING,
+    }),
+    Context.add(MemberServerFetch, memberServerFetch),
+  );
+
+  const pages = HttpRouter.toWebHandler(
+    customMcpApp({ resolveSessionUserId: () => Effect.succeedSome(owner) }).pipe(
+      HttpRouter.provideRequest(Layer.succeedContext(services)),
+    ),
+    { disableLogger: true },
+  );
+
+  yield* Effect.addFinalizer(() => Effect.promise(() => pages.dispose()));
+
+  const sent = (path: string, body: WireBoundaryInput) =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        hostedFetchAsClient({ customMcpServers: procedures })(
+          new Request(`${SERVICE}${path}`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+          services,
+        ),
+      );
+
+      assert.equal(response.status, HOSTED_HTTP_STATUS.OK);
+
+      return yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ signInUrl: Schema.optionalKey(Schema.String) }),
+      )(yield* Effect.promise(() => response.json()));
+    });
+
+  const calledBack = (signInUrl: string | undefined, code: string) => {
+    const url = new URL(`${SERVICE}/connected`);
+    url.searchParams.set("state", new URL(signInUrl ?? "").searchParams.get("state") ?? "");
+    url.searchParams.set("code", code);
+
+    return Effect.promise(() =>
+      pages.handler(new Request(url, { headers: { cookie: "session=fixture" } })),
+    );
+  };
+
+  return { workspaceId: task.workspaceId, openCards, sent, calledBack };
+});
+
 it.layer(getTestDB())("a member's own MCP server", (it) => {
+  it.effect(
+    "a server saved with its key settles the card proposing it and the one naming none, and no other server's",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, openCards, sent } = yield* setupCardsOpened;
+        assert.deepEqual(yield* openCards, ["tracker", "docs", "unnamed"]);
+
+        yield* sent("", { ...withKey("tracker", KEY), workspaceId });
+
+        assert.deepEqual(yield* openCards, ["docs"]);
+      }),
+  );
+
+  it.effect(
+    "an OAuth server settles its card once its sign-in finishes, not when it is saved",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, openCards, sent, calledBack } = yield* setupCardsOpened;
+
+        const oauth = {
+          name: "tracker",
+          url: SERVER_URL,
+          auth: CUSTOM_MCP_AUTH.OAUTH,
+          workspaceId,
+        };
+
+        const all = ["tracker", "docs", "unnamed"];
+
+        const added = yield* sent("", oauth);
+        assert.deepEqual(yield* openCards, all);
+
+        yield* calledBack(added.signInUrl, "refused-code");
+        assert.deepEqual(yield* openCards, all);
+
+        const again = yield* sent("/sign-in", { name: "tracker", workspaceId });
+        assert.deepEqual(yield* openCards, all);
+
+        yield* calledBack(again.signInUrl, "fixture-code");
+        assert.deepEqual(yield* openCards, ["docs"]);
+      }),
+  );
+
+  it.effect("a proposed server saved under another name settles its card by its address", () =>
+    Effect.gen(function* () {
+      const { workspaceId, openCards, sent } = yield* setupCardsOpened;
+
+      yield* sent("", { ...withKey("my-tracker", KEY), workspaceId });
+
+      assert.deepEqual(yield* openCards, ["docs"]);
+    }),
+  );
+
+  it.effect("an OAuth server edited to a key before its sign-in settles its card", () =>
+    Effect.gen(function* () {
+      const { workspaceId, openCards, sent } = yield* setupCardsOpened;
+      const oauth = { name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH, workspaceId };
+
+      yield* sent("", oauth);
+      yield* sent("/update", { ...withKey("tracker", KEY), server: "tracker", workspaceId });
+
+      assert.deepEqual(yield* openCards, ["docs"]);
+    }),
+  );
+
   it.effect("is saved only once it lists its tools under the header it was given", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
@@ -347,6 +544,73 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         );
       }).pipe(Effect.provide(oauthServer)),
   );
+
+  it.effect("signs in under its hosted metadata document where no client can be registered", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+      const oauth = { name: "events", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH } as const;
+      const added = yield* addCustomMcpServer(ring, member, oauth, SERVICE);
+      const state = new URL(added.added ? (added.signInUrl ?? "") : "").searchParams.get("state");
+      const target = yield* customMcpBeginTarget(ring, state, member.userId);
+
+      const signIn = new URL(target.to === CUSTOM_MCP_BEGIN_TO.AUTHORIZATION ? target.url : "");
+
+      expect(signIn.searchParams.get("client_id")).toBe(CLIENT_METADATA_URL);
+      expect(signIn.searchParams.get("redirect_uri")).toBe(`${SERVICE}/connected`);
+
+      expect(
+        yield* settleCustomMcpSignIn(ring, {
+          browserAccount: member.userId,
+          state,
+          code: "fixture-code",
+          issuer: ISSUER,
+          error: null,
+        }),
+      ).toBe(INTEGRATION_LANDING_STATUS.CONNECTED);
+    }).pipe(Effect.provide(metadataDocumentServer)),
+  );
+
+  it.effect("a member's own client id stands where a metadata document is taken", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+
+      const added = yield* addCustomMcpServer(
+        ring,
+        member,
+        {
+          name: "events",
+          url: SERVER_URL,
+          auth: CUSTOM_MCP_AUTH.OAUTH,
+          client: { id: "own-client" },
+        },
+        SERVICE,
+      );
+
+      const state = new URL(added.added ? (added.signInUrl ?? "") : "").searchParams.get("state");
+      const target = yield* customMcpBeginTarget(ring, state, member.userId);
+      const signIn = new URL(target.to === CUSTOM_MCP_BEGIN_TO.AUTHORIZATION ? target.url : "");
+
+      expect(signIn.searchParams.get("client_id")).toBe("own-client");
+    }).pipe(Effect.provide(metadataDocumentServer)),
+  );
+
+  it.effect("names no metadata document an authorization server could not fetch", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+
+      for (const service of [...LOCAL_ORIGINS, "https://elsewhere.example.test"]) {
+        expect(
+          yield* addCustomMcpServer(
+            ring,
+            member,
+            { name: "events", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH },
+            service,
+          ),
+        ).toEqual({ added: false, reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN });
+      }
+    }).pipe(Effect.provide(metadataDocumentServer)),
+  );
+
   it.effect(
     "logs why a refused code did not connect, naming neither the code nor the state",
     () => {
@@ -404,7 +668,11 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         url: "https://10.0.0.7/mcp",
       });
 
+      const [kept] = yield* listServerRows(member);
+
       assert.equal(drafted.status, "accepted");
+      assert.ok(kept);
+      assert.deepEqual(drafted.draft, { id: kept.id, name: "tracker", url: SERVER_URL });
       assert.deepEqual(again, { status: "rejected", reason: DRAFT_REFUSAL.TAKEN });
       assert.deepEqual(internal, { status: "rejected", reason: DRAFT_REFUSAL.PRIVATE });
       assert.deepEqual(yield* namesAndStatuses(member), [
@@ -697,9 +965,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
       Effect.gen(function* () {
         const { organizationId: personal, userId } = yield* openAccount;
         const db = yield* Database;
-        yield* db
-          .insert(personalWorkspace)
-          .values({ userId, organizationId: personal, createdAt: new Date(0) });
+        yield* makePersonal(personal, userId);
         const team = yield* openWorkspace(userId);
         const strangers = (yield* openAccount).organizationId;
 
@@ -781,4 +1047,34 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
       }
     }).pipe(Effect.provide(keyedServer)),
   );
+});
+
+it("serves its client metadata document at its own origins alone", async () => {
+  const { handler, dispose } = HttpRouter.toWebHandler(
+    customMcpClientMetadataApp().pipe(HttpRouter.provideRequest(ownOrigins)),
+    { disableLogger: true },
+  );
+
+  try {
+    const served = await handler(new Request(CLIENT_METADATA_URL));
+
+    expect(served.status).toBe(HOSTED_HTTP_STATUS.OK);
+    expect(served.headers.get("content-type")).toContain("application/json");
+    expect(served.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(await served.json()).toEqual({
+      client_id: CLIENT_METADATA_URL,
+      client_name: PRODUCT_NAME,
+      redirect_uris: [`${SERVICE}/connected`],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    });
+
+    const { pathname } = new URL(CLIENT_METADATA_URL);
+    const foreign = await handler(new Request(new URL(pathname, "https://evil.example")));
+
+    expect(foreign.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+  } finally {
+    await dispose();
+  }
 });

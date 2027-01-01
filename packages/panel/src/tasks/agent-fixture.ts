@@ -11,7 +11,6 @@ import {
   PICTURE_COMMENTS_SANDBOX_SETUP,
 } from "@repo/demo/picture-comments";
 import {
-  PICTURE_COMMENTS_CHAPTERS,
   PICTURE_COMMENTS_CHECKS,
   PICTURE_COMMENTS_CONVERSATION,
   PICTURE_COMMENTS_EDITS,
@@ -53,7 +52,6 @@ import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import type {
   RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
@@ -526,7 +524,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         "bash",
         "fixture-label-push",
         { command: "git push", description: "Push the branch" },
-        { stdout: "", stderr: "To github.com:ReviewStage/vespin.git", exitCode: 0 },
+        { stdout: "", stderr: "To github.com:stageinc/vespin.git", exitCode: 0 },
       ),
       {
         type: "text",
@@ -793,7 +791,6 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
   [RUN_PROFILE.AGENT_CHECKS, { view: PULL_REQUEST_VIEW.CHECKS }],
   [RUN_PROFILE.AGENT_APPROVAL, { view: PULL_REQUEST_VIEW.CONVERSATION, held: true }],
   [RUN_PROFILE.AGENT_FILES, { view: PULL_REQUEST_VIEW.FILES }],
-  [RUN_PROFILE.AGENT_CHAPTERS, { view: PULL_REQUEST_VIEW.CHAPTERS }],
   [RUN_PROFILE.AGENT_FILE, { file: PICTURE_COMMENTS_PATH.REGION }],
   [
     RUN_PROFILE.AGENT_PAGE,
@@ -1185,8 +1182,6 @@ const STAGED_PARTS = {
     outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
     files: [{ path: PICTURE_COMMENTS_PATH.WIRE, state: FILE_VIEWED_STATE.VIEWED }],
   }),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]:
-    stagedPart<PullRequestChaptersAnswer>(PICTURE_COMMENTS_CHAPTERS),
 };
 
 const STAGED_SETUPS = new WeakMap<AppSandboxSetups, AppSandboxSetups>();
@@ -1258,9 +1253,6 @@ export function agentAppState(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED
     ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED], LIVED_IN_WORKSPACE_ID),
-    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: STAGED_PARTS[
-      LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS
-    ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS], LIVED_IN_WORKSPACE_ID),
   };
 }
 

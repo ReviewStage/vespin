@@ -29,6 +29,7 @@ import { type ManagerChatAttachment, SLACK_UNSENT } from "@repo/features/manager
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { isLowercaseUuid, isRecord, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
@@ -100,6 +101,9 @@ const SLACK_MESSAGE_REFUSAL = {
   NO_APP:
     "Not sent: you speak in Slack only through your own Slack app, and it is not connected. Your message stands in your chat instead, with a Connect button under it, so do not send it again.",
   NOT_AGENT: "Not sent: only a coding agent sends a Slack message.",
+  CHIEF_OF_STAFF: `Not sent: a Chief of Staff is private to its owner, so other members cannot open it or reply to it. Pass your owner as member to DM them; answer a Slack thread mirrored in your chat with ${AGENT_TOOL.SEND_TO_USER}.`,
+  PRIVATE_MANAGER:
+    "Not sent: a Manager with limited access and the agents on its tasks send nothing in Slack.",
 } as const;
 
 const SLACK_FILE_REFUSAL = {
@@ -200,6 +204,24 @@ export const SEND_SLACK_MESSAGE_TOOL = {
     "did not take, or `rejected` and why.",
   inputSchema: SEND_SLACK_MESSAGE_INPUT,
 } as const;
+
+const CHIEF_OF_STAFF_SEND_SLACK_MESSAGE_TOOL = {
+  name: AGENT_TOOL.SEND_SLACK_MESSAGE,
+  description:
+    "Send one Slack DM to your own member: name them in `member` and pass `thread` (`ts` of a " +
+    `message to reply under, or "${NEW_THREAD}" for a new message). A Chief of Staff can only ` +
+    "DM its owner in Slack, never post in a channel or DM anyone else. Any `files` you made are " +
+    "shared under it. Nothing reaches Slack unless you send it: not your chat, and not what you " +
+    `show with ${AGENT_TOOL.SHOW_MEDIA}. DM your member only where a Slack ping is worth it. A ` +
+    `reply in that thread reaches you. ${SLACK_MANNERS} Answers \`accepted\` with the ` +
+    "message's `channelId`, `ts`, `threadTs`, and `link`, with `unsent` naming any file Slack " +
+    "did not take, or `rejected` and why.",
+  inputSchema: SEND_SLACK_MESSAGE_INPUT,
+} as const;
+
+export function sendSlackMessageToolOf(chiefOfStaff: boolean) {
+  return chiefOfStaff ? CHIEF_OF_STAFF_SEND_SLACK_MESSAGE_TOOL : SEND_SLACK_MESSAGE_TOOL;
+}
 
 function sentOrNone<E extends SlackSendFailure | StoreFailure, R>(
   sent: Effect.Effect<Option.Option<SlackMessage>, E, R>,
@@ -592,6 +614,22 @@ function readSend(
   return Result.succeed(read.success);
 }
 
+const privacyRefusal = Effect.fn("web/slackPrivacyRefusal")(function* (
+  agent: Agent,
+  input: SendSlackMessageInput,
+) {
+  if (agent.privateManagerId !== null) return SLACK_MESSAGE_REFUSAL.PRIVATE_MANAGER;
+
+  if (!isChiefOfStaff(agent)) return undefined;
+
+  if (input.member === undefined) return SLACK_MESSAGE_REFUSAL.CHIEF_OF_STAFF;
+  const member = yield* namedMember(input.member, agent.organizationId);
+
+  if (Option.isNone(member)) return SLACK_MESSAGE_REFUSAL.NOT_MEMBER;
+
+  return member.value === agent.userId ? undefined : SLACK_MESSAGE_REFUSAL.CHIEF_OF_STAFF;
+});
+
 export function runSendSlackMessage(
   call: Pick<AgentCall, "caller" | "clientKey">,
   input: UnparsedWireValue,
@@ -608,6 +646,10 @@ export function runSendSlackMessage(
 
   return orStoreRefusal(
     Effect.gen(function* () {
+      const refused = yield* privacyRefusal(agent, read.success);
+
+      if (refused !== undefined) return agentToolRejected(refused);
+
       const reached = yield* reachSlack(agent, SLACK_USE.POST, {
         channel: read.success.channel,
         ts: repliedUnder(read.success),

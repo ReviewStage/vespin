@@ -301,6 +301,24 @@ describe("offeredTools", () => {
     expect(offers(everywhere, AGENT_TOOL.READ_SLACK)).toBe(true);
     expect(offers(everywhere, AGENT_TOOL.REACT_SLACK)).toBe(true);
   });
+
+  it("scopes send_slack_message's description to owner DMs for a Chief of Staff", () => {
+    const tool = TOOL_CATALOG.get(AGENT_TOOL.SEND_SLACK_MESSAGE);
+
+    if (tool === undefined) throw new Error("send_slack_message missing from catalog");
+
+    const chief = standingWith([
+      TOOL_GATE.MANAGER,
+      TOOL_GATE.CHIEF_OF_STAFF,
+      TOOL_GATE.SLACK,
+      TOOL_GATE.UNMANAGED,
+    ]);
+
+    const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.SLACK, TOOL_GATE.UNMANAGED]);
+
+    expect(listedTool(tool, chief).description).toContain("can only DM its owner in Slack");
+    expect(listedTool(tool, manager).description).toContain("in a channel the bot is in");
+  });
 });
 
 effectIt.layer(getTestDB(), { timeout: 30_000 })("standingOfAgent", (it) => {

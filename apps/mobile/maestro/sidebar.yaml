@@ -78,6 +78,25 @@ onFlowComplete:
             ROW: "Release manager"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-managers
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Managers"
+            DIRECTION: UP
+            ROW_ID: "none"
+      - tapOn:
+          text: "View options"
+          rightOf: "Managers(, [0-9]+)?"
+      - assertVisible: "Collapse all"
+      - assertVisible: "New section"
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-view-options
+      - tapOn: "New section"
+      - assertVisible: "Create section"
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible: "Create section"
+          timeout: 5000
       - assertNotVisible:
           id: "place-row"
           text: "Settings"

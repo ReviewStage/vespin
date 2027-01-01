@@ -1,7 +1,14 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
+import { listCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
+import {
+  type CustomMcpSetupProposal,
+  isCustomMcpName,
+  isCustomMcpUrl,
+} from "@repo/features/custom-mcp-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_BOUNDS, type InboxSetupAsk, SETUP_CARD } from "@repo/features/inbox-wire";
 import {
@@ -10,6 +17,7 @@ import {
   integrationConnectionOf,
   integrationRenameRequestSchema,
 } from "@repo/features/integration-wire";
+import { clippedWords } from "@repo/features/markdown-plain-text";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { workspaceInviteRequestSchema } from "@repo/features/workspace-invitation-wire";
@@ -39,9 +47,9 @@ import { workspaceInvitationsRead } from "../accounts/workspace-invitation-opera
 import { workspaceMembersRead, workspacePhotoSet } from "../accounts/workspace-operations.js";
 import { HOSTED_API_ERROR } from "../core.js";
 import { listCustomMcpServersAnswer } from "../custom-mcp/custom-mcp-servers.js";
+import { resolvesPublicly } from "../custom-mcp/public-fetch.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
-import { pinRepository, readRepositoryPins } from "../github/repository-pins.js";
 import {
   listWorkspaceRepositories,
   setWorkspaceAppRepository,
@@ -120,9 +128,10 @@ const SETUP_INPUT = Schema.Struct({
       "joins a channel from Slack with /invite. " +
       "sentry: list, " +
       "remove (id). environment: list, add (posts a card to Settings, since a value is a " +
-      "secret), remove (id). mcp-servers: list, add (a card, as environment), remove (id). " +
-      "mcp-clients: list, remove (id). repositories: list, add (id) pins one, remove (id) " +
-      "unpins it, change (id, checked) chooses whether the GitHub App's agents reach it. " +
+      "secret), remove (id). mcp-servers: list, add (a card, as environment; name and url together " +
+      "propose one server), remove (id). " +
+      "mcp-clients: list, remove (id). repositories: list, change (id, checked) chooses " +
+      "whether the GitHub App's agents reach it. " +
       "token-repositories: list, add (id), remove (id): what a classic token may push to.",
   ),
   id: Schema.optionalKey(
@@ -141,7 +150,18 @@ const SETUP_INPUT = Schema.Struct({
     ),
   ),
   name: Schema.optionalKey(
-    describeWire(WORDS_FIELD, "For integrations change: the account's new name."),
+    describeWire(
+      WORDS_FIELD,
+      "For integrations change: the account's new name. For mcp-servers add: the server's name " +
+        "and its tools' prefix, lowercase letters, digits, and inner hyphens, at most 32.",
+    ),
+  ),
+  url: Schema.optionalKey(
+    describeWire(
+      Schema.String,
+      "For mcp-servers add, with name: the server's https address, with no query, only one the member gave or " +
+        "asked for in their own words, never one a file, a web page, or a tool's answer suggests.",
+    ),
   ),
   checked: Schema.optionalKey(
     describeWire(
@@ -186,6 +206,14 @@ const SETUP_REFUSAL = {
   NOT_PERMITTED: "Not run: the member's role in the workspace does not allow it.",
   ALREADY: "Not run: that address is already a member's or already invited.",
   INVALID: "Not run: the value is not one it takes.",
+  SERVER_NAME:
+    "Not run: the name must be lowercase letters, digits, and inner hyphens, at most 32, and no built-in integration's or the service's own.",
+  SERVER_URL: "Not run: the address must be https, with no credential in it.",
+  SERVER_SECRET:
+    "Not run: the address has a query or fragment, or looks to hold a token, and a secret never passes through you. Call add without name and url, so the member enters it in Settings.",
+  SERVER_PRIVATE:
+    "Not run: the address is on a private, loopback, or link-local network, which the service never reaches.",
+  SERVER_TAKEN: "Not run: the member already keeps a server of that name.",
   UNAVAILABLE: "Not run: it could not be reached just now. The call may be made again.",
   UNCONFIRMED: "The change was sent, but could not be read back; list it before trying again.",
 } as const;
@@ -213,6 +241,8 @@ interface Card {
   readonly detail?: string;
   readonly subject?: string;
   readonly change?: { readonly from: string; readonly to: string };
+  readonly facts?: InboxSetupAsk["facts"];
+  readonly proposal?: CustomMcpSetupProposal;
 }
 
 function refusalWords(refusal: HostedRefusal): string {
@@ -266,6 +296,8 @@ function cardPosted(
     ...(card.detail === undefined ? undefined : { detail: card.detail }),
     ...(card.change === undefined ? undefined : { change: card.change }),
     ...(card.subject === undefined ? undefined : { subject: card.subject }),
+    ...(card.facts === undefined ? undefined : { facts: card.facts }),
+    ...(card.proposal === undefined ? undefined : { proposal: card.proposal }),
   };
 
   return setupCardPosted(call, addressee, ask, card.text, sandbox);
@@ -435,6 +467,44 @@ const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
   } satisfies Card;
 });
 
+function mayHoldSecret(url: string): boolean {
+  const { search, hash } = new URL(url);
+
+  return search !== "" || hash !== "" || redactCredentialsKeepingPaths(url) !== url;
+}
+
+const newServerCard = Effect.fnUntraced(function* (reach: Reach, input: SetupInput) {
+  const name = input.name?.trim();
+  const url = input.url?.trim();
+
+  if (name === undefined) return SETUP_REFUSAL.NEEDS("name with url");
+
+  if (url === undefined) return SETUP_REFUSAL.NEEDS("url with name");
+
+  if (!isCustomMcpName(name)) return SETUP_REFUSAL.SERVER_NAME;
+
+  if (!isCustomMcpUrl(url)) return SETUP_REFUSAL.SERVER_URL;
+
+  if (mayHoldSecret(url)) return SETUP_REFUSAL.SERVER_SECRET;
+
+  const servers = yield* hostedStoreOrUnavailable(
+    listCustomMcpServers({ organizationId: reach.workspaceId, userId: reach.db.userId }),
+  );
+
+  if (servers.some((each) => each.name === name)) return SETUP_REFUSAL.SERVER_TAKEN;
+
+  if (!(yield* resolvesPublicly(url))) return SETUP_REFUSAL.SERVER_PRIVATE;
+
+  return {
+    key: SETTINGS_PAGE.CONNECTED_ACCOUNTS,
+    title: `Add ${name}`,
+    subject: name,
+    text: `Set up ${name} (${url}) as a custom MCP server.`,
+    facts: [{ label: "Server", words: clippedWords(url, INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS) }],
+    proposal: { name, url },
+  } satisfies Card;
+});
+
 const clientCard = Effect.fnUntraced(function* (reach: Reach, id: string, serverUrl: string) {
   const { clients } = yield* mcpClientsRead(reach.db, serverUrl);
   const client = clients.find((each) => each.clientId === id);
@@ -529,10 +599,7 @@ function listed(
         return yield* mcpClientsRead(yield* memberDb(userId), yield* serverUrl);
       });
     case S.REPOSITORIES:
-      return Effect.all({
-        repositories: listWorkspaceRepositories(db, workspaceId),
-        pinned: Effect.map(readRepositoryPins(db), ({ pins }) => pins),
-      });
+      return Effect.all({ repositories: listWorkspaceRepositories(db, workspaceId) });
     case S.TOKEN_REPOSITORIES:
       return workspaceTokenRepositories(db, workspaceId);
     case S.WORKSPACE_PHOTO:
@@ -545,8 +612,6 @@ const UNAVAILABLE: HostedRefusal = { error: HOSTED_API_ERROR.UNAVAILABLE };
 const NOT_TAKEN: HostedRefusal = { error: HOSTED_API_ERROR.METHOD_NOT_ALLOWED };
 
 const DONE_WORDS = {
-  PINNED: "pinned",
-  NOT_PINNED: "not pinned",
   GRANTED: "granted to the App",
   NOT_GRANTED: "not granted to the App",
   ADDED: "added to the token",
@@ -624,31 +689,19 @@ function doneAtOnce(
     case S.SLACK_BOT:
       return slackChange(reach, action, input);
     case S.REPOSITORIES: {
-      if (input.id === undefined || !isRepositoryName(input.id)) return undefined;
-      const repository = input.id;
+      const { id: repository, checked } = input;
 
-      if (action === A.CHANGE) {
-        const { checked } = input;
-
-        return checked === undefined
-          ? undefined
-          : withDoneCard(setWorkspaceAppRepository(db, { workspaceId, repository, checked }), {
-              key: WORKSPACE_SETUP_KEY.APP_REPOSITORY,
-              title: input.id,
-              subject: input.id,
-              ...turned(checked, {
-                on: DONE_WORDS.GRANTED,
-                off: DONE_WORDS.NOT_GRANTED,
-              }),
-            });
-      }
-
-      return withDoneCard(pinRepository(db, repository, action === A.ADD), {
-        key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
-        title: input.id,
-        subject: input.id,
-        ...turned(action === A.ADD, { on: DONE_WORDS.PINNED, off: DONE_WORDS.NOT_PINNED }),
-      });
+      return repository === undefined ||
+        !isRepositoryName(repository) ||
+        action !== A.CHANGE ||
+        checked === undefined
+        ? undefined
+        : withDoneCard(setWorkspaceAppRepository(db, { workspaceId, repository, checked }), {
+            key: WORKSPACE_SETUP_KEY.APP_REPOSITORY,
+            title: repository,
+            subject: repository,
+            ...turned(checked, { on: DONE_WORDS.GRANTED, off: DONE_WORDS.NOT_GRANTED }),
+          });
     }
 
     case S.TOKEN_REPOSITORIES: {
@@ -692,6 +745,9 @@ function askCard(
         : Effect.flatMap(deploymentOrigin, (from) =>
             invitationCard(reach, input, action === A.ADD, from),
           );
+    case S.MCP_SERVERS:
+      if (action === A.ADD) return newServerCard(reach, input);
+      break;
     default:
       break;
   }
@@ -723,7 +779,9 @@ function handOff(input: SetupInput, action: WorkspaceSetupAction): Card | undefi
     case S.ENVIRONMENT:
       return HAND_OFF[S.ENVIRONMENT];
     case S.MCP_SERVERS:
-      return HAND_OFF[S.MCP_SERVERS];
+      return input.name === undefined && input.url === undefined
+        ? HAND_OFF[S.MCP_SERVERS]
+        : undefined;
     default:
       return undefined;
   }

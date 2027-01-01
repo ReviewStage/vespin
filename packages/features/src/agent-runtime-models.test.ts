@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { AGENT_PERMISSION_MODE, type AgentPermissionMode } from "./agent-approval-wire.js";
-import { noticeHarnessOf, switchModels, usageLimitAgentOf } from "./agent-runtime-models.js";
-import { AGENT_RUNTIME } from "./agent-wire.js";
+import {
+  noticeHarnessOf,
+  switchModels,
+  usageLimitAgentOf,
+  withRunnableWindows,
+} from "./agent-runtime-models.js";
+import { AGENT_RUNTIME, CONTEXT_WINDOW } from "./agent-wire.js";
+import { choiceOn } from "./model-effort.js";
 
 test("a harness switch offers the models its starter pays for, not the ones the reader pays for", () => {
   const models = [
@@ -41,6 +47,32 @@ test("a harness switch offers only the harnesses that take the agent's permissio
     "openai/gpt-5.5",
   ]);
   assert.ok(offeredIn(AGENT_PERMISSION_MODE.FULL_ACCESS).includes("cursor/composer-2.5"));
+});
+
+test("a context window is offered, and kept as the effort changes, only on a harness that runs it", () => {
+  const contextWindows = { standardTokens: 256_000, longTokens: 1_000_000 };
+
+  const offered = withRunnableWindows([
+    { id: "anthropic/a", name: "A", provider: "anthropic", efforts: [], contextWindows },
+    { id: "openai/b", name: "B", provider: "openai", efforts: [], contextWindows },
+    { id: "google/c", name: "C", provider: "google", efforts: [], contextWindows },
+    { id: "cursor/d", name: "D", provider: "cursor", efforts: [], contextWindows },
+  ]);
+
+  assert.deepEqual(
+    offered.filter((model) => "contextWindows" in model).map((model) => model.id),
+    ["cursor/d"],
+  );
+
+  const kept = (model: string) =>
+    choiceOn(offered, { model, effort: "high" }, CONTEXT_WINDOW.STANDARD);
+
+  assert.deepEqual(kept("openai/b"), { model: "openai/b", effort: "high" });
+  assert.deepEqual(kept("cursor/d"), {
+    model: "cursor/d",
+    effort: "high",
+    contextWindow: CONTEXT_WINDOW.STANDARD,
+  });
 });
 
 test("a notice for a model no provider parses names the agent's own harness, never Claude", () => {
