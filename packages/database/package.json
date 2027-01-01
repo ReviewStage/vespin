@@ -128,6 +128,7 @@
     "./models/home-repository": "./src/models/home-repository.js",
     "./models/primary-repository": "./src/models/primary-repository.js",
     "./models/held-push-store": "./src/models/held-push-store.js",
+    "./models/live-activity-state": "./src/models/live-activity-state.js",
     "./models/live-activity-store": "./src/models/live-activity-store.js",
     "./models/quota": "./src/models/quota.js",
     "./models/recorded-session": "./src/models/recorded-session.js",

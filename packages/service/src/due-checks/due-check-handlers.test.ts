@@ -6,6 +6,7 @@ import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { ATTACHMENT_BLOB_PURGE_NUDGE } from "@repo/database/models/attachment-blob-tombstones";
 import { DUE_CHECK_KIND, type DueCheckKind } from "@repo/database/models/due-checks";
 import { holdPush } from "@repo/database/models/held-push-store";
+import { recordLiveActivityRefreshDue } from "@repo/database/models/live-activity-store";
 import {
   agentSandboxTable,
   agentSessionSandboxTable,
@@ -17,7 +18,6 @@ import {
   inboxItem,
   inboxMessage,
   laterItem,
-  liveActivity,
   pushDevice,
   task,
   turns,
@@ -163,9 +163,7 @@ const OVERDUE_ROW = {
         lastSeenAt: PAST,
       }),
     );
-    yield* Database.use((db) =>
-      db.insert(liveActivity).values({ pushDeviceId: id, refreshDueAt: PAST }),
-    );
+    yield* recordLiveActivityRefreshDue(userId, id, { read: null, dueAt: PAST });
 
     return userId;
   }),
