@@ -496,7 +496,9 @@ export function sentryReportedFetch(
   keepAwake: (sending: Promise<boolean>) => void,
 ): WebFetch {
   return async (request) => {
-    coldStart ??= true;
+    const first = coldStart === undefined;
+
+    if (first) coldStart = true;
 
     try {
       return await fetch(request);
@@ -506,7 +508,7 @@ export function sentryReportedFetch(
       });
       throw failure;
     } finally {
-      coldStart = false;
+      if (first) coldStart = false;
       keepAwake(sentryQueueSent());
     }
   };

@@ -211,7 +211,7 @@ it("the release is the deployed commit, and absent where none is named", () => {
 });
 
 it.effect(
-  "root spans and logs carry the region, and a cold start only in an instance's first request",
+  "root spans and logs carry the region, and a cold start only until an instance's first request answers",
   () =>
     Effect.gen(function* () {
       vi.stubEnv("VERCEL_REGION", "iad1");
@@ -220,21 +220,32 @@ it.effect(
       yield* Effect.gen(function* () {
         const context = yield* Effect.context<never>();
 
+        const overlapped = Promise.withResolvers<void>();
+
         const fetch = sentryReportedFetch(
-          (request) =>
-            Effect.runPromiseWith(context)(
+          async (request) => {
+            if (request.url.endsWith("/first")) await overlapped.promise;
+
+            return Effect.runPromiseWith(context)(
               Effect.logInfo(new URL(request.url).pathname).pipe(
                 Effect.withSpan("child"),
                 Effect.withSpan(new URL(request.url).pathname),
                 Effect.as(new Response("ok")),
               ),
-            ),
+            );
+          },
           () => undefined,
         );
 
-        for (const path of ["/first", "/second", "/third"]) {
-          yield* Effect.promise(() => fetch(new Request(`https://app.test${path}`)));
-        }
+        const asked = (path: string) => fetch(new Request(`https://app.test${path}`));
+
+        yield* Effect.promise(async () => {
+          const first = asked("/first");
+          await asked("/overlapping");
+          overlapped.resolve();
+          await first;
+          await asked("/later");
+        });
       }).pipe(Effect.provide(Logger.layer([sentryLogger])), Effect.provide(sentry.layer));
 
       const tags = (type: string) =>
@@ -247,9 +258,9 @@ it.effect(
           ]);
 
       const requests = [
+        ["/overlapping", "iad1", true],
         ["/first", "iad1", true],
-        ["/second", "iad1", false],
-        ["/third", "iad1", false],
+        ["/later", "iad1", false],
       ];
 
       expect(tags("log")).toEqual(requests);
