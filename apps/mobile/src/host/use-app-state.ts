@@ -11,6 +11,7 @@ import { useAppState } from "@repo/host/react";
 import { type TaskListCollections, taskListFollowing } from "@repo/host/task-list-following";
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { noteDelivered } from "../launch-phases.js";
+import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
 
 export { useAppState };
 
@@ -49,6 +50,7 @@ export function followAppStateInto(
 
       if (accountMoved) void client.resetQueries();
       noteDelivered();
+      noteLiveStep(LIVE_STEP.DELIVERED);
 
       return undefined;
     },

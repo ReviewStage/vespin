@@ -2,7 +2,7 @@ import { Effect, Fiber } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RELAY_STEP, type RelayStep, relaySocketTelling } from "./relay-socket.js";
 
-const ADDRESS = "wss://relay.test/live?ticket=secret-ticket";
+const ADDRESS = "wss://relay.test/api/live/socket?ticket=secret-ticket";
 const HEADERS = { authorization: "Bearer secret-token" };
 
 let made: FakeSocket[] = [];
@@ -79,13 +79,18 @@ it("tells a drop, a failed retry, and how long the reconnect took, and names no 
   const { CONNECTED, CLOSED, ERROR } = RELAY_STEP;
 
   expect(told).toEqual([
-    { step: CONNECTED, expected: true, data: { socket: 1, connect_ms: 40 } },
-    { step: CLOSED, expected: false, data: { socket: 1, code: 1006, open_ms: 5_000 } },
-    { step: ERROR, expected: false, data: { socket: 2 } },
-    { step: CLOSED, expected: false, data: { socket: 2, code: 1006 } },
-    { step: CONNECTED, expected: true, data: { socket: 3, connect_ms: 100, since_drop_ms: 1_000 } },
-    { step: CLOSED, expected: true, data: { socket: 3, code: 1000, open_ms: 0 } },
-    { step: CONNECTED, expected: true, data: { socket: 4, connect_ms: 0 } },
+    { step: CONNECTED, expected: true, live: true, data: { socket: 1, connect_ms: 40 } },
+    { step: CLOSED, expected: false, live: true, data: { socket: 1, code: 1006, open_ms: 5_000 } },
+    { step: ERROR, expected: false, live: true, data: { socket: 2 } },
+    { step: CLOSED, expected: false, live: true, data: { socket: 2, code: 1006 } },
+    {
+      step: CONNECTED,
+      expected: true,
+      live: true,
+      data: { socket: 3, connect_ms: 100, since_drop_ms: 1_000 },
+    },
+    { step: CLOSED, expected: true, live: true, data: { socket: 3, code: 1000, open_ms: 0 } },
+    { step: CONNECTED, expected: true, live: true, data: { socket: 4, connect_ms: 0 } },
   ]);
   expect(JSON.stringify(told)).not.toMatch(/secret|relay\.test/);
 });
@@ -97,11 +102,14 @@ it("times a reconnect whose query changed, and none to another path", async () =
   });
   vi.advanceTimersByTime(700);
   await during((socket) => socket.opens(), "wss://relay.test/browser?ticket=secret-ticket");
-  await during((socket) => socket.opens(), "wss://relay.test/live?ticket=secret-renewed");
+  await during(
+    (socket) => socket.opens(),
+    "wss://relay.test/api/live/socket?ticket=secret-renewed",
+  );
 
-  expect(told.slice(2).map(({ data }) => data)).toEqual([
-    { socket: 2, connect_ms: 0 },
-    { socket: 3, connect_ms: 0, since_drop_ms: 700 },
+  expect(told.slice(2).map(({ live, data }) => ({ live, ...data }))).toEqual([
+    { live: false, socket: 2, connect_ms: 0 },
+    { live: true, socket: 3, connect_ms: 0, since_drop_ms: 700 },
   ]);
 });
 
