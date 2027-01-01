@@ -20,7 +20,9 @@ env:
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "Left before it ships.*"
+- tapOn: "Left before it ships.*"
+- tapOn:
+    id: "message-bar-more"
 - assertVisible: "Later"
 - tapOn: "Later"
 - assertVisible: "Just set aside"
@@ -46,7 +48,9 @@ env:
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "Left before it ships.*"
+- tapOn: "Left before it ships.*"
+- tapOn:
+    id: "message-bar-more"
 - tapOn: "Later"
 - assertVisible: "Just set aside"
 - assertVisible: "Remove from Later"
@@ -68,7 +72,9 @@ env:
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "Left before it ships.*"
+- tapOn: "Left before it ships.*"
+- tapOn:
+    id: "message-bar-more"
 - tapOn: "Later"
 - assertVisible: "Just set aside"
 - assertNotVisible:

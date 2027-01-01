@@ -2,7 +2,7 @@ import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import type { ImageDimensions } from "@repo/features/image-signature";
-import { ANSWER_IN_THREAD, askSummaryWords } from "@repo/features/inbox-ask-words";
+import { ANSWER_IN_THREAD, askSummaryWords, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import { type InboxRow, inboxDigestThread, inboxRowThread } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
@@ -200,6 +200,8 @@ const UNLISTED_AGENT = "Agent";
 const MARK_REFUSED = "The thread wasn't marked.";
 
 const INBOX_FEED_ID = "inbox-feed";
+
+const DISMISS = "Dismiss";
 
 const PLAYED_LABEL = {
   [INBOX_MEDIA.VIDEO]: "Video",
@@ -1741,7 +1743,7 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
       const [only] = items;
 
       return {
-        label,
+        label: label === RESOLVE ? DISMISS : label,
         symbol: GLYPH.RESOLVED,
         tone: ROW_ACTION_TONE.DONE,
         onPress: () => {

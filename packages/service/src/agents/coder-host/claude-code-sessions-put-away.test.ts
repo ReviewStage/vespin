@@ -6,10 +6,6 @@ import { Database } from "@repo/database/core/query";
 import { Redis, RedisFailure } from "@repo/database/core/redis";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
-  claimAgentRunnerLease,
-  releaseAgentRunnerLease,
-} from "@repo/database/models/agent-runner-lease";
-import {
   sessionSandboxOf,
   sessionSnapshotTakingOf,
 } from "@repo/database/models/agent-session-sandboxes";
@@ -87,6 +83,7 @@ import { withRecordedSandbox } from "../agent-sandbox-open.js";
 import { homeOf } from "../sandbox-home.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { agentRunnerLease } from "./runner-lease.js";
 import {
   RUNNER_ENDED,
   runnerEnded,
@@ -690,9 +687,9 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
         const name = api.sandboxes.find((each) => !each.deleted)?.name;
         assert.ok(name !== undefined);
         const now = yield* Clock.currentTimeMillis;
-        const holder = randomUUID();
-        const until = new Date(now + Duration.toMillis(Duration.minutes(1)));
-        assert.ok(yield* claimAgentRunnerLease(agent.id, holder, new Date(now), until));
+        const hold = Duration.minutes(1);
+        const lease = yield* agentRunnerLease(agent.id, hold);
+        assert.ok(yield* lease.acquire());
 
         const checked = SANDBOX_DELETE_CHECK.handle(name, now).pipe(
           Effect.provide(provided),
@@ -701,9 +698,9 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
 
         const busy = yield* checked;
         assert.ok(busy.outcome === DUE_CHECK_OUTCOME.MOVED);
-        assert.ok(busy.dueAt > now && busy.dueAt <= until.getTime());
+        assert.ok(busy.dueAt > now && busy.dueAt <= now + Duration.toMillis(hold));
 
-        yield* releaseAgentRunnerLease(agent.id, holder);
+        yield* lease.release;
         assert.equal((yield* checked).outcome, DUE_CHECK_OUTCOME.ACTED);
         assert.ok(api.sandboxes.every((each) => each.deleted));
       }),

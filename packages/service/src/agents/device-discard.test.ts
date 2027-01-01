@@ -35,13 +35,13 @@ import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Deferred, Effect, Fiber, Layer, Option } from "effect";
-import { TestClock } from "effect/testing";
+import { Clock, Deferred, Effect, Layer, Option } from "effect";
 import { beforeAccountDeletion } from "../accounts/account-deletion.js";
 import { keptAfterResponse } from "../http/after-response.js";
 import { appendSessionEntries } from "../storage/session-segments.js";
 import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
+import { announcingClock, driven } from "../testing/clock-driven.js";
 import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import { archivedWithDoneTask } from "./agent-change.js";
 import { deletedStoppedAgent } from "./agent-lifecycle.js";
@@ -215,6 +215,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))(
       () =>
         Effect.gen(function* () {
           const read = yield* Deferred.make<void>();
+          const { clock, asleep } = yield* announcingClock;
           const leaving = yield* openAccount;
           const host = yield* openHost(leaving);
           const loose = hostSandboxOn(host, {});
@@ -243,6 +244,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))(
               const forked = yield* Effect.forkChild(
                 accountHostVmsDeleted(leaving).pipe(
                   Effect.provideService(SandboxRegistry, sandbox),
+                  Effect.provideService(Clock.Clock, clock),
                 ),
               );
 
@@ -255,8 +257,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))(
             }),
           );
 
-          yield* TestClock.adjust(CODER.RUNNER_LEASE.POLL);
-          yield* Fiber.join(sweep);
+          yield* driven({ fiber: sweep, asleep }, CODER.RUNNER_LEASE.POLL);
 
           assert.deepEqual(cloud.state.deleted, []);
         }),

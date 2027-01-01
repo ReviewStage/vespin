@@ -50,6 +50,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_FAILURE,
   AGENT_KIND,
+  AGENT_PAYER,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentCredentialSource,
@@ -256,6 +257,7 @@ import {
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
 } from "@repo/features/task-section-wire";
+import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionRevisionsAnswer,
@@ -278,7 +280,7 @@ import {
 import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
-import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
+import { VIEW_CHOICE_KEY, type ViewChoiceWrite } from "@repo/features/view-choice-wire";
 import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   INVITATION_ROLE,
@@ -3253,6 +3255,24 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   };
 }
 
+const CLEAN_AGENT_STARTERS: ReadonlyMap<string, string> = new Map([
+  [AGENT.ROUNDING, AGENT.TRIAGE_MANAGER],
+  [AGENT.ALERTS, AGENT.ALERTS_MANAGER],
+]);
+
+export function cleanSidebarTasksView(list: ListedTasksView): ListedTasksView {
+  return {
+    ...list,
+    taskAgents: (list.taskAgents ?? []).map((agent) => {
+      const startedByAgentId = CLEAN_AGENT_STARTERS.get(agent.id);
+
+      return startedByAgentId === undefined ? agent : { ...agent, startedByAgentId };
+    }),
+    taskAgentPins: [],
+    taskSections: NO_TASK_SECTIONS,
+  };
+}
+
 const INVITES_DESCRIPTION = [
   "## Context",
   "",
@@ -3894,6 +3914,22 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 };
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
+
+const ALERTS_MANAGER_TRANSCRIPT: AppTranscript = {
+  messages: [],
+  cursor: "1:0",
+  word: {
+    status: AGENT_STATUS.COMPLETED,
+    runStartedAt: LANDED - 3 * DAY,
+    title: "Alerts manager",
+    caughtUp: true,
+    payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+    switchReach: {
+      paidProviders: [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI, MODEL_PROVIDER.GOOGLE],
+    },
+  },
+  pages: 1,
+};
 
 const DOCS_MANAGER_NAME = "Docs manager";
 
@@ -4830,6 +4866,10 @@ function stagedTranscripts(
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
     },
+    [AGENT.ALERTS_MANAGER]: {
+      ...held[AGENT.ALERTS_MANAGER],
+      [OWN_TRANSCRIPT]: { rows: ALERTS_MANAGER_TRANSCRIPT },
+    },
     [FIXTURE_LIMITED_MANAGER_ID]: {
       ...held[FIXTURE_LIMITED_MANAGER_ID],
       [OWN_TRANSCRIPT]: { rows: LIMITED_MANAGER_TRANSCRIPT },
@@ -5235,8 +5275,8 @@ const MODELS: ModelsAnswer = {
     listedModel("openai/gpt-6-luna", "GPT-6 Luna"),
     listedModel("openai/gpt-6.1-terra", "GPT-6.1 Terra"),
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
-    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
-    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
+    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", { featured: true }),
+    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon", { featured: true }),
     listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
     listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
     listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true, contextWindows: GROK_WINDOWS }),
@@ -5908,6 +5948,15 @@ function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
 }
 
 export type KeptViewChoices = readonly ViewChoiceLiveRow[];
+
+export const OPENED_MANAGERS_VIEW_CHOICES: KeptViewChoices = [
+  {
+    id: "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f",
+    key: VIEW_CHOICE_KEY.SIDEBAR_OPENED_MANAGERS,
+    workspaceId: null,
+    value: [AGENT.MANAGER, AGENT.TRIAGE_MANAGER, AGENT.ALERTS_MANAGER, FIXTURE_LIMITED_MANAGER_ID],
+  },
+];
 
 export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): KeptViewChoices {
   const { id, key, workspaceId, value } = write;

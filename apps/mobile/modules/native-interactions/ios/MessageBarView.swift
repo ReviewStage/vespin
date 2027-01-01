@@ -25,7 +25,19 @@ final class MessageBarView: ExpoView {
 
   fileprivate weak var bar: MessageBar?
 
+  private var endsSelection = false
+
+  static func dismissBar() {
+    MessageBar.standing?.leave()
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    endsSelection = MessageSelectionView.standing != nil
+    super.touchesBegan(touches, with: event)
+  }
+
   func toggle() {
+    if endsSelection { return }
     if let bar { bar.leave() } else { MessageBar.stand(over: self) }
   }
 
@@ -42,7 +54,7 @@ final class MessageBarView: ExpoView {
 
 @MainActor
 private final class MessageBar: UIView, UIGestureRecognizerDelegate {
-  private static weak var standing: MessageBar?
+  fileprivate static weak var standing: MessageBar?
 
   private weak var message: MessageBarView?
   private weak var scroll: UIScrollView?
@@ -166,6 +178,10 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
       !message.bounds.contains(tap.location(in: message))
     else { return }
     leave()
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    sharesLayer(touch, with: self)
   }
 
   func gestureRecognizer(

@@ -155,6 +155,7 @@
     "./markdown-plain-text": "./src/markdown-plain-text.js",
     "./markdown-tree": "./src/markdown-tree.js",
     "./markdown-slices": "./src/markdown-slices.js",
+    "./selected-markdown": "./src/selected-markdown.js",
     "./media-read-words": "./src/media-read-words.js",
     "./media-signature": "./src/media-signature.js",
     "./message-files": "./src/message-files.js",

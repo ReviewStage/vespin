@@ -131,7 +131,7 @@
     "@tanstack/store": "catalog:",
     "comlink": "catalog:",
     "effect": "catalog:",
-    "lru-cache": "11.6.8",
+    "lru-cache": "11.6.9",
     "shiki": "4.8.3"
   },
   "devDependencies": {

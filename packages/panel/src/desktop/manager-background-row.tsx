@@ -40,30 +40,6 @@ const NOT_DELETED = {
   reason: MANAGER_BACKGROUND_WORDS.NOT_DELETED,
 } as const;
 
-const LINE = "block h-ui-2 rounded-ui-full bg-foreground";
-
-function Message({ className }: { className: string }): React.JSX.Element {
-  return (
-    <span className="flex gap-ui-4">
-      <span className="block size-ui-8 flex-none rounded-ui-full bg-foreground/60" />
-      <span className="flex flex-auto flex-col gap-ui-4 pt-ui-2">
-        <span className={`${LINE} w-1/3 opacity-80`} />
-        <span className={`${LINE} ${className} opacity-50`} />
-      </span>
-    </span>
-  );
-}
-
-function ChatInMiniature(): React.JSX.Element {
-  return (
-    <span className="absolute inset-0 flex flex-col gap-ui-6 p-ui-8" aria-hidden="true">
-      <Message className="w-5/6" />
-      <Message className="w-1/2" />
-      <span className="mt-auto block h-ui-10 rounded-ui-6 bg-ground/70" />
-    </span>
-  );
-}
-
 export function ManagerBackgroundRow({
   agent,
 }: {
@@ -151,7 +127,6 @@ export function ManagerBackgroundRow({
                   background={photo}
                   className="block size-full object-cover"
                 />
-                <ChatInMiniature />
               </span>
             )}
           </PhotoTile>

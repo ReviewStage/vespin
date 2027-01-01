@@ -126,12 +126,22 @@ export function useOpenManagerUsage(): (agent: ListedAgent) => void {
   };
 }
 
-export function useOpenManagerSettings(): (agent: ListedAgent) => void {
+export const MANAGER_SETTINGS_FOCUS = { INSTRUCTIONS: "instructions" } as const;
+
+type ManagerSettingsFocus = (typeof MANAGER_SETTINGS_FOCUS)[keyof typeof MANAGER_SETTINGS_FOCUS];
+
+export function useOpenManagerSettings(): (
+  agent: ListedAgent,
+  focus?: ManagerSettingsFocus,
+) => void {
   const router = useRouter();
   const handAgent = useHandAgent();
 
-  return (agent) => {
+  return (agent, focus) => {
     handAgent(agent);
-    router.push({ pathname: "/manager-settings", params: { agent: agent.id } });
+    router.push({
+      pathname: "/manager-settings",
+      params: focus === undefined ? { agent: agent.id } : { agent: agent.id, focus },
+    });
   };
 }

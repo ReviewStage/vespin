@@ -60,14 +60,7 @@ import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { RedWordsBacking, useOverChatBackground } from "./chat-background.js";
-import {
-  BUBBLE_CORNER,
-  BUBBLE_PADDING,
-  BUBBLE_SHARE,
-  Bubble,
-  BubbleHead,
-  chatRunOf,
-} from "./chat-bubble.js";
+import { BUBBLE_PADDING, BUBBLE_SHARE, Bubble, BubbleHead, chatRunOf } from "./chat-bubble.js";
 import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet } from "./chat-reaction-offers.js";
 import { chatReactionGroups } from "./chat-reaction-offers-model.js";
@@ -91,16 +84,14 @@ import { type HeldCall, HeldCallBody } from "./held-call.js";
 import {
   CardMenu,
   CardMessageActs,
-  CopyWordsMenu,
+  CopyWordsBar,
   type HeldAct,
   HeldLeadProvider,
   HeldMenu,
   MessageMenu,
   MessageRowBar,
-  MessageWords,
   type PictureOrigin,
   PictureOriginProvider,
-  type PieceSelection,
   ThreadPicturesProvider,
   TurnActs,
   useCopyWords,
@@ -135,6 +126,7 @@ import {
   SenderFace,
   SenderPress,
 } from "./message-row.js";
+import { MessageWords } from "./message-words.js";
 import { NativeButton } from "./native-button.js";
 import { NativeWorkingFace, NativeWorkingMark } from "./native-marks.js";
 import { NativeText as Text, useTextRamp } from "./native-text.js";
@@ -527,7 +519,6 @@ function InboxReplyBody({
   width,
   more,
   groups,
-  piece,
   drawing,
 }: {
   readonly reply: MessageParts;
@@ -535,21 +526,12 @@ function InboxReplyBody({
   readonly width: number;
   readonly more: readonly HeldAct[];
   readonly groups: readonly LongPressGroup[];
-  readonly piece: PieceSelection;
   readonly drawing: RowDrawing;
 }) {
   return (
     <>
       <MessageAnswer message={reply} />
-      <MessageMenu
-        words={reply.words}
-        at={at}
-        link={undefined}
-        more={more}
-        groups={groups}
-        width={width}
-        piece={piece}
-      >
+      <MessageMenu words={reply.words} at={at} link={undefined} more={more} groups={groups} rowBar>
         <MessageBody
           message={reply}
           drawing={{
@@ -674,19 +656,6 @@ function ChannelSaid({
   const { tones } = useEmojiTones();
   const link = item.quiet === true ? undefined : drawing.messageLink?.(item.place.row);
   const placed = item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }];
-  const [selected, setSelected] = useRecycledRowState<number | undefined>(undefined);
-
-  const pieceAt = (index: number): PieceSelection => ({
-    on: selected === index,
-    set: (on) => setSelected(on ? index : undefined),
-  });
-
-  const firstWords =
-    inboxReply === undefined
-      ? wordless
-        ? -1
-        : placed.findIndex((piece) => piece.kind === CHAT_PIECE.WORDS)
-      : 0;
 
   const menu = chatMessageMenu({
     reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
@@ -774,7 +743,6 @@ function ChannelSaid({
           width={width}
           more={drawing.messageMore?.(item) ?? []}
           groups={reacting}
-          piece={pieceAt(firstWords)}
           drawing={drawing}
         />
       )}
@@ -802,27 +770,31 @@ function ChannelSaid({
                 undelivered={undelivered}
                 foot={lastWords ? undeliveredUnder : undefined}
                 hugs={width}
-                piece={pieceAt(index)}
+                rowBar
               >
                 <View>
-                  <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
-                    <PictureOriginProvider origin={origin}>
-                      <Markdown
-                        words={piece.text}
-                        look={MARKDOWN_LOOK.CONVERSATION}
-                        typed
-                        hugged
-                        linkCards
-                        quoteHolder={quoteHolderOf(drawing, item.place.row)}
-                        repository={drawing.repository}
-                        onOpenLink={drawing.onOpenLink}
-                        width={width}
-                        stripBleed={MESSAGE_BLEED}
-                        wordPictures={item.wordPictures}
-                        wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                        after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
-                      />
-                    </PictureOriginProvider>
+                  <MessageWords words={piece.text}>
+                    <HeldLeadProvider acts={threadAct} groups={reacting}>
+                      <PictureOriginProvider origin={origin}>
+                        <Markdown
+                          words={piece.text}
+                          look={MARKDOWN_LOOK.CONVERSATION}
+                          typed
+                          hugged
+                          linkCards
+                          quoteHolder={quoteHolderOf(drawing, item.place.row)}
+                          repository={drawing.repository}
+                          onOpenLink={drawing.onOpenLink}
+                          width={width}
+                          stripBleed={MESSAGE_BLEED}
+                          wordPictures={item.wordPictures}
+                          wordPicture={(name) =>
+                            wordPictureOf(drawing, item.wordPictures?.get(name))
+                          }
+                          after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
+                        />
+                      </PictureOriginProvider>
+                    </HeldLeadProvider>
                   </MessageWords>
                 </View>
               </MessageMenu>
@@ -866,8 +838,6 @@ function ChannelSaid({
         more={menu.more}
         groups={reacting}
         undelivered={undelivered}
-        selecting={selected !== undefined}
-        onSelectText={firstWords < 0 ? undefined : () => setSelected(firstWords)}
       >
         {bare ? (
           <HeldMenu
@@ -2403,7 +2373,6 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
           groups={drawing.messageGroups?.(item)}
           undelivered={undelivered}
           foot={undeliveredUnder}
-          ownCorner={BUBBLE_CORNER}
         >
           <Bubble
             side={item.received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
@@ -2411,7 +2380,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
             maxWidth={bubbleWidth(drawing.column)}
           >
             <WaitingContent waiting={waiting}>
-              <MessageWords>
+              <MessageWords words={words}>
                 <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
                   <Markdown
                     words={words}
@@ -2444,7 +2413,6 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
   const undelivered = drawing.undelivered?.(item.place.row);
   const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
-  const [selecting, setSelecting] = useRecycledRowState(false);
 
   if (item.card !== undefined) {
     return (
@@ -2519,13 +2487,13 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
           link={link}
           more={more}
           groups={groups}
-          piece={{ on: selecting, set: setSelecting }}
+          rowBar
           undelivered={undelivered}
           foot={undeliveredUnder}
           hugs={width}
         >
           <View>
-            <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
+            <MessageWords words={item.drawn ?? item.words}>
               <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
                 <Markdown
                   words={item.drawn ?? item.words}
@@ -2562,8 +2530,6 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
           more={more}
           groups={groups}
           undelivered={undelivered}
-          selecting={selecting}
-          onSelectText={() => setSelecting(true)}
         >
           {message}
         </MessageRowBar>
@@ -2708,9 +2674,9 @@ function RowBody({
         <View
           style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}
         >
-          <CopyWordsMenu words={item.words} hugs={rowWidthOf(item, drawing)}>
+          <CopyWordsBar words={item.words} hugs={rowWidthOf(item, drawing)}>
             <View>
-              <MessageWords>
+              <MessageWords words={item.words}>
                 <Markdown
                   words={item.words}
                   quoteLines
@@ -2722,7 +2688,7 @@ function RowBody({
                 />
               </MessageWords>
             </View>
-          </CopyWordsMenu>
+          </CopyWordsBar>
         </View>
       );
     case TRANSCRIPT_ITEM.THOUGHT:
