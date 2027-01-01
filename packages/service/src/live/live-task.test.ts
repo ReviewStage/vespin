@@ -226,7 +226,10 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
         body: { error: HOSTED_API_ERROR.UNAVAILABLE },
       });
-      expect(logged).toEqual(["Hosted store unavailable: SqlError: UnknownError (code 22012)"]);
+      expect(logged).toEqual([
+        "Hosted store unavailable: SqlError: UnknownError (code 22012)",
+        "request finished",
+      ]);
     }),
   );
 
