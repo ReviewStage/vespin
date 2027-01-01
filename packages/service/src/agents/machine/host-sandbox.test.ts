@@ -973,8 +973,16 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
       const stopping = yield* Effect.forkChild(idleChecked(api, ask.label));
 
-      yield* answering;
-      yield* TestClock.adjust(DEVICE_POLL);
+      const claimed = Effect.map(
+        hostSandboxNamed(ask.label),
+        Option.exists((row) => row.desiredState === HOST_SANDBOX_STATE.STOPPED),
+      );
+
+      while (!(yield* claimed)) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
       const holder = randomUUID();
 
       const leaseFree = yield* claimAgentRunnerLease(

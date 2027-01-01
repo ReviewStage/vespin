@@ -75,7 +75,7 @@ import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
 import { descriptionEditsSeenBy } from "./description-edit-labels.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
-import { type Device, devicesNamed } from "./device-store.js";
+import { type PlacedDevice, placedDevices } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
@@ -531,7 +531,7 @@ function taskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<Task> {
 
 function namedAccountsOf(
   rows: readonly TaskSummaryRow[],
-  devices: ReadonlyMap<string, Device>,
+  devices: ReadonlyMap<string, PlacedDevice>,
 ): readonly string[] {
   return rows.flatMap((row) => {
     const place = agentPlaceOf(row);
@@ -590,8 +590,10 @@ function readSeenManagers(
 
 type PlacedTask = Pick<TaskSummaryRow, "machine" | "deviceId">;
 
-function devicesOf(rows: readonly PlacedTask[]): TaskStoreEffect<ReadonlyMap<string, Device>> {
-  return devicesNamed(
+function devicesOf(
+  rows: readonly PlacedTask[],
+): TaskStoreEffect<ReadonlyMap<string, PlacedDevice>> {
+  return placedDevices(
     rows.flatMap((row) => {
       const place = agentPlaceOf(row);
 
@@ -605,7 +607,7 @@ type RunsOn = { readonly runsOn?: TaskRunsOn };
 function runsOnOf(
   row: PlacedTask,
   names: ReadonlyMap<string, string>,
-  devices: ReadonlyMap<string, Device>,
+  devices: ReadonlyMap<string, PlacedDevice>,
 ): RunsOn {
   const place = agentPlaceOf(row);
 
@@ -627,7 +629,7 @@ function runsOnOf(
               name: found.name,
               kind: DEVICE_KIND.HOST,
               platform: found.platform,
-              seenAt: found.lastSeenAt.getTime(),
+              seenAt: found.seenAt.getTime(),
             },
           }),
     },
@@ -639,7 +641,7 @@ function summaryOf(
   pin: ReaderPin | null,
   mark: ReaderMark,
   names: ReadonlyMap<string, string>,
-  devices: ReadonlyMap<string, Device>,
+  devices: ReadonlyMap<string, PlacedDevice>,
   managers: SeenManagers,
 ): TaskSummary {
   const createdAt = row.createdAt.getTime();
