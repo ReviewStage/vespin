@@ -21,6 +21,8 @@ import {
   PRODUCT_PICTURE_FROM,
   PRODUCT_PICTURE_KIND,
   PRODUCT_REPLY_KIND,
+  PRODUCT_SEND_KIND,
+  PRODUCT_SEND_OUTCOME,
   PRODUCT_SETTING_VALUE,
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
@@ -527,6 +529,40 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
     }),
     undefined,
   );
+});
+
+test("a send's result travels as its kind, outcome, and rung, never its words, ids, or error", () => {
+  const sent = (changed: Readonly<Record<string, string | number>> = {}) => ({
+    name: PRODUCT_EVENT.SEND_RESULT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.SEND_KIND]: PRODUCT_SEND_KIND.THREAD_POST,
+      [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: PRODUCT_SEND_OUTCOME.TIMEOUT,
+      [PRODUCT_EVENT_PROPERTY.SEND_MS]: productLoadMilliseconds(10_412),
+      ...changed,
+    },
+  });
+
+  for (const kind of ["agent_message", "thread_post", "inbox_answer"]) {
+    for (const outcome of ["ok", "network", "timeout", "refused", "offline_queued"]) {
+      const event = sent({ send_kind: kind, send_outcome: outcome });
+      assert.deepEqual(productEventFromWire(event), event);
+    }
+  }
+
+  assert.equal(sent().properties.send_ms, 10_000);
+  assert.deepEqual(
+    productEventFromWire(sent({ text: "ship it", error: "ECONNRESET", agent_id: "4b1c6f0e" })),
+    sent(),
+  );
+
+  for (const changed of [
+    { send_kind: "ship it" },
+    { send_outcome: "ECONNRESET at api.acme.com" },
+    { send_ms: 10_412 },
+  ]) {
+    assert.equal(productEventFromWire(sent(changed)), undefined);
+  }
 });
 
 test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
