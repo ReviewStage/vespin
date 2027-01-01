@@ -28,8 +28,11 @@ async function painted(): Promise<void> {
   );
 }
 
-test("a tab's Web Vitals and first draw reach Sentry as numbers, named by route alone", async () => {
+test("a tab's Web Vitals and first draw reach Sentry as numbers, named by the route it landed on alone", async () => {
   await painted();
+  const landedAt = location.href;
+  history.replaceState(null, "", "/acme/inbox");
+  onTestFinished(() => history.replaceState(null, "", landedAt));
   const measured = new Map<string, unknown>();
   const sentry = initWebSentry(BUILD, queryClient);
   getClient()?.on("processMetric", ({ name, value, unit, attributes }) => {
@@ -55,7 +58,7 @@ test("a tab's Web Vitals and first draw reach Sentry as numbers, named by route 
     expect(measured.get(name)).toMatchObject({
       value: expect.any(Number),
       unit: "millisecond",
-      attributes: { route: "/app" },
+      attributes: { landing_route: "/app" },
     });
   }
 

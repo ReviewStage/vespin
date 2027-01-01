@@ -68,6 +68,10 @@ function pathOf(address: string | undefined): string {
   }
 }
 
+function landingRoute(): string {
+  return routeName(pathOf(performance.getEntriesByType("navigation")[0]?.name));
+}
+
 function nameByRoute(client: Client): void {
   client.on("beforeStartNavigationSpan", (options, navigation) => {
     options.name = routeName(pathOf(navigation?.url));
@@ -124,7 +128,7 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
   }
 
   sampleJsHeap();
-  reportWebVitals(routeName(location.pathname));
+  reportWebVitals(landingRoute());
 
   return {
     metrics,

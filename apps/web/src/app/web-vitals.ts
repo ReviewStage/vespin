@@ -9,11 +9,11 @@ const WEB_VITAL_METRIC = {
   TTFB: "web_vital.ttfb",
 } as const satisfies Record<Metric["name"], string>;
 
-export function reportWebVitals(route: string): void {
+export function reportWebVitals(landingRoute: string): void {
   const report = ({ name, value }: Metric): void => {
     metrics.distribution(WEB_VITAL_METRIC[name], value, {
       ...(name === "CLS" ? undefined : { unit: "millisecond" }),
-      attributes: { route },
+      attributes: { landing_route: landingRoute },
     });
   };
 
