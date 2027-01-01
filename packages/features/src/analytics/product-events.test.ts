@@ -1065,6 +1065,37 @@ test("a tap's lag, its paint, and a menu say where by route template and control
   assert.equal(productScreen("/"), "/");
 });
 
+test("a keyboard's open travels its wait on a rung with its composer and route template, never the raw time or an id", () => {
+  const known = {
+    [PRODUCT_EVENT_PROPERTY.KEYBOARD_MS]: 300,
+    [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.AGENT,
+    [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]",
+    [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.AGENT,
+    [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+    [PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID]: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 7200,
+  };
+
+  const opened = (properties: Readonly<Record<string, string | number>>) => ({
+    name: PRODUCT_EVENT.KEYBOARD_SHOWN,
+    at: AT,
+    properties,
+  });
+
+  const least = opened({ [PRODUCT_EVENT_PROPERTY.KEYBOARD_MS]: 300 });
+
+  assert.deepEqual(productEventFromWire(opened({ ...known, words: "ship it" })), opened(known));
+  assert.deepEqual(productEventFromWire(least), least);
+
+  for (const changed of [
+    { [PRODUCT_EVENT_PROPERTY.KEYBOARD_MS]: 312 },
+    { [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: "Reply to Ada" },
+    { [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/4b1c6f0e-2f0a" },
+  ]) {
+    assert.equal(productEventFromWire(opened({ ...known, ...changed })), undefined);
+  }
+});
+
 test("a page's open travels its waits on rungs with its kind and order, never which page or the raw time", () => {
   assert.equal(productOpenMilliseconds(340), 300);
   assert.equal(productOpenMilliseconds(830), 800);
