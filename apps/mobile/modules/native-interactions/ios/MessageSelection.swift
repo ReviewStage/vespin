@@ -688,7 +688,7 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
     case .changed:
       guard dragging else { return }
       track(press.location(in: nil)) { [weak self] point in self?.drag(to: point) }
-    case .ended, .cancelled, .failed:
+    case .ended, .failed, .cancelled:
       guard dragging else { return }
       dragging = false
       letGo()
