@@ -47,7 +47,6 @@ it.effect("a database failure is counted and reported by kind and code, never by
       { value: 1, attributes: { kind: "SqlError: SqlSyntaxError", code: "42703" } },
       { value: 1, attributes: { kind: "SqlError: DeadlockError", code: "40P01" } },
     ]);
-    // Sentry processes each event asynchronously, so they can arrive in either order.
     expect(seen.events).toHaveLength(2);
     expect(seen.events.map(({ extra }) => extra)).toEqual(
       expect.arrayContaining([
