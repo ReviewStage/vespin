@@ -362,6 +362,7 @@ const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
   repositories: _repositories,
+  turnStartedAt: _turnStartedAt,
   settledAt: _settledAt,
   milestones: _milestones,
   worksFor: _worksFor,

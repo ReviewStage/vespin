@@ -29,14 +29,15 @@ import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
   LIVE_ACTIVITY_ATTRIBUTES_TYPE,
   LIVE_ACTIVITY_BOUNDS,
+  LIVE_ACTIVITY_LONGEST_TURN_MS,
   type LiveActivityAgent,
   type LiveActivityContentState,
   type LiveActivityManager,
   liveActivityContentStateSchema,
+  liveActivityTitle,
 } from "@repo/features/live-activity-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
-import { cutText } from "@repo/wire";
 import { Clock, Duration, Effect, Option, Schema } from "effect";
 import {
   DUE_CHECK_ACTED,
@@ -76,7 +77,7 @@ const LIVE_ACTIVITY_PUSH = {
   DISMISS_AFTER: Duration.minutes(10),
   LIFETIME: Duration.hours(8),
   ROTATE_AFTER: Duration.minutes(7 * 60 + 45),
-  LONGEST_TURN: Duration.hours(8),
+  LONGEST_TURN: Duration.millis(LIVE_ACTIVITY_LONGEST_TURN_MS),
   START_HOLD: Duration.minutes(1),
   RETRY_AFTER: Duration.minutes(1),
   FOLLOW_UP: Duration.seconds(1),
@@ -113,12 +114,6 @@ const NOTHING_DUE: LiveActivityNext = { dueAt: null, failed: false, sent: false 
 
 const START_ALERT_BODY = "Started working.";
 
-const ESCAPED_IN_JSON = /[\p{Cc}\p{Cs}]/gu;
-
-function clipped(words: string, bound: number): string {
-  return cutText(words.replace(ESCAPED_IN_JSON, " "), bound, { trimEnd: true });
-}
-
 function epochSeconds(ms: number): number {
   return Math.floor(ms / 1000);
 }
@@ -137,7 +132,7 @@ function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
         Option.map((agent): LiveActivityAgent => {
           const listed = {
             id: agent.id,
-            title: clipped(agentName(agent), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS),
+            title: liveActivityTitle(agentName(agent)),
             startedAt: turn.startedAt.getTime(),
           };
 
@@ -191,7 +186,7 @@ function managerRowsOf(
         row === undefined
           ? {
               id: manager.id,
-              name: clipped(agentName(manager), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS),
+              name: liveActivityTitle(agentName(manager)),
               face: manager.face,
               working: 1,
             }

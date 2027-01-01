@@ -45,6 +45,7 @@ import {
   TASK_CALL_FAILURE,
   TASKS_READ,
 } from "@repo/features/tasks-view";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   ForegroundClock,
   foregroundClockOver,
@@ -347,6 +348,52 @@ it.effect(
         assert.ok(tasks.told.every((view) => view.live !== HOST_LIVE.CATCHING_UP));
       }),
     ),
+);
+
+it.effect(
+  "the list is said whole only once its last page has landed, and no longer once a read fails",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      const lastPage = yield* Deferred.make<void>();
+
+      const answer = (agents: readonly unknown[], page?: string) => {
+        const part = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+          capability: LIVE_POLL_URL,
+          queryFingerprint: LIVE_POLL_URL,
+          expiresAt: 0,
+          rows,
+          sync: { next: "10", ...(page === undefined ? undefined : { page }) },
+        });
+
+        return { url: LIVE_POLL_URL, queries: { tasks: part([]), agents: part(agents) } };
+      };
+
+      service.listLive = (_userId, sync, _hold, page) => {
+        if (page === "10/1") return Effect.as(Deferred.await(lastPage), answer([]));
+
+        return sync === "10" ? Effect.never : Effect.succeed(answer([], "10/1"));
+      };
+
+      const tasks = yield* subject(service);
+      yield* tasks.call("TASKS_REFRESH", undefined);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listAnswered, true);
+      assert.equal(tasks.last()?.listWhole, undefined);
+
+      yield* Deferred.succeed(lastPage, undefined);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listWhole, true);
+
+      service.listLive = () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED });
+      yield* tasks.call(GATEWAY_METHOD.TASKS_REGAINED);
+      yield* TestClock.adjust("1 second");
+      yield* tasks.settled;
+      assert.equal(tasks.last()?.listStatus, TASKS_READ.FAILED);
+      assert.equal(tasks.last()?.listWhole, undefined, "a failed read leaves nothing said whole");
+    }),
 );
 
 it.effect("the list catches up again after a reconnect whose token could not be renewed", () =>
