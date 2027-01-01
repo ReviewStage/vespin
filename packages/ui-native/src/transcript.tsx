@@ -774,23 +774,27 @@ function ChannelSaid({
               >
                 <View>
                   <MessageWords words={piece.text}>
-                    <PictureOriginProvider origin={origin}>
-                      <Markdown
-                        words={piece.text}
-                        look={MARKDOWN_LOOK.CONVERSATION}
-                        typed
-                        hugged
-                        linkCards
-                        quoteHolder={quoteHolderOf(drawing, item.place.row)}
-                        repository={drawing.repository}
-                        onOpenLink={drawing.onOpenLink}
-                        width={width}
-                        stripBleed={MESSAGE_BLEED}
-                        wordPictures={item.wordPictures}
-                        wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                        after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
-                      />
-                    </PictureOriginProvider>
+                    <HeldLeadProvider acts={threadAct} groups={reacting}>
+                      <PictureOriginProvider origin={origin}>
+                        <Markdown
+                          words={piece.text}
+                          look={MARKDOWN_LOOK.CONVERSATION}
+                          typed
+                          hugged
+                          linkCards
+                          quoteHolder={quoteHolderOf(drawing, item.place.row)}
+                          repository={drawing.repository}
+                          onOpenLink={drawing.onOpenLink}
+                          width={width}
+                          stripBleed={MESSAGE_BLEED}
+                          wordPictures={item.wordPictures}
+                          wordPicture={(name) =>
+                            wordPictureOf(drawing, item.wordPictures?.get(name))
+                          }
+                          after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
+                        />
+                      </PictureOriginProvider>
+                    </HeldLeadProvider>
                   </MessageWords>
                 </View>
               </MessageMenu>

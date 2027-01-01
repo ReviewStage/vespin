@@ -57,7 +57,13 @@ import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
 import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
-import { PictureSetProvider, useCopyWords, usePicturesView, usePictureView } from "./held-menu.js";
+import {
+  PictureSetProvider,
+  useCopyWords,
+  useKeptGroups,
+  usePicturesView,
+  usePictureView,
+} from "./held-menu.js";
 import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
 import {
   INLINE_CODE_PAD,
@@ -65,6 +71,7 @@ import {
   INLINE_CODE_SCALE,
   inlineCodeWords,
 } from "./inline-code-model.js";
+import { KEPT_KIND } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
 import { useLinkStanding } from "./link-standings.js";
@@ -590,59 +597,66 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
   const show = usePictureView(source == null ? source : pictureUri(source), name, drawn);
   const unread = source === null;
   const onPress = unread ? picture?.onRetry : show;
+
+  const groups = useKeptGroups(
+    source == null ? undefined : { kind: KEPT_KIND.PICTURE, source: pictureUri(source), name },
+  );
+
   const markSize = ROLE_SIZE.ROW_LINE * fontScale;
   const side = Math.ceil(markSize) + THUMBNAIL_LIFT;
   const thumbnail = { width: side, height: side, borderRadius: THUMBNAIL_CORNER };
 
   return (
     <View style={chipDrop(drawing, side, StyleSheet.hairlineWidth)}>
-      <Press
-        onPress={onPress}
-        disabled={onPress === undefined}
-        accessibilityRole="imagebutton"
-        accessibilityLabel={unread ? unreadWords(name) : name}
-        accessibilityHint={
-          onPress === undefined
-            ? undefined
-            : unread
-              ? PICTURE_CHIP_HINT.READS_AGAIN
-              : PICTURE_CHIP_HINT.OPENS
-        }
-        testID="markdown-picture-chip"
-        style={[
-          styles.chip,
-          styles.pictureChip,
-          {
-            maxWidth: inlineChipMaxWidth(drawing.lineWidth),
-            backgroundColor: colors.FILL_STRONG,
-            borderColor: colors.CHIP_EDGE,
-          },
-        ]}
-      >
-        {source != null ? (
-          <LoaderImage drawn={drawn} source={source} fit={PICTURE_FIT.COVER} style={thumbnail} />
-        ) : (
-          <View style={[thumbnail, styles.pending]}>
-            <ChipSymbol
-              glyph={unread ? GLYPH.FAILED : GLYPH.IMAGE}
-              size={markSize}
-              color={colors.TEXT_MUTED}
-            />
-          </View>
-        )}
-        <Text
-          nativeID={SELECTABLE_ID.WORDS}
-          numberOfLines={1}
-          style={{
-            flexShrink: 1,
-            fontSize: ROLE_SIZE.ROW_LINE,
-            color: colors.TEXT,
-            fontWeight: "500",
-          }}
+      <ContextMenu groups={groups} corner={RADIUS.S}>
+        <Press
+          onPress={onPress}
+          disabled={onPress === undefined}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={unread ? unreadWords(name) : name}
+          accessibilityHint={
+            onPress === undefined
+              ? undefined
+              : unread
+                ? PICTURE_CHIP_HINT.READS_AGAIN
+                : PICTURE_CHIP_HINT.OPENS
+          }
+          testID="markdown-picture-chip"
+          style={[
+            styles.chip,
+            styles.pictureChip,
+            {
+              maxWidth: inlineChipMaxWidth(drawing.lineWidth),
+              backgroundColor: colors.FILL_STRONG,
+              borderColor: colors.CHIP_EDGE,
+            },
+          ]}
         >
-          {name}
-        </Text>
-      </Press>
+          {source != null ? (
+            <LoaderImage drawn={drawn} source={source} fit={PICTURE_FIT.COVER} style={thumbnail} />
+          ) : (
+            <View style={[thumbnail, styles.pending]}>
+              <ChipSymbol
+                glyph={unread ? GLYPH.FAILED : GLYPH.IMAGE}
+                size={markSize}
+                color={colors.TEXT_MUTED}
+              />
+            </View>
+          )}
+          <Text
+            nativeID={SELECTABLE_ID.WORDS}
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              fontSize: ROLE_SIZE.ROW_LINE,
+              color: colors.TEXT,
+              fontWeight: "500",
+            }}
+          >
+            {name}
+          </Text>
+        </Press>
+      </ContextMenu>
     </View>
   );
 }

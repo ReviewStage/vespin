@@ -364,6 +364,12 @@ export function useLeadActs(): readonly HeldAct[] {
   return useContext(LeadDoor);
 }
 
+export function useKeptGroups(kept: Kept | undefined): readonly LongPressGroup[] {
+  const acts = useKeptActs(kept);
+
+  return [acts.map(heldItem), ...useContext(LeadGroupsDoor)];
+}
+
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const lead = useContext(LeadDoor);
