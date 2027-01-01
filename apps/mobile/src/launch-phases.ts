@@ -27,6 +27,8 @@ export const LAUNCH_PHASE = {
 
 export type LaunchPhase = (typeof LAUNCH_PHASE)[keyof typeof LAUNCH_PHASE];
 
+const PREWARMED_NATIVE_MS = 20_000;
+
 let stood: { readonly ms: number | undefined } | undefined;
 
 const reached = new Map<LaunchPhase, number | undefined>();
@@ -92,6 +94,12 @@ export function launchStartedAt(): number | undefined {
   const since = sinceLaunch();
 
   return since === undefined ? undefined : Date.now() - since;
+}
+
+export function nativeLaunchMs(processAt: number, startedAt: number): number | undefined {
+  const native = Math.max(0, startedAt - processAt);
+
+  return native < PREWARMED_NATIVE_MS ? native : undefined;
 }
 
 export function launchPhaseNoted(phase: LaunchPhase): boolean {
