@@ -15,6 +15,8 @@ import {
 import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import {
   Array as Arr,
+  Clock,
+  Duration,
   Effect,
   ErrorReporter,
   Exit,
@@ -542,6 +544,8 @@ export function standReported<E, R>(
   });
 }
 
+const CRON_DURATION_METRIC = "app.cron.duration_ms";
+
 const CHECK_IN_FLUSH_MS = 2_000;
 
 const checkInDelivered = Effect.asVoid(Effect.promise(() => Sentry.flush(CHECK_IN_FLUSH_MS)));
@@ -561,23 +565,24 @@ export function sentryCronCheckIns(monitor: CronMonitor) {
 
   return {
     run: <A, E, R>(job: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-      Effect.flatMap(
-        Effect.sync(() =>
+      Effect.gen(function* () {
+        const began = yield* Clock.monotonicTimeNanos;
+
+        const checkInId = yield* Effect.sync(() =>
           Sentry.captureCheckIn({ monitorSlug: monitor.slug, status: "in_progress" }, config),
-        ),
-        (checkInId) =>
-          Effect.onExit(job, (exit) =>
-            Effect.sync(() => {
-              Sentry.captureCheckIn(
-                {
-                  checkInId,
-                  monitorSlug: monitor.slug,
-                  status: Exit.isSuccess(exit) ? "ok" : "error",
-                },
-                config,
-              );
-            }).pipe(Effect.andThen(checkInDelivered)),
-          ),
-      ),
+        );
+
+        return yield* Effect.onExit(job, (exit) =>
+          Effect.map(Clock.monotonicTimeNanos, (ended) => {
+            const status = Exit.isSuccess(exit) ? "ok" : "error";
+            Sentry.captureCheckIn({ checkInId, monitorSlug: monitor.slug, status }, config);
+            Sentry.metrics.distribution(
+              CRON_DURATION_METRIC,
+              Duration.toMillis(Duration.nanos(ended - began)),
+              { unit: "millisecond", attributes: { slug: monitor.slug, status } },
+            );
+          }).pipe(Effect.andThen(checkInDelivered)),
+        );
+      }),
   };
 }
