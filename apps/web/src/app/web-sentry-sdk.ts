@@ -39,6 +39,7 @@ import {
 } from "@sentry/browser";
 import type { QueryClient } from "@tanstack/react-query";
 import { bootReadTimes } from "./boot-read-times";
+import { sampleJsHeap } from "./js-heap";
 import { EXTENSION_SCHEMES, type WebSentry, type WebSentryBuild } from "./web-sentry";
 
 type Client = NonNullable<ReturnType<typeof getClient>>;
@@ -119,6 +120,8 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
       nameInteractionLongFrames(longFrames, span, spanToJSON(span));
     });
   }
+
+  sampleJsHeap();
 
   return {
     reportBlankTab: (error) => {

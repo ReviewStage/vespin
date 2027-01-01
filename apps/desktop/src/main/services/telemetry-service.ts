@@ -35,7 +35,9 @@ import {
 } from "../window/renderer-gone";
 import {
   type CpuSummary,
+  reportMemoryReading,
   sampleProcessCpu,
+  sampleProcessMemory,
   sampleWindowMemory,
   type UnresponsiveEpisode,
   type WorkingSetCrossing,
@@ -244,6 +246,14 @@ export function createTelemetryService(
           sampling,
         ),
       ).pipe(
+        Effect.andThen(
+          Effect.forkIn(
+            sampleProcessMemory(workingAgents, (reading) =>
+              reportMemoryReading(Sentry.metrics, reading, config.appVersion),
+            ),
+            sampling,
+          ),
+        ),
         Effect.andThen(
           config.runMode.sendsNetwork
             ? Effect.andThen(

@@ -254,6 +254,7 @@ test("a renderer's death is reported once, with its last memory and its revivals
             webContents: page,
           },
         ],
+        heapUsedBytes: () => 0,
       }),
     ),
   );
