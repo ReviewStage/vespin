@@ -15,6 +15,8 @@ import {
 import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import {
   Array as Arr,
+  Clock,
+  Duration,
   Effect,
   ErrorReporter,
   Exit,
@@ -26,6 +28,7 @@ import {
   Tracer,
 } from "effect";
 import { HttpMiddleware, HttpRouter, HttpServerRequest } from "effect/http";
+import { queueDeliverySpan } from "../queues/queue-delivery.js";
 
 export const SENTRY_ENVIRONMENT = {
   DSN: "SENTRY_DSN",
@@ -79,6 +82,7 @@ const SEND_ROOT_SPAN = {
   MESSAGES_QUEUE: "messages.queue",
   START_AGENT: "web/startAgent",
   STEER_AGENT: "web/steerAgent",
+  SLACK_INBOUND_DELIVERY: queueDeliverySpan("slack-inbound"),
 } as const;
 
 const SEND_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(Object.values(SEND_ROOT_SPAN));
@@ -88,6 +92,8 @@ const LOW_VOLUME_ROOT_SPAN = {
   GITHUB_WEBHOOK_ENDPOINT: "web/githubWebhookEndpoint",
   GITHUB_DELIVERY_READS: "web/githubDeliveryReads",
   CONSUME_DUE_CHECK: "web/consumeDueCheckMessage",
+  GITHUB_READS_DELIVERY: queueDeliverySpan("github-delivery-reads"),
+  DUE_CHECK_DELIVERY: queueDeliverySpan("due-checks"),
 } as const;
 
 const LOW_VOLUME_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(
@@ -542,6 +548,8 @@ export function standReported<E, R>(
   });
 }
 
+const CRON_DURATION_METRIC = "app.cron.duration_ms";
+
 const CHECK_IN_FLUSH_MS = 2_000;
 
 const checkInDelivered = Effect.asVoid(Effect.promise(() => Sentry.flush(CHECK_IN_FLUSH_MS)));
@@ -561,23 +569,24 @@ export function sentryCronCheckIns(monitor: CronMonitor) {
 
   return {
     run: <A, E, R>(job: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-      Effect.flatMap(
-        Effect.sync(() =>
+      Effect.gen(function* () {
+        const began = yield* Clock.monotonicTimeNanos;
+
+        const checkInId = yield* Effect.sync(() =>
           Sentry.captureCheckIn({ monitorSlug: monitor.slug, status: "in_progress" }, config),
-        ),
-        (checkInId) =>
-          Effect.onExit(job, (exit) =>
-            Effect.sync(() => {
-              Sentry.captureCheckIn(
-                {
-                  checkInId,
-                  monitorSlug: monitor.slug,
-                  status: Exit.isSuccess(exit) ? "ok" : "error",
-                },
-                config,
-              );
-            }).pipe(Effect.andThen(checkInDelivered)),
-          ),
-      ),
+        );
+
+        return yield* Effect.onExit(job, (exit) =>
+          Effect.map(Clock.monotonicTimeNanos, (ended) => {
+            const status = Exit.isSuccess(exit) ? "ok" : "error";
+            Sentry.captureCheckIn({ checkInId, monitorSlug: monitor.slug, status }, config);
+            Sentry.metrics.distribution(
+              CRON_DURATION_METRIC,
+              Duration.toMillis(Duration.nanos(ended - began)),
+              { unit: "millisecond", attributes: { slug: monitor.slug, status } },
+            );
+          }).pipe(Effect.andThen(checkInDelivered)),
+        );
+      }),
   };
 }

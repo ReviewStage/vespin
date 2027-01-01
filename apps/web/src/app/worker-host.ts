@@ -23,6 +23,7 @@ import { type WebSentryReports, webDeploymentCommit } from "./web-sentry";
 
 export interface WorkerHostOptions extends WebHostOptions {
   readonly captureException: WebSentryReports["captureException"];
+  readonly metrics: WebSentryReports["metrics"];
 }
 
 async function earlySession(): Promise<EarlyAnswer | undefined> {
@@ -64,7 +65,7 @@ const workerFailed = (worker: Worker) =>
   });
 
 const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
-  const { history, linkPlatform, captureException } = options;
+  const { history, linkPlatform, captureException, metrics } = options;
   const storage = tabStorage();
   const worker = yield* openedWorker;
   // SAFETY: the worker exposes both; a told method answers nothing, so its caller drops the promise `Remote` adds.
@@ -77,6 +78,7 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
     failed: (failure, hint) => {
       captureException(errorOf(failure), hint);
     },
+    measured: (send, ...metric) => metrics[send](...metric),
   };
 
   expose(answered, worker);

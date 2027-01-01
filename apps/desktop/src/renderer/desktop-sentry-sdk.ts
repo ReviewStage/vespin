@@ -158,6 +158,7 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
   });
 
   return {
+    metrics,
     reportBlankWindow: (error, why) => {
       captureException(error, { mechanism: BLANK_WINDOW_MECHANISM[why] });
     },

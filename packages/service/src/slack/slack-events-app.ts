@@ -62,7 +62,7 @@ import {
 } from "../intake/webhook-ingress.js";
 import { WEBHOOK_PROVIDER } from "../intake/webhook-metrics.js";
 import { hostedKeyRing } from "../orpc/base.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
+import { QUEUE_ACKNOWLEDGED, QUEUE_UNDECODABLE, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import {
   type HmacSignature,
@@ -712,7 +712,7 @@ export function slackInboundHandler(
         if (Option.isNone(decoded)) {
           yield* Effect.logError("a slack-inbound message did not decode; it is dropped");
 
-          return QUEUE_ACKNOWLEDGED;
+          return QUEUE_UNDECODABLE;
         }
 
         yield* actOnInbound(decoded.value).pipe(

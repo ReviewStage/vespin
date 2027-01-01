@@ -45,7 +45,12 @@ import {
   Schema,
 } from "effect";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { QUEUE_ACKNOWLEDGED, type QueueAnswer, queueConsumer } from "../queues/queue-consumer.js";
+import {
+  QUEUE_ACKNOWLEDGED,
+  QUEUE_UNDECODABLE,
+  type QueueAnswer,
+  queueConsumer,
+} from "../queues/queue-consumer.js";
 import { BASE_SNAPSHOT_BUILD } from "./base-snapshot-build-bounds.js";
 import {
   AGENT_RUNNER_FOLDER,
@@ -692,7 +697,7 @@ export function baseSnapshotBuildsHandler(
         if (Option.isNone(decoded)) {
           yield* Effect.logError("a base-snapshot-builds message did not decode; it is dropped");
 
-          return QUEUE_ACKNOWLEDGED;
+          return QUEUE_UNDECODABLE;
         }
 
         return yield* consumeOnProvider(decoded.value).pipe(Effect.provide(image));

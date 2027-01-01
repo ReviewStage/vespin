@@ -1,6 +1,6 @@
 import { ServiceReach } from "@repo/features";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
-import type { SlicedLiveRows } from "@repo/features/live-read";
+import { LIVE_MODE, type LiveMode, type SlicedLiveRows } from "@repo/features/live-read";
 import {
   LIVE_READ_HOLD,
   LIVE_SIGNED_OUT,
@@ -15,7 +15,7 @@ import {
   foregroundAfter,
   foregroundPassed,
 } from "@repo/runtime/effect";
-import type { Answered, Confirmation } from "@repo/sync";
+import { type Answered, type Confirmation, SyncTelemetry } from "@repo/sync";
 import { cappedExponential } from "@repo/wire/effect";
 import {
   Array as Arr,
@@ -39,6 +39,14 @@ import {
   SubscriptionRef,
 } from "effect";
 import { type HostReporter, Reporter } from "./effect/seams.js";
+import { millisSince } from "./elapsed.js";
+import {
+  CATCH_UP_CAUSE,
+  type CatchUpCause,
+  LIVE_READ_METRIC,
+  type LiveReadMetricName,
+  liveReadMetricName,
+} from "./live-read-metrics.js";
 
 const serviceRegained: Stream.Stream<boolean> = Stream.unwrap(
   Effect.map(
@@ -207,6 +215,7 @@ export interface SealedRead<Part extends string> {
 }
 
 export interface FirstRead<Read> {
+  readonly askedAt?: bigint | undefined;
   readonly peek: () => Read;
   readonly take: () => Read;
 }
@@ -356,6 +365,31 @@ function startsOver<Part extends string>(parts: readonly Part[], read: SealedRea
   return rowsOf(parts, read) !== undefined && syncStandingOf(read)?.past === undefined;
 }
 
+function modeOf<Part extends string>(read: SealedRead<Part>): LiveMode {
+  if (syncStandingOf(read)?.past !== undefined) return LIVE_MODE.DELTA;
+
+  return pastOf(read) ? LIVE_MODE.CURSOR : LIVE_MODE.SNAPSHOT;
+}
+
+function rowCountOf<Part extends string>(read: SealedRead<Part>): number {
+  return Object.values<SealedLiveQueryWire>(read.queries).reduce(
+    (count, query) => count + (query.rows?.length ?? 0),
+    0,
+  );
+}
+
+interface CatchUp {
+  readonly cause: CatchUpCause;
+  readonly askedAt: bigint | undefined;
+  mode: LiveMode | undefined;
+  rows: number;
+  paging: boolean;
+}
+
+function catchUpFrom(cause: CatchUpCause, askedAt: bigint | undefined): CatchUp {
+  return { cause, askedAt, mode: undefined, rows: 0, paging: false };
+}
+
 export function droppedParts<Part extends string>(
   parts: readonly Part[],
   read: SealedRead<Part>,
@@ -409,7 +443,7 @@ function partsOf<Part extends string>(read: SealedRead<Part>): readonly Part[] {
   return Object.keys(read.queries).filter((part): part is Part => part in read.queries);
 }
 
-export function firstReadOf<Read>(read: Read): FirstRead<Read> {
+export function firstReadOf<Read>(read: Read, askedAt?: bigint): FirstRead<Read> {
   let held: Read | undefined = read;
 
   const peek = (): Read => {
@@ -419,6 +453,7 @@ export function firstReadOf<Read>(read: Read): FirstRead<Read> {
   };
 
   return {
+    askedAt,
     peek,
     take: () => {
       const taken = peek();
@@ -437,8 +472,8 @@ export function firstRead<Sealing extends Effect.Effect<object, unknown, unknown
   Effect.Services<Sealing>
 > {
   // SAFETY: a failure is handed on as it came and a read only in its cell, which is what `FirstSealed` names for each member of the answer `sealing` succeeds with.
-  return Effect.map(sealing, (answer) =>
-    "failure" in answer ? answer : firstReadOf(answer),
+  return Effect.flatMap(Clock.monotonicTimeNanos, (askedAt) =>
+    Effect.map(sealing, (answer) => ("failure" in answer ? answer : firstReadOf(answer, askedAt))),
   ) as Effect.Effect<
     FirstSealed<Effect.Success<Sealing>>,
     Effect.Error<Sealing>,
@@ -449,6 +484,7 @@ export function firstRead<Sealing extends Effect.Effect<object, unknown, unknown
 export function liveAnswers<Part extends string>(
   dependencies: LiveFollowDependencies<Part>,
   first: FirstRead<SealedRead<Part>>,
+  name: LiveReadMetricName,
 ): Stream.Stream<LiveAnswer<Part>, LiveBroken> {
   const parts = partsOf(first.peek());
   const opening = Effect.sync(first.take);
@@ -456,6 +492,9 @@ export function liveAnswers<Part extends string>(
   return Stream.callback<LiveAnswer<Part>, LiveBroken>((queue) =>
     Effect.gen(function* () {
       const opened = yield* opening;
+      const telemetry = yield* SyncTelemetry;
+      let catchingUp: CatchUp | undefined = catchUpFrom(CATCH_UP_CAUSE.OPENING, first.askedAt);
+      let failingSince: bigint | undefined;
       let last: HandedAnswer<Part> | undefined;
 
       const emit = (answer: LiveAnswer<Part>) => {
@@ -503,6 +542,33 @@ export function liveAnswers<Part extends string>(
           return txids.length > 0 ? POLL_AFTER.WOKEN : POLL_AFTER.FLOOR;
         });
 
+      const caughtUp = (read: SealedRead<Part>, ofPages: boolean) =>
+        Effect.gen(function* () {
+          const landing = catchingUp;
+
+          if (landing === undefined) return;
+
+          if (!ofPages && landing.paging) {
+            if (!startsOver(parts, read)) return;
+            landing.mode = undefined;
+            landing.rows = 0;
+          }
+
+          landing.mode ??= modeOf(read);
+          landing.rows += rowCountOf(read);
+          landing.paging = pageOf(read) !== undefined;
+
+          if (landing.paging) return;
+          catchingUp = undefined;
+          const landed = { read: name, mode: landing.mode, cause: landing.cause };
+          telemetry.count(LIVE_READ_METRIC.CATCH_UPS, 1, landed);
+          telemetry.distribution(LIVE_READ_METRIC.CATCH_UP_ROWS, landing.rows, landed);
+
+          if (landing.askedAt === undefined) return;
+          const took = yield* millisSince(landing.askedAt);
+          telemetry.distribution(LIVE_READ_METRIC.CATCH_UP_DURATION, took, landed);
+        });
+
       const standing = (queries: SealedRead<Part>["queries"]) =>
         dependencies.heldOn === undefined
           ? liveDigestOf(queries)
@@ -530,23 +596,44 @@ export function liveAnswers<Part extends string>(
           return Effect.fail(read);
         });
 
+      const recovered = (since: bigint, behind: boolean, askedAt: bigint) => {
+        catchingUp ??= catchUpFrom(CATCH_UP_CAUSE.FAILURE, askedAt);
+
+        if (!behind) return;
+        telemetry.distribution(
+          LIVE_READ_METRIC.OFFLINE_DURATION,
+          Duration.toMillis(Duration.nanos(askedAt - since)),
+          { read: name },
+        );
+      };
+
       const laterPages = yield* FiberHandle.make<void, LiveFailure>();
 
       const pagesFrom = (at: string | undefined, first: string) => {
         let page = first;
         let pageBehindAt: ForegroundMillis | undefined;
+        let pageFailingSince: bigint | undefined;
 
         const pageOnce = Effect.gen(function* () {
+          const behind = pageBehindAt !== undefined && foregroundPassed(foreground, pageBehindAt);
+          const askedAt = yield* Clock.monotonicTimeNanos;
           const read = yield* dependencies.poll(undefined, undefined, at, page);
 
           if ("failure" in read) {
+            pageFailingSince ??= yield* Clock.monotonicTimeNanos;
             pageBehindAt ??= foregroundAfter(foreground.now(), BEHIND_AFTER);
 
             return yield* failed(read, pageBehindAt);
           }
 
+          if (pageFailingSince !== undefined && dependencies.besidePages !== true) {
+            recovered(pageFailingSince, behind, askedAt);
+          }
+
+          pageFailingSince = undefined;
           pageBehindAt = undefined;
           yield* answered(read);
+          yield* caughtUp(read, true);
           const next = pageOf(read);
           page = next ?? page;
 
@@ -569,6 +656,7 @@ export function liveAnswers<Part extends string>(
       };
 
       yield* answered(opened);
+      yield* caughtUp(opened, false);
       yield* pagesFollowed(opened);
 
       const pollOnce = Effect.gen(function* () {
@@ -582,21 +670,39 @@ export function liveAnswers<Part extends string>(
 
         const stalled = sync !== undefined && foregroundPassed(foreground, stallAt);
 
-        if (stalled) stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
+        if (stalled) {
+          stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
+          telemetry.count(LIVE_READ_METRIC.STALL_RESETS, 1, { read: name });
+        }
+
+        const behind = behindAt !== undefined && foregroundPassed(foreground, behindAt);
+        const askedAt = yield* Clock.monotonicTimeNanos;
         const read = yield* dependencies.poll(seen, cursor, stalled ? undefined : sync);
 
         if ("failure" in read) {
           seen = undefined;
+          failingSince ??= yield* Clock.monotonicTimeNanos;
           behindAt ??= foregroundAfter(foreground.now(), BEHIND_AFTER);
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
 
           return yield* failed(read, behindAt);
         }
 
+        if (failingSince !== undefined) {
+          recovered(failingSince, behind, askedAt);
+        } else if (stalled) {
+          catchingUp ??= catchUpFrom(CATCH_UP_CAUSE.STALL, askedAt);
+        }
+
+        failingSince = undefined;
         behindAt = undefined;
         seen = standing(read.queries) ?? seen;
         cursor = cursorOf(read) ?? cursor;
         const stood = syncStandingOf(read);
+
+        if (!stalled && sync !== undefined && stood !== undefined && startsOver(parts, read)) {
+          telemetry.count(LIVE_READ_METRIC.STARTED_OVER, 1, { read: name });
+        }
 
         if (stood !== undefined && (stood.next !== sync || !stood.heldBack)) {
           sync = stood.next;
@@ -604,6 +710,7 @@ export function liveAnswers<Part extends string>(
         }
 
         const after = yield* answered(read);
+        yield* caughtUp(read, false);
         yield* pagesFollowed(read);
 
         return after;
@@ -687,7 +794,7 @@ export function decodedLiveRows<Part extends string, Rows>(
 ): Stream.Stream<Rows, LiveBroken> {
   const decode = rowsDecoder(schema);
 
-  return liveAnswers(dependencies, first).pipe(
+  return liveAnswers(dependencies, first, liveReadMetricName(schema)).pipe(
     Stream.mapEffect((answer) =>
       Effect.flatMap(
         decode(answer.rows),
@@ -863,7 +970,13 @@ export function followTakingRows<
   const followed = (read: Read): Effect.Effect<void, LiveBroken> =>
     Effect.flatMap(taken(read), (decoded) =>
       decoded
-        ? Stream.runDrain(liveAnswers({ ...dependencies, poll, besidePages }, firstReadOf(read)))
+        ? Stream.runDrain(
+            liveAnswers(
+              { ...dependencies, poll, besidePages },
+              firstReadOf(read, first.askedAt),
+              liveReadMetricName(schema),
+            ),
+          )
         : Effect.fail(new LiveBroken({ reason: ROW_UNDECODED })),
     );
 

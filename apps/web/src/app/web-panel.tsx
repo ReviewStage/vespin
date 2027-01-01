@@ -27,6 +27,7 @@ import {
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
+import { installSyncTelemetry } from "@repo/panel/sync-telemetry";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrameOnFirstDraw } from "@repo/ui/boot-frame";
 import type { RouterHistory } from "@tanstack/react-router";
@@ -104,6 +105,7 @@ export function startWebPanel(
     noteBootStage(BOOT_STAGE.STARTED);
     installed.push(installShownFailureReporter(sentry.reportShownFailure, queryClient));
     installed.push(installSendTracer(sentry.traceSend));
+    installed.push(installSyncTelemetry(sentry.metrics));
     installed.push(installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.WEB));
     const following = followAppState(queryClient);
     installed.push(following.stop);

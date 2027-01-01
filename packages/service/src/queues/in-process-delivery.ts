@@ -3,6 +3,12 @@ import { causeKind } from "@repo/runtime/effect";
 import { Cause, Clock, Context, type Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { type FailedAgain, failedAgainAfter } from "./queue-consumer.js";
+import {
+  deliveryMeasured,
+  QUEUE_DROP,
+  type QueueName,
+  queueDropCounted,
+} from "./queue-delivery.js";
 
 export const outsideTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -15,7 +21,7 @@ export const outsideTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 interface InProcessDelivery<R> {
-  readonly job: string;
+  readonly queue: QueueName;
   readonly consume: (deliveryCount: number) => Effect.Effect<unknown, unknown, R>;
   readonly delay: Duration.Duration;
   readonly until: number;
@@ -24,7 +30,7 @@ interface InProcessDelivery<R> {
 }
 
 export const deliveredInProcess = <R>({
-  job,
+  queue,
   consume,
   delay,
   until,
@@ -35,7 +41,7 @@ export const deliveredInProcess = <R>({
     yield* Effect.sleep(delay);
 
     for (let deliveryCount = 1; ; deliveryCount += 1) {
-      const failed = yield* consume(deliveryCount).pipe(
+      const failed = yield* deliveryMeasured(queue, deliveryCount, consume(deliveryCount)).pipe(
         Effect.as(false),
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
@@ -50,6 +56,8 @@ export const deliveredInProcess = <R>({
       if (!failed) return;
       yield* Effect.sleep(failedAgainAfter(again, deliveryCount));
 
-      if ((yield* Clock.currentTimeMillis) >= until) return;
+      if ((yield* Clock.currentTimeMillis) >= until) {
+        return yield* queueDropCounted(queue, QUEUE_DROP.EXPIRED);
+      }
     }
-  }).pipe(runAsSystem(job), outsideTransaction, Effect.forkDetach, Effect.asVoid);
+  }).pipe(runAsSystem(queue), outsideTransaction, Effect.forkDetach, Effect.asVoid);
