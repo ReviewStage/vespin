@@ -1,10 +1,13 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import { describe, expect, it } from "vitest";
+import { TURN_STATUS } from "@repo/wire";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { chipCardIds, managerRowPreview } from "./row-preview-facts.js";
 
 const MANAGER_FACTS = { name: "Release", readerId: "ada", shared: false, counts: [] } as const;
+
+const FACE = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
 
 const MANAGER: ListedAgent = {
   id: "manager",
@@ -42,11 +45,33 @@ describe("chipCardIds", () => {
 });
 
 describe("managerRowPreview", () => {
-  it("names who started it only where others share the workspace", () => {
-    const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-    expect(managerRowPreview(MANAGER, face, MANAGER_FACTS)).toMatchObject({ startedBy: undefined });
-    expect(managerRowPreview(MANAGER, face, { ...MANAGER_FACTS, shared: true })).toMatchObject({
+  it("words a usage limit's reset for the day the card is drawn", () => {
+    const resetsAt = new Date(2027, 0, 2, 15).getTime();
+
+    const held: ListedAgent = {
+      ...MANAGER,
+      status: AGENT_STATUS.RUNNING,
+      turn: { id: "turn", status: TURN_STATUS.PAUSED, queuedAt: 0, waitsUntil: resetsAt },
+    };
+
+    vi.useFakeTimers({ now: new Date(2027, 0, 1, 15) });
+    expect(managerRowPreview(held, FACE, MANAGER_FACTS)).toMatchObject({
+      held: expect.stringMatching(/Resets Sat/u),
+    });
+
+    vi.setSystemTime(new Date(2027, 0, 2, 9));
+    expect(managerRowPreview(held, FACE, MANAGER_FACTS)).toMatchObject({
+      held: expect.stringMatching(/Resets 3:00/u),
+    });
+  });
+
+  it("names who started it only where others share the workspace", () => {
+    expect(managerRowPreview(MANAGER, FACE, MANAGER_FACTS)).toMatchObject({ startedBy: undefined });
+    expect(managerRowPreview(MANAGER, FACE, { ...MANAGER_FACTS, shared: true })).toMatchObject({
       startedBy: { name: "Ada", you: true, at: 1 },
     });
   });
