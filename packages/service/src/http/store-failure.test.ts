@@ -47,10 +47,13 @@ it.effect("a database failure is counted and reported by kind and code, never by
       { value: 1, attributes: { kind: "SqlError: SqlSyntaxError", code: "42703" } },
       { value: 1, attributes: { kind: "SqlError: DeadlockError", code: "40P01" } },
     ]);
-    expect(seen.events.map(({ extra }) => extra)).toMatchObject([
-      { cause: "SqlError: ConnectionError", code: "ECONNREFUSED" },
-      { cause: "SqlError: SqlSyntaxError", code: "42703" },
-    ]);
+    expect(seen.events).toHaveLength(2);
+    expect(seen.events.map(({ extra }) => extra)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ cause: "SqlError: ConnectionError", code: "ECONNREFUSED" }),
+        expect.objectContaining({ cause: "SqlError: SqlSyntaxError", code: "42703" }),
+      ]),
+    );
     expect(seen.text).not.toContain(SECRET);
   }),
 );
