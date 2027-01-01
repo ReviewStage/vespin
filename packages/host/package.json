@@ -136,6 +136,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@sentry/core": "11.9.0",
     "@tanstack/react-db": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@types/node": "catalog:",
