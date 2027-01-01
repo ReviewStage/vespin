@@ -417,6 +417,25 @@ const deleteLine = SqlSchema.void({
     ),
 });
 
+const deleteLineOutright = (db: ScopedDatabase) =>
+  SqlSchema.void({
+    Request: Schema.Struct({ agentId: Schema.String, lineId: Schema.String }),
+    execute: ({ agentId, lineId }) =>
+      Database.use((raw) =>
+        raw
+          .delete(runnerLine)
+          .where(
+            and(
+              inArray(
+                runnerLine.agentId,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(runnerLine.lineId, lineId),
+            ),
+          ),
+      ),
+  });
+
 const writeAccepted = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -810,6 +829,16 @@ export function withdrawRunnerLine(
   lineId: string,
 ): RunnerLineEffect<void> {
   return deleteLine({ userId, agentId, lineId });
+}
+
+export function discardRunnerLine(
+  db: ScopedDatabase,
+  id: string,
+  lineId: string,
+): RunnerLineEffect<void> {
+  if (!isUuid(lineId)) return Effect.void;
+
+  return deleteLineOutright(db)({ agentId: id, lineId });
 }
 
 export function acceptRunnerLine(

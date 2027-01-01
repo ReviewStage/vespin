@@ -96,6 +96,7 @@ import {
 import { claimRuntimeSession } from "../recorded-session.js";
 import {
   acceptRunnerLine,
+  discardRunnerLine,
   queueRunnerLine,
   runnerLaunchOfferedAt,
   runnerLinesPast,
@@ -1096,6 +1097,7 @@ it.layer(getTestDB())(
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);
+          yield* discardRunnerLine(yield* memberDb(other.userId), owner.agentId, lineId);
           const sessionId = randomUUID();
           const target = { userId: owner.userId, conversationId: owner.conversationId };
           assert.equal(yield* claimRuntimeSession(target, sessionId, new Date(0)), true);
@@ -1128,6 +1130,11 @@ it.layer(getTestDB())(
 
           assert.ok(Option.isSome(yield* offeredTo(owner.userId)));
           assert.ok(Option.isNone(yield* offeredTo(other.userId)));
+
+          yield* acceptRunnerLine(owner.userId, owner.agentId, lineId);
+          assert.deepEqual(yield* unsentTo(owner.userId), []);
+          yield* discardRunnerLine(yield* memberDb(owner.userId), owner.agentId, lineId);
+          assert.deepEqual(yield* unsentTo(owner.userId), [lineId]);
         }),
       );
 
