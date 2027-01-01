@@ -9,8 +9,10 @@ import {
   AccountRefreshFailed,
   type AccountToken,
   accountBearer,
+  type CallCredential,
   sessionBearer,
 } from "@repo/features";
+import { AUTH_EVENT } from "@repo/features/auth-watch";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { Effect, Layer, Option } from "effect";
 import type { AccountSession, AccountSourceHost, AccountSourceSeam } from "./account-source.js";
@@ -101,6 +103,7 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     startCapabilities: host.startCapabilities,
     stopCapabilities: host.stopCapabilities,
     ...(renewalWindow === undefined ? undefined : { renewalWindow }),
+    watchAuth: host.watchAuth,
   });
 
   const readStoredAccount = (): Effect.Effect<StoredAccount | undefined> =>
@@ -126,7 +129,10 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     readAccountKey: () => Effect.map(readStoredAccount(), (account) => account?.email),
   };
 
-  const credential = accountBearer(token);
+  const credential: CallCredential = {
+    ...accountBearer(token),
+    watchRetry: (outcome) => host.watchAuth?.({ kind: AUTH_EVENT.RETRY, outcome }),
+  };
 
   const sessionCredential = oauthClient.sessionHandOff
     ? sessionBearer({
