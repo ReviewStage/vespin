@@ -4,6 +4,7 @@ import {
   type AppStateBridgeReads,
   type FollowedAppState,
   followAppStateOver,
+  selectAccountId,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { appStateStore } from "@repo/host/app-state-slices";
@@ -12,6 +13,7 @@ import { type TaskListCollections, taskListFollowing } from "@repo/host/task-lis
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { noteDelivered } from "../launch-phases.js";
 import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
+import { switches } from "../switch-watch.js";
 
 export { useAppState };
 
@@ -46,6 +48,7 @@ export function followAppStateInto(
       const held = appState.now();
       const accountMoved = held !== undefined && accountKeyOf(held) !== accountKeyOf(state);
 
+      switches.accountHeard(selectAccountId(state));
       appState.write(state);
 
       if (accountMoved) void client.resetQueries();

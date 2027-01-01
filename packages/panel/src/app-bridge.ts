@@ -11,6 +11,9 @@ import {
   type PushEvent,
   type PushName,
 } from "@repo/host/contract";
+import { actsTimedInto, IPC_LINK } from "@repo/host/ipc-metrics";
+import { callTimedLink } from "@repo/host/ipc-timing";
+import { syncTelemetry } from "./sync-telemetry.js";
 
 let installed: AppBridge | undefined;
 let installedActPort: ActPortClient | undefined;
@@ -35,6 +38,7 @@ export function installActPort(
 ): () => void {
   const link = new RPCLink<ActPortCallContext>({
     port,
+    ...callTimedLink(actsTimedInto(IPC_LINK.WINDOW_TO_HOST, syncTelemetry)),
     headers: ({ context }) => ({
       ...(context.trace === undefined ? undefined : sendTraceHeaders(context.trace)),
       ...(context.press === undefined ? undefined : { [ACT_PRESS_HEADER]: context.press }),

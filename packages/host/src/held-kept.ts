@@ -1,7 +1,21 @@
-import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
+import {
+  DELIVERY_PHASE,
+  deliveryTimed,
+  type Ephemeral,
+  ephemeral,
+  NOT_KEPT,
+  SyncTelemetry,
+} from "@repo/sync";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
+import {
+  HELD_READ_LEFT,
+  HELD_READ_OVER_ROOM_GONE,
+  type HeldSwept,
+  heldSweptOf,
+} from "./held-read-sweep.js";
 import { inTransaction, type LocalDatabaseConnection } from "./local-database.js";
+import { HELD_STORE, type StorageTelemetry } from "./storage-telemetry.js";
 
 interface HeldKeptName {
   readonly read: string;
@@ -85,30 +99,25 @@ const HELD_READ_AT =
 
 const HELD_READ_GONE = "DELETE FROM held_read WHERE read = ? AND key = ?";
 
-const HELD_READ_OVER_ROOM = `DELETE FROM held_read WHERE (read, key) IN (
-  SELECT read, key FROM (
-    SELECT read, key, SUM(size) OVER (ORDER BY at DESC, read, key) AS total FROM held_read
-  ) WHERE total > ?
-)`;
-
 function heldKeeps() {
   let unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
 
   return {
-    statements: (
+    written: (
       { read, version, key }: HeldKeptName,
       json: string,
       { entries, characters }: HeldKeptBound,
       at: number,
     ) => {
-      if (json.length > characters) return [{ sql: HELD_READ_GONE, params: [read, key] }];
+      if (json.length > characters)
+        return { sweeps: false, statements: [{ sql: HELD_READ_GONE, params: [read, key] }] };
 
       unswept += json.length;
       const sweeps = unswept > HELD_KEPT_CHARACTERS_A_SWEEP;
 
       if (sweeps) unswept = 0;
 
-      return [
+      const statements = [
         {
           sql: "INSERT OR REPLACE INTO held_read (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
           params: [read, key, version, at, json.length, json],
@@ -117,15 +126,9 @@ function heldKeeps() {
           sql: "DELETE FROM held_read WHERE read = ? AND key NOT IN (SELECT key FROM held_read WHERE read = ? ORDER BY at DESC LIMIT ?)",
           params: [read, read, entries],
         },
-        ...(sweeps
-          ? [
-              {
-                sql: HELD_READ_OVER_ROOM,
-                params: [HELD_KEPT_CHARACTERS_SWEPT_TO],
-              },
-            ]
-          : []),
       ];
+
+      return { sweeps, statements };
     },
     failed: () => {
       unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
@@ -144,7 +147,18 @@ function tried<A>(step: () => A, fallback: A): Effect.Effect<A> {
   );
 }
 
-export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStore {
+function localHeldSwept(connection: LocalDatabaseConnection): HeldSwept {
+  const started = performance.now();
+  const gone = connection.prepare(HELD_READ_OVER_ROOM_GONE).all(HELD_KEPT_CHARACTERS_SWEPT_TO);
+  const milliseconds = performance.now() - started;
+
+  return heldSweptOf(gone, connection.prepare(HELD_READ_LEFT).all(), milliseconds);
+}
+
+export function localHeldKept(
+  connection: LocalDatabaseConnection,
+  telemetry: StorageTelemetry,
+): HeldKeptStore {
   const keeps = heldKeeps();
 
   return {
@@ -169,16 +183,21 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
     kept: (name, json, bound) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         tried(() => {
-          const statements = keeps.statements(name, json, bound, at);
+          const { sweeps, statements } = keeps.written(name, json, bound, at);
+          let swept: HeldSwept | undefined;
 
           try {
             inTransaction(connection, () => {
               for (const { sql, params } of statements) connection.prepare(sql).run(...params);
+
+              if (sweeps) swept = localHeldSwept(connection);
             });
           } catch (cause) {
             keeps.failed();
             throw cause;
           }
+
+          if (swept !== undefined) telemetry.heldSwept(HELD_STORE.LOCAL, swept);
         }, undefined),
       ),
     forgotten: ({ read, key }) =>
@@ -199,17 +218,23 @@ function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
   );
 }
 
-export function accountHeldKept(sql: AccountSql): HeldKeptStore {
+export function accountHeldKept(sql: AccountSql, telemetry: StorageTelemetry): HeldKeptStore {
   const { readNow } = sql;
   const writing = new Set<HeldKeptPlace>();
   const keeps = heldKeeps();
 
-  const written = (place: HeldKeptPlace, statements: readonly SqlStatement[]) =>
+  const written = (place: HeldKeptPlace, statements: readonly SqlStatement[], sweeps = false) =>
     heldTried(async () => {
       writing.add(place);
 
       try {
         await sql.batch(statements);
+
+        if (sweeps)
+          telemetry.heldSwept(
+            HELD_STORE.ACCOUNT,
+            await sql.heldReadsSwept(HELD_KEPT_CHARACTERS_SWEPT_TO),
+          );
       } catch (cause) {
         keeps.failed();
         throw cause;
@@ -232,20 +257,28 @@ export function accountHeldKept(sql: AccountSql): HeldKeptStore {
 
       if (readNow === undefined) return queued;
 
-      const now = tried(() => {
-        const rows = isBeingWritten(name) ? undefined : readNow(HELD_READ_AT, params);
+      const now = Effect.flatMap(SyncTelemetry, (telemetry) =>
+        tried(() => {
+          const rows = isBeingWritten(name)
+            ? undefined
+            : deliveryTimed(telemetry, DELIVERY_PHASE.READ_NOW, () =>
+                readNow(HELD_READ_AT, params),
+              );
 
-        return rows === undefined ? undefined : { json: decodeKeptRows(rows)[0]?.json };
-      }, undefined);
+          return rows === undefined ? undefined : { json: decodeKeptRows(rows)[0]?.json };
+        }, undefined),
+      );
 
       return Effect.flatMap(now, (found) =>
         found === undefined ? queued : Effect.succeed(found.json),
       );
     },
     kept: (name, json, bound) =>
-      Effect.flatMap(Clock.currentTimeMillis, (at) =>
-        written({ read: name.read, key: name.key }, keeps.statements(name, json, bound, at)),
-      ),
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
+        const { sweeps, statements } = keeps.written(name, json, bound, at);
+
+        return written({ read: name.read, key: name.key }, statements, sweeps);
+      }),
     forgotten: ({ read, key }) =>
       written({ read, key }, [{ sql: HELD_READ_GONE, params: [read, key] }]),
   };

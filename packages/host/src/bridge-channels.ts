@@ -8,6 +8,7 @@ export const BRIDGE_CHANNEL = {
   reportOnline: { kind: "send", channel: "app:network-online" },
   grantDroppedFiles: { kind: "send", channel: "app:dropped-files-grant" },
   readDroppedFile: { kind: "invoke", channel: "app:dropped-file-read" },
+  reportInvoke: { kind: "send", channel: "app:invoke-timed" },
 } as const;
 
 export type BridgeMethod = keyof typeof BRIDGE_CHANNEL;
@@ -18,10 +19,21 @@ export type WindowLineMethod = {
     : never;
 }[BridgeMethod];
 
+export type InvokeChannel = Exclude<
+  Extract<(typeof BRIDGE_CHANNEL)[BridgeMethod], { readonly kind: "invoke" }>["channel"],
+  typeof WINDOW_LINE
+>;
+
+export interface InvokeAnswer<Answer> {
+  readonly answer: Answer;
+  readonly workMs: number;
+}
+
 export const PRELOAD_OWN_METHODS = [
   "reportOnline",
   "grantDroppedFiles",
   "readDroppedFile",
+  "reportInvoke",
 ] as const satisfies readonly BridgeMethod[];
 
 export interface WindowPortsMessage<Port, Source> {

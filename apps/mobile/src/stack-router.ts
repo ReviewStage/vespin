@@ -1,5 +1,6 @@
 import { Array as Arr, Predicate } from "effect";
 import type { NativeStackNavigatorProps, NavigationAction, NavigationState } from "expo-router";
+import { noteDroppedPush } from "./dropped-pushes.js";
 import { pickOf } from "./split-picks.js";
 
 const PUSH_ACTION = "PUSH";
@@ -84,6 +85,10 @@ function focusedChild(state: ShallowState | undefined): ShallowRoute | undefined
   if (state === undefined || state.routes.length === 0) return undefined;
 
   return state.routes[state.index ?? state.routes.length - 1];
+}
+
+function routeNamesOf(route: ShallowRoute | undefined): readonly string[] {
+  return route === undefined ? [] : [route.name, ...routeNamesOf(focusedChild(route.state))];
 }
 
 function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
@@ -198,6 +203,8 @@ export const deduplicatePushRouter: StackRouterOverride = (original) => ({
     }
 
     if (top !== undefined && isDuplicatePush(state, action)) {
+      noteDroppedPush(top.key, routeNamesOf(shallowRouteOf(top)));
+
       return { state, affectedRouteKey: top.key };
     }
 

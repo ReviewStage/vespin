@@ -1,10 +1,15 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import type { AccountProvider } from "@repo/credentials/snapshot";
-import type { ProductPushStep, ProductUpdateGateStep } from "@repo/features/analytics";
+import type {
+  ProductPushStep,
+  ProductSwitchOutcome,
+  ProductUpdateGateStep,
+} from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import {
   eventWithoutAccessTokens,
+  requestWithoutSecrets,
   transactionWithoutAccessTokens,
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
@@ -56,6 +61,7 @@ import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
+import type { DroppedPushCrumb } from "./dropped-pushes.js";
 import type { KeychainOperation } from "./host/keychain-step.js";
 import {
   LAUNCH_SENTRY_TEST,
@@ -70,12 +76,14 @@ import { useAppState } from "./host/use-app-state.js";
 import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
+import type { NetworkContext } from "./network-context.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
+import type { SwitchEnd } from "./switch-watch.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
 
@@ -84,6 +92,8 @@ type SentryBuild = typeof SentryBuildSchema.Type;
 const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
 
 const MEMORY_CONTEXT = "memory_footprint";
+
+const MOUNTED_SCREENS_CONTEXT = "mounted_screens";
 
 const MECHANISM = {
   SCREEN: { type: "auto.expo_router.error_boundary", handled: false },
@@ -133,6 +143,14 @@ const RESUME_ATTRIBUTE = {
 } as const;
 
 const SPAN_STATUS_CODE = { OK: 1, ERROR: 2 } as const;
+
+const SWITCH_OP = "ui.switch";
+
+const SWITCH_STATUS = {
+  ok: { code: SPAN_STATUS_CODE.OK },
+  canceled: { code: SPAN_STATUS_CODE.ERROR, message: "cancelled" },
+  failed: { code: SPAN_STATUS_CODE.ERROR, message: "internal_error" },
+} as const satisfies Record<ProductSwitchOutcome, Parameters<Span["setStatus"]>[0]>;
 
 const RESUME_STATUS = {
   [RESUME_OUTCOME.BACKGROUNDED]: SURFACE_OPEN_STATUS.CANCELED,
@@ -200,7 +218,8 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     enableNetworkBreadcrumbs: false,
     enableMetricKit: true,
     beforeBreadcrumb: (breadcrumb) => {
-      const kept = withoutAccessTokens(breadcrumb);
+      const request = requestWithoutSecrets(breadcrumb);
+      const kept = request && withoutAccessTokens(request);
 
       return kept && tapWithoutWords(kept);
     },
@@ -295,6 +314,10 @@ function shareCrashReports(shares: boolean): void {
   } else void close();
 }
 
+export function tagNetwork(context: NetworkContext): void {
+  sentry.tagNetwork(context);
+}
+
 const selectUsageData = (state: AppStateSnapshot) => selectAppSettingsView(state)?.usageData;
 
 export function useCrashReports(): void {
@@ -372,6 +395,20 @@ export function recordSurfaceOpen(
   span.end(endedAt / 1000);
 }
 
+export function recordSwitch({ startedAt, endedAt, properties }: SwitchEnd): void {
+  const span = startInactiveSpan({
+    name: `${properties.switch_kind}.switch`,
+    op: SWITCH_OP,
+    startTime: startedAt / 1000,
+    parentSpan: null,
+    forceTransaction: true,
+    attributes: { ...properties },
+  });
+
+  span.setStatus(SWITCH_STATUS[properties.switch_outcome]);
+  span.end(endedAt / 1000);
+}
+
 export function recordResume({
   startedAt,
   activeAt,
@@ -406,6 +443,10 @@ export function recordResume({
 
 export function keepFootprint(megabytes: number): void {
   setContext(MEMORY_CONTEXT, { phys_footprint_mb: Math.round(megabytes) });
+}
+
+export function keepMountedScreens(screens: number): void {
+  setContext(MOUNTED_SCREENS_CONTEXT, { screens, ...APP_BUILD });
 }
 
 export function withTapTraces(Root: ComponentType): ComponentType {
@@ -471,6 +512,10 @@ export function reportKeychainFailure(operation: KeychainOperation, code: string
 
 export function keepUpdateGateStep(step: ProductUpdateGateStep): void {
   addBreadcrumb({ category: "update_gate", level: "info", message: step });
+}
+
+export function keepDroppedPushCrumb(crumb: DroppedPushCrumb): void {
+  addBreadcrumb(crumb);
 }
 
 export function keepHostLine(message: string): void {

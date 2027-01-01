@@ -10,6 +10,7 @@ import {
 import {
   BRIDGE_CHANNEL,
   type BridgeMethod,
+  type InvokeChannel,
   type PRELOAD_OWN_METHODS,
   type WindowLineMethod,
 } from "./bridge-channels.js";
@@ -68,6 +69,8 @@ const droppedFileArgs = args<[file: string]>(
   (values) => values.length === 1 && Predicate.isString(values[0]) && values[0] !== "",
 );
 
+const isDuration = Schema.is(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)));
+
 const isRowsWanted = Schema.is(taskListRowsWantedSchema);
 
 const isAsk = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
@@ -103,6 +106,16 @@ export const BRIDGE = {
     ...BRIDGE_CHANNEL.readDroppedFile,
     args: droppedFileArgs,
     result: result<Uint8Array | undefined>(isDroppedFileBytes),
+  }),
+  reportInvoke: entry({
+    ...BRIDGE_CHANNEL.reportInvoke,
+    args: args<[channel: InvokeChannel, roundTripMs: number, workMs: number]>(
+      (v) =>
+        v.length === 3 &&
+        v[0] === BRIDGE_CHANNEL.readDroppedFile.channel &&
+        isDuration(v[1]) &&
+        isDuration(v[2]),
+    ),
   }),
 } as const;
 

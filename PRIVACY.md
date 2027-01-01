@@ -1,14 +1,13 @@
 # Privacy
 
-Effective date: December 31, 2026
+Effective date: January 1, 2027
 
 ## 1\. Introduction
 
 Stage Inc., a Delaware corporation ("we," "us," or "our"), operates the
 vespin.dev website, the Vespin Mac, web, and iOS apps, and the hosted service
 behind them (collectively, the "Service"). Vespin is a shared workspace for
-your team and its coding agents. This Privacy Policy explains how we collect,
-use, disclose, and safeguard your information when you use the Service.
+your team and its coding agents.
 
 By using the Service, you agree to the collection and use of information in
 accordance with this policy.
@@ -86,8 +85,9 @@ act with everything that sign-in can reach.
 
 ### Usage data and session replays
 
-The apps send counts of the features you use, under your account, never what
-you type, titles, file paths, or prompts. Session replays record app UI and
+The apps send counts of the features you use and basic device and network
+details (such as OS and connection type), under your account, never what you
+type, titles, file paths, or prompts. Session replays record app UI and
 navigation to diagnose bugs. Text you type, secrets, and your workspace content
 (tasks, messages, transcripts, code, terminal output, and connected tool data)
 are masked before a recording leaves your device. Replays go to PostHog under

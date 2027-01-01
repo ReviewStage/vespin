@@ -1,7 +1,6 @@
 import { PRODUCT_KEPT_OPENED, type ProductKeptOpened } from "@repo/features/analytics";
 import type { LocalDatabaseDriverSeam } from "@repo/host/local-database";
-
-const SIDECARS = ["", "-wal", "-shm"] as const;
+import { KEPT_FILE_SUFFIX } from "./kept-files.js";
 
 type ProtectUntilFirstUnlock = (paths: readonly string[]) => number;
 
@@ -12,7 +11,7 @@ type KeptOpenTold = (file: string) => (opened: ProductKeptOpened) => void;
 function placeOf(file: string): readonly string[] {
   const folder = file.slice(0, file.lastIndexOf("/"));
 
-  return [folder, ...SIDECARS.map((suffix) => `${file}${suffix}`)];
+  return [folder, ...Object.values(KEPT_FILE_SUFFIX).map((suffix) => `${file}${suffix}`)];
 }
 
 export function keptFilesProtected(
