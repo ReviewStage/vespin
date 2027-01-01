@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
+import { ATTACHMENT_REFUSAL_REASON } from "../attachment-bounds.js";
 import {
+  PRODUCT_ATTACHMENT_KIND,
   PRODUCT_CATCHUP_FALLBACK_REASON,
+  PRODUCT_COMPRESS_OUTCOME,
   PRODUCT_CONTROL,
   PRODUCT_EVENT,
   PRODUCT_EVENT_PROPERTY,
@@ -34,6 +37,7 @@ import {
   PRODUCT_SURFACE,
   PRODUCT_TASK_AFTER,
   PRODUCT_UPDATE_GATE_STEP,
+  productAttachmentSize,
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
@@ -49,6 +53,7 @@ import {
   productResumeCounted,
   productReturnHeld,
   productScreen,
+  productSessionCountBucket,
   productUptimeSeconds,
 } from "./product-events.js";
 
@@ -1108,4 +1113,55 @@ test("a mention picker pick carries only closed-set kind, source, and had_query,
       },
     }),
   ).toBeUndefined();
+});
+
+test("an attachment's events travel as enums and rungs, never a name, address, or token", () => {
+  const leaks = {
+    name: "passport.jpg",
+    uri: "file:///private/var/mobile/ImageManipulator/1.jpg",
+    upload: "https://storage.example.com/up?X-Amz-Signature=s3cr3t",
+  };
+
+  const build = { [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412" };
+
+  const events = [
+    {
+      name: PRODUCT_EVENT.ATTACHMENT_COMPRESS,
+      properties: {
+        compress_outcome: PRODUCT_COMPRESS_OUTCOME.DONE,
+        compress_ms: productDrawnMilliseconds(640),
+        size_bucket: productAttachmentSize(2_000_000),
+        ...build,
+      },
+    },
+    {
+      name: PRODUCT_EVENT.ATTACHMENT_UPLOAD,
+      properties: {
+        upload_outcome: PRODUCT_SEND_OUTCOME.NETWORK,
+        upload_ms: productLoadMilliseconds(10_412),
+        size_bucket: productAttachmentSize(8_000_000),
+        retry_count: productSessionCountBucket(1),
+        kind: PRODUCT_ATTACHMENT_KIND.IMAGE,
+        ...build,
+      },
+    },
+    ...Object.values(ATTACHMENT_REFUSAL_REASON).map((reason) => ({
+      name: PRODUCT_EVENT.ATTACHMENT_REFUSE,
+      properties: { refusal_reason: reason, ...build },
+    })),
+  ];
+
+  for (const { name, properties } of events) {
+    const event = { name, at: AT, properties };
+    assert.deepEqual(productEventFromWire(event), event);
+    assert.deepEqual(
+      productEventFromWire({ name, at: AT, properties: { ...properties, ...leaks } }),
+      event,
+    );
+
+    for (const property of Object.keys(properties)) {
+      const leaking = { ...properties, [property]: leaks.name };
+      assert.equal(productEventFromWire({ name, at: AT, properties: leaking }), undefined);
+    }
+  }
 });
