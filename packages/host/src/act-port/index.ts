@@ -1,6 +1,7 @@
 import { type ContractedRouter, onError, type Router } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/message-port";
-import { SentSendTrace, sendTraceOf } from "@repo/features/sentry-tracing";
+import { SENTRY_HOST_SPAN, SendSpans, sendTraceOf } from "@repo/features/sentry-tracing";
+import { SentSendTrace } from "@repo/sync/send-trace";
 import { Context, Predicate } from "effect";
 import {
   ACT_PRESS_HEADER,
@@ -127,16 +128,32 @@ export function actPortHandlerOf<Sender>(
       ? sameProcessHandling<ActPortContext<Sender>>()
       : undefined),
     interceptors: [
-      ({ next, request, context, ...options }) => {
+      async ({ next, request, context, ...options }) => {
         const trace = sendTraceOf(request.headers);
+        const startSpan = Context.get(context["effect/context"], SendSpans);
+        const span = trace === undefined ? undefined : startSpan(trace, SENTRY_HOST_SPAN.ACT);
         const press = request.headers[ACT_PRESS_HEADER];
 
         const services = context["effect/context"].pipe(
-          Context.add(SentSendTrace, trace),
+          Context.add(SentSendTrace, span?.trace ?? trace),
           Context.add(ActPress, Predicate.isString(press) ? press : undefined),
         );
 
-        return next({ ...options, request, context: { ...context, "effect/context": services } });
+        let failed = true;
+
+        try {
+          const answered = await next({
+            ...options,
+            request,
+            context: { ...context, "effect/context": services },
+          });
+
+          failed = false;
+
+          return answered;
+        } finally {
+          span?.end(failed);
+        }
       },
       async ({ next, procedure }) => {
         try {
