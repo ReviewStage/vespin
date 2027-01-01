@@ -2058,18 +2058,20 @@ extension PictureViewerController {
     settling?.stopAnimation(true)
     settling = nil
     guard !UIAccessibility.isReduceMotionEnabled else {
-      layComments(commenting ? 1 : 0)
+      restComments()
       commentsSettled()
       return
     }
     let spring = commentSpring(velocity: velocity)
-    spring.addAnimations {
-      if self.commenting { self.shown?.resetZoom() }
-      self.layComments(self.commenting ? 1 : 0)
-    }
+    spring.addAnimations { self.restComments() }
     spring.addCompletion { [weak self] _ in self?.commentsSettled() }
     settling = spring
     spring.startAnimation()
+  }
+
+  private func restComments() {
+    if commenting { shown?.resetZoom() }
+    layComments(commenting ? 1 : 0)
   }
 
   private func finishSettling() {

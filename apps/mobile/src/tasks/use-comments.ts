@@ -48,6 +48,7 @@ import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type ReactionOffering, useReactionOffers } from "../agents/use-reaction-offers.js";
 import type { PictureOf } from "../member-pictures.js";
+import { useInPlaceWhileMounted } from "../refusal-place.js";
 import { commentFile, FileGone, type ServiceFile, serviceFile } from "../service-file.js";
 import {
   type AttachedPictures,
@@ -426,15 +427,7 @@ function useCommentSend<Answer>({ post, refused }: CommentPost<Answer>): Comment
   const out = useRef(new Set<string>());
   const [note, setNote] = useState<string | undefined>(undefined);
   const pictures = useAttachedPictures(setNote);
-  const mounted = useRef(false);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const whileMounted = useInPlaceWhileMounted();
 
   return useMemo(() => {
     const send = (typed: string): boolean => {
@@ -463,14 +456,11 @@ function useCommentSend<Answer>({ post, refused }: CommentPost<Answer>): Comment
       write(() => post(key, kept, attachments), {
         refused,
         unanswered: COMMENT_NOTE.NOT_POSTED,
-        inPlace: (said) => {
-          if (!mounted.current) return false;
+        inPlace: whileMounted((said) => {
           setWords((now) => (now.trim() === "" ? kept : `${kept}\n\n${now}`));
           pictures.putBack(carried);
           setNote(said);
-
-          return true;
-        },
+        }),
         went: BUZZ.LIGHT,
       })
         .then((went) => {
@@ -489,7 +479,7 @@ function useCommentSend<Answer>({ post, refused }: CommentPost<Answer>): Comment
       send,
       note,
     };
-  }, [write, post, refused, words, note, pictures]);
+  }, [write, post, refused, words, note, pictures, whileMounted]);
 }
 
 function replyRefusal(answer: CommentActAnswer): string | undefined {

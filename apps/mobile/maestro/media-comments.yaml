@@ -64,6 +64,8 @@ onFlowComplete:
 - tapOn:
     id: "comment-thread-back"
 - assertVisible: "Show resolved comments"
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-back
 - tapOn: "Show resolved comments"
 - assertVisible: "1 reply"
 - tapOn: "Show open comments"
@@ -122,8 +124,8 @@ onFlowComplete:
 - waitForAnimationToEnd
 - takeScreenshot: media-comments-sent
 - swipe:
-    start: "50%,28%"
-    end: "50%,90%"
+    start: "50%,55%"
+    end: "50%,95%"
 - extendedWaitUntil:
     visible:
       id: "picture-viewer-comments"

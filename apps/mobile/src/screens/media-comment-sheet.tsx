@@ -1,13 +1,5 @@
-import {
-  COMMENT_ACT,
-  COMMENT_ACT_WORDS,
-  commentActs,
-  threadComments,
-} from "@repo/features/description-comment-model";
-import type {
-  DescriptionCommentEntry,
-  DescriptionCommentThread,
-} from "@repo/features/description-comment-wire";
+import { threadComments } from "@repo/features/description-comment-model";
+import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { descriptionCommentsQuery, useHeld, useLiveRead } from "@repo/host/react";
@@ -106,7 +98,7 @@ function useCommentAgents(
   return useMemo(() => commentAgents(agents.map((agent) => ({ agent }))), [agents]);
 }
 
-function useComposerAsk(opening: SheetOpening, empty: boolean | undefined): number {
+function useComposerAsk(opening: SheetOpening, empty: boolean | undefined) {
   const [ask, setAsk] = useState(0);
   const [answered, setAnswered] = useState(opening.open ? opening.times - 1 : opening.times);
 
@@ -116,7 +108,7 @@ function useComposerAsk(opening: SheetOpening, empty: boolean | undefined): numb
     if (opening.open && empty === true) setAsk(ask + 1);
   }
 
-  return ask;
+  return { focusAsk: ask, dropAsk: () => setAsk(0) };
 }
 
 interface SheetPart {
@@ -153,18 +145,18 @@ function MediaThreads({
   repository,
   onOpenLink,
   comments,
-  opening,
+  focusAsk,
   onOpenThread,
 }: SheetPart & {
   readonly comments: HeldRead<readonly DescriptionCommentThread[]>;
-  readonly opening: SheetOpening;
+  readonly focusAsk: number;
   readonly onOpenThread: (threadId: string) => void;
 }) {
   const known = heldValue(comments);
   const threads = known ?? NO_THREADS;
   const [resolvedAsked, setResolvedAsked] = useState(false);
 
-  const { open, resolved, listed, showsResolved } = useMemo(
+  const { resolved, listed, showsResolved } = useMemo(
     () => listedThreads(threads, resolvedAsked),
     [threads, resolvedAsked],
   );
@@ -185,10 +177,9 @@ function MediaThreads({
   const reacting = useCommentReactions(undefined, listed, readerId);
   const settle = useCommentSettle(undefined);
   const settles = comments.standing !== HELD_STANDING.KEPT;
-  const focusAsk = useComposerAsk(opening, known === undefined ? undefined : open.length === 0);
 
   const messages = listed.flatMap((thread): readonly ThreadMessage[] => {
-    const menuOf = (entry: DescriptionCommentEntry) => [
+    const menuOf = () => [
       ...(settles
         ? [
             [
@@ -197,18 +188,6 @@ function MediaThreads({
                 symbol: threadOpen(thread) ? GLYPH.RESOLVED : GLYPH.RESTORE,
                 tone: ROW_ACTION_TONE.NEUTRAL,
                 onPress: () => settle(thread),
-              },
-            ],
-          ]
-        : []),
-      ...(commentActs(thread, entry, readerId).includes(COMMENT_ACT.EDIT)
-        ? [
-            [
-              {
-                label: COMMENT_ACT_WORDS[COMMENT_ACT.EDIT],
-                symbol: GLYPH.EDIT,
-                tone: ROW_ACTION_TONE.NEUTRAL,
-                onPress: () => onOpenThread(thread.id),
               },
             ],
           ]
@@ -334,13 +313,28 @@ function MediaComments({
   readonly onOpenLink: (address: string) => void;
 }) {
   const [threadId, setThreadId] = useState<string | undefined>(undefined);
-  const threads = heldValue(comments) ?? NO_THREADS;
+  const known = heldValue(comments);
+  const threads = known ?? NO_THREADS;
   const thread = threads.find((each) => each.id === threadId);
+
+  const { focusAsk, dropAsk } = useComposerAsk(
+    opening,
+    known === undefined ? undefined : thread === undefined && !known.some(threadOpen),
+  );
+
   const agents = useCommentAgents(threads);
   const part = { media, agents, repository: null, onOpenLink } as const;
 
   return thread === undefined ? (
-    <MediaThreads {...part} comments={comments} opening={opening} onOpenThread={setThreadId} />
+    <MediaThreads
+      {...part}
+      comments={comments}
+      focusAsk={focusAsk}
+      onOpenThread={(opened) => {
+        dropAsk();
+        setThreadId(opened);
+      }}
+    />
   ) : (
     <MediaThread
       key={thread.id}
