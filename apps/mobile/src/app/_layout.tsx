@@ -5,6 +5,7 @@ import {
   ChipMarkProvider,
   ChipNamesProvider,
   EmojiTonesProvider,
+  FocusHeardContext,
   KeepingProvider,
   KeyHeardContext,
   LinkedMessagesProvider,
@@ -26,7 +27,7 @@ import { FocusRemoval } from "../focus-removal.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { InboxFeedProvider } from "../inbox/use-inbox-feed.js";
-import { noteKey } from "../input-lag.js";
+import { noteFieldFocus, noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
@@ -206,15 +207,17 @@ function KeptScreens() {
               <RowPickContext value={notePick}>
                 <PlaybackToldContext value={usePlaybackTold()}>
                   <KeyHeardContext value={noteKey}>
-                    <EmojiTones>
-                      <MentionSourceProvider>
-                        <AgentListProvider>
-                          <InboxFeedProvider>
-                            <AppFrame />
-                          </InboxFeedProvider>
-                        </AgentListProvider>
-                      </MentionSourceProvider>
-                    </EmojiTones>
+                    <FocusHeardContext value={noteFieldFocus}>
+                      <EmojiTones>
+                        <MentionSourceProvider>
+                          <AgentListProvider>
+                            <InboxFeedProvider>
+                              <AppFrame />
+                            </InboxFeedProvider>
+                          </AgentListProvider>
+                        </MentionSourceProvider>
+                      </EmojiTones>
+                    </FocusHeardContext>
                   </KeyHeardContext>
                 </PlaybackToldContext>
               </RowPickContext>

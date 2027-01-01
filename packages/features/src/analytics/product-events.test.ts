@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { expect, test } from "vitest";
 import { ATTACHMENT_REFUSAL_REASON } from "../attachment-bounds.js";
+import { FORCED_SIGN_OUT_REASON } from "../auth-watch.js";
 import {
   PRODUCT_ATTACHMENT_KIND,
   PRODUCT_CATCHUP_FALLBACK_REASON,
@@ -21,6 +22,8 @@ import {
   PRODUCT_LOAD_WINDOW,
   PRODUCT_MENTION_KIND,
   PRODUCT_MENTION_SOURCE,
+  PRODUCT_NETWORK_TRANSITION,
+  PRODUCT_NETWORK_TYPE,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
   PRODUCT_PAGE_VERSION,
@@ -43,6 +46,8 @@ import {
   PRODUCT_SWITCH_KIND,
   PRODUCT_SWITCH_OUTCOME,
   PRODUCT_TASK_AFTER,
+  PRODUCT_TRANSITION_KIND,
+  PRODUCT_TRANSITION_OUTCOME,
   PRODUCT_UPDATE_GATE_STEP,
   productAttachmentSize,
   productDrawnMilliseconds,
@@ -537,6 +542,37 @@ test("a token renewal travels its outcome and its time on a rung, never raw and 
     );
 });
 
+test("a forced sign-out travels only its listed reason, never a token, email, id, or error", () => {
+  const signedOut = {
+    name: PRODUCT_EVENT.ACCOUNT_FORCED_SIGN_OUT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON]: FORCED_SIGN_OUT_REASON.SESSION_ENDED,
+    },
+  };
+
+  const naming = {
+    access_token: "secret",
+    cookie: "session=secret",
+    email: "dana@example.com",
+    accountId: "user-1",
+    workspaceId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    error: "invalid_grant: secret",
+  };
+
+  assert.deepEqual(
+    productEventFromWire({ ...signedOut, properties: { ...signedOut.properties, ...naming } }),
+    signedOut,
+  );
+  assert.equal(
+    productEventFromWire({
+      ...signedOut,
+      properties: { [PRODUCT_EVENT_PROPERTY.FORCED_SIGN_OUT_REASON]: naming.error },
+    }),
+    undefined,
+  );
+});
+
 test("a held client switch travels only a rung of how many writes were queued", () => {
   const held = {
     name: PRODUCT_EVENT.CLIENT_SWITCH_HELD,
@@ -583,6 +619,49 @@ test("a switch travels its closed kind, outcome, duration rung, and build, never
   ]) {
     assert.equal(
       productEventFromWire({ ...ended, properties: { ...ended.properties, ...refused } }),
+      undefined,
+    );
+  }
+});
+
+test("a network transition travels its closed kind, types, rungs, and build, never a network's name, address, or carrier", () => {
+  const online = {
+    name: PRODUCT_EVENT.NETWORK_TRANSITION,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION]: PRODUCT_NETWORK_TRANSITION.ONLINE,
+      [PRODUCT_EVENT_PROPERTY.NETWORK_FROM]: PRODUCT_NETWORK_TYPE.NONE,
+      [PRODUCT_EVENT_PROPERTY.NETWORK_TO]: PRODUCT_NETWORK_TYPE.WIFI,
+      [PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS]: 60,
+      [PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS]: 2000,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "80",
+    },
+  };
+
+  const naming = {
+    ssid: "Home Network",
+    bssid: "aa:bb:cc:dd:ee:ff",
+    ipAddress: "192.0.2.14",
+    subnet: "255.255.255.0",
+    carrier: "Example Mobile",
+    url: "wss://relay.test/live",
+  };
+
+  assert.deepEqual(productEventFromWire(online), online);
+  assert.deepEqual(
+    productEventFromWire({ ...online, properties: { ...online.properties, ...naming } }),
+    online,
+  );
+
+  for (const refused of [
+    { [PRODUCT_EVENT_PROPERTY.NETWORK_TRANSITION]: "flap" },
+    { [PRODUCT_EVENT_PROPERTY.NETWORK_FROM]: naming.carrier },
+    { [PRODUCT_EVENT_PROPERTY.NETWORK_TO]: naming.ssid },
+    { [PRODUCT_EVENT_PROPERTY.OFFLINE_SECONDS]: 72.4 },
+    { [PRODUCT_EVENT_PROPERTY.ONLINE_RECONNECT_MS]: 2312.5 },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...online, properties: { ...online.properties, ...refused } }),
       undefined,
     );
   }
@@ -667,6 +746,51 @@ test("a failed panel, a lost host, and a stuck panel travel as a surface, a reco
   ] as const) {
     assert.equal(
       productEventFromWire({ ...event, properties: { ...event.properties, [property]: raw } }),
+      undefined,
+    );
+  }
+});
+
+test("a retried failure and a shown one travel only their listed words, screen template and build", () => {
+  const context = {
+    [PRODUCT_EVENT_PROPERTY.SCREEN]: "/tasks/[id]",
+    [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+  };
+
+  const boundary = { [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.HOST, ...context };
+
+  const shown = {
+    [PRODUCT_EVENT_PROPERTY.FAILURE_SURFACE]: "act",
+    [PRODUCT_EVENT_PROPERTY.FAILURE_KIND]: "unexpected",
+    [PRODUCT_EVENT_PROPERTY.FAILURE_CODE]: "network",
+    ...context,
+  };
+
+  const personal = { message: "Cannot read https://example.com/acme?token=abc", stack: "at acme" };
+
+  for (const [name, properties] of [
+    [PRODUCT_EVENT.APP_ERROR_BOUNDARY, { ...boundary, recovered: false }],
+    [PRODUCT_EVENT.APP_ERROR_RETRY, { ...boundary, recovered: true }],
+    [PRODUCT_EVENT.FAILURE_SHOWN, shown],
+  ] as const) {
+    assert.deepEqual(
+      productEventFromWire({ name, at: AT, properties: { ...properties, ...personal } }),
+      { name, at: AT, properties },
+    );
+  }
+
+  for (const property of [
+    PRODUCT_EVENT_PROPERTY.FAILURE_SURFACE,
+    PRODUCT_EVENT_PROPERTY.FAILURE_KIND,
+    PRODUCT_EVENT_PROPERTY.FAILURE_CODE,
+    PRODUCT_EVENT_PROPERTY.SCREEN,
+  ]) {
+    assert.equal(
+      productEventFromWire({
+        name: PRODUCT_EVENT.FAILURE_SHOWN,
+        at: AT,
+        properties: { ...shown, [property]: personal.message },
+      }),
       undefined,
     );
   }
@@ -1018,6 +1142,37 @@ test("a tap's lag, its paint, and a menu say where by route template and control
   }
 
   assert.equal(productScreen("/"), "/");
+});
+
+test("a keyboard's open travels its wait on a rung with its composer and route template, never the raw time or an id", () => {
+  const known = {
+    [PRODUCT_EVENT_PROPERTY.KEYBOARD_MS]: 300,
+    [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.AGENT,
+    [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]",
+    [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.AGENT,
+    [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+    [PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID]: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: 7200,
+  };
+
+  const opened = (properties: Readonly<Record<string, string | number>>) => ({
+    name: PRODUCT_EVENT.KEYBOARD_SHOWN,
+    at: AT,
+    properties,
+  });
+
+  const least = opened({ [PRODUCT_EVENT_PROPERTY.KEYBOARD_MS]: 300 });
+
+  assert.deepEqual(productEventFromWire(opened({ ...known, words: "ship it" })), opened(known));
+  assert.deepEqual(productEventFromWire(least), least);
+
+  for (const changed of [
+    { [PRODUCT_EVENT_PROPERTY.KEYBOARD_MS]: 312 },
+    { [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: "Reply to Ada" },
+    { [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/4b1c6f0e-2f0a" },
+  ]) {
+    assert.equal(productEventFromWire(opened({ ...known, ...changed })), undefined);
+  }
 });
 
 test("a page's open travels its waits on rungs with its kind and order, never which page or the raw time", () => {
@@ -1497,4 +1652,44 @@ test("a notification's open travels as enums and a rung, and an older build's st
     productEventFromWire({ name: PRODUCT_EVENT.PUSH_OPEN, at: AT, properties: raw }),
     undefined,
   );
+});
+
+test("a screen's transition travels as enums, a rung, and a route template, never an id, title, or address", () => {
+  const ended = {
+    name: PRODUCT_EVENT.SCREEN_TRANSITION,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.TRANSITION_KIND]: PRODUCT_TRANSITION_KIND.BACK,
+      [PRODUCT_EVENT_PROPERTY.TRANSITION_OUTCOME]: PRODUCT_TRANSITION_OUTCOME.CANCELED,
+      [PRODUCT_EVENT_PROPERTY.TRANSITION_MS]: 400,
+      [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]/thread/[root]",
+      [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.THREAD,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+    },
+  };
+
+  const leaks = {
+    title: "Ship the payroll fix?",
+    agentId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
+    params: { message: "Yes, ship it" },
+  };
+
+  assert.deepEqual(productEventFromWire(ended), ended);
+  assert.deepEqual(
+    productEventFromWire({ ...ended, properties: { ...ended.properties, ...leaks } }),
+    ended,
+  );
+
+  for (const refused of [
+    { [PRODUCT_EVENT_PROPERTY.TRANSITION_KIND]: leaks.title },
+    { [PRODUCT_EVENT_PROPERTY.TRANSITION_OUTCOME]: leaks.title },
+    { [PRODUCT_EVENT_PROPERTY.TRANSITION_MS]: 412 },
+    { [PRODUCT_EVENT_PROPERTY.SCREEN]: `/agents/${leaks.agentId}` },
+    { [PRODUCT_EVENT_PROPERTY.SCREEN]: "/agents/[id]?message=secret" },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...ended, properties: { ...ended.properties, ...refused } }),
+      undefined,
+    );
+  }
 });

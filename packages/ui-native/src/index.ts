@@ -366,7 +366,7 @@ export {
 
 export { keptItems, keptMembers, useKept } from "./kept.js";
 
-export { type KeyField, KeyHeardContext } from "./key-heard.js";
+export { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 

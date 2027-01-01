@@ -103,8 +103,8 @@ device details, and your IP address, and name your account by its id only.
 
 ### Feedback and setup answers
 
-If you send feedback or answer the optional setup questions, we keep what you
-write. Setup answers are shared with our team without your name or email.
+We keep what you write in feedback and optional setup answers. Both reach our
+team through PostHog and Slack; only feedback may carry your name and email.
 
 ### Notifications
 

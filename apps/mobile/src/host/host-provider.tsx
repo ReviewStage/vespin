@@ -26,6 +26,7 @@ import {
 import { AppState } from "react-native";
 import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
+import { failureCounts } from "../failure-reports.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -252,6 +253,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(followNetworkContext, []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
+  const [startCounts] = useState(failureCounts.hostStarts);
   useEffect(() => {
     let live = true;
     let started: StandingMobileHost | undefined;
@@ -269,7 +271,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         shown: () => {
           reportHostFailure(cause);
 
-          if (live) setStanding({ failed: true });
+          if (!live) return;
+          startCounts.failed();
+          setStanding({ failed: true });
         },
         retried: () => {
           if (live) setAttempt((count) => count + 1);
@@ -288,9 +292,14 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
 
-        host.opened.catch((cause: unknown) => {
-          if (live) failed("The account's concerns could not open.", cause);
-        });
+        host.opened.then(
+          () => {
+            if (live) startCounts.opened();
+          },
+          (cause: unknown) => {
+            if (live) failed("The account's concerns could not open.", cause);
+          },
+        );
 
         const client = appQueryClient();
         const following = followAppStateInto(host.bridge, client);
@@ -337,7 +346,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       stopFollowing?.();
       void started?.close();
     };
-  }, [attempt]);
+  }, [attempt, startCounts]);
   useEffect(() => {
     if (standing === undefined) return undefined;
 
@@ -349,7 +358,14 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   if (standing === undefined) return null;
 
   if ("failed" in standing) {
-    return <HostFailedScreen onRetry={() => setAttempt((count) => count + 1)} />;
+    return (
+      <HostFailedScreen
+        onRetry={() => {
+          startCounts.retried();
+          setAttempt((count) => count + 1);
+        }}
+      />
+    );
   }
 
   return (

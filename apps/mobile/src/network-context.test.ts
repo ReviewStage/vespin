@@ -9,6 +9,7 @@ import type {
 } from "@react-native-community/netinfo";
 import { expect, it } from "vitest";
 import { networkContext, networkTags, onNetworkContextChanged } from "./network-context.js";
+import { networkTransitions } from "./network-transitions.js";
 
 // SAFETY: these are the strings of NetInfo's own enum, whose entry point needs the native module.
 const TYPE = {
@@ -158,4 +159,24 @@ it("tells a context once, however often the state repeats or a detail it leaves 
   tell(WIFI);
 
   expect(told).toEqual(["wifi", "cellular", "wifi"]);
+});
+
+it("counts and keeps a transition with no SSID, address, or carrier", () => {
+  const sent: object[] = [];
+
+  const transitions = networkTransitions({
+    keep: (crumb) => sent.push(crumb),
+    capture: (event) => sent.push(event),
+    build: undefined,
+  });
+
+  for (const state of [WIFI, cellular("5g"), OFFLINE, WIFI]) {
+    transitions.moved(networkContext(state));
+  }
+
+  transitions.reconnected();
+
+  expect(sent).toHaveLength(7);
+
+  for (const word of Object.values(IDENTIFYING)) expect(JSON.stringify(sent)).not.toContain(word);
 });
