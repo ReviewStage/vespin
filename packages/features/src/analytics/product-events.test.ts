@@ -18,9 +18,12 @@ import {
   PRODUCT_PALETTE_FILTER,
   PRODUCT_PALETTE_KIND,
   PRODUCT_PICTURE_BYTES,
+  PRODUCT_PICTURE_CACHE,
   PRODUCT_PICTURE_FROM,
   PRODUCT_PICTURE_KIND,
   PRODUCT_REPLY_KIND,
+  PRODUCT_SEND_KIND,
+  PRODUCT_SEND_OUTCOME,
   PRODUCT_SETTING_VALUE,
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
@@ -529,6 +532,40 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
   );
 });
 
+test("a send's result travels as its kind, outcome, and rung, never its words, ids, or error", () => {
+  const sent = (changed: Readonly<Record<string, string | number>> = {}) => ({
+    name: PRODUCT_EVENT.SEND_RESULT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.SEND_KIND]: PRODUCT_SEND_KIND.THREAD_POST,
+      [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: PRODUCT_SEND_OUTCOME.TIMEOUT,
+      [PRODUCT_EVENT_PROPERTY.SEND_MS]: productLoadMilliseconds(10_412),
+      ...changed,
+    },
+  });
+
+  for (const kind of ["agent_message", "thread_post", "inbox_answer"]) {
+    for (const outcome of ["ok", "network", "timeout", "refused", "offline_queued"]) {
+      const event = sent({ send_kind: kind, send_outcome: outcome });
+      assert.deepEqual(productEventFromWire(event), event);
+    }
+  }
+
+  assert.equal(sent().properties.send_ms, 10_000);
+  assert.deepEqual(
+    productEventFromWire(sent({ text: "ship it", error: "ECONNRESET", agent_id: "4b1c6f0e" })),
+    sent(),
+  );
+
+  for (const changed of [
+    { send_kind: "ship it" },
+    { send_outcome: "ECONNRESET at api.acme.com" },
+    { send_ms: 10_412 },
+  ]) {
+    assert.equal(productEventFromWire(sent(changed)), undefined);
+  }
+});
+
 test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
   assert.equal(productLagMilliseconds(3), 0);
   assert.equal(productLagMilliseconds(37), 33);
@@ -787,6 +824,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.READ_MS]: 900,
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
+        [PRODUCT_EVENT_PROPERTY.PICTURE_CACHE]: PRODUCT_PICTURE_CACHE.MEMORY,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
         [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
         [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,
@@ -800,6 +838,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.READ_MS]: 900,
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
+        [PRODUCT_EVENT_PROPERTY.PICTURE_CACHE]: PRODUCT_PICTURE_CACHE.MEMORY,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
         [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
         [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,

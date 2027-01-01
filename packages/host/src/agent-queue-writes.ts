@@ -31,6 +31,7 @@ import {
   type EntityPool,
   ephemeral,
   NOT_KEPT,
+  type QueuedWriteName,
   type Refused,
   type RowKind,
   type WriteDeclaration,
@@ -93,7 +94,7 @@ type QueuedWrite = QueueWrite & {
   readonly steered?: SendingMessage;
 };
 
-const AGENT_MESSAGE_QUEUED_WRITE = "agents.message";
+const AGENT_MESSAGE_QUEUED_WRITE = "agents.message" satisfies QueuedWriteName;
 
 const messageWriteSchema = Schema.Struct({
   params: agentMessageParamsSchema,
@@ -647,7 +648,7 @@ export function agentQueues(
             ? queueChanged((queue) => queuedWith(queue, input))
             : (outbox) => ({ ...outbox, sending: sendingWith(outbox.sending, sendingOf(input)) }),
         }),
-        send: (input, { waited }) =>
+        send: (input, { waited, resending }) =>
           Effect.gen(function* () {
             const {
               params: {
@@ -707,6 +708,8 @@ export function agentQueues(
             const answer = waited
               ? yield* sends.message(agentId, request)
               : yield* sentUntilAnswered(sends.message(agentId, request), {
+                  write: AGENT_MESSAGE_QUEUED_WRITE,
+                  resending,
                   still: () => sender === accountId(),
                   waiting: (unanswered) =>
                     refusedChanged(

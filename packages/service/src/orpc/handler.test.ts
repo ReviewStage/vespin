@@ -47,8 +47,9 @@ import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { type HostedContext, heldReadMiddleware } from "./base.js";
-import { hostedFetch } from "./handler.js";
+import { type HostedRouter, hostedFetch } from "./handler.js";
 
 const ORIGIN = "https://app.test";
 const WHEN_PATH = "/api/test/{id}/when";
@@ -436,6 +437,93 @@ it.effect(
         text: "",
       });
       expect(reported).toEqual([DEFECT]);
+    }),
+);
+
+it.effect(
+  "a request refused before its procedure is counted and logged by status, reason, and route template alone, and one that reaches it is not",
+  () =>
+    Effect.gen(function* () {
+      const statuses: number[] = [];
+
+      const sent = yield* sentTelemetry(
+        Effect.gen(function* () {
+          // SAFETY: the test procedures yield no service, so the test's own context stands in for the web runtime's.
+          const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
+
+          const ask = (router: HostedRouter, path: string, init: RequestInit = {}, api?: string) =>
+            Effect.promise(async () => {
+              const headers = new Headers(init.headers);
+              headers.set("cookie", "session=cookie-secret");
+              headers.set("origin", "https://origin-secret.test");
+              headers.set("content-type", "application/json");
+
+              if (api !== undefined) {
+                headers.set(CLIENT_HEADER.CLIENT, "ios/0.1.0");
+                headers.set(CLIENT_HEADER.API_VERSION, api);
+              }
+
+              const request = new Request(new URL(`${path}?token=query-secret`, ORIGIN), {
+                ...init,
+                headers,
+              });
+
+              const answer = await hostedFetch(router, () => Effect.succeedNone)(request, services);
+              statuses.push(answer.status);
+            });
+
+          const current = String(HOSTED_API_VERSION);
+          const post = (body: string) => ({ method: HTTP_METHOD.POST, body });
+          const chunks = new Blob(["x".repeat(CAP * 2)]).stream();
+
+          // SAFETY: a streamed request body is sent half-duplex, which the DOM's RequestInit does not name.
+          const streamed = {
+            method: HTTP_METHOD.POST,
+            body: chunks,
+            duplex: "half",
+          } as RequestInit;
+
+          yield* ask(testRouter, "/api/test/id-secret/when");
+          yield* ask(testRouter, "/api/test/id-secret/when", {}, "30");
+          yield* ask(testRouter, "/api/path-secret", {}, "30");
+          yield* ask(queuedRouter, "/api/tasks/id-secret/agents", post("{}"), "26");
+          yield* ask(testRouter, "/api/test/id-secret/when", post("{}"), current);
+          yield* ask(testRouter, "/api/path-secret", {}, current);
+          yield* ask(
+            testRouter,
+            CAPPED_PATH,
+            { ...post("{}"), headers: { "content-length": String(CAP + 1) } },
+            current,
+          );
+          yield* ask(testRouter, CAPPED_PATH, streamed, current);
+          yield* ask(testRouter, CAPPED_PATH, post("{body-secret"), current);
+          yield* ask(testRouter, CAPPED_PATH, post('{"name":1}'), current);
+          yield* ask(testRouter, CAPPED_PATH, post('{"name":"kept"}'), current);
+        }),
+      );
+
+      const refusals = [
+        { status: 426, reason: "upgrade_required", path: WHEN_PATH },
+        { status: 426, reason: "upgrade_required", path: WHEN_PATH },
+        { status: 426, reason: "upgrade_required", path: "other" },
+        { status: 503, reason: "queued_write", path: "/api/tasks/{id}/agents" },
+        { status: 405, reason: "method_not_allowed", path: WHEN_PATH },
+        { status: 404, reason: "not_found", path: "other" },
+        { status: 413, reason: "body_too_large", path: CAPPED_PATH },
+        { status: 413, reason: "body_too_large", path: CAPPED_PATH },
+        { status: 400, reason: "undecodable_body", path: CAPPED_PATH },
+      ];
+
+      assert.deepEqual(statuses, [...refusals.map(({ status }) => status), 400, 200]);
+      assert.deepEqual(
+        sent.warnings,
+        refusals.map((refusal) => ({ message: "a request was refused early", ...refusal })),
+      );
+      assert.deepEqual(
+        sent.metrics("app.http.early_refusals").map(({ attributes }) => attributes),
+        refusals.map(({ status, reason }) => ({ status, reason })),
+      );
+      assert.doesNotMatch(JSON.stringify(sent), /secret/);
     }),
 );
 

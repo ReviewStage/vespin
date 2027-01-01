@@ -19,6 +19,7 @@ import { sentryReportingEnabled } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
+import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import {
   addBreadcrumb,
   addIntegration,
@@ -34,6 +35,7 @@ import {
   getRootSpan,
   init,
   logger,
+  metrics,
   nativeCrash,
   type ReactNativeClient,
   reactNativeTracingIntegration,
@@ -46,11 +48,12 @@ import {
   withTouchEventBoundary,
 } from "@sentry/react-native";
 
-import { type Layer, Option, Schema } from "effect";
+import { Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
+import type { KeychainOperation } from "./host/keychain-step.js";
 import {
   LAUNCH_SENTRY_TEST,
   launchFixtureProfile,
@@ -86,6 +89,7 @@ const MECHANISM = {
   SQLITE: { type: "auto.ios.sqlite", handled: true },
   REPLAY: { type: "auto.ios.session_replay", handled: true },
   PUSH: { type: "auto.ios.push_device", handled: true },
+  KEYCHAIN: { type: "auto.ios.keychain", handled: true },
 } as const;
 
 export const SIGN_IN_END = { CLOSED: "closed" } as const;
@@ -168,6 +172,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     environment: environmentOf(build),
     ...releaseOptions(),
     enableNetworkBreadcrumbs: false,
+    enableMetricKit: true,
     beforeBreadcrumb: (breadcrumb) => {
       const kept = withoutAccessTokens(breadcrumb);
 
@@ -245,7 +250,8 @@ function startCrashReports(): void {
   init(sentryOptions(standing, true));
 
   if (OTA_UPDATE_ID !== undefined) setTag(OTA_UPDATE_TAG, OTA_UPDATE_ID);
-  else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
+
+  if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
 
   if (standing && AppState.currentState !== "background") extendAppStart();
 
@@ -382,6 +388,21 @@ export function reportPushFailure(
   });
 }
 
+export function reportKeychainFailure(operation: KeychainOperation, code: string): void {
+  captureException(new Error(`The Keychain ${operation} failed: ${code}`), {
+    mechanism: MECHANISM.KEYCHAIN,
+    captureContext: {
+      level: "error",
+      fingerprint: ["ios.keychain", operation, code],
+      tags: {
+        keychain_operation: operation,
+        keychain_failure: code,
+        app_state: AppState.currentState,
+      },
+    },
+  });
+}
+
 export function keepHostLine(message: string): void {
   addBreadcrumb({ category: "host", level: "warning", message });
 
@@ -403,6 +424,14 @@ export function keepRelayStep({ step, expected, data }: RelayStep): void {
     level: expected ? "info" : "warning",
     message: step,
     data: { ...data, app_state: AppState.currentState },
+  });
+}
+
+export function keepMemoryWarning(): void {
+  addBreadcrumb({
+    category: "app.memory_warning",
+    level: "warning",
+    message: "iOS sent a memory warning",
   });
 }
 
@@ -451,8 +480,9 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
   });
 }
 
-export const crashReportsErrorReporting: Layer.Layer<never> = sentryReporterLayer({
-  captureException,
-});
+export const crashReportsErrorReporting: Layer.Layer<never> = Layer.merge(
+  sentryReporterLayer({ captureException }),
+  sentryTelemetryLayer(metrics),
+);
 
 startCrashReports();

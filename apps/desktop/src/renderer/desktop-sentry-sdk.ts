@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { LINK_ORIGIN } from "@repo/features/link-home";
 import { logNamingAccount } from "@repo/features/sentry-account";
 import {
   eventWithoutAccessTokens,
@@ -8,11 +9,13 @@ import {
 } from "@repo/features/sentry-breadcrumbs";
 import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
 import {
+  apiTracePropagationTargets,
   SENTRY_PROFILING,
   sentryTracesRequest,
   sentryTracesSampler,
 } from "@repo/features/sentry-tracing";
 import { sendShownFailure } from "@repo/features/shown-failure";
+import { observeScrollJank } from "@repo/panel/scroll-jank";
 import { sentrySendTracer } from "@repo/panel/send-traces";
 import { appStateQuery } from "@repo/panel/use-app-state";
 import {
@@ -128,6 +131,7 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
       browserApiErrorsIntegration(UNWRAPPED_CALLBACKS),
     ],
     tracesSampler: sentryTracesSampler,
+    tracePropagationTargets: apiTracePropagationTargets(LINK_ORIGIN),
     ...SENTRY_PROFILING,
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: eventWithoutAccessTokens,
@@ -145,6 +149,8 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
     distribution: metrics.distribution,
   });
 
+  observeScrollJank({ platform: "desktop", distribution: metrics.distribution });
+
   const profilerId = profileWhileInUse();
 
   getClient()?.on("spanEnd", (span) => {
@@ -158,6 +164,7 @@ export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
   });
 
   return {
+    metrics,
     reportBlankWindow: (error, why) => {
       captureException(error, { mechanism: BLANK_WINDOW_MECHANISM[why] });
     },

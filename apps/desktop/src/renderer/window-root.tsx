@@ -18,6 +18,7 @@ import {
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
+import { installSyncTelemetry } from "@repo/panel/sync-telemetry";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
@@ -67,6 +68,7 @@ export function mountWindow(
   installPanelSpanRecorder(sentry.recordSpan);
   installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.DESKTOP);
   installSendTracer(sentry.traceSend);
+  installSyncTelemetry(sentry.metrics);
   installShownFailureReporter(sentry.reportShownFailure, queryClient);
 
   const rootElement = document.getElementById("root");

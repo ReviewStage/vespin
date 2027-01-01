@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { afterEach, expect, it, vi } from "@effect/vitest";
 import * as Sentry from "@sentry/effect";
-import { Effect, Layer, Logger } from "effect";
+import { Effect, Fiber, Layer, Logger } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
+import { TestClock } from "effect/testing";
+import { sentMetrics } from "../testing/sent-metrics.js";
 import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
-import { routeNamedSpans, sentryLogger, sentryOptions, sentryReportedFetch } from "./sentry.js";
+import {
+  routeNamedSpans,
+  sentryCronCheckIns,
+  sentryLogger,
+  sentryOptions,
+  sentryReportedFetch,
+} from "./sentry.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -125,6 +133,7 @@ it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue r
     "messages.queue",
     "web/startAgent",
     "web/steerAgent",
+    "web/queueDelivery/slack-inbound",
   ]) {
     expect(sampled(name)).toBe(1);
     expect(sampled(name, false)).toBe(1);
@@ -138,6 +147,8 @@ it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue r
     "web/githubWebhookEndpoint",
     "web/githubDeliveryReads",
     "web/consumeDueCheckMessage",
+    "web/queueDelivery/github-delivery-reads",
+    "web/queueDelivery/due-checks",
   ]) {
     expect(sampled(name)).toBe(0.001);
     expect(sampled(name, true)).toBe(0.001);
@@ -306,14 +317,42 @@ it.effect("a metric leaves without model content and with its addresses redacted
       }),
     ).pipe(Effect.provide(sentry.layer));
 
-    const [metric] = sentOfType(sentry.sent, "trace_metric").flatMap((item) =>
-      sentItems(item.text),
-    );
+    const metric = sentMetrics(sentry).find(({ name }) => name === "app.fixture");
 
     expect(metric?.attributes).toMatchObject({
       kind: { value: "kept" },
       "url.full": { value: "https://app.test/callback?code=[redacted]" },
     });
     expect(metric?.attributes).not.toHaveProperty(["gen_ai.prompt"]);
+  }),
+);
+
+it.effect("a cron run reports how long it took under its slug and status", () =>
+  Effect.gen(function* () {
+    const sentry = recordingSentry();
+
+    const monitor = sentryCronCheckIns({
+      slug: "fixture-cron",
+      crontab: "0 8 * * *",
+      maxRuntimeMinutes: 5,
+      checkInMarginMinutes: 5,
+      failuresBeforeIssue: 1,
+    });
+
+    yield* Effect.gen(function* () {
+      const run = yield* Effect.forkChild(monitor.run(Effect.sleep("1500 millis")));
+      yield* TestClock.adjust("1500 millis");
+      yield* Fiber.join(run);
+    }).pipe(Effect.provide(sentry.layer));
+
+    const durations = sentMetrics(sentry).filter(({ name }) => name === "app.cron.duration_ms");
+
+    expect(durations).toMatchObject([
+      {
+        value: 1_500,
+        unit: "millisecond",
+        attributes: { slug: { value: "fixture-cron" }, status: { value: "ok" } },
+      },
+    ]);
   }),
 );

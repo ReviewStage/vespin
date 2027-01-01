@@ -118,6 +118,7 @@ import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-direct
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { SlackThreadMark } from "../slack-thread.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -2112,7 +2113,10 @@ function ManagerChatTabBody({
         {olderFailed && onOlder !== undefined ? (
           <OlderReadFailed failedWith={older.failedWith} agentId={agent.id} onRetry={onOlder} />
         ) : null}
-        <ConversationContent align={CONVERSATION_ALIGN.END}>
+        <ConversationContent
+          align={CONVERSATION_ALIGN.END}
+          scrollSurface={SCROLL_SURFACE.MANAGER_CHAT}
+        >
           <ConversationRows
             keys={rows.length === 0 && trailing !== null ? TRAILING_ONLY_KEYS : keys}
             lines={keys}
@@ -2587,7 +2591,10 @@ function ManagerThreadTabBody({
       <ManagerThreadSkeleton />
     ) : (
       <Conversation list={list} place={place}>
-        <ConversationContent className="manager-thread-log">
+        <ConversationContent
+          className="manager-thread-log"
+          scrollSurface={SCROLL_SURFACE.MANAGER_THREAD}
+        >
           <ConversationRows
             keys={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}

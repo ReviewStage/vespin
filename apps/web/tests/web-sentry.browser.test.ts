@@ -8,8 +8,9 @@ import {
 import { PANEL_SPAN } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import { reportUnexpected } from "@repo/runtime/effect";
+import { defineMetric, METRIC_KIND, SyncTelemetry } from "@repo/sync";
 import { getClient, lastEventId, type Span, spanToJSON, startInactiveSpan } from "@sentry/browser";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { afterEach, expect, test, vi } from "vitest";
 import { startWebSentry } from "../src/app/web-sentry";
 import { initWebSentry } from "../src/app/web-sentry-sdk";
@@ -21,6 +22,12 @@ const UNREAD_TRANSCRIPT: ShownFailureReport = {
   about: { agentId: "agent-fixture" },
   state: { online: true, account: "signed-in", updateNeeded: false },
 };
+
+const OPENED = defineMetric({
+  kind: METRIC_KIND.COUNTER,
+  name: "test.opened",
+  attributes: { outcome: ["early", "late"] },
+});
 
 const BUILD = { dsn: "https://key@sentry.test/1", environment: "test", release: "test" };
 
@@ -185,9 +192,10 @@ test("Sentry starts only once the tab is idle, and sends what was reported befor
     attributes: recorded,
   });
   expect(sentry.reportShownFailure(UNREAD_TRANSCRIPT)).toBeUndefined();
-  expect(
-    await sentry.traceSend(SENTRY_SEND_SPAN.AGENT_SEND, async (trace) => trace),
-  ).toBeUndefined();
+  const early = () => sentry.traceSend(SENTRY_SEND_SPAN.AGENT_SEND, async (trace) => trace);
+  const first = await early();
+  expect(first).toEqual({ sentryTrace: expect.stringMatching(/^[0-9a-f]{32}-[0-9a-f]{16}-1$/) });
+  expect(await early()).not.toEqual(first);
 
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(getClient()).toBe(earlierClient);
@@ -238,6 +246,54 @@ test.for([
   },
 );
 
+test("the host's layer sends its sync metrics to Sentry, those from before it started included", async () => {
+  await vi.waitFor(() => expect(getClient()).toBeDefined());
+  const earlierClient = getClient();
+  const idle: (() => void)[] = [];
+  vi.stubGlobal("requestIdleCallback", (work: () => void) => idle.push(work));
+  const started = startWebSentry(BUILD);
+  const sent: unknown[] = [];
+
+  const count = (outcome: "early" | "late") =>
+    Effect.runSync(
+      Effect.map(SyncTelemetry, (telemetry) => telemetry.count(OPENED, 1, { outcome })).pipe(
+        Effect.provide(started.errorReporting),
+      ),
+    );
+
+  const heard = vi.spyOn(Object.getPrototypeOf(earlierClient), "emit");
+  count("early");
+  idle[0]?.();
+  await vi.waitFor(() => expect(getClient()).not.toBe(earlierClient));
+  await vi.waitFor(() =>
+    expect(heard).toHaveBeenCalledWith(
+      "afterCaptureMetric",
+      expect.objectContaining({ name: OPENED.name }),
+    ),
+  );
+  count("late");
+
+  for (const [hook, metric] of heard.mock.calls) {
+    if (hook !== "afterCaptureMetric" || !Predicate.hasProperty(metric, "name")) continue;
+
+    if (metric.name === OPENED.name) sent.push(metric);
+  }
+
+  heard.mockRestore();
+  expect(sent).toEqual([
+    expect.objectContaining({
+      name: "test.opened",
+      value: 1,
+      attributes: expect.objectContaining({ outcome: "early" }),
+    }),
+    expect.objectContaining({
+      name: "test.opened",
+      value: 1,
+      attributes: expect.objectContaining({ outcome: "late" }),
+    }),
+  ]);
+});
+
 test("nothing that fails as the page goes is reported, nor once a restored page is loading again", async () => {
   const sent: (string | undefined)[] = [];
   const shown = () => reportShownFailure(UNREAD_TRANSCRIPT)?.eventId !== undefined;
@@ -263,4 +319,48 @@ test("nothing that fails as the page goes is reported, nor once a restored page 
 
   await getClient()?.flush();
   expect(sent).toEqual(["open"]);
+});
+
+test("a tab with no Sentry project sends no trace", async () => {
+  const sentry = startWebSentry({ ...BUILD, dsn: "" });
+
+  expect(
+    await sentry.traceSend(SENTRY_SEND_SPAN.AGENT_SEND, async (trace) => trace),
+  ).toBeUndefined();
+});
+
+test("only Vespin's API is sent trace headers", async () => {
+  await vi.waitFor(() => expect(getClient()).toBeDefined());
+  const sent = new Map<string, boolean>();
+  const asked = new WeakMap<XMLHttpRequest, string>();
+
+  const headerSet = vi
+    .spyOn(XMLHttpRequest.prototype, "setRequestHeader")
+    .mockImplementation(function (this: XMLHttpRequest, name) {
+      if (name === "sentry-trace") sent.set(asked.get(this) ?? "", true);
+    });
+
+  const asks = (url: string) => {
+    const request = new XMLHttpRequest();
+    asked.set(request, url);
+    sent.set(url, false);
+    request.open("GET", url);
+    request.send();
+    request.abort();
+  };
+
+  const api = `${location.origin}/api/tasks`;
+  const relative = "/api/tasks";
+  const proxied = "/k7x2/e";
+  const thirdParty = `https://third-party.test/?from=${location.origin}/api/`;
+
+  for (const url of [api, relative, proxied, thirdParty]) asks(url);
+  headerSet.mockRestore();
+
+  expect(Object.fromEntries(sent)).toEqual({
+    [api]: true,
+    [relative]: true,
+    [proxied]: false,
+    [thirdParty]: false,
+  });
 });

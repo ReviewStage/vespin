@@ -7,6 +7,7 @@ import type {
   TerminalSocketArrival,
   TerminalSocketOpening,
 } from "@repo/features/relay-socket";
+import { SyncTelemetry } from "@repo/sync";
 import {
   type Cause,
   Deferred,
@@ -19,10 +20,12 @@ import {
   Queue,
   Schema,
   Stream,
+  Tracer,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { liveSocketClient } from "./live-socket.js";
+import { recordingTelemetry } from "./testing/recording-telemetry.js";
 
 const SERVICE = "https://app.test";
 const TASKS_POLL = `${SERVICE}/api/live/tasks?userId=user-1&poll=true&after=d1`;
@@ -35,6 +38,7 @@ const scriptedSocket = Effect.gen(function* () {
   const read = yield* Deferred.make<void>();
   const closed = yield* Deferred.make<void>();
   const state = { closed: false };
+  const frames: string[] = [];
 
   const opening: TerminalSocketOpening = {
     socket: {
@@ -43,12 +47,16 @@ const scriptedSocket = Effect.gen(function* () {
       ),
       send: (frame) =>
         "text" in frame
-          ? Effect.asVoid(
-              Queue.offer(
-                asked,
-                Schema.decodeUnknownSync(liveSocketAskSchema)(JSON.parse(frame.text)),
-              ),
-            )
+          ? Effect.suspend(() => {
+              frames.push(frame.text);
+
+              return Effect.asVoid(
+                Queue.offer(
+                  asked,
+                  Schema.decodeUnknownSync(liveSocketAskSchema)(JSON.parse(frame.text)),
+                ),
+              );
+            })
           : Effect.void,
     },
   };
@@ -56,11 +64,13 @@ const scriptedSocket = Effect.gen(function* () {
   return {
     opening,
     state,
+    frames,
     reading: Deferred.await(read),
     closed: Deferred.await(closed),
     asked: Queue.take(asked),
     answer: (id: number, status: number, body: string) =>
       Queue.offer(arrivals, { text: JSON.stringify({ id, status, body }) }),
+    cut: Effect.andThen(Queue.offer(arrivals, { close: 1006 }), Queue.end(arrivals)),
     closing: Effect.andThen(
       Effect.andThen(
         Effect.sync(() => {
@@ -77,6 +87,7 @@ type Scripted = Effect.Success<typeof scriptedSocket>;
 
 const scriptedRelay = Effect.gen(function* () {
   const gate = yield* Latch.make(true);
+  const answers: TerminalSocketOpening[] = [];
   const opened = yield* Queue.unbounded<Scripted>();
   const addresses: string[] = [];
 
@@ -84,6 +95,9 @@ const scriptedRelay = Effect.gen(function* () {
     Effect.gen(function* () {
       addresses.push(`${url} ${headers.authorization ?? ""}`);
       yield* gate.await;
+      const refused = answers.shift();
+
+      if (refused !== undefined) return refused;
       const scripted = yield* scriptedSocket;
       yield* Effect.addFinalizer(() => scripted.closing);
       yield* Queue.offer(opened, scripted);
@@ -91,7 +105,7 @@ const scriptedRelay = Effect.gen(function* () {
       return scripted.opening;
     });
 
-  return { open, opened: Queue.take(opened), addresses, gate };
+  return { open, opened: Queue.take(opened), addresses, gate, answers };
 });
 
 function scriptedHttp() {
@@ -112,6 +126,7 @@ const subject = Effect.gen(function* () {
   const relay = yield* scriptedRelay;
   const http = scriptedHttp();
   const stale = yield* PubSub.unbounded<void>();
+  const telemetry = recordingTelemetry();
 
   const client = yield* liveSocketClient({
     http: http.client,
@@ -120,7 +135,7 @@ const subject = Effect.gen(function* () {
     serviceBaseUrl: SERVICE,
     client: { platform: CLIENT_PLATFORM.DESKTOP, version: "0.30.0" },
     stale: Stream.fromSubscription(yield* PubSub.subscribe(stale)),
-  });
+  }).pipe(Effect.provideService(SyncTelemetry, telemetry.sink));
 
   const poll = Effect.forkChild(
     Effect.flatMap(client.execute(HttpClientRequest.get(TASKS_POLL)), (response) =>
@@ -128,7 +143,7 @@ const subject = Effect.gen(function* () {
     ),
   );
 
-  return { relay, http, client, poll, stale: PubSub.publish(stale, undefined) };
+  return { relay, http, client, poll, telemetry, stale: PubSub.publish(stale, undefined) };
 });
 
 it.effect(
@@ -297,6 +312,118 @@ it.effect(
         yield* socket.asked;
         yield* TestClock.adjust("8 seconds");
         expect(Exit.isFailure(yield* Fiber.await(opening))).toBe(true);
+      }),
+    ),
+);
+
+it.effect(
+  "a socket is measured as it opens, fails to open, falls back to HTTP, stalls, and closes",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, poll, telemetry } = yield* subject;
+
+        relay.answers.push({ refused: 503 });
+        yield* Fiber.join(yield* poll);
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        yield* relay.gate.close;
+        yield* TestClock.adjust("30 seconds");
+        yield* Fiber.join(yield* poll);
+        yield* TestClock.adjust("10 seconds");
+        yield* TestClock.adjust("30 seconds");
+        yield* Fiber.join(yield* poll);
+        yield* TestClock.adjust("2 seconds");
+        yield* relay.gate.open;
+
+        const first = yield* relay.opened;
+        yield* first.reading;
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+
+        expect(telemetry.of("sync.socket.open_duration")).toEqual([
+          { value: 0, outcome: "refused" },
+          { value: 10_000, outcome: "timeout" },
+          { value: 2_000, outcome: "opened" },
+        ]);
+        expect(telemetry.of("sync.socket.open_failures")).toEqual([
+          { value: 1, outcome: "refused" },
+          { value: 1, outcome: "timeout" },
+        ]);
+        expect(telemetry.of("sync.socket.http_fallbacks")).toEqual([{ value: 1 }]);
+        expect(telemetry.of("sync.socket.http_fallback_duration")).toEqual([{ value: 72_000 }]);
+
+        const stalled = yield* poll;
+        yield* first.asked;
+        yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)));
+        expect(Exit.isFailure(yield* Fiber.await(stalled))).toBe(true);
+        expect(telemetry.of("sync.socket.stalls")).toEqual([{ value: 1, held: true }]);
+
+        yield* Fiber.join(yield* poll);
+        const second = yield* relay.opened;
+        yield* second.reading;
+        yield* second.cut;
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        expect(telemetry.of("sync.socket.closes")).toEqual([
+          { value: 1, code: 1000, ended_here: true },
+          { value: 1, code: 1006, ended_here: false },
+        ]);
+      }),
+    ),
+);
+
+it.effect(
+  "an ask carries the trace of the read that made it, a send's own before the read's span, and no other header",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, client, poll } = yield* subject;
+        yield* Fiber.join(yield* poll);
+        const socket = yield* relay.opened;
+        yield* socket.reading;
+
+        const sent = {
+          sentryTrace: "771a43a4192642f0b136d5159a501700-b7ad6b7169203331-1",
+          baggage: "sentry-trace_id=771a43a4192642f0b136d5159a501700,sentry-sampled=true",
+        };
+
+        const pressed = yield* Effect.forkChild(
+          client.execute(
+            HttpClientRequest.get(TASKS_POLL, {
+              headers: {
+                "sentry-trace": sent.sentryTrace,
+                baggage: sent.baggage,
+                authorization: "Bearer private-token",
+                cookie: "session=private-cookie",
+              },
+            }),
+          ),
+        );
+
+        const ask = yield* socket.asked;
+        yield* socket.answer(ask.id, 200, "{}");
+        yield* Fiber.join(pressed);
+        expect(JSON.parse(socket.frames[0] ?? "")).toStrictEqual({
+          id: ask.id,
+          path: "/api/live/tasks?userId=user-1&poll=true&after=d1",
+          trace: sent,
+        });
+
+        const reading = yield* Effect.forkChild(
+          Effect.withSpan(client.execute(HttpClientRequest.get(TASKS_POLL)), "read", {
+            parent: Tracer.externalSpan({
+              traceId: "0af7651916cd43dd8448eb211c80319c",
+              spanId: "00f067aa0ba902b7",
+              sampled: false,
+            }),
+          }),
+        );
+
+        const plain = yield* socket.asked;
+        yield* socket.answer(plain.id, 200, "{}");
+        yield* Fiber.join(reading);
+        expect(plain.trace?.sentryTrace).toMatch(
+          /^0af7651916cd43dd8448eb211c80319c-[0-9a-f]{16}-0$/,
+        );
+        expect(plain.trace?.baggage).toBeUndefined();
       }),
     ),
 );

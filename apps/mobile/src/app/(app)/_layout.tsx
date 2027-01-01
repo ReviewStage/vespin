@@ -45,6 +45,7 @@ import { useFootprintCount } from "../../memory-footprint.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
+import { useOtaStepCount } from "../../ota-step-count.js";
 import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
@@ -142,6 +143,7 @@ function RootKept({
   useSteadyLoadCount();
   useInputLagCount();
   useFootprintCount();
+  useOtaStepCount();
   useKeptOpenCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);

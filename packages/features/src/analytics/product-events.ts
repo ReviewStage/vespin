@@ -40,6 +40,7 @@ export const PRODUCT_EVENT = {
   APP_READY: "app:ready",
   APP_NOT_READY: "app:not_ready",
   APP_FOOTPRINT: "app:footprint",
+  APP_MEMORY_WARNING: "app:memory_warning",
   ROWS_DROPPED: "rows:dropped",
   REPLY_DRAWN: "reply:drawn",
   OPEN_DRAWN: "open:drawn",
@@ -67,6 +68,9 @@ export const PRODUCT_EVENT = {
   CALL_SHARE_START: "call:share_start",
   PUSH_OPEN: "push:open",
   PUSH_DEVICE_STEP: "push_device:step",
+  DICTATION_END: "dictation:end",
+  OTA_STEP: "ota:step",
+  SEND_RESULT: "send:result",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -102,6 +106,8 @@ export const PRODUCT_SURFACE_EVENT = {
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
   CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
   PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
+  OTA_STEP: PRODUCT_EVENT.OTA_STEP,
+  SEND_RESULT: PRODUCT_EVENT.SEND_RESULT,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -185,6 +191,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   SHOWN_MS: "shown_ms",
   PAGE_VERSION: "page_version",
   PICTURE_FROM: "picture_from",
+  PICTURE_CACHE: "picture_cache",
   PICTURE_KIND: "picture_kind",
   PICTURE_BYTES: "picture_bytes",
   SOURCE_MS: "source_ms",
@@ -242,6 +249,14 @@ export const PRODUCT_EVENT_PROPERTY = {
   PUSH_STEP: "push_step",
   PUSH_OUTCOME: "push_outcome",
   PUSH_STEP_MS: "push_step_ms",
+  DICTATION_OUTCOME: "dictation_outcome",
+  TRANSCRIBE_MS: "transcribe_ms",
+  OTA_STEP: "ota_step",
+  OTA_OUTCOME: "ota_outcome",
+  OTA_STEP_MS: "ota_step_ms",
+  SEND_KIND: "send_kind",
+  SEND_OUTCOME: "send_outcome",
+  SEND_MS: "send_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -558,6 +573,48 @@ export const PRODUCT_PUSH_OUTCOME = {
   DONE: "done",
   FAILED: "failed",
 } as const;
+
+export const PRODUCT_DICTATION_OUTCOME = {
+  WORDS: "words",
+  NO_WORDS: "no_words",
+  MICROPHONE_DENIED: "microphone_denied",
+  MICROPHONE_FAILED: "microphone_failed",
+  FAILED: "failed",
+} as const;
+
+export type ProductDictationOutcome =
+  (typeof PRODUCT_DICTATION_OUTCOME)[keyof typeof PRODUCT_DICTATION_OUTCOME];
+
+export const PRODUCT_OTA_STEP = {
+  CHECK: "check",
+  DOWNLOAD: "download",
+  APPLY: "apply",
+} as const;
+
+export const PRODUCT_OTA_OUTCOME = {
+  NO_UPDATE: "no_update",
+  UPDATE_FOUND: "update_found",
+  DONE: "done",
+  FAILED: "failed",
+} as const;
+
+export const PRODUCT_SEND_KIND = {
+  AGENT_MESSAGE: "agent_message",
+  THREAD_POST: "thread_post",
+  INBOX_ANSWER: "inbox_answer",
+} as const;
+
+export type ProductSendKind = (typeof PRODUCT_SEND_KIND)[keyof typeof PRODUCT_SEND_KIND];
+
+export const PRODUCT_SEND_OUTCOME = {
+  OK: "ok",
+  NETWORK: "network",
+  TIMEOUT: "timeout",
+  REFUSED: "refused",
+  OFFLINE_QUEUED: "offline_queued",
+} as const;
+
+export type ProductSendOutcome = (typeof PRODUCT_SEND_OUTCOME)[keyof typeof PRODUCT_SEND_OUTCOME];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -977,6 +1034,15 @@ export const PRODUCT_PICTURE_FROM = {
 
 export type ProductPictureFrom = (typeof PRODUCT_PICTURE_FROM)[keyof typeof PRODUCT_PICTURE_FROM];
 
+export const PRODUCT_PICTURE_CACHE = {
+  NONE: "none",
+  DISK: "disk",
+  MEMORY: "memory",
+} as const;
+
+export type ProductPictureCache =
+  (typeof PRODUCT_PICTURE_CACHE)[keyof typeof PRODUCT_PICTURE_CACHE];
+
 export const PRODUCT_PICTURE_KIND = {
   AGENT: "agent",
   INBOX: "inbox",
@@ -1183,6 +1249,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SHOWN_MS]: openMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PAGE_VERSION]: Schema.Literals(Object.values(PRODUCT_PAGE_VERSION)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: Schema.Literals(Object.values(PRODUCT_PICTURE_FROM)),
+  [PRODUCT_EVENT_PROPERTY.PICTURE_CACHE]: Schema.Literals(Object.values(PRODUCT_PICTURE_CACHE)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: Schema.Literals(Object.values(PRODUCT_PICTURE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: Schema.Literals(Object.values(PRODUCT_PICTURE_BYTES)),
   [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: openMillisecondsSchema,
@@ -1228,6 +1295,16 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP]: Schema.Literals(Object.values(PRODUCT_PUSH_STEP)),
   [PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME]: Schema.Literals(Object.values(PRODUCT_PUSH_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS]: openMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.DICTATION_OUTCOME]: Schema.Literals(
+    Object.values(PRODUCT_DICTATION_OUTCOME),
+  ),
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS]: lagMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.OTA_STEP]: Schema.Literals(Object.values(PRODUCT_OTA_STEP)),
+  [PRODUCT_EVENT_PROPERTY.OTA_OUTCOME]: Schema.Literals(Object.values(PRODUCT_OTA_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS]: loadMillisecondsSchema,
+  [PRODUCT_EVENT_PROPERTY.SEND_KIND]: Schema.Literals(Object.values(PRODUCT_SEND_KIND)),
+  [PRODUCT_EVENT_PROPERTY.SEND_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SEND_OUTCOME)),
+  [PRODUCT_EVENT_PROPERTY.SEND_MS]: loadMillisecondsSchema,
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1289,6 +1366,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.WORKSPACES_READ,
   ],
   [PRODUCT_EVENT.APP_FOOTPRINT]: [PRODUCT_EVENT_PROPERTY.FOOTPRINT_MB],
+  [PRODUCT_EVENT.APP_MEMORY_WARNING]: [],
   [PRODUCT_EVENT.ROWS_DROPPED]: [PRODUCT_EVENT_PROPERTY.ROW_KIND, PRODUCT_EVENT_PROPERTY.DROPPED],
   [PRODUCT_EVENT.REPLY_DRAWN]: [PRODUCT_EVENT_PROPERTY.DRAWN_MS, PRODUCT_EVENT_PROPERTY.REPLY_KIND],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
@@ -1392,6 +1470,13 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PUSH_OUTCOME,
     PRODUCT_EVENT_PROPERTY.PUSH_STEP_MS,
   ],
+  [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.DICTATION_OUTCOME],
+  [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP, PRODUCT_EVENT_PROPERTY.OTA_OUTCOME],
+  [PRODUCT_EVENT.SEND_RESULT]: [
+    PRODUCT_EVENT_PROPERTY.SEND_KIND,
+    PRODUCT_EVENT_PROPERTY.SEND_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.SEND_MS,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1462,6 +1547,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
     PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
   ],
+  [PRODUCT_EVENT.APP_MEMORY_WARNING]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
+    PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+  ],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.BUSY_MS,
@@ -1485,6 +1575,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.PICTURE_SHOWN]: [
+    PRODUCT_EVENT_PROPERTY.PICTURE_CACHE,
     PRODUCT_EVENT_PROPERTY.PICTURE_BYTES,
     PRODUCT_EVENT_PROPERTY.SOURCE_MS,
     PRODUCT_EVENT_PROPERTY.DISPLAY_MS,
@@ -1519,6 +1610,8 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.CONTROL,
   ],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
+  [PRODUCT_EVENT.DICTATION_END]: [PRODUCT_EVENT_PROPERTY.TRANSCRIBE_MS],
+  [PRODUCT_EVENT.OTA_STEP]: [PRODUCT_EVENT_PROPERTY.OTA_STEP_MS, PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =
