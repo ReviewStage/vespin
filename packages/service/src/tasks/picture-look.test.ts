@@ -77,6 +77,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
           yield* look(lookCall(owner, taskId), missing),
           yield* look(lookCall(outsider, taskId), address),
           yield* look(lookCall(owner, taskId), pageOfTask),
+          yield* look(lookCall(owner, taskId), attachmentId),
           yield* runLookAtPicture(
             lookCall(owner, taskId),
             unparsedWire({ attachmentId }),
@@ -88,7 +89,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
           pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.NO_PICTURE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.NO_PICTURE),
-          pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE),
+          pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
+          pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
         ]);
       }),
