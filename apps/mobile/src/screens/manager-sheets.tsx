@@ -60,6 +60,7 @@ import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
+import { ManagerBackgroundSection } from "../agents/manager-background-section.js";
 import { MANAGER_SETTINGS_FOCUS } from "../agents/manager-menu.js";
 import {
   ModelPlanSection,
@@ -661,6 +662,7 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              <ManagerBackgroundSection agent={agent} settled={settled} />
               <ListSection title={WORDS.MODEL} footer={model.note} footerTone={FOOTER_TONE.FAILURE}>
                 <ModelMenuRow
                   models={model.models}
