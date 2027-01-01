@@ -23,6 +23,12 @@ export interface RelayStep {
   };
 }
 
+function endpointOf(address: string): string {
+  const { origin, pathname } = new URL(address);
+
+  return `${origin}${pathname}`;
+}
+
 export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTerminalSocket {
   const droppedAt = new Map<string, number>();
   let sockets = 0;
@@ -30,6 +36,7 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
   return openTerminalSocketOver((url, headers) => {
     // SAFETY: the global is React Native's own `WebSocket`, which takes the headers option the DOM's declaration does not name.
     const Socket = WebSocket as ReactNativeWebSocket;
+    const endpoint = endpointOf(url);
     const startedAt = Date.now();
     const opened = new Socket(url, null, { headers });
     const socket = ++sockets;
@@ -37,8 +44,8 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
 
     opened.addEventListener("open", () => {
       openedAt = Date.now();
-      const dropped = droppedAt.get(url);
-      droppedAt.delete(url);
+      const dropped = droppedAt.get(endpoint);
+      droppedAt.delete(endpoint);
       tell({
         step: RELAY_STEP.CONNECTED,
         expected: true,
@@ -56,7 +63,7 @@ export function relaySocketTelling(tell: (step: RelayStep) => void): OpenTermina
       const closedAt = Date.now();
       const expected = code === NORMAL_CLOSE;
 
-      if (openedAt !== undefined && !expected) droppedAt.set(url, closedAt);
+      if (openedAt !== undefined && !expected) droppedAt.set(endpoint, closedAt);
       tell({
         step: RELAY_STEP.CLOSED,
         expected,

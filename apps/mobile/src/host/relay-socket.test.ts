@@ -7,6 +7,7 @@ const HEADERS = { authorization: "Bearer secret-token" };
 
 let made: FakeSocket[] = [];
 let told: RelayStep[] = [];
+let open: ReturnType<typeof relaySocketTelling>;
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1;
@@ -35,6 +36,7 @@ class FakeSocket extends EventTarget {
 beforeEach(() => {
   made = [];
   told = [];
+  open = relaySocketTelling((step) => told.push(step));
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.stubGlobal("WebSocket", FakeSocket);
 });
@@ -44,10 +46,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const open = relaySocketTelling((step) => told.push(step));
-
-async function during(act: (socket: FakeSocket) => void): Promise<void> {
-  const opening = Effect.runFork(Effect.scoped(open(ADDRESS, HEADERS)));
+async function during(act: (socket: FakeSocket) => void, address = ADDRESS): Promise<void> {
+  const opening = Effect.runFork(Effect.scoped(open(address, HEADERS)));
   const socket = made.at(-1);
 
   if (socket === undefined) throw new Error("No socket was made.");
@@ -88,4 +88,19 @@ it("tells a drop, a failed retry, and how long the reconnect took, and names no 
     { step: CONNECTED, expected: true, data: { socket: 4, connect_ms: 0 } },
   ]);
   expect(JSON.stringify(told)).not.toMatch(/secret|relay\.test/);
+});
+
+it("times a reconnect whose query changed, and none to another path", async () => {
+  await during((socket) => {
+    socket.opens();
+    socket.closes(1006);
+  });
+  vi.advanceTimersByTime(700);
+  await during((socket) => socket.opens(), "wss://relay.test/browser?ticket=secret-ticket");
+  await during((socket) => socket.opens(), "wss://relay.test/live?ticket=secret-renewed");
+
+  expect(told.slice(2).map(({ data }) => data)).toEqual([
+    { socket: 2, connect_ms: 0 },
+    { socket: 3, connect_ms: 0, since_drop_ms: 700 },
+  ]);
 });
