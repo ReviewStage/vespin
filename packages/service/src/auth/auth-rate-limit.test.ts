@@ -1,4 +1,4 @@
-import { afterEach, expect, layer } from "@effect/vitest";
+import { afterEach, beforeEach, expect, layer } from "@effect/vitest";
 import { type Redis, RedisFailure } from "@repo/database/core/redis";
 import { testRedis } from "@repo/database/testing/redis";
 import { betterAuth } from "better-auth";
@@ -51,6 +51,10 @@ function signIn(auth: ReturnType<typeof limitedAuth>, address: string): Promise<
   return auth.handler(signInRequest(address));
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: WINDOW_START });
+});
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -58,7 +62,6 @@ afterEach(() => {
 layer(testRedis)("sign-in requests counted in Redis", (it) => {
   it.effect("refuses an address past its limit until the window passes, and no other address", () =>
     Effect.gen(function* () {
-      vi.useFakeTimers({ toFake: ["Date"], now: WINDOW_START });
       const services = yield* Effect.context<Redis>();
       const auth = limitedAuth(Effect.runPromiseWith(services));
       const from = (address: string) => Effect.promise(() => signIn(auth, address));
