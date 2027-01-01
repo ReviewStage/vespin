@@ -7,7 +7,6 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
-import { agentWakeupTable } from "../../schemas/agent-wakeup.js";
 import { turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import {
@@ -19,6 +18,7 @@ import {
   openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
+import { bookAgentWakeup } from "../agent-wakeups.js";
 import {
   claimedRedPullRequestNotice,
   openManagedPullRequestCandidates,
@@ -113,9 +113,7 @@ it.layer(getTestDB())("red pull request candidates", (it) => {
       yield* openedPullRequest(owner, idle, pullRequest(6));
 
       const waiting = yield* opened.agentOnTask();
-      yield* db
-        .insert(agentWakeupTable)
-        .values({ agentId: waiting, prompt: "Read the checks", dueAt: new Date() });
+      yield* bookAgentWakeup(waiting, { at: new Date(), prompt: "Read the checks" });
       yield* openedPullRequest(owner, waiting, pullRequest(7));
 
       expect(yield* redIn(opened.organizationId)).toEqual([1, 5]);

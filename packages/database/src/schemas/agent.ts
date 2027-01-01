@@ -42,6 +42,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AgentBootState } from "../agent-boot-state.js";
+import type { AgentWakeupState } from "../agent-wakeup-state.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
@@ -194,6 +195,8 @@ export const agentTable = pgTable(
     queueRevision: integer("queue_revision").notNull().default(0),
     queuePausedBecause: text("queue_paused_because").$type<QueuePause>(),
     queuePausedRefusal: text("queue_paused_refusal").$type<HostedApiError>(),
+    wakeupDueAt: timestamptz("wakeup_due_at"),
+    wakeupState: jsonb("wakeup_state").$type<AgentWakeupState>(),
   },
   (table) => [
     uniqueIndex("agent_user_idempotency").on(table.userId, table.idempotencyKey),
@@ -226,6 +229,7 @@ export const agentTable = pgTable(
     index("agent_boot_state_deadline")
       .on(sql`((${table.bootState}->>'deadlineAt')::bigint)`)
       .where(sql`${table.bootState} is not null`),
+    index("agent_wakeup_due_at").on(table.wakeupDueAt).where(sql`${table.wakeupDueAt} is not null`),
     uniqueIndex("agent_chief_of_staff")
       .on(table.organizationId, table.servesUserId)
       .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),

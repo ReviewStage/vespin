@@ -194,6 +194,8 @@ const AGENT_UNWATCHED_COLUMNS = [
   agentTable.allowedServers,
   agentTable.runnerLaunchedAt,
   agentTable.cwd,
+  agentTable.wakeupDueAt,
+  agentTable.wakeupState,
 ];
 
 const AGENT_UNLISTED_COLUMNS: readonly PgColumn[] = [
