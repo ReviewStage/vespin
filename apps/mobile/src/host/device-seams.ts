@@ -10,7 +10,7 @@ import { openURL } from "expo-linking";
 import { setBadgeCountAsync } from "expo-notifications";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
-import { keepHostLine, sqliteTold } from "../crash-reports.js";
+import { keepHostLine, keepRelayStep, sqliteTold } from "../crash-reports.js";
 import { protectUntilFirstUnlock } from "../file-protection-module.js";
 import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
@@ -25,7 +25,7 @@ import { expoSqliteDriver } from "./expo-sqlite-driver.js";
 import { keptFilesProtected } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
 import { launchOffline } from "./launch-arguments.js";
-import { openRelaySocket } from "./relay-socket.js";
+import { relaySocketTelling } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
 import { timedOpen, timedOpenAsync } from "./sqlite-timing.js";
 
@@ -116,7 +116,7 @@ export function deviceSeams(): DeviceSeams {
       await openSignInSheet(url, landing);
     },
     openSheet: openSheetUntilClosed,
-    openSocket: openRelaySocket,
+    openSocket: relaySocketTelling(keepRelayStep),
     launchedIn: launchBeganAway() ? PRODUCT_LAUNCHED_IN.BACKGROUND : PRODUCT_LAUNCHED_IN.FRONT,
     onAppActiveChanged,
     onMemoryWarning,

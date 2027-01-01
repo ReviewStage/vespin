@@ -56,6 +56,7 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import type { RelayStep } from "./host/relay-socket.js";
 import { SERVICE_ORIGIN } from "./host/service-origin.js";
 import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
@@ -394,6 +395,15 @@ export function keepHostLine(message: string): void {
       },
     });
   }
+}
+
+export function keepRelayStep({ step, expected, data }: RelayStep): void {
+  addBreadcrumb({
+    category: "relay.socket",
+    level: expected ? "info" : "warning",
+    message: step,
+    data: { ...data, app_state: AppState.currentState },
+  });
 }
 
 function keepSlowSqlite({ statement, mode, ms, code }: SqliteTiming): void {
