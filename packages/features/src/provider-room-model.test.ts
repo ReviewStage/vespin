@@ -230,20 +230,18 @@ describe("planRings", () => {
     });
 
     expect(rings(gemini, codex, ROOMY)).toEqual([
-      { provider: ANTHROPIC, usedPercent: 40, full: false },
-      { provider: OPENAI, usedPercent: 61, full: false },
-      { provider: GOOGLE, usedPercent: 12, full: false },
+      { provider: ANTHROPIC, usedPercent: 40 },
+      { provider: OPENAI, usedPercent: 61 },
+      { provider: GOOGLE, usedPercent: 12 },
     ]);
   });
 
   it("shows the first plan with room, and a full one only where none has any", () => {
-    expect(rings(FULL_LATER, CAPPED, ROOMY)).toEqual([
-      { provider: ANTHROPIC, usedPercent: 40, full: false },
-    ]);
-    expect(rings(CAPPED)).toEqual([{ provider: ANTHROPIC, usedPercent: 85, full: true }]);
+    expect(rings(FULL_LATER, CAPPED, ROOMY)).toEqual([{ provider: ANTHROPIC, usedPercent: 40 }]);
+    expect(rings(CAPPED)).toEqual([{ provider: ANTHROPIC, usedPercent: 85 }]);
   });
 
-  it("draws no full ring while a plan with no reading yet has room", () => {
+  it("draws no ring for a full plan while one with no reading yet has room", () => {
     expect(rings(CAPPED, plan("new", { position: 3 }))).toEqual([]);
   });
 

@@ -171,13 +171,11 @@ export function NativeUnassignedMark({ size }: { readonly size: number }) {
 
 function RingHalf({
   size,
-  line,
   ink,
   right,
   turn,
 }: {
   readonly size: number;
-  readonly line: number;
   readonly ink: string;
   readonly right: boolean;
   readonly turn: number;
@@ -186,7 +184,7 @@ function RingHalf({
     width: size,
     height: size,
     borderRadius: size / 2,
-    borderWidth: line,
+    borderWidth: size * RING_LINE,
   } as const;
 
   return (
@@ -207,17 +205,8 @@ function RingHalf({
   );
 }
 
-export function ProgressRing({
-  share,
-  size,
-  ink,
-  line = size * RING_LINE,
-}: {
-  readonly share: number;
-  readonly size: number;
-  readonly ink: string;
-  readonly line?: number | undefined;
-}) {
+function ProgressRing({ share, size }: { readonly share: number; readonly size: number }) {
+  const colors = useColors();
   const turned = share * HALF_TURN * 2;
 
   return (
@@ -229,17 +218,16 @@ export function ProgressRing({
             width: size,
             height: size,
             borderRadius: size / 2,
-            borderWidth: line,
-            borderColor: ink,
+            borderWidth: size * RING_LINE,
+            borderColor: colors.WORKING,
             opacity: RING_TRACK_OPACITY,
           },
         ]}
       />
-      <RingHalf size={size} line={line} ink={ink} right turn={Math.min(turned, HALF_TURN)} />
+      <RingHalf size={size} ink={colors.WORKING} right turn={Math.min(turned, HALF_TURN)} />
       <RingHalf
         size={size}
-        line={line}
-        ink={ink}
+        ink={colors.WORKING}
         right={false}
         turn={Math.max(turned - HALF_TURN, 0)}
       />
@@ -259,7 +247,7 @@ export function NativeSubTaskProgress({
 
   return (
     <View style={[styles.line, { gap: GLYPH_GAP.COMPACT }]}>
-      <ProgressRing share={total > 0 ? done / total : 0} size={size} ink={colors.WORKING} />
+      <ProgressRing share={total > 0 ? done / total : 0} size={size} />
       <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED} lines={1} figures>
         {`${done}/${total}`}
       </RowWords>

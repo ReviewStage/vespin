@@ -232,7 +232,6 @@ export function providerUsage(
 export interface PlanRing {
   readonly provider: CredentialProvider;
   readonly usedPercent: number;
-  readonly full: boolean;
 }
 
 export function planRings(
@@ -244,8 +243,6 @@ export function planRings(
     const plan = plans.find((one) => hasRoom(one, now)) ?? plans[0];
     const usedPercent = plan === undefined ? undefined : fullestPercent(plan, now);
 
-    return plan === undefined || usedPercent === undefined
-      ? []
-      : [{ provider, usedPercent, full: !hasRoom(plan, now) }];
+    return usedPercent === undefined ? [] : [{ provider, usedPercent }];
   });
 }

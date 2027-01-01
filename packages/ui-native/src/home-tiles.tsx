@@ -1,22 +1,24 @@
+import { HStack } from "@expo/ui/swift-ui";
 import type { PlanRing } from "@repo/features/provider-room-model";
 import { memo } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import type { Glyph } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
-import { HarnessPhoto } from "./harness-photo.js";
+import { InlineHost } from "./inline-host.js";
 import { useRowInset } from "./layout-margin.js";
+import { UsageGauge } from "./marks.js";
 import { NativeGlyph } from "./native-glyph.js";
-import { ProgressRing, RowWords } from "./native-row-parts.js";
+import { RowWords } from "./native-row-parts.js";
 import { Press } from "./press.js";
-import { toneColor, useColors } from "./tokens/colors.js";
+import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
-import { usageRingShare, usageRingsHeard, usageRingTone } from "./usage-ring-model.js";
+import { usageRingsHeard } from "./usage-ring-model.js";
 
 const COUNT_HELD_PLACE = "0";
 
-const RING_LINE_WIDTH = 2.5;
+const RING_GAP = SPACE.S2;
 
 export interface HomeTileShown {
   readonly key: string;
@@ -42,28 +44,21 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   held: { opacity: 0 },
-  rings: { flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
-  ring: { alignItems: "center", justifyContent: "center" },
-  arc: { position: "absolute" },
+  rings: { justifyContent: "center" },
 });
 
-function UsageRing({ ring }: { readonly ring: PlanRing }) {
-  const colors = useColors();
+function UsageRings({ rings }: { readonly rings: readonly PlanRing[] }) {
   const size = useScaledSize(MARK_SIZE.ROW_MARK);
-  const mark = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+  const width = rings.length * (size + RING_GAP) - RING_GAP;
 
   return (
-    <View style={[styles.ring, { width: size, height: size }]}>
-      <View style={styles.arc}>
-        <ProgressRing
-          share={usageRingShare(ring.usedPercent)}
-          size={size}
-          line={RING_LINE_WIDTH}
-          ink={toneColor(colors, usageRingTone(ring))}
-        />
-      </View>
-      <HarnessPhoto harness={ring.provider} size={mark} ink={colors.TEXT} />
-    </View>
+    <InlineHost style={{ width, height: size }}>
+      <HStack spacing={RING_GAP}>
+        {rings.map((ring) => (
+          <UsageGauge key={ring.provider} ring={ring} size={size} />
+        ))}
+      </HStack>
+    </InlineHost>
   );
 }
 
@@ -95,10 +90,11 @@ const HomeTile = memo(function HomeTile({ tile }: { readonly tile: HomeTileShown
       <View style={styles.inside}>
         <View style={styles.head}>
           {rings.length > 0 ? (
-            <View style={[styles.rings, { height: glyphBox(tile.glyph, size) }]}>
-              {rings.map((ring) => (
-                <UsageRing key={ring.provider} ring={ring} />
-              ))}
+            <View
+              style={[styles.rings, { height: glyphBox(tile.glyph, size) }]}
+              pointerEvents="none"
+            >
+              <UsageRings rings={rings} />
             </View>
           ) : (
             <NativeGlyph glyph={tile.glyph} size={size} color={muted} />
