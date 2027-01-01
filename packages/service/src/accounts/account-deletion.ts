@@ -12,6 +12,7 @@ import {
   forgetDeletedCommentThreads,
   threadsInInboxOf,
 } from "@repo/database/models/comment-thread-delete";
+import { forgetGitHubApprovalRequester } from "@repo/database/models/github-approval-request-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
 import { Clock, Effect, Redacted } from "effect";
@@ -118,6 +119,7 @@ export const accountAgentsLeft = /* @__PURE__ */ Effect.fn("web/accountAgentsLef
   const db = yield* memberDb(userId);
   yield* deletePersonalAgents(db);
   yield* releaseSandboxesOf(db);
+  yield* forgetGitHubApprovalRequester(db);
 });
 
 export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountDeletion")(

@@ -64,8 +64,6 @@ export * from "./device-login-limit.js";
 
 export * from "./follower.js";
 
-export * from "./github-approval-request.js";
-
 export * from "./github-connect-intent.js";
 
 export * from "./github-install-intent.js";

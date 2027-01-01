@@ -9,6 +9,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { GithubApprovalRequestJson } from "../github-approval-request-json.js";
 import type {
   MemberPreferencesJson,
   OrganizationSettingsJson,
@@ -311,6 +312,7 @@ export const organization = pgTable("organization", {
     .unique()
     .references(() => user.id, { onDelete: "set null" }),
   lastTaskNumber: integer("last_task_number").notNull().default(0),
+  githubApprovalRequest: jsonb("github_approval_request").$type<GithubApprovalRequestJson | null>(),
 });
 
 export const member = pgTable(

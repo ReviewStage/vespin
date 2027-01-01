@@ -284,6 +284,9 @@ it.layer(getTestDB())(
               assert.deepEqual(yield* requestedAt(grace, acme), Option.some(1_000));
               assert.deepEqual(yield* requestedAt(outsider, acme), Option.none());
               assert.deepEqual(yield* requestedAt(outsider, other), Option.some(undefined));
+
+              yield* clearGitHubApprovalRequest(acme);
+              assert.deepEqual(yield* requestedAt(ada, acme), Option.some(undefined));
             }),
         );
       });
