@@ -247,6 +247,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followOnline(onNetworkChanged), []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
+  const [startCounts] = useState(failureCounts.hostStarts);
   useEffect(() => {
     let live = true;
     let started: StandingMobileHost | undefined;
@@ -265,7 +266,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           reportHostFailure(cause);
 
           if (!live) return;
-          failureCounts.hostFailed();
+          startCounts.failed();
           setStanding({ failed: true });
         },
         retried: () => {
@@ -285,9 +286,14 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
 
-        host.opened.catch((cause: unknown) => {
-          if (live) failed("The account's concerns could not open.", cause);
-        });
+        host.opened.then(
+          () => {
+            if (live) startCounts.opened();
+          },
+          (cause: unknown) => {
+            if (live) failed("The account's concerns could not open.", cause);
+          },
+        );
 
         const client = appQueryClient();
         const following = followAppStateInto(host.bridge, client);
@@ -309,7 +315,6 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         if (live) {
           noteHostStood();
-          failureCounts.hostStood();
           setStanding((held) =>
             held !== undefined && "failed" in held
               ? held
@@ -335,7 +340,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       stopFollowing?.();
       void started?.close();
     };
-  }, [attempt]);
+  }, [attempt, startCounts]);
   useEffect(() => {
     if (standing === undefined) return undefined;
 
@@ -350,7 +355,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
     return (
       <HostFailedScreen
         onRetry={() => {
-          failureCounts.hostRetried();
+          startCounts.retried();
           setAttempt((count) => count + 1);
         }}
       />

@@ -21,18 +21,20 @@ interface FailureCountSeams {
   >;
 }
 
+interface HostStartCounts {
+  readonly failed: () => void;
+  readonly retried: () => void;
+  readonly opened: () => void;
+}
+
 export interface FailureCounts {
   readonly boundaryShown: (surface: FailedSurface) => void;
   readonly boundaryRetried: (surface: FailedSurface, recovered: boolean) => void;
-  readonly hostFailed: () => void;
-  readonly hostRetried: () => void;
-  readonly hostStood: () => void;
+  readonly hostStarts: () => HostStartCounts;
   readonly failureShown: (report: ShownFailureReport) => void;
 }
 
 export function failureCountsOver({ capture, context }: FailureCountSeams): FailureCounts {
-  let hostRetrying = false;
-
   const boundaryShown = (surface: FailedSurface) =>
     capture({
       name: PRODUCT_EVENT.APP_ERROR_BOUNDARY,
@@ -47,23 +49,31 @@ export function failureCountsOver({ capture, context }: FailureCountSeams): Fail
       properties: { surface, recovered, ...context() },
     });
 
-  const hostRetryEnded = (recovered: boolean) => {
-    if (!hostRetrying) return;
-    hostRetrying = false;
-    boundaryRetried(PRODUCT_SURFACE.HOST, recovered);
+  const hostStarts = (): HostStartCounts => {
+    let retrying = false;
+
+    const retryEnded = (recovered: boolean) => {
+      if (!retrying) return;
+      retrying = false;
+      boundaryRetried(PRODUCT_SURFACE.HOST, recovered);
+    };
+
+    return {
+      failed: () => {
+        retryEnded(false);
+        boundaryShown(PRODUCT_SURFACE.HOST);
+      },
+      retried: () => {
+        retrying = true;
+      },
+      opened: () => retryEnded(true),
+    };
   };
 
   return {
     boundaryShown,
     boundaryRetried,
-    hostFailed: () => {
-      hostRetryEnded(false);
-      boundaryShown(PRODUCT_SURFACE.HOST);
-    },
-    hostRetried: () => {
-      hostRetrying = true;
-    },
-    hostStood: () => hostRetryEnded(true),
+    hostStarts,
     failureShown: (report) =>
       capture({
         name: PRODUCT_EVENT.FAILURE_SHOWN,

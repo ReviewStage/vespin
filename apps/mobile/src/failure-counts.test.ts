@@ -116,16 +116,19 @@ it("counts a boundary's fallback, a retry that fails again, and one that recover
   expect(told().at(-1)).toEqual(retriedOn(PRODUCT_SURFACE.SCREEN, true));
 });
 
-it("counts a failed host and how each pressed retry ended, and no retry nobody pressed", () => {
+it("counts a failed host and how each pressed retry ended, and no retry nobody pressed or whose provider left", () => {
   const { counts, told } = rig();
+  const starts = counts.hostStarts();
 
-  counts.hostStood();
-  counts.hostFailed();
-  counts.hostRetried();
-  counts.hostFailed();
-  counts.hostRetried();
-  counts.hostStood();
-  counts.hostStood();
+  starts.opened();
+  starts.failed();
+  starts.retried();
+  starts.failed();
+  starts.retried();
+  starts.opened();
+  starts.opened();
+  starts.retried();
+  counts.hostStarts().opened();
 
   expect(told()).toEqual([
     shownOn(PRODUCT_SURFACE.HOST),
