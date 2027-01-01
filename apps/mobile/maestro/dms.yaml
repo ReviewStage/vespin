@@ -21,7 +21,7 @@ env:
       - assertVisible:
           id: "home-tile-catch-up"
       - assertVisible:
-          id: "home-tile-automations"
+          id: "home-tile-usage"
       - assertVisible: "Pinned(, [0-9]+)?"
       - assertVisible:
           text: "Chief of Staff"

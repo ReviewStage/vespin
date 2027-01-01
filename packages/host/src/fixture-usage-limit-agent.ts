@@ -154,7 +154,7 @@ export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
         email: "dean@example.com",
         hint: "…5e8b",
         forAgents: true,
-        usageWindows: [{ usedPercent: 12, windowMins: 24 * 60, resetsAt: now + 9 * HOUR }],
+        usageWindows: [{ usedPercent: 84, windowMins: 24 * 60, resetsAt: now + 9 * HOUR }],
         usageHeardAt: now - 4 * MINUTE,
       },
     ],

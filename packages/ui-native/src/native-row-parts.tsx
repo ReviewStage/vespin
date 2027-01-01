@@ -171,11 +171,13 @@ export function NativeUnassignedMark({ size }: { readonly size: number }) {
 
 function RingHalf({
   size,
+  line,
   ink,
   right,
   turn,
 }: {
   readonly size: number;
+  readonly line: number;
   readonly ink: string;
   readonly right: boolean;
   readonly turn: number;
@@ -184,7 +186,7 @@ function RingHalf({
     width: size,
     height: size,
     borderRadius: size / 2,
-    borderWidth: size * RING_LINE,
+    borderWidth: line,
   } as const;
 
   return (
@@ -205,8 +207,17 @@ function RingHalf({
   );
 }
 
-function ProgressRing({ share, size }: { readonly share: number; readonly size: number }) {
-  const colors = useColors();
+export function ProgressRing({
+  share,
+  size,
+  ink,
+  line = size * RING_LINE,
+}: {
+  readonly share: number;
+  readonly size: number;
+  readonly ink: string;
+  readonly line?: number | undefined;
+}) {
   const turned = share * HALF_TURN * 2;
 
   return (
@@ -218,16 +229,17 @@ function ProgressRing({ share, size }: { readonly share: number; readonly size: 
             width: size,
             height: size,
             borderRadius: size / 2,
-            borderWidth: size * RING_LINE,
-            borderColor: colors.WORKING,
+            borderWidth: line,
+            borderColor: ink,
             opacity: RING_TRACK_OPACITY,
           },
         ]}
       />
-      <RingHalf size={size} ink={colors.WORKING} right turn={Math.min(turned, HALF_TURN)} />
+      <RingHalf size={size} line={line} ink={ink} right turn={Math.min(turned, HALF_TURN)} />
       <RingHalf
         size={size}
-        ink={colors.WORKING}
+        line={line}
+        ink={ink}
         right={false}
         turn={Math.max(turned - HALF_TURN, 0)}
       />
@@ -247,7 +259,7 @@ export function NativeSubTaskProgress({
 
   return (
     <View style={[styles.line, { gap: GLYPH_GAP.COMPACT }]}>
-      <ProgressRing share={total > 0 ? done / total : 0} size={size} />
+      <ProgressRing share={total > 0 ? done / total : 0} size={size} ink={colors.WORKING} />
       <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED} lines={1} figures>
         {`${done}/${total}`}
       </RowWords>
