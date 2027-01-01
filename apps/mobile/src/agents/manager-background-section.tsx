@@ -51,6 +51,7 @@ export function ManagerBackgroundSection({
   const disabled = !settled || removal.running;
 
   const pick = () => {
+    upload.clear();
     removal.clear();
     pickManagerPhoto().then(
       (uri) => {
