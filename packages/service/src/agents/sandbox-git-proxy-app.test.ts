@@ -597,7 +597,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
   );
 
   it.effect(
-    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth, and strips hop-by-hop headers",
+    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth on a token scoped to the service, and strips hop-by-hop headers",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -646,6 +646,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
 
           expect(withSuffix.status).toBe(200);
           expect(box.forwarded).toHaveLength(2);
+          expect(box.mintedContents()).toEqual(["read", "write"]);
 
           const [first, second] = box.forwarded;
           expect(first?.url).toBe(
@@ -1034,31 +1035,6 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         expect(answer.status).toBe(200);
         expect(box.forwarded).toHaveLength(1);
         expect(Buffer.from(box.forwarded[0]?.body ?? new Uint8Array()).equals(sent)).toBe(true);
-      }),
-    ),
-  );
-
-  it.effect.each([
-    { service: "git-upload-pack", contents: "read" },
-    { service: "git-receive-pack", contents: "write" },
-  ])("mints a $contents token for $service on the agent's own repository", (each) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const claims = {
-          session: `wrun_proxy_scope_${each.contents}`,
-          name: `agent-sandbox-proxy-scope-${each.contents}`,
-        };
-
-        const box = yield* proxyStanding({ sessionId: claims.session, name: claims.name });
-        const token = yield* tokenUnder(SESSION_SECRET, { ...claims, running: box.running });
-
-        const answer = yield* box.send(
-          `${GIT_PROXY_PATH}/Acme/Relay.git/info/refs?service=${each.service}`,
-          { headers: { authorization: `Bearer ${token}` } },
-        );
-
-        expect(answer.status).toBe(200);
-        expect(box.mintedContents()).toEqual([each.contents]);
       }),
     ),
   );
