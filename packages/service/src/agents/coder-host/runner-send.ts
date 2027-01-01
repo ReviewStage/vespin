@@ -13,6 +13,7 @@ import {
   ANY_LAUNCH,
   requeueRunnerLine,
   runnerLineWaitingSince,
+  withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -457,11 +458,16 @@ export const retrySend = (
     const layout = yield* ctx.machine.layout(agent);
     const first = messageLine(ctx, message, layout);
     const sent = { ...first, line: { ...first.line, resent: true } };
+    const requeued = requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid);
+
+    const lineFreed = replayed
+      ? Effect.andThen(requeued, withdrawRunnerLine(ctx.userId, agent.id, sent.line.uuid))
+      : requeued;
 
     return yield* holdingRunner(
       agent.id,
       Effect.andThen(
-        layout.linesRead ? requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid) : Effect.void,
+        layout.linesRead ? lineFreed : Effect.void,
         sendHolding(ctx, sessionId, message, layout, sent, false, true, replayed),
       ),
       CODER.RUNNER_LEASE.SEND_WAIT,
