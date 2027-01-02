@@ -2,9 +2,7 @@
 
 import assert from "node:assert/strict";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
-import type { TaskListParts } from "@repo/features/tasks-view";
-import { pagedTaskListDelivery, type TaskListRowsWanted } from "@repo/host/app-state";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { CODE_UNIT_INDEX, taskListFollowing } from "@repo/host/task-list-following";
 import { QueryClient } from "@tanstack/react-query";
 import { Activity, act, createElement } from "react";
@@ -21,7 +19,6 @@ import {
   useNamedTasks,
   useNamedTasksAtRest,
   useSidebarAgentsOf,
-  useTaskAgentsPending,
   useTaskListRows,
   useTasksAbout,
   useTasksBelow,
@@ -188,28 +185,17 @@ test("a Manager that moved workspace while its reader was hidden reads in its ne
   assert.equal(drawn.get("chief"), "second");
 });
 
-test("an archived agent and a settled task's agents opened during paging stay pending until main answers, then draw whole", () => {
-  const wants: TaskListRowsWanted[] = [];
-
-  const following = taskListFollowing({
-    page: () => undefined,
-    want: (_ask, wanted) => wants.push(wanted),
-    afterPaint: () => () => undefined,
-  });
-
-  const done: TaskSummary = { ...task("parent"), status: TASK_STATUS.DONE };
+test("an agent not listed yet stays pending until the list has loaded, whether or not it is in it", () => {
+  const following = taskListFollowing();
   const archived: ListedAgent = { ...agent("archived", "archived"), archivedAt: 2 };
-  const first: TaskListParts = { tasks: [done], taskAgents: [] };
-  following.write(1, first, { more: true, answered: 0 });
+  following.write(1, { tasks: [], taskAgents: [] }, false);
 
-  let drawn:
-    | { readonly agent: boolean; readonly agents: boolean; readonly row: boolean }
-    | undefined;
+  let drawn: { readonly agent: boolean; readonly gone: boolean; readonly row: boolean } | undefined;
 
   function Probe() {
     drawn = {
       agent: useAgentPending(archived.id),
-      agents: useTaskAgentsPending(done.id),
+      gone: useAgentPending("gone"),
       row: useTaskListRows().agent(archived.id) !== undefined,
     };
 
@@ -228,30 +214,16 @@ test("an archived agent and a settled task's agents opened during paging stay pe
     ),
   );
 
-  assert.deepEqual(drawn, { agent: true, agents: true, row: false });
-  assert.deepEqual(
-    wants.flatMap((wanted) => wanted.agentIds),
-    [archived.id],
-  );
-  assert.deepEqual(
-    wants.flatMap((wanted) => wanted.agentsOfTasks),
-    [done.id],
+  assert.deepEqual(drawn, { agent: true, gone: true, row: false });
+  act(() =>
+    following.deliver({ version: 2, moved: [{ key: ["taskAgents"], rows: [{ ...archived }] }] }),
   );
 
-  const answered = { tasks: [done], taskAgents: [archived] };
+  assert.deepEqual(drawn, { agent: false, gone: true, row: true });
 
-  act(() => {
-    const delivery = pagedTaskListDelivery(
-      { parts: first, more: true, answered: 0 },
-      { parts: answered, more: true, answered: wants.length },
-      2,
-    );
+  act(() => following.loaded(true));
 
-    if (delivery !== undefined) following.deliver(delivery);
-  });
-
-  assert.deepEqual(drawn, { agent: false, agents: false, row: true });
-  assert.equal(following.collections.paging.complete(), false);
+  assert.deepEqual(drawn, { agent: false, gone: false, row: true });
 });
 
 test("the tasks page, the palette, a person's page and the open menu list a workspace's tasks in one order", () => {

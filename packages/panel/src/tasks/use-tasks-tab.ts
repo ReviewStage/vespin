@@ -88,7 +88,6 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useSteppedTasks,
-  useTaskAgentsPending,
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
@@ -684,14 +683,12 @@ export function useTasksTab(input: {
     [openDocument, viewed.activeTaskId],
   );
 
-  const openAgentsPending = useTaskAgentsPending(viewed.activeTaskId);
-
   const { control: agents, modelsRead } = useAgents({
     taskId: viewed.activeTaskId,
     settledTaskId: openTaskId,
     repository:
       openDocument?.id === viewed.activeTaskId ? (openDocument?.repository ?? null) : null,
-    agentsFollowed: agentsCarried && openListed !== undefined && !openAgentsPending,
+    agentsFollowed: agentsCarried && openListed !== undefined,
     onOpenIntegrations: input.onOpenIntegrations,
     onOpenApiKeys: input.onOpenApiKeys,
     me: input.accountId,
@@ -1868,9 +1865,9 @@ export function useTasksTab(input: {
     agentId: string,
     then: (pullRequest: NumberedAddress | undefined) => void,
   ) => {
-    const { agents, agentPullRequests, paging } = listCollections;
+    const { agents, agentPullRequests, standing } = listCollections;
     const answer = () => then(agentPullRequestOf(agentId));
-    const shown = () => paging.complete() || agents.get(agentId) !== undefined;
+    const shown = () => standing.loaded() || agents.get(agentId) !== undefined;
 
     if (agentPullRequests.isReady() && shown()) {
       answer();
@@ -1887,7 +1884,7 @@ export function useTasksTab(input: {
 
     agentPullRequests.onFirstReady(() => {
       if (shown()) landed();
-      else paging.landed({ agentIds: [agentId], agentsOfTasks: [] }, landed);
+      else standing.whenLoaded(landed);
     });
   };
 

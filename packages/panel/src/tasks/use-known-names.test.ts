@@ -151,7 +151,7 @@ test.each([
   const known: (string | undefined)[] = [];
   const tasks = { ...IDLE_TASKS_VIEW, taskAgents: [{ ...MANAGER, personalName }] };
   handState({}, { tasks });
-  fakeAppBridge({ ...fakeAppBridgeCalls(), wantTaskListRows: () => () => undefined });
+  fakeAppBridge(fakeAppBridgeCalls());
   const host = document.createElement("div");
   root = createRoot(host);
   act(() =>

@@ -17,7 +17,7 @@ import type { WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
@@ -62,7 +62,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  fakeAppBridge({ wantTaskListRows: () => () => undefined });
   handState(
     {},
     {
