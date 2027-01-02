@@ -105,6 +105,7 @@ import {
   floatingFieldRoom,
   headerMenu,
   holdsPlace,
+  replayPrivate,
   rowHeard,
   rowMinHeight,
   softTopEdge,
@@ -861,8 +862,9 @@ function GroupHeader({
 
   const words = (
     <Text
-      modifiers={
-        systemHead
+      modifiers={[
+        ...(owner === undefined ? [] : [replayPrivate()]),
+        ...(systemHead
           ? [
               font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }),
               lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
@@ -881,8 +883,8 @@ function GroupHeader({
                     ),
                   ]
                 : []),
-            ]
-      }
+            ]),
+      ]}
     >
       {title}
     </Text>

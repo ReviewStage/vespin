@@ -6,7 +6,7 @@ import {
   payingOf,
   planWordsOf,
 } from "@repo/features/agent-payer-model";
-import { teammateStarter } from "@repo/features/agent-starter";
+import { teammateRef } from "@repo/features/agent-starter";
 import { type AgentCost, agentCost } from "@repo/features/agent-usage-model";
 import {
   AGENT_CREDENTIAL_SOURCE,
@@ -22,13 +22,13 @@ import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ProviderKeysAnswer, SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { keysBeside, type NextPayer, nextPayer } from "@repo/features/provider-room-model";
+import type { DescriptionEditor } from "@repo/features/task-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { useMinute } from "@repo/ui-native";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { useAppState } from "../host/use-app-state.js";
+import { WORKSPACE_KEY } from "./payer-words.js";
 import { useHeldTranscript } from "./use-agent.js";
-
-const WORKSPACE_KEY = "Workspace API key";
 
 const ON_MACHINE_LOGIN: NextPayer = {
   payer: AGENT_PAYER.MAC_SIGN_IN,
@@ -51,6 +51,8 @@ export interface ModelPaying extends ShownPayer {
 
 export interface AgentPaying extends ModelPaying {
   readonly recorded: AgentPayer | undefined;
+  readonly teammate: DescriptionEditor | undefined;
+  readonly workspaceKey: boolean;
 }
 
 export interface AgentUsageShown {
@@ -111,7 +113,7 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   const now = useMinute();
   const word = useHeldTranscript(agentId)?.rows?.word;
   const readerId = useAppState(selectInboxReader);
-  const teammate = teammateStarter(agent?.startedBy, readerId);
+  const teammate = teammateRef(agent?.startedBy, readerId);
   const own = readerId !== undefined && agent?.startedBy?.userId === readerId;
   const answer = useAgentKeys(own, agent?.workspaceId).answer;
   const { payer, usage, payerSubscriptionId } = word ?? {};
@@ -120,7 +122,15 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
   const onDevice = agent?.machine === AGENT_MACHINE.DEVICE;
   const onWorkspace = agent?.credentialSource === AGENT_CREDENTIAL_SOURCE.WORKSPACE;
   const keys = own && !onDevice && !onWorkspace ? keysPaying(answer, agent?.kind) : undefined;
-  const standing = { own, paidBy: onWorkspace ? undefined : teammate, keys, recorded };
+
+  const standing = {
+    own,
+    paidBy: onWorkspace ? undefined : teammate?.name,
+    keys,
+    recorded,
+    teammate,
+    workspaceKey: false,
+  };
 
   if (agent === undefined) {
     return { ...standing, ...nextShown(undefined, undefined, undefined) };
@@ -156,12 +166,17 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
 
   return {
     ...standing,
+    workspaceKey,
     payer:
       parts === undefined
         ? undefined
         : {
             ...parts,
-            whose: workspaceKey ? WORKSPACE_KEY : known ? payerWords(parts, teammate) : parts.words,
+            whose: workspaceKey
+              ? WORKSPACE_KEY
+              : known
+                ? payerWords(parts, teammate?.name)
+                : parts.words,
           },
     provider,
     plan: workspaceKey ? undefined : plan,

@@ -4,7 +4,6 @@ import {
   CREDENTIAL_WORDS,
   type CredentialProvider,
   connectableOf,
-  connectedPlans,
   connectionCopy,
   connectionOrigin,
   copyRefusalWords,
@@ -297,39 +296,6 @@ describe("credentialsOf", () => {
     expect(credentialRenamed(provider, credentials, "key", "Work").kind).toBe(
       PROVIDER_KEY_KIND.API_KEY,
     );
-  });
-});
-
-describe("connectedPlans", () => {
-  it("lists every provider's working plans in their Settings order, and leaves out a rejected one", () => {
-    const claude = {
-      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-      hint: "…7f2c",
-      addedAt: 1,
-      statusAt: 1,
-      status: PROVIDER_KEY_STATUS.VERIFIED,
-    };
-
-    const chatGpt = {
-      ...claude,
-      provider: PROVIDER_KEY_PROVIDER.OPENAI,
-      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-    };
-
-    const subscriptions = [
-      { ...chatGpt, id: "limited", position: 0, status: PROVIDER_KEY_STATUS.LIMIT_REACHED },
-      { ...claude, id: "second", position: 1 },
-      { ...claude, id: "rejected", position: 2, status: PROVIDER_KEY_STATUS.INVALID },
-      { ...claude, id: "first", position: 0 },
-    ];
-
-    expect(connectedPlans({ subscriptions }).map(({ id }) => id)).toEqual([
-      "first",
-      "second",
-      "limited",
-    ]);
-    expect(connectedPlans({})).toEqual([]);
   });
 });
 

@@ -243,7 +243,8 @@ env:
 - scrollUntilVisible:
     element: "Weekly"
     direction: DOWN
-- assertVisible: "Your Claude plan \\(Team\\)"
+- assertVisible: "Team"
+- assertNotVisible: "Your Claude plan.*"
 - assertVisible: "5-hour"
 - waitForAnimationToEnd:
     timeout: 5000

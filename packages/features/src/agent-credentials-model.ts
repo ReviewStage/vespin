@@ -363,12 +363,6 @@ export function planStanding(plan: SubscriptionKeySummary): boolean {
   );
 }
 
-export function connectedPlans(
-  answer: Pick<ProviderKeysAnswer, "subscriptions">,
-): readonly SubscriptionKeySummary[] {
-  return HARNESSES_DRAWN.flatMap((provider) => plansOf(answer, provider)).filter(planStanding);
-}
-
 export function usageNeverRead(plan: SubscriptionKeySummary): boolean {
   return plan.usageHeardAt === undefined && planStanding(plan);
 }

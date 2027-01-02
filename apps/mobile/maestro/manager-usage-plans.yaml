@@ -30,18 +30,114 @@ env:
       true: ${FLOATING_TABS != 'true'}
     file: subflows/full-sheet.yaml
 - scrollUntilVisible:
-    element: "Your Claude plan 1"
+    element: "Claude plan 1"
     direction: DOWN
+- assertNotVisible: "Your .*"
+- assertNotVisible: "Dean Stratakos"
 - scrollUntilVisible:
-    element: "Your .*\\(ChatGPT Pro\\)"
-    direction: DOWN
-- scrollUntilVisible:
-    element: "Your .*\\(dean@example\\.com\\)"
-    direction: DOWN
-- assertNotVisible: ".*Work plan.*"
-- scrollUntilVisible:
-    element: "Daily"
+    element: "Usage cap"
     direction: DOWN
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-usage-plans
+- scrollUntilVisible:
+    element: "Token rejected"
+    direction: DOWN
+- assertVisible: "API key · …4d1a"
+- assertVisible: "Work plan"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-usage-plans-rejected
+- scrollUntilVisible:
+    element: "API key · …91ab"
+    direction: DOWN
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-usage-plans-codex
+- scrollUntilVisible:
+    element: "Daily"
+    direction: DOWN
+- assertVisible: "dean@example\\.com"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-usage-plans-gemini
+- scrollUntilVisible:
+    element: "Usage cap"
+    direction: UP
+- tapOn: "Usage cap"
+- extendedWaitUntil:
+    visible: "Cap this plan"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-usage-plans-cap
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Cap this plan"
+    timeout: 10000
+- assertVisible: "Usage cap"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+      agent: b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Usage & Cost"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Usage & Cost"
+- extendedWaitUntil:
+    visible: "Estimated API cost.*"
+    timeout: 10000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/full-sheet.yaml
+- assertVisible: "Charles Pan"
+- assertVisible: "Claude plan"
+- assertNotVisible: "Claude plan 1"
+- assertNotVisible: "API key.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-usage-teammate
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+      agent: a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Usage & Cost"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Usage & Cost"
+- extendedWaitUntil:
+    visible: "Estimated API cost.*"
+    timeout: 10000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/full-sheet.yaml
+- assertVisible: "Workspace API key"
+- assertVisible: ".* rejected this key\\."
+- assertNotVisible: "Connect .*"
+- assertNotVisible: "Your .*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-usage-workspace-key
