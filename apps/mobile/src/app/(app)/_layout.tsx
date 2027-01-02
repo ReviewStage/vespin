@@ -23,6 +23,7 @@ import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDrafts } from "../../device-draft-files.js";
+import { useDroppedPushCount } from "../../dropped-push-count.js";
 import {
   launchPillField,
   launchSharePage,
@@ -41,11 +42,13 @@ import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
+import { useFootprintCount } from "../../memory-footprint.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
+import { useOtaStepCount } from "../../ota-step-count.js";
 import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
-import { useResumeLoadCount } from "../../resume-load.js";
+import { useResumeLoadCount, useResumeTrace } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { SessionReplayKeeper } from "../../session-replay.js";
@@ -53,14 +56,18 @@ import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
+import { ShownScreenKeeper } from "../../shown-screen-keeper.js";
 import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
 import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
+import { useSteadyLoadCount } from "../../steady-load.js";
+import { useSwitchCount } from "../../switch-count.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
+import { useTransitionCount } from "../../transition-count.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 import { useWorkspaceShownTold } from "../../workspace-shown.js";
 
@@ -136,8 +143,13 @@ function RootKept({
   useAppNotReadyCount(signedIn && !updateNeeded);
   useLaunchLoadCount();
   useResumeLoadCount();
+  useResumeTrace();
+  useSteadyLoadCount();
   useInputLagCount();
+  useFootprintCount();
+  useOtaStepCount();
   useKeptOpenCount();
+  useDroppedPushCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
@@ -163,6 +175,7 @@ function RootKept({
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
   useWorkspaceShownTold(signedIn);
+  useSwitchCount();
 
   return null;
 }
@@ -199,6 +212,7 @@ export default function GuardedScreens() {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
   const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
+  const transitions = useTransitionCount(LIFTED_SHEETS);
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -226,6 +240,7 @@ export default function GuardedScreens() {
           headerShadowVisible: false,
         }}
         screenLayout={layoutScreen}
+        {...transitions}
       >
         <Stack.Protected guard={tabsStand}>
           <Stack.Screen name="index" />
@@ -334,6 +349,7 @@ export default function GuardedScreens() {
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
       <InboxWidgetKeeper signedIn={signedIn} />
+      <ShownScreenKeeper />
       <SessionReplayKeeper />
     </>
   );

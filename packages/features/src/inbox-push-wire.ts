@@ -174,12 +174,33 @@ export interface InboxPushRequest {
   readonly trigger?: unknown;
 }
 
-export function inboxPushOfRequest(request: InboxPushRequest): InboxPush | undefined {
+function readFromRequest<Read>(
+  request: InboxPushRequest,
+  schema: EffectSchema.Codec<Read, unknown>,
+): Read | undefined {
   const payload = decodePushTrigger(request.trigger).pipe(
     Option.match({ onNone: () => request.content.data, onSome: ({ payload }) => payload }),
   );
 
-  return inboxPushOf(payload);
+  return Option.getOrUndefined(EffectSchema.decodeUnknownOption(schema)(payload));
+}
+
+export function inboxPushOfRequest(request: InboxPushRequest): InboxPush | undefined {
+  return readFromRequest(request, inboxPushSchema);
+}
+
+const pushKindSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literals([
+    PUSH_KIND.ASK,
+    PUSH_KIND.POST,
+    PUSH_KIND.RUN_FAILED,
+    PUSH_KIND.SETTLED,
+    PUSH_KIND.REMINDER,
+  ]),
+});
+
+export function inboxPushKindOfRequest(request: InboxPushRequest): InboxPush["kind"] | undefined {
+  return readFromRequest(request, pushKindSchema)?.kind;
 }
 
 function chatMessageRoute(

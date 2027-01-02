@@ -1,6 +1,6 @@
 import type { WireBoundaryInput } from "@repo/wire";
 import type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
-import { Option, Schema } from "effect";
+import { Context, Option, Schema } from "effect";
 import { type AccountStore, accountStoreOver } from "./account-store.js";
 import { type KeptSqliteStore, keptSqliteStore, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
@@ -15,6 +15,7 @@ import {
   type KeptStoreValue,
   keptStoreRequestSchema,
 } from "./kept-sqlite-remote.js";
+import { type StorageTelemetry, storageTelemetryIn } from "./storage-telemetry.js";
 
 export interface KeptStoreParentPort {
   readonly onMessage: (listener: (message: WireBoundaryInput) => void) => void;
@@ -62,8 +63,11 @@ function calledOn(
 
 export function serveKeptStore(
   port: KeptStoreParentPort,
-  open: (file: string) => SqlitePrimitives,
+  openWith: (file: string, telemetry: StorageTelemetry) => SqlitePrimitives,
+  services: Context.Context<never> = Context.empty(),
 ): void {
+  const telemetry = storageTelemetryIn(services);
+  const open = (file: string) => openWith(file, telemetry);
   let store: Promise<KeptSqliteStore> | undefined;
   let words: SqlitePrimitives | undefined;
 
@@ -133,6 +137,12 @@ export function serveKeptStore(
         await (await accountHeld()).sql.batch(statements, other);
 
         return undefined;
+      }
+
+      case ACCOUNT_CALL.HELD_READS_SWEPT: {
+        const [within] = request.args;
+
+        return (await accountHeld()).sql.heldReadsSwept(within);
       }
 
       case ACCOUNT_CALL.STORE:

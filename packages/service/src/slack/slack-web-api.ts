@@ -1,5 +1,6 @@
 import { Data, Duration, Effect, flow, identity, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { RATE_LIMIT_SCOPE, rateLimitRejected } from "../observability/rejections.js";
 
 const SLACK_API_ORIGIN = "https://slack.com";
 
@@ -64,6 +65,8 @@ const ReasonsSchema = Schema.Struct({
     Schema.Struct({ messages: Schema.optionalKey(Schema.Array(Schema.String)) }),
   ),
 });
+
+export const SLACK_RATE_LIMITED = "ratelimited";
 
 export class SlackCallFailure extends Data.TaggedError("SlackCallFailure")<{
   readonly method: SlackMethod;
@@ -147,6 +150,8 @@ export function slackCall(
     const said = yield* readSlackAnswer(method, AnswerSchema)(answer);
 
     if (!said.ok) {
+      if (said.error === SLACK_RATE_LIMITED) yield* rateLimitRejected(RATE_LIMIT_SCOPE.SLACK);
+
       const reasons = Option.match(Schema.decodeUnknownOption(ReasonsSchema)(answer), {
         onNone: () => [],
         onSome: reasonsOf,

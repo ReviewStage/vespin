@@ -123,9 +123,7 @@ export {
 
 export {
   AppIconAskProvider,
-  ChipMarkProvider,
   type UseAskedAppIcon,
-  useChipMarkOf,
 } from "./chip-mark.js";
 
 export {
@@ -139,6 +137,8 @@ export {
   machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
+
+export { ChipMarkProvider, useChipMark, useChipMarkOf } from "./chip-marks-held.js";
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
@@ -254,6 +254,8 @@ export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
+export { type FaceLost, FaceLostProvider } from "./face-lost.js";
+
 export {
   createOfflineAlertGate,
   failureAlertWords,
@@ -366,7 +368,7 @@ export {
 
 export { keptItems, keptMembers, useKept } from "./kept.js";
 
-export { type KeyField, KeyHeardContext } from "./key-heard.js";
+export { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
@@ -557,6 +559,8 @@ export { PillField, type PillFieldHandle } from "./pill-field.js";
 export type { NativeBareHighlight, NativeWord } from "./pill-field-native.js";
 
 export { PlaceholderScope } from "./placeholder-scope.js";
+
+export { PlaybackToldContext } from "./playback-health.js";
 
 export { ProblemLine } from "./problem-line.js";
 

@@ -1,3 +1,6 @@
+import { PRODUCT_TASK_AFTER } from "@repo/features/analytics";
+import { noteTaskStep } from "./task-steps.js";
+
 interface StartupPerformance {
   readonly rnStartupTiming?: { readonly startTime?: number | null };
 }
@@ -61,6 +64,7 @@ export function noteHostStarting(): void {
 
 export function noteDelivered(): void {
   delivered += 1;
+  noteTaskStep(PRODUCT_TASK_AFTER.DELIVERY, performance.now());
 }
 
 export function launchDelivered(): number {

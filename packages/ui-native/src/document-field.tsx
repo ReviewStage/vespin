@@ -16,6 +16,7 @@ import {
 } from "@repo/features/document-blocks";
 import { drawnPictureAddresses } from "@repo/features/drawn-pictures";
 import { markdownTree, markdownTreeKept } from "@repo/features/markdown-tree";
+import { PICTURE_FAILURE, PICTURE_MEDIA } from "@repo/features/picture-failure";
 import { PILL_RUN, type Pill, pillRuns } from "@repo/features/pill-words";
 import {
   WRITING_BLOCK,
@@ -407,6 +408,7 @@ async function landedFile(
   const landed = await loaderFile(source).catch(() => undefined);
 
   if (landed === undefined) {
+    events?.lost(source.uri, PICTURE_MEDIA.IMAGE, PICTURE_FAILURE.UNKNOWN);
     events?.failed(source.uri);
 
     return null;
@@ -822,12 +824,18 @@ function FieldWords({
   }: NativeSyntheticEvent<{ readonly address: string; readonly generation: number }>) => {
     const { address, generation } = nativeEvent;
     const current = landed.get(address)?.generation ?? 0;
-    const file = shelf?.held.find((each) => each.address === address)?.file;
+    const held = shelf?.held.find((each) => each.address === address);
 
     if (generation !== current || failedOnce.current.get(address) === generation) return;
     failedOnce.current.set(address, generation);
 
-    if (file !== undefined) pictureEvents?.failed(file);
+    if (held?.file === undefined) return;
+    pictureEvents?.lost(
+      held.file,
+      held.kind === MEDIA_KIND.AUDIO ? PICTURE_MEDIA.AUDIO : PICTURE_MEDIA.VIDEO,
+      PICTURE_FAILURE.UNKNOWN,
+    );
+    pictureEvents?.failed(held.file);
   };
 
   const look = {

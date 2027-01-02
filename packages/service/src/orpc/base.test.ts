@@ -8,20 +8,32 @@ import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
-import { getTestDB, openAccounts, startTask } from "@repo/database/testing";
+import { getTestDB, openAccounts, openWorkspace, startTask } from "@repo/database/testing";
+import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { HOSTED_ERRORS } from "@repo/features/contract";
-import { HTTP_METHOD, Viewer } from "@repo/wire";
-import { Cause, Context, Effect, Option, Schema } from "effect";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { HTTP_METHOD, Viewer, type WireRecord } from "@repo/wire";
+import { Cause, Context, Effect, Logger, Option, Schema, Tracer } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import type { SessionUserIdResolver, UserIdResolver } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type SessionUserIdResolver,
+  type UserIdResolver,
+} from "../http/http-effect.js";
+import { sentryLogger } from "../observability/sentry.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import {
   accountMiddleware,
   bearerOnlyMiddleware,
   type HostedContext,
+  heldReadMiddleware,
+  hostedPart,
   sessionMiddleware,
 } from "./base.js";
 
@@ -284,3 +296,366 @@ it.layer(getTestDB())("the caller middlewares", (it) => {
     }),
   );
 });
+
+const MEMBER_WORDS = "fixture-member-words";
+
+const TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+
+const UNSAMPLED = { traceparent: `00-${TRACE_ID}-b7ad6b7169203331-00` } as const;
+
+const wordsSchema = Schema.Struct({ words: Schema.String });
+
+const wordsContract = (path: `/${string}`, successStatus: number = HOSTED_HTTP_STATUS.OK) =>
+  oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.POST, path, successStatus }))
+    .input(wordsSchema)
+    .output(Schema.flip(wordsSchema));
+
+const watched = implement({
+  fast: wordsContract("/fast", HOSTED_HTTP_STATUS.CREATED),
+  slow: wordsContract("/slow"),
+  held: wordsContract("/held"),
+  refused: wordsContract("/refused"),
+  broken: wordsContract("/broken"),
+}).$context<HostedContext>();
+
+const signedIn = hostedPart.use(accountMiddleware(everyone));
+
+const watchedRouter = {
+  ...signedIn.router({
+    fast: watched.fast.handler(({ input }) => input),
+    slow: watched.slow.effect(function* ({ input }) {
+      yield* TestClock.adjust("1500 millis");
+
+      return input;
+    }),
+    refused: watched.refused.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+    }),
+    broken: watched.broken.effect(function* ({ input }) {
+      return yield* Effect.die(new TypeError(input.words));
+    }),
+  }),
+  ...hostedPart.use(heldReadMiddleware).router({
+    held: watched.held.effect(function* ({ input }) {
+      yield* TestClock.adjust("55 seconds");
+
+      return input;
+    }),
+  }),
+};
+
+interface RequestLine {
+  readonly level: string;
+  readonly message: string;
+  readonly annotations: Readonly<Record<string, string | number>>;
+}
+
+interface SentMetric {
+  readonly name: string;
+  readonly unit?: string;
+  readonly value: number;
+  readonly attributes: Readonly<Record<string, { readonly value: unknown }>>;
+}
+
+const asking = Effect.fnUntraced(function* (
+  lines: string[],
+  tracer: Tracer.Tracer,
+  path: string,
+  body: WireRecord,
+  headers: Record<string, string> = {},
+) {
+  const services = Context.add(yield* Effect.context<never>(), Tracer.Tracer, tracer).pipe(
+    Context.add(
+      Logger.CurrentLoggers,
+      new Set([Logger.map(Logger.formatJson, (line) => void lines.push(line)), sentryLogger]),
+    ),
+  );
+
+  return yield* Effect.promise(async () => {
+    const response = await hostedFetchAsClient(watchedRouter)(
+      new Request(`${ORIGIN}${path}`, {
+        method: HTTP_METHOD.POST,
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      }),
+      // SAFETY: the watched procedures yield no service of the web runtime's.
+      services as Context.Context<WebServices>,
+    );
+
+    return response.status;
+  });
+});
+
+const unsampledTracer = Tracer.make({ span: (options) => new Tracer.NativeSpan(options) });
+
+const requestLines = (lines: readonly string[]) =>
+  lines.map((line) => {
+    const { level, message, annotations }: RequestLine = JSON.parse(line);
+
+    return { level, message, annotations };
+  });
+
+it.effect(
+  "every procedure's exit is measured, and logged when slow, refused, or broken, with no word of its request or answer",
+  () =>
+    Effect.gen(function* () {
+      const sentry = recordingSentry();
+      const lines: string[] = [];
+
+      const statuses = yield* Effect.gen(function* () {
+        const answered: number[] = [];
+
+        for (const path of ["/fast", "/slow", "/held", "/refused", "/broken"]) {
+          answered.push(
+            yield* asking(lines, unsampledTracer, path, { words: MEMBER_WORDS }, UNSAMPLED),
+          );
+        }
+
+        answered.push(
+          yield* asking(lines, unsampledTracer, "/fast", { wrong: MEMBER_WORDS }, UNSAMPLED),
+        );
+
+        return answered;
+      }).pipe(Effect.provide(sentry.layer));
+
+      assert.deepEqual(statuses, [201, 200, 200, 403, 500, 400]);
+
+      const known = {
+        traceId: TRACE_ID,
+        client: "desktop/0.0.0-test",
+        apiVersion: HOSTED_API_VERSION,
+      };
+
+      const line = (level: string, annotations: RequestLine["annotations"]) => ({
+        level,
+        message: "request finished",
+        annotations: { ...known, ...annotations },
+      });
+
+      assert.deepEqual(requestLines(lines), [
+        line("WARN", { procedure: "slow", status: 200, durationMs: 1500, userId: USER_ID }),
+        line("WARN", {
+          procedure: "refused",
+          status: 403,
+          durationMs: 0,
+          errorCode: "not-permitted",
+          userId: USER_ID,
+        }),
+        line("ERROR", {
+          procedure: "broken",
+          status: 500,
+          durationMs: 0,
+          errorCode: "INTERNAL_SERVER_ERROR",
+          userId: USER_ID,
+        }),
+        line("WARN", {
+          procedure: "fast",
+          status: 400,
+          durationMs: 0,
+          errorCode: "BAD_REQUEST",
+          userId: USER_ID,
+        }),
+      ]);
+
+      const metrics = sentOfType(sentry.sent, "trace_metric").flatMap(({ text }) => {
+        const { items }: { readonly items: readonly SentMetric[] } = JSON.parse(text);
+
+        return items;
+      });
+
+      const measured = (name: string) =>
+        metrics
+          .filter((metric) => metric.name === name)
+          .map(({ value, unit, attributes }) => [
+            attributes.procedure?.value,
+            attributes.status?.value,
+            value,
+            unit ?? attributes.error_code?.value,
+          ]);
+
+      assert.deepEqual(measured("app.orpc.duration_ms"), [
+        ["fast", 201, 0, "millisecond"],
+        ["slow", 200, 1500, "millisecond"],
+        ["held", 200, 55_000, "millisecond"],
+        ["refused", 403, 0, "millisecond"],
+        ["broken", 500, 0, "millisecond"],
+        ["fast", 400, 0, "millisecond"],
+      ]);
+      assert.deepEqual(measured("app.orpc.responses"), [
+        ["fast", 201, 1, undefined],
+        ["slow", 200, 1, undefined],
+        ["held", 200, 1, undefined],
+        ["refused", 403, 1, "not-permitted"],
+        ["broken", 500, 1, "INTERNAL_SERVER_ERROR"],
+        ["fast", 400, 1, "BAD_REQUEST"],
+      ]);
+
+      const left = [
+        ...lines,
+        ...[...sentOfType(sentry.sent, "log"), ...sentOfType(sentry.sent, "trace_metric")].map(
+          ({ text }) => text,
+        ),
+      ];
+
+      assert.ok(left.every((text) => !text.includes(MEMBER_WORDS)));
+    }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a fast answer is logged only when its trace is sampled", () =>
+  Effect.gen(function* () {
+    const lines: string[] = [];
+    const words = { words: MEMBER_WORDS };
+
+    yield* asking(lines, unsampledTracer, "/fast", words, UNSAMPLED);
+    assert.deepEqual(lines, []);
+
+    yield* asking(lines, unsampledTracer, "/fast", words);
+    assert.deepEqual(
+      requestLines(lines).map(({ level, annotations }) => [level, annotations.status]),
+      [["INFO", 201]],
+    );
+  }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a request its client leaves is counted as closed by the client, never as an error", () =>
+  Effect.gen(function* () {
+    const sentry = recordingSentry();
+    const lines: string[] = [];
+    const leaving = new AbortController();
+
+    const left = implement({ left: wordsContract("/left") })
+      .$context<HostedContext>()
+      .left.effect(function* () {
+        leaving.abort();
+
+        return yield* Effect.never;
+      });
+
+    yield* Effect.gen(function* () {
+      const services = Context.add(
+        yield* Effect.context<never>(),
+        Tracer.Tracer,
+        unsampledTracer,
+      ).pipe(
+        Context.add(
+          Logger.CurrentLoggers,
+          new Set([Logger.map(Logger.formatJson, (line) => void lines.push(line))]),
+        ),
+      );
+
+      yield* Effect.promise(() =>
+        hostedFetchAsClient(hostedPart.router({ left }))(
+          new Request(`${ORIGIN}/left`, {
+            method: HTTP_METHOD.POST,
+            headers: { "content-type": "application/json", ...UNSAMPLED },
+            body: JSON.stringify({ words: MEMBER_WORDS }),
+            signal: leaving.signal,
+          }),
+          // SAFETY: the left procedure yields no service of the web runtime's.
+          services as Context.Context<WebServices>,
+        ).catch(() => undefined),
+      );
+    }).pipe(Effect.provide(sentry.layer));
+
+    assert.deepEqual(lines, []);
+    const sent = sentOfType(sentry.sent, "trace_metric").map(({ text }) => text);
+    assert.ok(sent.some((text) => text.includes('"app.orpc.responses"') && text.includes("499")));
+  }),
+);
+
+it.effect(
+  "a request's logs and span name its workspace once its caller is let in, and never one it is refused",
+  () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const workspaceId = yield* openWorkspace(owner);
+
+      const routes = implement({
+        inside: wordsContract("/inside"),
+        plain: wordsContract("/plain"),
+      }).$context<HostedContext>();
+
+      const asked = Effect.fnUntraced(function* (userId: string, path: string) {
+        const lines: string[] = [];
+        const spans: Tracer.Span[] = [];
+
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+
+            return span;
+          },
+        });
+
+        const database = Context.make(SqlClient.SqlClient, yield* SqlClient.SqlClient).pipe(
+          Context.add(Database, yield* Database),
+          Context.add(Tracer.Tracer, tracer),
+          Context.add(
+            Logger.CurrentLoggers,
+            new Set([Logger.map(Logger.formatJson, (line) => void lines.push(line))]),
+          ),
+        );
+
+        const router = hostedPart.router({
+          inside: routes.inside
+            .use(accountMiddleware(() => Effect.succeedSome(userId)))
+            .effect(function* ({ context, input }) {
+              yield* workspaceAs(context.db, input.words, WORKSPACE_ROLE.MEMBER);
+              yield* Effect.logInfo("let in");
+
+              return input;
+            }),
+          plain: routes.plain.handler(({ input }) => input),
+        });
+
+        const response = yield* Effect.promise(() =>
+          hostedFetchAsClient(router)(
+            new Request(`${ORIGIN}${path}`, {
+              method: HTTP_METHOD.POST,
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ words: workspaceId }),
+            }),
+            // SAFETY: the procedures read the database alone of the web runtime's services.
+            database as Context.Context<WebServices>,
+          ),
+        );
+
+        return {
+          status: response.status,
+          logged: requestLines(lines).map(({ message, annotations }) => [
+            message,
+            annotations.workspaceId,
+          ]),
+          span: spans.find(({ name }) => name === path.slice(1))?.attributes.get("workspace.id"),
+          named: [...lines, ...spans.flatMap(({ attributes }) => [...attributes.values()])].some(
+            (text) => String(text).includes(workspaceId),
+          ),
+        };
+      });
+
+      assert.deepEqual(yield* asked(owner, "/inside"), {
+        status: HOSTED_HTTP_STATUS.OK,
+        logged: [
+          ["let in", workspaceId],
+          ["request finished", workspaceId],
+        ],
+        span: workspaceId,
+        named: true,
+      });
+
+      for (const [userId, path, status] of [
+        [other, "/inside", HOSTED_HTTP_STATUS.NOT_FOUND],
+        [owner, "/plain", HOSTED_HTTP_STATUS.OK],
+      ] as const) {
+        assert.deepEqual(yield* asked(userId, path), {
+          status,
+          logged: [["request finished", undefined]],
+          span: undefined,
+          named: false,
+        });
+      }
+    }).pipe(Effect.provide(getTestDB())),
+);

@@ -20,6 +20,7 @@ import {
   opacity,
   resizable,
   scaleEffect,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
@@ -28,6 +29,12 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import {
+  FACE_KIND_LOST,
+  type FaceKindLost,
+  pictureFailureOf,
+} from "@repo/features/picture-failure";
+import type { PlanRing } from "@repo/features/provider-room-model";
 import {
   TASK_PRIORITY_WORDS,
   TASK_STATUS_TONE,
@@ -39,6 +46,7 @@ import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { useFaceLost } from "./face-lost.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
@@ -73,6 +81,7 @@ import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { usageRingShare } from "./usage-ring-model.js";
 import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 import { tileHue } from "./workspace-tile-model.js";
 
@@ -272,13 +281,16 @@ export function AvatarPhoto({
   address,
   size,
   corner = size / 2,
+  kind = FACE_KIND_LOST.AVATAR,
   onFail,
 }: {
   readonly address: string;
   readonly size: number;
   readonly corner?: number | undefined;
+  readonly kind?: FaceKindLost | undefined;
   readonly onFail: () => void;
 }) {
+  const lost = useFaceLost();
   const round = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
   return (
@@ -288,7 +300,14 @@ export function AvatarPhoto({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Photo source={{ uri: address }} onError={onFail} style={round} />
+        <Photo
+          source={{ uri: address }}
+          onError={({ nativeEvent }) => {
+            lost(address, pictureFailureOf(nativeEvent.error), kind);
+            onFail();
+          }}
+          style={round}
+        />
       </View>
     </HostedViews>
   );
@@ -634,6 +653,26 @@ export function MachineMark({
 }
 
 const GAUGE_SIDE = 58;
+
+export function UsageGauge({ ring, size }: { readonly ring: PlanRing; readonly size: number }) {
+  const colors = useColors();
+  const mark = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+
+  return (
+    <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
+      <Gauge
+        value={usageRingShare(ring.usedPercent)}
+        modifiers={[
+          gaugeStyle("circularCapacity"),
+          tint(colors.TEXT_MUTED),
+          scaleEffect(size / GAUGE_SIDE),
+          frame({ width: size, height: size }),
+        ]}
+      />
+      <HarnessMark provider={ring.provider} size={mark} />
+    </ZStack>
+  );
+}
 
 export function subTasksHeard(done: number, total: number): string {
   return `${done} of ${total} sub-tasks finished`;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { RecordProductEvent } from "@repo/features/analytics";
 import { APP_LINK_CLAIM, APP_LINK_SCHEME, appLinkClaim } from "@repo/features/app-links";
 import { agentPlace, type ShownLink } from "@repo/features/link-grammar";
 import { PAGE_SCHEME } from "@repo/features/page-frame";
@@ -20,6 +21,7 @@ import {
 } from "@repo/host/appearance";
 import { PUSH } from "@repo/host/contract";
 import type { DesktopService } from "@repo/host/desktop-service";
+import { stallClockMs } from "@repo/host/main-stall";
 import { sharePicking, systemPickerAnswers } from "@repo/host/share-picking";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
@@ -81,6 +83,7 @@ type CoachFlow = (typeof COACH_FLOW)[keyof typeof COACH_FLOW];
 
 interface WindowHost {
   readonly fullScreen: (windowId: number, fullScreen: boolean) => void;
+  readonly suspended: (suspended: { readonly at: number }) => void;
   readonly woke: (woken: { readonly slept: boolean }) => void;
   readonly tasksPage: (page: TasksPageParams) => Effect.Effect<TasksPageAnswer>;
 }
@@ -90,6 +93,7 @@ export interface WindowServiceDependencies {
   state: ShellStore;
   host: WindowHost;
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
+  recordProductEvent: RecordProductEvent;
   launchStanding: () => boolean;
   notificationsAnswered: (status: NotificationsStatus) => void;
   screenRecording: () => boolean;
@@ -118,6 +122,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     state,
     host,
     run,
+    recordProductEvent,
     launchStanding,
     notificationsAnswered,
     screenRecording,
@@ -163,7 +168,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       for (const sender of panels.senders()) host.fullScreen(sender.id, panels.fullScreen(sender));
     },
     followResponsiveness: (window) => {
-      void run(followResponsiveness(window, reportUnresponsivePanel));
+      void run(followResponsiveness(window, reportUnresponsivePanel(recordProductEvent)));
     },
     onRendererGone: (reason) => config.report(`Panel renderer gone: ${reason}`),
     reportRendererGone,
@@ -409,6 +414,8 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     host.woke({ slept: false });
   };
 
+  const handleSuspend = (): void => host.suspended({ at: stallClockMs() });
+
   const handleResume = (): void => {
     handleDisplayChange();
     host.woke({ slept: true });
@@ -493,6 +500,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.on("display-added", handleDisplayChange);
       screen.on("display-removed", handleDisplayChange);
       screen.on("display-metrics-changed", handleDisplayChange);
+      powerMonitor.on("suspend", handleSuspend);
       powerMonitor.on("resume", handleResume);
       powerMonitor.on("unlock-screen", handleUnlock);
       powerMonitor.on("user-did-become-active", handleDisplayChange);
@@ -507,6 +515,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.removeListener("display-added", handleDisplayChange);
       screen.removeListener("display-removed", handleDisplayChange);
       screen.removeListener("display-metrics-changed", handleDisplayChange);
+      powerMonitor.removeListener("suspend", handleSuspend);
       powerMonitor.removeListener("resume", handleResume);
       powerMonitor.removeListener("unlock-screen", handleUnlock);
       powerMonitor.removeListener("user-did-become-active", handleDisplayChange);

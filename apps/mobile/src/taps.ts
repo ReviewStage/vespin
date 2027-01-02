@@ -1,10 +1,12 @@
-export const TOUCH_ENDS: ReadonlySet<string> = new Set(["touchend", "pointerup", "click"]);
+const TOUCH_END = "touchend";
+
+const TOUCH_ENDS: ReadonlySet<string> = new Set([TOUCH_END, "pointerup", "click"]);
 
 const TOUCH_STARTS: ReadonlySet<string> = new Set(["touchstart", "pointerdown"]);
 
 const EVENT_TIMING_FLOOR_MS = 16;
 
-const SAME_TOUCH_MS = 1;
+export const SAME_TOUCH_MS = 1;
 
 const KEPT_TOUCHES = 16;
 
@@ -47,8 +49,14 @@ const touchWatch = new PerformanceObserver((list) => keepTouchTimes(list.getEntr
 
 touchWatch.observe(EVENT_WATCH);
 
+export function touchPaints<Entry extends Pick<PerformanceEntry, "name">>(
+  entries: readonly Entry[],
+): readonly Entry[] {
+  return entries.filter(({ name }) => name === TOUCH_END);
+}
+
 export function keepTapEnd(at: number): void {
-  keepTouchTimes([{ name: "touchend", startTime: at }]);
+  keepTouchTimes([{ name: TOUCH_END, startTime: at }]);
 }
 
 export function lastTapAt(): number | undefined {

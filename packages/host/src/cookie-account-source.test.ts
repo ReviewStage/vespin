@@ -3,6 +3,7 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { accountCall, CALL_FAULT, HOSTED_SERVICE_PATH } from "@repo/features";
+import { AUTH_EVENT, type AuthEvent, FORCED_SIGN_OUT_REASON } from "@repo/features/auth-watch";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { HTTP_METHOD } from "@repo/wire";
@@ -81,6 +82,7 @@ function scene(initial: Partial<ServiceState> = {}) {
 
   const service = recordingHttpClient((request) => respond(state, request));
   const gate: string[] = [];
+  const authHeard: AuthEvent[] = [];
 
   const door: CookieSessionDoor = {
     currentAddress: Effect.succeed("/plan/task-1?tab=inbox"),
@@ -109,6 +111,7 @@ function scene(initial: Partial<ServiceState> = {}) {
     openExternal: async () => undefined,
     startCapabilities: Effect.sync(() => void gate.push("open")),
     stopCapabilities: Effect.sync(() => void gate.push("close")),
+    watchAuth: (event) => void authHeard.push(event),
   };
 
   const open = Effect.gen(function* () {
@@ -121,13 +124,13 @@ function scene(initial: Partial<ServiceState> = {}) {
   const sent = (pathname: string) =>
     service.requests.filter((request) => request.pathname === pathname);
 
-  return { state, service, gate, open, sent };
+  return { state, service, gate, authHeard, open, sent };
 }
 
 describe("the cookie account source", () => {
-  it.effect("signs out on the service and stands signed out", () =>
+  it.effect("signs out on the service and stands signed out, which is no forced sign-out", () =>
     Effect.gen(function* () {
-      const { open, sent, gate } = scene();
+      const { open, sent, gate, authHeard } = scene();
       const session = yield* open;
       yield* session.initialize;
 
@@ -137,13 +140,14 @@ describe("the cookie account source", () => {
       assert.deepEqual(session.snapshot(), account);
       assert.equal(sent("/api/auth/sign-out")[0]?.method, HTTP_METHOD.POST);
       assert.deepEqual(gate.slice(1), ["forget", "close"]);
+      assert.deepEqual(authHeard, []);
       assert.equal(yield* session.token.readAccountKey?.() ?? Effect.void, undefined);
     }).pipe(Effect.scoped),
   );
 
-  it.effect("signs out once a hosted call is refused and the session is gone", () =>
+  it.effect("signs out once a hosted call is refused and the session is gone, telling why", () =>
     Effect.gen(function* () {
-      const { open, state, service, sent } = scene();
+      const { open, state, service, sent, authHeard } = scene();
       const session = yield* open;
       yield* session.initialize;
       const call = accountCall({ baseUrl: ORIGIN, credential: session.credential });
@@ -158,6 +162,9 @@ describe("the cookie account source", () => {
       assert.ok("response" in answer);
       assert.equal(answer.response.status, HTTP_STATUS.UNAUTHORIZED);
       assert.deepEqual(session.snapshot(), { status: ACCOUNT_STATUS.SIGNED_OUT });
+      assert.deepEqual(authHeard, [
+        { kind: AUTH_EVENT.FORCED_SIGN_OUT, reason: FORCED_SIGN_OUT_REASON.SESSION_ENDED },
+      ]);
       assert.equal(sent("/api/auth/get-session").length, 2);
       assert.equal(sent(HOSTED_ROUTE).length, 1);
       assert.ok(service.requests.every((request) => request.authorization === undefined));

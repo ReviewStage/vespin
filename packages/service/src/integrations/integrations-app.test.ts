@@ -164,7 +164,7 @@ const standing = (
         : procedures(request, procedureServices);
 
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
-    const refuseCrossSite = cookieOriginGuard(DEPLOYMENT);
+    const refuseCrossSite = cookieOriginGuard(DEPLOYMENT, () => undefined);
 
     const fetch = (path: string, init: Sent = {}) =>
       Effect.promise(() => {

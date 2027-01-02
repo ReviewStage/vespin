@@ -2,7 +2,7 @@ import { readerZone } from "@repo/features/date-mention";
 import type { Pill } from "@repo/features/pill-words";
 import { useCallback, useMemo } from "react";
 import { useColorScheme } from "react-native";
-import { useChipMarkOf } from "./chip-mark.js";
+import { useChipMarkOf } from "./chip-marks-held.js";
 import { useChipNames } from "./chip-names.js";
 import { keptItems, useKept } from "./kept.js";
 import { useLinkStandings } from "./link-standings.js";

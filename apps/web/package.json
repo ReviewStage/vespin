@@ -61,6 +61,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "tailwindcss": "catalog:",
+    "web-vitals": "6.2.3",
     "workflow": "5.9.0"
   },
   "devDependencies": {

@@ -17,6 +17,9 @@ import { LookLane, type LookLaneService } from "../sync/lane.js";
 import { SyncTail, syncTail } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
 import { idsOf, openUser } from "../testing/live-asks.js";
+import { sentMetrics } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
+import { answerMeasured, MEASURED_READ } from "./answer-span.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
 import { sidebarRead } from "./reads/sidebar.js";
 
@@ -244,6 +247,34 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
       ),
     );
   }
+
+  it.effect("reports the lag from hearing its commit to answering it", () =>
+    Effect.gen(function* () {
+      const sentry = recordingSentry();
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { ask, committed, heldBack, transactions, wait } = yield* instance;
+          const reader = yield* openReader;
+          const read = { ...sidebarRead, ...answerMeasured(MEASURED_READ.MESSAGES) };
+          const { next: past } = yield* ask(reader, "", read);
+          const waiting = yield* wait(reader, past, read);
+          yield* heldBack(reader, OPEN_FOR);
+          yield* transactions(OPEN_FOR);
+          yield* committed(reader);
+          yield* TestClock.adjust(COALESCE);
+          yield* Fiber.join(waiting);
+        }),
+      ).pipe(Effect.provide(sentry.layer));
+
+      assert.deepEqual(
+        sentMetrics(sentry).flatMap(({ name, value }) =>
+          name === "app.live.answer_ms" ? [value] : [],
+        ),
+        [Duration.toMillis(COALESCE)],
+      );
+    }),
+  );
 
   it.effect("is not looked for as rows of a table read on any topic settle", () =>
     Effect.scoped(

@@ -291,3 +291,41 @@ it("tells the next write to the slices a throwing reader kept the last one from"
   tell();
   expect(heard).toHaveBeenCalledTimes(1);
 });
+
+it("walks an entry once, when it moves, and not again at writes that hand over the same one", () => {
+  const { state } = store();
+  const reads = vi.fn<() => void>();
+
+  const network = (reachable: boolean) => {
+    const read = { online: true, reachable, hosts: { first: "up" } };
+
+    Object.defineProperty(read.hosts, "first", {
+      enumerable: true,
+      get: () => {
+        reads();
+
+        return "up";
+      },
+    });
+
+    return read;
+  };
+
+  state.write({ ...at(1), network: network(false) });
+  const moved = { ...at(2), network: network(true) };
+  state.write(moved);
+  const held = state.now()?.network;
+  expect(held).not.toBe(moved.network);
+  expect(reads).toHaveBeenCalled();
+  reads.mockClear();
+
+  state.write({ ...moved, version: 3 });
+  expect(state.now()?.version).toBe(3);
+  expect(state.now()?.network).toBe(held);
+  expect(reads).not.toHaveBeenCalled();
+
+  const { network: _gone, ...without } = moved;
+  // SAFETY: a delivery may take an entry out of the document.
+  state.write({ ...without, version: 4 } as AppStateSnapshot);
+  expect(state.now()).not.toHaveProperty("network");
+});

@@ -6,7 +6,7 @@ import { loopbackConsent } from "@repo/credentials/node";
 import { deviceConcernsLayer } from "@repo/device/concerns";
 import { armedWatchLayer, mirrorPlatform } from "@repo/device/node";
 import type { ServiceReach } from "@repo/features";
-import { PRODUCT_PLATFORM } from "@repo/features/analytics";
+import { PRODUCT_PLATFORM, productEventMachineOf } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { listenOnLoopbackOverNet, openTerminalSocketOverWs } from "@repo/features/node";
 import {
@@ -44,6 +44,7 @@ import { LocalDatabaseDriver } from "@repo/host/local-database";
 import { mirrorMatchInProcess } from "@repo/host/mirror-match-remote";
 import { nodeSqliteDriverLayer } from "@repo/host/node";
 import { type PortTable, told } from "@repo/host/port-table";
+import { DEVICE_ARCH } from "@repo/wire";
 import { ConfigProvider, Context, Deferred, Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { net } from "electron";
@@ -108,6 +109,10 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
       appVersion: facts.appVersion,
       packaged: facts.packaged,
       platform: PRODUCT_PLATFORM.DESKTOP,
+      machine: productEventMachineOf(
+        facts.platform,
+        facts.translated ? DEVICE_ARCH.ARM64 : process.arch,
+      ),
       deviceZone: readerZone,
     }),
     Layer.succeed(Environment, ConfigProvider.fromEnvRecord(process.env)),
