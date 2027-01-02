@@ -35,6 +35,7 @@ function mediaCommentsTopics({ userId, id }: MediaCommentsParams) {
     (picture): readonly SyncTopic[] => [
       [TOPIC.ATTACHMENT, id],
       [TOPIC.ACCOUNT, userId],
+      [TOPIC.ACCOUNT_COMMENT_READ, userId],
       ...Option.match(picture, {
         onNone: (): readonly SyncTopic[] => [],
         onSome: ({ taskId, agentId }): readonly SyncTopic[] => [
