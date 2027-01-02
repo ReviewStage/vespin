@@ -105,8 +105,6 @@ const DECLARED_TABLES = [
   "mac_app_icon",
   "machine_command",
   "machine_command_ask",
-  "machine_command_device_listener",
-  "machine_command_listener",
   "manager_chat_pin",
   "manager_chat_reaction",
   "manager_everyone",
