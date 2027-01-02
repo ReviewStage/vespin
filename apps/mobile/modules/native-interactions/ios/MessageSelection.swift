@@ -222,10 +222,12 @@ private final class Passage {
   func rects(for range: NSRange) -> [CGRect] {
     let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
     var rects: [CGRect] = []
-    manager.enumerateEnclosingRects(
-      forGlyphRange: glyphs, withinSelectedGlyphRange: glyphs, in: container
-    ) { rect, _ in
-      if rect.width > 0 { rects.append(rect.offsetBy(dx: self.frame.minX, dy: self.frame.minY)) }
+    manager.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, line, _ in
+      self.manager.enumerateEnclosingRects(
+        forGlyphRange: NSIntersectionRange(line, glyphs), withinSelectedGlyphRange: glyphs, in: self.container
+      ) { rect, _ in
+        if rect.width > 0 { rects.append(rect.offsetBy(dx: self.frame.minX, dy: self.frame.minY)) }
+      }
     }
     return rects
   }
@@ -784,8 +786,7 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
       self.gather()
       UIPasteboard.general.string = self.copied(self.picked)
     }
-    let copyMarkdown = UIAction(title: "Copy as Markdown") { [weak self] _ in self?.copyMarkdown() }
-    var own: [UIMenuElement] = [copy, copyMarkdown]
+    var own: [UIMenuElement] = [copy]
     if let whole = wholeMessages(),
       NSRange(location: whole.0.whole, length: whole.1.whole - whole.0.whole) != picked
     {
@@ -796,6 +797,7 @@ final class MessageSelectionView: UIView, UITextInput, @MainActor UIEditMenuInte
           self.raiseMenuAgain()
         })
     }
+    own.append(UIAction(title: "Copy as Markdown") { [weak self] _ in self?.copyMarkdown() })
     return UIMenu(children: own + systemActions(suggestedActions))
   }
 
