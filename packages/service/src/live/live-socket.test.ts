@@ -8,6 +8,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { createAgent } from "@repo/database/models/agent-store";
+import { writePin } from "@repo/database/models/user-pin-store";
 import { messages as messageTable } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
@@ -15,10 +16,14 @@ import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   fakeWorkspaceSeams,
   getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
   openAccount,
+  openTaskAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import { AGENT_CURSOR_START } from "@repo/features/agent-wire";
@@ -67,6 +72,7 @@ import { syncHub } from "../sync/hub.js";
 import { Sync } from "../sync/watch.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
+import { changesSent } from "../testing/sync-wakes.js";
 import { liveProcedures } from "./live-procedures.js";
 import {
   answerLiveSocket,
@@ -304,7 +310,7 @@ it.layer(getTestDB())("the live socket", (it) => {
           assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
           assert.equal(yield* host.statusOf({ id: 3, path: record, watch: 4 }), 200);
 
-          yield* notified([[TOPIC.ACCOUNT, dana]], "10");
+          yield* notified([[TOPIC.ACCOUNT_ACCESS, dana]], "10");
           const both = yield* host.wake;
           assert.deepEqual(
             [both.wake.toSorted(), both.x],
@@ -513,6 +519,55 @@ it.layer(getTestDB())("the live socket", (it) => {
           assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
         }),
       ),
+  );
+
+  it.effect("a watch sleeps through its reader's other writes and wakes once they lose reach", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dana = yield* openAccount;
+        const eli = yield* openAccount;
+        const shared = yield* startTask(dana, { name: "Payroll" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+        const agentId = yield* openTaskAgent(dana, shared.workspaceId, shared.id);
+        const own = yield* startTask(eli, { name: "Billing export" });
+        const eliDb = yield* memberDb(eli);
+
+        const { connected, notified } = yield* pushingService();
+        const host = yield* connected(eli);
+
+        const transcript = readOf("/api/live/agent-transcript", eli, {
+          ...UNHELD,
+          id: agentId,
+          cursor: AGENT_CURSOR_START,
+        });
+
+        assert.equal(yield* host.statusOf({ id: 1, path: transcript, watch: 4 }), 200);
+        yield* TestClock.adjust("200 millis");
+        assert.deepEqual(yield* host.wake, { wake: [4] }, "the listener coming up wakes it once");
+        assert.equal(yield* host.statusOf({ id: 2, path: transcript, watch: 4 }), 200);
+
+        const listening = yield* (yield* SyncListener).listen;
+
+        yield* writePin(eliDb, USER_PIN_TARGET.TASK, own.id, { pinned: true, now: new Date(0) });
+        yield* writeMemberPreferences(eliDb, shared.workspaceId, {
+          agent: { model: "anthropic/claude-opus-5.5", effort: "low" },
+        });
+        yield* startTask(eli, { name: "Unrelated" });
+        const others = (yield* changesSent(listening)).flatMap(({ t }) => t);
+        assert.ok(others.some(([kind, id]) => kind === TOPIC.ACCOUNT && id === eli));
+        yield* notified(others, "9");
+
+        yield* leaveWorkspace(shared.workspaceId, eli);
+        const left = (yield* changesSent(listening)).flatMap(({ t }) => t);
+        yield* notified(left, "10");
+
+        assert.deepEqual(yield* host.wake, { wake: [4], x: "10" });
+        assert.equal(
+          yield* host.statusOf({ id: 3, path: transcript, watch: 4 }),
+          HOSTED_HTTP_STATUS.NOT_FOUND,
+        );
+      }),
+    ),
   );
 
   it.effect("a read refused or of another's workspace is never woken by it", () =>

@@ -17,6 +17,9 @@ import {
   expectTopicsFire,
   getTestDB,
   installSyncTables,
+  joinManager,
+  joinWorkspace,
+  leaveWorkspace,
   openAccount,
   openAgentConversation,
   openAgentOnOwnTask,
@@ -665,6 +668,72 @@ it.layer(getTestDB())("an agent's queue's capture", (it) => {
         [TOPIC.TASK, row.id],
         [TOPIC.WORKSPACE, workspaceId],
       ]);
+    }),
+  );
+});
+
+it.layer(getTestDB())("an account's access topic", (it) => {
+  it.effect("is named by each write that moves what the account reaches, and by no other", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const reader = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const { id: taskId } = yield* startTask(reader, { name: "Payroll" });
+
+      const ofReader = sql`user_id = ${reader}`;
+      const account = [TOPIC.ACCOUNT, reader] as const;
+      const access = [TOPIC.ACCOUNT_ACCESS, reader] as const;
+      const inbox = [TOPIC.ACCOUNT_INBOX, reader] as const;
+      const moved = [account, access, inbox];
+
+      const membership = [
+        ...moved,
+        [TOPIC.WORKSPACE, workspaceId],
+        [TOPIC.WORKSPACE_PEOPLE, workspaceId],
+        [TOPIC.WORKSPACE_AUTOMATIONS, workspaceId],
+      ] as const;
+
+      const managed = [...moved, [TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]] as const;
+      const inWorkspace = sql`${ofReader} and organization_id = ${workspaceId}`;
+
+      yield* expectTopicsFire(joinWorkspace(workspaceId, reader), membership);
+      yield* expectTopicsFire(
+        sql`update member set preferences = '{"theme":"dark"}'::jsonb where ${inWorkspace}`,
+        [account],
+      );
+      yield* expectTopicsFire(
+        sql`insert into user_pin (user_id, target_kind, target_id, pinned_at) values (${reader}, 'task', ${taskId}, now())`,
+        [account],
+      );
+
+      yield* expectTopicsFire(joinManager(manager.id, reader), managed);
+      yield* expectTopicsFire(sql`delete from manager_member where ${ofReader}`, managed);
+
+      yield* expectTopicsFire(
+        sql`insert into github_personal_token (user_id, key_version, sealed_data_key, sealed_token, hint, github_user_id, github_login, status, status_at, created_at) values (${reader}, 1, 'key', 'token', 'hint', '1', 'reader', 'verified', now(), now())`,
+        moved,
+      );
+      yield* expectTopicsFire(
+        sql`update github_personal_token set status_at = now() + interval '1 day' where ${ofReader}`,
+        [account, inbox],
+      );
+      yield* expectTopicsFire(
+        sql`update github_personal_token set status = 'rejected' where ${ofReader}`,
+        moved,
+      );
+
+      yield* expectTopicsFire(
+        sql`insert into github_repository_read (user_id, repository, readable, checked_at) values (${reader}, 'acme/relay', true, now())`,
+        moved,
+      );
+      yield* expectTopicsFire(
+        sql`update github_repository_read set readable = false where ${ofReader}`,
+        moved,
+      );
+
+      yield* expectTopicsFire(leaveWorkspace(workspaceId, reader), membership);
     }),
   );
 });

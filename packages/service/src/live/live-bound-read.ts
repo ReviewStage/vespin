@@ -141,7 +141,7 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
     const topics = admitted ?? (watch === undefined ? undefined : yield* topicsOf(read, bound));
 
     if (watch !== undefined && topics !== undefined) {
-      yield* watch([...topics, [TOPIC.ACCOUNT, context.userId]]);
+      yield* watch([...topics, [TOPIC.ACCOUNT_ACCESS, context.userId]]);
     }
 
     const looked = topics === undefined ? read : { ...read, topics: () => topics };
