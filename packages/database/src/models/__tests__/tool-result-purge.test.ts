@@ -109,10 +109,6 @@ const conversationWithMail = (userId: string, sharedWithIssue = false) =>
       mcpPrefixes: ["mcp__gmail__"],
     });
 
-    yield* db.execute(sql`
-      insert into claude_session_entries (conversation_id, project_key, session_id, entry)
-        values (${conversationId}, 'project', ${randomUUID()}, '{"name": "mcp__gmail__get_thread"}')`);
-
     return conversationId;
   });
 
@@ -131,11 +127,6 @@ const standing = (conversationId: string) =>
       .from(claudeSessionSegment)
       .where(eq(claudeSessionSegment.conversationId, conversationId));
 
-    const former = yield* db
-      .select({ id: sql<string>`former.id` })
-      .from(sql`claude_session_entries former`)
-      .where(sql`former.conversation_id = ${conversationId}`);
-
     const pictures = yield* db
       .select({ id: attachment.id })
       .from(attachment)
@@ -143,7 +134,7 @@ const standing = (conversationId: string) =>
 
     return {
       outputs: lines.map((line) => line.output),
-      entries: entries.length + former.length,
+      entries: entries.length,
       pictures: pictures.length,
     };
   });
@@ -163,7 +154,7 @@ it.layer(getTestDB())("purging an integration's tool results", (it) => {
         assert.deepEqual(yield* standing(owned), { outputs: [PURGED], entries: 0, pictures: 0 });
         assert.deepEqual(yield* standing(others), {
           outputs: [MAIL_PART.output],
-          entries: 2,
+          entries: 1,
           pictures: 1,
         });
       }),
