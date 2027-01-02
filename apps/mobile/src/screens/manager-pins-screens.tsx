@@ -103,6 +103,7 @@ function PinnedThreadRow({
       agent,
       picture: agent ? undefined : pictureOf(userId),
       harness: agent ? manager.harness : undefined,
+      face: agent ? manager.face : undefined,
       at: message.createdAt,
       words: plainWords(markersAsNames(message.text)),
     };
