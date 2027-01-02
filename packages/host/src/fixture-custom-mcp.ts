@@ -121,12 +121,11 @@ const CUSTOM_MCP_ANSWERS: StagedAnswers = {
   },
 };
 
-export function customMcpActAnswer(
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
-): { readonly answer: PortActResult<PortActKind> } | undefined {
-  // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
-  const answer = CUSTOM_MCP_ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
+export function customMcpActAnswer<Kind extends PortActKind>(
+  kind: Kind,
+  payload: PortActPayload<Kind>,
+): { readonly answer: PortActResult<Kind> } | undefined {
+  const answer = CUSTOM_MCP_ANSWERS[kind];
 
   return answer === undefined ? undefined : { answer: answer(payload) };
 }

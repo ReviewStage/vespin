@@ -1,8 +1,9 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
-import { Clock, Duration, Effect, Record as EffectRecord } from "effect";
+import { Clock, Duration, Effect, Record as EffectRecord, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { lanedUnheld } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -11,7 +12,7 @@ import {
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import type { LiveTopics } from "../sync/live-query.js";
 import { type BoundLiveRead, type PartOf, WATCHED_LOOK } from "./live-read-binding.js";
-import { type LiveSealer, pollSealer, sealedAt } from "./poll-sealer.js";
+import { type LiveSealer, NO_ROWS_DIGEST, pollSealer, sealedAt } from "./poll-sealer.js";
 
 export const LIVE_POLL_HOLD = {
   LOOK: Duration.seconds(3),
@@ -19,6 +20,18 @@ export const LIVE_POLL_HOLD = {
 } as const;
 
 const LIVE_PART_CONCURRENCY = 3;
+
+const NO_ROWS: LiveStatement = { sql: "select where false", params: [] };
+
+export const RETIRED_PART: Option.Option<LiveStatement> = Option.some(NO_ROWS);
+
+function noRowsBeside(read: SealedLiveQueryWire): SealedLiveQueryWire {
+  return {
+    ...read,
+    ...(read.rows !== undefined && { rows: [] }),
+    ...(read.digest !== undefined && { digest: NO_ROWS_DIGEST }),
+  };
+}
 
 export const PARTS_READ = {
   SIDE_BY_SIDE: "side-by-side",
@@ -45,7 +58,7 @@ export interface ReadParts<Part extends string> {
   readonly queries: Record<Part, SealedLiveQueryWire>;
 }
 
-export type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
+type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
 
 function onOneConnection<A, E, R>(sql: SqlClient.SqlClient, effect: Effect.Effect<A, E, R>) {
   return Effect.scoped(
@@ -63,7 +76,9 @@ export function readParts<Part extends string>(
   return Effect.flatMap(SqlClient.SqlClient, (sql) => {
     const sealer = pollSealer(sql);
     const read = how(sealer);
-    const entries = Object.entries<LiveStatement>(statements);
+    const declared = Object.entries<LiveStatement>(statements);
+    const live = declared.filter(([, statement]) => statement !== NO_ROWS);
+    const entries = live.length === 0 ? declared : live;
     const oneConnection = reading === PARTS_READ.ONE_CONNECTION && entries.length > 1;
 
     const parts = Effect.forEach(
@@ -72,10 +87,38 @@ export function readParts<Part extends string>(
       { concurrency: oneConnection ? 1 : LIVE_PART_CONCURRENCY },
     );
 
-    return Effect.map(oneConnection ? onOneConnection(sql, parts) : parts, (sealed) => ({
+    return Effect.map(oneConnection ? onOneConnection(sql, parts) : parts, (sealed) => {
+      const answered = new Map(sealed);
+      const [beside] = answered.values();
+
+      return {
+        url: sealer.url,
+        // SAFETY: every part of `statements` is read above or holds no rows, and no other.
+        queries: Object.fromEntries(
+          declared.map(([part]) => [part, answered.get(part) ?? (beside && noRowsBeside(beside))]),
+        ) as Record<Part, SealedLiveQueryWire>,
+      };
+    });
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
+}
+
+export function readPartsTogether<Part extends string>(
+  statements: Readonly<Record<Part, LiveStatement>>,
+): Effect.Effect<ReadParts<Part>, HostedRefusal, SqlClient.SqlClient> {
+  return Effect.flatMap(SqlClient.SqlClient, (sql) => {
+    const sealer = pollSealer(sql);
+    const parts = Object.keys(statements);
+
+    return Effect.map(sealer.sealTogether(Object.values<LiveStatement>(statements)), (sealed) => ({
       url: sealer.url,
-      // SAFETY: every part of `statements` is read above, and no other.
-      queries: Object.fromEntries(sealed) as Record<Part, SealedLiveQueryWire>,
+      // SAFETY: each statement is sealed at its own place, under its part's name.
+      queries: Object.fromEntries(parts.map((part, at) => [part, sealed[at]])) as Record<
+        Part,
+        SealedLiveQueryWire
+      >,
     }));
   }).pipe(
     Effect.tapError(logStoreFailureAmong),
@@ -96,13 +139,16 @@ export function emptyParts<Read extends AnyLiveRead>({
   }));
 }
 
-export function topicsNamed(named: LiveTopics) {
-  return Effect.isEffect(named) ? hostedStoreOrUnavailable(named) : Effect.succeed(named);
+export function topicsNamed(named: LiveTopics, unheld: boolean) {
+  return Effect.isEffect(named)
+    ? lanedUnheld(unheld, hostedStoreOrUnavailable(named))
+    : Effect.succeed(named);
 }
 
 export function topicsOf<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
+  unheld: boolean,
 ) {
-  return topicsNamed(query.topics(params));
+  return topicsNamed(query.topics(params), unheld);
 }

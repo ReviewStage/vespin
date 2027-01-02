@@ -1,7 +1,7 @@
 import { spendDictationMeter } from "@repo/database/models/quota";
 import { base64Bytes } from "@repo/features/agent-wire";
 import { hostedOperations } from "@repo/features/contract";
-import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
+import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/wire/dictation";
 import { Cause, Clock, Effect, ErrorReporter, Option } from "effect";
 import { dictationDurationOf, recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";

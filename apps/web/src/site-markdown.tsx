@@ -15,7 +15,7 @@ import { parse as parseYaml } from "yaml";
 import type { Release, ReleaseImage } from "./changelog-releases";
 import type { Guide, GuideQuestion } from "./guides";
 
-export interface PolicySection {
+interface PolicySection {
   readonly title: string | null;
   readonly html: string;
 }
@@ -256,7 +256,7 @@ export function policyOf(markdown: string): Policy {
   };
 }
 
-export interface GuideSource {
+interface GuideSource {
   readonly guide: Guide;
   readonly draft: boolean;
   readonly links: readonly string[];
@@ -325,7 +325,7 @@ function frontMatterOf(file: string, yaml: string): typeof GUIDE_FRONT_MATTER.Ty
   }
 }
 
-export function parseGuide(file: string, markdown: string): GuideSource {
+function parseGuide(file: string, markdown: string): GuideSource {
   const slug = GUIDE_FILE.exec(file)?.[1];
 
   if (slug === undefined)

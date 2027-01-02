@@ -1,7 +1,7 @@
 import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import { checkedBridge, type MainBridge } from "@repo/host/bridge";
 import { WINDOW_LINE } from "@repo/host/bridge-channels";
-import { portTable, told } from "@repo/host/port-table";
+import { portTable } from "@repo/host/port-table";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
@@ -53,8 +53,6 @@ export function mountWindow(
     ...checkedBridge({
       ...preloadWindow.appBridge,
       requestAppState: () => line.requestAppState([]),
-      pageTaskList: (...args) => told(line.pageTaskList(args)),
-      wantTaskListRows: (...args) => told(line.wantTaskListRows(args)),
     }),
     ...pushes.listeners,
   };

@@ -19,12 +19,10 @@ import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
 import { BROWSER_AGENT_LIMITS } from "@repo/features/browser-agent-actions";
 import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture-wire";
 import { DESCRIPTION_ATTACHMENT_BOUNDS } from "@repo/features/description-attachment-wire";
-import { DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { formatBytes, formatCount } from "@repo/features/number-format";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { TASK_BOUNDS } from "@repo/features/task-wire";
 import { workingTime } from "@repo/features/time-format";
@@ -39,6 +37,8 @@ import {
   DataTable,
 } from "@repo/ui/data-table";
 import { SANDBOX_VCPU_SIZES } from "@repo/wire";
+import { DICTATION_BOUNDS } from "@repo/wire/dictation";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { useMemo, useState } from "react";
 import { adminCatalogQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";

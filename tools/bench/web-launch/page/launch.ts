@@ -1,4 +1,4 @@
-import { Deferred, Duration, Effect, Option, Schema, Stream } from "effect";
+import { Deferred, Duration, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { GATEWAY_EVENT, type GatewayEventKind } from "../../../../packages/gateway/src/index.js";
 import { composeTasks } from "../../../../packages/host/src/compose-tasks.js";
@@ -124,7 +124,6 @@ const pooled = (backend: LocalStoreBackendSeam, drawn: Effect.Effect<void>) =>
 
     const pool = yield* entityPool({
       mintKey: () => crypto.randomUUID(),
-      replayRefused: Effect.void,
       holder: () => ACCOUNT,
       store: copy.store,
       drawn,
@@ -136,12 +135,7 @@ const pooled = (backend: LocalStoreBackendSeam, drawn: Effect.Effect<void>) =>
 const storeOpened = (
   { copy, pool }: Effect.Success<ReturnType<typeof pooled>>,
   drawn: Effect.Effect<void>,
-) =>
-  copy.open(
-    ACCOUNT,
-    { kept: () => [], moves: Stream.empty, restored: () => Effect.void },
-    { drawn, warm: Effect.andThen(drawn, firstOpenedWarmed(pool)) },
-  );
+) => copy.open(ACCOUNT, { drawn, warm: Effect.andThen(drawn, firstOpenedWarmed(pool)) });
 
 export const filled = (backend: LocalStoreBackendSeam, tasks: number, agents: number) =>
   Effect.gen(function* () {
@@ -247,7 +241,6 @@ export const relaunched = (
       kept,
       focus,
       pool,
-      offlineRefused: { clear: () => undefined },
       held: copy.held,
       drafts: copy.drafts,
       syncs: () => true,

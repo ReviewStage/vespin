@@ -657,81 +657,78 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
     );
   });
 
-  it.effect(
-    "uses the post category for devices on the current API version and reply for older ones",
-    () => {
-      const sender = recordingApnsSender();
+  it.effect("uses the post category for a post on every device", () => {
+    const sender = recordingApnsSender();
 
-      return Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
-        yield* (yield* Database)
-          .insert(user)
-          .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    return Effect.gen(function* () {
+      const userId = `user-${randomUUID()}`;
+      yield* (yield* Database)
+        .insert(user)
+        .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
 
-        const currentPhone = {
-          token: randomUUID().replaceAll("-", "").repeat(2),
-          environment: PUSH_ENVIRONMENT.SANDBOX,
-        };
+      const currentPhone = {
+        token: randomUUID().replaceAll("-", "").repeat(2),
+        environment: PUSH_ENVIRONMENT.SANDBOX,
+      };
 
-        const olderPhone = {
-          token: randomUUID().replaceAll("-", "").repeat(2),
-          environment: PUSH_ENVIRONMENT.SANDBOX,
-        };
+      const olderPhone = {
+        token: randomUUID().replaceAll("-", "").repeat(2),
+        environment: PUSH_ENVIRONMENT.SANDBOX,
+      };
 
-        yield* registerPushDevice(yield* memberDb(userId), {
-          ...currentPhone,
-          bundleId: "dev.vespin.ios",
-          apiVersion: HOSTED_API_VERSION,
-        });
-        yield* registerPushDevice(yield* memberDb(userId), {
-          ...olderPhone,
-          bundleId: "dev.vespin.ios",
-          apiVersion: 25,
-        });
-        yield* setPushDeviceNotify(yield* memberDb(userId), currentPhone, PUSH_NOTIFY.AWAY);
-        yield* setPushDeviceNotify(yield* memberDb(userId), olderPhone, PUSH_NOTIFY.AWAY);
+      yield* registerPushDevice(yield* memberDb(userId), {
+        ...currentPhone,
+        bundleId: "dev.vespin.ios",
+        apiVersion: HOSTED_API_VERSION,
+      });
+      yield* registerPushDevice(yield* memberDb(userId), {
+        ...olderPhone,
+        bundleId: "dev.vespin.ios",
+        apiVersion: 25,
+      });
+      yield* setPushDeviceNotify(yield* memberDb(userId), currentPhone, PUSH_NOTIFY.AWAY);
+      yield* setPushDeviceNotify(yield* memberDb(userId), olderPhone, PUSH_NOTIFY.AWAY);
 
-        yield* pushThreadPost({
-          item: {
-            id: randomUUID(),
-            agentId: randomUUID(),
-            key: "nightly",
-            revision: 1,
-            version: INBOX_WIRE_VERSION,
-            title: "Nightly iOS checks are green",
-            needsReply: false,
-            status: INBOX_STATUS.OPEN,
-            waitsOn: { userId, name: "Test User" },
-            thread: [
-              {
-                id: randomUUID(),
-                author: INBOX_MESSAGE_AUTHOR.AGENT,
-                text: "All 14 flows passed.",
-                createdAt: 1,
-              },
-            ],
-            postedAt: 1,
-            updatedAt: 1,
-          },
-          asked: false,
-          taskId: randomUUID(),
-          workspaceId: randomUUID(),
-        });
+      yield* pushThreadPost({
+        item: {
+          id: randomUUID(),
+          agentId: randomUUID(),
+          key: "nightly",
+          revision: 1,
+          version: INBOX_WIRE_VERSION,
+          title: "Nightly iOS checks are green",
+          needsReply: false,
+          status: INBOX_STATUS.OPEN,
+          waitsOn: { userId, name: "Test User" },
+          thread: [
+            {
+              id: randomUUID(),
+              author: INBOX_MESSAGE_AUTHOR.AGENT,
+              text: "All 14 flows passed.",
+              createdAt: 1,
+            },
+          ],
+          postedAt: 1,
+          updatedAt: 1,
+        },
+        asked: false,
+        taskId: randomUUID(),
+        workspaceId: randomUUID(),
+      });
 
-        expect(
-          new Map(sender.sent.map((sent) => [sent.device.token, sent.payload.aps.category])),
-        ).toEqual(
-          new Map([
-            [currentPhone.token, PUSH_CATEGORY.POST],
-            [olderPhone.token, PUSH_CATEGORY.REPLY],
-          ]),
-        );
-      }).pipe(
-        Effect.provide(dueCheckListener),
-        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      expect(
+        new Map(sender.sent.map((sent) => [sent.device.token, sent.payload.aps.category])),
+      ).toEqual(
+        new Map([
+          [currentPhone.token, PUSH_CATEGORY.POST],
+          [olderPhone.token, PUSH_CATEGORY.POST],
+        ]),
       );
-    },
-  );
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
 
   it.effect(
     "redacts a credential in the post, one Markdown split included, and sends no Markdown",

@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
@@ -166,7 +167,6 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { Lifted, type Lifts, useArrivals } from "./transcript-arrivals.js";
 import { transcriptItemType } from "./transcript-item-type-model.js";

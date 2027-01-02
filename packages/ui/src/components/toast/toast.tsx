@@ -1,10 +1,10 @@
 import { Toast as BaseToast, type ToastObject } from "@base-ui/react/toast";
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { Duration } from "effect";
 import { memo, type ReactNode } from "react";
 import { AlertIcon, CircleCheckIcon } from "../../icons/lucide-glyphs.js";
 import { type MarkProvider, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { CARD_CORNER, CARD_LOOK, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import {
   INLINE_REF_LOOK,

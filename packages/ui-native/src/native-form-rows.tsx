@@ -1,3 +1,4 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import {
   AUTOMATION_RUN_STANDING,
   type AutomationRunStanding,
@@ -37,7 +38,6 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import { SYNTAX_COLORS } from "./tokens/syntax-colors.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 

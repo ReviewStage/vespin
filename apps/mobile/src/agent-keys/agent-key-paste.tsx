@@ -3,7 +3,7 @@ import {
   type CredentialProvider,
   HARNESS_INFO,
   type HarnessInfo,
-  keyRejectionWords,
+  iosKeyRejectionWords,
   keysOf,
   pastedKeyRejectionWords,
   planPlacement,
@@ -113,7 +113,7 @@ export function AgentKeyPaste({
   const refused = token
     ? tokenRejectionWords
     : (rejection: Parameters<typeof tokenRejectionWords>[0]) =>
-        keyRejectionWords(provider, rejection);
+        iosKeyRejectionWords(provider, rejection);
 
   const send = () => {
     const trimmed = pasted.trim();

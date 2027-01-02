@@ -15,8 +15,8 @@ import {
   listSessions,
 } from "@repo/database/models/claude-session-segments";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/wire/media";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";

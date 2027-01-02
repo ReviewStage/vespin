@@ -9,12 +9,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppRefusedMessageSend,
   type AppStateSnapshot,
-  QUEUED_MESSAGE_SEND_KIND,
+  MESSAGE_SEND_KIND,
 } from "@repo/host/app-state";
-import { selectQueuedMessageSends, selectRefusedMessageSends } from "@repo/host/app-state-reads";
+import { selectRefusedMessageSends } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { BUZZ } from "@repo/ui-native";
-import { appState } from "../host/use-app-state.js";
 import type { Write } from "../use-write.js";
 import { refusedWords } from "./refused-words.js";
 import {
@@ -26,7 +25,7 @@ import {
 
 type RefusedInboxSend = Extract<
   AppRefusedMessageSend,
-  { readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE }
+  { readonly kind: typeof MESSAGE_SEND_KIND.INBOX_MESSAGE }
 >;
 
 export function undeliveredOfRefused(send: RefusedInboxSend): UndeliveredReply {
@@ -58,7 +57,7 @@ export function retryLineOf(
   if (kept !== undefined || state === undefined) return kept;
 
   for (const send of selectRefusedMessageSends(state)) {
-    if (send.kind === QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE && send.key === key)
+    if (send.kind === MESSAGE_SEND_KIND.INBOX_MESSAGE && send.key === key)
       return undeliveredOfRefused(send);
   }
 
@@ -94,12 +93,6 @@ export function sendInboxReply(
 ): Promise<boolean> {
   const { key, itemId, text, attachments, answers, revision } = line;
 
-  const isQueued = () => {
-    const state = appState.now();
-
-    return state !== undefined && selectQueuedMessageSends(state).some((each) => each.key === key);
-  };
-
   return write(
     () =>
       acts[ACT_KIND.AGENTS_INBOX_MESSAGE]({
@@ -117,12 +110,6 @@ export function sendInboxReply(
         const refused = answer !== undefined && "failure" in answer ? answer : undefined;
         const heard = wasHeard(kind, refused?.failure);
         on.refused?.(words, heard);
-
-        if (!heard && isQueued()) {
-          dropUndelivered(key);
-
-          return;
-        }
 
         if (readerId === undefined) return;
         keepUndelivered(readerId, {

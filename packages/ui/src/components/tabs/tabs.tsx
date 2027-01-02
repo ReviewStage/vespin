@@ -1,3 +1,4 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import type {
   ComponentType,
   FocusEventHandler,
@@ -15,7 +16,6 @@ import { CloseIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { CloseKeysContext } from "../../shortcut-keys.js";
-import type { StatusTone } from "../../status-tone.js";
 import { UNDERLINE_BAR } from "../../underline-bar.js";
 import { useClipped } from "../../use-clipped.js";
 import { ANNOUNCE, announce } from "../announcer/announcer.js";

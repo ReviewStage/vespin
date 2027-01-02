@@ -27,6 +27,7 @@ import { AppState } from "react-native";
 import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import { failureCounts } from "../failure-reports.js";
+import { watchJourneys } from "../journey-reports.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -41,6 +42,7 @@ import { onAppActiveChanged } from "./app-active.js";
 import {
   deviceSeams,
   followNetworkContext,
+  followPowerContext,
   hostStateRoot,
   onNetworkChanged,
 } from "./device-seams.js";
@@ -188,12 +190,12 @@ async function launchOptions(): Promise<MobileHostStartOptions> {
 
   const base = {
     errorReporting: crashReportsErrorReporting,
-    watchActs: attachmentTelemetry.watchUploads,
+    watchActs: (link) => watchJourneys(attachmentTelemetry.watchUploads(link)),
     fixture: launchFixtureProfile(),
     fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
-  };
+  } satisfies Omit<MobileHostStartOptions, "device">;
 
   if (!launchStubsAuthServer()) return { ...base, device };
   standStubAuthServer(await busyAccountStub());
@@ -251,6 +253,7 @@ function indexWhenAnswered(following: FollowedAppStateInto): () => void {
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followOnline(onNetworkChanged), []);
   useEffect(followNetworkContext, []);
+  useEffect(followPowerContext, []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [startCounts] = useState(failureCounts.hostStarts);

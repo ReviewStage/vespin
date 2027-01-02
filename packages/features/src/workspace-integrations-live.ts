@@ -1,6 +1,7 @@
+import type { WorkspaceLinear } from "@repo/wire/workspace-linear";
+import type { WorkspaceSentry } from "@repo/wire/workspace-sentry";
 import { Schema } from "effect";
 import { refuses } from "./contract/base.js";
-import type { WorkspaceLinear } from "./linear-install-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -12,7 +13,6 @@ import {
   orderedLiveRows,
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
-import type { WorkspaceSentry } from "./sentry-install-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import type { WorkspaceSlackBot } from "./slack-bot-wire.js";

@@ -142,10 +142,6 @@ const FAILURE_SUBTITLE = {
 
 const HELD_PUSH_SWEEP = { CONCURRENCY: 8 } as const;
 
-const TASKLESS_THREAD_PUSH_API_VERSION = 9;
-
-const POST_CATEGORY_API_VERSION = 26;
-
 const REMINDER_TITLE = "Reminder";
 
 const LATER_REMINDER_SENDS = { CONCURRENCY: 8 } as const;
@@ -154,7 +150,6 @@ interface MemberNotification {
   readonly pushType: typeof APNS_PUSH_TYPE.ALERT | typeof APNS_PUSH_TYPE.BACKGROUND;
   readonly payload: ApnsPayload;
   readonly collapseId?: string;
-  readonly minApiVersion?: number;
 }
 
 interface InboxPushIds {
@@ -170,7 +165,7 @@ type ReminderPlace =
   | { readonly itemId: string; readonly messageId: string }
   | ({ readonly agentId: string } & PushChatPlace);
 
-type NotificationCompose = (badge: number, device: PushDevice) => MemberNotification;
+type NotificationCompose = (badge: number) => MemberNotification;
 
 type ReminderOf = (
   userId: string,
@@ -392,15 +387,6 @@ function actionsOf(message: InboxMessage) {
   };
 }
 
-function readsNotification(device: PushDevice, notification: MemberNotification): boolean {
-  const { minApiVersion } = notification;
-
-  return (
-    minApiVersion === undefined ||
-    (device.apiVersion !== null && device.apiVersion >= minApiVersion)
-  );
-}
-
 function sendToDevices(
   userId: string,
   devices: readonly PushDevice[],
@@ -412,21 +398,17 @@ function sendToDevices(
     if (Option.isNone(sender) || devices.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
     const badge = yield* inboxWaitingCount(yield* memberDb(userId), now);
+    const notification = compose(badge);
+
+    const expiration =
+      notification.pushType === APNS_PUSH_TYPE.ALERT
+        ? Math.floor((now + Duration.toMillis(ALERT_TTL)) / 1000)
+        : undefined;
 
     yield* Effect.forEach(
       devices,
-      (device) => {
-        const composed = compose(badge, device);
-
-        if (!readsNotification(device, composed)) return Effect.void;
-        const { minApiVersion: _gate, ...notification } = composed;
-
-        const expiration =
-          notification.pushType === APNS_PUSH_TYPE.ALERT
-            ? Math.floor((now + Duration.toMillis(ALERT_TTL)) / 1000)
-            : undefined;
-
-        return sender.value.send({
+      (device) =>
+        sender.value.send({
           ...notification,
           ...(expiration === undefined ? undefined : { expiration }),
           device: {
@@ -434,8 +416,7 @@ function sendToDevices(
             environment: device.environment,
             bundleId: device.bundleId,
           },
-        });
-      },
+        }),
       { discard: true },
     );
   });
@@ -536,13 +517,8 @@ function threadPostNotification(
 
   const alert = alertOf(item.title, bodyWords(message.text), subtitle);
 
-  return (badge, device) => {
-    const category =
-      kind === PUSH_KIND.POST &&
-      device.apiVersion !== null &&
-      device.apiVersion >= POST_CATEGORY_API_VERSION
-        ? PUSH_CATEGORY.POST
-        : askCategory;
+  return (badge) => {
+    const category = kind === PUSH_KIND.POST ? PUSH_CATEGORY.POST : askCategory;
 
     const basePayload: ApnsPayload = {
       aps: {
@@ -574,7 +550,6 @@ function threadPostNotification(
     return {
       pushType: APNS_PUSH_TYPE.ALERT,
       collapseId: item.id,
-      ...(taskId === null ? { minApiVersion: TASKLESS_THREAD_PUSH_API_VERSION } : undefined),
       payload: withMarkdown(fitted, message.text, alert.body),
     };
   };
@@ -863,8 +838,8 @@ function heldNotification(userId: string, subject: HoldSubject) {
 }
 
 function quietly(compose: NotificationCompose): NotificationCompose {
-  return (badge, device) => {
-    const notification = compose(badge, device);
+  return (badge) => {
+    const notification = compose(badge);
     const { sound: _sound, ...aps } = notification.payload.aps;
 
     return {

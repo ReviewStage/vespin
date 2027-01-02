@@ -10,8 +10,8 @@ import {
   type IntegrationLandingStatus,
   integrationLandingPath,
 } from "@repo/features/integration-wire";
-import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { workspaceLinearAnswerSchema } from "@repo/wire/workspace-linear";
 import { Clock, Effect, Fiber, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";

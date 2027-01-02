@@ -2,6 +2,7 @@ import { type ProductEvent, productEventFromWire } from "@repo/features/analytic
 import { Option, Schema } from "effect";
 import { Settings } from "react-native";
 import { type NetworkContext, NetworkContextSchema } from "./network-context.js";
+import { type PowerContext, PowerContextSchema } from "./power-context.js";
 
 const KEPT_EVENTS_KEY = "waitingProductEvents";
 
@@ -19,6 +20,7 @@ interface KeptEvent {
   readonly event: ProductEvent;
   readonly build: EventBuild;
   readonly network?: NetworkContext;
+  readonly power?: PowerContext;
 }
 
 const keptEventsSchema = Schema.Struct({
@@ -34,6 +36,7 @@ const decodeLine = Schema.decodeUnknownOption(
       event: Schema.Json,
       build: EventBuildSchema,
       network: Schema.optionalKey(NetworkContextSchema),
+      power: Schema.optionalKey(PowerContextSchema),
     }),
   ),
 );

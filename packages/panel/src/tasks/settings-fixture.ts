@@ -23,14 +23,6 @@ import {
 } from "@repo/features/day-range";
 import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device-agent-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
-import {
-  type InstalledSkillDraft,
-  type InstalledSkillPreview,
-  type InstalledSkillSummary,
-  SKILL_DRAFT_KIND,
-  SKILL_PASTE_KIND,
-  UNSUPPORTED_PREVIEW,
-} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import {
@@ -54,7 +46,6 @@ import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/fea
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
-import { SENT_PLACE } from "@repo/features/sent-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot, WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import {
@@ -63,7 +54,6 @@ import {
   type SlackManagerAppRow,
 } from "@repo/features/slack-manager-app-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
-import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import {
   RUN_ACTION_AVAILABILITY,
   type RunActionPut,
@@ -92,13 +82,13 @@ import {
   type AppProviderKeyList,
   type AppProviderKeys,
   type AppRepositoryLists,
-  type AppStateSnapshot,
   type AppTokenRepositories,
   type AppWorkspaceIntegrations,
   type AppWorkspaceInvitations,
   type AppWorkspaceMembers,
   EVERY_WORKSPACE,
   RUN_PROFILE,
+  type StagedAppState,
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
 import {
@@ -111,6 +101,16 @@ import { computerUseAppsStored, HOST_CAPABILITY } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
+import {
+  type InstalledSkillDraft,
+  type InstalledSkillPreview,
+  type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+  UNSUPPORTED_PREVIEW,
+} from "@repo/wire/installed-skills";
+import { SENT_PLACE } from "@repo/wire/sent";
+import type { WorkspaceVariable } from "@repo/wire/workspace-environment";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
 
@@ -2084,7 +2084,7 @@ const STAGED_INTEGRATIONS: AppIntegrations = Object.fromEntries(
   Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_INTEGRATIONS_READ]),
 );
 
-export function settingsAppState(profile: string, state: AppStateSnapshot): AppStateSnapshot {
+export function settingsAppState(profile: string, state: StagedAppState): StagedAppState {
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
@@ -2123,7 +2123,7 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
   };
 }
 
-function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
+function thisMacStaged(state: StagedAppState): Partial<StagedAppState> {
   const settings = state.settings;
 
   return {

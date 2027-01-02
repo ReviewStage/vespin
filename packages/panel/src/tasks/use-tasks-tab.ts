@@ -1868,9 +1868,9 @@ export function useTasksTab(input: {
     agentId: string,
     then: (pullRequest: NumberedAddress | undefined) => void,
   ) => {
-    const { agents, agentPullRequests, paging } = listCollections;
+    const { agents, agentPullRequests, standing } = listCollections;
     const answer = () => then(agentPullRequestOf(agentId));
-    const shown = () => paging.complete() || agents.get(agentId) !== undefined;
+    const shown = () => standing.loaded() || agents.get(agentId) !== undefined;
 
     if (agentPullRequests.isReady() && shown()) {
       answer();
@@ -1887,7 +1887,7 @@ export function useTasksTab(input: {
 
     agentPullRequests.onFirstReady(() => {
       if (shown()) landed();
-      else paging.landed({ agentIds: [agentId], agentsOfTasks: [] }, landed);
+      else standing.whenLoaded(landed);
     });
   };
 

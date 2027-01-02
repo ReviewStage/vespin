@@ -9,13 +9,9 @@ import { descriptionAttachmentOf } from "@repo/features/description-attachment-l
 import { isPdfFile } from "@repo/features/description-attachment-wire";
 import { type InboxAttachmentRef, inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { LINK_ORIGIN } from "@repo/features/link-home";
-import {
-  type PictureType,
-  pictureMediaTypeSchema,
-  pictureTypeSchema,
-} from "@repo/features/picture-wire";
 import type { UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
+import { type PictureType, pictureMediaTypeSchema, pictureTypeSchema } from "@repo/wire/task-files";
 import { Effect, Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { logStoreFailure } from "../http/store-failure.js";

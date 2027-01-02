@@ -171,6 +171,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const dismiss = () => setShown(false);
 
   const { onDismissed, ...plan } = useSheetPlan({
+    workspaceId: agent?.workspaceId,
     paying: pick.paying,
     models: pick.models,
     shown,

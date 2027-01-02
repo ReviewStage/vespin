@@ -6,7 +6,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { linkChip } from "./mention-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
 const REPLACED_BY_WORDS = "Replaced by";

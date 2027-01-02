@@ -5,11 +5,8 @@ import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
-import {
-  type DefaultMachine,
-  RUN_ON_MAC_OFF,
-  type RunOnMacStanding,
-} from "@repo/features/workspace-tools-wire";
+import { RUN_ON_MAC_OFF, type RunOnMacStanding } from "@repo/wire/agents";
+import type { DefaultMachine } from "@repo/wire/task-followers";
 import { Effect, Option } from "effect";
 import { routedCall } from "./machine-command.js";
 import { defaultMachinesOf, MACHINE_ROUTE } from "./machine-routing.js";

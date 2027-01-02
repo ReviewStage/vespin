@@ -5,8 +5,8 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { LocalDatabaseDriver } from "@repo/host/local-database";
 import { sqliteBackend } from "@repo/host/local-sqlite";
+import { earlierOutboxLaid } from "@repo/host/testing/earlier-outbox";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { SentSendTrace } from "@repo/sync/send-trace";
 import { Effect, Layer, type Scope } from "effect";
 import { expect } from "vitest";
 import type { OpenDatabaseAsync } from "./expo-connections.js";
@@ -57,10 +57,16 @@ const launched = <A, Failure>(
     ),
   );
 
-const queuesOf = ({ queues }: Opened) =>
-  queues === undefined ? Effect.die("the phone keeps no queues") : Effect.succeed(queues);
+const draftsOf = ({ drafts }: Opened) =>
+  drafts === undefined ? Effect.die("the phone keeps no drafts") : Effect.succeed(drafts);
 
-const queued = (key: string) => ({ name: "messages.send", key, input: { text: key }, laidAt: 5 });
+const draft = (id: string) => ({ id, draft: "Mine.", base: "", current: "" });
+
+const drafted = (opened: Opened, id: string) =>
+  Effect.flatMap(draftsOf(opened), (drafts) => drafts.kept(id, JSON.stringify(draft(id))));
+
+const settled = (opened: Opened, id: string) =>
+  Effect.flatMap(draftsOf(opened), (drafts) => drafts.settled(id));
 
 const LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 
@@ -77,31 +83,22 @@ const listed = (opened: Opened) =>
 
 const filled = (opened: Opened) =>
   Effect.gen(function* () {
-    const { outbox, refused, drafts } = yield* queuesOf(opened);
     yield* listed(opened);
 
-    for (const key of ["k1", "k2", "k3"]) yield* outbox.added(queued(key));
-    yield* outbox.removed(queued("k2"));
-    yield* refused.keep([{ said: "one" }, { said: "two" }]);
-    yield* drafts.kept("task-1", '{"id":"task-1"}');
+    for (const id of ["t1", "t2", "t3"]) yield* drafted(opened, id);
+    yield* settled(opened, "t2");
   });
 
 const keptBy = (opened: Opened) =>
   Effect.gen(function* () {
-    const { outbox, refused, drafts } = yield* queuesOf(opened);
-
     return {
-      outbox: yield* outbox.restored,
-      refused: yield* refused.kept,
-      drafts: yield* drafts.restored,
+      drafts: yield* (yield* draftsOf(opened)).restored,
       list: yield* opened.rows.loaded(LIST),
     };
   });
 
 const FILLED = {
-  outbox: [queued("k1"), queued("k3")],
-  refused: [{ said: "one" }, { said: "two" }],
-  drafts: [{ id: "task-1" }],
+  drafts: [draft("t1"), draft("t3")],
   list: { rows: [TASK], cursor: { syncId: "7" } },
 };
 
@@ -118,20 +115,11 @@ it.live("takes everything unsent from the previous build once, and leaves its fi
     expect(yield* launched(root, BUILD.THIS, keptBy)).toEqual(FILLED);
     expect(readFileSync(fileIn(root, "local.sqlite"))).toEqual(before);
 
-    yield* launched(root, BUILD.THIS, (opened) =>
-      Effect.gen(function* () {
-        const { outbox, refused, drafts } = yield* queuesOf(opened);
-        yield* outbox.removed(queued("k1"));
-        yield* refused.keep([{ said: "two" }, { said: "three" }]);
-        yield* drafts.settled("task-1");
-      }),
-    );
+    yield* launched(root, BUILD.THIS, (opened) => settled(opened, "t1"));
 
     expect(yield* launched(root, BUILD.THIS, keptBy)).toEqual({
       ...FILLED,
-      outbox: [queued("k3")],
-      refused: [{ said: "two" }, { said: "three" }],
-      drafts: [],
+      drafts: [draft("t3")],
     });
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
@@ -205,76 +193,60 @@ it.live("loses and repeats nothing when the app is killed at any statement of th
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-const TRACE = { sentryTrace: "0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-1" };
-
-const BAGGAGE = "sentry-trace_id=0af7,sentry-release=1.2.3";
-
-const tracedAdded = (opened: Opened) =>
-  Effect.flatMap(queuesOf(opened), ({ outbox }) =>
-    outbox.added(queued("traced")).pipe(
-      Effect.provideService(SentSendTrace, {
-        ...TRACE,
-        baggage: `${BAGGAGE},sentry-user_id=u1,session=secret`,
-      }),
-    ),
-  );
-
-const TRACED = { ...queued("traced"), trace: { ...TRACE, baggage: BAGGAGE } };
-
 it.live.each([BUILD.THIS, BUILD.ONE_FILE])(
-  "adds the trace columns to an account file made before them, keeping its queue (%s)",
+  "an account file an earlier build left an outbox in keeps its drafts, takes the description edit as one, and drops the table (%s)",
   (build) =>
     Effect.gen(function* () {
       const root = yield* temporary;
       yield* launched(root, BUILD.ONE_FILE, filled);
-      const older = new DatabaseSync(fileIn(root, "account.sqlite"));
-      older.exec(`ALTER TABLE outbox DROP COLUMN trace_parent;
-ALTER TABLE outbox DROP COLUMN baggage;
-DROP INDEX held_order;
-PRAGMA user_version = 1;`);
+      const file = fileIn(root, "account.sqlite");
+      earlierOutboxLaid(file, [
+        { name: "messages.send", input: { text: "On my way" } },
+        {
+          name: "tasks.editDescription",
+          input: { taskId: "t4", edit: { description: { base: "", value: "Mine." } } },
+        },
+      ]);
+      const older = new DatabaseSync(file);
+      older.exec("DROP INDEX held_order; PRAGMA user_version = 1;");
       older.close();
 
-      expect(yield* launched(root, build, keptBy)).toEqual(FILLED);
-      yield* launched(root, build, tracedAdded);
+      const upgraded = { ...FILLED, drafts: [...FILLED.drafts, draft("t4")] };
+      expect(yield* launched(root, build, keptBy)).toEqual(upgraded);
+      expect(yield* launched(root, build, keptBy)).toEqual(upgraded);
 
-      expect(yield* launched(root, build, keptBy)).toEqual({
-        ...FILLED,
-        outbox: [...FILLED.outbox, TRACED],
-      });
+      const database = new DatabaseSync(file);
+      const left = database.prepare("SELECT name FROM sqlite_master WHERE name = 'outbox'").all();
+      database.close();
+      expect(left).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.live("goes back to the previous build and forward again with nothing lost or repeated", () =>
+it.live("goes back to the previous build and forward again with nothing lost or brought back", () =>
   Effect.gen(function* () {
     const root = yield* temporary;
+
+    const swapped = (gone: string, kept: string) => (opened: Opened) =>
+      Effect.andThen(settled(opened, gone), drafted(opened, kept));
+
     yield* launched(root, BUILD.PREVIOUS, filled);
-    yield* launched(root, BUILD.THIS, (opened) =>
-      Effect.flatMap(queuesOf(opened), ({ outbox }) =>
-        Effect.andThen(outbox.removed(queued("k1")), outbox.added(queued("k4"))),
-      ),
-    );
+    yield* launched(root, BUILD.THIS, swapped("t1", "t4"));
 
-    const back = yield* launched(root, BUILD.PREVIOUS, (opened) =>
-      Effect.gen(function* () {
-        const kept = yield* keptBy(opened);
-        const { outbox } = yield* queuesOf(opened);
-        yield* outbox.removed(queued("k3"));
-        yield* outbox.added(queued("k5"));
+    expect(yield* launched(root, BUILD.PREVIOUS, keptBy)).toEqual({
+      ...FILLED,
+      drafts: [draft("t3"), draft("t4")],
+    });
 
-        return kept;
-      }),
-    );
-
-    expect(back).toEqual({ ...FILLED, outbox: [queued("k3"), queued("k4")] });
+    yield* launched(root, BUILD.PREVIOUS, swapped("t3", "t5"));
 
     expect(yield* launched(root, BUILD.THIS, keptBy)).toEqual({
       ...FILLED,
-      outbox: [queued("k4"), queued("k5")],
+      drafts: [draft("t4"), draft("t5")],
     });
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.live("keeps what was queued before the app was killed without closing its file", () =>
+it.live("keeps what was drafted before the app was killed without closing its file", () =>
   Effect.gen(function* () {
     const root = yield* temporary;
     const left = yield* temporary;
@@ -331,13 +303,12 @@ it.live("opens one account's file once, however many ask for it at a time", () =
     yield* Effect.scoped(
       Effect.gen(function* () {
         const [first] = yield* Effect.all([open, open], { concurrency: "unbounded" });
-        const { outbox } = yield* queuesOf(first);
 
         const added = yield* Effect.scoped(
           Effect.gen(function* () {
-            const other = yield* queuesOf(yield* open);
+            const other = yield* open;
 
-            yield* Effect.all([outbox.added(queued("k1")), other.outbox.added(queued("k2"))], {
+            yield* Effect.all([drafted(first, "t1"), drafted(other, "t2")], {
               concurrency: "unbounded",
             });
 
@@ -346,7 +317,7 @@ it.live("opens one account's file once, however many ask for it at a time", () =
         );
 
         expect({ added, still: connections() }).toEqual({ added: 2, still: 2 });
-        expect(yield* outbox.restored).toEqual([queued("k1"), queued("k2")]);
+        expect(yield* (yield* draftsOf(first)).restored).toEqual([draft("t1"), draft("t2")]);
       }),
     );
 
@@ -363,26 +334,22 @@ it.live("another account neither reads nor changes what one account left unsent"
 
     const theirs = yield* backend.open("account-2");
     const read = yield* keptBy(theirs);
-    const { outbox, refused, drafts } = yield* queuesOf(theirs);
-    yield* outbox.replaced({ ...queued("k1"), input: { text: "theirs" } });
-    yield* outbox.removed(queued("k3"));
-    yield* refused.keep([]);
-    yield* drafts.kept("task-1", '{"id":"theirs"}');
-    yield* drafts.settled("task-1");
+    yield* drafted(theirs, "t1");
+    yield* settled(theirs, "t3");
 
-    expect(read).toEqual({ outbox: [], refused: [], drafts: [], list: undefined });
+    expect(read).toEqual({ drafts: [], list: undefined });
     expect(yield* keptBy(mine)).toEqual(FILLED);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-const QUEUE_TABLES = /\b(?:outbox|refused|draft|cursor)\b/u;
+const UNSENT_TABLES = /\b(?:draft|cursor)\b/u;
 
 const isSlow = (step: string) =>
   (step.startsWith("SCAN") && !/^SCAN \(subquery-\d+\)$/u.test(step)) ||
   step.includes("USE TEMP B-TREE");
 
 it.live(
-  "no statement the queues and cursors run scans a table or sorts in a temporary B-tree",
+  "no statement the drafts and cursors run scans a table or sorts in a temporary B-tree",
   () =>
     Effect.gen(function* () {
       const root = yield* temporary;
@@ -395,10 +362,7 @@ it.live(
           Effect.gen(function* () {
             statements.clear();
             yield* filled(opened);
-            const { outbox, refused, drafts } = yield* queuesOf(opened);
-            yield* outbox.replaced(queued("k1"));
-            yield* refused.keep([{ said: "two" }]);
-            yield* drafts.settled("task-2");
+            yield* settled(opened, "t4");
             yield* keptBy(opened);
             yield* opened.rows.held?.(LIST) ?? Effect.void;
           }),
@@ -408,7 +372,7 @@ it.live(
       const database = new DatabaseSync(fileIn(root, "account.sqlite"));
 
       const plans = [...statements].flatMap((sql) => {
-        if (!QUEUE_TABLES.test(sql)) return [];
+        if (!UNSENT_TABLES.test(sql)) return [];
         const steps = database.prepare(`EXPLAIN QUERY PLAN ${sql}`).all();
 
         return [{ sql, steps: steps.map(({ detail }) => String(detail)) }];
@@ -416,13 +380,13 @@ it.live(
 
       database.close();
 
-      const verbs = ["outbox", "refused", "draft", "cursor"].map((table) => [
+      const verbs = ["draft", "cursor"].map((table) => [
         table,
         plans.filter(({ sql }) => new RegExp(`\\b(?:FROM|INTO|UPDATE) ${table}\\b`, "u").test(sql))
           .length,
       ]);
 
-      expect(Object.fromEntries(verbs)).toEqual({ outbox: 5, refused: 3, draft: 3, cursor: 3 });
+      expect(Object.fromEntries(verbs)).toEqual({ draft: 3, cursor: 3 });
       expect(plans.filter(({ steps }) => steps.some(isSlow))).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );

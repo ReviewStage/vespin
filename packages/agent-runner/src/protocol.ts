@@ -456,7 +456,7 @@ export const RunnerTranscriptCallSchema = Schema.Union([
 
 export type RunnerTranscriptCall = typeof RunnerTranscriptCallSchema.Type;
 
-export const RunnerTranscriptLoadSchema = Schema.Struct({
+const RunnerTranscriptLoadSchema = Schema.Struct({
   entries: Schema.NullOr(Schema.Array(TranscriptEntrySchema)),
 });
 
@@ -579,7 +579,7 @@ export const CodexConfigSchema = Schema.Struct({
 
 export type CodexConfig = typeof CodexConfigSchema.Type;
 
-export const CursorModelSelectionSchema = Schema.Struct({
+const CursorModelSelectionSchema = Schema.Struct({
   id: Schema.String,
   params: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: Schema.String, value: Schema.String })),
@@ -713,7 +713,7 @@ export const ResolvedContentBlockSchema = Schema.Union([TextBlockSchema, Base64I
 
 export type ResolvedContentBlock = typeof ResolvedContentBlockSchema.Type;
 
-export const ContentBlockSchema = Schema.Union([
+const ContentBlockSchema = Schema.Union([
   TextBlockSchema,
   Base64ImageBlockSchema,
   FileImageBlockSchema,
@@ -821,15 +821,8 @@ export const RUNNER_WARM = {
   IDLE_CAP_MS: 60 * 60 * 1_000,
 } as const;
 
-export interface TurnFilesSummary {
-  readonly total: number;
-  readonly additions: number;
-  readonly deletions: number;
-}
-
-export interface RunnerIdle {
+interface RunnerIdle {
   readonly type: typeof RUNNER_EVENT.IDLE;
-  readonly files?: TurnFilesSummary | undefined;
 }
 
 export const CHECKOUT_SNAPSHOT = {
@@ -843,7 +836,7 @@ export interface CheckoutSnapshot {
   readonly branch?: string | undefined;
 }
 
-export interface RunnerAccepted {
+interface RunnerAccepted {
   readonly type: typeof RUNNER_EVENT.ACCEPTED;
   readonly uuid: string;
   readonly snapshot?: CheckoutSnapshot | undefined;
@@ -865,12 +858,12 @@ export interface RunnerOutOfMemory {
   readonly memoryGb: number;
 }
 
-export interface RunnerConnectionLost {
+interface RunnerConnectionLost {
   readonly type: typeof RUNNER_EVENT.CONNECTION_LOST;
   readonly host: string;
 }
 
-export interface RunnerConnectionRestored {
+interface RunnerConnectionRestored {
   readonly type: typeof RUNNER_EVENT.CONNECTION_RESTORED;
   readonly host: string;
   readonly carryOn: boolean;
@@ -888,7 +881,7 @@ export const CONNECTION_LOST_DETAIL = {
   LOST_AGAIN: " could not be reached again before the model answered",
 } as const;
 
-export const CURSOR_LOGIN_COMMAND = "cursor-login";
+const CURSOR_LOGIN_COMMAND = "cursor-login";
 
 export const CURSOR_SIGNED_OUT_DETAIL = `Grok Build isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
 
@@ -1025,7 +1018,6 @@ export interface RunnerEndEvent {
   readonly reason: RunnerEnd;
   readonly failure?: RunnerFailure;
   readonly detail?: string;
-  readonly files?: TurnFilesSummary | undefined;
 }
 
 export const RunnerApprovalRequestedSchema = Schema.Struct({
@@ -1049,7 +1041,7 @@ export const RunnerApprovalResolvedSchema = Schema.Struct({
   by: ApprovalBySchema,
 });
 
-export type RunnerApprovalResolved = typeof RunnerApprovalResolvedSchema.Type;
+type RunnerApprovalResolved = typeof RunnerApprovalResolvedSchema.Type;
 
 export type CodexNotification = ServerNotification;
 
@@ -1105,7 +1097,7 @@ export interface CursorModelCall {
   readonly usage: ModelCallCompletedUpdate["usage"];
 }
 
-export type CursorMessage = CursorSdkMessage | CursorModelCall;
+type CursorMessage = CursorSdkMessage | CursorModelCall;
 
 export const GEMINI_EVENT = {
   SESSION: "gemini_session",
@@ -1114,14 +1106,14 @@ export const GEMINI_EVENT = {
   MODELS: "gemini_models",
 } as const;
 
-export interface GeminiSessionOpened {
+interface GeminiSessionOpened {
   readonly type: typeof GEMINI_EVENT.SESSION;
   readonly sessionId: string;
   readonly made: boolean;
   readonly modelId: string;
 }
 
-export interface GeminiPromptEnded {
+interface GeminiPromptEnded {
   readonly type: typeof GEMINI_EVENT.PROMPT_ENDED;
   readonly sessionId: string;
   readonly stopReason: string;
@@ -1136,13 +1128,13 @@ export interface GeminiQuotaWindow {
   readonly resetsAt?: number;
 }
 
-export interface GeminiQuotaRead {
+interface GeminiQuotaRead {
   readonly type: typeof GEMINI_EVENT.QUOTA;
   readonly windows: readonly GeminiQuotaWindow[];
   readonly failed?: true;
 }
 
-export interface GeminiModelsRead {
+interface GeminiModelsRead {
   readonly type: typeof GEMINI_EVENT.MODELS;
   readonly models: readonly string[];
 }
@@ -1171,7 +1163,7 @@ export const GEMINI_UPDATE = ACP_UPDATE;
 
 export type GeminiNotification = AcpNotification;
 
-export type GeminiMessage =
+type GeminiMessage =
   | GeminiNotification
   | GeminiSessionOpened
   | GeminiPromptEnded
@@ -1197,10 +1189,6 @@ export type RunnerMessage =
 export interface RunnerEvent {
   readonly sequence: number;
   readonly message: RunnerMessage;
-}
-
-export interface RunnerEventBatch {
-  readonly events: readonly RunnerEvent[];
 }
 
 export const RUNNER_EVENTS_MAX_BYTES = 4 * 1024 * 1024;

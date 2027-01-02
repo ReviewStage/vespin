@@ -1,5 +1,3 @@
-import { VStack } from "@expo/ui/swift-ui";
-import { listRowBackground, listRowInsets, listRowSeparator } from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -18,7 +16,6 @@ import { SlackThreadMark } from "./channel-row.js";
 import { ChipSymbol } from "./chip-mark.js";
 import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
-import { HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
 import { MessageQuoteCard } from "./message-quote-card.js";
 import { AgentFace, NativeAvatar } from "./message-row.js";
@@ -26,7 +23,6 @@ import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { ReplayPrivate } from "./replay-private.js";
-import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
@@ -616,7 +612,7 @@ function OriginFrom({
   );
 }
 
-export function TaskOriginSection({
+export function TaskOriginRow({
   trail,
   workspace,
   requester,
@@ -648,60 +644,56 @@ export function TaskOriginSection({
       : undefined;
 
   return (
-    <ListSection>
-      <VStack
-        alignment="leading"
-        modifiers={[
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-          listRowInsets({
-            leading: inset.lead,
-            trailing: inset.margin,
-            top: SPACE.S1,
-            bottom: SPACE.S2,
-          }),
-        ]}
-      >
-        <HostedViews matchContents={{ vertical: true }}>
-          <View style={styles.unpaddedContainer}>
-            <View style={styles.facts}>
-              <OriginFact label={ORIGIN_WORDS.CREATED}>
-                {trail === undefined || workspace === undefined ? (
-                  requester === undefined ? null : (
-                    <Text style={[styles.caption, { color: colors.TEXT }]}>{requester}</Text>
-                  )
-                ) : (
-                  <PlaceLinkChip
-                    place={{ kind: LINK_DESTINATION.AGENT, agentId: trail.opener }}
-                    workspace={workspace}
-                    onOpenLink={onOpenLink}
-                  />
-                )}
-                <Text style={[styles.caption, { color: colors.TEXT_MUTED }]}>{`· ${ago}`}</Text>
-              </OriginFact>
-              {root === undefined || workspace === undefined || quoted !== undefined ? null : (
-                <OriginFact label={ORIGIN_WORDS.FROM_LABEL}>
-                  <OriginFrom
-                    root={root}
-                    message={message}
-                    workspace={workspace}
-                    onOpenLink={onOpenLink}
-                  />
-                </OriginFact>
-              )}
-            </View>
-            {quoted === undefined || message === undefined || workspace === undefined ? null : (
-              <OriginMessageQuote
-                from={quoted}
-                message={message}
-                workspace={workspace}
-                picture={picture}
-                onOpenLink={onOpenLink}
-              />
-            )}
-          </View>
-        </HostedViews>
-      </VStack>
-    </ListSection>
+    <View
+      style={[
+        styles.unpaddedContainer,
+        {
+          paddingStart: inset.lead,
+          paddingEnd: inset.margin,
+          paddingTop: SPACE.S1,
+          paddingBottom: SPACE.S2,
+        },
+      ]}
+    >
+      <View style={styles.facts}>
+        <OriginFact label={ORIGIN_WORDS.CREATED}>
+          {trail === undefined || workspace === undefined ? (
+            requester === undefined ? null : (
+              <ReplayPrivate>
+                <Text style={[styles.caption, { color: colors.TEXT }]}>{requester}</Text>
+              </ReplayPrivate>
+            )
+          ) : (
+            <PlaceLinkChip
+              place={{ kind: LINK_DESTINATION.AGENT, agentId: trail.opener }}
+              workspace={workspace}
+              onOpenLink={onOpenLink}
+            />
+          )}
+          <Text style={[styles.caption, { color: colors.TEXT_MUTED }]}>{`· ${ago}`}</Text>
+        </OriginFact>
+        {root === undefined || workspace === undefined || quoted !== undefined ? null : (
+          <OriginFact label={ORIGIN_WORDS.FROM_LABEL}>
+            <OriginFrom
+              root={root}
+              message={message}
+              workspace={workspace}
+              onOpenLink={onOpenLink}
+            />
+          </OriginFact>
+        )}
+      </View>
+      {quoted === undefined || message === undefined || workspace === undefined ? null : (
+        <ReplayPrivate>
+          <OriginMessageQuote
+            from={quoted}
+            message={message}
+            workspace={workspace}
+            picture={picture}
+            onOpenLink={onOpenLink}
+          />
+        </ReplayPrivate>
+      )}
+    </View>
   );
 }

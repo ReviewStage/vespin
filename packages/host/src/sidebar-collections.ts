@@ -10,15 +10,12 @@ import type {
   TaskSectionWrite,
 } from "@repo/features/task-section-wire";
 import { applySectionWrite } from "@repo/features/task-section-writes";
-import {
-  type TasksWriteSectionParams,
-  tasksWriteSectionParamsSchema,
-} from "@repo/features/tasks-view";
+import type { TasksWriteSectionParams } from "@repo/features/tasks-view";
 import type { EntityPool, HeldRows, RowKind, WriteDeclaration } from "@repo/sync";
-import { Effect, Equal, Order, Schema, type Scope } from "effect";
+import { Effect, Equal, Order, type Scope } from "effect";
 import { KEPT_LIST } from "./kept-lists.js";
 import { confirmationOf, type TxWait } from "./live-follow.js";
-import { callKey, TASK_QUEUED_WRITE, untaken, type WriteAnswers } from "./queued-writes.js";
+import { callKey, untaken, type WriteAnswers } from "./write-untaken.js";
 
 interface SectionsRow extends TaskSections {
   readonly ownerId: string;
@@ -200,15 +197,6 @@ export function sidebarWrites(dependencies: SidebarWriteDependencies): SidebarWr
               return REFUSED;
             })
           : Effect.succeed(REFUSED),
-      queue: {
-        name: TASK_QUEUED_WRITE.WRITE_SECTION,
-        input: Schema.Struct({
-          ...tasksWriteSectionParamsSchema.fields,
-          ownerId: Schema.UndefinedOr(Schema.String),
-          at: Schema.Number,
-        }),
-        queued: () => ANSWERS.kept,
-      },
     },
   };
 }

@@ -15,5 +15,3 @@ export * from "./row-kind-name.js";
 export * from "./synced-collection.js";
 
 export * from "./telemetry.js";
-
-export * from "./write-name.js";

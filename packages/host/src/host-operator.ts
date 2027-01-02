@@ -61,7 +61,6 @@ export interface HostOperator {
   onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
-  onOfflineRefusedChanged(listener: (count: number) => void): () => void;
   terminalList(params: { agentId: string }): Effect.Effect<TerminalsActAnswer | undefined>;
   terminalKill(params: {
     agentId: string;
@@ -175,8 +174,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       ),
     onInboxWordsMoved: (listener) =>
       on(GATEWAY_EVENT.INBOX_WORDS_MOVED, ({ moved }) => listener(moved)),
-    onOfflineRefusedChanged: (listener) =>
-      on(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, ({ count }) => listener(count)),
     onMachineCommandAsksChanged: (listener) =>
       on(GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED, ({ asks }) => listener(asks)),
     onMachineCommandDeviceChanged: (listener) =>

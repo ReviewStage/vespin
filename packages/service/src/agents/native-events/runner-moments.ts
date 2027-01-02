@@ -8,7 +8,6 @@ import {
 import { AGENT_TOOL, WORKSPACE_MCP_WATCHED_META } from "@repo/features/agent-tools";
 import { type KeptPicture, keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
-import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
   TOOL_CALL_SETTLEMENT,
   type ToolCallSettlement,
@@ -143,15 +142,6 @@ const readSnapshot = Schema.decodeUnknownOption(
   }),
 );
 
-const readFiles = Schema.decodeUnknownOption(Schema.Struct({ files: TurnFilesSummarySchema }));
-
-function filesOf(message: WireValue): { readonly files?: TurnFilesSummaryView } {
-  return Option.match(readFiles(message), {
-    onSome: ({ files }) => ({ files }),
-    onNone: () => ({}),
-  });
-}
-
 const readConnectionLost = Schema.decodeUnknownOption(Schema.Struct({ host: Schema.String }));
 
 const readConnectionRestored = Schema.decodeUnknownOption(
@@ -206,7 +196,6 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
               failure === RUNNER_FAILURE.REFUSED ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
           }
         : undefined),
-      ...filesOf(message),
     },
   ];
 }
@@ -260,9 +249,7 @@ export function runnerMoments(message: WireValue): Option.Option<readonly Native
         carryOn,
       }));
     case RUNNER_EVENT.IDLE:
-      return Option.some([
-        { kind: NATIVE_MOMENT.ENDED, ending: NATIVE_ENDING.DONE, warm: true, ...filesOf(message) },
-      ]);
+      return Option.some([{ kind: NATIVE_MOMENT.ENDED, ending: NATIVE_ENDING.DONE, warm: true }]);
     case RUNNER_EVENT.END:
       return Option.some(endMoments(message));
     case RUNNER_EVENT.GOAL:

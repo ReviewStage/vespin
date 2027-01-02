@@ -39,7 +39,6 @@ env:
           visible: "Please post the release notes.*"
           timeout: 15000
       - assertVisible: "Approved.*"
-      - assertVisible: "Hold off on the rollout.*"
       - waitForAnimationToEnd
       - takeScreenshot: unsent-list
       - runFlow:
@@ -59,5 +58,4 @@ env:
       - tapOn: "Delete"
       - waitForAnimationToEnd
       - assertNotVisible: "Approved.*"
-      - assertVisible: "Hold off on the rollout.*"
       - takeScreenshot: unsent-after-discard

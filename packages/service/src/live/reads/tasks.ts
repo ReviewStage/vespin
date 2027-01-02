@@ -16,7 +16,7 @@ import { Effect } from "effect";
 import { refreshRepositoryReads } from "../../github/repository-reads.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
-import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
+import { taskListTopics } from "../../sync/reader-topics.js";
 import type { LivePage } from "../live-pages.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { serve } from "../serve.js";
@@ -79,7 +79,7 @@ export const tasksServed = serve(
   {
     scope: { of: LIVE_SCOPE.TASKS },
     reads: TASK_LIST_READS,
-    topics: ({ userId }) => readerAndWorkspaceTopics(userId),
+    topics: ({ userId }) => taskListTopics(userId),
     input: () => ({}),
     serves: (now) => ({ liveSince: String(now - TASK_LIVE_WINDOW_MILLIS) }),
     asked: (input, userId) => Effect.as(refreshRepositoryReads(userId), input),

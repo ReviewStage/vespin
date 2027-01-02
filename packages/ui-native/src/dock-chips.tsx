@@ -25,14 +25,13 @@ import { BAR_MARGIN, DECK_BAR_MARGIN, DockedRow } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { NewItemsPill } from "./new-above.js";
+import { FOLD_HEARD } from "./row-look.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { GLASS_SHADOW_ROOM, GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const IN_USE_HEARD = "In use";
-
-const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 
 const FILE_ADDRESS = "file://";
 
@@ -78,7 +77,7 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
         accessibilityLabel(waiting > 0 ? `${heard}, ${waiting} waiting` : heard),
         ...(chip.active === true ? [accessibilityValue(IN_USE_HEARD)] : []),
         ...(opens
-          ? [accessibilityValue(chip.open === true ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED)]
+          ? [accessibilityValue(chip.open === true ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT)]
           : []),
         accessibilityHint(chip.hint),
         ...(chip.testId === undefined ? [] : [accessibilityIdentifier(chip.testId)]),

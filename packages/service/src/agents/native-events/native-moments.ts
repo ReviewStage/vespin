@@ -1,6 +1,5 @@
 import type { CheckoutSnapshot, RunnerFailure } from "@repo/agent-runner/protocol";
 import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
-import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
 import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import type { CompactedNotice, GoalNotice } from "@repo/wire/ui-messages";
@@ -245,7 +244,6 @@ export type NativeMoment =
       readonly ending: NativeEnding;
       readonly detail?: string;
       readonly warm?: boolean;
-      readonly files?: TurnFilesSummaryView;
       readonly launchFailure?: RunnerFailure;
       readonly planExcludesModel?: true;
     };

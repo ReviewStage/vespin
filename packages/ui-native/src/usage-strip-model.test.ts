@@ -1,52 +1,91 @@
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { USAGE_DISPLAY_MODE, type UsageDisplay } from "@repo/features/usage-display";
+import {
+  USAGE_DISPLAY_MODE,
+  type UsageDisplay,
+  type UsageWindow,
+} from "@repo/features/usage-display";
 import { describe, expect, it } from "vitest";
-import { usageStripColumns, usageStripHeard, usageStripMeters } from "./usage-strip-model.js";
+import {
+  usageStripHasBars,
+  usageStripHeard,
+  usageStripLines,
+  usageStripMarkLeads,
+} from "./usage-strip-model.js";
 
-const NOW = Date.parse("2026-12-21T12:00:00Z");
-
-const window = {
+const CLAUDE_5H: UsageWindow = {
   id: "anthropic:300",
   provider: MODEL_PROVIDER.ANTHROPIC,
   planId: "claude",
   windowMins: 300,
   pinned: true,
-  shortLabel: "5-hour",
-  row: { label: "5-hour", usedPercent: 38, resetsAt: NOW + 1 },
+  unit: "5h",
+  row: { label: "5-hour", usedPercent: 38 },
 };
 
-const DISPLAY: UsageDisplay = {
+const CLAUDE_WEEK: UsageWindow = {
+  ...CLAUDE_5H,
+  id: "anthropic:10080",
+  unit: "wk",
+  row: { label: "Weekly", usedPercent: 100, full: true },
+};
+
+const CODEX_5H: UsageWindow = { ...CLAUDE_5H, id: "openai:300", provider: MODEL_PROVIDER.OPENAI };
+
+const CODEX_WEEK: UsageWindow = {
+  ...CLAUDE_WEEK,
+  id: "openai:10080",
+  provider: MODEL_PROVIDER.OPENAI,
+};
+
+const display = (...windows: readonly UsageWindow[]): UsageDisplay => ({
   inSidebar: true,
   mode: USAGE_DISPLAY_MODE.USED,
-  providers: [MODEL_PROVIDER.ANTHROPIC],
-  windows: [window, { ...window, id: "anthropic:10080", pinned: false }],
-};
+  providers: [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI],
+  windows,
+});
 
-describe("usageStripMeters", () => {
-  it("draws the pinned windows alone, and none where usage is turned off", () => {
-    const meters = usageStripMeters(DISPLAY, NOW);
+const FOUR = usageStripLines(display(CLAUDE_5H, CLAUDE_WEEK, CODEX_5H, CODEX_WEEK));
 
-    expect(meters).toMatchObject([{ id: "anthropic:300", words: "38%", share: 0.38 }]);
-    expect(usageStripHeard(meters)).toBe("Claude 5-hour 38%");
-    expect(usageStripMeters({ ...DISPLAY, inSidebar: false }, NOW)).toEqual([]);
+describe("usageStripLines", () => {
+  it("draws short units and speaks the full window names", () => {
+    const lines = usageStripLines(display(CLAUDE_5H, CLAUDE_WEEK));
+
+    expect(lines).toMatchObject([
+      [
+        { words: "38%", unit: "5h", share: 0.38, full: false },
+        { words: "100%", unit: "wk", share: 1, full: true },
+      ],
+    ]);
+    expect(usageStripHeard(lines)).toBe("Claude 5-hour 38%, Claude Weekly 100%");
   });
 
-  it("fills to what is left where the member reads what remains", () => {
-    expect(usageStripMeters({ ...DISPLAY, mode: USAGE_DISPLAY_MODE.REMAINING }, NOW)).toMatchObject(
-      [{ words: "62% left", share: 0.62 }],
-    );
-  });
+  it("fills to what is left, and says so aloud alone, where the member reads what remains", () => {
+    const lines = usageStripLines({
+      ...display(CLAUDE_5H),
+      mode: USAGE_DISPLAY_MODE.REMAINING,
+    });
 
-  it("reads a window past its reset as unused", () => {
-    expect(usageStripMeters(DISPLAY, NOW + 1)).toMatchObject([{ words: "0%", share: 0 }]);
+    expect(lines).toMatchObject([[{ words: "62%", share: 0.62 }]]);
+    expect(usageStripHeard(lines)).toBe("Claude 5-hour 62% left");
   });
 });
 
-describe("usageStripColumns", () => {
-  it("keeps up to three in a row, wraps four as two by two, and stacks large text", () => {
-    expect([1, 2, 3, 4, 5, 6].map((count) => usageStripColumns(count, false))).toEqual([
-      1, 2, 3, 2, 3, 3,
-    ]);
-    expect(usageStripColumns(3, true)).toBe(1);
+describe("usageStripMarkLeads", () => {
+  it("draws one mark a line where each line is one provider's", () => {
+    expect(usageStripMarkLeads(FOUR)).toBe(true);
+    expect(usageStripMarkLeads(usageStripLines(display(CLAUDE_5H, CODEX_5H)))).toBe(false);
+  });
+});
+
+describe("usageStripHasBars", () => {
+  it("drops the bars for larger text, a fourth pin on one line, and a limit named for a model", () => {
+    const three = usageStripLines(display(CLAUDE_5H, CLAUDE_WEEK, CODEX_5H));
+    const named = usageStripLines(display({ ...CLAUDE_5H, unit: "Other models 5h" }));
+
+    expect(usageStripHasBars(three, 317, 1)).toBe(true);
+    expect(usageStripHasBars(three, 317, 1.35)).toBe(false);
+    expect(usageStripHasBars(FOUR, 317, 1.35)).toBe(true);
+    expect(usageStripHasBars([FOUR.flat()], 317, 1)).toBe(false);
+    expect(usageStripHasBars(named, 317, 1)).toBe(false);
   });
 });

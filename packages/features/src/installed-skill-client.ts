@@ -1,12 +1,12 @@
-import { Effect } from "effect";
-import type { HostedServiceOptions } from "./account-call.js";
-import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
-import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import type {
   InstalledSkillCreateRequest,
   InstalledSkillDraftRequest,
   installedSkillRefusedDataSchema,
-} from "./installed-skill-route-wire.js";
+} from "@repo/wire/installed-skills";
+import { Effect } from "effect";
+import type { HostedServiceOptions } from "./account-call.js";
+import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
+import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   INSTALLED_SKILL_RENAMES,

@@ -1,8 +1,8 @@
 import { base64Of } from "@repo/features/attached-files";
-import { DICTATION_AUDIO_TYPE, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import { useKeptShown, useWait, whileKeptShown } from "@repo/ui";
+import { DICTATION_AUDIO_TYPE, DICTATION_BOUNDS } from "@repo/wire/dictation";
 import { useMutation } from "@tanstack/react-query";
 import { Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";

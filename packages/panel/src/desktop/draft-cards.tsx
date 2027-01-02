@@ -18,7 +18,6 @@ import type { LinkDestination } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
@@ -33,6 +32,7 @@ import {
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import { useMutation } from "@tanstack/react-query";
 import { Equal } from "effect";
 import { type ReactNode, useState } from "react";

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { type AgentSandbox, SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { type AgentSandbox, SANDBOX_STATE } from "@repo/wire/agents";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";

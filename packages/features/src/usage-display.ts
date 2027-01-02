@@ -7,7 +7,6 @@ import {
   percentWords,
   planWindowRow,
   planWindows,
-  windowLengthWords,
 } from "./plan-usage-model.js";
 import type { PlanUsage, ProviderKeysAnswer, SubscriptionKeySummary } from "./provider-key-wire.js";
 import { planInUse } from "./provider-room-model.js";
@@ -38,7 +37,15 @@ const USAGE_LIST_MAX = 256;
 
 const USAGE_ID_MAX_CHARS = 256;
 
-const FIVE_HOURS_MINS = 5 * 60;
+const HOUR_MINS = 60;
+
+const DAY_MINS = 24 * HOUR_MINS;
+
+const WEEK_MINS = 7 * DAY_MINS;
+
+const FIVE_HOURS_MINS = 5 * HOUR_MINS;
+
+const PINS_ON_ONE_LINE = 3;
 
 const FULL_PERCENT = 100;
 
@@ -61,13 +68,13 @@ export interface StoredUsagePreferences {
   readonly usageProviderOrder?: string | undefined;
 }
 
-interface UsageWindow {
+export interface UsageWindow {
   readonly id: string;
   readonly provider: CredentialProvider;
   readonly planId: string;
   readonly windowMins: number | undefined;
   readonly pinned: boolean;
-  readonly shortLabel: string;
+  readonly unit: string;
   readonly row: PlanUsageRow;
 }
 
@@ -80,6 +87,26 @@ export interface UsageDisplay {
 
 function windowId(provider: CredentialProvider, { windowMins, model }: PlanUsage): string {
   return [provider, windowMins ?? "", ...(model === undefined ? [] : [model])].join(":");
+}
+
+function lengthUnit(windowMins: number | undefined): string {
+  if (windowMins === undefined) return "limit";
+
+  if (windowMins === WEEK_MINS) return "wk";
+
+  if (windowMins % DAY_MINS === 0) return `${String(windowMins / DAY_MINS)}d`;
+
+  if (windowMins % HOUR_MINS === 0) return `${String(windowMins / HOUR_MINS)}h`;
+
+  return `${String(windowMins)}m`;
+}
+
+function windowUnit(plan: SubscriptionKeySummary, window: PlanUsage): string {
+  const unit = lengthUnit(window.windowMins);
+
+  return window.model === undefined || countsForPlan(plan, window)
+    ? unit
+    : `${window.model} ${unit}`;
 }
 
 function providersInOrder(stored: string | undefined): readonly CredentialProvider[] {
@@ -103,7 +130,6 @@ function providerWindows(
 
   return windows.map((window) => {
     const id = windowId(provider, window);
-    const row = planWindowRow(plan, window);
 
     return {
       id,
@@ -111,8 +137,8 @@ function providerWindows(
       planId: plan.id,
       windowMins: window.windowMins,
       pinned: pins === undefined ? window === pinnedByDefault : pins.includes(id),
-      shortLabel: countsForPlan(plan, window) ? windowLengthWords(window.windowMins) : row.label,
-      row,
+      unit: windowUnit(plan, window),
+      row: planWindowRow(plan, window),
     };
   });
 }
@@ -135,6 +161,21 @@ export function usageDisplay(
       return plan === undefined ? [] : providerWindows(plan, provider, pins);
     }),
   };
+}
+
+export function usageSidebarLines({
+  inSidebar,
+  providers,
+  windows,
+}: Pick<UsageDisplay, "inSidebar" | "providers" | "windows">): readonly (readonly UsageWindow[])[] {
+  const pins = inSidebar ? windows.filter((window) => window.pinned) : [];
+
+  const lines =
+    pins.length <= PINS_ON_ONE_LINE
+      ? [pins]
+      : providers.map((provider) => pins.filter((pin) => pin.provider === provider));
+
+  return lines.filter((line) => line.length > 0);
 }
 
 export function meterPercent(usedPercent: number, mode: UsageDisplayMode): number {

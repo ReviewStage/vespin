@@ -47,15 +47,13 @@ export function inProcessTransport({
     const run = yield* FiberSet.runtime(fibers)();
     const runPromise = yield* FiberSet.runtimePromise(fibers)();
     const handlers = followHandlers(assembly.acts);
-    const { guarded, rows, shell, taskList } = yield* stateReads(state, report);
+    const { guarded, rows, shell, staged, taskList } = yield* stateReads(state, report);
 
     const rowsSource = <Read extends LiveReadName>(
       read: Read,
       ids: LiveReadAsked<Read>["ids"],
     ): ReadSource<AppHostRead<AppHostReads[Read]> | undefined> => {
-      const laidInDocumentAlone = state.snapshot().run.fixtureMode;
-
-      const handle = laidInDocumentAlone
+      const handle = staged()
         ? undefined
         : // SAFETY: the hub answers undefined for a read that no held slice gathered.
           assembly.liveReads.of(read as LiveReadName & SliceKeyed);

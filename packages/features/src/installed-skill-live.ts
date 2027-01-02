@@ -1,10 +1,10 @@
-import { Schema } from "effect";
-import { refuses } from "./contract/base.js";
 import {
   type InstalledSkillSummary,
   installedSkillScopeReadSchema,
   installedSkillSourceReadSchema,
-} from "./installed-skill-route-wire.js";
+} from "@repo/wire/installed-skills";
+import { Schema } from "effect";
+import { refuses } from "./contract/base.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,

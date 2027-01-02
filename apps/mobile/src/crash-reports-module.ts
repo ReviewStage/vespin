@@ -1,7 +1,8 @@
 import { type NativeModule, requireNativeModule } from "expo";
 import type { NativeLaunchTimes } from "./launch-phases.js";
+import type { NativePowerState, PowerStateEvents } from "./power-context.js";
 
-declare class CrashReportsModule extends NativeModule {
+declare class CrashReportsModule extends NativeModule<PowerStateEvents> {
   sharesUsageData(): boolean;
   keepSharesUsageData(shares: boolean): void;
   installedBuildNumber(): string | null;
@@ -9,6 +10,7 @@ declare class CrashReportsModule extends NativeModule {
   processStartedAt(): number | null;
   physFootprintMegabytes(): number | null;
   launchTimes?(): NativeLaunchTimes;
+  powerState?(): NativePowerState;
   nextFrameShownAt(): Promise<number>;
 }
 

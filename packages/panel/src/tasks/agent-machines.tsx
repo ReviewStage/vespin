@@ -1,7 +1,6 @@
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DefaultMachine, WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
 import { agentWorkspaceToolsQuery, useRead } from "@repo/host/react";
@@ -20,6 +19,8 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
+import type { DefaultMachine } from "@repo/wire/task-followers";
 import {
   type Mutation,
   mutationOptions,

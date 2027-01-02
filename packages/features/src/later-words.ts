@@ -1,4 +1,4 @@
-import { LATER_SUBJECT, type LaterRow, type LaterSubject } from "./later-wire.js";
+import { LATER_SUBJECT, type LaterRow, type LaterSubject } from "@repo/wire/later";
 
 export const LATER_WORDS = {
   LATER: "Later",

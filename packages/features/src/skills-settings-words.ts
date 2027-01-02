@@ -1,4 +1,4 @@
-import type { InstalledSkillSummary } from "./installed-skill-route-wire.js";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillCallFailure,

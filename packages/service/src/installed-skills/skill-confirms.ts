@@ -1,10 +1,10 @@
-import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
+import { SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { Effect, Schema } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { SetupConfirm } from "../inbox/setup-confirm.js";

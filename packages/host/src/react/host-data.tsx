@@ -8,12 +8,12 @@ import type { TaskListCollections } from "../task-list-following.js";
 
 export type AppStateReads = Omit<AppStateStore, "write">;
 
-export type UseHiddenHold = <Subject>(
+type UseHiddenHold = <Subject>(
   subject: Subject | undefined,
   hold: (subject: Subject) => () => void,
 ) => void;
 
-export type ListenToFocus = (listener: (focused: boolean) => void) => () => void;
+type ListenToFocus = (listener: (focused: boolean) => void) => () => void;
 
 interface HostData {
   readonly acts: ActPortClient;

@@ -111,7 +111,7 @@ import {
 } from "./skill-install-card.js";
 import { SkillRef } from "./skill-ref.js";
 import { ManagerGlyph } from "./tab-look.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useAgentFace } from "./use-known-names.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 

@@ -1,3 +1,4 @@
+import { BILLING_REFUSAL, type BillingRefusal } from "@repo/wire/agents";
 import { Equal } from "effect";
 import { LIMIT_REACHED_WORDS } from "./agent-failure-words.js";
 import { harnessNameOf } from "./agent-runtime-models.js";
@@ -11,7 +12,6 @@ import {
   type LocalAgentRefusal,
   type RefusedDevice,
 } from "./agent-wire.js";
-import { BILLING_REFUSAL, type BillingRefusal } from "./billing-refusal-wire.js";
 import {
   DEVICE_PLATFORM,
   DEVICE_VMS_UNAVAILABLE_WHY,

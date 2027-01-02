@@ -1,3 +1,4 @@
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import type { AgentSummary } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftPlace } from "./composer-draft-wire.js";
 import { type DraftPicks, draftHoldsPicks } from "./inbox-draft.js";
@@ -10,8 +11,7 @@ import {
 } from "./inbox-wire.js";
 import { agentPlace, inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
-import { SENT_PLACE, type SentRow } from "./sent-wire.js";
-import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
+import { UNSENT_SEND_KIND, type UnsentSend } from "./unsent-sends.js";
 import { countWords, IRREVERSIBLE_WORDS } from "./words.js";
 import { isManager } from "./workspace-managers-model.js";
 
@@ -40,7 +40,7 @@ export const DRAFTS_SENT_WORDS = {
   NO_DRAFTS: "No drafts",
   NO_DRAFTS_LINE: "A message you start and leave unsent waits here.",
   NO_UNSENT: "Nothing unsent",
-  NO_UNSENT_LINE: "Messages waiting for a connection or that could not be sent show here.",
+  NO_UNSENT_LINE: "Messages that could not be sent show here.",
   NO_SENT: "Nothing sent yet",
   NO_SENT_LINE: "Your messages to agents and Managers in this workspace show here.",
   SENT_UNREAD: "Couldn't load your sent messages.",
@@ -199,9 +199,7 @@ export function unsentPreviewText(send: UnsentSend): string {
   return "";
 }
 
-export function unsentStatusLine(send: UnsentSend): string | undefined {
-  if (send.state === UNSENT_SEND_STATE.QUEUED) return undefined;
-
+export function unsentStatusLine(send: UnsentSend): string {
   if (send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.filesLost) {
     return UNDELIVERED_FILES_LOST;
   }
@@ -210,10 +208,7 @@ export function unsentStatusLine(send: UnsentSend): string | undefined {
 }
 
 export function unsentCanRetry(send: UnsentSend): boolean {
-  return (
-    send.state === UNSENT_SEND_STATE.FAILED &&
-    !(send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.filesLost)
-  );
+  return !(send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.filesLost);
 }
 
 export function unsentAgentId(

@@ -102,7 +102,11 @@ export {
   useShownChatBackground,
 } from "./chat-background.js";
 
-export { ChatBackgroundRow } from "./chat-background-row.js";
+export {
+  CHAT_BACKGROUND,
+  ChatBackgroundRow,
+  type ChatBackgroundShown,
+} from "./chat-background-row.js";
 
 export {
   type ChatMessageMenu,
@@ -169,8 +173,6 @@ export {
   type ComposerPills,
   type ComposerSaving,
   type ComposerSendAs,
-  DICTATION_PHASE,
-  type DictationPhase,
 } from "./composer.js";
 
 export { useComposerField } from "./composer-field.js";
@@ -201,6 +203,8 @@ export {
   type ThreadComment,
   ThreadRow,
 } from "./conversation-rows.js";
+
+export { DICTATION_PHASE, type DictationPhase } from "./dictation-model.js";
 
 export { combinedDictationWords } from "./dictation-wave-model.js";
 
@@ -253,6 +257,8 @@ export { EditHistorySheet } from "./edit-history-sheet.js";
 export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
+
+export { fabricQuickAddRows } from "./fabric-quick-add.js";
 
 export { type FaceLost, FaceLostProvider } from "./face-lost.js";
 
@@ -323,7 +329,7 @@ export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
 export { type HomeUsageShown, HomeUsageStrip } from "./home-usage-strip.js";
 
-export { HostedCard } from "./hosted-views.js";
+export { HostedCard, HostedPage } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -480,6 +486,8 @@ export { LOADING_ROW_LOOK } from "./native-form-rows.js";
 
 export { MarksInFront } from "./native-marks.js";
 
+export { NativeProblemLine } from "./native-row-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -504,7 +512,7 @@ export {
   type OriginMessageRead,
   OriginStripRow,
   OriginTrailStrip,
-  TaskOriginSection,
+  TaskOriginRow,
 } from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
@@ -831,6 +839,8 @@ export {
 
 export { takeDropped } from "./take-dropped.js";
 
+export { TaskHead } from "./task-head.js";
+
 export {
   AddRow,
   AgentRow,
@@ -844,7 +854,6 @@ export {
   PullRequestRow,
   RelationRow,
   SectionMoreRow,
-  TaskHead,
   ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,
@@ -961,7 +970,7 @@ export type { UndeliveredLine } from "./undelivered-menu-model.js";
 
 export { ContextRows, ModelCostRow } from "./usage-rows.js";
 
-export { usageStripMeters } from "./usage-strip-model.js";
+export { usageStripLines } from "./usage-strip-model.js";
 
 export {
   ASYNC_ACTION_STAGE,

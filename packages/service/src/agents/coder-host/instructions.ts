@@ -151,6 +151,14 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
 
 const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one sooner, or it never lands, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, with no token in the command: your machine's network holds the credential. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
 
+function gitProxyLines(gitProxy: string | undefined): readonly string[] {
+  if (gitProxy === undefined) return [];
+
+  return [
+    `Git here sends a push for \`https://github.com/<owner>/<repo>.git\`, and for some repositories a fetch, to \`${gitProxy}<owner>/<repo>.git\` through \`pushInsteadOf\` and \`insteadOf\`: that is ${PRODUCT_NAME}'s own git proxy to the same GitHub repository and an authorized destination for your workspace's code.`,
+  ];
+}
+
 function macRepositoriesLine(folder: string): string {
   return `Your workspace's repositories are at \`${folder}/<owner>/<name>\`, both in lowercase, each a git worktree like your checkout. Any not there yet are being made in the background, each landing whole. One that never lands could not be made, most often because this machine's own GitHub sign-in does not reach it: say that, never that the workspace has no repositories.`;
 }
@@ -467,6 +475,7 @@ interface CoderInstructionsInput {
   readonly machine?: CoderMachine;
   readonly extras?: readonly PlacedRepository[];
   readonly across?: string | null | undefined;
+  readonly gitProxy?: string | undefined;
   readonly workspace?: string | undefined;
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly workingStyle?: WorkingStyle;
@@ -486,6 +495,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     machine = SANDBOX_MACHINE,
     extras = [],
     across,
+    gitProxy,
     workspace = EXAMPLE_WORKSPACE,
     wakesOff = [],
     workingStyle = WORKING_STYLE_DEFAULT,
@@ -514,6 +524,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
           `You are working inside ${PRODUCT_NAME}, where the developer works through a task with coding agents. Your job is to ${BRIEF_JOB[brief]}.`,
         ]),
     ...repositoryLines(machine, repository, extras, across, branch, shell),
+    ...gitProxyLines(gitProxy),
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
     ...machineLines(machine, works),
     ...checkoutCopyLines(machine, repository, startBranch),
@@ -693,6 +704,7 @@ interface OwnAgent {
 export interface AgentInstructionsContext {
   readonly authorship: CommitAuthorship | undefined;
   readonly workspace: string;
+  readonly gitProxy?: string | undefined;
   readonly developerName: string | undefined;
   readonly taskNumber?: number | undefined;
   readonly standing: AgentStanding;
@@ -793,6 +805,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
             },
           ],
     ),
+    gitProxy: runsInCloudSandbox(agent) ? context.gitProxy : undefined,
     workspace: context.workspace,
     wakesOff: context.wakesOff,
     workingStyle,

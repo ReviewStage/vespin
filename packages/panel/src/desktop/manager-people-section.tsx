@@ -4,7 +4,6 @@ import {
   MANAGER_PEOPLE_WORDS,
   managerFollowerRefusedNote,
 } from "@repo/features/agent-followers-view";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import { machineLetsAgents } from "@repo/features/machine-live";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
@@ -17,6 +16,7 @@ import {
   useTransportLiveRead,
 } from "@repo/host/react";
 import { type MenuRow as PickedRow, SettingsSection } from "@repo/ui";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
 import { actorName, personActor } from "../actor-model.js";

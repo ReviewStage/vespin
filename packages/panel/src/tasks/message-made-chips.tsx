@@ -26,7 +26,7 @@ import {
 import { CornerDownRightIcon } from "@repo/ui/icons";
 import { Fragment, type ReactNode, useState } from "react";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
 
 interface MadeLink {

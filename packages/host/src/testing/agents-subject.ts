@@ -74,9 +74,9 @@ import { noNetwork } from "@repo/wire/testing";
 import { Deferred, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  type AppState,
   type AppTranscript,
   type AppTranscripts,
+  type LiveReadSlices,
   OWN_TRANSCRIPT,
 } from "../app-state.js";
 import {
@@ -1413,6 +1413,7 @@ export function subject(
     const focus = yield* windowFocus;
     const pool = options.pool ?? (yield* entityPool());
     const coldDrawn: TaskListLiveRows[] = [];
+    const keptNamed: (readonly string[])[] = [];
 
     const composer = yield* composeAgents({
       kernel,
@@ -1430,6 +1431,10 @@ export function subject(
       pullRequestListings: Effect.succeed(Stream.empty),
       openedOutside: () => Effect.void,
       inboxNamed: () => Effect.void,
+      inboxKeptNamed: (taskIds) =>
+        Effect.sync(() => {
+          keptNamed.push(taskIds);
+        }),
       held: options.held,
       recordProductEvent: () => undefined,
       account,
@@ -1505,9 +1510,8 @@ export function subject(
     return {
       ...service,
       accountInboxFollow: composer.accountInboxFollow,
+      keptNamed,
       acts,
-      queueable: composer.queueable(),
-      refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>
         transcripts(transcript).map((each) => each.rows),
@@ -1528,7 +1532,6 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.MESSAGE_SENDS_CHANGED ? [event.payload] : [],
         ),
-      lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_ITEMS_CHANGED ? [event.payload] : [],
@@ -1547,7 +1550,7 @@ export function subject(
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
         // SAFETY: the held parts are the host's own, told as built.
-        toldLive(read).map((held) => held as AppState[Read]),
+        toldLive(read).map((held) => held as LiveReadSlices[Read]),
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

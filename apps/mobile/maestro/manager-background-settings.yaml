@@ -6,7 +6,8 @@ tags: [managers]
     env:
       FLAG: "manager-chat-backgrounds"
 - extendedWaitUntil:
-    visible: "Add photo"
+    visible:
+      id: "manager-background"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: manager-background-settings-none
@@ -25,12 +26,14 @@ tags: [managers]
     id: "agent-title-menu"
 - tapOn: "Settings…"
 - extendedWaitUntil:
-    visible: "Change photo"
+    visible:
+      id: "manager-background"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-background-settings-photo
-- tapOn: "Change photo"
+- tapOn:
+    id: "manager-background"
 - assertVisible: "Replace photo"
 - waitForAnimationToEnd
 - takeScreenshot: manager-background-settings-menu
