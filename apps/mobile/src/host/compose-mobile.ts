@@ -36,10 +36,8 @@ import {
 } from "@repo/host/act-port";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
 import { type AppInboxItems, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
-import type { AppBridge } from "@repo/host/bridge";
 import {
   AppStateStore,
-  createInProcessBridge,
   createOperatorClient,
   initialAppState,
   linkClientNotices,
@@ -128,7 +126,7 @@ const APP_SCREENS = Symbol("app screens");
 type MobileSender = typeof APP_SCREENS;
 
 export interface MobileHost {
-  readonly bridge: AppBridge;
+  readonly state: AppStateStore;
   readonly count: RecordSurfaceEvent;
   readonly begin: Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
@@ -185,7 +183,6 @@ export interface MobileHostOptions {
 
 interface ComposedMobile extends Omit<MobileHost, "begin" | "opened"> {
   readonly operator: OperatorClient;
-  readonly state: AppStateStore;
 }
 
 class ComposedMobileTag extends Context.Service<ComposedMobileTag, ComposedMobile>()(
@@ -528,13 +525,6 @@ const composedMobile = (options: MobileHostOptions) =>
         );
       };
 
-      const made = yield* createInProcessBridge({
-        state,
-        windowFacts: () => ({ fullScreen: false }),
-        reports: { notifyReady: () => undefined },
-        report,
-      });
-
       const acts = yield* servedActPort(
         portDependencies(operator, notices, device.createId(), device),
         operator.host,
@@ -544,7 +534,6 @@ const composedMobile = (options: MobileHostOptions) =>
       );
 
       return {
-        bridge: made.bridge,
         count,
         acts,
         operator,
@@ -591,7 +580,7 @@ export function composeMobile(
         Layer.effect(
           MobileHostTag,
           Effect.map(HostOpeningTag, (opening) => ({
-            bridge: mobile.bridge,
+            state: mobile.state,
             count: mobile.count,
             begin: opening.begin,
             opened: opening.opened,
