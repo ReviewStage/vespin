@@ -384,17 +384,23 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
 
           assert.ok(Result.isSuccess(ended));
           yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), latest), {
-            until: () => session.sent.length > 0,
+            until: () => session.sent.includes(LIVE_SIDEBAND_EVENT.CLOSE),
             times: 330,
           });
 
           const quietFor = (yield* Clock.currentTimeMillis) - endedAt;
           expect(quietFor).toBeGreaterThanOrEqual(Duration.toMillis(VOICE_CALL_LIMIT.IDLE));
-          assert.deepEqual(session.sent, [LIVE_SIDEBAND_EVENT.CLOSE]);
+          assert.deepEqual(session.sent, [
+            LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+            LIVE_SIDEBAND_EVENT.CLOSE,
+          ]);
           yield* Fiber.join(holding);
         }).pipe(Effect.provide(Layer.mergeAll(world(session), titles.layer, harness)));
 
-        assert.deepEqual(session.sent, [LIVE_SIDEBAND_EVENT.CLOSE]);
+        assert.deepEqual(session.sent, [
+          LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+          LIVE_SIDEBAND_EVENT.CLOSE,
+        ]);
       }),
   );
 
@@ -584,9 +590,29 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
       }),
   );
 
-  it.effect(
-    "a request made while the agent works is steered into its turn, and that turn's result answers it",
-    () =>
+  it.effect.each([
+    { ends: "succeeded", status: RUN_STATUS.SUCCEEDED, says: true, told: "Thursday is free." },
+    {
+      ends: "failed after some words",
+      status: RUN_STATUS.FAILED,
+      says: true,
+      told: expect.stringContaining("failed before it answered"),
+    },
+    {
+      ends: "stopped after some words",
+      status: RUN_STATUS.CANCELED,
+      says: true,
+      told: expect.stringContaining("was stopped before it answered"),
+    },
+    {
+      ends: "succeeded without a word",
+      status: RUN_STATUS.SUCCEEDED,
+      says: false,
+      told: expect.stringContaining("there is no reply to read out"),
+    },
+  ])(
+    "a request made while the agent works is steered into its turn, and is answered once that turn $ends",
+    ({ status, says, told: content }) =>
       Effect.gen(function* () {
         const { call, callerId, agentId } = yield* openVoiceCall;
         const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
@@ -605,9 +631,8 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             delegation: { id: "item_mid_work", target: "client", type: "delegation" },
             offset_ms: 1_000,
           });
-          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("10 millis"), storedOf(callerId)), {
             until: (rows) => JSON.stringify(rows).includes("item_mid_work"),
-            times: 30,
           });
 
           expect(
@@ -626,7 +651,8 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           yield* writer.takeAwaitingLine(target, { clientId: line.clientId, turnId });
           const answer = new AssistantMessageBuilder();
           answer.stepStart();
-          answer.text("Thursday is free.");
+
+          if (says) answer.text("Thursday is free.");
           yield* writer.consume(target, {
             conversationId: sessionKey(agent.conversationId),
             turnId,
@@ -635,11 +661,23 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             message: answer.finish(turnId),
           });
           yield* TestClock.adjust("30 seconds");
+          expect(session.sent).toEqual([]);
+
+          yield* writer.consume(target, {
+            conversationId: sessionKey(agent.conversationId),
+            turnId,
+            kind: RUN_EVENT.TURN_ENDED,
+            sequence: 2,
+            status,
+            responseIds: [],
+            at: yield* Clock.currentTimeMillis,
+          });
+          yield* TestClock.adjust("30 seconds");
 
           expect(yield* Queue.take(told)).toEqual({
             type: "session.commentary.append",
             delegation_id: "item_mid_work",
-            content: "Thursday is free.",
+            content,
           });
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
@@ -648,6 +686,53 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
 
         expect(harness.heard).toHaveLength(1);
       }),
+  );
+
+  it.effect("a turn queued on the call that ends before it is followed is still told", () =>
+    Effect.gen(function* () {
+      const { call, callerId, agentId } = yield* openVoiceCall;
+      const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const turnId = yield* openRunningTurn(target, [{ member: callerId }]);
+      yield* Database.use((db) =>
+        db.update(turns).set({ queuedAt: call.startedAt }).where(eq(turns.id, turnId)),
+      );
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const answer = new AssistantMessageBuilder();
+      answer.stepStart();
+      answer.text("The typed question is answered.");
+      const event = { conversationId: sessionKey(agent.conversationId), turnId };
+      yield* writer.consume(target, {
+        ...event,
+        kind: RUN_EVENT.MESSAGE_COMPLETED,
+        sequence: 1,
+        message: answer.finish(turnId),
+      });
+      yield* writer.consume(target, {
+        ...event,
+        kind: RUN_EVENT.TURN_ENDED,
+        sequence: 2,
+        status: RUN_STATUS.SUCCEEDED,
+        responseIds: [],
+        at: yield* Clock.currentTimeMillis,
+      });
+      const told = yield* Queue.unbounded<{ readonly type: string }>();
+      const session = fakeLiveSession(30, told);
+      const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+
+        expect(yield* Queue.take(told)).toEqual({
+          type: "session.commentary.append",
+          delegation_id: null,
+          content: "The typed question is answered.",
+        });
+        yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
+
+        yield* Fiber.join(holding);
+      }).pipe(Effect.provide(Layer.mergeAll(world(session), titles.layer)));
+    }),
   );
 
   it.effect(
