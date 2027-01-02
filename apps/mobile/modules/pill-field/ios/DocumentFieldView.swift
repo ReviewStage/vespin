@@ -633,6 +633,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     edit()
   }
 
+  private let spacing = ChipSpacing()
+
   private var typed: NSRange?
 
   private var landed: NSRange?
@@ -1375,6 +1377,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+    if !quiet, spacing.takes(text, in: range, of: textView, rewrite: rewriteWord) { return false }
+
     if let line = caretNestedLine() {
       let returned = text == "\n" && range.length == 0 && line.empty
       let deleted = text.isEmpty && range.length == 1 && line.atStart
@@ -1440,6 +1444,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
+    spacing.caretMoved(in: textView)
+
     if typed == nil, let typingMarks, textView.selectedRange != NSRange(location: typingMarks.at, length: 0) {
       self.typingMarks = nil
     }
@@ -2609,25 +2615,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     ])
   }
 
-  private func pickRange(over word: Word?) -> NSRange {
-    let string = textView.textStorage.string as NSString
-    let caret = textView.selectedRange
-    guard let word, !word.text.isEmpty else { return caret }
-    let length = (word.text as NSString).length
-    let read = NSRange(location: word.start, length: length)
-
-    if word.start >= 0, NSMaxRange(read) <= string.length, string.substring(with: read) == word.text {
-      return read
-    }
-
-    let lineStart = string.lineRange(for: NSRange(location: min(caret.location, string.length), length: 0)).location
-    let reach = min(NSMaxRange(caret) + length, string.length)
-    let found = string.range(of: word.text, options: .backwards, range: NSRange(location: lineStart, length: reach - lineStart))
-
-    return found.location == NSNotFound ? caret : found
-  }
-
-  private func replacePicked(_ range: NSRange, with words: String, pills: [Pill]) {
+  private func replacePicked(_ range: NSRange, with words: String, pills: [Pill], caret: Int) {
     let storage = textView.textStorage
     guard editable, NSMaxRange(range) <= storage.length,
       let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
@@ -2655,19 +2643,24 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
         }
         storage.endEditing()
       }
-      textView.selectedRange = NSRange(location: NSMaxRange(laid), length: 0)
+      textView.selectedRange = NSRange(location: caret, length: 0)
     }
     placeholderLabel.isHidden = storage.length > 0
     edited()
+    tellHeight()
   }
 
   func insertPills(_ pills: [Pill], over word: Word?) {
-    guard !pills.isEmpty else { return }
-    replacePicked(pickRange(over: word), with: Array(repeating: "\u{FFFC} ", count: pills.count).joined(), pills: pills)
+    guard editable, !pills.isEmpty else { return }
+    let range = textView.pickRange(over: word)
+    spacing.lay(pills.count, over: range, in: textView) { words, caret in
+      replacePicked(range, with: words, pills: pills, caret: caret)
+    }
   }
 
   func rewriteWord(_ text: String, over word: Word?) {
-    replacePicked(pickRange(over: word), with: text, pills: [])
+    let range = textView.pickRange(over: word)
+    replacePicked(range, with: text, pills: [], caret: range.location + (text as NSString).length)
   }
 
   private func heldLines() -> [DocumentLine] {

@@ -72,6 +72,9 @@ env:
 - waitForAnimationToEnd
 - assertNotVisible: "People"
 - takeScreenshot: description-edit-mentioned
+- inputText: ", ok"
+- assertVisible: '(?s).*Only an admin can add[^\n]*[^ \n], ok\nGoal.*'
+- takeScreenshot: description-edit-punctuated
 - pressKey: Enter
 - runFlow:
     file: subflows/keyboard-act.yaml

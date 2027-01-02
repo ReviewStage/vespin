@@ -73,12 +73,13 @@ tags: [composer, descriptions]
     id: "document-field"
 - inputText: "Ask @De"
 - tapOn: "Mention Dean in the description for @De"
+- inputText: ", now"
 - takeScreenshot: document-field-mention
 - runFlow:
     file: subflows/page-edge-scroll.yaml
     env:
-      ELEMENT: "(?s).*Ask \\[@Dean Stratakos\\]\\(https://vespin.dev/stage/person/u-dean\\).*"
-- assertVisible: "(?s).*Ask \\[@Dean Stratakos\\]\\(https://vespin.dev/stage/person/u-dean\\).*"
+      ELEMENT: "(?s).*Ask \\[@Dean Stratakos\\]\\(https://vespin.dev/stage/person/u-dean\\), now.*"
+- assertVisible: "(?s).*Ask \\[@Dean Stratakos\\]\\(https://vespin.dev/stage/person/u-dean\\), now.*"
 - runFlow:
     file: subflows/page-edge-scroll.yaml
     env:
