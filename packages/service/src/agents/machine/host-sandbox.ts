@@ -102,7 +102,7 @@ import {
 } from "../../due-checks/due-check-handler.js";
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
-import { logStoreFailure } from "../../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
 import { saysDiskFull } from "../coder-host/status.js";
@@ -461,9 +461,10 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     <A, E>(effect: Effect.Effect<A, E, DatabaseServices>) =>
       effect.pipe(
         Effect.provideContext(context),
-        Effect.catch((failure) =>
+        Effect.tapError(logStoreFailureAmong),
+        Effect.catch(() =>
           Effect.andThen(
-            Effect.logWarning(SAID.STORE, failure),
+            Effect.logWarning(SAID.STORE),
             Effect.fail(unavailable(call, SAID.STORE, true)),
           ),
         ),
