@@ -26,6 +26,7 @@ export type AuthRetryOutcome = (typeof AUTH_RETRY_OUTCOME)[keyof typeof AUTH_RET
 export const FORCED_SIGN_OUT_REASON = {
   GRANT_REFUSED: "grant_refused",
   RENEWED_TOKEN_REFUSED: "renewed_token_refused",
+  SESSION_ENDED: "session_ended",
 } as const;
 
 export type ForcedSignOutReason =

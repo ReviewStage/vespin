@@ -20,6 +20,7 @@ import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
 import { settledPushTelemetry } from "@repo/features/settled-push-task";
 import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
+import type { SwitchEnd } from "@repo/features/switch-watch";
 import type { SignInFailure } from "@repo/features/words";
 import { sentryReportingEnabled } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -55,12 +56,13 @@ import {
   startInactiveSpan,
   withTouchEventBoundary,
 } from "@sentry/react-native";
-
 import { Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
+import type { AppStateCrumb } from "./app-state-crumbs.js";
 import { crashReportsModule } from "./crash-reports-module.js";
+import { type DroppedOpen, droppedOpenCrumb } from "./dropped-opens.js";
 import type { DroppedPushCrumb } from "./dropped-pushes.js";
 import type { KeychainOperation } from "./host/keychain-step.js";
 import {
@@ -77,14 +79,15 @@ import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-bu
 import { launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { NetworkContext } from "./network-context.js";
+import type { NetworkCrumb } from "./network-transitions.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
+import { playbackReporter } from "./playback-reports.js";
 import type { PushOpenEnd } from "./push-open.js";
 import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
 import { sentryStart } from "./sentry-start.js";
 import { SURFACE_OPEN_STATUS, type SurfaceOpenStatus } from "./surface-open-span.js";
-import type { SwitchEnd } from "./switch-watch.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
 
@@ -551,7 +554,15 @@ export function keepUpdateGateStep(step: ProductUpdateGateStep): void {
   addBreadcrumb({ category: "update_gate", level: "info", message: step });
 }
 
+export function keepDroppedOpen(dropped: DroppedOpen): void {
+  addBreadcrumb(droppedOpenCrumb(dropped));
+}
+
 export function keepDroppedPushCrumb(crumb: DroppedPushCrumb): void {
+  addBreadcrumb(crumb);
+}
+
+export function keepNetworkCrumb(crumb: NetworkCrumb): void {
   addBreadcrumb(crumb);
 }
 
@@ -577,6 +588,10 @@ export function keepRelayStep({ step, expected, data }: RelayStep): void {
     message: step,
     data: { ...data, app_state: AppState.currentState },
   });
+}
+
+export function keepAppStateCrumb(crumb: AppStateCrumb): void {
+  addBreadcrumb(crumb);
 }
 
 export function keepMemoryWarning(): void {
@@ -621,7 +636,7 @@ export const sqliteTold: SqliteTold = {
   disk: sqliteReports.disk,
 };
 
-export function reportShownFailure(report: ShownFailureReport): void {
+export function traceShownFailure(report: ShownFailureReport): void {
   sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);
 }
 
@@ -639,6 +654,8 @@ export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refus
     },
   });
 }
+
+export const reportPlayback = playbackReporter({ addBreadcrumb, captureException });
 
 export const sentryMetrics: SyncTelemetrySink = sentryTelemetry(metrics);
 

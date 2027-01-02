@@ -67,6 +67,7 @@ import { useSystemActivity } from "../../system-activity/use-system-activity.js"
 import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
+import { useTransitionCount } from "../../transition-count.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 import { useWorkspaceShownTold } from "../../workspace-shown.js";
 
@@ -211,6 +212,7 @@ export default function GuardedScreens() {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
   const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
+  const transitions = useTransitionCount(LIFTED_SHEETS);
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -238,6 +240,7 @@ export default function GuardedScreens() {
           headerShadowVisible: false,
         }}
         screenLayout={layoutScreen}
+        {...transitions}
       >
         <Stack.Protected guard={tabsStand}>
           <Stack.Screen name="index" />

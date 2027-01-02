@@ -13,6 +13,7 @@ import {
   NO_CREDENTIAL,
 } from "@repo/features";
 import { pinnedPictureUrl } from "@repo/features/account-picture";
+import { AUTH_EVENT, FORCED_SIGN_OUT_REASON } from "@repo/features/auth-watch";
 import { HTTP_METHOD, HTTP_STATUS } from "@repo/wire";
 import {
   Data,
@@ -316,6 +317,10 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
         if (!read.signedIn) {
           if (standing === undefined) return yield* Effect.as(settleNobody, undefined);
+          host.watchAuth?.({
+            kind: AUTH_EVENT.FORCED_SIGN_OUT,
+            reason: FORCED_SIGN_OUT_REASON.SESSION_ENDED,
+          });
           const closing = yield* depart;
           const steps = yield* Effect.exit(Effect.andThen(settleOn(SIGNED_OUT), forgetDeparted));
           const moved = yield* Effect.forkIn(close(closing), sessionScope);

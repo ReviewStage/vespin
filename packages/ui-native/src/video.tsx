@@ -1,5 +1,6 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { PICTURE_MEDIA, pictureFailureOf } from "@repo/features/picture-failure";
+import { PLAYBACK_KIND } from "@repo/features/playback-health";
 import {
   activeStepIndex,
   groupRecordingMarks,
@@ -36,6 +37,7 @@ import {
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
+import { usePlaybackHealth } from "./playback-health.js";
 import { Press } from "./press.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
@@ -384,6 +386,7 @@ function PlayingVideo({
   const natural = videoTrack?.size;
   const failed = status === "error";
   useTellsLost(player, source);
+  usePlaybackHealth(player, source == null ? undefined : pictureUri(source), PLAYBACK_KIND.VIDEO);
   useRefusedOnce(source, failed);
   const length = useVideoLength(player);
 

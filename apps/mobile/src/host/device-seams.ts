@@ -13,6 +13,7 @@ import { AppState } from "react-native";
 import {
   keepHostLine,
   keepMemoryWarning,
+  keepNetworkCrumb,
   keepRelayStep,
   sqliteTold,
   tagNetwork,
@@ -28,7 +29,8 @@ import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
-import { onNetworkContextChanged } from "../network-context.js";
+import { noteNetwork, onNetworkContextChanged } from "../network-context.js";
+import { networkTransitions } from "../network-transitions.js";
 import { sessionContext } from "../session-context.js";
 import { captureAppEvent, flagOnAtLaunch, showNetwork } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
@@ -92,14 +94,37 @@ export function onNetworkChanged(listener: (online: boolean) => void): () => voi
   return NetInfo.addEventListener((state) => listener(!offline && state.isConnected !== false));
 }
 
+const transitions = networkTransitions({
+  keep: keepNetworkCrumb,
+  capture: captureAppEvent,
+  build: APP_BUILD,
+});
+
 export function followNetworkContext(): () => void {
-  return onNetworkContextChanged(
+  const stopTransitions = transitions.follow(onAppActiveChanged);
+
+  const stopContext = onNetworkContextChanged(
     (listener) => NetInfo.addEventListener(listener),
     (context) => {
+      noteNetwork(context);
       tagNetwork(context);
       showNetwork(context);
+      transitions.moved(context);
     },
   );
+
+  return () => {
+    stopContext();
+    stopTransitions();
+  };
+}
+
+function relayStepTold(told: RelayStep): void {
+  keepRelayStep(told);
+
+  if (!told.live || told.step !== RELAY_STEP.CONNECTED) return;
+  noteLiveStep(LIVE_STEP.CONNECTED);
+  transitions.reconnected();
 }
 
 const renewalWindow: AccountRenewalWindow = {
@@ -125,12 +150,6 @@ function setBadgeCount(count: number): void {
   setBadgeCountAsync(count).catch((cause: unknown) =>
     console.error("The app icon's badge was not set.", cause),
   );
-}
-
-function relayStepTold(told: RelayStep): void {
-  keepRelayStep(told);
-
-  if (told.live && told.step === RELAY_STEP.CONNECTED) noteLiveStep(LIVE_STEP.CONNECTED);
 }
 
 export function deviceSeams(): DeviceSeams {

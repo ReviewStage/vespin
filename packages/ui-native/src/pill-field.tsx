@@ -30,7 +30,7 @@ import {
 } from "./caret-at-word.js";
 import type { TakenWords } from "./composer-press.js";
 import type { DroppedPictures } from "./interactions.js";
-import { type KeyField, KeyHeardContext } from "./key-heard.js";
+import { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 import { lentFocus } from "./lent-focus.js";
 import {
   type BareMentionOffer,
@@ -184,6 +184,9 @@ export function PillField({
   const drawnPill = useDrawnPill(pills, repository);
   const keyHeard = useContext(KeyHeardContext);
   const keyField = useMemo((): KeyField => ({ surface: keySurface }), [keySurface]);
+  const focusHeard = useContext(FocusHeardContext);
+
+  useEffect(() => () => focusHeard?.(false, performance.now(), keyField), [focusHeard, keyField]);
 
   const focusFirst = useCallback(() => {
     if (autoFocus !== true || !laidOut.current || focusedFirst.current) return;
@@ -342,7 +345,9 @@ export function PillField({
         laidOut.current = true;
         focusFirst();
       }}
-      onFocusChange={({ nativeEvent }) => {
+      onFocusChange={({ nativeEvent, timeStamp }) => {
+        focusHeard?.(nativeEvent.focused, timeStamp, keyField);
+
         if (!focus.tells(nativeEvent.focused)) return;
         onFocusChange?.(nativeEvent.focused);
       }}

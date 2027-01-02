@@ -345,7 +345,7 @@ export {
 
 export { keptItems, keptMembers, useKept } from "./kept.js";
 
-export { type KeyField, KeyHeardContext } from "./key-heard.js";
+export { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
@@ -536,6 +536,8 @@ export { PillField, type PillFieldHandle } from "./pill-field.js";
 export type { NativeBareHighlight, NativeWord } from "./pill-field-native.js";
 
 export { PlaceholderScope } from "./placeholder-scope.js";
+
+export { PlaybackToldContext } from "./playback-health.js";
 
 export { ProblemLine } from "./problem-line.js";
 

@@ -37,7 +37,7 @@ interface PictureLossHeard {
 
 const MECHANISM = { type: "auto.ios.picture_lost", handled: true } as const;
 
-const UNREACHED: ReadonlySet<PictureFailure> = new Set([
+export const UNREACHED: ReadonlySet<PictureFailure> = new Set([
   PICTURE_FAILURE.NETWORK,
   PICTURE_FAILURE.TIMEOUT,
 ]);
@@ -46,6 +46,10 @@ const RENEWABLE: ReadonlySet<PictureFailure> = new Set([
   PICTURE_FAILURE.UNAUTHORIZED,
   PICTURE_FAILURE.UNKNOWN,
 ]);
+
+export function failureReached(failure: PictureFailure, online: () => boolean): PictureFailure {
+  return failure === PICTURE_FAILURE.UNKNOWN && !online() ? PICTURE_FAILURE.NETWORK : failure;
+}
 
 function isExpected({ failure, renews }: PictureLoss): boolean {
   return UNREACHED.has(failure) || (renews && RENEWABLE.has(failure));
@@ -80,11 +84,7 @@ export function pictureLossesOnce(): (
   const told = new Set<string>();
 
   return (id, loss, { online, tell }) => {
-    const failure =
-      loss.failure === PICTURE_FAILURE.UNKNOWN && !online()
-        ? PICTURE_FAILURE.NETWORK
-        : loss.failure;
-
+    const failure = failureReached(loss.failure, online);
     const key = `${failure} ${String(loss.renews)} ${id}`;
 
     if (told.has(key)) return;

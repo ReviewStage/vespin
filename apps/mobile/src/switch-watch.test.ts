@@ -4,12 +4,13 @@ import {
   PRODUCT_SURFACE_EVENT,
   productEventFromWire,
 } from "@repo/features/analytics";
+import { SWITCH_CAP_MS, type SwitchEnd, switchWatch } from "@repo/features/switch-watch";
 import type { AppStateBridgeReads } from "@repo/host/app-state-reads";
 import { QueryClient } from "@tanstack/react-query";
 import { AppState, type AppStateStatus } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { followAppStateInto } from "./host/use-app-state.js";
-import { SWITCH_CAP_MS, type SwitchEnd, switches, switchWatch } from "./switch-watch.js";
+import { onBackground, switches } from "./switch-watch.js";
 import { testAppState } from "./testing/host-data.js";
 
 const ACME = "acme-rockets";
@@ -75,7 +76,7 @@ afterEach(() => {
 });
 
 function onAcme() {
-  const watch = switchWatch();
+  const watch = switchWatch(onBackground);
   const stop = watch.watch(heard);
   watch.accountHeard(DANA);
   watch.drawn({ workspaceId: ACME, reads: [ANSWERED, KEPT] });
