@@ -92,13 +92,13 @@ import {
   type AppProviderKeyList,
   type AppProviderKeys,
   type AppRepositoryLists,
-  type AppStateSnapshot,
   type AppTokenRepositories,
   type AppWorkspaceIntegrations,
   type AppWorkspaceInvitations,
   type AppWorkspaceMembers,
   EVERY_WORKSPACE,
   RUN_PROFILE,
+  type StagedAppState,
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
 import {
@@ -2084,7 +2084,7 @@ const STAGED_INTEGRATIONS: AppIntegrations = Object.fromEntries(
   Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_INTEGRATIONS_READ]),
 );
 
-export function settingsAppState(profile: string, state: AppStateSnapshot): AppStateSnapshot {
+export function settingsAppState(profile: string, state: StagedAppState): StagedAppState {
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
@@ -2123,7 +2123,7 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
   };
 }
 
-function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
+function thisMacStaged(state: StagedAppState): Partial<StagedAppState> {
   const settings = state.settings;
 
   return {

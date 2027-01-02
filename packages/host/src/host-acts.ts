@@ -3,7 +3,7 @@ import type { LiveRead } from "@repo/features/live-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import type { ACT, DeclaredHandler } from "@repo/sync";
 import { Context, Data, type Effect, type Scope } from "effect";
-import type { AppState, HostReadSlice } from "./app-state.js";
+import type { HostReadSlice, LiveReadSlices } from "./app-state.js";
 import type {
   ActInput,
   ActOutput,
@@ -61,15 +61,15 @@ export type HostActTable<
 export function liveTold<Follow extends AnyLiveFollowDeclaration>(
   emit: HostKernel["emit"],
   follow: Follow,
-): (held: AppState[Follow["slice"]]) => void;
+): (held: LiveReadSlices[Follow["slice"]]) => void;
 export function liveTold<
   Follow extends AnyLiveFollowDeclaration,
   Slice extends Follow["told"][number],
->(emit: HostKernel["emit"], follow: Follow, slice: Slice): (held: AppState[Slice]) => void;
+>(emit: HostKernel["emit"], follow: Follow, slice: Slice): (held: LiveReadSlices[Slice]) => void;
 export function liveTold(
   emit: HostKernel["emit"],
   follow: AnyLiveFollowDeclaration,
   slice: AnyLiveFollowDeclaration["slice"] = follow.slice,
-): (held: AppState[AnyLiveFollowDeclaration["slice"]]) => void {
+): (held: LiveReadSlices[AnyLiveFollowDeclaration["slice"]]) => void {
   return (held) => emit(GATEWAY_EVENT.LIVE_READ_CHANGED, { read: slice, held });
 }
