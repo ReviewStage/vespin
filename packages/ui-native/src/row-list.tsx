@@ -139,6 +139,7 @@ import { useRollingCount } from "./rolling-count.js";
 import { ROW_LIST_ITEM, type RowListItem } from "./row-list-items-model.js";
 import { FOLD_HEARD, FOLD_HINT, FOLD_TURN, ROW_HEAD_LOOK, TaskRowLookContext } from "./row-look.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
+import { rowDroppedAt } from "./row-move-model.js";
 import {
   InRowListContext,
   RowChoosingContext,
@@ -732,6 +733,33 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
           children(item)
         )
       }
+    </List.ForEach>
+  );
+}
+
+export function MovableRows<Item>({
+  data,
+  keyOf,
+  onMove,
+  children,
+}: {
+  readonly data: readonly Item[];
+  readonly keyOf: (item: Item) => string;
+  readonly onMove: ((from: number, to: number) => void) | undefined;
+  readonly children: (item: Item, at: number) => ReactElement;
+}) {
+  const moves =
+    onMove === undefined || data.length < 2
+      ? undefined
+      : {
+          onMove: ([from]: number[], destination: number) => {
+            if (from !== undefined) onMove(from, rowDroppedAt(from, destination));
+          },
+        };
+
+  return (
+    <List.ForEach data={data} keyExtractor={keyOf} recycling={false} {...moves}>
+      {({ item, index }) => children(item, index)}
     </List.ForEach>
   );
 }

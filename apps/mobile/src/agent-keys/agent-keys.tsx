@@ -69,16 +69,17 @@ import {
   ActionMenuRow,
   ActionRow,
   askForName,
+  CardPart,
   CHOICE_MARK,
   ConfirmAsk,
   ConnectionRow,
   EmptyState,
   FORM_SPACING,
-  footerToneOf,
   GLYPH,
   ListSection,
   LoadingRow,
   type MenuRowAct,
+  MovableRows,
   NoteRow,
   PUSH_ROW_GOES,
   PushRow,
@@ -87,6 +88,7 @@ import {
   SettingsForm,
   StackTitleMenu,
   type UsageLimitReset,
+  useAnnounced,
   useAsyncAction,
   useColors,
   useMinute,
@@ -357,8 +359,9 @@ function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
   };
 }
 
-function PlanSection({
-  title,
+const moreTestId = (id: string) => `more-${id}`;
+
+function PlanCard({
   provider,
   plan,
   name,
@@ -368,7 +371,6 @@ function PlanSection({
   onAddKey,
   onRemove,
 }: {
-  readonly title: string | undefined;
   readonly provider: PlanProvider;
   readonly plan: AppSending<SubscriptionKeySummary>;
   readonly name: string;
@@ -434,49 +436,64 @@ function PlanSection({
     },
   ];
 
+  const capped = settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined;
+  const offersFix = settled && fix !== undefined;
+
+  const refusal = usage.busy ? undefined : usage.refusal;
+  useAnnounced(refusal);
+
+  const said = [
+    ...(status === undefined ? [] : [{ text: status, problem: !stands }]),
+    ...(heard === undefined ? [] : [{ text: heard }]),
+    ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
+  ];
+
+  const lines =
+    status === undefined && heard === undefined ? [{ text: WORDS.CONNECTED }, ...said] : said;
+
   return (
-    <ListSection
-      title={title}
-      footer={usage.busy ? undefined : usage.refusal}
-      footerTone={footerToneOf(usage.refusal)}
+    <ConnectionRow
+      swipeSymbols
+      harness={provider}
+      name={name}
+      lines={lines}
+      menu={settled ? menu : []}
+      menuTestId={moreTestId(plan.id)}
     >
-      <ConnectionRow
-        swipeSymbols
-        harness={provider}
-        name={name}
-        lines={
-          status === undefined
-            ? [{ text: heard ?? WORDS.CONNECTED }]
-            : [
-                { text: status, problem: !stands },
-                ...(heard === undefined ? [] : [{ text: heard }]),
-              ]
-        }
-        menu={settled ? menu : []}
-      />
-      {settled && fix !== undefined ? <ActionRow {...fix} /> : null}
-      {meters !== undefined ? (
-        <PlanMeterRows rows={meters.rows} now={now} />
-      ) : usage.pending ? (
-        <LoadingRow words={loadingWords("plan usage")} carded />
+      {offersFix ? (
+        <CardPart underWords>
+          <ActionRow fills {...fix} />
+        </CardPart>
       ) : null}
-      {settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined ? (
-        <PushRow
-          label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
-          detail={percentWords(plan.stopAtPercent)}
-          goes={PUSH_ROW_GOES.PAGE}
-          onPress={openCap}
-        />
+      {meters !== undefined ? (
+        <PlanMeterRows rows={meters.rows} now={now} carded />
+      ) : usage.pending ? (
+        <CardPart underWords>
+          <LoadingRow words={loadingWords("plan usage")} carded />
+        </CardPart>
+      ) : null}
+      {capped ? (
+        <CardPart>
+          <PushRow
+            label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
+            detail={percentWords(plan.stopAtPercent)}
+            goes={PUSH_ROW_GOES.PAGE}
+            onPress={openCap}
+          />
+        </CardPart>
       ) : null}
       {reset === undefined ? null : (
-        <ActionRow
-          label={resetCreditPressWords(plan.resetCredits ?? 0)}
-          detail={expiresAt === undefined ? undefined : resetCreditExpiryWords(expiresAt, now)}
-          disabled={reset.busy}
-          onPress={reset.use}
-        />
+        <CardPart>
+          <ActionRow
+            fills
+            label={resetCreditPressWords(plan.resetCredits ?? 0)}
+            detail={expiresAt === undefined ? undefined : resetCreditExpiryWords(expiresAt, now)}
+            disabled={reset.busy}
+            onPress={reset.use}
+          />
+        </CardPart>
       )}
-    </ListSection>
+    </ConnectionRow>
   );
 }
 
@@ -515,40 +532,40 @@ function KeyRow({
   const replace = () => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
 
   return (
-    <>
-      <ConnectionRow
-        swipeSymbols
-        harness={provider}
-        name={name}
-        lines={[
-          { text: iosKeyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands },
-        ]}
-        menu={
-          changes
-            ? [
-                ...(rename === undefined ? [] : [rename]),
-                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
-                ...moves,
-                {
-                  label: CREDENTIAL_WORDS.DELETE_KEY,
-                  symbol: GLYPH.DELETE,
-                  destructive: true,
-                  onPress: () =>
-                    onRemove({
-                      provider,
-                      ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
-                      ...(scope === undefined ? undefined : { scope }),
-                      ...keyRemovalWords(provider),
-                    }),
-                },
-              ]
-            : []
-        }
-      />
+    <ConnectionRow
+      swipeSymbols
+      harness={provider}
+      name={name}
+      lines={[{ text: iosKeyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
+      menu={
+        changes
+          ? [
+              ...(rename === undefined ? [] : [rename]),
+              { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
+              ...moves,
+              {
+                label: CREDENTIAL_WORDS.DELETE_KEY,
+                symbol: GLYPH.DELETE,
+                destructive: true,
+                onPress: () =>
+                  onRemove({
+                    provider,
+                    ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
+                    ...(scope === undefined ? undefined : { scope }),
+                    ...keyRemovalWords(provider),
+                  }),
+              },
+            ]
+          : []
+      }
+      menuTestId={moreTestId(held.id ?? provider)}
+    >
       {stands || !changes ? null : (
-        <ActionRow label={CREDENTIAL_WORDS.REPLACE_KEY} onPress={replace} />
+        <CardPart underWords>
+          <ActionRow fills label={CREDENTIAL_WORDS.REPLACE_KEY} onPress={replace} />
+        </CardPart>
       )}
-    </>
+    </ConnectionRow>
   );
 }
 
@@ -651,37 +668,41 @@ function ProviderSections({
 
   return (
     <>
-      {credentials.map((credential, at) =>
-        "key" in credential ? (
-          <ListSection key={credential.id} title={at === 0 ? title : undefined}>
-            <KeyRow
-              provider={provider}
-              held={credential.key}
-              rename={
-                credential.key.id === undefined
-                  ? undefined
-                  : renameAct(credential, apiKeyName(credential.key))
-              }
-              moves={moveActs(at)}
-              onRemove={onRemove}
-            />
-          </ListSection>
-        ) : keepsPlan(provider) ? (
-          <PlanSection
-            key={credential.id}
-            title={at === 0 ? title : undefined}
-            provider={provider}
-            plan={credential.plan}
-            name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
-            moves={moveActs(at)}
-            reset={offerReset(credential.plan)}
-            onRename={(name) => writes.rename(credential, name)}
-            onAddKey={addKey}
-            onRemove={onRemove}
-          />
-        ) : null,
-      )}
-      <ListSection title={credentials.length === 0 ? title : undefined}>
+      <ListSection title={title}>
+        <MovableRows
+          data={credentials}
+          keyOf={({ id }) => id}
+          onMove={sending ? undefined : writes.move}
+        >
+          {(credential, at) =>
+            "key" in credential ? (
+              <KeyRow
+                provider={provider}
+                held={credential.key}
+                rename={
+                  credential.key.id === undefined
+                    ? undefined
+                    : renameAct(credential, apiKeyName(credential.key))
+                }
+                moves={moveActs(at)}
+                onRemove={onRemove}
+              />
+            ) : keepsPlan(provider) ? (
+              <PlanCard
+                provider={provider}
+                plan={credential.plan}
+                name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
+                moves={moveActs(at)}
+                reset={offerReset(credential.plan)}
+                onRename={(name) => writes.rename(credential, name)}
+                onAddKey={addKey}
+                onRemove={onRemove}
+              />
+            ) : (
+              <></>
+            )
+          }
+        </MovableRows>
         <AddCredentialRow provider={provider} onAddKey={addKey} />
       </ListSection>
       <OtherWorkspaceConnections provider={provider} answer={answer} />
@@ -861,7 +882,7 @@ function CredentialsPage({
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm spacing={FORM_SPACING.COMPACT}>
+        <SettingsForm spacing={FORM_SPACING.CARDS}>
           <KeysRead>
             {(answer) =>
               providers.map((provider) => (
