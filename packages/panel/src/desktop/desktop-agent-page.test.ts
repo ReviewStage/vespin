@@ -946,6 +946,57 @@ test("a manager's photo draws behind its chat, masked from session replay", asyn
   );
 });
 
+test("with the sidebar flag on, a manager's page trades its view tabs for one sidebar that holds its tabs and its thread", async () => {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_SIDEBAR])));
+  onTestFinished(() => window.localStorage.clear());
+  const { container, held } = await mountManagerPage(true, undefined, true);
+
+  const sidebar = () => container.querySelector<HTMLElement>(".manager-sidebar");
+  const tabs = () => [...(sidebar()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])];
+  const words = () => tabs().map((tab) => tab.textContent);
+
+  const chosen = () =>
+    tabs().find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent;
+
+  expect(container.querySelector(`[aria-label="${MANAGER_VIEW_WORDS.LABEL}"]`)).toBeNull();
+  expect(sidebar()).toBeNull();
+
+  await press(container.querySelector<HTMLElement>('[aria-label="Show panel"]'));
+  expect(words()).toEqual(["Overview", "Inbox", "Automations", "Settings"]);
+  expect(sidebar()?.textContent).toContain(MANAGER.title);
+
+  await press(tabs().find((tab) => tab.textContent === "Automations"));
+  expect(chosen()).toBe("Automations");
+
+  await press(
+    container.querySelector<HTMLElement>(
+      '.desktop-task-column [aria-label^="1 reply"], .desktop-task-column [aria-label="Reply in thread"]',
+    ),
+  );
+  expect(chosen()).toBe("Thread");
+  expect(container.querySelectorAll(".manager-thread-pane")).toHaveLength(1);
+  expect(sidebar()?.querySelector(".manager-thread-pane")).not.toBeNull();
+
+  await press(sidebar()?.querySelector<HTMLElement>('[aria-label="Close Thread"]'));
+  expect(chosen()).toBe("Automations");
+  expect(container.querySelector(".manager-thread-pane")).toBeNull();
+
+  act(() => held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.INBOX));
+  await settleFrames();
+  expect(chosen()).toBe("Inbox");
+  expect(container.querySelector(".desktop-task-column")).not.toBeNull();
+
+  await press(container.querySelector<HTMLElement>('[aria-label="Agent actions"]'));
+  await press(menuItems().find((item) => item.textContent === "Transcript"));
+  expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.TRANSCRIPT);
+
+  await press(container.querySelector<HTMLElement>('.agent-page [aria-label="Messages"]'));
+  expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.MESSAGES);
+
+  await press(container.querySelector<HTMLElement>('[aria-label="Hide panel"]'));
+  expect(sidebar()).toBeNull();
+});
+
 function luminanceOf([red, green, blue]: readonly [number, number, number]): number {
   const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 

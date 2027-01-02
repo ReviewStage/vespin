@@ -41,6 +41,7 @@ import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   CloseIcon,
   CollapseIcon,
+  cn,
   ExpandIcon,
   Fill,
   IconButton,
@@ -2522,8 +2523,10 @@ function SidePanelBody({
   transcript,
   transcriptDoors,
   inboxThread,
+  seated = false,
 }: SidePanelDrawing & {
   panel: SidePanelControl;
+  seated?: boolean | undefined;
   host: SidePanelHost;
   workspaceId: string | undefined;
   agents: AgentsSource;
@@ -2927,8 +2930,9 @@ function SidePanelBody({
       headRoom={single ? headRoom : null}
       banner={banner}
       switched={switched}
+      seated={seated}
       close={
-        !single || listing || tab === undefined ? undefined : (
+        seated || !single || listing || tab === undefined ? undefined : (
           <Tooltip label="Close" keys={commandKeys(APP_COMMAND.CLOSE_TAB)} fixedCopy>
             <IconButton
               icon={<CloseIcon />}
@@ -3143,6 +3147,7 @@ function PanelFrame({
   tabs,
   banner,
   switched = false,
+  seated = false,
   close,
   head,
   onLeavingHere,
@@ -3160,6 +3165,7 @@ function PanelFrame({
   tabs: React.ReactNode;
   banner?: React.ReactNode;
   switched?: boolean;
+  seated?: boolean;
   close?: React.ReactNode;
   head?: React.ReactNode;
   onLeavingHere?: ((address: Address) => void) | undefined;
@@ -3168,8 +3174,9 @@ function PanelFrame({
   const room = useSelector(fullScreenRoomStore);
   const keptShown = useKeptShownNow();
   const beside = host !== SIDE_PANEL_HOST.TASK || !keptShown ? null : room;
-  useShellMark(SHELL_MARK.SIDE_PANEL);
-  useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
+  const covers = panel.fullScreen && !seated;
+  useShellMark(seated ? undefined : SHELL_MARK.SIDE_PANEL);
+  useShellMark(covers ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
   useAppCommand(
     APP_COMMAND.EXIT_FULL_SCREEN,
@@ -3192,21 +3199,24 @@ function PanelFrame({
 
   return (
     <>
-      {panel.fullScreen && !panel.fullScreenOnly ? (
+      {covers && !panel.fullScreenOnly ? (
         <div
           className="side-panel-room min-w-0 max-w-side-panel flex-none"
           style={{ width: panel.width }}
         />
       ) : null}
       <aside
-        className="side-panel relative flex min-w-0 max-w-side-panel flex-none flex-col border-l border-border"
+        className={cn(
+          "side-panel relative flex min-w-0 flex-col",
+          seated ? "min-h-0 flex-1" : "max-w-side-panel flex-none border-l border-border",
+        )}
         aria-label={label}
-        data-full-screen={String(panel.fullScreen)}
+        data-full-screen={String(covers)}
         data-host={host}
         data-pane-switch={switched ? "" : undefined}
         data-head-docked={headRoom === null ? undefined : ""}
         data-popover-room=""
-        style={panel.fullScreen ? undefined : { width: panel.width }}
+        style={covers || seated ? undefined : { width: panel.width }}
       >
         {headRoom === null ? (
           <div className="side-panel-bar">{bar}</div>
@@ -3222,7 +3232,7 @@ function PanelFrame({
             <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
           )}
         </PanelBarRoomContext>
-        {panel.fullScreen ? null : <ResizeEdge edge={edge} />}
+        {covers || seated ? null : <ResizeEdge edge={edge} />}
       </aside>
       {beside === null || fullScreenToggle === null ? null : createPortal(fullScreenToggle, beside)}
     </>
