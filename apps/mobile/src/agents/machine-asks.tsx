@@ -8,8 +8,8 @@ import {
   machineAsksQuery,
   machinesQuery,
   useAppState,
-  useHeld,
   useHostActs,
+  useRead,
 } from "@repo/host/react";
 import { BUZZ, MachineAskSheet } from "@repo/ui-native";
 
@@ -37,8 +37,8 @@ export function MachineAsks({
   const write = useWrite();
   const account = useAppState(selectAccount);
   const accountId = signedIn && account !== undefined ? signedInAccountId(account) : undefined;
-  const held = heldValue(useHeld(machineAsksQuery(accountId))) ?? NO_ASKS;
-  const machines = heldValue(useHeld(machinesQuery(accountId)));
+  const held = heldValue(useRead(machineAsksQuery(accountId))) ?? NO_ASKS;
+  const machines = heldValue(useRead(machinesQuery(accountId)));
 
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | undefined>(undefined);

@@ -5,7 +5,7 @@ import type { PagePlace } from "@repo/features/page-wire";
 import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { pagesQuery, useHeld } from "@repo/host/react";
+import { pagesQuery, useRead } from "@repo/host/react";
 import {
   BUTTON_LOOK,
   DockedPane,
@@ -119,7 +119,7 @@ export function openedVersion(version: string): number | undefined {
 }
 
 function useVersionOf(place: PagePlace | undefined, pageId: string, named: number | undefined) {
-  const held = useHeld(pagesQuery(named === undefined ? place : undefined));
+  const held = useRead(pagesQuery(named === undefined ? place : undefined));
 
   if (named !== undefined) return { version: named, missing: false };
   const pages = heldValue(held);

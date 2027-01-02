@@ -36,17 +36,17 @@ import {
 } from "@repo/host/act-port";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
 import { type AppInboxItems, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
-import type { AppBridge } from "@repo/host/bridge";
 import {
   AppStateStore,
-  createInProcessBridge,
   createOperatorClient,
   initialAppState,
+  inProcessTransport,
   linkClientNotices,
   linkNetworkWatch,
   type OperatorClient,
   publishAppStateChanges,
   serviceReachLayer,
+  type WindowState,
 } from "@repo/host/client";
 import type { ActPortClient } from "@repo/host/contract";
 import {
@@ -86,6 +86,7 @@ import {
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type KeptNowRead, keptNowOf } from "@repo/host/kept-now";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
+import type { HostReadTransport } from "@repo/host/read-transport";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
 import { ForegroundClock } from "@repo/runtime/effect";
@@ -98,6 +99,7 @@ import {
   Layer,
   Path,
   Queue,
+  Scope,
   Stream,
 } from "effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -128,13 +130,14 @@ const APP_SCREENS = Symbol("app screens");
 type MobileSender = typeof APP_SCREENS;
 
 export interface MobileHost {
-  readonly bridge: AppBridge;
+  readonly state: AppStateStore;
   readonly count: RecordSurfaceEvent;
   readonly begin: Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
   readonly keptNow: KeptNowRead;
+  readonly readsOver: (window: WindowState) => HostReadTransport;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -185,7 +188,6 @@ export interface MobileHostOptions {
 
 interface ComposedMobile extends Omit<MobileHost, "begin" | "opened"> {
   readonly operator: OperatorClient;
-  readonly state: AppStateStore;
 }
 
 class ComposedMobileTag extends Context.Service<ComposedMobileTag, ComposedMobile>()(
@@ -466,6 +468,7 @@ const composedMobile = (options: MobileHostOptions) =>
       const { fork, appVersion, fixture, device } = options;
       const assembly = yield* HostAssemblyTag;
       const services: Context.Context<never> = yield* Effect.context();
+      const scope = yield* Effect.scope;
       const runMode = runModeFor({ capture: false, fixture: fixture !== undefined });
 
       const state = new AppStateStore(
@@ -528,13 +531,6 @@ const composedMobile = (options: MobileHostOptions) =>
         );
       };
 
-      const made = yield* createInProcessBridge({
-        state,
-        windowFacts: () => ({ fullScreen: false }),
-        reports: { notifyReady: () => undefined },
-        report,
-      });
-
       const acts = yield* servedActPort(
         portDependencies(operator, notices, device.createId(), device),
         operator.host,
@@ -544,13 +540,16 @@ const composedMobile = (options: MobileHostOptions) =>
       );
 
       return {
-        bridge: made.bridge,
         count,
         acts,
         operator,
         state,
         inboxRows: assembly.inboxRows,
         keptNow: keptNowOf(assembly.acts, services),
+        readsOver: (window: WindowState) =>
+          Effect.runSyncWith(services)(
+            inProcessTransport({ assembly, state: window, report }).pipe(Scope.provide(scope)),
+          ),
       };
     }),
   );
@@ -591,12 +590,13 @@ export function composeMobile(
         Layer.effect(
           MobileHostTag,
           Effect.map(HostOpeningTag, (opening) => ({
-            bridge: mobile.bridge,
+            state: mobile.state,
             count: mobile.count,
             begin: opening.begin,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
             keptNow: mobile.keptNow,
+            readsOver: mobile.readsOver,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts

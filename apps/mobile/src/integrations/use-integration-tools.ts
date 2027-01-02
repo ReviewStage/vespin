@@ -3,7 +3,7 @@ import {
   type IntegrationToolsView,
 } from "@repo/features/integration-view";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { integrationToolsQuery, useLiveReads } from "@repo/host/react";
+import { integrationToolsQuery, useReadAgain, useReads } from "@repo/host/react";
 import { useSignedInWorkspaceId } from "./signed-in-workspace.js";
 
 const UNANSWERED: IntegrationToolsView = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED };
@@ -19,20 +19,22 @@ export function useIntegrationTools(
 ): IntegrationToolReads {
   const workspaceId = useSignedInWorkspaceId();
 
-  const reads = useLiveReads(
-    connected.map((name) => integrationToolsQuery(workspaceId, name, options)),
-  );
-
-  const at = (server: string) => reads[connected.indexOf(server)];
+  const readAgain = useReadAgain();
+  const queries = connected.map((name) => integrationToolsQuery(workspaceId, name, options));
+  const reads = useReads(queries);
 
   return {
     readOf: (server) => {
-      const held = at(server)?.held;
+      const held = reads[connected.indexOf(server)];
 
       if (held === undefined) return undefined;
 
       return held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : heldValue(held);
     },
-    retry: (server) => void at(server)?.retry(),
+    retry: (server) => {
+      const query = queries[connected.indexOf(server)];
+
+      if (query !== undefined) readAgain(query).catch(() => undefined);
+    },
   };
 }

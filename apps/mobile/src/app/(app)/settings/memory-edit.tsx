@@ -8,7 +8,7 @@ import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { memoriesQuery, useLiveRead } from "@repo/host/react";
+import { memoriesQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   alertFailure,
   BUZZ,
@@ -93,7 +93,7 @@ function MemoryEditor({
   const acts = useHostActs();
   const write = useWrite();
 
-  const { held, retry } = useLiveRead(memoriesQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(memoriesQuery(workspaceId));
   const rows = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
   const live = memoryId === undefined ? undefined : rows?.find((each) => each.id === memoryId);
   const [memory, setMemory] = useState(live);

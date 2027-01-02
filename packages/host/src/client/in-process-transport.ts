@@ -13,11 +13,11 @@ import type {
   ReadSource,
 } from "../read-transport.js";
 import type { AppStateStore } from "./app-state-store.js";
-import { stateReads } from "./state-reads.js";
+import { stateReads, type WindowState } from "./state-reads.js";
 
 interface InProcessTransportDependencies {
   readonly assembly: Pick<HostAssembly, "acts" | "inboxRows" | "liveReads">;
-  readonly state: AppStateStore;
+  readonly state: AppStateStore | WindowState;
   readonly report: (message: string) => void;
 }
 

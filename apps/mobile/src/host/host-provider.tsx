@@ -3,7 +3,8 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import type { KeptNowRead } from "@repo/host/kept-now";
-import { HostDataProvider } from "@repo/host/react";
+import { HostDataProvider, HostReadProvider } from "@repo/host/react";
+import type { HostReadTransport } from "@repo/host/read-transport";
 import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
 import { useHeldWhileHidden } from "@repo/ui-native";
 import type { Collection } from "@tanstack/react-db";
@@ -89,6 +90,7 @@ type Standing =
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
       readonly keptNow: KeptNowRead;
+      readonly transport: HostReadTransport;
       readonly begin: () => void;
     }
   | { readonly failed: true };
@@ -284,8 +286,8 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    startHost().then(
-      async (host) => {
+    startHost()
+      .then((host) => {
         if (!live) {
           void host.close();
 
@@ -305,7 +307,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         );
 
         const client = appQueryClient();
-        const following = followAppStateInto(host.bridge, client);
+        const following = followAppStateInto(host.state, client);
         const stopIndexing = indexWhenAnswered(following);
 
         stopFollowing = () => {
@@ -313,35 +315,24 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           following.stop();
         };
 
-        try {
-          await following.written;
-        } catch (error) {
-          console.error(
-            "The host's document could not be read; the next delivery asks again.",
-            error,
-          );
-        }
-
-        if (live) {
-          noteHostStood();
-          setStanding((held) =>
-            held !== undefined && "failed" in held
-              ? held
-              : {
-                  client,
-                  taskList: following.taskList,
-                  acts: host.acts,
-                  follow: host.follow,
-                  count: host.count,
-                  inboxRows: host.inboxRows,
-                  keptNow: host.keptNow,
-                  begin: host.begin,
-                },
-          );
-        } else void host.close();
-      },
-      (cause: unknown) => failed("The app's host could not start.", cause),
-    );
+        noteHostStood();
+        setStanding({
+          client,
+          taskList: following.taskList,
+          acts: host.acts,
+          follow: host.follow,
+          count: host.count,
+          inboxRows: host.inboxRows,
+          keptNow: host.keptNow,
+          transport: host.readsOver({
+            snapshot: appState.now,
+            subscribe: appState.hear,
+            taskList: following.taskList,
+          }),
+          begin: host.begin,
+        });
+      })
+      .catch((cause: unknown) => failed("The app's host could not start.", cause));
 
     return () => {
       live = false;
@@ -382,9 +373,13 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       useHiddenHold={useHeldWhileHidden}
       onFocusChanged={onAppActiveChanged}
     >
-      <HostCounts.Provider value={standing.count}>
-        <InboxRowsContext.Provider value={standing.inboxRows}>{children}</InboxRowsContext.Provider>
-      </HostCounts.Provider>
+      <HostReadProvider transport={standing.transport}>
+        <HostCounts.Provider value={standing.count}>
+          <InboxRowsContext.Provider value={standing.inboxRows}>
+            {children}
+          </InboxRowsContext.Provider>
+        </HostCounts.Provider>
+      </HostReadProvider>
     </HostDataProvider>
   );
 }

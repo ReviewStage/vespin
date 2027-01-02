@@ -5,7 +5,7 @@ import { INVITATION_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspac
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useHeld, workspaceInvitationsQuery } from "@repo/host/react";
+import { useRead, workspaceInvitationsQuery } from "@repo/host/react";
 import {
   ActionRow,
   BUZZ,
@@ -58,7 +58,7 @@ function InvitationPage({
   const acts = useHostActs();
   const workspaceId = workspace.id;
   const manages = managesWorkspace(workspace);
-  const invitationsHeld = useHeld(workspaceInvitationsQuery(manages ? workspaceId : undefined));
+  const invitationsHeld = useRead(workspaceInvitationsQuery(manages ? workspaceId : undefined));
   const invitations = heldValue(invitationsHeld);
   const invitation = invitations?.find((each) => each.id === invitationId);
 

@@ -18,7 +18,7 @@ import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useHostActs, useLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
+import { useHostActs, useTransportLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ConnectionRow,
@@ -40,7 +40,7 @@ export interface WorkspaceIntegrationsHeld {
 export function useWorkspaceIntegrations(
   workspaceId: string | undefined,
 ): WorkspaceIntegrationsHeld {
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(workspaceIntegrationsQuery(workspaceId));
 
   return {
     integrations: heldValue(held),

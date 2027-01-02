@@ -7,14 +7,14 @@ import {
   repositoryListQuery,
   tokenRepositoriesQuery,
   useAppState,
-  useHeld,
-  useLiveRead,
+  useRead,
+  useTransportLiveRead,
 } from "@repo/host/react";
 
 const NONE_LISTED: readonly WorkspaceTokenRepository[] = [];
 
 export function useGitHubListing(workspaceId: string) {
-  const { held, retry } = useLiveRead(repositoryListQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(repositoryListQuery(workspaceId));
 
   return {
     answer: heldValue(held),
@@ -24,7 +24,7 @@ export function useGitHubListing(workspaceId: string) {
 }
 
 export function useTokenRepositories(workspaceId: string) {
-  const { held, retry } = useLiveRead(tokenRepositoriesQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(tokenRepositoriesQuery(workspaceId));
   const rows = heldValue(held);
 
   return {
@@ -37,7 +37,7 @@ export function useTokenRepositories(workspaceId: string) {
 
 export function useHoldsGitHubToken(): boolean {
   const accountId = signedInAccountId(useAppState(selectAccount));
-  const token = heldValue(useHeld(githubTokenQuery(accountId)))?.token;
+  const token = heldValue(useRead(githubTokenQuery(accountId)))?.token;
 
   return token !== undefined && token !== null && token.sending !== true;
 }

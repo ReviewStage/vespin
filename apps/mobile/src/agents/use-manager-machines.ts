@@ -11,9 +11,9 @@ import {
   agentFollowersQuery,
   machinesQuery,
   useAppState,
-  useHeld,
   useHostActs,
-  useLiveRead,
+  useRead,
+  useTransportLiveRead,
 } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 
@@ -42,8 +42,8 @@ export function useManagerMachines(
   const write = useWrite();
   const readerId = useAppState(selectAccountId);
 
-  const { held, retry } = useLiveRead(agentFollowersQuery(workspaceId, agentId));
-  const machines = heldValue(useHeld(machinesQuery(readerId)));
+  const { held, retry } = useTransportLiveRead(agentFollowersQuery(workspaceId, agentId));
+  const machines = heldValue(useRead(machinesQuery(readerId)));
   const followers = heldValue(held);
   const reader = followers?.find(({ userId }) => userId === readerId);
 

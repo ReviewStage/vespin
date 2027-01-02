@@ -10,7 +10,7 @@ import {
 import { CONNECT_AGENT, CONNECT_APP_NAME, type ConnectAgent } from "@repo/features/write-via";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
-import { mcpClientsQuery, useHeld } from "@repo/host/react";
+import { mcpClientsQuery, useRead } from "@repo/host/react";
 import { CopyRow, ListSection, SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams } from "expo-router";
@@ -52,7 +52,7 @@ export default function McpConnectScreen() {
   const accountId = account === undefined ? undefined : signedInAccountId(account);
   const agent = Object.values(CONNECT_AGENT).find((each) => each === picked);
 
-  const held = heldValue(useHeld(mcpClientsQuery(accountId)));
+  const held = heldValue(useRead(mcpClientsQuery(accountId)));
 
   if (agent === undefined || held === undefined) return null;
 

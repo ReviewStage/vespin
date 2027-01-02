@@ -33,7 +33,7 @@ import type {
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED, selectAccount, selectInboxFeed } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { personMachinesQuery, useLiveRead } from "@repo/host/react";
+import { personMachinesQuery, useTransportLiveRead } from "@repo/host/react";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -156,7 +156,7 @@ function personMenu({
 }
 
 function usePersonMachines(workspaceId: string, userId: string) {
-  const { held, retry } = useLiveRead(personMachinesQuery(workspaceId, userId));
+  const { held, retry } = useTransportLiveRead(personMachinesQuery(workspaceId, userId));
 
   return {
     rows: heldValue(held),

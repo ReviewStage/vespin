@@ -33,7 +33,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { shownAgentQuery, useHeld } from "@repo/host/react";
+import { shownAgentQuery, useRead } from "@repo/host/react";
 import {
   automationChipMark,
   CHIP_MARK,
@@ -191,7 +191,7 @@ function useAgentReach(agentId: string | undefined): ChipReach {
   const list = useAppState(selectTasksListStatus);
   const listed = list === TASKS_READ.READY || list === TASKS_READ.FAILED;
   const asked = agentId !== undefined && row === undefined && listed ? agentId : undefined;
-  const read = useHeld(shownAgentQuery(asked));
+  const read = useRead(shownAgentQuery(asked));
 
   if (agentId === undefined) return CHIP_REACH.OPEN;
 
