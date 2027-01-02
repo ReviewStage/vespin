@@ -11,7 +11,13 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { getTestDB, openRunningTurn } from "@repo/database/testing";
-import { AssistantMessageBuilder, RUN_EVENT, RUN_STATUS } from "@repo/features/turn-run";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import {
+  AssistantMessageBuilder,
+  RUN_EVENT,
+  RUN_STATUS,
+  TOOL_CALL_SETTLEMENT,
+} from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
@@ -686,6 +692,109 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
 
         expect(harness.heard).toHaveLength(1);
       }),
+  );
+
+  it.effect("each new step of a delegated turn is told once, quietly, on its delegation", () =>
+    Effect.gen(function* () {
+      const { call, callerId, agentId } = yield* openVoiceCall;
+      const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const turnId = yield* openRunningTurn(target, [{ member: callerId }]);
+      const told = yield* Queue.unbounded<{ readonly type: string }>();
+      const session = fakeLiveSession(30, told);
+      const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const event = { conversationId: sessionKey(agent.conversationId), turnId };
+
+      const started = (
+        sequence: number,
+        callId: string,
+        input: { readonly command: string; readonly description?: string },
+      ) =>
+        writer.consume(target, {
+          ...event,
+          kind: RUN_EVENT.TOOL_CALL_STARTED,
+          sequence,
+          callId,
+          name: AGENT_TOOL.BASH,
+          input,
+        });
+
+      const progress = (step: string) => ({
+        type: "session.thinking.append",
+        delegation_id: "item_steps",
+        content: `The agent is still working on this request. Latest step: ${step}`,
+      });
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+
+        yield* writer.consume(target, {
+          ...event,
+          kind: RUN_EVENT.STEP_STARTED,
+          sequence: 1,
+          step: 1,
+        });
+        yield* started(2, "call_before", { command: "git status" });
+        yield* session.say(SPOKEN, { delta: "Run the tests.", start_ms: 0, end_ms: 900 });
+        yield* session.say(DELEGATED, {
+          delegation: { id: "item_steps", target: "client", type: "delegation" },
+          offset_ms: 1_000,
+        });
+        yield* Effect.repeat(Effect.andThen(TestClock.adjust("10 millis"), storedOf(callerId)), {
+          until: (rows) => JSON.stringify(rows).includes("item_steps"),
+        });
+
+        const [line] = (yield* storedOf(callerId)).filter((row) =>
+          JSON.stringify(row.metadata).includes("item_steps"),
+        );
+
+        assert.ok(line);
+        yield* writer.takeAwaitingLine(target, { clientId: line.clientId, turnId });
+        yield* TestClock.adjust("30 seconds");
+        expect(session.sent).toEqual([]);
+
+        yield* started(3, "call_tests", {
+          command: "PGPASSWORD=hunter2 pnpm test",
+          description: "Run the tests",
+        });
+        yield* TestClock.adjust("30 seconds");
+        expect(yield* Queue.take(told)).toEqual(progress("Run the tests (running)"));
+
+        yield* writer.consume(target, {
+          ...event,
+          kind: RUN_EVENT.TEXT_DRAFTED,
+          sequence: 4,
+          step: 1,
+          text: "The tests are running.",
+        });
+        yield* TestClock.adjust("30 seconds");
+        expect(session.sent).toHaveLength(1);
+
+        yield* writer.consume(target, {
+          ...event,
+          kind: RUN_EVENT.TOOL_CALL_SETTLED,
+          sequence: 5,
+          callId: "call_tests",
+          name: AGENT_TOOL.BASH,
+          settlement: { state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE, output: "passed" },
+        });
+        yield* TestClock.adjust("30 seconds");
+        expect(yield* Queue.take(told)).toEqual(progress("Run the tests"));
+
+        yield* started(6, "call_bare", { command: "mysql --password=hunter2" });
+        yield* TestClock.adjust("30 seconds");
+        expect(yield* Queue.take(told)).toEqual(
+          progress(`Used the ${AGENT_TOOL.BASH} tool (running)`),
+        );
+        expect(session.sent).toHaveLength(3);
+        yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
+
+        yield* Fiber.join(holding);
+      }).pipe(
+        Effect.provide(Layer.mergeAll(world(session), titles.layer, recordingHarness().layer)),
+      );
+    }),
   );
 
   it.effect("a turn queued on the call that ends before it is followed is still told", () =>
