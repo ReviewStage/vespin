@@ -58,6 +58,7 @@ import {
 } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import {
   bindLiveRead,
   liveRowsStatement,
@@ -591,6 +592,8 @@ function workerMoving(
   );
 }
 
+const measured = answerMeasured(MEASURED_READ.AGENT_TRANSCRIPT);
+
 export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
   scope: { of: LIVE_SCOPE.AGENT, id: "agentId" },
   reads: [
@@ -702,6 +705,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
           );
         }),
   look: WATCHED_LOOK,
-  woken: countAnswerWait,
-  answered: countAnswerBytes,
+  woken: (heardAt) => Effect.andThen(countAnswerWait(heardAt), measured.woken(heardAt)),
+  answered: (queries) =>
+    Effect.flatMap(measured.answered(queries), ({ bytes }) => countAnswerBytes(bytes)),
 });

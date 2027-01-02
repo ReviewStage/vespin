@@ -8,6 +8,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      arrangedSidebar: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -45,6 +46,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      arrangedSidebar: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -94,6 +96,7 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      arrangedSidebar: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -123,6 +126,7 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      arrangedSidebar: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -158,6 +162,7 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      arrangedSidebar: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:

@@ -5,10 +5,12 @@ import {
   ChipMarkProvider,
   ChipNamesProvider,
   EmojiTonesProvider,
+  FocusHeardContext,
   KeepingProvider,
   KeyHeardContext,
   LinkedMessagesProvider,
   LinkStandingsProvider,
+  PlaybackToldContext,
   RowPickContext,
   useColors,
   WindowDimensionsProvider,
@@ -25,11 +27,13 @@ import { FocusRemoval } from "../focus-removal.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { InboxFeedProvider } from "../inbox/use-inbox-feed.js";
-import { noteKey } from "../input-lag.js";
+import { noteFieldFocus, noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
+import { FacesLostCounted } from "../picture-lost.js";
 import { ListAsideKeeper, useListStandsAside } from "../place-standing.js";
+import { usePlaybackTold } from "../playback-told.js";
 import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
@@ -201,17 +205,21 @@ function KeptScreens() {
           <ChipNamesProvider useNames={useChipNames}>
             <LinkedMessagesProvider useLinked={useLinkedMessage}>
               <RowPickContext value={notePick}>
-                <KeyHeardContext value={noteKey}>
-                  <EmojiTones>
-                    <MentionSourceProvider>
-                      <AgentListProvider>
-                        <InboxFeedProvider>
-                          <AppFrame />
-                        </InboxFeedProvider>
-                      </AgentListProvider>
-                    </MentionSourceProvider>
-                  </EmojiTones>
-                </KeyHeardContext>
+                <PlaybackToldContext value={usePlaybackTold()}>
+                  <KeyHeardContext value={noteKey}>
+                    <FocusHeardContext value={noteFieldFocus}>
+                      <EmojiTones>
+                        <MentionSourceProvider>
+                          <AgentListProvider>
+                            <InboxFeedProvider>
+                              <AppFrame />
+                            </InboxFeedProvider>
+                          </AgentListProvider>
+                        </MentionSourceProvider>
+                      </EmojiTones>
+                    </FocusHeardContext>
+                  </KeyHeardContext>
+                </PlaybackToldContext>
               </RowPickContext>
             </LinkedMessagesProvider>
           </ChipNamesProvider>
@@ -233,17 +241,19 @@ function RootLayout() {
       <WindowDimensionsProvider>
         <HostProvider>
           <AppTheme />
-          <LinkStandingsProvider useStandings={useAppLinkStandings}>
-            <InboxGroupsProvider>
-              <ServiceReachedByPhone>
-                <VoiceCallProvider>
-                  <UnderOfflineStrip>
-                    <KeptScreens />
-                  </UnderOfflineStrip>
-                </VoiceCallProvider>
-              </ServiceReachedByPhone>
-            </InboxGroupsProvider>
-          </LinkStandingsProvider>
+          <FacesLostCounted>
+            <LinkStandingsProvider useStandings={useAppLinkStandings}>
+              <InboxGroupsProvider>
+                <ServiceReachedByPhone>
+                  <VoiceCallProvider>
+                    <UnderOfflineStrip>
+                      <KeptScreens />
+                    </UnderOfflineStrip>
+                  </VoiceCallProvider>
+                </ServiceReachedByPhone>
+              </InboxGroupsProvider>
+            </LinkStandingsProvider>
+          </FacesLostCounted>
         </HostProvider>
       </WindowDimensionsProvider>
     </ThemeProvider>

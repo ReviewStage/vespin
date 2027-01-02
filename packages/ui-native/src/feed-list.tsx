@@ -1,5 +1,6 @@
 import { Group } from "@expo/ui/swift-ui";
 import { tint } from "@expo/ui/swift-ui/modifiers";
+import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
@@ -57,6 +58,7 @@ import { Press } from "./press.js";
 import { RecycledRow } from "./recycled-row.js";
 import { FOLD_HEARD, FOLD_HINT, FOLD_TURN } from "./row-look.js";
 import { InsidePageScroll } from "./scroll.js";
+import { scrollBegan } from "./scroll-watch.js";
 import type { SectionFold } from "./section-look.js";
 import { NO_SWIPES, OpenSwipeProvider, type RowSwipes, SwipeRow } from "./swipe-row.js";
 import { useColors } from "./tokens/colors.js";
@@ -665,6 +667,7 @@ export function FeedList<Entry>({
                     lookAround();
                   }}
                   onScrollBeginDrag={(event) => {
+                    scrollBegan(PRODUCT_SCROLL_LIST.FEED, event);
                     openSwipe.current?.();
                     openSwipe.current = undefined;
                     hear(SCROLLING.INTERACTING, event);

@@ -10,6 +10,12 @@ import { WindowPushes } from "../act-port/index.js";
 import type { AppStateRead, TaskListRowsWanted } from "../app-state.js";
 import { publishAppStateChanges } from "../client/index.js";
 import { PUSH } from "../contract/index.js";
+import {
+  type SendMetric,
+  type SentryMetrics,
+  sentryMetricsOver,
+  sentryTelemetryLayer,
+} from "../sentry-telemetry.js";
 import { FILES_KEY } from "../web-store/local-storage-file-system.js";
 import { PAGE, WebClientTag, type WebHostRun, webHostLayer } from "./compose-web-host.js";
 import { mirroredStorage, type StoredItem } from "./mirrored-storage.js";
@@ -24,6 +30,7 @@ export interface WorkerFailure {
 export interface WorkerTells {
   readonly stored: (item: StoredItem) => void;
   readonly failed: (failure: WorkerFailure, hint: SentryCaptureHint) => void;
+  readonly measured: (send: keyof SentryMetrics, ...metric: Parameters<SendMetric>) => void;
 }
 
 interface WorkerStart {
@@ -51,7 +58,9 @@ export interface HostWorkerTold extends Omit<PageTells, "filesChanged"> {
 export interface WorkerLaunch {
   readonly end: Endpoint;
   readonly sessionPath: string;
-  readonly onUncaught: (listener: (cause: unknown) => void) => void;
+  readonly onUncaught: (
+    listener: (cause: unknown) => { readonly pageAwaitsStart: boolean },
+  ) => void;
 }
 
 function failureOf(cause: unknown): WorkerFailure {
@@ -66,6 +75,7 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
   const pushes = new WindowPushes<typeof PAGE>();
   const early = Promise.withResolvers<EarlyAnswer | undefined>();
   let sessionTaken = false;
+  let started = false;
   let client: WebClientTag["Service"] | undefined;
   let takeStored: ((item: StoredItem) => void) | undefined;
 
@@ -161,20 +171,32 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
             },
             served,
           ),
-          sentryReporterLayer({
-            captureException: (error, hint) => {
-              page.failed(failureOf(error), hint);
+          Layer.merge(
+            sentryReporterLayer({
+              captureException: (error, hint) => {
+                page.failed(failureOf(error), hint);
 
-              return "";
-            },
-          }),
+                return "";
+              },
+            }),
+            sentryTelemetryLayer(
+              sentryMetricsOver((send, ...metric) => {
+                page.measured(send, ...metric);
+              }),
+            ),
+          ),
         ),
       );
 
       await runtime.runPromise(Effect.void);
+      started = true;
     },
   };
 
   expose(own, end);
-  onUncaught((cause) => page.failed(failureOf(cause), workerUncaughtHint()));
+  onUncaught((cause) => {
+    page.failed(failureOf(cause), workerUncaughtHint());
+
+    return { pageAwaitsStart: !started };
+  });
 }

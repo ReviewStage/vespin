@@ -5,17 +5,22 @@ import {
   inlineAttachmentsOf,
   isUploadedAttachment,
   type MessageAttachment,
-  type UploadedAttachment,
 } from "@repo/features/agent-wire";
 import { Effect, Option } from "effect";
+import { FAN_OUT } from "../fan-out.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { keepLandedMedia } from "../storage/attachment-keeps.js";
-import { withAttachmentUploads } from "../storage/attachment-uploads.js";
-import { landedClientUpload } from "../storage/client-uploads.js";
+import { type AttachmentUploads, withAttachmentUploads } from "../storage/attachment-uploads.js";
+import type { BlobStoreFailure } from "../storage/blob-store.js";
+import {
+  type ClientUploadUnkeyed,
+  type LandedClientUpload,
+  landedClientUpload,
+} from "../storage/client-uploads.js";
 
 const UPLOAD_REFUSAL = {
   NOT_LANDED:
@@ -25,17 +30,33 @@ const UPLOAD_REFUSAL = {
   UNKEYED: "A member's uploaded file cannot be checked without the session secret.",
 } as const;
 
-function keptUpload(userId: string, target: ConversationTarget, file: UploadedAttachment) {
-  return Effect.gen(function* () {
-    const landed = yield* landedClientUpload(userId, file);
+interface ReadUpload {
+  readonly name: string;
+  readonly landed: Option.Option<LandedClientUpload>;
+}
 
+function readFile(
+  userId: string,
+  file: MessageAttachment,
+): Effect.Effect<
+  HandedFile | ReadUpload,
+  BlobStoreFailure | ClientUploadUnkeyed,
+  AttachmentUploads
+> {
+  return isUploadedAttachment(file)
+    ? Effect.map(landedClientUpload(userId, file), (landed) => ({ name: file.name, landed }))
+    : Effect.succeed(file);
+}
+
+function keptUpload(target: ConversationTarget, { name, landed }: ReadUpload) {
+  return Effect.gen(function* () {
     if (Option.isNone(landed)) {
       yield* Effect.logWarning(UPLOAD_REFUSAL.NOT_LANDED);
 
       return Option.none<HandedFile>();
     }
 
-    const kept = yield* keepLandedMedia(target, { name: file.name, ...landed.value });
+    const kept = yield* keepLandedMedia(target, { name, ...landed.value });
 
     if (Option.isNone(kept)) yield* Effect.logWarning(UPLOAD_REFUSAL.NOT_MEDIA);
 
@@ -49,10 +70,12 @@ function keptFiles(
   files: readonly MessageAttachment[],
 ) {
   return withAttachmentUploads(
-    Effect.forEach(files, (file) =>
-      isUploadedAttachment(file)
-        ? keptUpload(userId, target, file)
-        : Effect.succeed(Option.some<HandedFile>(file)),
+    Effect.flatMap(
+      Effect.forEach(files, (file) => readFile(userId, file), { concurrency: FAN_OUT.STORAGE }),
+      (read) =>
+        Effect.forEach(read, (file) =>
+          "landed" in file ? keptUpload(target, file) : Effect.succeed(Option.some(file)),
+        ),
     ),
   );
 }

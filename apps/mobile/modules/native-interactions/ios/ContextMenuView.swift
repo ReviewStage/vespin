@@ -35,6 +35,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     _ interaction: UIContextMenuInteraction,
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
+    if MessageWordsView.holdsWord(at: location, in: self) { return nil }
     let built = treeUIMenu(menu) { [weak self] place in self?.onPressPlace(["path": place]) }
     guard built != nil || treeHasPreview(menu) else { return nil }
     InputWatch.menuBuilt()

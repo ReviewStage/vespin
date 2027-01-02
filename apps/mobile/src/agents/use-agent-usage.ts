@@ -26,8 +26,9 @@ import { selectInboxReader } from "@repo/host/app-state-reads";
 import { useMinute } from "@repo/ui-native";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { useAppState } from "../host/use-app-state.js";
-import { WORKSPACE_KEY } from "./payer-words.js";
 import { useHeldTranscript } from "./use-agent.js";
+
+const WORKSPACE_KEY = "Workspace API key";
 
 const ON_MACHINE_LOGIN: NextPayer = {
   payer: AGENT_PAYER.MAC_SIGN_IN,

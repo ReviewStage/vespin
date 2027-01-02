@@ -81,7 +81,6 @@ import {
   NoteRow,
   PUSH_ROW_GOES,
   PushRow,
-  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -95,7 +94,6 @@ import {
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
-import { WORKSPACE_KEY } from "../agents/payer-words.js";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -110,6 +108,7 @@ const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   ADD_PLAN_OR_KEY: "Add plan or key",
   READING: "Loading your keys",
+  WORKSPACE_KEYS: "Workspace API keys",
 } as const;
 
 const AGENT_KEY_ROUTE = {
@@ -300,7 +299,6 @@ function OtherWorkspaceConnections({
       {connectable.map(({ connection, name, detail }) => (
         <ConnectionRow
           key={connection.id}
-          ground={ROW_GROUND.SYSTEM}
           harness={provider}
           name={name}
           lines={[
@@ -442,7 +440,6 @@ function PlanSection({
       footerTone={footerToneOf(usage.refusal)}
     >
       <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
         swipeSymbols
         harness={provider}
         name={name}
@@ -456,15 +453,14 @@ function PlanSection({
         }
         menu={settled ? menu : []}
       />
-      {settled && fix !== undefined ? <ActionRow ground={ROW_GROUND.SYSTEM} {...fix} /> : null}
+      {settled && fix !== undefined ? <ActionRow {...fix} /> : null}
       {meters !== undefined ? (
-        <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} />
+        <PlanMeterRows rows={meters.rows} now={now} />
       ) : usage.pending ? (
-        <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
+        <LoadingRow words={loadingWords("plan usage")} carded />
       ) : null}
       {settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined ? (
         <PushRow
-          ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
           detail={percentWords(plan.stopAtPercent)}
           goes={PUSH_ROW_GOES.PAGE}
@@ -473,7 +469,6 @@ function PlanSection({
       ) : null}
       {reset === undefined ? null : (
         <ActionRow
-          ground={ROW_GROUND.SYSTEM}
           label={resetCreditPressWords(plan.resetCredits ?? 0)}
           detail={expiresAt === undefined ? undefined : resetCreditExpiryWords(expiresAt, now)}
           disabled={reset.busy}
@@ -521,7 +516,6 @@ function KeyRow({
   return (
     <>
       <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
         swipeSymbols
         harness={provider}
         name={name}
@@ -549,11 +543,7 @@ function KeyRow({
         }
       />
       {stands || !changes ? null : (
-        <ActionRow
-          ground={ROW_GROUND.SYSTEM}
-          label={CREDENTIAL_WORDS.REPLACE_KEY}
-          onPress={replace}
-        />
+        <ActionRow label={CREDENTIAL_WORDS.REPLACE_KEY} onPress={replace} />
       )}
     </>
   );
@@ -572,7 +562,6 @@ function AddCredentialRow({
   if (!keepsPlan(provider)) {
     return (
       <ActionRow
-        ground={ROW_GROUND.SYSTEM}
         label={CREDENTIAL_WORDS.ADD_API_KEY}
         symbol={GLYPH.ADD}
         onPress={onAddKey}
@@ -583,7 +572,6 @@ function AddCredentialRow({
 
   return (
     <ActionMenuRow
-      ground={ROW_GROUND.SYSTEM}
       label={WORDS.ADD_PLAN_OR_KEY}
       symbol={GLYPH.ADD}
       acts={[
@@ -606,27 +594,27 @@ function AddCredentialRow({
   );
 }
 
-interface ProviderSectionsProps {
-  readonly provider: CredentialProvider;
-  readonly title: string | undefined;
-  readonly answer: AppProviderKeyList;
-  readonly offerReset: (plan: SubscriptionKeySummary) => UsageLimitReset | undefined;
-  readonly onRemove: (removal: Removal) => void;
-}
-
-function CredentialSections({
+function ProviderSections({
   provider,
   title,
   answer,
   offerReset,
   onRemove,
-}: ProviderSectionsProps) {
+}: {
+  readonly provider: CredentialProvider;
+  readonly title: string | undefined;
+  readonly answer: AppProviderKeyList;
+  readonly offerReset: (plan: SubscriptionKeySummary) => UsageLimitReset | undefined;
+  readonly onRemove: (removal: Removal) => void;
+}) {
   const { open } = useKeysPlace();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
   const credentials = credentialsOf(plans, keysOf(answer, provider));
   const writes = useCredentialWrites(provider, credentials);
   const sending = credentials.some((one) => ("plan" in one ? one.plan : one.key).sending === true);
+
+  const addKey = () => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY));
 
   const renameAct = (credential: HeldCredential, name: string): MenuRowAct => ({
     label: CREDENTIAL_WORDS.RENAME,
@@ -658,51 +646,40 @@ function CredentialSections({
               ]),
         ];
 
-  return credentials.map((credential, at) =>
-    "key" in credential ? (
-      <ListSection key={credential.id} title={at === 0 ? title : undefined}>
-        <KeyRow
-          provider={provider}
-          held={credential.key}
-          rename={
-            credential.key.id === undefined
-              ? undefined
-              : renameAct(credential, apiKeyName(credential.key))
-          }
-          moves={moveActs(at)}
-          onRemove={onRemove}
-        />
-      </ListSection>
-    ) : keepsPlan(provider) ? (
-      <PlanSection
-        key={credential.id}
-        title={at === 0 ? title : undefined}
-        provider={provider}
-        plan={credential.plan}
-        name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
-        moves={moveActs(at)}
-        reset={offerReset(credential.plan)}
-        onRename={(name) => writes.rename(credential, name)}
-        onAddKey={() => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
-        onRemove={onRemove}
-      />
-    ) : null,
-  );
-}
-
-function ProviderSections(section: ProviderSectionsProps) {
-  const { provider, title, answer } = section;
-  const { open } = useKeysPlace();
-  const bare = plansOf(answer, provider).length + keysOf(answer, provider).length === 0;
-
   return (
     <>
-      <CredentialSections {...section} />
-      <ListSection title={bare ? title : undefined}>
-        <AddCredentialRow
-          provider={provider}
-          onAddKey={() => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
-        />
+      {credentials.map((credential, at) =>
+        "key" in credential ? (
+          <ListSection key={credential.id} title={at === 0 ? title : undefined}>
+            <KeyRow
+              provider={provider}
+              held={credential.key}
+              rename={
+                credential.key.id === undefined
+                  ? undefined
+                  : renameAct(credential, apiKeyName(credential.key))
+              }
+              moves={moveActs(at)}
+              onRemove={onRemove}
+            />
+          </ListSection>
+        ) : keepsPlan(provider) ? (
+          <PlanSection
+            key={credential.id}
+            title={at === 0 ? title : undefined}
+            provider={provider}
+            plan={credential.plan}
+            name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
+            moves={moveActs(at)}
+            reset={offerReset(credential.plan)}
+            onRename={(name) => writes.rename(credential, name)}
+            onAddKey={addKey}
+            onRemove={onRemove}
+          />
+        ) : null,
+      )}
+      <ListSection title={credentials.length === 0 ? title : undefined}>
+        <AddCredentialRow provider={provider} onAddKey={addKey} />
       </ListSection>
       <OtherWorkspaceConnections provider={provider} answer={answer} />
     </>
@@ -839,13 +816,12 @@ function WorkspaceKeysSections({
       ))}
       {drawn.length === 0 && !manages ? (
         <ListSection footer={caption}>
-          <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+          <NoteRow words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
         </ListSection>
       ) : null}
       {unkeyed.length > 0 ? (
         <ListSection footer={caption}>
           <ActionMenuRow
-            ground={ROW_GROUND.SYSTEM}
             label={CREDENTIAL_WORDS.ADD_API_KEY}
             symbol={GLYPH.ADD}
             acts={unkeyed.map((provider) => ({
@@ -920,7 +896,7 @@ export function ProviderUsageSections({
     <>
       <KeysRead>
         {(answer) => (
-          <CredentialSections
+          <ProviderSections
             provider={provider}
             title={undefined}
             answer={answer}
@@ -929,12 +905,12 @@ export function ProviderUsageSections({
           />
         )}
       </KeysRead>
-      {workspaceKeys.map((key) => (
-        <ListSection key={key.id ?? key.hint}>
+      {workspaceKeys.map((key, at) => (
+        <ListSection key={key.id ?? key.hint} title={at === 0 ? WORDS.WORKSPACE_KEYS : undefined}>
           <KeyRow
             provider={provider}
             held={key}
-            name={WORKSPACE_KEY}
+            name={workspaceKeyName(provider, key)}
             scope={PROVIDER_KEY_SCOPE.WORKSPACE}
             manages={false}
             onRemove={removal.remove}

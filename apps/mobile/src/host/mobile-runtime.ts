@@ -1,10 +1,12 @@
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { GATE_STEP, type GateStep } from "@repo/host";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
 import { budgetedScheduler } from "@repo/runtime/effect";
 import { Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Scheduler } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -12,6 +14,7 @@ import {
   launchPhaseNoted,
   noteLaunchPhase,
 } from "../launch-phases.js";
+import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
 import {
   composeMobile,
   type MobileHost,
@@ -42,7 +45,11 @@ function readsInboxItems(url: string): boolean {
   return url.split("?")[0]?.endsWith(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS) === true;
 }
 
-function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
+function answersLiveRead({ request, status }: HttpClientResponse.HttpClientResponse): boolean {
+  return status < 300 && request.url.split("?")[0]?.includes(LIVE_SOCKET.READ_PREFIX) === true;
+}
+
+function notingLiveReads(client: HttpClient.HttpClient): HttpClient.HttpClient {
   return client.pipe(
     HttpClient.tapRequest((request) =>
       Effect.sync(() => {
@@ -52,6 +59,8 @@ function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
     HttpClient.tap((response) =>
       Effect.sync(() => {
         if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
+
+        if (answersLiveRead(response)) noteLiveStep(LIVE_STEP.ANSWERED);
       }),
     ),
   );
@@ -112,7 +121,7 @@ export async function startMobileHost(
       composeMobile({
         ...launch,
         httpClient: FetchHttpClient.layer,
-        watchServiceCalls: notingInboxRead,
+        watchServiceCalls: notingLiveReads,
         watchGate: notingGateStep,
         firstDrawn: firstDrawn.drawn,
         fork,

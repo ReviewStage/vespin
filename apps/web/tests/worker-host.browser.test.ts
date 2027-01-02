@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { workerUncaughtHint } from "@repo/features/sentry-reporting";
 import { memoryStorage } from "@repo/host/web-store";
 import { actPort, installActPort } from "@repo/panel/app-bridge";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -24,6 +25,8 @@ const signedOutService = Layer.succeed(
     ),
   ),
 );
+
+const ignored = () => undefined;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -94,6 +97,61 @@ it.live("stands the host on the page, and ends the worker, where the worker does
           history: createMemoryHistory(),
           fixture: undefined,
           captureException: () => "",
+          metrics: { count: ignored, gauge: ignored, distribution: ignored },
+        }),
+      ),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.live("reports a worker that fails after it started, by the error's type alone", () =>
+  Effect.gen(function* () {
+    const hosts: Worker[] = [];
+    const BrowserWorker = globalThis.Worker;
+
+    vi.stubGlobal(
+      "Worker",
+      class extends BrowserWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+
+          if (String(url).includes("host-worker")) hosts.push(this);
+        }
+      },
+    );
+    const captureException = vi.fn((_error: Error) => "");
+
+    yield* Effect.gen(function* () {
+      yield* WebHostTag;
+      expect(captureException).not.toHaveBeenCalled();
+      const [worker] = hosts;
+
+      for (const message of ["Uncaught TypeError: the member's words", "the member's words"]) {
+        worker?.dispatchEvent(new ErrorEvent("error", { message, filename: location.href }));
+      }
+
+      worker?.dispatchEvent(new MessageEvent("messageerror"));
+
+      expect(captureException.mock.calls).toEqual(
+        ["TypeError", "Error", "MessageError"].map((name) => [
+          expect.objectContaining({ name }),
+          workerUncaughtHint(),
+        ]),
+      );
+
+      for (const [error] of captureException.mock.calls) {
+        expect(error.message).not.toContain("member");
+      }
+    }).pipe(
+      Effect.provide(
+        composeWebInWorker({
+          httpClient: signedOutService,
+          fork: (effect) => void Effect.runFork(effect),
+          history: createMemoryHistory(),
+          fixture: undefined,
+          captureException,
+          metrics: { count: ignored, gauge: ignored, distribution: ignored },
         }),
       ),
       Effect.scoped,

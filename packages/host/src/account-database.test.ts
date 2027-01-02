@@ -3,7 +3,6 @@ import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { it } from "@effect/vitest";
-import { SentSendTrace } from "@repo/features/sentry-tracing";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
   anyWrite,
@@ -15,6 +14,7 @@ import {
   type QueuedEntry,
   type WriteDeclaration,
 } from "@repo/sync";
+import { SentSendTrace } from "@repo/sync/send-trace";
 import { Effect, Layer, Schema, type Scope, Stream } from "effect";
 import { afterEach, vi } from "vitest";
 import { accountCollections } from "./account-database.js";

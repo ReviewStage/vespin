@@ -1,7 +1,9 @@
 import { Duplex } from "node:stream";
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
+import { TestClock } from "effect/testing";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { webPgClient } from "./sql-client.js";
 
 const TEXT_TYPE = 25;
@@ -48,7 +50,10 @@ const ROW_DESCRIPTION = message(
   ]),
 );
 
-function answersOneRow(value: string): () => Duplex {
+function answersOneRow(
+  value: string,
+  onSync: (answer: () => void) => void = (answer) => answer(),
+): () => Duplex {
   const row = message("D", Buffer.concat([int16(1), int32(value.length), Buffer.from(value)]));
   const selected = message("C", Buffer.from("SELECT 1\0"));
 
@@ -85,7 +90,7 @@ function answersOneRow(value: string): () => Duplex {
             server.push(Buffer.concat([message("t", int16(0)), ROW_DESCRIPTION]));
           } else if (type === "D") server.push(ROW_DESCRIPTION);
           else if (type === "E") server.push(Buffer.concat([row, selected]));
-          else if (type === "S") server.push(READY);
+          else if (type === "S") onSync(() => server.push(READY));
           else if (type === "Q")
             server.push(Buffer.concat([ROW_DESCRIPTION, row, selected, READY]));
           else if (type === "X") server.push(null);
@@ -107,4 +112,54 @@ it.effect("reads a stored row past 16 MiB, as a long turn's open message grows",
 
     expect(rows.map((row) => row.parts.length)).toEqual([PARTS_BYTES]);
   }).pipe(Effect.scoped, Effect.provide(Reactivity.layer)),
+);
+
+it.effect("a query reports its time, and a slow one names its statement and never its values", () =>
+  Effect.gen(function* () {
+    const secret = "fixture-member-words";
+    const inlined = "fixture-inlined-words";
+
+    const ranFor = Effect.fnUntraced(function* (millis: number) {
+      const asked = yield* Deferred.make<() => void>();
+
+      const stream = answersOneRow(secret, (answer) => {
+        Deferred.doneUnsafe(asked, Effect.succeed(answer));
+      });
+
+      const client = yield* webPgClient({ stream });
+
+      const running = yield* Effect.forkChild(
+        client`select "title" from "task" join "agent" on true where "title" = ${secret} or "title" = '${client.literal(inlined)}' or "title" = 'from "${client.literal(inlined)}"'`,
+      );
+
+      const answer = yield* Deferred.await(asked);
+      yield* TestClock.adjust(millis);
+      answer();
+      yield* Fiber.join(running);
+    }, Effect.scoped);
+
+    const seen = yield* sentTelemetry(
+      Effect.andThen(ranFor(250), ranFor(251)).pipe(
+        Effect.annotateLogs({ procedure: "tasks.list", traceId: "fixture-trace" }),
+        Effect.provide(Reactivity.layer),
+      ),
+    );
+
+    expect(seen.metrics("app.db.query_ms")).toEqual([
+      { value: 250, unit: "millisecond", attributes: { operation: "select" } },
+      { value: 251, unit: "millisecond", attributes: { operation: "select" } },
+    ]);
+    expect(seen.metrics("app.db.pool.wait_ms")).toHaveLength(2);
+    expect(seen.warnings).toEqual([
+      {
+        message: "a database query ran slow",
+        statement: "select task, agent",
+        queryMs: 251,
+        procedure: "tasks.list",
+        traceId: "fixture-trace",
+      },
+    ]);
+    expect(seen.text).not.toContain(secret);
+    expect(seen.text).not.toContain(inlined);
+  }),
 );

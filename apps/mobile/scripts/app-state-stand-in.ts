@@ -10,7 +10,10 @@ export const AppState = {
 
 export const Keyboard = {
   isVisible: () => false,
-} satisfies Pick<typeof NativeKeyboard, "isVisible">;
+  addListener: () => ({ remove: () => undefined }),
+} satisfies Pick<typeof NativeKeyboard, "isVisible"> & {
+  readonly addListener: () => Pick<ReturnType<typeof NativeKeyboard.addListener>, "remove">;
+};
 
 const settings = new Map<string, unknown>();
 

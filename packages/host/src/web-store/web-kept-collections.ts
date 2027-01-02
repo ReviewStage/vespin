@@ -1,8 +1,10 @@
+import { PRODUCT_KEPT_OPEN_FAILURE, type ProductKeptOpenFailure } from "@repo/features/analytics";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persistence";
 import { Duration, Effect, Option, Schema, type Scope } from "effect";
 import type { QueuesUsedAgain } from "../account-database.js";
 import { type Closable, earlyOpenings } from "../early-openings.js";
+import { keptInMemoryCounted, keptOpenFailureOf } from "../kept-openings.js";
 import {
   type AccountDatabase,
   type KeptCollections,
@@ -15,6 +17,12 @@ import {
   type LocalDatabaseFailed,
   warmStringCollation,
 } from "../local-database.js";
+import {
+  SQLITE_STORE,
+  type StorageTelemetry,
+  storageTelemetry,
+  timed,
+} from "../storage-telemetry.js";
 
 export const WEB_HELD_ROWS = 20_000;
 
@@ -46,12 +54,7 @@ export const KEPT_MEMORY_KEYS = [KEPT_ACCOUNT_KEY, KEPT_WORDS_KEY, ACCOUNT_DATAB
 
 const EARLY_CLOSE_WAIT = Duration.sum(OPEN_TIMEOUT, Duration.seconds(5));
 
-const KEPT_STORE = {
-  COLLECTIONS: "collections",
-  WORDS: "words",
-} as const;
-
-type KeptStore = (typeof KEPT_STORE)[keyof typeof KEPT_STORE];
+type KeptStore = typeof SQLITE_STORE.COLLECTIONS | typeof SQLITE_STORE.WORDS;
 
 const decodeWorkerFailure = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -90,18 +93,18 @@ interface KeptEarly {
 
 export interface CollectionsDisk {
   readonly root: () => Promise<CollectionsRoot>;
-  readonly open: (path: string) => Promise<KeptCollectionsDatabase>;
-  readonly words?: (path: string) => Promise<KeptWordsDatabase>;
-  readonly account?: (path: string) => Promise<AccountDatabase>;
+  readonly open: (path: string, telemetry: StorageTelemetry) => Promise<KeptCollectionsDatabase>;
+  readonly words?: (path: string, telemetry: StorageTelemetry) => Promise<KeptWordsDatabase>;
+  readonly account?: (path: string, telemetry: StorageTelemetry) => Promise<AccountDatabase>;
   readonly early?: KeptEarly;
 }
 
 export interface RawDisk<Raw extends Closable> {
   readonly root: () => Promise<CollectionsRoot>;
   readonly raw: (path: string) => Promise<Raw>;
-  readonly collections: (raw: Raw) => Promise<KeptCollectionsDatabase>;
-  readonly words: (raw: Raw) => Promise<KeptWordsDatabase>;
-  readonly account: (raw: Raw) => Promise<AccountDatabase>;
+  readonly collections: (raw: Raw, telemetry: StorageTelemetry) => Promise<KeptCollectionsDatabase>;
+  readonly words: (raw: Raw, telemetry: StorageTelemetry) => Promise<KeptWordsDatabase>;
+  readonly account: (raw: Raw, telemetry: StorageTelemetry) => Promise<AccountDatabase>;
 }
 
 export type AccountMemory = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -176,20 +179,20 @@ const OPFS_RAW: RawDisk<OpfsRaw> = {
       },
     };
   },
-  collections: async ({ database }) => {
+  collections: async ({ database }, telemetry) => {
     const opfs = await import("./web-kept-sqlite.js");
 
-    return opfs.keptCollectionsIn(database);
+    return opfs.keptCollectionsIn(database, telemetry);
   },
-  words: async ({ database }) => {
+  words: async ({ database }, telemetry) => {
     const opfs = await import("./web-kept-sqlite.js");
 
-    return opfs.keptWordsIn(database);
+    return opfs.keptWordsIn(database, telemetry);
   },
-  account: async ({ database }) => {
+  account: async ({ database }, telemetry) => {
     const opfs = await import("./web-kept-sqlite.js");
 
-    return opfs.accountDatabaseIn(database);
+    return opfs.accountDatabaseIn(database, telemetry);
   },
 };
 
@@ -224,14 +227,14 @@ export function earlyDisk<Raw extends Closable>(
 
   return {
     root: disk.root,
-    open: async (path) => {
+    open: async (path, telemetry) => {
       const opening = raw(path);
       warmStringCollation();
 
-      return disk.collections(await opening);
+      return disk.collections(await opening, telemetry);
     },
-    words: async (path) => disk.words(await raw(path)),
-    account: async (path) => disk.account(await raw(path)),
+    words: async (path, telemetry) => disk.words(await raw(path), telemetry),
+    account: async (path, telemetry) => disk.account(await raw(path), telemetry),
     early: {
       forgone: (keptAccountId) =>
         early.forgone(
@@ -335,6 +338,7 @@ export interface AccountFiles {
 export function accountFilesOn(
   disk: CollectionsDisk | undefined,
   accountId: string,
+  telemetry: StorageTelemetry,
 ): AccountFiles | undefined {
   const opened = disk?.account;
 
@@ -357,10 +361,10 @@ export function accountFilesOn(
   };
 
   return {
-    open: () => opened(databasePath(accountId, ACCOUNT_FILE)),
+    open: () => opened(databasePath(accountId, ACCOUNT_FILE), telemetry),
     stands: () => stands(ACCOUNT_FILE),
     beside: async (file) =>
-      (await stands(file)) ? disk.words?.(databasePath(accountId, file)) : undefined,
+      (await stands(file)) ? disk.words?.(databasePath(accountId, file), telemetry) : undefined,
     removed: async () => {
       const found = await folder().catch(unlessGone);
 
@@ -385,10 +389,12 @@ export function accountFilesOn(
 const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
   store: KeptStore,
   open: () => Promise<Database>,
+  telemetry: StorageTelemetry,
+  counted: (reason: ProductKeptOpenFailure) => Effect.Effect<void> = () => Effect.void,
 ): Effect.Effect<Option.Option<Database>> =>
   Effect.tryPromise({
     try: async (signal) => {
-      const database = await open();
+      const database = await timed(open, (timing) => telemetry.opened(store, timing));
 
       if (signal.aborted) {
         await database.close();
@@ -401,6 +407,7 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
   }).pipe(
     Effect.timeout(OPEN_TIMEOUT),
     Effect.map(Option.some),
+    Effect.tapError((failure) => counted(keptOpenFailureOf(failure))),
     Effect.catch((failure) =>
       Effect.as(
         reportUnexpected(
@@ -431,18 +438,35 @@ export const webKeptCollections = (
   accountId: string,
 ): Effect.Effect<KeptCollections | undefined, LocalDatabaseFailed, Scope.Scope> =>
   Effect.gen(function* () {
-    if (disk === undefined || keepsNoKind(kept)) return undefined;
+    if (keepsNoKind(kept)) return undefined;
+
+    if (disk === undefined) {
+      yield* keptInMemoryCounted(PRODUCT_KEPT_OPEN_FAILURE.OTHER);
+
+      return undefined;
+    }
+
     const path = databasePath(accountId);
 
     const wordsKept = keepsInboxWords(kept);
     const openWords = wordsKept ? disk.words : undefined;
+    const telemetry = yield* storageTelemetry;
 
     const [opening, words] = yield* Effect.all(
       [
-        openedWithin(KEPT_STORE.COLLECTIONS, () => disk.open(path)),
+        openedWithin(
+          SQLITE_STORE.COLLECTIONS,
+          () => disk.open(path, telemetry),
+          telemetry,
+          keptInMemoryCounted,
+        ),
         openWords === undefined
           ? Effect.succeedNone
-          : openedWithin(KEPT_STORE.WORDS, () => openWords(databasePath(accountId, WORDS_FILE))),
+          : openedWithin(
+              SQLITE_STORE.WORDS,
+              () => openWords(databasePath(accountId, WORDS_FILE), telemetry),
+              telemetry,
+            ),
       ],
       { concurrency: "unbounded" },
     );

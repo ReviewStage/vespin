@@ -10,6 +10,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      arrangedSidebar: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:

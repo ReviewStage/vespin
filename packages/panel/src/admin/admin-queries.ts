@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-query";
 import { QUERY_ROOT } from "../query-keys.js";
 import { type AdminReads, useAdminDoors } from "./admin-doors.js";
+import { useAdminOpenSpan } from "./admin-open.js";
 import type { AdminReadArms } from "./admin-read-view.js";
 
 const SIGN_OUT = "sign-out";
@@ -135,6 +136,7 @@ export function useAdminRead<T, Key extends QueryKey>(
 ): Pick<AdminReadArms<T>, "read" | "gate"> {
   const { reads, gate } = useAdminDoors();
   const read = useQuery({ ...queryOf(reads), enabled: !gate.heldAtGate?.() });
+  useAdminOpenSpan(read);
 
   return { read, gate };
 }
