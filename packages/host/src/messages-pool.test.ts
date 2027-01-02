@@ -1572,6 +1572,8 @@ it.effect(
 
 const SLOW_STEP_MS = 5;
 
+const SLOW_DISK_MS = 50;
+
 it.effect("a chat with no messages is live once the service says so", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"), undefined, SLOW_STEP_MS);
@@ -1739,6 +1741,55 @@ it.effect.each<{ readonly answer: string; readonly said: Said; readonly drawn: r
       assert.deepEqual(
         [...loaded].filter((id) => id.startsWith("other-")),
         [],
+      );
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread polls again before the disk takes its first answer, and a delta that lands meanwhile draws over it",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const seeded = yield* scripted(file, TOP);
+      yield* seeded.answered({ rows: OTHER_THREADS, next: "1" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const disk = new DatabaseSync(file, { readOnly: true });
+      const commits = () => disk.prepare("SELECT COUNT(*) AS count FROM applied_tx").get()?.count;
+      const committed = commits();
+
+      const follow = yield* scripted(file, undefined, SLOW_DISK_MS);
+      const frames: { readonly ids: readonly string[]; readonly painted: boolean }[] = [];
+      const live = yield* Deferred.make<void>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread(
+          { agentId: AGENT, root: "chat-root" },
+          (rows, painted = false) => {
+            frames.push({ ids: idsOf(rows), painted });
+
+            if (!painted) Deferred.doneUnsafe(live, Effect.void);
+          },
+        ),
+      );
+      yield* follow.answered({ rows: KEPT_THREAD, next: "1" });
+      yield* follow.sealed;
+      assert.equal(commits(), committed);
+
+      yield* follow.said({ rows: [NEW_REPLY], past: "1", next: "2", gone: ["withdrawn"] });
+      yield* Deferred.await(live);
+      disk.close();
+
+      const drawn = frames.filter(({ ids }) => ids.length > 0);
+      const both = drawn.findIndex(({ ids }) => ids.includes(NEW_REPLY.id));
+      assert.equal(drawn[both]?.painted, true);
+      assert.ok(
+        drawn.slice(0, both).every(({ ids }) => Equal.equals(ids, ["reply", "root", "withdrawn"])),
+      );
+      assert.ok(
+        drawn.slice(both).every(({ ids }) => Equal.equals(ids, ["new-reply", "reply", "root"])),
       );
       yield* follow.close;
     }),
