@@ -6,7 +6,7 @@ import { machinesQuery, useRead } from "@repo/host/react";
 import { MacAppCard } from "@repo/ui";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useComputerApps } from "./agent-pictures.js";
-import { useMacAppIconAddress } from "./mac-apps.js";
+import { useMacAppIconAddress } from "./mac-app-icon-address.js";
 import { OnMachine } from "./on-machine.js";
 import { useWorkspaceMachines } from "./workspace-machines.js";
 

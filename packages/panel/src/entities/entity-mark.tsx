@@ -25,7 +25,7 @@ import { useComputerApps } from "../tasks/agent-pictures.js";
 import { FileTypeIcon } from "../tasks/file-type-icon.js";
 import { IssueMark } from "../tasks/issue-mark.js";
 import { LinkDirectory, WorkspaceDirectory } from "../tasks/link-workspace.js";
-import { useMacAppIconAddress } from "../tasks/mac-apps.js";
+import { useMacAppIconAddress } from "../tasks/mac-app-icon-address.js";
 import { usePreviewPerson } from "../tasks/message-author.js";
 import { LINKED_PREVIEW, useChipPreview } from "../tasks/message-preview-read.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
