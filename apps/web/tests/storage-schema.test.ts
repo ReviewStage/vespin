@@ -92,7 +92,6 @@ const DECLARED_TABLES = [
   "host_pairing_guess",
   "host_sandbox",
   "host_workspace_seed",
-  "host_workspace_seed_failure",
   "hosted_usage",
   "inbox_item",
   "inbox_item_read",
