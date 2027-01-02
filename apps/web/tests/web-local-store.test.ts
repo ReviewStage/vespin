@@ -1355,7 +1355,7 @@ it.effect("reads the tab's own stores in a second tab, which cannot open the one
     yield* webLocalStore(tab).open(ACCOUNT);
     const second = yield* webLocalStore(tab).open(ACCOUNT);
 
-    assert.equal(second.queues, undefined);
+    assert.equal(second.drafts, undefined);
     assert.equal(yield* second.collections, undefined);
     assert.equal(yield* second.rows.loaded(TASK_LIST), undefined);
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
