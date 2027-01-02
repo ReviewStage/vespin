@@ -280,7 +280,7 @@ describe("a primary repository on its way off the wire", () => {
         repositories: Schema.optionalKey(Schema.Array(Schema.String)),
       }),
       sent: { ...agent, automationId: null },
-      lists: { repositories: [REPOSITORY], repositoryBranches: REPOSITORIES },
+      lists: { repositoryBranches: REPOSITORIES },
     },
     {
       answer: "a listed agent",
