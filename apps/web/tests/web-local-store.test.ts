@@ -667,18 +667,16 @@ it.effect(
 );
 
 it.effect(
-  "lays the writer tab's waiting writes, refused messages and drafts back after its reload, and never in a tab that reads beside it",
+  "lays the writer tab's waiting writes and drafts back after its reload, and never in a tab that reads beside it",
   () =>
     Effect.gen(function* () {
       const on = browser();
-      const refusedMessage = { agentId: "agent-1", text: "Ship it" };
       const writer = yield* tabOpened(on);
       const reader = yield* tabOpened(on);
       const kept = yield* queuesOf(writer);
 
       yield* kept.outbox.added(RENAME);
       yield* kept.outbox.added(RENAME);
-      yield* kept.refused.keep([refusedMessage]);
       assert.equal(yield* kept.drafts.kept("task-1", JSON.stringify(DRAFT)), true);
 
       assert.equal(reader.queues, undefined);
@@ -687,7 +685,6 @@ it.effect(
       const reloaded = yield* tabOpened(on);
       const laidBack = yield* queuesOf(reloaded);
       assert.deepEqual(yield* laidBack.outbox.restored, [RENAME]);
-      assert.deepEqual(yield* laidBack.refused.kept, [refusedMessage]);
       assert.deepEqual(yield* laidBack.drafts.restored, [DRAFT]);
       assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
 
@@ -1190,7 +1187,6 @@ const queuesKept = ({ queues }: { readonly queues: LocalQueues | undefined }) =>
 
     return {
       outbox: (yield* queues.outbox.restored).map(({ key }) => key),
-      refused: yield* queues.refused.kept,
       drafts: yield* queues.drafts.restored,
     };
   });
@@ -1225,11 +1221,10 @@ it.effect("moves a tab's stores into one database and back, losing and repeating
     yield* keptTurns(launch(false), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
     yield* keptSaying(launch(false), ACCOUNT, true);
 
-    yield* inTab(false, ({ outbox, refused, drafts }) =>
+    yield* inTab(false, ({ outbox, drafts }) =>
       Effect.gen(function* () {
         yield* outbox.added(RENAME);
         yield* outbox.added({ ...RENAME, key: "key-2" });
-        yield* refused.keep([{ said: "no" }]);
         yield* drafts.kept("task-1", JSON.stringify(DRAFT));
       }),
     );
@@ -1243,19 +1238,18 @@ it.effect("moves a tab's stores into one database and back, losing and repeating
     assert.deepEqual(moved, {
       turns: ["turn-1"],
       said: [SAID.threadId],
-      queues: { outbox: ["key-1", "key-2"], refused: [{ said: "no" }], drafts: [DRAFT] },
+      queues: { outbox: ["key-1", "key-2"], drafts: [DRAFT] },
     });
 
-    yield* inTab(true, ({ outbox, refused, drafts }) =>
+    yield* inTab(true, ({ outbox, drafts }) =>
       Effect.gen(function* () {
         yield* outbox.removed(RENAME);
         yield* outbox.added({ ...RENAME, key: "key-3" });
-        yield* refused.keep([]);
         yield* drafts.settled("task-1");
       }),
     );
 
-    const back = { outbox: ["key-2", "key-3"], refused: [], drafts: [] };
+    const back = { outbox: ["key-2", "key-3"], drafts: [] };
     assert.deepEqual(yield* inTab(false, () => Effect.void), back);
     yield* inTab(false, ({ outbox }) => outbox.removed({ ...RENAME, key: "key-2" }));
     assert.deepEqual(yield* inTab(true, () => Effect.void), { ...back, outbox: ["key-3"] });

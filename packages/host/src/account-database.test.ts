@@ -15,7 +15,7 @@ import {
   type WriteDeclaration,
 } from "@repo/sync";
 import { SentSendTrace } from "@repo/sync/send-trace";
-import { Effect, Layer, Schema, type Scope, Stream } from "effect";
+import { Effect, Layer, Schema, type Scope } from "effect";
 import { afterEach, vi } from "vitest";
 import { accountCollections } from "./account-database.js";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
@@ -87,13 +87,12 @@ const added = (keys: readonly string[]) => (opened: Opened) =>
 
 const keptBy = (opened: Opened) =>
   Effect.gen(function* () {
-    const { outbox, refused, drafts } = yield* queuesOf(opened);
+    const { outbox, drafts } = yield* queuesOf(opened);
     const words = yield* wordsOf(opened);
 
     return {
       tasks: yield* opened.rows.loaded(TASK_LIST),
       outbox: (yield* outbox.restored).map(({ key }) => key),
-      refused: yield* refused.kept,
       drafts: yield* drafts.restored,
       said: yield* Effect.promise(async () => [...(await words.threadsSaying(["ship"])).keys()]),
     };
@@ -101,7 +100,7 @@ const keptBy = (opened: Opened) =>
 
 const filled = (opened: Opened) =>
   Effect.gen(function* () {
-    const { refused, drafts } = yield* queuesOf(opened);
+    const { drafts } = yield* queuesOf(opened);
 
     yield* opened.rows.answered({
       ...TASK_LIST,
@@ -112,7 +111,6 @@ const filled = (opened: Opened) =>
     });
 
     yield* added(["k1", "k2"])(opened);
-    yield* refused.keep([{ said: "no" }]);
     yield* drafts.kept("task-1", JSON.stringify(draftOf("task-1", "Mine.")));
     const words = yield* wordsOf(opened);
     yield* Effect.promise(() => words.replaced([SAID]));
@@ -121,7 +119,6 @@ const filled = (opened: Opened) =>
 const FILLED = {
   tasks: { rows: [TASK], cursor: { syncId: "7" } },
   outbox: ["k1", "k2"],
-  refused: [{ said: "no" }],
   drafts: [draftOf("task-1", "Mine.")],
   said: [SAID.threadId],
 };
@@ -152,16 +149,15 @@ it.live("rolls back and forward again with no queued write or draft lost, or sen
       true,
     )((opened) =>
       Effect.gen(function* () {
-        const { outbox, refused, drafts } = yield* queuesOf(opened);
+        const { outbox, drafts } = yield* queuesOf(opened);
         yield* outbox.removed(queued("k1"));
         yield* outbox.added(queued("k3"));
-        yield* refused.keep([]);
         yield* drafts.settled("task-1");
         yield* drafts.kept("task-2", JSON.stringify(draftOf("task-2", "Later.")));
       }),
     );
 
-    const later = { refused: [], drafts: [draftOf("task-2", "Later.")] };
+    const later = { drafts: [draftOf("task-2", "Later.")] };
     const back = yield* launched(root, false)(keptBy);
     assert.deepEqual(back, { ...FILLED, ...later, outbox: ["k2", "k3"] });
 
@@ -356,11 +352,7 @@ it.live(
       const opened = Effect.fnUntraced(function* (folder: string) {
         const local = yield* localCopy(yield* sqliteBackend(folder));
 
-        const waiting = yield* local.open(ACCOUNT, {
-          kept: () => [],
-          moves: Stream.empty,
-          restored: () => Effect.void,
-        });
+        const waiting = yield* local.open(ACCOUNT);
 
         const pool = yield* entityPool({
           mintKey: () => "key-1",

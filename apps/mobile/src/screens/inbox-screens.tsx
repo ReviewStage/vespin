@@ -180,7 +180,6 @@ import {
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
 import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
-import { useQueuedSend } from "../inbox/use-waiting-sends.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
 import { useLater } from "../later/use-later.js";
@@ -613,7 +612,6 @@ export function useThreadDrawn(
     agentMark?.kind === CHIP_MARK.MANAGER ? { face: agentMark.face, working: false } : undefined;
 
   const undelivered = useUndeliveredShown(item);
-  const queuedSend = useQueuedSend();
 
   const messages = useMemo(
     () => inboxThreadMessages(undelivered.item, agentName, readerId),
@@ -863,7 +861,6 @@ export function useThreadDrawn(
       heldMedia: heldAsk === undefined ? undefined : optionMedia(heldAsk, askDoors),
       settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
       undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
-      waiting: queuedSend(message.id),
       writer: {
         ...message.writer,
         id: message.writer.agent ? undefined : message.writer.userId,

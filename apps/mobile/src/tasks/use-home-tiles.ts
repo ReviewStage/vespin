@@ -92,7 +92,7 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
 
   const sends = useUnsentSends();
 
-  const inboxItems = useDraftsSentInboxItems(unsentInboxIdsOf(sends.all));
+  const inboxItems = useDraftsSentInboxItems(unsentInboxIdsOf(sends));
   const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems, sends);
   const tasksRead = useListRead();
 
@@ -116,9 +116,9 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
     return homeTiles({
       catchUp,
       drafts,
-      unsent: unsent.totalCount,
+      unsent: unsent.length,
       automations,
       tasks: openTasks,
     }).map((tile) => tileShown(tile, opens));
-  }, [opens, catchUp, drafts, unsent.totalCount, automations, openCount, tasksRead]);
+  }, [opens, catchUp, drafts, unsent.length, automations, openCount, tasksRead]);
 }

@@ -1507,7 +1507,6 @@ export function subject(
       accountInboxFollow: composer.accountInboxFollow,
       acts,
       queueable: composer.queueable(),
-      refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>
         transcripts(transcript).map((each) => each.rows),
@@ -1528,7 +1527,6 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.MESSAGE_SENDS_CHANGED ? [event.payload] : [],
         ),
-      lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_ITEMS_CHANGED ? [event.payload] : [],

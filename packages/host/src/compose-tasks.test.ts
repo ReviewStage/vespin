@@ -66,7 +66,6 @@ import {
   Predicate,
   Schema,
   Scope,
-  Stream,
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
@@ -247,12 +246,7 @@ const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]
       store: copy.store,
     });
 
-    const waiting =
-      (yield* copy.open("user-dana", {
-        kept: () => [],
-        moves: Stream.empty,
-        restored: () => Effect.void,
-      })) ?? [];
+    const waiting = (yield* copy.open("user-dana")) ?? [];
 
     return { pool, waiting, held: copy.held, drafts: copy.drafts };
   });
@@ -776,11 +770,7 @@ it.effect(
       const keptAgents = Effect.scoped(
         Effect.gen(function* () {
           const copy = yield* localCopy(yield* sqliteBackend(directory));
-          yield* copy.open("user-dana", {
-            kept: () => [],
-            moves: Stream.empty,
-            restored: () => Effect.void,
-          });
+          yield* copy.open("user-dana");
           const { name, kind } = KEPT_LIST.TASK_LIST_AGENTS;
 
           return yield* copy.store.rows?.loaded({ read: name, kind, workspace: undefined }) ??
@@ -1127,7 +1117,6 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
-      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 
       const quit = yield* Scope.make();
       const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
@@ -1145,7 +1134,7 @@ it.effect(
 
       const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
 
-      yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
+      yield* local.open("user-dana").pipe(Scope.provide(quit));
       yield* harness.call("TASKS_REFRESH", undefined);
       yield* harness.listed();
       yield* harness.holdDescription(INVITES);
@@ -1169,7 +1158,7 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const next = yield* localCopy(yield* sqliteBackend(root));
-      yield* next.open("user-dana", opened);
+      yield* next.open("user-dana");
       const kept = (read: string, key = INVITES) => next.held.loaded({ read, version: 1, key });
       assert.equal(yield* kept("taskDescription"), undefined);
       assert.equal(yield* kept("taskHistory"), undefined);
@@ -1230,7 +1219,6 @@ it.effect(
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("tasks-paths-kept-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 
       const listing = {
         folder: {
@@ -1248,7 +1236,7 @@ it.effect(
 
           const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(scope));
 
-          yield* local.open("user-dana", opened).pipe(Scope.provide(scope));
+          yield* local.open("user-dana").pipe(Scope.provide(scope));
           yield* harness.call("TASKS_REFRESH", undefined);
           yield* harness.listed();
           yield* harness.follow("TASKS_PATHS_FOLLOW", { taskId: INVITES });

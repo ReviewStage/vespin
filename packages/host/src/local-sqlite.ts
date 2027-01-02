@@ -14,7 +14,7 @@ import {
   openKeptCollections,
   openLocalDatabase,
 } from "./local-database.js";
-import { localDrafts, localOutbox, localRefused } from "./local-queues.js";
+import { localDrafts, localOutbox } from "./local-queues.js";
 import { localRows } from "./local-rows.js";
 import { storageTelemetry } from "./storage-telemetry.js";
 
@@ -80,7 +80,6 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
       rows: localRows(connection),
       queues: {
         outbox: localOutbox(connection),
-        refused: localRefused(connection),
         drafts: localDrafts(connection),
       },
       held: localHeldKept(connection, telemetry),

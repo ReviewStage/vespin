@@ -3,11 +3,10 @@ import { type SendTrace, SentSendTrace } from "@repo/sync/send-trace";
 import { Clock, Data, Effect, Schema } from "effect";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import type { SqliteValue } from "./kept-sqlite.js";
-import { inTransaction, type LocalDatabaseConnection } from "./local-database.js";
+import type { LocalDatabaseConnection } from "./local-database.js";
 
 export const LOCAL_QUEUE = {
   OUTBOX: "outbox",
-  REFUSED: "refused",
   DRAFT: "draft",
 } as const;
 
@@ -54,8 +53,6 @@ const OUTBOX_DATED = "UPDATE outbox SET kept_at = ? WHERE seq > 0 AND kept_at IS
 const OUTBOX_ROWS =
   "SELECT name, idempotency_key, input, kept_at, trace_parent, baggage FROM outbox WHERE seq > 0 ORDER BY seq";
 
-const REFUSED_ROWS = "SELECT seq, entry FROM refused WHERE seq > 0 ORDER BY seq";
-
 const DRAFT_KEPT = "INSERT OR REPLACE INTO draft (task, draft) VALUES (?, ?)";
 
 const DRAFT_SETTLED = "DELETE FROM draft WHERE task = ?";
@@ -81,17 +78,11 @@ const outboxRowSchema = Schema.Struct({
   baggage: Schema.NullOr(Schema.String),
 });
 
-const refusedRowSchema = Schema.Struct({ entry: Schema.fromJsonString(Schema.Unknown) });
-
-const refusedTextSchema = Schema.Struct({ seq: Schema.Number, entry: Schema.String });
-
 const draftRowSchema = Schema.Struct({ draft: Schema.fromJsonString(Schema.Unknown) });
 
 const decodeDraftRows = Schema.decodeUnknownSync(Schema.Array(draftRowSchema));
 
 const decodeOutboxRows = Schema.decodeUnknownSync(Schema.Array(outboxRowSchema));
-const decodeRefusedRows = Schema.decodeUnknownSync(Schema.Array(refusedRowSchema));
-const decodeRefusedTexts = Schema.decodeUnknownSync(Schema.Array(refusedTextSchema));
 
 function queuedEntries(rows: readonly unknown[]): readonly QueuedEntry[] {
   return decodeOutboxRows(rows).map(
@@ -140,11 +131,6 @@ function addedParams(
 
 export type LocalOutbox = ReplicaOutbox<LocalQueueReadFailed>;
 
-export interface LocalRefused {
-  readonly keep: (entries: readonly unknown[]) => Effect.Effect<void>;
-  readonly kept: Effect.Effect<readonly unknown[], LocalQueueReadFailed>;
-}
-
 export interface LocalDrafts {
   readonly kept: (taskId: string, json: string) => Effect.Effect<boolean>;
   readonly settled: (taskId: string) => Effect.Effect<boolean>;
@@ -153,7 +139,6 @@ export interface LocalDrafts {
 
 export interface LocalQueues {
   readonly outbox: LocalOutbox;
-  readonly refused: LocalRefused;
   readonly drafts: LocalDrafts;
 }
 
@@ -184,32 +169,6 @@ export function localOutbox(connection: LocalDatabaseConnection): LocalOutbox {
   };
 }
 
-export function localRefused(connection: LocalDatabaseConnection): LocalRefused {
-  return {
-    keep: (entries) =>
-      committed(LOCAL_QUEUE.REFUSED, () =>
-        inTransaction(connection, () => {
-          const now = new Set(entries.map((entry) => JSON.stringify(entry)));
-
-          const stored = new Set(
-            decodeRefusedTexts(connection.prepare(REFUSED_ROWS).all()).map((row) => row.entry),
-          );
-
-          const deleted = connection.prepare("DELETE FROM refused WHERE entry = ?");
-          const inserted = connection.prepare("INSERT INTO refused (entry) VALUES (?)");
-
-          for (const entry of stored) if (!now.has(entry)) deleted.run(entry);
-
-          for (const entry of now) if (!stored.has(entry)) inserted.run(entry);
-        }),
-      ),
-    kept: Effect.try({
-      try: () => decodeRefusedRows(connection.prepare(REFUSED_ROWS).all()).map((row) => row.entry),
-      catch: (cause) => new LocalQueueReadFailed({ queue: LOCAL_QUEUE.REFUSED, cause }),
-    }),
-  };
-}
-
 export function localDrafts(connection: LocalDatabaseConnection): LocalDrafts {
   return {
     kept: (taskId, json) => draftWritten(() => connection.prepare(DRAFT_KEPT).run(taskId, json)),
@@ -220,10 +179,6 @@ export function localDrafts(connection: LocalDatabaseConnection): LocalDrafts {
     }),
   };
 }
-
-const REFUSED_LET_GO = "DELETE FROM refused WHERE seq = ?";
-
-const REFUSED_KEPT = "INSERT INTO refused (entry) VALUES (?)";
 
 const readFrom =
   (sql: AccountSql, queue: LocalQueue) =>
@@ -253,36 +208,6 @@ function accountOutbox(sql: AccountSql): LocalOutbox {
   };
 }
 
-function accountRefused(sql: AccountSql): LocalRefused {
-  const write = writeTo(sql, LOCAL_QUEUE.REFUSED);
-
-  return {
-    keep: (entries) =>
-      readFrom(sql, LOCAL_QUEUE.REFUSED)(REFUSED_ROWS, decodeRefusedTexts).pipe(
-        Effect.flatMap((stored) => {
-          const now = new Set(entries.map((entry) => JSON.stringify(entry)));
-          const there = new Set(stored.map(({ entry }) => entry));
-
-          return write([
-            ...stored.flatMap(({ seq, entry }) =>
-              now.has(entry) ? [] : [{ sql: REFUSED_LET_GO, params: [seq] }],
-            ),
-            ...[...now].flatMap((entry) =>
-              there.has(entry) ? [] : [{ sql: REFUSED_KEPT, params: [entry] }],
-            ),
-          ]);
-        }),
-        Effect.catch((failure) =>
-          Effect.logWarning(`the local ${LOCAL_QUEUE.REFUSED} was not written: ${failure._tag}`),
-        ),
-        Effect.asVoid,
-      ),
-    kept: readFrom(sql, LOCAL_QUEUE.REFUSED)(REFUSED_ROWS, (rows) =>
-      decodeRefusedRows(rows).map(({ entry }) => entry),
-    ),
-  };
-}
-
 function accountDrafts(sql: AccountSql): LocalDrafts {
   const write = writeTo(sql, LOCAL_QUEUE.DRAFT);
 
@@ -298,7 +223,6 @@ function accountDrafts(sql: AccountSql): LocalDrafts {
 export function accountQueues(sql: AccountSql): LocalQueues {
   return {
     outbox: accountOutbox(sql),
-    refused: accountRefused(sql),
     drafts: accountDrafts(sql),
   };
 }

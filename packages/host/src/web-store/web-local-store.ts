@@ -62,7 +62,6 @@ import {
   QUEUES_DATABASE_VERSION,
   queuesStoreName,
   queuesUpgraded,
-  type RefusedRecord,
   requested,
   STORE,
   storeName,
@@ -407,7 +406,6 @@ async function queuesGenerationKept(database: TabDatabase, generation: string): 
 
   return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
     transaction.objectStore(QUEUE_STORE.OUTBOX).clear();
-    transaction.objectStore(QUEUE_STORE.REFUSED).clear();
     transaction.objectStore(QUEUE_STORE.DRAFT).clear();
     const record: MetaRecord = { key: GENERATION_KEY, value: generation };
     transaction.objectStore(QUEUE_STORE.META).put(record);
@@ -644,12 +642,6 @@ const decodeOutbox = Schema.decodeUnknownOption(
   }),
 );
 
-const decodeRefused = Schema.decodeUnknownOption(
-  Schema.Struct({ entry: Schema.fromJsonString(Schema.Unknown) }),
-);
-
-const decodeRefusedText = Schema.decodeUnknownOption(Schema.Struct({ entry: Schema.String }));
-
 async function recordsOf(
   store: IDBObjectStore,
 ): Promise<readonly { readonly seq: IDBValidKey; readonly record: unknown }[]> {
@@ -712,41 +704,6 @@ function outboxRestored(database: TabDatabase): Promise<readonly QueuedEntry[]> 
         onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
       });
     });
-  });
-}
-
-async function refusedWritten(database: TabDatabase, entries: readonly unknown[]): Promise<void> {
-  const now = new Set(entries.map((entry) => JSON.stringify(entry)));
-
-  return inTransaction(database, [QUEUE_STORE.REFUSED], "readwrite", async (transaction) => {
-    const refused = transaction.objectStore(QUEUE_STORE.REFUSED);
-    const stored = new Set<string>();
-
-    for (const { seq, record } of await recordsOf(refused)) {
-      const text = Option.match(decodeRefusedText(record), {
-        onNone: () => undefined,
-        onSome: ({ entry }) => entry,
-      });
-
-      if (text !== undefined && now.has(text)) stored.add(text);
-      else refused.delete(seq);
-    }
-
-    for (const entry of now) {
-      const record: RefusedRecord = { entry };
-
-      if (!stored.has(entry)) refused.add(record);
-    }
-  });
-}
-
-function refusedRestored(database: TabDatabase): Promise<readonly unknown[]> {
-  return inTransaction(database, [QUEUE_STORE.REFUSED], "readonly", async (transaction) => {
-    const records = await requested(transaction.objectStore(QUEUE_STORE.REFUSED).getAll());
-
-    return records.flatMap((record) =>
-      Option.match(decodeRefused(record), { onNone: () => [], onSome: ({ entry }) => [entry] }),
-    );
   });
 }
 
@@ -823,10 +780,6 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
       removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
       replaced: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxReplaced(database, entry)),
       restored: read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database)),
-    },
-    refused: {
-      keep: (entries) => written(LOCAL_QUEUE.REFUSED, () => refusedWritten(database, entries)),
-      kept: read(LOCAL_QUEUE.REFUSED, () => refusedRestored(database)),
     },
     drafts: {
       kept: (task, draft) => draftWritten(() => draftKept(database, task, draft)),

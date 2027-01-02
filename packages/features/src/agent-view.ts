@@ -1324,7 +1324,7 @@ export const agentInboxMessagedViewSchema = factsUnheard(answerView(inboxContrac
 
 export type AgentInboxMessagedView = typeof agentInboxMessagedViewSchema.Type;
 
-export const agentInboxStartFromSchema = EffectSchema.Struct({
+const agentInboxStartFromSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   workspaceId: EffectSchema.NonEmptyString,
   taskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),

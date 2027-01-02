@@ -261,7 +261,6 @@ const attempted = (kind: string, step: () => Promise<void>) =>
 
 const NOTHING_LEFT: QueuesLeft = {
   outbox: [],
-  refused: [],
   drafts: [],
   counts: { opens: 0, seen: -1 },
 };
