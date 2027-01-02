@@ -44,7 +44,12 @@ function readFile(
   AttachmentUploads
 > {
   return isUploadedAttachment(file)
-    ? Effect.map(landedClientUpload(userId, file), (landed) => ({ name: file.name, landed }))
+    ? landedClientUpload(userId, file).pipe(
+        Effect.tap((landed) =>
+          Option.isNone(landed) ? Effect.logWarning(UPLOAD_REFUSAL.NOT_LANDED) : Effect.void,
+        ),
+        Effect.map((landed) => ({ name: file.name, landed })),
+      )
     : Effect.succeed(file);
 }
 
@@ -62,9 +67,7 @@ function keptRead(target: ConversationTarget, read: readonly (HandedFile | ReadU
     for (const file of read) {
       if (!("landed" in file)) {
         files.push(file);
-      } else if (Option.isNone(file.landed)) {
-        yield* Effect.logWarning(UPLOAD_REFUSAL.NOT_LANDED);
-      } else {
+      } else if (Option.isSome(file.landed)) {
         const one = kept.next().value;
 
         if (one !== undefined && Option.isSome(one)) files.push(one.value);
