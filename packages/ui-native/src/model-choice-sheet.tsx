@@ -158,7 +158,6 @@ export type ModelChoices = {
   readonly standingOf?: ((provider: ModelProvider) => ProviderStanding | undefined) | undefined;
   readonly mode?: ModeChoice | undefined;
   readonly note?: string | undefined;
-  readonly fallback?: string | undefined;
 };
 
 function modeFooter(mode: ModeChoice) {
@@ -226,6 +225,7 @@ function HarnessModels({
         id: option.id,
         label: option.label,
         hint: option.hint,
+        attention: option.attention,
         mark: <HarnessMark provider={option.provider} size={size} />,
         disabled: option.disabled,
       }))}
@@ -588,11 +588,6 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
         <ModelPage title={CHOICE_WORDS.MODEL} search={search} loading={loading}>
           {props.note === undefined ? null : (
             <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
-              {null}
-            </Section>
-          )}
-          {props.fallback === undefined ? null : (
-            <Section footer={<SectionFooter words={props.fallback} tone={FOOTER_TONE.NOTE} />}>
               {null}
             </Section>
           )}

@@ -239,7 +239,7 @@ export function menuModelOptions(
     ...model,
     act:
       [
-        model.hint,
+        model.attention,
         keys === undefined ? undefined : providerOutOfRoomWords(keys, model.provider, now),
       ]
         .filter((words) => words !== undefined)

@@ -92,7 +92,6 @@ function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): M
     speed: pick.speed,
     context: pick.context,
     note: pick.note,
-    fallback: pick.fallback?.why,
     mode:
       mode === undefined
         ? undefined

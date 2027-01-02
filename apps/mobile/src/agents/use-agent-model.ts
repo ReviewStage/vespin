@@ -46,6 +46,7 @@ import { type AgentPaying, useAgentPaying } from "./use-agent-usage.js";
 const NO_MODELS: readonly CatalogModel[] = [];
 
 interface RunningModel {
+  readonly id: string;
   readonly label: string;
   readonly why: string;
 }
@@ -91,16 +92,19 @@ function runningOption(
   };
 }
 
-function markedRunning(
+function withFallback(
   options: readonly ModelOption[],
-  active: string | undefined,
-  catalog: readonly CatalogModel[],
+  chosen: string | undefined,
+  fallback: RunningModel | undefined,
 ): readonly ModelOption[] {
-  return active === undefined
-    ? options
-    : withRunning(options, runningOption(active, catalog)).map((option) =>
-        option.id === active ? { ...option, hint: MODEL_RUNNING_WORD, searchOnly: false } : option,
-      );
+  if (fallback === undefined) return options;
+
+  return options.map((option) => {
+    if (option.id === fallback.id)
+      return { ...option, attention: MODEL_RUNNING_WORD, searchOnly: false };
+
+    return option.id === chosen ? { ...option, hint: fallback.why } : option;
+  });
 }
 
 export function useAgentModelPick(
@@ -171,29 +175,27 @@ export function useAgentModelPick(
 
   const active = fell === undefined ? undefined : readModelChoice(catalog, fell.activeModel).base;
 
-  const models = useMemo(
-    () =>
-      markedRunning(
-        withRunning(
-          modelOptions(connectedModels(offered, model), model),
-          runningOption(model, catalog),
-        ),
-        active,
-        catalog,
-      ),
-    [offered, model, active, catalog],
-  );
+  const reason = fell?.reason;
 
-  const labelOf = (id: string) =>
-    models.find((option) => option.id === id)?.label ?? modelLabel(id, catalog);
+  const fallback = useMemo((): RunningModel | undefined => {
+    if (active === undefined || reason === undefined || model === undefined) return undefined;
+    const label = modelLabel(active, catalog);
 
-  const fallback =
-    fell === undefined || active === undefined || model === undefined
-      ? undefined
-      : {
-          label: labelOf(active),
-          why: modelFallbackWords(fell.reason, { chosen: labelOf(model), active: labelOf(active) }),
-        };
+    return {
+      id: active,
+      label,
+      why: modelFallbackWords(reason, { chosen: modelLabel(model, catalog), active: label }),
+    };
+  }, [active, reason, model, catalog]);
+
+  const models = useMemo(() => {
+    const chosen = withRunning(
+      modelOptions(connectedModels(offered, model), model),
+      runningOption(model, catalog),
+    );
+
+    return withFallback(withRunning(chosen, runningOption(active, catalog)), model, fallback);
+  }, [offered, model, active, fallback, catalog]);
 
   const choose = (choice: ModelChoice) => {
     writes.current += 1;
