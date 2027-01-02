@@ -17,7 +17,6 @@ import {
   unsentPreviewText,
   unsentStatusLine,
 } from "@repo/features/drafts-sent-model";
-import type { SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
 import { inboxItemAt } from "@repo/host/app-state-reads";
 import {
@@ -33,6 +32,7 @@ import {
   SentMessageRow,
   UnsentMessageRow,
 } from "@repo/ui-native";
+import type { SentRow } from "@repo/wire/sent";
 
 import { Stack } from "expo-router";
 import { useMemo, useState } from "react";

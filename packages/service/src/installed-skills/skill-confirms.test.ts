@@ -1,5 +1,5 @@
-import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
+import { SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { describe, expect, it } from "vitest";
 import { pinnedSkillCommand } from "./skill-confirms.js";
 

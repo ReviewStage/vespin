@@ -4,7 +4,6 @@ import {
   conversationMediaTypeSchema,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
-import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/features/picture-wire";
 import {
   type RecordingComparisonWire,
   type RecordingMark,
@@ -19,6 +18,7 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { MESSAGE_ROLE, readingUnknownAs } from "@repo/wire";
+import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/wire/task-files";
 import {
   and,
   desc,

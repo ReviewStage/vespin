@@ -1,9 +1,3 @@
-import type {
-  InstalledSkillCandidate,
-  InstalledSkillContent,
-  InstalledSkillSummary,
-} from "@repo/features/installed-skill-route-wire";
-import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillInstallParams,
@@ -72,6 +66,12 @@ import {
 import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
+import type {
+  InstalledSkillCandidate,
+  InstalledSkillContent,
+  InstalledSkillSummary,
+} from "@repo/wire/installed-skills";
+import { SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { actFailureWords, askAct } from "../act.js";

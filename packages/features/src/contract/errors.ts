@@ -1,6 +1,7 @@
 import { optionalReadingUnknown } from "@repo/wire";
 import { ADMIN_ERROR } from "@repo/wire/admin";
 import { billingRequiredDataSchema } from "@repo/wire/agents";
+import { installedSkillRefusedDataSchema } from "@repo/wire/installed-skills";
 import type { HostedErrorMap } from "@repo/wire/operation";
 import { Schema as EffectSchema } from "effect";
 import { approvalSettledDataSchema } from "../agent-approval-wire.js";
@@ -10,7 +11,6 @@ import {
   hostRemovedDataSchema,
   hostUpgradeNeededDataSchema,
 } from "../host-wire.js";
-import { installedSkillRefusedDataSchema } from "../installed-skill-route-wire.js";
 import { modelProviderSchema } from "../models-wire.js";
 import { repositoryUnreachedSchema } from "../repository-reach-wire.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "../service-wire.js";

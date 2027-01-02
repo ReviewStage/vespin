@@ -17,9 +17,9 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { expect, test } from "vitest";
 import {
   type DeckDoneDoors,

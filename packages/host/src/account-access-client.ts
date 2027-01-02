@@ -1,5 +1,4 @@
 import type { CallCredential } from "@repo/features";
-import type { SupportAccessAnswerWire } from "@repo/features/account-wire";
 import { hostedCall } from "@repo/features/hosted-call";
 import {
   askHosted,
@@ -7,6 +6,7 @@ import {
   type HostedFailure,
   hostedClient,
 } from "@repo/features/hosted-link";
+import type { SupportAccessAnswerWire } from "@repo/wire/support-access";
 import { Effect, type Layer, Predicate } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";

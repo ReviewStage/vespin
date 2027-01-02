@@ -82,7 +82,6 @@ import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import { messagePreviewAnswerSchema } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
-import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   MESSAGE_CHANNEL,
@@ -90,6 +89,7 @@ import {
   SANDBOX_PROVIDER,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/wire/agents";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";

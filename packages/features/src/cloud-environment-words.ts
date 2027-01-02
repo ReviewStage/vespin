@@ -1,11 +1,11 @@
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
-import { Schema } from "effect";
-import { PRODUCT_NAME } from "./product-name.js";
-import { type Noun, noMatchWords, noneYetWords } from "./words.js";
 import {
   type WorkspaceVariable,
   workspaceVariableNameSchema,
-} from "./workspace-environment-wire.js";
+} from "@repo/wire/workspace-environment";
+import { Schema } from "effect";
+import { PRODUCT_NAME } from "./product-name.js";
+import { type Noun, noMatchWords, noneYetWords } from "./words.js";
 import type { CloudSetupScriptRun } from "./workspace-sandbox-setup-wire.js";
 
 export const CLOUD_ENVIRONMENT_HEAD = {

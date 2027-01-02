@@ -121,10 +121,6 @@ import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
-import {
-  type WorkspaceToolsAnswer,
-  workspaceToolsAnswerSchema,
-} from "@repo/features/workspace-tools-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import {
   anyBeside,
@@ -141,6 +137,7 @@ import {
   type Written,
 } from "@repo/sync";
 import type { ManagerPhotoRequest } from "@repo/wire/agents";
+import { type WorkspaceToolsAnswer, workspaceToolsAnswerSchema } from "@repo/wire/agents";
 import {
   Clock,
   Effect,

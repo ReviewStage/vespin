@@ -23,7 +23,6 @@ import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { formatBytes, formatCount } from "@repo/features/number-format";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { TASK_BOUNDS } from "@repo/features/task-wire";
 import { workingTime } from "@repo/features/time-format";
@@ -39,6 +38,7 @@ import {
 } from "@repo/ui/data-table";
 import { SANDBOX_VCPU_SIZES } from "@repo/wire";
 import { DICTATION_BOUNDS } from "@repo/wire/dictation";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { useMemo, useState } from "react";
 import { adminCatalogQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";

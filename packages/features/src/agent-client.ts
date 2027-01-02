@@ -4,6 +4,7 @@ import {
   type UnparsedWireValue,
   unparsedWire,
 } from "@repo/wire";
+import type { AccountPreferencesAnswerWire } from "@repo/wire/account";
 import type { AgentVariablesSaveRequest } from "@repo/wire/agent-environment";
 import type { BillingRefusal } from "@repo/wire/agents";
 import {
@@ -18,6 +19,7 @@ import {
 import { dictationRequestSchema } from "@repo/wire/dictation";
 import { readEither } from "@repo/wire/effect";
 import { type AttachmentUploadAnswer, attachmentUploadAnswerSchema } from "@repo/wire/messages";
+import { SENT_QUERY, sentRequestSchema } from "@repo/wire/sent";
 import {
   SLACK_MEMBER_TOKEN_QUERY,
   slackMemberTokenRequestSchema,
@@ -31,7 +33,6 @@ import {
   type HostedServiceOptions,
   jsonOf,
 } from "./account-call.js";
-import type { AccountPreferencesAnswerWire } from "./account-wire.js";
 import {
   type AgentPermissionModeRequest,
   type ApprovalAnswerRequest,
@@ -296,7 +297,6 @@ import {
 } from "./push-device-wire.js";
 import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
-import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import {
   agentBackgroundPath,

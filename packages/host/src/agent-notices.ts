@@ -29,13 +29,13 @@ import {
 } from "@repo/features/inbox-feed-model";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterFilterOf, nextDueAt } from "@repo/features/later-model";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { type ManagedAgent, managerOfAgent } from "@repo/features/manager-of-agent";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { Clock, Context, Duration, Effect, FiberHandle, type Scope, Stream } from "effect";
 import type { AppInboxSlice, AppInboxWaitingItem } from "./app-state.js";
 import { defectReported } from "./defect-reported.js";

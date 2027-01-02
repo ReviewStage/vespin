@@ -1,3 +1,4 @@
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import { describe, expect, it, vi } from "vitest";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { AGENT_KIND } from "./agent-wire.js";
@@ -32,7 +33,6 @@ import {
 } from "./inbox-undelivered.js";
 import { INBOX_REPLY, INBOX_STATUS } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
-import { SENT_PLACE, type SentRow } from "./sent-wire.js";
 import { UNSENT_SEND_KIND, type UnsentSend, unsentSendsOf } from "./unsent-sends.js";
 
 const AGENT_1 = "11111111-1111-4111-8111-111111111111";

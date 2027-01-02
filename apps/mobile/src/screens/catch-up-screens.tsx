@@ -34,7 +34,6 @@ import {
 import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { IOS_CATCH_UP_ROUTE, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
-import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { readFailedWords } from "@repo/features/words";
 import { selectAccountId } from "@repo/host/app-state-reads";
@@ -63,6 +62,7 @@ import {
   swipeCardDragEnabled,
   useMinute,
 } from "@repo/ui-native";
+import type { LaterSubject } from "@repo/wire/later";
 
 import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";

@@ -11,8 +11,8 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
-import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
+import { PICTURE_TYPE, type Picture } from "@repo/wire/task-files";
 import { Effect, Layer } from "effect";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";

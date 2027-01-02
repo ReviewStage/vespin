@@ -2,11 +2,6 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { isDue, type LaterThread, laterItemMessage } from "@repo/features/later-model";
-import {
-  LATER_SUBJECT,
-  type LaterKnownSubject,
-  type LaterSubject,
-} from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
@@ -18,6 +13,7 @@ import {
   type MessageReminded,
   useMinute,
 } from "@repo/ui-native";
+import { LATER_SUBJECT, type LaterKnownSubject, type LaterSubject } from "@repo/wire/later";
 
 import { type ReactNode, useCallback, useMemo } from "react";
 import { type LaterMenu, useLaterPick } from "../screens/inbox-remind.js";

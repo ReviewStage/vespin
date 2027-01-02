@@ -30,7 +30,6 @@ import {
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
@@ -64,6 +63,7 @@ import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";

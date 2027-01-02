@@ -126,15 +126,6 @@ import {
   inboxSendingDrawn,
   takenBackNow,
 } from "@repo/features/inbox-writes";
-import {
-  type InstalledSkillCandidate,
-  type InstalledSkillDraft,
-  type InstalledSkillPreview,
-  type InstalledSkillSummary,
-  SKILL_DRAFT_KIND,
-  SKILL_PASTE_KIND,
-  UNSUPPORTED_PREVIEW,
-} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
@@ -145,7 +136,6 @@ import {
 } from "@repo/features/integration-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import type { LaterChangeParams, LaterPutParams } from "@repo/features/later-view";
-import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import type { LinkPreviewView } from "@repo/features/link-preview-view";
@@ -238,7 +228,6 @@ import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wi
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import {
   SLACK_MANAGER_APP_ROW_STATE,
   slackHandleClashingChannel,
@@ -272,7 +261,6 @@ import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceWrite } from "@repo/features/view-choice-wire";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -286,6 +274,16 @@ import {
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import type { ManagerBackground } from "@repo/wire/agents";
+import {
+  type InstalledSkillCandidate,
+  type InstalledSkillDraft,
+  type InstalledSkillPreview,
+  type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+  UNSUPPORTED_PREVIEW,
+} from "@repo/wire/installed-skills";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/wire/later";
 import { LINK_PREVIEW_REFUSAL } from "@repo/wire/link-previews";
 import {
   SENT_BLOCK,
@@ -294,6 +292,8 @@ import {
   type SentBlock,
   type SentTurnAnswer,
 } from "@repo/wire/messages";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {

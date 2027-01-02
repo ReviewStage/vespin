@@ -7,6 +7,7 @@ import {
 } from "@repo/wire/agents";
 import { dictationRequestSchema } from "@repo/wire/dictation";
 import { attachmentUploadAnswerSchema, attachmentUploadRequestSchema } from "@repo/wire/messages";
+import { sentRequestSchema } from "@repo/wire/sent";
 import { slackMemberTokenRequestSchema } from "@repo/wire/slack-member-token";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
@@ -104,7 +105,6 @@ import {
 } from "./push-device-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
-import { sentRequestSchema } from "./sent-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   slackConfigTokenRequestSchema,

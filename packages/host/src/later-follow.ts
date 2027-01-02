@@ -6,7 +6,6 @@ import type {
   LaterRemovedView,
   LaterWrittenView,
 } from "@repo/features/later-view";
-import { LATER_BOUNDS, LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
@@ -18,6 +17,7 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import { LATER_BOUNDS, LATER_SUBJECT, type LaterSubject } from "@repo/wire/later";
 import { Effect, Equal, Predicate, Schema, type Scope } from "effect";
 import { type AppLater, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
