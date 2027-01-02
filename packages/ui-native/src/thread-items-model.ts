@@ -1,4 +1,3 @@
-import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { sinceHeard } from "@repo/features/time-format";
 import { type WriteVia, writeViaWords } from "@repo/features/write-via";
@@ -96,7 +95,7 @@ export function threadItems<Message extends Said, Event extends Happened>({
         } as const,
         ...(message.after ?? []).map(
           (event) =>
-            ({ kind: THREAD_ITEM.EVENT, key: eventKey(event), gap: SPACE.S4, event }) as const,
+            ({ kind: THREAD_ITEM.EVENT, key: eventKey(event), gap: PAGE_GAP, event }) as const,
         ),
       ]),
       ...(!asksAtEnd && first !== undefined && first === askingId ? [ask] : []),
@@ -118,10 +117,19 @@ export function threadItems<Message extends Said, Event extends Happened>({
   ];
 }
 
+export function eventLine(did: string): string {
+  return `${did.charAt(0).toUpperCase()}${did.slice(1)}`;
+}
+
+export function eventWords(did: string, reason: string | undefined): string {
+  const line = eventLine(did);
+
+  return reason === undefined || reason.trim() === "" ? line : `${line}\n${reason}`;
+}
+
 export function messageHeadHeard(
   {
     writer,
-    settles,
     pending,
     at,
   }: {
@@ -130,14 +138,16 @@ export function messageHeadHeard(
       readonly agent: boolean;
       readonly via?: WriteVia | undefined;
     };
-    readonly settles?: SettledSaid | undefined;
     readonly pending?: boolean | undefined;
-    readonly at: number;
+    readonly at: number | undefined;
   },
   now: number,
 ): string {
   const who = `${writer.name}${writeViaWords(writer.agent ? undefined : writer.via)}`;
-  const did = settles === undefined ? who : `${who} ${SETTLED_DID[settles]}`;
 
-  return [did, ...(pending === true ? [PENDING_WORD] : []), sinceHeard(at, now)].join(", ");
+  return [
+    who,
+    ...(pending === true ? [PENDING_WORD] : []),
+    ...(at === undefined ? [] : [sinceHeard(at, now)]),
+  ].join(", ");
 }

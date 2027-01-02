@@ -23,7 +23,7 @@ tags: [asks]
 - takeScreenshot: resolve-ask-menu
 - tapOn: "Resolve"
 - extendedWaitUntil:
-    visible: "You resolved this without an answer.*"
+    visible: "Resolved this without an answer"
     timeout: 5000
 - extendedWaitUntil:
     visible: "3 options, none picked"

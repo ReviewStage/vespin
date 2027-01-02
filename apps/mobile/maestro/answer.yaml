@@ -305,7 +305,7 @@ env:
 - assertVisible: "Resolve"
 - takeScreenshot: resolve-menu
 - tapOn: "Resolve"
-- assertVisible: "You resolved this without an answer.*"
+- assertVisible: "Resolved this without an answer"
 - waitForAnimationToEnd
 - takeScreenshot: resolve-sent
 

@@ -6,6 +6,7 @@ import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
 import type { EmojiToneOf } from "@repo/features/emoji-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { SETTLED_DID } from "@repo/features/inbox-list-model";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
@@ -148,6 +149,7 @@ import type { LongPressGroup } from "./row-menu-model.js";
 import { scrollBegan } from "./scroll-watch.js";
 import { chatAnswerParts, type OptionMediaDoors, optionMedia } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
+import { eventWords } from "./thread-items-model.js";
 import {
   type ListedPicture,
   listedPictures,
@@ -673,12 +675,18 @@ function ChannelSaid({
 
   const origin = channelOrigin(item, sender, faces);
   const opens = !item.joinsAbove;
+  const did = item.settled === undefined ? undefined : SETTLED_DID[item.settled];
+
+  const said = inboxReply?.words ?? item.words;
+
+  const barWords =
+    did !== undefined && (item.quiet === true || said.trim() === "") ? eventWords(did, said) : said;
 
   const message = (
     <MessageRow
       name={sender.name}
       face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.CHAT_FACE} />}
-      settled={item.settled}
+      did={did}
       waiting={waiting}
       address={sender.address}
       opens={opens}
@@ -835,7 +843,7 @@ function ChannelSaid({
   return (
     <View style={[styles.message, { paddingTop: messageGap(opens) }]}>
       <MessageRowBar
-        words={inboxReply?.words ?? item.words}
+        words={barWords}
         at={item.at}
         link={inboxReply === undefined ? link : undefined}
         more={menu.more}

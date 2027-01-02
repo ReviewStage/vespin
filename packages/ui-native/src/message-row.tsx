@@ -1,7 +1,6 @@
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
-import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { FACE_KIND_LOST, pictureFailureOf } from "@repo/features/picture-failure";
@@ -37,6 +36,7 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
+import { eventLine } from "./thread-items-model.js";
 import { useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
@@ -381,7 +381,7 @@ export function MessageRow({
   senderTestId,
   gap,
   reminded,
-  settled,
+  did,
   waiting,
   children,
 }: {
@@ -389,7 +389,7 @@ export function MessageRow({
   readonly heard?: string | undefined;
   readonly face: ReactNode;
   readonly opens: boolean;
-  readonly settled?: SettledSaid | undefined;
+  readonly did?: string | undefined;
   readonly waiting?: boolean | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
@@ -455,11 +455,6 @@ export function MessageRow({
             </View>
             {via === undefined ? null : <NativeViaMark via={via} />}
             {subject}
-            {settled === undefined ? null : (
-              <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
-                {SETTLED_DID[settled]}
-              </Text>
-            )}
             {stamp === undefined ? null : (
               <Text numberOfLines={1} style={[styles.time, { color: colors.TEXT_MUTED }]}>
                 {stamp}
@@ -469,6 +464,11 @@ export function MessageRow({
           </MessageHead>
         ) : null}
         <WaitingContent waiting={waiting} style={styles.content}>
+          {did === undefined ? null : (
+            <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
+              {eventLine(did)}
+            </Text>
+          )}
           {children}
         </WaitingContent>
       </View>

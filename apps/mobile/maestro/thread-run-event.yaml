@@ -13,7 +13,7 @@ tags: [inbox]
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000016"
 - extendedWaitUntil:
-    visible: ".*withdrew this.*"
+    visible: "Withdrew this ask"
     timeout: 5000
 - assertVisible: ".*Should it round once, on the total\\?"
 - assertVisible: "Tax now rounds once, on the invoice's total."
