@@ -91,6 +91,7 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     buttons.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     buttons.distribution = .fillEqually
+    buttons.alpha = 0
     more.accessibilityIdentifier = "message-bar-more"
     more.showsMenuAsPrimaryAction = true
     addSubview(glass)
@@ -144,7 +145,6 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
   // UIKit draws no glass under an ancestor whose alpha is below 1, so the glass
   // animates by its effect and only the buttons fade.
   private func show() {
-    buttons.alpha = 0
     layoutIfNeeded()
     UIView.animate(withDuration: 0.18) {
       self.glass.effect = UIGlassEffect(style: .regular)
