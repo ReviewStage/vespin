@@ -144,11 +144,21 @@ export function usagePinToggled(
   return JSON.stringify(pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id]);
 }
 
+export const USAGE_MOVE = { UP: -1, DOWN: 1 } as const;
+
+export type UsageMove = (typeof USAGE_MOVE)[keyof typeof USAGE_MOVE];
+
 export function usageProviderMoved(
   { providers }: Pick<UsageDisplay, "providers">,
+  shown: readonly CredentialProvider[],
   provider: CredentialProvider,
-  to: CredentialProvider,
-): string {
+  move: UsageMove,
+): string | undefined {
+  const order = providers.filter((one) => shown.includes(one));
+  const to = order[order.indexOf(provider) + move];
+
+  if (to === undefined) return undefined;
+
   return JSON.stringify(
     providers.filter((one) => one !== provider).toSpliced(providers.indexOf(to), 0, provider),
   );

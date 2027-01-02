@@ -15,7 +15,9 @@ import {
   type StoredUsagePreferences,
   USAGE_DISPLAY_MODE_LABEL,
   USAGE_DISPLAY_MODE_LIST,
+  USAGE_MOVE,
   type UsageDisplay,
+  type UsageMove,
   usageDisplay,
   usagePinToggled,
   usageProviderMoved,
@@ -51,7 +53,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useStoredUsage, useUsageDisplayMode, useUsageOnHome } from "../usage-preferences.js";
-import { useLatestWrites, useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { refusalOf, useLatestWrites, useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { KeysRead, usePlanUsageRead } from "./agent-keys.js";
 import { USAGE_SCREEN_WORDS } from "./usage-screen-words.js";
 
@@ -71,6 +73,7 @@ const MODE_OPTIONS = USAGE_DISPLAY_MODE_LIST.map((mode) => ({
 
 function DisplaySection() {
   const acts = useHostActs();
+  const write = useWrite();
   const writes = useLatestWrites<string, string>(rejectionWords);
   const [round, setRound] = useState(0);
   const onHome = useUsageOnHome();
@@ -80,7 +83,7 @@ function DisplaySection() {
   const store = (field: typeof FIELD.ON_HOME | typeof FIELD.MODE, value: string | boolean) =>
     void writes
       .run(field, String(value), () =>
-        acts[ACT_KIND.SETTING_UPDATE]({ field, value }).then(actionRefused),
+        refusalOf(write, () => acts[ACT_KIND.SETTING_UPDATE]({ field, value }), actionRefused),
       )
       .then((landed) => {
         if (!landed) setRound((was) => was + 1);
@@ -212,19 +215,23 @@ function PlanLimitsSections({
 
   const moveAct = (
     provider: CredentialProvider,
-    to: CredentialProvider | undefined,
+    move: UsageMove,
     label: string,
     symbol: Glyph,
-  ): readonly MenuRowAct[] =>
-    to === undefined
-      ? []
-      : [
-          {
-            label,
-            symbol,
-            onPress: () => store(FIELD.ORDER, usageProviderMoved(newestDisplay(), provider, to)),
-          },
-        ];
+  ): MenuRowAct => ({
+    label,
+    symbol,
+    onPress: () => {
+      const order = usageProviderMoved(
+        newestDisplay(),
+        shown.map((one) => one.provider),
+        provider,
+        move,
+      );
+
+      if (order !== undefined) store(FIELD.ORDER, order);
+    },
+  });
 
   if (shown.length === 0) {
     return (
@@ -248,8 +255,10 @@ function PlanLimitsSections({
       }
       windows={display.windows.filter(({ planId }) => planId === plan.id)}
       moves={[
-        ...moveAct(provider, shown[at - 1]?.provider, MOVE_WORDS.UP, GLYPH.MOVE_UP),
-        ...moveAct(provider, shown[at + 1]?.provider, MOVE_WORDS.DOWN, GLYPH.MOVE_DOWN),
+        ...(at === 0 ? [] : [moveAct(provider, USAGE_MOVE.UP, MOVE_WORDS.UP, GLYPH.MOVE_UP)]),
+        ...(at === shown.length - 1
+          ? []
+          : [moveAct(provider, USAGE_MOVE.DOWN, MOVE_WORDS.DOWN, GLYPH.MOVE_DOWN)]),
       ]}
       onPin={(id) => store(FIELD.PINS, usagePinToggled(display, newestPins(), id))}
     />

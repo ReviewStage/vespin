@@ -10,6 +10,7 @@ import {
   meterWords,
   type StoredUsagePreferences,
   USAGE_DISPLAY_MODE,
+  USAGE_MOVE,
   usageDisplay,
   usagePinToggled,
   usageProviderMoved,
@@ -125,21 +126,30 @@ describe("usagePinToggled", () => {
 });
 
 describe("usageProviderMoved", () => {
-  it("puts a provider where another stood, moving it up or down", () => {
-    const { ANTHROPIC, CURSOR, GOOGLE, OPENAI } = MODEL_PROVIDER;
-    const display = { providers: [ANTHROPIC, OPENAI, CURSOR, GOOGLE] };
+  const { ANTHROPIC, CURSOR, GOOGLE, OPENAI } = MODEL_PROVIDER;
+  const providers = [ANTHROPIC, OPENAI, CURSOR, GOOGLE];
+  const drawn = [ANTHROPIC, OPENAI, GOOGLE];
 
-    expect(JSON.parse(usageProviderMoved(display, OPENAI, GOOGLE))).toEqual([
-      ANTHROPIC,
+  it("moves a provider past the next one shown, and nowhere past either end", () => {
+    expect(
+      JSON.parse(usageProviderMoved({ providers }, drawn, OPENAI, USAGE_MOVE.DOWN) ?? ""),
+    ).toEqual([ANTHROPIC, CURSOR, GOOGLE, OPENAI]);
+    expect(
+      JSON.parse(usageProviderMoved({ providers }, drawn, GOOGLE, USAGE_MOVE.UP) ?? ""),
+    ).toEqual([ANTHROPIC, GOOGLE, OPENAI, CURSOR]);
+    expect(usageProviderMoved({ providers }, drawn, ANTHROPIC, USAGE_MOVE.UP)).toBeUndefined();
+    expect(usageProviderMoved({ providers }, drawn, GOOGLE, USAGE_MOVE.DOWN)).toBeUndefined();
+  });
+
+  it("keeps going the same way when moved again from the order it left", () => {
+    const once = usageProviderMoved({ providers }, drawn, ANTHROPIC, USAGE_MOVE.DOWN);
+    const after = shown({ usageProviderOrder: once });
+
+    expect(JSON.parse(usageProviderMoved(after, drawn, ANTHROPIC, USAGE_MOVE.DOWN) ?? "")).toEqual([
+      OPENAI,
       CURSOR,
       GOOGLE,
-      OPENAI,
-    ]);
-    expect(JSON.parse(usageProviderMoved(display, GOOGLE, ANTHROPIC))).toEqual([
-      GOOGLE,
       ANTHROPIC,
-      OPENAI,
-      CURSOR,
     ]);
   });
 });
