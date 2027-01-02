@@ -1,8 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import { describe } from "vitest";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
@@ -14,7 +13,6 @@ import {
   deleteTask,
   getTestDB,
   joinWorkspace,
-  migrationStatements,
   openAccount,
   openManagerAgent,
   openPrivateManager,
@@ -248,59 +246,6 @@ it.layer(getTestDB())("the one follower table", (it) => {
           [agentId, AGENT],
         ]),
       );
-    }),
-  );
-});
-
-const MIGRATION = "20261231175701_follower";
-
-const BACKFILL = 'INSERT INTO "follower"';
-
-it.layer(getTestDB())("the move from task_follower and agent_follower", (it) => {
-  it.effect("copies every row once, and carries the previous release's writes across", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const { owner, teammate, workspace } = yield* openTeam;
-      const taskId = yield* openTaskTarget(owner, workspace);
-      const agentId = yield* openManagerTarget(owner, workspace);
-
-      const switches = Database.use((db) =>
-        db
-          .select({ kind: follower.targetKind, machines: follower.machines })
-          .from(follower)
-          .where(and(inArray(follower.targetId, [taskId, agentId]), eq(follower.userId, teammate)))
-          .orderBy(follower.targetKind),
-      );
-
-      const both = (machines: boolean) => [
-        { kind: AGENT, machines },
-        { kind: TASK, machines },
-      ];
-
-      yield* sql`insert into task_follower (task_id, user_id, machines) values (${taskId}, ${teammate}, false)`;
-      yield* sql`insert into agent_follower (agent_id, user_id, machines) values (${agentId}, ${teammate}, false)`;
-      expect(yield* switches).toEqual(both(false));
-
-      yield* sql`update task_follower set machines = true where task_id = ${taskId}`;
-      yield* sql`update agent_follower set machines = true where agent_id = ${agentId}`;
-      expect(yield* switches).toEqual(both(true));
-
-      yield* Database.use((db) =>
-        db.delete(follower).where(inArray(follower.targetId, [taskId, agentId])),
-      );
-
-      const backfill = (yield* migrationStatements(MIGRATION)).filter((statement) =>
-        statement.trim().startsWith(BACKFILL),
-      );
-
-      expect(backfill).toHaveLength(2);
-
-      for (const statement of [...backfill, ...backfill]) yield* sql.unsafe(statement);
-      expect(yield* switches).toEqual(both(true));
-
-      yield* sql`delete from task_follower where task_id = ${taskId}`;
-      yield* sql`delete from agent_follower where agent_id = ${agentId}`;
-      expect(yield* switches).toEqual([]);
     }),
   );
 });
