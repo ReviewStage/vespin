@@ -167,11 +167,6 @@ public final class PillFieldModule: Module {
 
 private let defaultMaxLines = 6
 
-private let space: unichar = 0x20
-private let lineBreak: unichar = 0x0A
-
-private let takesTheSpace: Set<String> = [".", ",", ";", ":", "!", "?", ")", "]", "}", "\u{2026}", "'", "\u{2019}", "\u{201D}"]
-
 private let heightStep: CGFloat = 0.5
 
 private enum PillSpace {
@@ -902,7 +897,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private var quiet = false
 
-  private var laidSpace: Int?
+  private let spacing = ChipSpacing()
 
   private var bareHighlightRange: NSRange?
 
@@ -993,60 +988,37 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     redraw(runs, force: false)
   }
 
-  private func pickRange(over word: Word?) -> NSRange {
-    let string = textView.textStorage.string as NSString
-    let caret = textView.selectedRange
-    guard let word, !word.text.isEmpty else { return caret }
-    let length = (word.text as NSString).length
-    let read = NSRange(location: word.start, length: length)
-
-    if word.start >= 0, NSMaxRange(read) <= string.length, string.substring(with: read) == word.text {
-      return read
-    }
-
-    let lineStart = string.lineRange(for: NSRange(location: min(caret.location, string.length), length: 0)).location
-    let reach = min(NSMaxRange(caret) + length, string.length)
-    let found = string.range(of: word.text, options: .backwards, range: NSRange(location: lineStart, length: reach - lineStart))
-
-    return found.location == NSNotFound ? caret : found
-  }
-
   func insertPills(_ pills: [Pill], over word: Word?) {
     clearBareHighlight()
     let storage = textView.textStorage
-    let range = pickRange(over: word)
+    let range = textView.pickRange(over: word)
     guard editable, !pills.isEmpty, NSMaxRange(range) <= storage.length else { return }
     guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
       let end = textView.position(from: start, offset: range.length),
       let replaced = textView.textRange(from: start, to: end)
     else { return }
-    let string = storage.string as NSString
-    let next = NSMaxRange(range) < string.length ? string.character(at: NSMaxRange(range)) : nil
-    let spaced = next == space || next == lineBreak
-    let words = Array(repeating: "\u{FFFC} ", count: pills.count).joined()
-    let typed = spaced ? String(words.dropLast()) : words
 
-    textView.changeApartFromKeyboard {
-      quiet = true
-      if textView.markedTextRange != nil { textView.unmarkText() }
-      textView.replace(replaced, withText: typed)
-      for (index, pill) in pills.enumerated() {
-        let character = NSRange(location: range.location + index * 2, length: 1)
-        storage.setAttributes(baseAttributes(), range: character)
-        storage.addAttribute(.attachment, value: attachment(of: pill), range: character)
+    spacing.lay(pills.count, over: range, in: textView) { words, caret in
+      textView.changeApartFromKeyboard {
+        quiet = true
+        if textView.markedTextRange != nil { textView.unmarkText() }
+        textView.replace(replaced, withText: words)
+        for (index, pill) in pills.enumerated() {
+          let character = NSRange(location: range.location + index * 2, length: 1)
+          storage.setAttributes(baseAttributes(), range: character)
+          storage.addAttribute(.attachment, value: attachment(of: pill), range: character)
+        }
+        quiet = false
+        textView.selectedRange = NSRange(location: caret, length: 0)
       }
-      quiet = false
-      let after = range.location + (typed as NSString).length + (next == space ? 1 : 0)
-      textView.selectedRange = NSRange(location: after, length: 0)
+      textView.typingAttributes = baseAttributes()
+      changed()
     }
-    textView.typingAttributes = baseAttributes()
-    changed()
-    laidSpace = spaced ? nil : textView.selectedRange.location - 1
   }
 
   func rewriteWord(_ text: String, over word: Word?) {
     clearBareHighlight()
-    let range = pickRange(over: word)
+    let range = textView.pickRange(over: word)
     guard editable, NSMaxRange(range) <= textView.textStorage.length,
       let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
       let end = textView.position(from: start, offset: range.length),
@@ -1110,18 +1082,9 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-    if !quiet, typedAtLaidSpace(text, in: range) { return false }
+    if !quiet, spacing.takes(text, in: range, of: textView, rewrite: rewriteWord) { return false }
     keying = !quiet && (range.length > 0 || !text.isEmpty)
     keyTimed = false
-    return true
-  }
-
-  private func typedAtLaidSpace(_ text: String, in range: NSRange) -> Bool {
-    guard let at = laidSpace, range == NSRange(location: at + 1, length: 0), text == " " || takesTheSpace.contains(text),
-      (textView.textStorage.string as NSString).character(at: at) == space
-    else { return false }
-    laidSpace = nil
-    if text != " " { rewriteWord(text, over: Word(start: at, text: " ")) }
     return true
   }
 
@@ -1135,7 +1098,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
-    if let at = laidSpace, textView.selectedRange != NSRange(location: at + 1, length: 0) { laidSpace = nil }
+    spacing.caretMoved(in: textView)
     guard !quiet, !keying else { return }
     tell(textChanged: false)
   }
