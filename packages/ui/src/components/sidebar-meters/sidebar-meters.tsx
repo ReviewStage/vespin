@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { cn } from "../../cn.js";
+import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
 import {
   PROGRESS_SIZE,
   PROGRESS_WIDTH,
@@ -109,9 +110,13 @@ function Meter({ meter, room }: { meter: SidebarMeter; room: BarRoom }): React.J
           width={PROGRESS_WIDTH.FILL}
         />
       </span>
-      <span className={cn("min-w-0 truncate tabular-nums", room.words)}>
+      <ClippedLine
+        as={ONE_LINE_ELEMENT.SPAN}
+        end={ONE_LINE_END.FADE}
+        className={cn("min-w-0 tabular-nums", room.words)}
+      >
         {meter.words} <span className="text-muted-foreground">{meter.unit}</span>
-      </span>
+      </ClippedLine>
     </span>
   );
 }
