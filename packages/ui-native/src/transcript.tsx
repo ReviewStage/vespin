@@ -170,6 +170,7 @@ import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { Lifted, type Lifts, useArrivals } from "./transcript-arrivals.js";
 import { transcriptItemType } from "./transcript-item-type-model.js";
+import { CARD_GAP, type LandedEdges, landedEdges, lineOpens } from "./transcript-landed-model.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
   CALL_STANDING,
@@ -272,8 +273,6 @@ const GAP_WORDS = {
 const BODY_STEP = SPACE.S6;
 
 const CONTENT_EDGE = SPACE.S3;
-
-const CARD_GAP = SPACE_OFF_GRID.S7;
 
 const styles = StyleSheet.create({
   chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE_OFF_GRID.S2_5 },
@@ -2411,14 +2410,6 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
   );
 }
 
-function lineName(item: SaidItem): string | undefined {
-  return item.received ? item.sender : SENT_BY_YOU;
-}
-
-function lineOpens(item: SaidItem): boolean {
-  return lineName(item) !== undefined && !item.joinsAbove;
-}
-
 function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
   const { writers } = drawing;
   const bleed = item.card === undefined ? MESSAGE_BLEED : rowBleed(inset(0));
@@ -2447,7 +2438,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
 
   if (drawing.look === TRANSCRIPT_LOOK.BUBBLES) return <BubbleSaid item={item} drawing={drawing} />;
 
-  const name = lineName(item);
+  const name = item.received ? item.sender : SENT_BY_YOU;
   const opens = lineOpens(item);
   const subject = item.app === true && opens ? item.head : undefined;
   const userId = item.received ? item.by : undefined;
@@ -3279,7 +3270,13 @@ const TranscriptCell = memo(function TranscriptCell({
   return (
     <RecycledRow value={key}>
       {landed !== undefined && key === landed.key ? (
-        <LandedWash key={landed.serial} edges={landedEdges(item, drawing)}>
+        <LandedWash
+          key={landed.serial}
+          edges={landedEdges(item, {
+            channel: drawing.channel !== undefined,
+            bubbles: drawing.look === TRANSCRIPT_LOOK.BUBBLES,
+          })}
+        >
           {row}
         </LandedWash>
       ) : lift !== undefined ? (
@@ -3310,30 +3307,6 @@ function revealedIndex(items: readonly TranscriptItem[], reveal: TranscriptRevea
 const LANDED_MS = { HOLD: 1200, FADE: 460 } as const;
 
 const LANDED_ALPHA = "2e";
-
-type LandedEdges = { readonly top: number; readonly bottom: number };
-
-const ROW_EDGES: LandedEdges = { top: SPACE.S1, bottom: SPACE.S1 };
-
-function landedEdges(item: TranscriptItem, drawing: RowDrawing): LandedEdges {
-  if (item.kind !== TRANSCRIPT_ITEM.SAID) return ROW_EDGES;
-
-  const inChannel = item.channel !== undefined && drawing.channel !== undefined;
-
-  if (item.card !== undefined && !inChannel) {
-    return { top: CARD_GAP, bottom: SPACE.S1 };
-  }
-
-  const opens =
-    inChannel || drawing.look === TRANSCRIPT_LOOK.BUBBLES
-      ? !item.joinsAbove
-      : lineOpens(saidByManager(item, drawing.writers?.managerName));
-
-  return {
-    top: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
-    bottom: 0,
-  };
-}
 
 function LandedWash({
   edges,
