@@ -59,6 +59,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_SCOPE,
+  type ProviderKeyKind,
   type ProviderKeyRejection,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
@@ -82,6 +83,7 @@ import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_SCOPE_HEADING, SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
+  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -122,6 +124,7 @@ import {
   SettingsSection,
   SettingsSectionsSkeleton,
   Stack,
+  Switch,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_TYPE,
   TEXT_TONE,
@@ -134,6 +137,7 @@ import {
 } from "@repo/ui";
 import type { ConfirmSurroundings } from "@repo/ui/confirm-state";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
+import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -146,7 +150,7 @@ import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { type RowMove, useRowDrag } from "../desktop/use-row-drag.js";
-import { refusalCause, refusedShown } from "../failure-report.js";
+import { refusalCause, refusalShown, refusedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
@@ -167,6 +171,7 @@ import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
 import { ReadFailed } from "./marks.js";
 import { useStopAt } from "./plan-stop-at.js";
+import { rowWrite } from "./row-write.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
 
@@ -984,6 +989,36 @@ function PlanSteps({
   }
 }
 
+interface Pausing {
+  readonly mark: React.JSX.Element | undefined;
+  readonly error: ShownError | undefined;
+  readonly toggle: React.JSX.Element;
+}
+
+function usePausing(credential: ProviderKeySummary, kind: ProviderKeyKind, name: string): Pausing {
+  const turning = useMutation(actMutation(ACT_KIND.PROVIDER_KEY_FOR_AGENTS));
+  const workspaceId = useKeysWorkspace();
+  const active = credential.forAgents !== false;
+
+  const write = rowWrite(turning, {
+    ask: (forAgents: boolean) => ({
+      provider: credential.provider,
+      kind,
+      ...(credential.id === undefined ? undefined : { subscriptionId: credential.id }),
+      forAgents,
+      workspaceId,
+    }),
+    refused: (answer) => ("failure" in answer ? WORDS.PAUSE_FAILED : undefined),
+    drawn: ({ forAgents }) => forAgents,
+  });
+
+  return {
+    mark: active ? undefined : <Badge>{WORDS.PAUSED}</Badge>,
+    error: refusalShown(write.refusal, FAILURE_SURFACE.SETTING_WRITE),
+    toggle: <Switch checked={active} label={`Use ${name}`} onChange={write.run} />,
+  };
+}
+
 function renameIn(rename: InlineRename, onClose: () => void): void {
   onClose();
   rename.begin();
@@ -1017,6 +1052,7 @@ function PlanRow({
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
   const stop = useStopAt(plan);
+  const pausing = usePausing(plan, plan.kind, name);
   const now = Date.now();
   const reconnecting = open === STEPS.REPLACE && !standing(plan);
   const words = planLineWords(provider, stop.shown, now);
@@ -1081,6 +1117,8 @@ function PlanRow({
             onEnd={({ value }) => rename.end(value === name ? undefined : value)}
           />
         }
+        adornment={pausing.mark}
+        error={pausing.error}
         description={
           reconnecting ? undefined : (
             <>
@@ -1115,21 +1153,24 @@ function PlanRow({
           plan.sending === true
             ? undefined
             : () => (
-                <CredentialMenu
-                  thing={name}
-                  door={door}
-                  groups={[
-                    ...(own.length === 0 ? [] : [own]),
-                    [
-                      {
-                        label: WORDS.DISCONNECT,
-                        icon: <GLYPH.DISCONNECT />,
-                        danger: true,
-                        onSelect: removal.ask,
-                      },
-                    ],
-                  ]}
-                />
+                <>
+                  {pausing.toggle}
+                  <CredentialMenu
+                    thing={name}
+                    door={door}
+                    groups={[
+                      ...(own.length === 0 ? [] : [own]),
+                      [
+                        {
+                          label: WORDS.DISCONNECT,
+                          icon: <GLYPH.DISCONNECT />,
+                          danger: true,
+                          onSelect: removal.ask,
+                        },
+                      ],
+                    ]}
+                  />
+                </>
               )
         }
         below={
@@ -1186,6 +1227,7 @@ function KeyRow({
   const door = useRef<HTMLButtonElement | null>(null);
   const name = apiKeyName(apiKey);
   const words = keyLineWords(provider, apiKey, Date.now());
+  const pausing = usePausing(apiKey, PROVIDER_KEY_KIND.API_KEY, name);
   const named = apiKey.id !== undefined && apiKey.sending !== true;
   const rename = useInlineRename(apiKey.id, renames);
   const wasOpen = useRef(open);
@@ -1213,6 +1255,8 @@ function KeyRow({
             onEnd={({ value }) => rename.end(value === name ? undefined : value)}
           />
         }
+        adornment={pausing.mark}
+        error={pausing.error}
         description={
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
@@ -1222,26 +1266,29 @@ function KeyRow({
           apiKey.sending === true
             ? undefined
             : () => (
-                <CredentialMenu
-                  thing={name}
-                  door={door}
-                  groups={[
-                    [
-                      ...(named
-                        ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }]
-                        : []),
-                      { label: WORDS.REPLACE_KEY, onSelect: () => onOpen(STEPS.REPLACE) },
-                    ],
-                    [
-                      {
-                        label: WORDS.DELETE_KEY,
-                        icon: <GLYPH.DELETE />,
-                        danger: true,
-                        onSelect: removal.ask,
-                      },
-                    ],
-                  ]}
-                />
+                <>
+                  {pausing.toggle}
+                  <CredentialMenu
+                    thing={name}
+                    door={door}
+                    groups={[
+                      [
+                        ...(named
+                          ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }]
+                          : []),
+                        { label: WORDS.REPLACE_KEY, onSelect: () => onOpen(STEPS.REPLACE) },
+                      ],
+                      [
+                        {
+                          label: WORDS.DELETE_KEY,
+                          icon: <GLYPH.DELETE />,
+                          danger: true,
+                          onSelect: removal.ask,
+                        },
+                      ],
+                    ]}
+                  />
+                </>
               )
         }
         below={

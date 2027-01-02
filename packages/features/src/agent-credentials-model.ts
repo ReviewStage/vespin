@@ -162,6 +162,8 @@ export const CREDENTIAL_WORDS = {
   STOPS_AT: "Stops at",
   STOPPED_AT: "Stopped at",
   STOP_AT_FAILED: "Couldn't change where this plan stops. Try again.",
+  PAUSED: "Paused",
+  PAUSE_FAILED: "Couldn't pause or resume it. Try again.",
   USING_RESET: "Using reset",
   API_KEY: "API key",
   ADD_API_KEY: "Add API key",
