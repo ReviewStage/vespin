@@ -204,7 +204,7 @@ const beforeNamed = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 const titledByModel = (parent: ConversationTarget, workspaceId: string) =>
   Effect.map(listProviderKeyRows(parent.userId, workspaceId, PROVIDER_KEY_KIND.API_KEY), (rows) =>
-    rows.some((row) => row.baseUrl === null),
+    rows.some((row) => row.forAgents && row.baseUrl === null),
   );
 
 function titleAwaitedOf(

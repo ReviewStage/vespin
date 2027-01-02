@@ -289,10 +289,16 @@ const turnForAgents = (
   userId: string,
   forAgents: boolean,
   kind: string = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  subscriptionId?: string,
 ) =>
   request(userId, {
     method: "PATCH",
-    body: { provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, kind, forAgents },
+    body: {
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      kind,
+      forAgents,
+      ...(subscriptionId !== undefined && { subscriptionId }),
+    },
   });
 
 const SETUP_TOKEN = "sk-ant-oat01-test-setup-token-000000000000000000000000tokn";
@@ -467,6 +473,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
               statusAt: savedAt,
               id: kept?.id,
               position: 0,
+              forAgents: true,
             },
           ],
         });
@@ -1010,7 +1017,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a connected plan's default for coding agents is turned by its bearer's account alone and answered on its subscription; a plan the account does not hold, or an API key, changes nothing",
+    "a connected plan or API key is paused by its bearer's account alone and answered so; one the account does not hold changes nothing",
     () =>
       Effect.gen(function* () {
         const { owner, other, ask } = yield* openAccounts({ ring: KEK.ONE });
@@ -1029,14 +1036,31 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ),
         );
         const noPlan = keysOf(yield* ask(turnForAgents(other, false)));
-        const apiKey = yield* ask(turnForAgents(owner, false, PROVIDER_KEY_KIND.API_KEY));
+
+        const [ownersKey] = keysOf(
+          yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
+        ).keys;
+
+        assert.ok(ownersKey?.id !== undefined);
+        keysOf(yield* ask(turnForAgents(other, false, PROVIDER_KEY_KIND.API_KEY, ownersKey.id)));
+        const afterOther = keysOf(yield* ask(request(owner)));
+        const keyOff = keysOf(yield* ask(turnForAgents(owner, false, PROVIDER_KEY_KIND.API_KEY)));
 
         const token = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
         assert.deepEqual(defaults(off), [[token, false]]);
         assert.deepEqual(defaults(othersRead), [[token, true]], "another account's stands");
         assert.deepEqual(defaults(backOn), [[token, true]]);
         assert.deepEqual(noPlan, { keys: [] }, "a plan not held is turned nowhere");
-        assert.equal(apiKey.status, 400, "an API key carries no default");
+        assert.deepEqual(
+          afterOther.keys.map(({ forAgents }) => forAgents),
+          [true],
+          "another account naming the key pauses nothing",
+        );
+        assert.deepEqual(
+          keyOff.keys.map(({ forAgents }) => forAgents),
+          [false],
+        );
+        assert.deepEqual(defaults(keyOff), [[token, true]], "the plan beside the key stands");
       }),
   );
 

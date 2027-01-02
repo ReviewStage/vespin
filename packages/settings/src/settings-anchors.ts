@@ -86,6 +86,8 @@ export interface AnchoredSetting {
   readonly options?: readonly SettingOption[];
 }
 
+export const PLAN_USE = { ACTIVE: "active", PAUSED: "paused" } as const;
+
 export const ANCHORED_SETTING = {
   [SETTINGS_SEARCH_ROW.WORKSPACE_RENAME]: {
     label: NEW_WORKSPACE_WORDS.NAME,
@@ -123,8 +125,12 @@ export const ANCHORED_SETTING = {
   [SETTINGS_SEARCH_ROW.PLAN_USAGE]: {
     label: "Plan usage",
     page: SETTINGS_PAGE.AGENTS,
-    tier: SETTING_TIER.NEVER,
+    tier: SETTING_TIER.JUST_DO,
     anchor: SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
+    options: [
+      { value: PLAN_USE.ACTIVE, label: "Active" },
+      { value: PLAN_USE.PAUSED, label: "Paused" },
+    ],
   },
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES]: {
     label: "Cloud environment variables",

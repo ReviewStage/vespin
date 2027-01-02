@@ -59,9 +59,9 @@ import {
   apiKeyName,
   PLAN_NAME,
   PROVIDER_KEY_KIND,
-  PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
   type ProviderKeyKind,
+  type ProviderKeyProvider,
   planLimitResetsAt,
   planNamesOf,
   planRoomResetsAt,
@@ -201,6 +201,13 @@ function planOffers(row: ProviderKeyRow, model: string): boolean {
   );
 }
 
+const activeRows = (
+  provider: ProviderKeyProvider,
+  kind: ProviderKeyKind,
+  rows: AccountKeyRows,
+): readonly ProviderKeyRow[] =>
+  rows.filter((row) => row.forAgents && row.kind === kind && row.provider === provider);
+
 function keptPlans(
   userId: string,
   provider: ModelProvider,
@@ -212,7 +219,7 @@ function keptPlans(
   if (kind === undefined) return [];
 
   const owner = { userId, provider: SUBSCRIPTION_KIND_PROVIDER[kind], kind };
-  const ofPlan = rows.filter((row) => row.kind === kind && row.provider === owner.provider);
+  const ofPlan = activeRows(owner.provider, kind, rows);
 
   if (kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) return ofPlan;
 
@@ -254,9 +261,7 @@ const keepsApiKey = (
   rows: AccountKeyRows,
   environment: AccountKeyEnvironment | undefined,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> => {
-  if (rows.some((row) => row.kind === PROVIDER_KEY_KIND.API_KEY && row.provider === provider)) {
-    return Effect.succeed(true);
-  }
+  if (keysOf(provider, rows).length > 0) return Effect.succeed(true);
 
   if (environment === undefined) return Effect.succeed(false);
 
@@ -669,9 +674,7 @@ const isGateway = (row: ProviderKeyRow | undefined): boolean =>
   row !== undefined && row.baseUrl !== null;
 
 const keysOf = (provider: ModelProvider, rows: AccountKeyRows): readonly ProviderKeyRow[] =>
-  rows
-    .filter((row) => row.kind === PROVIDER_KEY_KIND.API_KEY && row.provider === provider)
-    .toSorted(byPlace);
+  activeRows(provider, PROVIDER_KEY_KIND.API_KEY, rows).toSorted(byPlace);
 
 function usableKeys(
   userId: string,
@@ -1059,8 +1062,10 @@ export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* 
   const rows =
     kind === undefined
       ? []
-      : (yield* listProviderKeyRows(userId, workspaceId, kind)).filter(
-          (each) => each.provider === SUBSCRIPTION_KIND_PROVIDER[kind],
+      : activeRows(
+          SUBSCRIPTION_KIND_PROVIDER[kind],
+          kind,
+          yield* listProviderKeyRows(userId, workspaceId, kind),
         );
 
   const row =
@@ -1361,10 +1366,7 @@ export const accountFastOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<AccountFastOffer, StoreFailure, DatabaseServices> {
   const rows = yield* keyRowsOf(userId, workspaceId, read);
 
-  const anthropic = rows.find(
-    (row) =>
-      row.kind === PROVIDER_KEY_KIND.API_KEY && row.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC,
-  )?.fastAccess;
+  const anthropic = keysOf(MODEL_PROVIDER.ANTHROPIC, rows)[0]?.fastAccess;
 
   return { anthropic: anthropic ?? undefined };
 });
