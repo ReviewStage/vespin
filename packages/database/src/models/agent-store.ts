@@ -2086,10 +2086,6 @@ const PULL_REQUESTS_OF_AGENT = sql<
   readonly AgentPullRequest[]
 >`(select coalesce(jsonb_agg(${LISTED_PULL_REQUEST} ${PULL_REQUESTS_NEWEST_FIRST}), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
 
-export const PULL_REQUEST_ARRAY_OF_AGENT = sql<
-  readonly AgentPullRequest[]
->`array(select ${LISTED_PULL_REQUEST} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} ${PULL_REQUESTS_NEWEST_FIRST})`;
-
 export function pullRequestOfBranch(
   agentId: SQLWrapper,
   repository: SQLWrapper,
