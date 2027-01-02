@@ -88,7 +88,7 @@ const opened = Effect.fnUntraced(function* (
         open: async (file) => {
           const database = await accountDriver.open(file);
 
-          return keepsChatInTables ? database : { ...database, chat: undefined };
+          return keepsChatInTables ? database : { ...database, tables: undefined };
         },
       },
     }),
@@ -586,7 +586,9 @@ const CHAT_TABLES =
 
 const WHOLE_TABLES = ["manager_threads", "turns"].map((table) => `SELECT payload FROM ${table}`);
 
-const isSlow = (step: string) => step.includes("SCAN") || step.includes("USE TEMP B-TREE");
+const isSlow = (step: string) =>
+  (step.includes("SCAN") && !step.startsWith("SCAN json_each ")) ||
+  step.includes("USE TEMP B-TREE");
 
 it.live("only a whole table's read scans, and none sorts", () =>
   Effect.gen(function* () {

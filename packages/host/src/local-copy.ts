@@ -12,16 +12,16 @@ import type {
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope } from "effect";
 import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
-import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
-import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import { keptInMemoryCounted, keptOpenedCounted, keptOpenFailureOf } from "./kept-openings.js";
 import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
+  type InboxThreadsPage,
   KEPT_KINDS,
   type KeptCollections,
   type KeptKinds,
   type KeptStoreSize,
-  keepsKind,
+  keepsInboxWords,
   type LocalDatabaseFailed,
 } from "./local-database.js";
 import type { LocalDrafts, LocalQueueReadFailed, LocalQueues } from "./local-queues.js";
@@ -59,15 +59,10 @@ export const KEEPS_INBOX = {
 
 export type KeepsInbox = (typeof KEEPS_INBOX)[keyof typeof KEEPS_INBOX];
 
-const INBOX_KINDS = [INBOX_THREAD, INBOX_MESSAGE];
-
 export function keepsInboxOf(kept: KeptKinds | undefined): KeepsInbox {
   if (kept === KEPT_KINDS.EVERY) return KEEPS_INBOX.ALWAYS;
 
-  return kept !== undefined &&
-    INBOX_KINDS.every((kind) => kind.stored !== undefined && keepsKind(kept, kind.stored))
-    ? KEEPS_INBOX.ONCE_OPENED
-    : KEEPS_INBOX.NEVER;
+  return kept !== undefined && keepsInboxWords(kept) ? KEEPS_INBOX.ONCE_OPENED : KEEPS_INBOX.NEVER;
 }
 
 export function inboxKeepingOf(keeps: KeepsInbox, opened: boolean): InboxKeeping {
@@ -102,6 +97,7 @@ interface Opened {
   readonly held: HeldKeptStore | undefined;
   readonly collections: CollectionsStore | undefined;
   readonly words: KeptWords;
+  readonly inboxThreads?: InboxThreadsPage | undefined;
   readonly settled: Effect.Effect<void>;
   readonly unparked: Effect.Effect<void>;
   readonly scope: Scope.Closeable;
@@ -120,7 +116,7 @@ const keptOpened = (
   scope: Scope.Scope,
   drawn: Effect.Effect<void>,
   sized: (size: KeptStoreSize) => Effect.Effect<void>,
-  settle: (keep: Pick<Opened, "collections" | "unparked">, words: KeptWords) => void,
+  settle: (keep: Pick<Opened, "collections" | "unparked" | "words" | "inboxThreads">) => void,
 ) =>
   Effect.gen(function* () {
     const kept = yield* Effect.result(collections.pipe(Scope.provide(scope)));
@@ -160,18 +156,17 @@ const keptOpened = (
       scope,
     );
 
-    settle(
-      {
-        collections: {
-          keep: keep.keep,
-          rowsNow: keep.rowsNow,
-          scope,
-          heldRows: keep.heldRows,
-        },
-        unparked: keep.unparked ?? Effect.void,
+    settle({
+      collections: {
+        keep: keep.keep,
+        rowsNow: keep.rowsNow,
+        scope,
+        heldRows: keep.heldRows,
       },
-      keep.words,
-    );
+      unparked: keep.unparked ?? Effect.void,
+      words: keep.words,
+      inboxThreads: keep.inboxThreads,
+    });
   });
 
 export const queuedWritesKept = (
@@ -323,8 +318,9 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
         opened = standing;
 
         yield* Effect.forkIn(
-          keptOpened(store.success.collections, scope, drawn, sized, (keep, words) => {
-            wordsOpened(words);
+          keptOpened(store.success.collections, scope, drawn, sized, (keep) => {
+            wordsOpened(keep.words);
+            keep.words.movedWithRows?.(words.moved);
 
             if (opened === standing) opened = { ...standing, ...keep };
           }).pipe(
@@ -383,6 +379,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     keepsInbox,
     keepsOnDisk,
     words,
+    inboxThreads: () => opened?.inboxThreads,
     held,
     drafts,
   };

@@ -1,5 +1,6 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { KeepCollection, RowsNow, StoredKind } from "@repo/sync";
+import type { ViewportCursor, ViewportResult } from "@repo/sync/store-contract";
 import { Context, Data, Effect, Option, Path, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import {
@@ -12,8 +13,8 @@ import {
 } from "./account-queues.js";
 import type { AccountSql } from "./account-sql.js";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
-import { INBOX_THREAD } from "./inbox-collections.js";
-import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { DEVICE_STORED } from "./device-stored.js";
+import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { Parking } from "./kept-parking.js";
 import { keptRowsNow } from "./kept-rows-now.js";
 import {
@@ -111,19 +112,26 @@ export interface LocalDatabaseConnection {
   readonly close: () => void;
 }
 
+export type InboxThreadsPage = (
+  after: ViewportCursor | undefined,
+  limit: number,
+) => Promise<ViewportResult<PlacedInboxRow>>;
+
 export interface KeptInTables {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly rowsNow: RowsNow;
+  readonly words: KeptWords;
+  readonly inboxThreads: InboxThreadsPage;
 }
 
-type OpenChatTables = (
+type OpenTables = (
   collectionsFile: string | undefined,
   uncarried: (cause: unknown) => Promise<void>,
 ) => Promise<KeptInTables>;
 
 export interface AccountDatabase {
   readonly sql: AccountSql;
-  readonly chat?: OpenChatTables | undefined;
+  readonly tables?: OpenTables | undefined;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
   readonly parking?: Parking | undefined;
   readonly close: () => Promise<void>;
@@ -162,14 +170,14 @@ export interface KeptCollectionsDriver {
   readonly heldRows?: number | undefined;
 }
 
-export const keepsKind = (kept: KeptKinds, stored: StoredKind) =>
+const keepsKind = (kept: KeptKinds, stored: StoredKind) =>
   kept === KEPT_KINDS.EVERY || kept.has(stored.name);
 
 export const keepsNoKind = (kept: KeptKinds) => kept !== KEPT_KINDS.EVERY && kept.size === 0;
 
 export const keepsInboxWords = (kept: KeptKinds) =>
-  [INBOX_THREAD.stored, INBOX_MESSAGE.stored].every(
-    (stored) => stored !== undefined && keepsKind(kept, stored),
+  [DEVICE_STORED.INBOX_THREAD, DEVICE_STORED.INBOX_MESSAGE].every((stored) =>
+    keepsKind(kept, stored),
   );
 
 export interface AccountDatabaseDriver {
@@ -196,6 +204,7 @@ export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly rowsNow?: RowsNow | undefined;
   readonly words: KeptWords;
+  readonly inboxThreads?: InboxThreadsPage | undefined;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
   readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
   readonly heldRows?: number | undefined;
@@ -555,6 +564,8 @@ export function keptBesideTables(kept: KeptCollections, tables: KeptInTables): K
       tables.keep(stored) === undefined
         ? kept.rowsNow?.(stored, window)
         : tables.rowsNow(stored, window),
+    words: tables.words,
+    inboxThreads: tables.inboxThreads,
   };
 }
 

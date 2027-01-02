@@ -361,7 +361,7 @@ export interface AccountStoreOpened {
   readonly held: HeldKeptStore;
   readonly words: () => Promise<KeptWords>;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
-  readonly chat: ((collectionsFile?: string) => Promise<KeptInTables>) | undefined;
+  readonly tables: ((collectionsFile?: string) => Promise<KeptInTables>) | undefined;
   readonly parking: Parking | undefined;
 }
 
@@ -410,7 +410,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       return yield* ready(salvaged);
     });
 
-  const { sql, collections, chat, parking } = yield* ready(undefined).pipe(
+  const { sql, collections, tables, parking } = yield* ready(undefined).pipe(
     Effect.catch((cause) => (isDamage(cause) ? recovered(cause) : Effect.fail(cause))),
     Effect.mapError((cause) => new LocalDatabaseFailed({ accountId, cause })),
   );
@@ -443,27 +443,27 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
 
       return collections();
     },
-    chat:
-      chat === undefined
+    tables:
+      tables === undefined
         ? undefined
-        : async (file) => {
-            if (file === undefined) await collectionsCopied();
+        : async (collectionsFile) => {
+            if (collectionsFile === undefined) await collectionsCopied();
 
-            return chat(file, uncarried);
+            return tables(collectionsFile, uncarried);
           },
     parking,
   };
 });
 
-export const chatTablesOpened = (
-  chat: AccountStoreOpened["chat"],
+export const accountTablesOpened = (
+  tables: AccountStoreOpened["tables"],
   accountId: string,
   collectionsFile?: string,
 ): Effect.Effect<KeptInTables | undefined, LocalDatabaseFailed> =>
-  chat === undefined
+  tables === undefined
     ? Effect.undefined
     : Effect.tryPromise({
-        try: () => chat(collectionsFile),
+        try: () => tables(collectionsFile),
         catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
       });
 
@@ -471,13 +471,14 @@ export const accountCollections = Effect.fnUntraced(function* (
   {
     words,
     collections,
-    chat,
-  }: Pick<AccountStoreOpened, "words" | "collections"> & Partial<Pick<AccountStoreOpened, "chat">>,
+    tables: openTables,
+  }: Pick<AccountStoreOpened, "words" | "collections"> &
+    Partial<Pick<AccountStoreOpened, "tables">>,
   driver: Pick<KeptCollectionsDriver, "kept" | "heldRows"> | undefined,
   accountId: string,
 ) {
   if (driver === undefined || keepsNoKind(driver.kept)) return undefined;
-  const tables = yield* chatTablesOpened(chat, accountId);
+  const tables = yield* accountTablesOpened(openTables, accountId);
 
   const kept = yield* keptCollectionsAt(
     { open: collections, kept: driver.kept, heldRows: driver.heldRows },
@@ -485,7 +486,9 @@ export const accountCollections = Effect.fnUntraced(function* (
     accountId,
   );
 
-  const keptHere = tables === undefined ? kept : keptBesideTables(kept, tables);
+  const keptHere = keepsInboxWords(driver.kept)
+    ? { ...kept, words: keptWordsOnceOpen(words) }
+    : kept;
 
-  return keepsInboxWords(driver.kept) ? { ...keptHere, words: keptWordsOnceOpen(words) } : keptHere;
+  return tables === undefined ? keptHere : keptBesideTables(keptHere, tables);
 });

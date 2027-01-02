@@ -267,7 +267,7 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
       task("a", 1, "{}"),
       message("m1", "ship the build", 1),
       cursor("taskList.plans", "tasks"),
-      cursor("inbox.messages", "inbox_messages"),
+      cursor("inbox", "inbox_threads"),
       {
         sql: "INSERT INTO outbox (name, idempotency_key, input, trace_parent, baggage) VALUES ('send', 'k1', '{}', 'trace', 'bag')",
       },
@@ -300,14 +300,14 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
     const whole = {
       tasks: 1,
       messages: 1,
-      cursors: "inbox.messages,taskList.plans",
+      cursors: "inbox,taskList.plans",
       outbox: "tracebag",
       drafts: 1,
     };
 
     expect(yield* counts).toEqual(whole);
     bumped("tasks");
-    expect(yield* counts).toEqual({ ...whole, tasks: 0, cursors: "inbox.messages" });
+    expect(yield* counts).toEqual({ ...whole, tasks: 0, cursors: "inbox" });
     bumped("inbox_messages");
     expect(yield* counts).toEqual({ ...whole, tasks: 0, messages: 0, cursors: null });
   }),
@@ -534,10 +534,13 @@ const storeQueries = Effect.gen(function* () {
   return ran;
 });
 
+const LISTED_KEYS = /^SCAN json_each VIRTUAL TABLE INDEX \d+:$/;
+
 const MATCHED_BY_WORDS = /^SCAN inbox_messages_fts VIRTUAL TABLE INDEX \d+:M\d+$/;
 
 const isSlow = (step: string) =>
-  (step.includes("SCAN") && !MATCHED_BY_WORDS.test(step)) || step.includes("USE TEMP B-TREE");
+  (step.includes("SCAN") && !MATCHED_BY_WORDS.test(step) && !LISTED_KEYS.test(step)) ||
+  step.includes("USE TEMP B-TREE");
 
 describe("query plans", () => {
   const plansOf = (read: SyncedTables["read"]) =>

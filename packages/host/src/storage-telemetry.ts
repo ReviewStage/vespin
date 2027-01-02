@@ -88,6 +88,7 @@ export const SQLITE_MIGRATION_NAME = {
   TABLES: "tables",
   SYNCED_TABLES: "synced_tables",
   CHAT_CARRIED: "chat_carried",
+  INBOX_CARRIED: "inbox_carried",
 } as const;
 
 export type SqliteMigrationName =

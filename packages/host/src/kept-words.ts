@@ -1,6 +1,6 @@
 import { inboxMessageWords } from "@repo/features/inbox-list-model";
 import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { Array as Arr, Effect, Latch } from "effect";
 import { type AccountSql, accountSqlOver, inOneTurn } from "./account-sql.js";
 import { KeptStoreClosed, type Parked, type Parking, parked } from "./kept-parking.js";
@@ -34,6 +34,7 @@ export interface KeptWords {
   readonly threadsSaying: (
     tokens: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly string[]>>;
+  readonly movedWithRows?: ((listener: () => void) => () => void) | undefined;
 }
 
 interface OpenWords {
@@ -43,15 +44,20 @@ interface OpenWords {
 
 export interface HeardWords extends KeptWords {
   readonly heard: (listener: () => void) => () => void;
+  readonly moved: () => void;
 }
 
 const NONE_SAYING: ReadonlyMap<string, readonly string[]> = new Map();
+
+export function messageSaid(message: InboxMessage): string {
+  return inboxMessageWords(message).join("\n").toLowerCase();
+}
 
 export function messageWordsOf(item: InboxItem): readonly MessageWords[] {
   return (item.thread ?? []).map((message) => ({
     messageId: message.id,
     threadId: item.id,
-    words: inboxMessageWords(message).join("\n").toLowerCase(),
+    words: messageSaid(message),
   }));
 }
 
@@ -165,10 +171,11 @@ export function wordsOnFirstUse(opening: () => Promise<KeptWordsDatabase>): Word
 export function heardWords(now: () => KeptWords): HeardWords {
   const listeners = new Set<() => void>();
 
-  const told = (write: Promise<void>) =>
-    write.finally(() => {
-      for (const listener of listeners) listener();
-    });
+  const moved = () => {
+    for (const listener of listeners) listener();
+  };
+
+  const told = (write: Promise<void>) => write.finally(moved);
 
   return {
     replaced: (rows) => told(now().replaced(rows)),
@@ -181,6 +188,7 @@ export function heardWords(now: () => KeptWords): HeardWords {
         listeners.delete(listener);
       };
     },
+    moved,
   };
 }
 

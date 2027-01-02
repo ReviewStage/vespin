@@ -1407,7 +1407,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       acts,
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
-      inboxRows: inboxRowsSource(pool, keptWords),
+      inboxRows: inboxRowsSource(pool, keptWords, () => local?.inboxThreads()),
       liveReads,
       ...(kernel.runMode.requiresAccount
         ? undefined
