@@ -4,7 +4,6 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -12,9 +11,11 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { PLAN_LIMITS_LINK, type SettingsLink } from "@repo/settings/settings-views";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { OpenSettingsProvider } from "../open-settings.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { signedInAs, stateWith } from "../testing/app-state.js";
@@ -71,7 +72,10 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function drawn(props: Partial<ComponentProps<typeof UsageHoldDock>>) {
+function drawn(
+  props: Partial<ComponentProps<typeof UsageHoldDock>>,
+  openSettings: (link: SettingsLink) => void = () => undefined,
+) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   roots.push(root);
@@ -79,15 +83,18 @@ function drawn(props: Partial<ComponentProps<typeof UsageHoldDock>>) {
     root.render(
       withQueryClient(
         inShownWorkspace(
-          createElement(UsageHoldDock, {
-            hold: { resetsAt: RESETS_AT, onCap: true },
-            own: true,
-            harness: RUNNER_HARNESS.CLAUDE_CODE,
-            subscriptionId: PAYING_PLAN,
-            onSwitchModel: () => undefined,
-            onOpenPlans: () => undefined,
-            ...props,
-          }),
+          createElement(
+            OpenSettingsProvider,
+            { value: openSettings },
+            createElement(UsageHoldDock, {
+              hold: { resetsAt: RESETS_AT, onCap: true },
+              own: true,
+              harness: RUNNER_HARNESS.CLAUDE_CODE,
+              subscriptionId: PAYING_PLAN,
+              onSwitchModel: () => undefined,
+              ...props,
+            }),
+          ),
         ),
       ),
     ),
@@ -102,20 +109,17 @@ function drawn(props: Partial<ComponentProps<typeof UsageHoldDock>>) {
 }
 
 test("an agent at the member's own cap says the paying plan's percent and when it resets, and offers the cap and the model", () => {
-  const opened: (ModelProvider | "models" | undefined)[] = [];
+  const opened: (SettingsLink | "models")[] = [];
 
-  const dock = drawn({
-    onOpenPlans: (provider) => opened.push(provider),
-    onSwitchModel: () => opened.push("models"),
-  });
+  const dock = drawn({ onSwitchModel: () => opened.push("models") }, (link) => opened.push(link));
 
   expect(dock.words).toContain("Claude at 80% cap. Resets ");
   expect(dock.actions).toEqual(["Adjust cap", "Switch model"]);
 
   dock.press("Adjust cap");
-  expect(opened).toEqual([MODEL_PROVIDER.ANTHROPIC]);
+  expect(opened).toEqual([PLAN_LIMITS_LINK]);
   dock.press("Switch model");
-  expect(opened).toEqual([MODEL_PROVIDER.ANTHROPIC, "models"]);
+  expect(opened).toEqual([PLAN_LIMITS_LINK, "models"]);
 });
 
 test("a provider's limit and a teammate's cap offer no cap to adjust", () => {
@@ -130,6 +134,7 @@ test("a provider's limit and a teammate's cap offer no cap to adjust", () => {
   const teammates = drawn({ own: false });
   expect(teammates.words).toContain("Claude at usage cap. Resets ");
   expect(teammates.actions).toEqual(["Switch model"]);
+  expect(drawn({ readOnly: true }).actions).toEqual(["Switch model"]);
 });
 
 test("a cap raised past the plan's usage is not named as the one holding the agent", () => {

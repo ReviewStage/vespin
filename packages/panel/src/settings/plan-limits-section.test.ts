@@ -23,11 +23,23 @@ const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 
 const HOUR_MS = 60 * 60 * 1000;
 
+const ROW_HEIGHT = 20;
+
+function requireElement<Element extends HTMLElement>(
+  found: Element | null | undefined,
+  label: string,
+): Element {
+  if (found === null || found === undefined) throw new Error(`Expected ${label}`);
+
+  return found;
+}
+
 const roots: Root[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 });
 
 const metered = (id: string, more: Partial<SubscriptionKeySummary>): SubscriptionKeySummary => ({
@@ -139,6 +151,139 @@ test("Remaining turns the meter and its cap's mark over, and both choices are sa
     { field: "usageDisplayMode", value: USAGE_DISPLAY_MODE.REMAINING },
     { field: "usageInSidebar", value: false },
   ]);
+});
+
+test("a Codex plan takes a usage cap from its menu, and Enter saves the one typed", async () => {
+  const { container, sent } = await drawPlans([
+    metered("codex-plan", {
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      hint: "dana@example.com",
+    }),
+  ]);
+
+  const more = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Codex plan actions"]'),
+      "the Codex plan's menu",
+    ),
+  );
+
+  act(() => more.click());
+
+  const cap = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+        (each) => each.textContent === "Usage cap…",
+      ),
+      "Usage cap…",
+    ),
+  );
+
+  act(() => cap.click());
+
+  const toggle = await vi.waitFor(() =>
+    requireElement(
+      document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]'),
+      "Cap this plan",
+    ),
+  );
+
+  act(() => toggle.click());
+
+  const stopAt = await vi.waitFor(() =>
+    requireElement(document.querySelector<HTMLInputElement>('[role="spinbutton"]'), "Stop at"),
+  );
+
+  act(() => {
+    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+  });
+  expect(stopAt.value).toBe("90");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stopAt, "63");
+    stopAt.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  act(() => stopAt.form?.requestSubmit());
+
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
+      payload: { subscriptionId: "codex-plan", stopAtPercent: 63, workspaceId: SHOWN_WORKSPACE },
+    }),
+  );
+});
+
+test("a plan at its cap says when it is back, and a Gemini plan offers no cap", async () => {
+  const { container } = await drawPlans([
+    metered("team", {
+      label: "Team",
+      stopAtPercent: 80,
+      usageWindows: [{ usedPercent: 86, windowMins: 300, resetsAt: Date.now() + HOUR_MS }],
+    }),
+    metered("gemini", {
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+    }),
+  ]);
+
+  expect(container.textContent).toContain("Stopped at 80%, back at");
+  expect(
+    [...container.querySelectorAll('button[aria-label$=" actions"]')].map((each) =>
+      each.getAttribute("aria-label"),
+    ),
+  ).toEqual(["Team actions"]);
+});
+
+test("a provider dragged by its grip carries all its plans and saves the order apart from billing", async () => {
+  const { container, sent } = await drawPlans([
+    metered("one", { label: "One" }),
+    metered("two", { label: "Two", position: 1 }),
+    metered("codex", {
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      email: "dana@example.com",
+    }),
+  ]);
+
+  const names = () =>
+    [...container.querySelectorAll("ol > li")].map((item) =>
+      [...item.querySelectorAll(".ui-settings-row-label")].map((label) => label.textContent),
+    );
+
+  expect(names()).toEqual([["One", "Two"], ["dana@example.com"]]);
+  HTMLElement.prototype.setPointerCapture = () => undefined;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const at = this.tagName === "LI" ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+
+    return new DOMRect(0, at * ROW_HEIGHT, 100, ROW_HEIGHT);
+  });
+
+  const pointer = (type: string, clientY: number) =>
+    new MouseEvent(type, { bubbles: true, button: 0, clientX: 5, clientY });
+
+  await act(async () => {
+    container
+      .querySelector("[data-settings-order-handle]")
+      ?.dispatchEvent(pointer("pointerdown", 5));
+    window.dispatchEvent(pointer("pointermove", ROW_HEIGHT + 5));
+    window.dispatchEvent(pointer("pointerup", ROW_HEIGHT + 5));
+  });
+  await settle();
+
+  expect(names()).toEqual([["dana@example.com"], ["One", "Two"]]);
+  expect(writes(sent)).toEqual([
+    {
+      field: "usageProviderOrder",
+      value: JSON.stringify(["openai", "anthropic", "google", "cursor"]),
+    },
+  ]);
+  expect(sent.map(({ kind }) => kind)).not.toContain(ACT_KIND.SUBSCRIPTIONS_REORDER);
 });
 
 test("no connected plan says so and keeps the display choices", async () => {

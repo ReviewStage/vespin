@@ -3562,7 +3562,7 @@ function AgentTabView({
             onSwitchModel={
               boxOpen && box.model !== undefined ? () => setModelAsked((was) => was + 1) : undefined
             }
-            onOpenPlans={readOnly ? undefined : onOpenApiKeys}
+            readOnly={readOnly}
           />
         )}
         {readOnly ? null : (

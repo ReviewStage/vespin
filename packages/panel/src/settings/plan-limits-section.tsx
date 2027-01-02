@@ -1,13 +1,29 @@
-import { CREDENTIAL_WORDS, type PlanProvider } from "@repo/features/agent-credentials-model";
-import type { PlanUsageRow } from "@repo/features/plan-usage-model";
+import {
+  CREDENTIAL_WORDS,
+  type PlanProvider,
+  planLineWords,
+  planStanding,
+} from "@repo/features/agent-credentials-model";
+import { type PlanUsageRow, planUsageMeters } from "@repo/features/plan-usage-model";
+import { type SubscriptionKeySummary, stopsAtUsage } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type UsageDisplayMode, usageDisplay } from "@repo/features/usage-display";
+import {
+  type UsageDisplay,
+  type UsageDisplayMode,
+  usageDisplay,
+} from "@repo/features/usage-display";
 import { loadingWords } from "@repo/features/words";
+import type { AppSending } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
+import { SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
+  SETTINGS_ORDER_HANDLE,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
+  SETTINGS_ROW_REACH,
   SettingsLine,
+  SettingsOrderedRows,
   SettingsRow,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
@@ -18,6 +34,7 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { APP_SETTING_ID } from "@repo/wire/app-settings";
+import { useRef } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { refusalShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
@@ -27,13 +44,17 @@ import {
   RefreshUsage,
   USAGE_MODE_OPTIONS,
   USAGE_WORDS,
-  type UsagePlan,
+  type UsageProvider,
   usageProviders,
   useFirstUsageRead,
+  useUsageProviderDrag,
 } from "../usage-plans.js";
 import { useUsagePreferences } from "../usage-preferences.js";
 import { ChoiceRow } from "./choice-row.js";
+import { CredentialMenu } from "./credential-menu.js";
+import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
 import { ReadFailed } from "./marks.js";
+import { useStopAt } from "./plan-stop-at.js";
 import { useSettingRowWrite } from "./row-write.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
@@ -46,36 +67,83 @@ const PLAN_ROW_SKELETON: SettingsRowSkeletonLayout = {
 
 function PlanLimitsRow({
   provider,
-  shown,
+  plan,
+  name,
   alignWith,
 }: {
   provider: PlanProvider;
-  shown: UsagePlan;
+  plan: AppSending<SubscriptionKeySummary>;
+  name: string;
   alignWith: readonly PlanUsageRow[];
 }): React.JSX.Element {
-  const { plan, name, problem, rows, updated } = shown;
-  const reading = useFirstUsageRead(plan, usePreferencesWorkspace());
+  const now = useMinute();
+  const stop = useStopAt(plan);
+  const door = useRef<HTMLButtonElement | null>(null);
+  const reading = useFirstUsageRead(plan, useKeysWorkspace());
+  const words = planLineWords(provider, stop.shown, now);
+  const meters = planStanding(plan) ? planUsageMeters(stop.shown, now) : undefined;
+  const takesStopAt = stopsAtUsage(plan.kind);
 
   return (
-    <SettingsRow
-      leading={
-        <SettingsRowMark>
-          <HarnessMark provider={provider} />
-        </SettingsRowMark>
-      }
-      label={<ReplayPrivate>{name}</ReplayPrivate>}
-      description={
-        <>
-          {problem === undefined ? null : <SettingsRowStateLine>{problem}</SettingsRowStateLine>}
-          {rows.length > 0 ? (
-            <SettingsRowUsage rows={rows} heard={updated} alignWith={alignWith} />
-          ) : reading ? (
-            <SettingsRowUsageSkeleton alignWith={alignWith} />
-          ) : problem === undefined ? (
-            USAGE_WORDS.NO_USAGE
-          ) : null}
-        </>
-      }
+    <>
+      <SettingsRow
+        leading={
+          <SettingsRowMark>
+            <HarnessMark provider={provider} />
+          </SettingsRowMark>
+        }
+        label={<ReplayPrivate>{name}</ReplayPrivate>}
+        description={
+          <>
+            {words === undefined ? null : <SettingsRowStateLine>{words}</SettingsRowStateLine>}
+            {meters !== undefined ? (
+              <SettingsRowUsage rows={meters.rows} heard={meters.updated} alignWith={alignWith} />
+            ) : reading ? (
+              <SettingsRowUsageSkeleton alignWith={alignWith} />
+            ) : words === undefined ? (
+              USAGE_WORDS.NO_USAGE
+            ) : null}
+          </>
+        }
+        controls={SETTINGS_ROW_CONTROLS.BESIDE}
+        reach={takesStopAt ? SETTINGS_ROW_REACH.MENU : SETTINGS_ROW_REACH.NONE}
+        end={
+          takesStopAt && plan.sending !== true
+            ? () => <CredentialMenu thing={name} door={door} groups={[[stop.entry]]} />
+            : undefined
+        }
+      />
+      {takesStopAt ? stop.dialog : null}
+    </>
+  );
+}
+
+function ProviderRows({
+  providers,
+  display,
+}: {
+  providers: readonly UsageProvider[];
+  display: UsageDisplay;
+}): React.JSX.Element {
+  const drag = useUsageProviderDrag(providers, display, SETTINGS_ORDER_HANDLE);
+  const alignWith = providers.flatMap(({ plans }) => plans.flatMap(({ rows }) => rows));
+
+  return (
+    <SettingsOrderedRows
+      label={SETTINGS_SECTIONS[SECTION.PLAN_LIMITS].head}
+      onPointerDown={drag}
+      rows={providers.map(({ provider, plans }) => ({
+        key: provider,
+        row: plans.map(({ plan, name }) => (
+          <PlanLimitsRow
+            key={plan.id}
+            provider={provider}
+            plan={plan}
+            name={name}
+            alignWith={alignWith}
+          />
+        )),
+      }))}
     />
   );
 }
@@ -121,13 +189,13 @@ function DisplayRows({
 }
 
 export function PlanLimitsSection(): React.JSX.Element {
-  const { held, retry } = useProviderKeys(usePreferencesWorkspace());
+  const workspaceId = usePreferencesWorkspace();
+  const { held, retry } = useProviderKeys(workspaceId);
   const stored = useUsagePreferences();
   const now = useMinute();
   const answer = heldValue(held);
   const display = usageDisplay(answer ?? { subscriptions: [] }, stored, now);
   const providers = answer === undefined ? [] : usageProviders(answer, display, now);
-  const alignWith = providers.flatMap(({ plans }) => plans.flatMap(({ rows }) => rows));
   usePlanUsageReread(true);
 
   return (
@@ -135,17 +203,10 @@ export function PlanLimitsSection(): React.JSX.Element {
       {...settingsSectionHead(SECTION.PLAN_LIMITS)}
       action={<RefreshUsage plans={answer?.subscriptions ?? []} />}
     >
-      {providers.length > 0 ? (
-        providers.flatMap(({ provider, plans }) =>
-          plans.map((shown) => (
-            <PlanLimitsRow
-              key={shown.plan.id}
-              provider={provider}
-              shown={shown}
-              alignWith={alignWith}
-            />
-          )),
-        )
+      {providers.length > 0 && workspaceId !== undefined ? (
+        <KeysWorkspaceProvider value={workspaceId}>
+          <ProviderRows providers={providers} display={display} />
+        </KeysWorkspaceProvider>
       ) : answer !== undefined ? (
         <SettingsLine>{USAGE_WORDS.NO_PLANS}</SettingsLine>
       ) : held.standing === HELD_STANDING.NEVER_FAILED ? (

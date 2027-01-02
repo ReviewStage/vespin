@@ -4,12 +4,7 @@ import {
   type PlanProvider,
 } from "@repo/features/agent-credentials-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  type UsageDisplay,
-  usageDisplay,
-  usagePinToggled,
-  usageProviderMoved,
-} from "@repo/features/usage-display";
+import { type UsageDisplay, usageDisplay, usagePinToggled } from "@repo/features/usage-display";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -51,9 +46,9 @@ import {
   type UsagePlan,
   type UsageProvider,
   usageProviders,
+  useUsageProviderDrag,
 } from "../usage-plans.js";
 import { useUsagePreferences } from "../usage-preferences.js";
-import { useRowDrag } from "./use-row-drag.js";
 
 function UsageOptions({ display }: { display: UsageDisplay }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -179,22 +174,9 @@ function UsageProviders({
   display: UsageDisplay;
 }): React.JSX.Element {
   const stored = useUsagePreferences();
-  const { mutate, mutateAsync } = useMutation(pressMutation(ACT_KIND.SETTING_UPDATE));
+  const { mutate } = useMutation(pressMutation(ACT_KIND.SETTING_UPDATE));
 
-  const drag = useRowDrag(
-    (from, to) => {
-      const shown = providers.map(({ provider }) => provider);
-      const value = usageProviderMoved(display, shown, from, to);
-
-      if (value === undefined) return undefined;
-
-      return mutateAsync({ field: APP_SETTING_SCHEMA.usageProviderOrder.field, value }).then(
-        () => undefined,
-        () => undefined,
-      );
-    },
-    { handle: SECTION_ORDER_HANDLE },
-  );
+  const drag = useUsageProviderDrag(providers, display, SECTION_ORDER_HANDLE);
 
   const pin = (id: string) => {
     const value = usagePinToggled(display, stored, id);

@@ -617,103 +617,6 @@ test("a plain API key opens without a base URL field", async () => {
   expect(container.textContent).not.toContain("Auth token");
 });
 
-test("a Codex plan takes a usage cap from its menu, and Enter saves the one typed", async () => {
-  const sent: AnyAct[] = [];
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> => {
-      sent.push(request);
-
-      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
-    },
-  });
-  handState(
-    {},
-    {
-      account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: {
-        [ACCOUNT.id]: inShown({
-          rows: {
-            keys: [],
-            subscriptions: [
-              {
-                provider: PROVIDER_KEY_PROVIDER.OPENAI,
-                kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-                id: "codex-plan",
-                position: 0,
-                hint: "dana@example.com",
-                addedAt: 1,
-                status: PROVIDER_KEY_STATUS.VERIFIED,
-                statusAt: 1,
-              },
-            ],
-          },
-        }),
-      },
-    },
-  );
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() =>
-    root.render(
-      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
-    ),
-  );
-
-  const more = await vi.waitFor(() =>
-    requireElement(
-      container.querySelector<HTMLButtonElement>('button[aria-label="Codex plan actions"]'),
-      "the Codex plan's menu",
-    ),
-  );
-
-  act(() => more.click());
-
-  const cap = await vi.waitFor(() =>
-    requireElement(
-      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
-        (each) => each.textContent === "Usage cap…",
-      ),
-      "Usage cap…",
-    ),
-  );
-
-  act(() => cap.click());
-
-  const toggle = await vi.waitFor(() =>
-    requireElement(document.querySelector<HTMLElement>('[role="switch"]'), "Cap this plan"),
-  );
-
-  act(() => toggle.click());
-
-  const stopAt = await vi.waitFor(() =>
-    requireElement(document.querySelector<HTMLInputElement>('[role="spinbutton"]'), "Stop at"),
-  );
-
-  act(() => {
-    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-  });
-  expect(stopAt.value).toBe("90");
-
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stopAt, "63");
-    stopAt.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  act(() => {
-    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
-  act(() => stopAt.form?.requestSubmit());
-
-  await vi.waitFor(() =>
-    expect(sent).toContainEqual({
-      kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
-      payload: { subscriptionId: "codex-plan", stopAtPercent: 63, workspaceId: SHOWN_WORKSPACE },
-    }),
-  );
-});
-
 test("a Gemini plan whose usage was never read is read once, and its menu offers no usage cap and no refresh", async () => {
   const plan = {
     provider: PROVIDER_KEY_PROVIDER.GOOGLE,
@@ -929,7 +832,7 @@ test("choosing Disconnect again after canceling removes the credential chosen la
   );
 });
 
-test("a connected provider in Settings leaves its meters to Usage, says where its cap stopped it, and holds other workspaces' connections in its Add menu", async () => {
+test("a connected provider in Settings leaves its meters, cap, and limit to Usage, and holds other workspaces' connections in its Add menu", async () => {
   const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
   const now = Date.now();
 
@@ -977,7 +880,8 @@ test("a connected provider in Settings leaves its meters to Usage, says where it
     ),
   );
 
-  await vi.waitFor(() => expect(container.textContent).toContain("Stopped at 80%"));
+  await vi.waitFor(() => expect(container.textContent).toContain("Team"));
+  expect(container.textContent).not.toContain("Stopped at");
   expect(container.textContent).not.toContain("83%");
   expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
   expect(container.textContent).not.toContain("Spare");

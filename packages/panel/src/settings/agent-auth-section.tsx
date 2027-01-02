@@ -29,7 +29,6 @@ import {
   pastedKeyRejectionWords,
   planFixAddsKey,
   planFixWords,
-  planLineWords,
   planProblemWords,
   plansOf,
   providersWithoutKey,
@@ -63,7 +62,6 @@ import {
   planNamesOf,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
-  stopsAtUsage,
   takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
@@ -95,8 +93,6 @@ import {
   GAP,
   type Gap,
   MARK_PROVIDER,
-  MoreButton,
-  moreLabel,
   OutsideLink,
   PROVIDER_MARK_SIZE,
   ProviderMark,
@@ -158,11 +154,11 @@ import {
   useCopyConnections,
 } from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
+import { CredentialMenu } from "./credential-menu.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
 import { ReadFailed } from "./marks.js";
-import { useStopAt } from "./plan-stop-at.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 type SettingsProvider = CredentialProvider;
@@ -279,33 +275,6 @@ function RemovalQuestion({
       confirm={confirm}
       question={{ ...question, loss: CONFIRM_LOSS.IRREVERSIBLE }}
     />
-  );
-}
-
-function CredentialMenu({
-  thing,
-  groups,
-  door,
-}: {
-  thing: string;
-  groups: readonly (readonly MenuEntry[])[];
-  door: React.RefObject<HTMLButtonElement | null>;
-}): React.JSX.Element {
-  const menu = useMenu(true);
-
-  return (
-    <>
-      <MoreButton ref={door} thing={thing} {...menu.trigger()} />
-      {menu.drawn === undefined ? null : (
-        <ActionMenu
-          label={moreLabel(thing)}
-          subject={{ name: moreLabel(thing) }}
-          menu={menu.drawn}
-          groups={groups}
-          onClose={menu.close}
-        />
-      )}
-    </>
   );
 }
 
@@ -1009,18 +978,15 @@ function PlanRow({
   const acts = PLAN_ACTS[provider];
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
-  const stop = useStopAt(plan);
   const reconnecting = open === STEPS.REPLACE && !standing(plan);
-  const words = planLineWords(provider, stop.shown, Date.now());
+  const words = standing(plan) ? undefined : planProblemWords(provider, plan, Date.now());
   const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
   const rename = useInlineRename(plan.id, renames);
   const openLink = useOpenLink();
-  const takesStopAt = stopsAtUsage(plan.kind);
   useFirstUsageRead(plan, useKeysWorkspace());
 
   const own: MenuEntry[] = [
     ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
-    ...(takesStopAt ? [stop.entry] : []),
     ...(acts.replace === undefined
       ? []
       : [{ label: acts.replace, onSelect: () => onOpen(STEPS.REPLACE) }]),
@@ -1048,7 +1014,7 @@ function PlanRow({
         description={
           reconnecting ? undefined : (
             <>
-              {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
+              {words === undefined ? null : <State ok={false}>{words}</State>}
               {offer === undefined ? null : (
                 <SettingsRowAction>
                   <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
@@ -1120,7 +1086,6 @@ function PlanRow({
       </SettingsRow>
       <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />
       {offer?.dialog}
-      {takesStopAt ? stop.dialog : null}
     </>
   );
 }

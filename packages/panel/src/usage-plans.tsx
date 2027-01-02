@@ -19,15 +19,18 @@ import {
   USAGE_DISPLAY_MODE_LABEL,
   USAGE_DISPLAY_MODE_LIST,
   type UsageDisplay,
+  usageProviderMoved,
 } from "@repo/features/usage-display";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppSending } from "@repo/host/app-state";
+import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { IconButton, Tooltip } from "@repo/ui";
 import { RefreshCwIcon } from "@repo/ui/icons";
 import { useIsMutating, useMutation } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { type PointerEventHandler, useEffect } from "react";
 import { usePreferencesWorkspace } from "./account-choices.js";
-import { actMutation } from "./act-mutations.js";
+import { actMutation, pressMutation } from "./act-mutations.js";
+import { useRowDrag } from "./desktop/use-row-drag.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "./settings/usage-refresh-outcome.js";
 import { useWorkingToast } from "./toast.js";
 
@@ -52,7 +55,6 @@ export interface UsagePlan {
   readonly name: string;
   readonly problem: string | undefined;
   readonly rows: readonly PlanUsageRow[];
-  readonly updated: string | undefined;
   readonly heard: string | undefined;
 }
 
@@ -83,13 +85,35 @@ export function usageProviders(
             name: names.get(plan.id) ?? HARNESS_PLAN[provider].planName,
             problem: planProblemWords(provider, plan, now),
             rows: meters?.rows ?? [],
-            updated: meters?.updated,
             heard: meters?.heard,
           };
         }),
       },
     ];
   });
+}
+
+export function useUsageProviderDrag(
+  providers: readonly UsageProvider[],
+  display: UsageDisplay,
+  handle: string,
+): PointerEventHandler<HTMLElement> | undefined {
+  const { mutateAsync } = useMutation(pressMutation(ACT_KIND.SETTING_UPDATE));
+
+  return useRowDrag(
+    (from, to) => {
+      const shown = providers.map(({ provider }) => provider);
+      const value = usageProviderMoved(display, shown, from, to);
+
+      if (value === undefined) return undefined;
+
+      return mutateAsync({ field: APP_SETTING_SCHEMA.usageProviderOrder.field, value }).then(
+        () => undefined,
+        () => undefined,
+      );
+    },
+    { handle },
+  );
 }
 
 export function useFirstUsageRead(
