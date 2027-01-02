@@ -486,7 +486,7 @@ it.effect(
           yield* standing(pool, {
             owns: true,
             kept: KEPT,
-            confirmation: () => () => Deferred.await(confirmed),
+            confirmation: () => () => Effect.as(Deferred.await(confirmed), true),
           });
 
           yield* keptRows(pool);
