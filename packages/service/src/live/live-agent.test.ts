@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it, vi } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
@@ -18,11 +18,16 @@ import {
   queueMachineCommand,
   settleMachineCommand,
 } from "@repo/database/models/machine-command-store";
+import { markTargetRead } from "@repo/database/models/read-state";
 import { writePage } from "@repo/database/models/task-pages";
+import { writePin } from "@repo/database/models/user-pin-store";
+import { insertVoiceCall } from "@repo/database/models/voice-calls";
 import { storeWriter } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { user } from "@repo/database/schemas/auth";
+import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import {
@@ -39,10 +44,12 @@ import {
   leaveWorkspace,
   openChiefOfStaff,
   openManagerAgent,
+  openRunningTurn,
   openTaskAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
@@ -55,7 +62,11 @@ import {
 import { AGENT_CURSOR_START, AGENT_PAYER, AGENT_STATUS } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
-import { DEVICE_LAUNCH_STEP, DEVICE_LAUNCH_UNSTARTED } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_AGENT_LINE_KIND,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+} from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   LIVE_POLL,
@@ -78,7 +89,7 @@ import {
   toolPartType,
 } from "@repo/wire/ui-messages";
 import { sql as drizzleSql, eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Fiber, Layer, Option, Queue, Ref, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
@@ -86,6 +97,9 @@ import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { TURN_FAILURE } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { syncHub } from "../sync/hub.js";
+import { LookLane } from "../sync/lane.js";
+import { Sync } from "../sync/watch.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import {
@@ -111,9 +125,11 @@ const askTranscript = (options: {
   readonly sync?: string;
   readonly cursor?: string;
   readonly held?: string;
+  readonly waiting?: Layer.Layer<never>;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
+      options.waiting ?? Layer.empty,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -1094,6 +1110,221 @@ it.layer(getTestDB())("a transcript read past a reply its reader holds", (it) =>
   );
 });
 
+const openDevice = (userId: string) =>
+  Effect.gen(function* () {
+    const deviceId = randomUUID();
+    yield* registerDevice(userId, { id: deviceId, name: "Laptop", ...DEVICE_LAYOUT });
+
+    return deviceId;
+  });
+
+const HELD_WRITES = Effect.gen(function* () {
+  const owner = yield* openUser;
+  const reader = yield* openUser;
+  const task = yield* startTask(owner, { name: "Teammate invitations" });
+  yield* joinWorkspace(task.workspaceId, reader);
+  const agentId = yield* openTaskAgent(owner, task.workspaceId, task.id);
+  const peerId = yield* openTaskAgent(owner, task.workspaceId, task.id);
+  const conversationId = yield* conversationOf(agentId);
+  const deviceId = yield* openDevice(owner);
+  const db = yield* Database;
+  const messageId = randomUUID();
+
+  yield* db.insert(messages).values({
+    id: messageId,
+    userId: owner,
+    conversationId,
+    seq: 1,
+    clientId: randomUUID(),
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [words("Looking")],
+    placedAt: new Date(0),
+  });
+
+  const revise = Effect.gen(function* () {
+    const revised = { journalRevision: 1 };
+    yield* db.update(conversations).set(revised).where(eq(conversations.id, conversationId));
+    yield* db
+      .update(messages)
+      .set({ parts: [words("Looking into it")], revision: 1 })
+      .where(eq(messages.id, messageId));
+  });
+
+  return { owner, reader, task, agentId, peerId, conversationId, deviceId, revise };
+});
+
+type HeldWrites = Effect.Success<typeof HELD_WRITES>;
+
+const heldTranscript = Effect.fnUntraced(function* (on: HeldWrites) {
+  const sync = Context.get(yield* Layer.build(syncHub), Sync);
+  const waits = yield* Queue.unbounded<void>();
+  const looks = yield* Ref.make<readonly (readonly string[])[]>([]);
+
+  const waiting = Layer.mergeAll(
+    Layer.succeed(Sync, {
+      watch: (topics, fallback) =>
+        Effect.map(sync.watch(topics, fallback), (watch) => ({
+          ...watch,
+          next: Effect.andThen(Queue.offer(waits, undefined), watch.next),
+        })),
+    }),
+    Layer.succeed(LookLane, {
+      woken: (look, txids) =>
+        Effect.andThen(
+          Ref.update(looks, (taken) => [...taken, txids]),
+          look,
+        ),
+      wrote: () => Effect.void,
+    }),
+  );
+
+  const asked = { bearer: on.reader, agentId: on.agentId, poll: true };
+
+  const read = (polled: ReturnType<typeof askTranscript>) =>
+    Effect.map(
+      polled,
+      ({ body }) => Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).queries,
+    );
+
+  const first = yield* read(askTranscript({ ...asked, cursor: AGENT_CURSOR_START }));
+  const after = liveDigestOf(first) ?? assert.fail("no digest");
+  const cursor = first.window.cursor?.next ?? assert.fail("no cursor");
+
+  const answer = yield* Effect.forkScoped(
+    read(askTranscript({ ...asked, after, cursor, waiting })),
+  );
+
+  yield* Queue.take(waits);
+
+  return { after, answer, looks };
+});
+
+const TRANSCRIPT_WRITES: readonly {
+  readonly of: string;
+  readonly write: (on: HeldWrites) => Effect.Effect<unknown, unknown, DatabaseServices>;
+}[] = [
+  { of: "a growing reply", write: ({ revise }) => revise },
+  {
+    of: "a new line and its turn",
+    write: ({ owner, conversationId }) =>
+      openRunningTurn({ userId: owner, conversationId }, [{ member: owner }]),
+  },
+  {
+    of: "a worker it delegates to",
+    write: ({ owner, conversationId }) =>
+      Database.use((db) =>
+        db.insert(conversations).values({
+          id: childConversationId(conversationId, "call-8"),
+          userId: owner,
+          kind: CONVERSATION_KIND.CHILD,
+          parentConversationId: conversationId,
+          delegation: { callId: "call-8", model: "m", effort: "high" },
+        }),
+      ),
+  },
+  {
+    of: "a voice call",
+    write: ({ owner, agentId }) =>
+      Effect.flatMap(memberDb(owner), (db) =>
+        insertVoiceCall(db, {
+          liveSessionId: randomUUID(),
+          agentId,
+          voice: "marin",
+          startedAt: new Date(0),
+          leaseUntil: new Date(0),
+        }),
+      ),
+  },
+  {
+    of: "a reaction",
+    write: ({ agentId, peerId }) =>
+      reactAgentMessage({
+        senderAgentId: agentId,
+        lineId: "line-1",
+        reactorAgentId: peerId,
+        kind: "thumbsup",
+        emoji: "👍",
+        reacted: true,
+        now: new Date(0),
+      }),
+  },
+  {
+    of: "a queued message",
+    write: ({ owner, agentId }) =>
+      queueAgentMessage(owner, agentId, { id: randomUUID(), text: "Next" }),
+  },
+  {
+    of: "its agent's own row",
+    write: ({ agentId }) =>
+      Database.use((db) =>
+        db.update(agentTable).set({ title: "Invites" }).where(eq(agentTable.id, agentId)),
+      ),
+  },
+  {
+    of: "its launch on a Mac",
+    write: ({ owner, agentId, deviceId }) =>
+      Database.use((db) =>
+        db.insert(deviceAgentLine).values({
+          agentId,
+          userId: owner,
+          deviceId,
+          kind: DEVICE_AGENT_LINE_KIND.LAUNCH,
+          payload: {},
+        }),
+      ),
+  },
+];
+
+it.layer(getTestDB(), { excludeTestServices: true })(
+  "a held transcript read on the sync hub",
+  (it) => {
+    it.effect.each(TRANSCRIPT_WRITES)(
+      "sleeps through its reader's read marks, pins and preferences, and another agent's changes, then answers $of in one look",
+      ({ write }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const on = yield* HELD_WRITES;
+            const { reader, peerId, task } = on;
+            const { after, answer, looks } = yield* heldTranscript(on);
+            const db = yield* Database;
+            const account = yield* memberDb(reader);
+            const now = new Date(0);
+
+            yield* markTargetRead(account, { kind: READ_STATE_TARGET.AGENT, id: peerId }, now);
+            yield* writePin(account, USER_PIN_TARGET.TASK, task.id, { pinned: true, now });
+            yield* db.update(user).set({ preferences: {} }).where(eq(user.id, reader));
+            yield* db.update(agentTable).set({ title: "Peer" }).where(eq(agentTable.id, peerId));
+            yield* Effect.sleep(Duration.millis(300));
+            assert.deepEqual(yield* Ref.get(looks), []);
+
+            yield* write(on);
+            assert.notEqual(liveDigestOf(yield* Fiber.join(answer)), after);
+            assert.equal((yield* Ref.get(looks)).length, 1);
+          }),
+        ),
+    );
+
+    it.effect(
+      "sends a reader removed from the workspace nothing written after, and ends there",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const on = yield* HELD_WRITES;
+            const { answer } = yield* heldTranscript(on);
+            yield* leaveWorkspace(on.task.workspaceId, on.reader);
+            yield* on.revise;
+
+            const { window, windowParts } = yield* Fiber.join(answer);
+            assert.deepEqual([window.rows, windowParts.rows], [[], []]);
+
+            const { status } = yield* askTranscript({ bearer: on.reader, agentId: on.agentId });
+            assert.equal(status, HOSTED_HTTP_STATUS.NOT_FOUND);
+          }),
+        ),
+    );
+  },
+);
+
 const sinceOf = (part: SealedLiveQueryWire | undefined) =>
   part?.sync?.next ?? assert.fail("no sync id");
 
@@ -1102,14 +1333,6 @@ const deltaOf = (part: SealedLiveQueryWire | undefined, key = "id") => ({
   rows: keysOf(part, key),
   gone: [...(part?.gone ?? [])].toSorted(),
 });
-
-const openDevice = (userId: string) =>
-  Effect.gen(function* () {
-    const deviceId = randomUUID();
-    yield* registerDevice(userId, { id: deviceId, name: "Laptop", ...DEVICE_LAYOUT });
-
-    return deviceId;
-  });
 
 it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
   it.effect(
