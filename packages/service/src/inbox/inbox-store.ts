@@ -3263,6 +3263,7 @@ interface PostWrite {
   readonly pictures: readonly MessageFile[];
   readonly addresseeId: string | null;
   readonly onChatRow: boolean;
+  readonly clientKey: string | null;
   readonly cause?: WorkCause | undefined;
 }
 
@@ -3361,6 +3362,7 @@ export interface InboxThreadPosted {
   readonly item: InboxItem;
   readonly replaced: readonly ReplacedAsk[];
   readonly waitedOn: string | null;
+  readonly repeated: boolean;
 }
 
 function replaceThreadAsksIn(
@@ -3444,7 +3446,7 @@ function keepPost(
   workspace: LockedAgent,
   post: PostWrite,
   now: Date,
-): InboxStoreEffect<Omit<InboxThreadPosted, "waitedOn">> {
+): InboxStoreEffect<Pick<InboxThreadPosted, "item" | "replaced">> {
   const { organizationId } = workspace;
 
   return Effect.gen(function* () {
@@ -3469,7 +3471,7 @@ function keepPost(
       ask,
       answers: null,
       addresseeId: post.addresseeId,
-      clientKey: null,
+      clientKey: post.clientKey,
       now,
     } as const;
 
@@ -3522,6 +3524,7 @@ interface InboxThreadPost {
   readonly needsReply?: boolean | undefined;
   readonly addresseeId?: string | undefined;
   readonly onChatRow?: boolean | undefined;
+  readonly clientKey?: string | undefined;
   readonly cause?: WorkCause | undefined;
 }
 
@@ -3579,6 +3582,7 @@ function followUp(
     const writer = {
       author: INBOX_MESSAGE_AUTHOR.AGENT,
       addresseeId: post.addresseeId ?? null,
+      clientKey: post.clientKey ?? null,
     } as const;
 
     return writeInboxMessage(agent.userId, itemId, writer, text, kept);
@@ -3629,6 +3633,21 @@ function postThreadWrite(
         const locked = yield* lockAgent(agent);
 
         if (Option.isNone(locked)) return Result.fail(INBOX_POST_REFUSAL.NO_AGENT);
+
+        const repeat =
+          post.clientKey === undefined
+            ? Option.none()
+            : yield* agentInboxItemOfPost(agent, post.key, post.clientKey);
+
+        if (Option.isSome(repeat)) {
+          return Result.succeed({
+            item: repeat.value,
+            replaced: [],
+            waitedOn: null,
+            repeated: true,
+          });
+        }
+
         const standing = yield* findAgentItem({ ...agent, key: post.key });
         const placed = yield* placeOf(agent, locked.value, post);
 
@@ -3644,7 +3663,7 @@ function postThreadWrite(
 
           const item = yield* followUp(agent, locked.value, itemId, post, pictures);
 
-          return Result.succeed({ item, replaced: [], waitedOn });
+          return Result.succeed({ item, replaced: [], waitedOn, repeated: false });
         }
 
         const title = post.title ?? Option.getOrUndefined(standing)?.title;
@@ -3665,10 +3684,13 @@ function postThreadWrite(
           pictures: [...kept, ...optionFiles],
           ...placed.success,
           onChatRow: post.onChatRow === true,
+          clientKey: post.clientKey ?? null,
           ...(post.cause === undefined ? undefined : { cause: post.cause }),
         };
 
-        return Result.succeed({ ...(yield* keepPost(agent, locked.value, write, now)), waitedOn });
+        const posted = yield* keepPost(agent, locked.value, write, now);
+
+        return Result.succeed({ ...posted, waitedOn, repeated: false });
       }),
     ),
   );
@@ -3850,6 +3872,23 @@ export function agentInboxItemOfKey(
     findAgentItemOfKey({ ...agent, key }),
     Option.map((row) => storedItem(row).item),
   );
+}
+
+export function agentInboxItemOfPost(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  key: string,
+  clientKey: string,
+): InboxStoreEffect<Option.Option<InboxItem>> {
+  return Effect.gen(function* () {
+    const found = yield* findAgentItem({ ...agent, key });
+
+    if (Option.isNone(found)) return Option.none();
+    const itemId = found.value.id;
+
+    return (yield* keyTaken(itemId, clientKey))
+      ? Option.some(yield* itemAsWritten(agent.userId, itemId))
+      : Option.none();
+  });
 }
 
 export interface OpenAskInThread {
@@ -4976,6 +5015,7 @@ type InboxMessageWriter =
   | {
       readonly author: typeof INBOX_MESSAGE_AUTHOR.AGENT;
       readonly addresseeId: string | null;
+      readonly clientKey: string | null;
     };
 
 export const INBOX_MESSAGE_OUTCOME = {
@@ -5605,7 +5645,7 @@ function writeInboxMessage(
           ask: null,
           answers: null,
           addresseeId: writer.author === INBOX_MESSAGE_AUTHOR.AGENT ? writer.addresseeId : null,
-          clientKey: member?.clientKey ?? null,
+          clientKey: writer.clientKey,
           now,
         });
 
@@ -6064,7 +6104,7 @@ export function replyInboxItem(
     const written = yield* writeInboxMessage(
       agent.userId,
       found.value.id,
-      { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
+      { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null, clientKey: null },
       text,
       [],
     );

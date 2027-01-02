@@ -22,8 +22,9 @@ import { getTestDB, openManagerAgent, startTask } from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { INBOX_TOOL } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_TOOL } from "@repo/features/inbox-wire";
 import { COMPUTER_ACTION } from "@repo/features/machine-command-wire";
+import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -32,10 +33,13 @@ import { and, eq } from "drizzle-orm";
 import { Cause, Clock, Effect, ErrorReporter, Layer, Option, Redacted, Result } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
+import { ACTION_RESULT_STATUS } from "../../core.js";
 import { DiscordServer, discordServerOver } from "../../discord/discord-server.js";
 import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
+import { taskInboxItems } from "../../inbox/inbox-store.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
@@ -409,6 +413,58 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("an inbox_post retried, after its first call or beside it, keeps one message", () =>
+    Effect.gen(function* () {
+      const fetch = yield* standing;
+      const agent = yield* agentWithBearer;
+
+      const person = encodeMention(
+        { kind: MENTION_KIND.PERSON, userId: agent.userId },
+        { workspace: "acme", repository: null },
+      );
+
+      const ask = {
+        key: "base",
+        to: `[@Ada](${person})`,
+        title: "Which base?",
+        body: "Rebase onto main?",
+        ask: { type: INBOX_ASK.ANSWER },
+      };
+
+      const note = { key: "base", body: "The rebase is clean." };
+      const beside = { key: "base", body: "The tests pass." };
+
+      const call = (input: WireBoundaryInput) =>
+        post(fetch, agent.bearer, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: INBOX_TOOL.POST, arguments: input },
+        });
+
+      const twice = (input: WireBoundaryInput) =>
+        Effect.all([call(input), call(input)], { concurrency: "unbounded" });
+
+      const asked = [...(yield* twice(ask)), yield* call(ask)];
+      yield* TestClock.adjust("1 second");
+      const noted = [yield* call(note), yield* call(note)];
+      yield* TestClock.adjust("1 second");
+      const paired = yield* twice(beside);
+
+      for (const { body } of [...asked, ...noted, ...paired]) {
+        assert.equal(body.result.isError, false, JSON.stringify(body));
+        assert.equal(firstJson(body.result).status, ACTION_RESULT_STATUS.ACCEPTED);
+      }
+
+      const items = yield* taskInboxItems(yield* memberDb(agent.userId), agent.taskId);
+
+      assert.deepEqual(
+        items.map((item) => item.thread?.map((message) => message.text)),
+        [[ask.body, note.body, beside.body]],
+      );
+    }),
   );
 
   it.effect(

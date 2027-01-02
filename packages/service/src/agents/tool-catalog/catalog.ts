@@ -562,8 +562,8 @@ const SETUP_WRITE = { ...PUBLIC_ONLY, gates: [TOOL_GATE.SETUP_MANAGER] } as cons
 const CATALOG = [
   served(
     INBOX_TOOLS.POST,
-    (admitted, input, { sandbox }) =>
-      runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
+    (admitted, input, { sandbox, callKey }) =>
+      runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox, clientKey: callKey }),
     {
       ...CODER_LOADED,
       gates: OWN_THREAD_GATES,

@@ -130,9 +130,22 @@ it.layer(getTestDB())("the tool call that created an agent's message", (it) => {
         const poster = posterOf(manager);
         const first = { key: "icon", title: "Icon", body: "The icon is drawn." };
         const second = { key: "icon", body: "The icon is in the app." };
-        const firstPosted = yield* postToInbox(poster, unparsedWire(first), noSandbox);
+
+        const firstPosted = yield* postToInbox(
+          poster,
+          unparsedWire(first),
+          noSandbox,
+          randomUUID(),
+        );
+
         yield* TestClock.adjust("1 second");
-        const secondPosted = yield* postToInbox(poster, unparsedWire(second), noSandbox);
+
+        const secondPosted = yield* postToInbox(
+          poster,
+          unparsedWire(second),
+          noSandbox,
+          randomUUID(),
+        );
 
         yield* journaled(manager, turnId, [
           toolPart(AGENT_TOOL.EDIT_CHAT, rename, edited),
