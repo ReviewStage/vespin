@@ -20,7 +20,9 @@ export interface MarkdownMediaDoors {
         | (NamedPicture & { readonly label: string; readonly audio?: boolean | undefined })
         | undefined)
     | undefined;
-  readonly wordPicture?: ((name: string) => NamedPicture | undefined) | undefined;
+  readonly wordPicture?:
+    | ((name: string) => (NamedPicture & { readonly video?: boolean | undefined }) | undefined)
+    | undefined;
 }
 
 const PICTURE_WRITTEN = /!\[|<img/iu;
@@ -31,10 +33,12 @@ function runMedia(runs: readonly MarkdownRun[], doors: MarkdownMediaDoors): read
 
     if (run.kind !== MARKDOWN_RUN.PICTURE) return [];
 
+    const named = doors.wordPicture?.(run.name);
+
     return [
       {
-        kind: VIEWED_KIND.PICTURE,
-        source: doors.wordPicture?.(run.name)?.source,
+        kind: named?.video === true ? VIEWED_KIND.VIDEO : VIEWED_KIND.PICTURE,
+        source: named?.source,
         name: run.name,
       },
     ];

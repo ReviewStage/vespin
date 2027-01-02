@@ -334,6 +334,7 @@ export function usePicturesView():
   | ((
       pictures: readonly (Omit<ViewedPicture, "place" | "kind" | "headers"> & {
         readonly kind?: ViewedKind | undefined;
+        readonly headers?: ViewedPicture["headers"];
       })[],
       index: number,
     ) => void)
@@ -348,7 +349,7 @@ export function usePicturesView():
       pictures.map((picture) => ({
         ...picture,
         kind: picture.kind ?? VIEWED_KIND.PICTURE,
-        headers: undefined,
+        headers: picture.headers,
         mark: picture.mark ?? origin?.mark,
         place: NO_PLACE,
       })),
