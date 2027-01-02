@@ -43,7 +43,7 @@ export function messageMarkDue(reminded: MessageReminded | undefined): boolean {
   return reminded?.look === MESSAGE_MARK_LOOK.DUE;
 }
 
-export const REMINDER_MARK_TONE = {
+const REMINDER_MARK_TONE = {
   MUTED: "muted",
   ATTENTION: "attention",
 } as const;

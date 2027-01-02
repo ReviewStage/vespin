@@ -11,7 +11,6 @@ const PULL_REQUEST_SCREEN = "/tasks/pull/[workspace]/[owner]/[name]/[number]";
 
 const FIRST_SURFACE_UNDER: readonly (readonly [string, ProductSurface])[] = [
   ["/agents/[id]/thread", PRODUCT_SURFACE.THREAD],
-  ["/agents/[id]/inbox", PRODUCT_SURFACE.INBOX],
   ["/agents/[id]/worker", PRODUCT_SURFACE.SUBAGENT],
   ["/agents/[id]/pull", PRODUCT_SURFACE.PULL_REQUEST],
   ["/agents/[id]/page", PRODUCT_SURFACE.PAGE],

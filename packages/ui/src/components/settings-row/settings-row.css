@@ -3,10 +3,15 @@
     --ui-settings-row-mark-size: 20px;
     --ui-settings-row-words-inset: calc(var(--ui-settings-row-mark-size) + var(--ui-space-12));
     --ui-settings-row-drop-inset: 0px;
+    --ui-settings-row-waiting-outdent: 0px;
   }
 
   .ui-settings-row[data-led="true"] {
     --ui-settings-row-drop-inset: var(--ui-settings-row-words-inset);
+  }
+
+  .ui-settings-row[data-led="true"]:not([data-heads-gutter="true"]) {
+    --ui-settings-row-waiting-outdent: var(--ui-settings-row-words-inset);
   }
 
   .ui-settings-row-below {

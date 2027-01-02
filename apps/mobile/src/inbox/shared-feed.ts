@@ -22,9 +22,6 @@ export interface FeedEntriesRead {
   readonly threads: HeldStanding;
   readonly retryThreads: () => void;
   readonly readerId: string | undefined;
-  readonly workspaceId: string | undefined;
-  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
-  readonly retryOlder: (() => void) | undefined;
 }
 
 export const SharedFeedContext = createContext<HeldValue<FeedEntriesRead> | undefined>(undefined);
