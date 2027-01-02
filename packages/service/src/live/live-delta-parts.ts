@@ -27,6 +27,7 @@ import {
   countLook,
   LOOK_KIND,
   SyncTail,
+  type TailView,
   tailCovers,
   tailMayHold,
   tailRowsFrom,
@@ -216,17 +217,37 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     topics: reached,
   };
 
-  const released = (ownWake: boolean) =>
-    Effect.map(
-      freshTail,
-      Option.match({
-        onNone: () => ownWake,
-        onSome: (view) =>
-          from === undefined ||
-          !tailCovers(view, from) ||
-          syncWindowOf(tailRowsFrom(view, from), ownWake ? reach : waking).rows.length > 0,
-      }),
-    );
+  const tailMoves = (view: TailView, unsettled: boolean, ownWake: boolean) => {
+    if (from === undefined || !tailCovers(view, from)) return true;
+
+    if (!unsettled && tailMayHold(view, waking)) return true;
+    const { rows } = syncWindowOf(tailRowsFrom(view, from), ownWake ? reach : waking);
+
+    const because = wholeBecause({
+      from,
+      settled: view.settled,
+      floor: view.floor,
+      rows: rows.length,
+      admissionMoved: false,
+      withheldHealedAt,
+    });
+
+    return rows.length > 0 || because !== undefined;
+  };
+
+  const mayMove = Effect.fnUntraced(function* (
+    { standing: { unsettled } }: DeltaLook<PartOf<Read>>,
+    ownWake: boolean,
+  ) {
+    const view = yield* freshTail;
+
+    if (Option.isNone(view)) return ownWake;
+
+    if (tailMoves(view.value, unsettled, ownWake)) return true;
+    yield* countLook(query.name, LOOK_KIND.SKIPPED);
+
+    return false;
+  });
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
@@ -330,7 +351,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
           LIVE_READ_HOLD,
           undefined,
-          { holds: ({ standing: { unsettled } }) => unsettled, released },
+          { holds: ({ standing: { unsettled } }) => unsettled, mayMove },
         );
 
   const { standing, narrowed } = held.read;

@@ -53,12 +53,12 @@ const IGNORE_STANDING = () => undefined;
 
 interface HeldBack<A> {
   readonly holds: (standing: A) => boolean;
-  readonly released: (ownWake: boolean) => Effect.Effect<boolean>;
+  readonly mayMove: (standing: A, ownWake: boolean) => Effect.Effect<boolean>;
 }
 
 const NEVER_HELD_BACK: HeldBack<unknown> = {
   holds: () => false,
-  released: () => Effect.succeed(true),
+  mayMove: () => Effect.succeed(true),
 };
 
 const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
@@ -137,7 +137,10 @@ const heldWhile = /* @__PURE__ */ Effect.fnUntraced(function* <A, E, R>(
           (Option.isSome(heard) &&
             Option.isSome(gate) &&
             (yield* gate.value.unmoved(heard.value))) ||
-          (holds && !(yield* heldBack.released(Option.exists(wake, ({ own }) => own))));
+          !(yield* heldBack.mayMove(
+            standing,
+            Option.exists(wake, ({ own }) => own),
+          ));
 
         if (skipped) {
           unmovedSkips += 1;
