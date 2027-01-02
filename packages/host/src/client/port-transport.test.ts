@@ -474,15 +474,28 @@ it.effect("a window keeps its last 32 closed reads, for the account that read th
     const open = (id: string) => transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf(id));
     const ids = Array.from({ length: 33 }, (_, at) => `agent-${at}`);
 
-    for (const id of ids) {
-      const stop = open(id).subscribe(() => undefined);
-      yield* settled;
-      tells.get(id)?.(suggestedEvent(SUGGESTED));
-      yield* settled;
-      stop();
-    }
+    const closeWithRows = (id: string) =>
+      Effect.gen(function* () {
+        const stop = open(id).subscribe(() => undefined);
+        yield* settled;
+        tells.get(id)?.(suggestedEvent(SUGGESTED));
+        yield* settled;
+        stop();
+      });
 
-    expect(ids.filter((id) => open(id).snapshot() === undefined)).toEqual(["agent-0"]);
+    for (const id of ids) yield* closeWithRows(id);
+
+    const gone = () => ids.filter((id) => open(id).snapshot() === undefined);
+    expect(gone()).toEqual(["agent-0"]);
+
+    const reopened = open("agent-1");
+    const stopReopened = reopened.subscribe(() => undefined);
+    yield* closeWithRows("agent-0");
+    yield* closeWithRows("agent-33");
+    expect(reopened.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+    stopReopened();
+    expect(gone()).toEqual(["agent-2", "agent-3"]);
 
     state.update(signedIn("grace"));
     yield* settled;

@@ -52,6 +52,7 @@ export function portTransport({
 
     const streamed = new Map<string, unknown>();
     const recent = new Map<string, LiveReadEvent>();
+    const reopened = new Map<string, LiveReadEvent>();
 
     const accountNow = () => {
       const now = window.snapshot();
@@ -60,17 +61,24 @@ export function portTransport({
     };
 
     yield* Effect.acquireRelease(
-      Effect.sync(() => window.subscribe(whenMoved(accountNow, () => recent.clear()))),
+      Effect.sync(() =>
+        window.subscribe(
+          whenMoved(accountNow, () => {
+            recent.clear();
+            reopened.clear();
+          }),
+        ),
+      ),
       (unhear) => Effect.sync(unhear),
     );
 
     const keepRecent = (key: string) => {
       // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
-      const event = streamed.get(key) as LiveReadEvent | undefined;
+      const event = (streamed.get(key) as LiveReadEvent | undefined) ?? reopened.get(key);
+      reopened.delete(key);
 
       if (event === undefined) return;
       const account = accountNow();
-      recent.delete(key);
 
       if (event.read?.rows === undefined || account === undefined || !key.startsWith(account))
         return;
@@ -123,7 +131,7 @@ export function portTransport({
         }
 
         const now = stored.snapshot();
-        const last = recent.get(key);
+        const last = reopened.get(key) ?? recent.get(key);
 
         if (now !== undefined || last?.slice !== read) return now;
 
@@ -150,10 +158,17 @@ export function portTransport({
           if (followed === undefined) return stored.subscribe(listener);
           const hear = whenMoved(snapshot, listener);
 
-          const hold = (key: string | undefined) =>
-            key === undefined
-              ? () => undefined
-              : holdFollow(key, () => openFollow(acts, followed), hear);
+          const hold = (key: string | undefined) => {
+            if (key === undefined) return () => undefined;
+            const last = recent.get(key);
+
+            if (last !== undefined) {
+              recent.delete(key);
+              reopened.set(key, last);
+            }
+
+            return holdFollow(key, () => openFollow(acts, followed), hear);
+          };
 
           let heldFor = followKey();
           let release = hold(heldFor);
