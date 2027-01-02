@@ -1,21 +1,6 @@
-import { type StdioOptions, spawn } from "node:child_process";
+import { type ChildProcess, type StdioOptions, spawn } from "node:child_process";
 import path from "node:path";
 import { app } from "electron";
-
-interface NativeHelperProcess {
-  stdin?: {
-    write(chunk: string): void;
-    end(): void;
-    on(event: "error", listener: () => void): void;
-  };
-  stdout?: {
-    setEncoding(encoding: string): void;
-    on(event: "data", listener: (chunk: string) => void): void;
-  };
-  on(event: "error" | "exit", listener: () => void): void;
-  removeAllListeners(): void;
-  kill(): void;
-}
 
 interface NativeHelperOptions {
   binary: string;
@@ -41,7 +26,7 @@ export class NativeHelper {
   readonly #options: NativeHelperOptions;
   readonly #lineListeners = new Set<(line: string) => void>();
   readonly #exitListeners = new Set<() => void>();
-  #child: NativeHelperProcess | undefined;
+  #child: ChildProcess | undefined;
   #buffer = "";
   #ended = false;
 
@@ -85,7 +70,7 @@ export class NativeHelper {
     try {
       this.#child.stdin?.write(`${line}\n`);
 
-      return this.#child.stdin !== undefined;
+      return this.#child.stdin !== null;
     } catch {
       this.#finish();
 
@@ -105,7 +90,7 @@ export class NativeHelper {
     this.#detach()?.kill();
   }
 
-  #spawn(): NativeHelperProcess | undefined {
+  #spawn(): ChildProcess | undefined {
     if (process.platform !== "darwin") return undefined;
 
     const stdio: StdioOptions = [
@@ -114,8 +99,7 @@ export class NativeHelper {
       "ignore",
     ];
 
-    // SAFETY: spawn returns ChildProcess; this module alone narrows the stdio it configured.
-    return spawn(nativeHelperPath(this.#options.binary), [], { stdio }) as NativeHelperProcess;
+    return spawn(nativeHelperPath(this.#options.binary), [], { stdio });
   }
 
   #read(chunk: string): void {
@@ -140,7 +124,7 @@ export class NativeHelper {
     for (const listener of this.#exitListeners) listener();
   }
 
-  #detach(): NativeHelperProcess | undefined {
+  #detach(): ChildProcess | undefined {
     if (this.#ended) return undefined;
     this.#ended = true;
     const child = this.#child;
