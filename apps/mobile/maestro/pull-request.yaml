@@ -180,7 +180,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "Build teammate invitations"
-- assertVisible: "Agents"
+- assertVisible: "Agents(, [0-9]+)?"
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
     visible: "Waiting on you · 1 approval"
@@ -203,7 +203,7 @@ env:
           optional: true
 - waitForAnimationToEnd:
     timeout: 5000
-- assertVisible: "Agents"
+- assertVisible: "Agents(, [0-9]+)?"
 - runFlow:
     file: subflows/row-menu.yaml
     env:

@@ -158,14 +158,6 @@ export const TASKS_ACTS = declaredActs({
     door: ACT.LOCAL_WRITE,
     unanswered: false,
   }),
-  TASKS_OFFLINE_REFUSED_CLEAR: hostAct({
-    input: EffectSchema.Undefined,
-    output: EffectSchema.Void,
-    refusal: "Could not clear the changes made offline on this system.",
-    panelOnly: true,
-    door: ACT.LOCAL_WRITE,
-    unanswered: undefined,
-  }),
   TASKS_START: hostAct({
     input: tasksStartRequestSchema,
     output: tasksStartAnswerSchema,

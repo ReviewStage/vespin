@@ -68,7 +68,7 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "Agents"
+      ELEMENT: "Agents(, [0-9]+)?"
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd:
     timeout: 5000

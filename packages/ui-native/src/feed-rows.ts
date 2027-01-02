@@ -37,7 +37,7 @@ export const FeedRowsContext = createContext<FeedRows>({
   first: () => true,
 });
 
-export function useFeedRows(): FeedRows {
+function useFeedRows(): FeedRows {
   return useContext(FeedRowsContext);
 }
 

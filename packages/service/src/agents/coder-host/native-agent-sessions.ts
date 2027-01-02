@@ -24,6 +24,7 @@ import {
   nativeAgentUnconnected,
 } from "../../integrations/connection-door.js";
 import { GATEWAY_TOOL_LIST } from "../../integrations/tool-gateway.js";
+import { gitProxyUrl } from "../github-credential.js";
 import type { AgentMachine, MachineLayout } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -159,11 +160,13 @@ export const coderInstructionsWith = <R>(
     );
 
     const workingStyle = workingStyleFrom(preferences?.preferences.workingStyle);
+    const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
     const text = agentCoderInstructions(agent, {
       authorship,
       workspace,
       developerName,
+      gitProxy: origin === undefined ? undefined : gitProxyUrl(origin),
       taskNumber,
       standing,
       harness,

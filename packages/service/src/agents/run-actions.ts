@@ -23,7 +23,7 @@ import {
 } from "./terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "./workspace-environment.js";
 
-const runsActions = (agent: Pick<Agent, "machine" | "kind" | "repository">) =>
+const runsActions = (agent: Pick<Agent, "machine" | "kind">) =>
   agent.machine === AGENT_MACHINE.DEVICE || !offersRunActions(agent)
     ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
     : Effect.void;

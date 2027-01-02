@@ -6,6 +6,7 @@ import {
   agentVisibleTo,
   taskReadableBy,
 } from "@repo/database/models/workspace-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentPullRequest, device, follower, readState, userPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
@@ -49,6 +50,11 @@ export const OWN_PINNED = {
   AGENTS: ownPinned(USER_PIN_TARGET.AGENT),
 };
 
+const MARKED = {
+  TASKS: { column: readState.targetKind, is: READ_STATE_TARGET.TASK },
+  AGENTS: { column: readState.targetKind, is: READ_STATE_TARGET.AGENT },
+};
+
 export function movedPlans(moved: SyncMoved): SQL {
   const tasks = moved.keys(taskSync, task.id);
   const members = moved.keys(userSync, user.id);
@@ -68,7 +74,7 @@ export function movedPlans(moved: SyncMoved): SQL {
       liveKeysIn(task.id, [
         ...tasks,
         ...moved.keys(userPinSync, userPin.targetId),
-        ...moved.keys(readStateSync, readState.targetId),
+        ...moved.keys(readStateSync, readState.targetId, MARKED.TASKS),
         ...moved.keys(taskBlockSync, taskBlock.blockedTaskId),
         ...moved.keys(taskBlockSync, taskBlock.blockerTaskId),
         ...moved.keys(followerSync, follower.targetId),
@@ -96,7 +102,7 @@ function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
     liveKeysIn(agentTable.id, [
       ...agents,
       ...moved.keys(userPinSync, userPin.targetId),
-      ...moved.keys(readStateSync, readState.targetId),
+      ...moved.keys(readStateSync, readState.targetId, MARKED.AGENTS),
       ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
       ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
       ...moved.topics(agentApprovalSync, TOPIC.AGENT),

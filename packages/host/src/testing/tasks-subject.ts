@@ -179,6 +179,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   editKeys: (string | undefined)[];
   editCause: FailureFacts;
   editAnswered: Effect.Effect<void>;
+  createAnswered: Effect.Effect<void>;
   markTxid: string | undefined;
   markUntaken: WriteUntaken | undefined;
   markKeys: (string | undefined)[];
@@ -639,7 +640,7 @@ export function fakeService(tasks: Task[]): FakeService {
         );
 
         return { ok: true, answer: { task: restored, txid: `txid-${seq}` } } as const;
-      }),
+      }).pipe(Effect.tap(() => service.editAnswered)),
     editAnswer: undefined,
     editUntaken: undefined,
     editKeys: [],
@@ -650,6 +651,7 @@ export function fakeService(tasks: Task[]): FakeService {
     renameUntaken: undefined,
     renameKeys: [],
     editAnswered: Effect.void,
+    createAnswered: Effect.void,
     get memberships() {
       return memberships;
     },
@@ -1126,11 +1128,11 @@ export function fakeService(tasks: Task[]): FakeService {
           : { ok: true, answer: found };
       }),
     create: (request, key) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         service.createKeys.push(key);
         service.createRequests.push(request);
 
-        return service.createAnswer;
+        return Effect.map(service.createAnswered, () => service.createAnswer);
       }),
     repositories: () =>
       Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED } as const),
@@ -1267,7 +1269,6 @@ export function subject(
       kept,
       focus,
       pool,
-      offlineRefused: { clear: () => undefined },
       held: options.held,
       drafts: options.drafts,
     }).pipe(Effect.provide(noNetwork));

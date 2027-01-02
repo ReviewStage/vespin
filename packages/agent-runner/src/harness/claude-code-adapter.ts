@@ -84,7 +84,6 @@ import {
   RUNNER_WARM,
   type RunnerMessage,
   type RunnerWaiting,
-  type TurnFilesSummary,
 } from "../protocol.js";
 import {
   awaitProvider,
@@ -422,8 +421,6 @@ interface Launch {
   readonly ended: Deferred.Deferred<LaunchEnd>;
   readonly firstSequence: number;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
-  readonly opening: Ref.Ref<string | undefined>;
-  readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
   readonly providerHost: string;
   readonly probeTarget: ProbeTarget;
   readonly reconnecting: Ref.Ref<Reconnecting | undefined>;
@@ -470,11 +467,6 @@ const handToCli = Effect.fn("agent-runner/handToCli")(function* (
   const running = yield* Ref.getAndSet(launch.turnRunning, true);
   yield* Ref.set(launch.warm, false);
   const snapshot = running ? undefined : yield* launch.snapshot(uuid);
-
-  if (!running && (yield* Ref.get(launch.opening)) === undefined) {
-    yield* Ref.set(launch.opening, snapshot?.commit);
-  }
-
   yield* Ref.update(launch.unanswered, (sent) => new Set(sent).add(prompt));
   yield* launch.sink.emit({
     type: RUNNER_EVENT.ACCEPTED,
@@ -820,25 +812,13 @@ const stillWarm = Effect.fn("agent-runner/stillWarm")(function* (launch: Launch)
   );
 });
 
-const turnFilesOf = Effect.fn("agent-runner/turnFilesOf")(function* (launch: Launch) {
-  const from = yield* Ref.getAndSet(launch.opening, undefined);
-
-  return from === undefined ? undefined : yield* launch.filesSince(from);
-});
-
 const warmed = Effect.fn("agent-runner/warmed")(function* (launch: Launch) {
   const wait = yield* launch.admission.withPermit(
     Effect.gen(function* () {
       if ((yield* Ref.get(launch.unanswered)).size > 0) return undefined;
       yield* Ref.set(launch.turnRunning, false);
       yield* Ref.set(launch.warm, true);
-      const from = yield* Ref.get(launch.opening);
-      const files = from === undefined ? undefined : yield* launch.filesSince(from);
-      yield* launch.sink.emit({
-        type: RUNNER_EVENT.IDLE,
-        ...(files === undefined ? undefined : { files }),
-      });
-      yield* Ref.set(launch.opening, undefined);
+      yield* launch.sink.emit({ type: RUNNER_EVENT.IDLE });
 
       return yield* Ref.updateAndGet(launch.waits, (count) => count + 1);
     }),
@@ -1034,8 +1014,6 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
       config.agentId === undefined
         ? Effect.succeed(undefined)
         : snapshots.take(checkoutOf(config), config.agentId, lineId),
-    opening: yield* Ref.make<string | undefined>(undefined),
-    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
     providerHost: provider.host,
     probeTarget: probeTargetOf(context.env, provider),
     reconnecting: yield* Ref.make<Reconnecting | undefined>(undefined),
@@ -1069,10 +1047,9 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
     session.close();
     yield* Fiber.interrupt(posting);
-    const files = yield* turnFilesOf(launch);
     yield* Queue.end(events);
 
-    return files === undefined ? end : { ...end, files };
+    return end;
   }).pipe(Effect.forkScoped);
 
   return {

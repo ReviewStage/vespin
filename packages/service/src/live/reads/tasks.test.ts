@@ -122,6 +122,7 @@ import {
 } from "../../agents/coder-host/stop.js";
 import { TURN_FAILURE } from "../../core.js";
 import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
+import { taskListTopics } from "../../sync/reader-topics.js";
 import { personPageRead } from "./person-page.js";
 import { TASK_LIST_TABLES } from "./task-list-statements.js";
 import { taskPageRead } from "./task-page.js";
@@ -1302,7 +1303,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             settled,
             tables: TASK_LIST_TABLES.map(({ name }) => name),
             anyTopic: [],
-            topics: [[TOPIC.ACCOUNT, userId]],
+            topics: yield* taskListTopics(userId),
           });
 
           const statements = Option.getOrThrow(

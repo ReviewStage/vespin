@@ -1053,6 +1053,108 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
+    "the account's live Inbox answers each reader their own unread, marked unread, read through, earliest reminder, and set-aside, and an outsider nothing",
+    () =>
+      Effect.gen(function* () {
+        const { agent, workspaceId } = yield* openAgentIn;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const outsider = yield* openUser;
+        const own = yield* memberDb(agent.userId);
+        const theirs = yield* memberDb(teammate);
+        const notice = { title: "Deploy finished", body: "Staging is up." };
+        const untouched = yield* post(agent, { ...SETTINGS, key: "untouched" });
+        const read = yield* post(agent, { ...SETTINGS, key: "read" });
+        const marked = yield* post(agent, { ...SETTINGS, key: "marked" });
+        yield* post(agent, { ...notice, key: "reminded" });
+        const reminded = yield* post(agent, { ...SETTINGS, key: "reminded" });
+        const aside = yield* post(agent, { ...SETTINGS, key: "aside" });
+        const now = yield* Clock.currentTimeMillis;
+        const [soon, later] = [now + 60 * 60_000, now + 2 * 60 * 60_000];
+
+        const thread = Option.getOrThrow(yield* readInboxItem(own, reminded.id)).item;
+        const ask = openAskOf(thread);
+        const plain = thread.thread?.find((message) => message.id !== ask)?.id ?? "";
+
+        const keep = (db: typeof own, messageId: string, at: number | null) =>
+          putLaterItem(
+            db,
+            { kind: LATER_SUBJECT.MESSAGE, messageId },
+            at === null ? null : new Date(at),
+          );
+
+        yield* markInboxItemRead(own, read.id);
+        yield* markInboxItemRead(own, marked.id);
+        yield* markInboxItemUnread(own, marked.id);
+        yield* keep(own, ask, later);
+        yield* keep(own, plain, soon);
+        yield* keep(own, openAskOf(aside), null);
+        yield* markInboxItemRead(theirs, untouched.id);
+        yield* keep(theirs, ask, later);
+
+        const marksFor = (userId: string) =>
+          Effect.gen(function* () {
+            const parts = Option.getOrThrow(
+              inboxItemsRead.statements({
+                userId,
+                since: "0",
+                threads: "",
+                settledFrom: "",
+                settledSince: "0",
+                threadsPaged: "",
+              }),
+            );
+
+            const items = yield* runLive(parts.items, INBOX_ITEMS_READ.parts.items.row);
+            const stamps = yield* runLive(parts.stamps, INBOX_ITEMS_READ.parts.stamps.row);
+
+            const standing = (row: (typeof items)[number] | (typeof stamps)[number]) => [
+              row.id,
+              row.unread,
+              row.remindAt,
+              row.snoozedUntil,
+              row.remindMessageId,
+              row.setAside,
+            ];
+
+            assert.deepEqual(stamps.map(standing).toSorted(), items.map(standing).toSorted());
+
+            return EffectRecord.fromEntries(
+              items.map((row) => [
+                row.id,
+                [
+                  row.unread,
+                  row.markedUnread,
+                  row.readThrough,
+                  row.remindAt,
+                  row.remindMessageId,
+                  row.setAside,
+                ],
+              ]),
+            );
+          });
+
+        const unread = [true, false, null, null, null, false];
+
+        assert.deepEqual(yield* marksFor(agent.userId), {
+          [untouched.id]: unread,
+          [read.id]: [false, false, read.updatedAt, null, null, false],
+          [marked.id]: [true, true, marked.updatedAt, null, null, false],
+          [reminded.id]: [true, false, null, soon, plain, false],
+          [aside.id]: [true, false, null, null, null, true],
+        });
+        assert.deepEqual(yield* marksFor(teammate), {
+          [untouched.id]: [false, false, untouched.updatedAt, null, null, false],
+          [read.id]: unread,
+          [marked.id]: unread,
+          [reminded.id]: [true, false, null, later, ask, false],
+          [aside.id]: unread,
+        });
+        assert.deepEqual(yield* marksFor(outsider), {});
+      }),
+  );
+
+  it.effect(
     "a reminder set the old way lands on the message it names, else the open ask, else the first message, reads back as the thread's earliest, and ending one completes it rather than setting its thread aside",
     () =>
       Effect.gen(function* () {

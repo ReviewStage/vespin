@@ -717,7 +717,6 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
 
         assert.deepEqual(Schema.decodeUnknownSync(released)(paged.body).agent, {
           repository: RELAY_FULL_NAME,
-          repositories: [RELAY_FULL_NAME, webName],
         });
 
         const changesOf = (bearer: string, number?: string) =>

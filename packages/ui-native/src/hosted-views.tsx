@@ -1,4 +1,5 @@
-import { RNHostView, type RNHostViewProps } from "@expo/ui/swift-ui";
+import { Group, RNHostView, type RNHostViewProps } from "@expo/ui/swift-ui";
+import { ignoreSafeArea } from "@expo/ui/swift-ui/modifiers";
 import { requireNativeView } from "expo";
 import { type ComponentType, createContext, type ReactNode, useContext, useMemo } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
@@ -15,6 +16,7 @@ const ScrollCancelsPresses: ComponentType<ScrollCancelsPressesProps> =
   requireNativeView<ScrollCancelsPressesProps>(MODULE, VIEW);
 
 const styles = StyleSheet.create({
+  page: { flex: 1 },
   watch: { position: "absolute", width: 0, height: 0 },
 });
 
@@ -74,5 +76,23 @@ export function HostedCard({ children }: { readonly children: ReactNode }) {
     <HostedViews matchContents={{ vertical: true }}>
       <View>{children}</View>
     </HostedViews>
+  );
+}
+
+const HostedPageContext = createContext(false);
+
+export function useHostedPage(): boolean {
+  return useContext(HostedPageContext);
+}
+
+export function HostedPage({ children }: { readonly children: ReactNode }) {
+  return (
+    <Group modifiers={[ignoreSafeArea({ edges: "bottom" })]}>
+      <RNHostView>
+        <View collapsable={false} style={styles.page}>
+          <HostedPageContext value>{children}</HostedPageContext>
+        </View>
+      </RNHostView>
+    </Group>
   );
 }

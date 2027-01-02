@@ -62,7 +62,7 @@ export const databaseUnpooledUrl: Config.Config<Option.Option<Redacted.Redacted>
   ),
 );
 
-const DATABASE_POOL_SIZE = 5;
+const DATABASE_POOL_SIZE = 10;
 
 export const POOL_LIMITS = {
   max: DATABASE_POOL_SIZE,

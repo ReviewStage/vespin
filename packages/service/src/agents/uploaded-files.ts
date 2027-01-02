@@ -13,7 +13,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { keepLandedMedia } from "../storage/attachment-keeps.js";
+import { keepLandedMediaMany } from "../storage/attachment-keeps.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import {
@@ -44,23 +44,38 @@ function readFile(
   AttachmentUploads
 > {
   return isUploadedAttachment(file)
-    ? Effect.map(landedClientUpload(userId, file), (landed) => ({ name: file.name, landed }))
+    ? landedClientUpload(userId, file).pipe(
+        Effect.tap((landed) =>
+          Option.isNone(landed) ? Effect.logWarning(UPLOAD_REFUSAL.NOT_LANDED) : Effect.void,
+        ),
+        Effect.map((landed) => ({ name: file.name, landed })),
+      )
     : Effect.succeed(file);
 }
 
-function keptUpload(target: ConversationTarget, { name, landed }: ReadUpload) {
+function keptRead(target: ConversationTarget, read: readonly (HandedFile | ReadUpload)[]) {
   return Effect.gen(function* () {
-    if (Option.isNone(landed)) {
-      yield* Effect.logWarning(UPLOAD_REFUSAL.NOT_LANDED);
+    const landed = read.flatMap((file) =>
+      "landed" in file && Option.isSome(file.landed)
+        ? [{ name: file.name, ...file.landed.value }]
+        : [],
+    );
 
-      return Option.none<HandedFile>();
+    const kept = (yield* keepLandedMediaMany(target, landed)).values();
+    const files: HandedFile[] = [];
+
+    for (const file of read) {
+      if (!("landed" in file)) {
+        files.push(file);
+      } else if (Option.isSome(file.landed)) {
+        const one = kept.next().value;
+
+        if (one !== undefined && Option.isSome(one)) files.push(one.value);
+        else yield* Effect.logWarning(UPLOAD_REFUSAL.NOT_MEDIA);
+      }
     }
 
-    const kept = yield* keepLandedMedia(target, { name, ...landed.value });
-
-    if (Option.isNone(kept)) yield* Effect.logWarning(UPLOAD_REFUSAL.NOT_MEDIA);
-
-    return kept;
+    return files;
   });
 }
 
@@ -72,10 +87,7 @@ function keptFiles(
   return withAttachmentUploads(
     Effect.flatMap(
       Effect.forEach(files, (file) => readFile(userId, file), { concurrency: FAN_OUT.STORAGE }),
-      (read) =>
-        Effect.forEach(read, (file) =>
-          "landed" in file ? keptUpload(target, file) : Effect.succeed(Option.some(file)),
-        ),
+      (read) => keptRead(target, read),
     ),
   );
 }
@@ -100,11 +112,10 @@ export function handedFilesOf(
     );
 
     if (Option.isNone(kept)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    const handed = kept.value.flatMap((file) => (Option.isSome(file) ? [file.value] : []));
 
-    if (handed.length < files.length) return yield* Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
+    if (kept.value.length < files.length) return yield* Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
 
-    return handed;
+    return kept.value;
   });
 }
 

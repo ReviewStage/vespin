@@ -68,7 +68,7 @@ import {
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
 import { ACT_KIND } from "@repo/host/acts";
-import { QUEUED_MESSAGE_SEND_KIND } from "@repo/host/app-state";
+import { MESSAGE_SEND_KIND } from "@repo/host/app-state";
 import {
   selectAccount,
   selectInboxStarts,
@@ -120,7 +120,6 @@ import {
   undeliveredOnItem,
   useUndelivered,
 } from "./undelivered.js";
-import { useUnsentSends } from "./use-unsent-sends.js";
 
 const NONE_TAKEN: ReadonlySet<string> = new Set();
 
@@ -268,7 +267,6 @@ export function pressFromNotification(press: ThreadPushPress): void {
 export function clearInboxDrafts(): void {
   clearInboxSends();
   refusedMessagesKept.clear();
-  refusedStartsKept.clear();
   clearStarts();
 }
 
@@ -349,31 +347,6 @@ function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
   }, [data]);
 }
 
-const refusedStartsKept = new Set<string>();
-
-export function useRefusedStartsKept(): void {
-  const data = useAppState(selectInboxStarts);
-  const refused = data?.refused;
-  const readerId = useReader()?.userId;
-
-  useEffect(() => {
-    if (readerId === undefined) return;
-
-    for (const { failure, ...start } of refused ?? []) {
-      const { key, attachments } = start;
-
-      if (refusedStartsKept.has(key)) continue;
-      refusedStartsKept.add(key);
-      keepUndelivered(readerId, {
-        ...start,
-        files: attachments.length,
-        why: refusedWords(failure),
-        startsThread: true,
-      });
-    }
-  }, [readerId, refused]);
-}
-
 const refusedMessagesKept = new Set<string>();
 
 export function useRefusedMessagesKept(): void {
@@ -390,7 +363,7 @@ export function useRefusedMessagesKept(): void {
     if (readerId === undefined) return;
 
     for (const send of refused ?? []) {
-      if (send.kind !== QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE) continue;
+      if (send.kind !== MESSAGE_SEND_KIND.INBOX_MESSAGE) continue;
 
       if (refusedMessagesKept.has(send.key)) continue;
       refusedMessagesKept.add(send.key);
@@ -451,20 +424,18 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   const sending = useInboxSends(item.id, (held) => held.sending);
   const startOut = useInboxSends(item.id, (held) => held.startOut);
   const started = useStartsOut().get(item.id);
-  const { queued: queuedSends } = useUnsentSends();
 
   return useMemo(() => {
     const out = (key: string) =>
       sending.has(key) ||
       startOut === key ||
       started?.some((each) => each.key === key) === true ||
-      queuedSends.some((each) => each.key === key) ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
     const lines = undeliveredOn(all, item.id, out);
 
     return { item: withUndelivered(item, lines, reader), lines };
-  }, [item, all, sending, startOut, started, queuedSends, reader]);
+  }, [item, all, sending, startOut, started, reader]);
 }
 
 function tookBack(
@@ -521,6 +492,8 @@ export interface ThreadDraftShown {
 
 export interface ThreadAnswer {
   readonly item: InboxItem;
+  readonly workspaceId: string;
+  readonly readers: boolean;
   readonly shownWith: (draft: InboxDraft) => Omit<ThreadDraftShown, "draft">;
   readonly onDraft: (draft: InboxDraft | ((now: InboxDraft) => InboxDraft)) => void;
   readonly note: string | undefined;
@@ -950,6 +923,8 @@ export function useThreadAnswer(
 
   return {
     item,
+    workspaceId,
+    readers,
     shownWith: (held) => ({
       answerReady:
         unreadableNumber(thread, held) !== undefined ||

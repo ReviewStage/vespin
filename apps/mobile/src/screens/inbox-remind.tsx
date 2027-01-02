@@ -5,7 +5,6 @@ import {
   remindWords,
 } from "@repo/features/inbox-remind-times";
 import { LATER_WORDS } from "@repo/features/later-words";
-import { ACT_KIND } from "@repo/host/acts";
 import {
   type BarMenu,
   GLYPH,
@@ -17,13 +16,10 @@ import {
   useToday,
 } from "@repo/ui-native";
 import { type ReactNode, useCallback, useState } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useInboxActs } from "../inbox/use-inbox.js";
-import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 const LATER_MENU_HEAD = { label: LATER_WORDS.LATER, symbol: GLYPH.TIME } as const;
 
-const REMIND_REFUSED = "The reminder wasn't set.";
+const _REMIND_REFUSED = "The reminder wasn't set.";
 
 const REMIND_TIME_GLYPH: ReadonlyMap<string, Glyph> = new Map([
   [REMIND_WORDS.IN_AN_HOUR, GLYPH.WAIT],
@@ -32,15 +28,6 @@ const REMIND_TIME_GLYPH: ReadonlyMap<string, Glyph> = new Map([
 ]);
 
 export type LaterMenu = RowSubmenu & BarMenu & { readonly actions: readonly RowAction[] };
-
-type UseRemindResult = {
-  readonly removeDue: (on: ReminderTarget) => RowAction;
-};
-
-type ReminderTarget = {
-  readonly itemIds: readonly string[];
-  readonly thread?: { readonly agentId: string; readonly rootId: string } | undefined;
-};
 
 type Held = {
   readonly send: (until: number) => void;
@@ -166,45 +153,4 @@ export function useLaterPick(): LaterPick {
   ) : null;
 
   return { menuOf, pickOf, sheet };
-}
-
-export function useRemind(): UseRemindResult {
-  const { remind, remindMany } = useInboxActs();
-  const acts = useHostActs();
-  const write = useWrite();
-
-  const removeDue = useCallback(
-    (on: ReminderTarget): RowAction => ({
-      label: REMIND_WORDS.REMOVE,
-      heard: REMIND_WORDS.REMOVE,
-      symbol: GLYPH.INBOX,
-      tone: ROW_ACTION_TONE.NEUTRAL,
-      onPress: () => {
-        const { thread } = on;
-
-        if (thread !== undefined)
-          void write(
-            () =>
-              acts[ACT_KIND.AGENTS_REMIND_THREAD]({
-                agentId: thread.agentId,
-                thread: thread.rootId,
-                until: null,
-              }),
-            {
-              refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
-              retry: true,
-              subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: thread.rootId },
-            },
-          );
-
-        const [only] = on.itemIds;
-
-        if (on.itemIds.length === 1 && only !== undefined) remind(only, null);
-        else if (on.itemIds.length > 1) remindMany(on.itemIds, null);
-      },
-    }),
-    [acts, write, remind, remindMany],
-  );
-
-  return { removeDue };
 }

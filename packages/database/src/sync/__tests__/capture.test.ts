@@ -505,18 +505,18 @@ it.layer(getTestDB())("a read mark's capture", (it) => {
 
       const reader = yield* memberDb(owner);
 
-      const ofReader = [
-        [TOPIC.ACCOUNT, owner],
-        [TOPIC.ACCOUNT_INBOX, owner],
-      ] as const;
-
       yield* expectTopicsFire(
         markTargetRead(reader, { kind: READ_STATE_TARGET.TASK, id: task.id }, new Date()),
-        ofReader,
+        [[TOPIC.ACCOUNT_TASK_READ, owner]],
       );
 
       const item = { kind: READ_STATE_TARGET.INBOX_ITEM, id: itemId } as const;
-      const ofItem = [...ofReader, [TOPIC.TASK, task.id], [TOPIC.AGENT, manager.id]] as const;
+
+      const ofItem = [
+        [TOPIC.ACCOUNT_INBOX, owner],
+        [TOPIC.TASK, task.id],
+        [TOPIC.AGENT, manager.id],
+      ] as const;
 
       yield* expectTopicsFire(markTargetUnread(reader, item), ofItem);
       yield* expectTopicsFire(markTargetUnread(reader, item), []);
@@ -536,21 +536,20 @@ it.layer(getTestDB())("a read mark's capture", (it) => {
     }),
   );
 
-  it.effect("looks up only an Inbox item's mark, so another kind's id need not be a uuid", () =>
+  it.effect("names its kind's topic alone, and looks up no id that need not be a uuid", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const owner = yield* openAccount;
 
-      const ofReader = [
-        [TOPIC.ACCOUNT, owner],
-        [TOPIC.ACCOUNT_INBOX, owner],
-      ] as const;
+      const topicOf = {
+        [READ_STATE_TARGET.TASK]: TOPIC.ACCOUNT_TASK_READ,
+        [READ_STATE_TARGET.AGENT]: TOPIC.ACCOUNT_TASK_READ,
+        [READ_STATE_TARGET.MANAGER_CHAT_THREAD]: TOPIC.ACCOUNT_THREAD_READ,
+        [READ_STATE_TARGET.COMMENT_THREAD]: TOPIC.ACCOUNT_COMMENT_READ,
+      };
 
-      const others = Object.values(READ_STATE_TARGET).filter(
-        (kind) => kind !== READ_STATE_TARGET.INBOX_ITEM,
-      );
-
-      for (const kind of others) {
+      for (const [kind, topic] of Object.entries(topicOf)) {
+        const ofReader = [[topic, owner]] as const;
         const mark = sql`user_id = ${owner} and target_kind = ${kind} and target_id = 'not-a-uuid'`;
 
         yield* expectTopicsFire(

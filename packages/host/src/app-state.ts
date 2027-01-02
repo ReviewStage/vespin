@@ -246,22 +246,19 @@ export interface AppInboxStartOut {
   readonly at: number;
 }
 
-export type AppInboxStartRefused = AppInboxStartOut & { readonly failure: AgentCallFailure };
-
 export interface AppInboxStarts {
   readonly starts: readonly AppInboxStartOut[];
-  readonly refused?: readonly AppInboxStartRefused[];
 }
 
 export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
 
-export const QUEUED_MESSAGE_SEND_KIND = {
+export const MESSAGE_SEND_KIND = {
   INBOX_MESSAGE: "inbox-message",
   CHAT_SEND: "chat-send",
 } as const;
 
-export interface AppQueuedInboxMessageSend {
-  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE;
+export interface AppInboxMessageSend {
+  readonly kind: typeof MESSAGE_SEND_KIND.INBOX_MESSAGE;
   readonly key: string;
   readonly itemId: string;
   readonly taskId: string | null;
@@ -273,8 +270,8 @@ export interface AppQueuedInboxMessageSend {
   readonly at: number;
 }
 
-export interface AppQueuedChatSend {
-  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.CHAT_SEND;
+export interface AppChatSend {
+  readonly kind: typeof MESSAGE_SEND_KIND.CHAT_SEND;
   readonly key: string;
   readonly agentId: string;
   readonly workspaceId?: string | undefined;
@@ -284,20 +281,19 @@ export interface AppQueuedChatSend {
   readonly at: number;
 }
 
-export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
+export type AppMessageSend = AppInboxMessageSend | AppChatSend;
 
-export type AppRefusedMessageSend = AppQueuedMessageSend &
+export type AppRefusedMessageSend = AppMessageSend &
   Omit<ManagerChatRefusal, "failure" | "cause"> & {
     readonly failure: AgentCallFailure;
     readonly cause?: FailureFacts | undefined;
   };
 
 export interface AppMessageSends {
-  readonly queued: readonly AppQueuedMessageSend[];
-  readonly refused?: readonly AppRefusedMessageSend[];
+  readonly refused: readonly AppRefusedMessageSend[];
 }
 
-export const NO_MESSAGE_SENDS: AppMessageSends = { queued: [] };
+export const NO_MESSAGE_SENDS: AppMessageSends = { refused: [] };
 
 export interface AppHostRead<Rows> {
   rows?: Rows;
@@ -787,7 +783,6 @@ export interface AppNotificationsSlice {
 export interface AppNetworkSlice {
   online: boolean;
   reachable: boolean;
-  offlineRefused?: number;
   updateNeeded?: true;
 }
 
@@ -1517,24 +1512,6 @@ export interface TaskListDelivery {
   readonly version: number;
   readonly whole?: TaskListParts;
   readonly moved?: readonly TaskListPartMoved[];
-  readonly more?: true;
-  readonly answered?: number;
-}
-
-export const taskListRowsWantedSchema = Schema.Struct({
-  agentIds: Schema.Array(Schema.String),
-  agentsOfTasks: Schema.Array(Schema.String),
-});
-
-export type TaskListRowsWanted = typeof taskListRowsWantedSchema.Type;
-
-export interface TaskListPagesHeard {
-  readonly more: boolean;
-  readonly answered: number;
-}
-
-export interface TaskListPaged extends TaskListPagesHeard {
-  readonly parts: TaskListParts;
 }
 
 export function taskListDelivery(
@@ -1555,28 +1532,8 @@ export function taskListDelivery(
   return moved.length === 0 ? undefined : { version, moved };
 }
 
-export function pagedTaskListDelivery(
-  sent: TaskListPaged | undefined,
-  next: TaskListPaged,
-  version: number,
-): TaskListDelivery | undefined {
-  const rows = taskListDelivery(sent?.parts, next.parts, version);
-  const unmoved = sent?.more === next.more && sent.answered === next.answered;
-
-  if (rows === undefined && unmoved) return undefined;
-
-  return {
-    ...rows,
-    version,
-    ...(next.more ? { more: true } : undefined),
-    ...(next.answered === 0 ? undefined : { answered: next.answered }),
-  };
-}
-
 export type AppStateRead = AppStateSnapshot & {
   readonly taskList?: TaskListParts;
-  readonly taskListMore?: true;
-  readonly taskListAnswered?: number;
 };
 
 export const NO_LIVE_READS = {

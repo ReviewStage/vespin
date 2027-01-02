@@ -4,7 +4,7 @@ import { task } from "@repo/database/schemas/task";
 import { SETTLED_PAGE_SIZE, TASK_PAGE_READ } from "@repo/features/task-list-live";
 import { TASK_SETTLED } from "@repo/features/task-wire";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
+import { taskListTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { subjectDelta, subjectStatements, type TaskSubject } from "./task-list-moves.js";
@@ -57,7 +57,7 @@ function settledPast(params: SettledPageParams, reached: SQL): TaskSubject {
 export const taskPageRead = bindLiveRead(TASK_PAGE_READ, {
   scope: { of: LIVE_SCOPE.TASKS },
   reads: TASK_LIST_READS,
-  topics: ({ userId }) => readerAndWorkspaceTopics(userId),
+  topics: ({ userId }) => taskListTopics(userId),
   statements: (params, reached) =>
     subjectStatements(params.userId, settledSubject(params, reached)),
   delta: subjectDelta(settledPast),

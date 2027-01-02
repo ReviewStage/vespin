@@ -46,7 +46,6 @@
   "packages/panel/src/places/routed-doors.ts": 1,
   "packages/panel/src/places/window-history.ts": 2,
   "packages/panel/src/settings/picker-row.tsx": 1,
-  "packages/panel/src/task-list-collections.tsx": 1,
   "packages/panel/src/tasks/agent-goal.tsx": 1,
   "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1,
   "packages/panel/src/tasks/attachment-viewer.tsx": 1,

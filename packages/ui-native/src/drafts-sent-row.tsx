@@ -4,7 +4,6 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { plainWords } from "@repo/features/plain-words";
 import { sinceHeard } from "@repo/features/time-format";
-import { UNSENT_SEND_STATE, type UnsentSendState } from "@repo/features/unsent-sends";
 import { countWords, VERB } from "@repo/features/words";
 import type { ReactElement } from "react";
 import { StyleSheet, View } from "react-native";
@@ -64,7 +63,6 @@ export type SentMessageRowProps = {
 
 export type UnsentMessageRowProps = {
   readonly id: string;
-  readonly state: UnsentSendState;
   readonly place: string;
   readonly context?: string | undefined;
   readonly body: string;
@@ -344,7 +342,6 @@ function unsentPrimary(props: UnsentMessageRowProps): LongPressGroup {
 
 export function UnsentMessageRow(props: UnsentMessageRowProps) {
   const now = useMinute();
-  const failed = props.state === UNSENT_SEND_STATE.FAILED;
 
   const removes: readonly RowAction[] =
     props.onDiscard === undefined || props.retrying === true
@@ -372,13 +369,10 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
           body={props.body}
           attachmentCount={props.attachmentCount}
           agent={props.agent}
-          dimmed={!failed}
           compact
           end={<NativeRowTime at={props.at} />}
           foot={
-            failed ? (
-              <NativeUndeliveredStatus newThread={props.newThread === true} status={props.status} />
-            ) : undefined
+            <NativeUndeliveredStatus newThread={props.newThread === true} status={props.status} />
           }
         />
       }

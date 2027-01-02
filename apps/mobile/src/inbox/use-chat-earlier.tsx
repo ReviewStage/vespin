@@ -10,6 +10,7 @@ import {
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import {
   CHAT_THREAD_LINE,
+  type ChatAnswerShown,
   type ChatLineAnswer,
   chatAnswerShown,
   chatLineAnswer,
@@ -24,8 +25,14 @@ import { writeViaOf } from "@repo/features/write-via";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   type CatchUpCard,
+  type ChatAskMedia,
+  type ChatCardPicture,
+  chatAnswerParts,
   chatCardPictures,
+  type MarkdownWordPicture,
+  THREAD_MEDIA,
   type ThreadEvent,
+  type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
 import { type ComponentProps, type ReactNode, useCallback, useMemo, useState } from "react";
@@ -38,7 +45,6 @@ import {
 import { type ChatAskDrawing, useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useMemberPictures } from "../member-pictures.js";
 import type { RowMessageLinks } from "../screens/inbox-ask.js";
-import { chatCardAnswer, chatPictures } from "../screens/inbox-feed.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useManagerThreads } from "./use-manager-threads.js";
 import { useWriterOpen } from "./writer-open.js";
@@ -60,6 +66,70 @@ type Line = ReturnType<
 >[number];
 
 function doNothing(): void {}
+
+function chatPictureMedia(
+  picture: ChatCardPicture,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Extract<ThreadMedia, { readonly kind: typeof THREAD_MEDIA.PICTURE }> {
+  const { key, source, alt, caption, at, size } = picture;
+  const { pictureId } = source;
+
+  return pictureId === undefined
+    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, caption, at, size }
+    : {
+        kind: THREAD_MEDIA.PICTURE,
+        key,
+        source: refOf(pictureId),
+        onRetry: () => retry(pictureId),
+        alt,
+        caption,
+        at,
+        size,
+      };
+}
+
+function chatPictures(
+  placed: ReturnType<typeof chatCardPictures>,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Pick<ThreadMessage, "media" | "wordPictures" | "wordPicture"> {
+  const { wordPictures } = placed;
+
+  const wordPicture = (name: string): MarkdownWordPicture | undefined => {
+    const picture = wordPictures?.get(name);
+
+    if (picture === undefined) return undefined;
+    const { source, onRetry } = chatPictureMedia(picture, refOf, retry);
+
+    return { source, onRetry };
+  };
+
+  return {
+    media: placed.pictures.map((picture) => chatPictureMedia(picture, refOf, retry)),
+    wordPictures,
+    wordPicture,
+  };
+}
+
+function chatCardAnswer(
+  answer: ChatAnswerShown | undefined,
+  links: RowMessageLinks,
+  media: (itemId: string) => ChatAskMedia,
+): ReturnType<typeof chatAnswerParts> {
+  if (answer === undefined) return {};
+  const itemId = answer.ask?.itemId;
+  const held = itemId === undefined ? undefined : media(itemId);
+  const parts = chatAnswerParts(answer, links, held?.doors);
+
+  return {
+    ...parts,
+    answered:
+      held?.scope === undefined || parts.answered === undefined
+        ? parts.answered
+        : held.scope(parts.answered),
+  };
+}
 
 export function useChatEarlier(
   item: InboxItem,
@@ -180,11 +250,7 @@ export function useChatEarlier(
     const { message } = line;
     const pictures = placed.get(message.id) ?? chatCardPictures(message);
 
-    const { parts, settles } = chatCardAnswer(
-      { answer: chatAnswerShown(line), settles: chatLineSettled(line) },
-      links,
-      asked.chatAskMedia,
-    );
+    const parts = chatCardAnswer(chatAnswerShown(line), links, asked.chatAskMedia);
 
     const files =
       message.attachments.length - pictures.pictures.length - (pictures.wordPictures?.size ?? 0);
@@ -206,7 +272,7 @@ export function useChatEarlier(
       stamp:
         parts.stamp ??
         (files > 0 ? { words: countWords(files, FILE_NOUN), ahead: false } : undefined),
-      settles,
+      settles: chatLineSettled(line),
     };
   };
 
@@ -250,13 +316,10 @@ export function useChatEarlier(
       ...shown,
       who: person(shown.who.name, resolve.closer?.userId),
       ask: chatCardAnswer(
-        {
-          answer: chatAnswerShown({ askItem, askThread, resolve, message: {} }),
-          settles: undefined,
-        },
+        chatAnswerShown({ askItem, askThread, resolve, message: {} }),
         links,
         asked.chatAskMedia,
-      ).parts.answered,
+      ).answered,
     };
   };
 

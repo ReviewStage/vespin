@@ -421,7 +421,7 @@ describe("card faces", () => {
             status: AGENT_STATUS.COMPLETED,
             archived: false,
             movedAt: 1,
-            startedBy: { id: "user-ada", name: "Ada", picture, you: true, at: 1 },
+            startedBy: { id: "user-1", name: "Ada", picture, you: true, at: 1 },
             counts: [],
           }),
           PREVIEW_LOOK,
@@ -433,7 +433,7 @@ describe("card faces", () => {
     );
     expect(starter(undefined)).toMatchObject({
       letter: "A",
-      hue: tileHue("user-ada", false),
+      hue: tileHue("user-1", false),
       picture: undefined,
     });
   });
@@ -611,6 +611,31 @@ describe("previewTree hover card layout", () => {
       "Need sign-off on preview cards",
       "Teammate invitations",
     ]);
+
+    const managerThread = previewTree(
+      threadPreview({
+        title: "Who reviews #128?",
+        messages: [
+          {
+            id: "message-1",
+            writer: { name: "iOS engineer" },
+            agent: {
+              harness: MODEL_PROVIDER.ANTHROPIC,
+              face: {
+                character: MANAGER_FACE_CHARACTER.CAT,
+                color: MANAGER_FACE_COLOR.BLUE,
+                emoji: "📱",
+              },
+            },
+            at: 1_000,
+            words: "Merge it now?",
+          },
+        ],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(facesIn(managerThread.root).map(({ letter }) => letter)).toEqual(["📱"]);
 
     const pr = pullRequestChipPreview({ page: PAGE, standing: STANDING, synced: SYNCED });
 

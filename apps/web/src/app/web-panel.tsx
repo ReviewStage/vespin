@@ -119,6 +119,7 @@ export function startWebPanel(
     liftBootFrameOnFirstDraw(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     const root = createRoot(rootElement, { onCaughtError: reportCaught });
+    installed.push(() => root.unmount());
     const landing = chunksIn ? landRoute(router) : undefined;
 
     const render = (landed: LandingRoute | undefined) => {

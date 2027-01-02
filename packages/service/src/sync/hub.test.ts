@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
-import { Context, Duration, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { Context, Deferred, Duration, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { AuthorizationError, ConnectionError, SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { sentMetrics } from "../testing/sent-metrics.js";
@@ -48,6 +48,73 @@ it.effect(
         yield* TestClock.adjust(COALESCE);
 
         expect(yield* Fiber.join(woken)).toEqual(["42"]);
+      }),
+    ),
+);
+
+it.effect(
+  "a watch that does not await the listener stands at once, and wakes on its clock or as the listener comes up",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const opening = yield* Deferred.make<void>();
+        const payloads = yield* Queue.unbounded<string>();
+
+        const openingListener = Layer.succeed(SyncListener, {
+          listen: Effect.as(Deferred.await(opening), {
+            payloads: Stream.fromQueue(payloads),
+            notify: (payload: string) => Effect.as(Queue.offer(payloads, payload), 0),
+          }),
+        });
+
+        const built = yield* Layer.build(syncHub.pipe(Layer.provide(openingListener)));
+        const { watch } = Context.get(built, Sync);
+        const standing = { awaitListener: false };
+
+        const clocked = yield* watch([[TOPIC.TASK, "task-1"]], Duration.seconds(3), standing);
+        const onClock = yield* Effect.forkChild(clocked.next, { startImmediately: true });
+        yield* TestClock.adjust(Duration.seconds(3));
+        expect(yield* Fiber.join(onClock)).toEqual([]);
+
+        const opened = yield* watch([[TOPIC.TASK, "task-1"]], Duration.hours(1), standing);
+        yield* Deferred.succeed(opening, undefined);
+        const onOpen = yield* Effect.forkChild(opened.next, { startImmediately: true });
+        yield* TestClock.adjust(COALESCE);
+        expect(yield* Fiber.join(onOpen)).toEqual([]);
+      }),
+    ),
+);
+
+it.effect(
+  "a watch that does not await an idle connection's check wakes once that connection is given up",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let opened = 0;
+
+        const silentListener = Layer.succeed(SyncListener, {
+          listen: Effect.sync(() => {
+            opened += 1;
+
+            return { payloads: Stream.never, notify: () => Effect.succeed(0) };
+          }),
+        });
+
+        const built = yield* Layer.build(syncHub.pipe(Layer.provide(silentListener)));
+        const { watch } = Context.get(built, Sync);
+        yield* Effect.scoped(watch([[TOPIC.TASK, "task-1"]], Duration.hours(1)));
+        expect(opened).toBe(1);
+
+        const stood = yield* watch([[TOPIC.TASK, "task-1"]], Duration.hours(1), {
+          awaitListener: false,
+        });
+
+        const woken = yield* Effect.forkChild(stood.next, { startImmediately: true });
+        yield* TestClock.adjust(Duration.seconds(2));
+        yield* TestClock.adjust(COALESCE);
+
+        expect(yield* Fiber.join(woken)).toEqual([]);
+        expect(opened).toBe(2);
       }),
     ),
 );

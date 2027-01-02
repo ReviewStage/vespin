@@ -28,7 +28,7 @@ import { type HarnessAdapter, type HarnessOpening, openingOf } from "./harness/h
 import { takeConfig } from "./harness/input-queue.js";
 import {
   type LaunchContext,
-  type LaunchOutcome,
+  type LaunchEnd,
   RunnerFailed,
   RunnerUnconfigured,
   runsOnHost,
@@ -210,8 +210,8 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     );
   }
 
-  const outcome: LaunchOutcome = yield* runHarness(config, context);
-  const { end, files } = outcome;
+  const outcome: LaunchEnd = yield* runHarness(config, context);
+  const { end } = outcome;
 
   const last: RunnerEndEvent = {
     type: RUNNER_EVENT.END,
@@ -219,7 +219,6 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     ...(outcome.end === RUNNER_END.FAILED
       ? { failure: outcome.failure, detail: outcome.detail }
       : undefined),
-    ...(files === undefined ? undefined : { files }),
   };
 
   yield* sink.emit(last);

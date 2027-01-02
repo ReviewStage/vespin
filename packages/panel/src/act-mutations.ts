@@ -19,8 +19,7 @@ import { tracedSend } from "./send-traces.js";
 export function actMutation<Kind extends PortActKind>(kind: Kind) {
   return mutationOptions<ActResult<Kind>, Error, ActVariables<Kind>>({
     mutationKey: [kind],
-    mutationFn: (variables, { client }) =>
-      countedSend(kind, variables, client, () => sendAct(kind, variables)),
+    mutationFn: (variables) => countedSend(kind, variables, () => sendAct(kind, variables)),
   });
 }
 
@@ -30,8 +29,8 @@ export function sendMutation<Kind extends PortActKind>(
 ) {
   return mutationOptions<ActResult<Kind>, Error, ActVariables<Kind>>({
     mutationKey: [kind],
-    mutationFn: (variables, { client }) =>
-      countedSend(kind, variables, client, () =>
+    mutationFn: (variables) =>
+      countedSend(kind, variables, () =>
         tracedSend(spanOf(variables), (trace) => sendAct(kind, variables, trace)),
       ),
   });

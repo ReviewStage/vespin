@@ -17,7 +17,6 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Array as Arr, Config, Data, DateTime, Duration, Effect, Option, Predicate } from "effect";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { afterResponse } from "../http/after-response.js";
@@ -82,6 +81,9 @@ const POOL_SIZE = {
   [POOL_OF.BASE]: basePoolSize,
   [POOL_OF.SEED]: seededPoolSize,
 } satisfies Record<PoolOf, Effect.Effect<number>>;
+
+const keepsPool = (api: SandboxService) =>
+  api.capabilities.snapshot && api.capabilities.pause && api.pausedSavedAfter !== undefined;
 
 const pooledDeleted = (api: SandboxService, name: string) =>
   api.delete(name).pipe(
@@ -227,7 +229,7 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
   of: PoolOf = POOL_OF.BASE,
   holder?: PoolHolder,
 ): Effect.fn.Return<OpenedSandbox, E | SandboxUnavailable, R | DatabaseServices> {
-  const size = api.provider === SANDBOX_PROVIDER.INSTABOX ? yield* POOL_SIZE[of] : 0;
+  const size = keepsPool(api) ? yield* POOL_SIZE[of] : 0;
 
   if (size <= 0) return yield* coldCreate;
   const pool = { ...homeOf(api), snapshotId };
@@ -251,12 +253,7 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
   return pooled ?? (yield* coldCreate);
 });
 
-export const reconcileSandboxPool = Effect.fnUntraced(function* () {
-  const registry = yield* SandboxRegistry;
-
-  if (!registry.cloudProviders.includes(SANDBOX_PROVIDER.INSTABOX)) return 0;
-  const api = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
-
+const poolReconciled = Effect.fnUntraced(function* (api: SandboxService) {
   const { hash } = yield* Effect.flatMap(AgentImage, (image) => image.provision).pipe(
     Effect.mapError(() => new SandboxUnavailable({ detail: IMAGE_UNREAD })),
   );
@@ -289,4 +286,12 @@ export const reconcileSandboxPool = Effect.fnUntraced(function* () {
   }
 
   return dropped.length;
+});
+
+export const reconcileSandboxPool = Effect.fnUntraced(function* () {
+  const registry = yield* SandboxRegistry;
+  const apis = yield* Effect.forEach(registry.cloudProviders, registry.cloud);
+  const dropped = yield* Effect.forEach(apis.filter(keepsPool), poolReconciled);
+
+  return dropped.reduce((sum, count) => sum + count, 0);
 });
