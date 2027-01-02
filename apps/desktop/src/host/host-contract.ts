@@ -56,9 +56,9 @@ export interface MainAnswers {
     readonly attributes?: ReportAttributes | undefined;
   }) => void;
   readonly openExternal: (url: string) => Promise<void>;
-  readonly sealAvailable: () => boolean;
-  readonly seal: (plainText: string) => string;
-  readonly unseal: (sealed: string) => string;
+  readonly sealAvailable: () => Promise<boolean>;
+  readonly seal: (plainText: string) => Promise<string>;
+  readonly unseal: (sealed: string) => Promise<string>;
   readonly loginItemStatus: (serviceName: string) => ThisMacAgentStatus;
   readonly setLoginItem: (item: {
     readonly serviceName: string;

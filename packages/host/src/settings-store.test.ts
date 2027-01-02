@@ -389,6 +389,53 @@ test("a read that was opening one account's tokens answers with the account kept
   assert.deepEqual(await read, another);
 });
 
+test("a sign-out while the tokens were opening stands once they open", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  await storeIn(directory).setAccount(TEST_ACCOUNT);
+  const asked = Promise.withResolvers<void>();
+  const opens = Promise.withResolvers<void>();
+  const cipher = testCipher();
+
+  const store = storeIn(directory, {
+    cipher: {
+      ...cipher,
+      decrypt: (sealed) => {
+        asked.resolve();
+
+        return Effect.andThen(
+          Effect.promise(() => opens.promise),
+          cipher.decrypt(sealed),
+        );
+      },
+    },
+  });
+
+  const read = store.readAccount();
+  await asked.promise;
+  await store.clearAccount();
+  opens.resolve();
+
+  assert.equal(await read, undefined);
+  assert.equal(await storeIn(directory).readAccount(), undefined);
+});
+
+test("tokens that could not be opened stay in the file for the next launch", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  await storeIn(directory).setAccount(TEST_ACCOUNT);
+  const kept = await readSettingsFile(directory);
+
+  const refused = storeIn(directory, {
+    cipher: {
+      ...testCipher(),
+      decrypt: () => Effect.fail(new EncryptedStorageUnavailable()),
+    },
+  });
+
+  assert.equal(await refused.readAccount(), undefined);
+  assert.equal(await readSettingsFile(directory), kept);
+  assert.deepEqual(await storeIn(directory).readAccount(), TEST_ACCOUNT);
+});
+
 test("where the platform keeps the tokens, the settings file keeps only who is signed in, and a sign-out clears the vault", async (t) => {
   const directory = await temporaryDirectory(t, "settings-");
   const vault = memoryVault();
