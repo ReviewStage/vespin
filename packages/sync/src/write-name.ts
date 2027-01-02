@@ -5,8 +5,6 @@ export const QUEUED_WRITE_NAMES = [
   "tasks.pin",
   "tasks.markRead",
   "tasks.writeSection",
-  "tasks.editDescription",
-  "tasks.restoreDescription",
   "agents.start",
   "agents.rename",
   "agents.pin",

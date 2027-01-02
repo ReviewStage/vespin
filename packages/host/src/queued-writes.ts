@@ -9,8 +9,6 @@ export const TASK_QUEUED_WRITE = {
   PIN: "tasks.pin",
   MARK_READ: "tasks.markRead",
   WRITE_SECTION: "tasks.writeSection",
-  EDIT_DESCRIPTION: "tasks.editDescription",
-  RESTORE_DESCRIPTION: "tasks.restoreDescription",
 } as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 export interface WriteAnswers<Answer> {

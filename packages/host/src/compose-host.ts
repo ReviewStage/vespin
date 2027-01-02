@@ -1121,7 +1121,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           .pipe(Effect.provideService(KeptOpenings, countKeptOpening));
 
         if (waiting === undefined || !stillSignedIn()) return false;
-        yield* tasks.draftsOpened;
+        yield* tasks.draftsOpened(waiting);
 
         if (!stillSignedIn()) return false;
         yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
