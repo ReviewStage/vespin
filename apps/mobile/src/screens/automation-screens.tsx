@@ -103,6 +103,7 @@ import {
   useSettingsAccount,
 } from "../settings-button.js";
 import { useAppSidebar } from "../sidebar-shown.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
@@ -207,7 +208,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
   const { field, placement } = useListSearchField(search, setSearch);
-  const menu = viewMenu(order, setOrder);
+  const menu = { ...viewMenu(order, setOrder), disabled: tab === AUTOMATIONS_TAB.RUNS };
   const router = useRouter();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const runs = useWorkspaceRuns(chosen?.id);
@@ -238,6 +239,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
       {appSidebar && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
+        {stackBarMenu(menu)}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.ADD)}
           accessibilityLabel={NEW_AUTOMATION}
@@ -263,7 +265,6 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
             order={order}
             search={search}
             tabs={tabs}
-            menu={menu}
           />
         )}
       </Screen>
@@ -276,13 +277,11 @@ function AutomationsList({
   order,
   search,
   tabs,
-  menu,
 }: {
   readonly workspace: Workspace;
   readonly order: AutomationsOrder;
   readonly search: string;
   readonly tabs: ListScopes;
-  readonly menu: BarMenu;
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -360,7 +359,6 @@ function AutomationsList({
         look={LIST_LOOK.PLAIN}
         headersPin
         scopes={tabs}
-        scopesMenu={menu}
         searched={search}
         empty={offering && automations?.length === 0 ? undefined : empty}
       >
