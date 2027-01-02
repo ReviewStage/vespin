@@ -42,13 +42,17 @@ export function ManagerChatIntro({
   face,
   chief = false,
   setup,
+  hiring = false,
 }: {
   name: string;
   face: ManagerFaceValue | undefined;
   chief?: boolean;
   setup?: ReactNode;
+  hiring?: boolean;
 }): React.JSX.Element {
   const onEdit = useContext(ManagerInstructionsContext);
+
+  if (hiring) return <header className="manager-chat-intro pt-ui-24">{setup}</header>;
 
   return (
     <header className="manager-chat-intro flex flex-col items-start gap-tight-gap pt-ui-24">

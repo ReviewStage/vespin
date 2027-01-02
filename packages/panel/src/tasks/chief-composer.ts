@@ -38,7 +38,7 @@ function askFresh(): boolean {
   return performance.now() <= askedAt + ASK_WAITS_MS;
 }
 
-function caretAtEnd(field: HTMLElement): void {
+export function caretAtEnd(field: HTMLElement): void {
   const selection = field.ownerDocument.getSelection();
 
   if (selection === null) return;

@@ -110,7 +110,9 @@ import { actMutation } from "../act-mutations.js";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
+import { useDraftWriter } from "../composer-drafts.js";
 import { selectDemoRun } from "../demo-run.js";
+import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
@@ -169,7 +171,7 @@ import { useSoughtThread } from "./chat-reads.js";
 import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { useChiefComposerAsks } from "./chief-composer.js";
+import { caretAtEnd, useChiefComposerAsks } from "./chief-composer.js";
 import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
 import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
 import { CHIEF_START_SHOWN, chiefChatFresh } from "./chief-welcome-model.js";
@@ -184,6 +186,7 @@ import {
 } from "./feed-message.js";
 import { filesByName, markedPictureFiles } from "./file-chips.js";
 import { type HeldReply, HeldReplyMessage, heldRepliesOn, useReaderAuthor } from "./held-reply.js";
+import { FirstJobs, type Hired, useTeamHire } from "./hire-team.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
@@ -244,6 +247,7 @@ import {
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
+import { firstJobsOf } from "./starter-team.js";
 import { ThreadGallery } from "./thread-gallery.js";
 import { chatThreadMedia, type ThreadMediaLine } from "./thread-gallery-media.js";
 import { olderStanding, type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
@@ -260,6 +264,7 @@ import {
 } from "./undelivered-mark.js";
 import { UsageHoldDock } from "./usage-hold.js";
 import {
+  agentDraftPlace,
   fileUrl,
   type MessageSender,
   type MessageUnsender,
@@ -1678,6 +1683,10 @@ export function ManagerChatTab(
   );
 }
 
+const NO_JOBS: readonly string[] = [];
+
+const NONE_HIRED: readonly Hired[] = [];
+
 function ManagerChatTabBody({
   agent,
   control,
@@ -1848,9 +1857,47 @@ function ManagerChatTabBody({
   const written = !fresh(threadCount);
 
   const demo = useAppStateSlice(selectDemoRun) === true;
-  const start = useChiefStart(agent, control.models, control.modelsFailed, written, chief && !demo);
+  const empty = !written && view.messages.length === 0;
 
-  const setup = !demo && start.shown !== CHIEF_START_SHOWN.NONE;
+  const start = useChiefStart(
+    agent,
+    control.models,
+    control.modelsFailed,
+    written,
+    empty,
+    chief && !demo,
+  );
+
+  const teamHire = useTeamHire(agent.id, control);
+  const hired = written ? NONE_HIRED : teamHire.hired;
+
+  const hiring =
+    !written && (teamHire.hiring || (hired.length === 0 && start.shown === CHIEF_START_SHOWN.HIRE));
+
+  const setup = !demo && (hired.length > 0 || start.shown !== CHIEF_START_SHOWN.NONE);
+
+  const roleJobs = chief || demo || written ? NO_JOBS : firstJobsOf(agent.title);
+  const firstJobs = before !== undefined || chat === undefined ? NO_JOBS : roleJobs;
+
+  const drafts = useDraftWriter();
+  const [jobsPicked, setJobsPicked] = useState(0);
+
+  const pickJob = (job: string) => {
+    drafts.update(agentDraftPlace(agent.taskId ?? null, agent.id, undefined), (was) => ({
+      ...was,
+      text: job,
+    }));
+    setJobsPicked((was) => was + 1);
+  };
+
+  useEffect(() => {
+    if (jobsPicked === 0) return;
+    const field = boxRef.current?.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
+
+    if (field === null || field === undefined) return;
+    field.focus();
+    caretAtEnd(field);
+  }, [jobsPicked]);
 
   const readingStart =
     chief &&
@@ -1859,7 +1906,8 @@ function ManagerChatTabBody({
     (threadsUnread || start.reading) &&
     fresh(threadCount ?? 0);
 
-  const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
+  const seeksStart =
+    (chief || roleJobs.length > 0) && shown && !written && !olderFailed && !olderOut;
 
   useEffect(() => {
     if (seeksStart) onNearTop?.();
@@ -2006,7 +2054,10 @@ function ManagerChatTabBody({
   });
 
   const trailing =
-    turnLine === undefined && asks.length === 0 && ended === undefined ? null : (
+    turnLine === undefined &&
+    asks.length === 0 &&
+    ended === undefined &&
+    firstJobs.length === 0 ? null : (
       <>
         {asks.length === 0 ? null : (
           <ApprovalsProvider asks={asks}>
@@ -2036,6 +2087,7 @@ function ManagerChatTabBody({
             )}
           </div>
         )}
+        {firstJobs.length === 0 ? null : <FirstJobs jobs={firstJobs} onPick={pickJob} />}
       </>
     );
 
@@ -2084,9 +2136,18 @@ function ManagerChatTabBody({
           name={name}
           face={agent.face}
           chief={chief}
+          hiring={setup && hiring}
           setup={
             setup ? (
-              <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />
+              <ChiefStartCard
+                agentId={agent.id}
+                taskId={agent.taskId ?? null}
+                start={start}
+                hire={teamHire}
+                hiring={hiring}
+                hired={hired}
+                suggest={chiefBox.sendable ? composer.sendWords : undefined}
+              />
             ) : undefined
           }
         />

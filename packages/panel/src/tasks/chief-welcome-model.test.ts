@@ -34,6 +34,7 @@ const SET_UP = {
   environmentLeft: false,
   agentLeft: false,
   repositoryLeft: false,
+  empty: false,
 };
 
 describe("chiefStartShown", () => {
@@ -41,6 +42,18 @@ describe("chiefStartShown", () => {
     const left = { ...SET_UP, environmentLeft: true, written: true };
 
     expect(chiefStartShown(left)).toBe(CHIEF_START_SHOWN.CHECKLIST);
+  });
+
+  it("offers the team only with no managers and an empty chat, whatever else is left", () => {
+    const first = { ...SET_UP, managersLeft: true, empty: true, written: false };
+
+    expect(chiefStartShown(first)).toBe(CHIEF_START_SHOWN.HIRE);
+    expect(chiefStartShown({ ...first, environmentLeft: undefined, agentLeft: true })).toBe(
+      CHIEF_START_SHOWN.HIRE,
+    );
+    expect(chiefStartShown({ ...first, managersLeft: false })).not.toBe(CHIEF_START_SHOWN.HIRE);
+    expect(chiefStartShown({ ...first, managersLeft: undefined })).not.toBe(CHIEF_START_SHOWN.HIRE);
+    expect(chiefStartShown({ ...first, empty: false })).not.toBe(CHIEF_START_SHOWN.HIRE);
   });
 
   it("offers the asks once set up, until the member writes", () => {

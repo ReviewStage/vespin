@@ -488,6 +488,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_MANAGER_LIMIT,
   RUN_PROFILE.INBOX_MANAGER_WORKING,
+  RUN_PROFILE.INBOX_HIRE_TEAM,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
@@ -3197,7 +3198,9 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: CHIEF_OF_STAFF.createdAt,
   };
 
-  const placedManagers = PLACED_MANAGERS.map((agent) => ({
+  const hiresTeam = profile === RUN_PROFILE.INBOX_HIRE_TEAM;
+
+  const placedManagers = (hiresTeam ? [] : PLACED_MANAGERS).map((agent) => ({
     ...agent,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: null,
@@ -3243,7 +3246,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
           !followed.some(({ id }) => id === agent.id),
       ),
       ...followed,
-      manager,
+      ...(hiresTeam ? [] : [manager]),
       chiefOfStaff,
       ...placedManagers,
       ...limitedAgents,
@@ -5587,7 +5590,9 @@ function stagedChatsAppState(state: StagedAppState): StagedAppState {
       [AGENT.CHIEF_OF_STAFF]: {
         rows: asks
           ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, DEAN, SETUP_STARTED)
-          : CHIEF_OF_STAFF_CHAT,
+          : profile === RUN_PROFILE.INBOX_HIRE_TEAM
+            ? UNTOUCHED_MANAGER_CHAT
+            : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.DOCS_MANAGER]: { rows: DOCS_MANAGER_CHAT },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
@@ -8170,10 +8175,10 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: held };
   },
-  [ACT_KIND.AGENTS_CREATE_MANAGER]: ({ name, model, effort }) => ({
+  [ACT_KIND.AGENTS_CREATE_MANAGER]: ({ idempotencyKey, name, model, effort }) => ({
     agent: {
       ...MANAGER,
-      id: fixtureId(97),
+      id: idempotencyKey,
       title: name,
       model,
       effort,
