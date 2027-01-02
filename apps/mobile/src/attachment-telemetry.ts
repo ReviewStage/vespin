@@ -1,4 +1,3 @@
-import type { ClientLink } from "@orpc/client";
 import { AGENT_ATTACHMENT_TYPE, base64Bytes } from "@repo/features/agent-wire";
 import {
   PRODUCT_ATTACHMENT_KIND,
@@ -22,10 +21,10 @@ import {
 } from "@repo/features/attachment-bounds";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { actRefusalFacts, actRefusalSentence } from "@repo/host/contract";
-import { answeredOutcome, untakenOutcome } from "@repo/host/send-outcome";
+import { answeredOutcome } from "@repo/host/send-outcome";
 import { defineMetric, METRIC_KIND, METRIC_UNIT, type SyncTelemetrySink } from "@repo/sync";
 import { Array as Arr, Predicate } from "effect";
+import { watchedActs } from "./watched-acts.js";
 
 const ATTACHMENT_METRIC = {
   COMPRESS_DURATION: defineMetric({
@@ -127,16 +126,6 @@ function uploadOf<Input>(input: Input): Upload | undefined {
   return undefined;
 }
 
-function thrownOutcome(cause: unknown): ProductSendOutcome {
-  const facts = actRefusalFacts(cause);
-
-  if (facts !== undefined) return untakenOutcome(facts);
-
-  return actRefusalSentence(cause) === undefined
-    ? PRODUCT_SEND_OUTCOME.NETWORK
-    : PRODUCT_SEND_OUTCOME.REFUSED;
-}
-
 export function attachmentTelemetryOver({
   capture,
   metrics,
@@ -218,29 +207,16 @@ export function attachmentTelemetryOver({
     };
   };
 
-  const watchUploads = <Context extends Record<never, never>>(
-    link: ClientLink<Context>,
-  ): ClientLink<Context> => ({
-    call: (path, input, options) => {
-      const upload = uploadOf(input);
+  const watchUploads = watchedActs(connected, (kind, input) => {
+    const upload = uploadOf(input);
 
-      if (upload === undefined) return link.call(path, input, options);
-      const ended = uploadEnd(upload);
-      const sending = link.call(path, input, options);
+    if (upload === undefined) return undefined;
 
-      if (!connected() && !ACTS_WITHOUT_OUTBOX.has(path[0])) {
-        ended(PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED);
-
-        return sending;
-      }
-
-      sending.then(
-        (answer) => ended(answeredOutcome(answer)),
-        (cause: unknown) => ended(thrownOutcome(cause)),
-      );
-
-      return sending;
-    },
+    return {
+      ended: uploadEnd(upload),
+      outcomeOf: answeredOutcome,
+      keptOffline: !ACTS_WITHOUT_OUTBOX.has(kind),
+    };
   });
 
   return { compressing, refused, watchUploads };
