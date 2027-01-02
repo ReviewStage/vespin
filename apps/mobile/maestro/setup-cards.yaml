@@ -17,7 +17,7 @@ env:
     env:
       ELEMENT: "Releases keep slipping because nobody owns them.*"
       DIRECTION: UP
-- assertVisible: "Edit…"
+- assertVisible: "Edit"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: setup-chat-proposals
@@ -95,7 +95,7 @@ env:
       ELEMENT: "Releases keep slipping because nobody owns them.*"
       DIRECTION: UP
 - tapOn:
-    text: "Edit…"
+    text: "Edit"
     below: "Releases keep slipping because nobody owns them.*"
 - extendedWaitUntil:
     visible: "New manager"
@@ -128,7 +128,7 @@ env:
           duration: 800
       - waitForAnimationToEnd
 - tapOn:
-    text: "Edit…"
+    text: "Edit"
     below: "I can post a digest each weekday morning.*"
 - extendedWaitUntil:
     visible: "New automation"

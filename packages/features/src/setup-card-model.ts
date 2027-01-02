@@ -95,7 +95,7 @@ export const SETUP_CARD_WORDS = {
   NOT_NOW: "Not now",
   SETTINGS: "Open in Settings",
   YOUR_MAC: "Your Mac",
-  EDIT: "Edit…",
+  EDIT: "Edit",
 } as const;
 
 const OPEN_ACT = {
