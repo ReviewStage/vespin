@@ -1,21 +1,14 @@
 import { messageRefusalWords } from "@repo/features/agent-refusal-words";
-import {
-  UNSENT_SEND_KIND,
-  type UnsentSendsSummary,
-  unsentSendsOf,
-} from "@repo/features/unsent-sends";
-import type { AppQueuedMessageSend } from "@repo/host/app-state";
-import { selectAccountId, selectMessageSends } from "@repo/host/app-state-reads";
+import { UNSENT_SEND_KIND, type UnsentSend, unsentSendsOf } from "@repo/features/unsent-sends";
+import { selectAccountId, selectRefusedMessageSends } from "@repo/host/app-state-reads";
 
 import { useMemo } from "react";
 import { useAppState } from "../host/use-app-state.js";
 import { useAgentRowsOf } from "../tasks/task-windows.js";
 import { useUndelivered } from "./undelivered.js";
 
-const NO_QUEUED: readonly AppQueuedMessageSend[] = [];
-
-export function useUnsentSends(): UnsentSendsSummary {
-  const sends = useAppState(selectMessageSends);
+export function useUnsentSends(): readonly UnsentSend[] {
+  const refused = useAppState(selectRefusedMessageSends);
 
   const accountId = useAppState(selectAccountId);
 
@@ -24,12 +17,12 @@ export function useUnsentSends(): UnsentSendsSummary {
   const refusedAgentIds = useMemo(
     () => [
       ...new Set(
-        (sends?.refused ?? []).flatMap((send) =>
+        (refused ?? []).flatMap((send) =>
           send.kind === UNSENT_SEND_KIND.CHAT_SEND ? [send.agentId] : [],
         ),
       ),
     ],
-    [sends?.refused],
+    [refused],
   );
 
   const refusedAgents = useAgentRowsOf(refusedAgentIds);
@@ -37,8 +30,7 @@ export function useUnsentSends(): UnsentSendsSummary {
   return useMemo(
     () =>
       unsentSendsOf({
-        queued: sends?.queued ?? NO_QUEUED,
-        refused: sends?.refused,
+        refused,
         undelivered,
         refusedWhy: (send) =>
           messageRefusalWords(
@@ -49,6 +41,6 @@ export function useUnsentSends(): UnsentSendsSummary {
             accountId,
           ),
       }),
-    [sends, undelivered, refusedAgents, accountId],
+    [refused, undelivered, refusedAgents, accountId],
   );
 }

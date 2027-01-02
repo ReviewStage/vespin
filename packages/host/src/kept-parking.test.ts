@@ -21,7 +21,7 @@ import {
   SingleProcessCoordinator,
   type SQLiteDriver,
 } from "@tanstack/db-sqlite-persistence-core";
-import { Effect, Exit, Fiber, Layer, Path, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Path, Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
@@ -238,8 +238,6 @@ const turned = Effect.promise(() => new Promise<void>((resolve) => setImmediate(
 
 const words = async (file: string) => nodeSqlitePrimitives(file);
 
-const unrefused = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
-
 function deviceOpened(root: string, rows: readonly PlacedInboxRow[], now: () => number = Date.now) {
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -277,7 +275,7 @@ function deviceOpened(root: string, rows: readonly PlacedInboxRow[], now: () => 
       Effect.flatMap(sqliteBackend(root), localCopy).pipe(Effect.provide(driver)),
     );
 
-    yield* local.open(ACCOUNT, unrefused);
+    yield* local.open(ACCOUNT);
     yield* local.store.settled ?? Effect.void;
 
     const pool = yield* entityPool({

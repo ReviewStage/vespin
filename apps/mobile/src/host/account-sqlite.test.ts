@@ -271,7 +271,6 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
       {
         sql: "INSERT INTO outbox (name, idempotency_key, input, trace_parent, baggage) VALUES ('send', 'k1', '{}', 'trace', 'bag')",
       },
-      { sql: "INSERT INTO refused (entry) VALUES ('{}')" },
       { sql: "INSERT INTO draft (task, draft) VALUES ('a', '{}')" },
     ]);
 
@@ -284,7 +283,6 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
           (SELECT COUNT(*) FROM inbox_messages) AS messages,
           (SELECT group_concat(read) FROM sync_cursors) AS cursors,
           (SELECT group_concat(trace_parent || baggage) FROM outbox) AS outbox,
-          (SELECT COUNT(*) FROM refused) AS refused,
           (SELECT COUNT(*) FROM draft) AS drafts`),
       );
 
@@ -304,7 +302,6 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
       messages: 1,
       cursors: "inbox.messages,taskList.plans",
       outbox: "tracebag",
-      refused: 1,
       drafts: 1,
     };
 

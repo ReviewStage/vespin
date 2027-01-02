@@ -246,22 +246,19 @@ export interface AppInboxStartOut {
   readonly at: number;
 }
 
-export type AppInboxStartRefused = AppInboxStartOut & { readonly failure: AgentCallFailure };
-
 export interface AppInboxStarts {
   readonly starts: readonly AppInboxStartOut[];
-  readonly refused?: readonly AppInboxStartRefused[];
 }
 
 export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
 
-export const QUEUED_MESSAGE_SEND_KIND = {
+export const MESSAGE_SEND_KIND = {
   INBOX_MESSAGE: "inbox-message",
   CHAT_SEND: "chat-send",
 } as const;
 
-export interface AppQueuedInboxMessageSend {
-  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE;
+export interface AppInboxMessageSend {
+  readonly kind: typeof MESSAGE_SEND_KIND.INBOX_MESSAGE;
   readonly key: string;
   readonly itemId: string;
   readonly taskId: string | null;
@@ -273,8 +270,8 @@ export interface AppQueuedInboxMessageSend {
   readonly at: number;
 }
 
-export interface AppQueuedChatSend {
-  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.CHAT_SEND;
+export interface AppChatSend {
+  readonly kind: typeof MESSAGE_SEND_KIND.CHAT_SEND;
   readonly key: string;
   readonly agentId: string;
   readonly workspaceId?: string | undefined;
@@ -284,20 +281,19 @@ export interface AppQueuedChatSend {
   readonly at: number;
 }
 
-export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
+export type AppMessageSend = AppInboxMessageSend | AppChatSend;
 
-export type AppRefusedMessageSend = AppQueuedMessageSend &
+export type AppRefusedMessageSend = AppMessageSend &
   Omit<ManagerChatRefusal, "failure" | "cause"> & {
     readonly failure: AgentCallFailure;
     readonly cause?: FailureFacts | undefined;
   };
 
 export interface AppMessageSends {
-  readonly queued: readonly AppQueuedMessageSend[];
-  readonly refused?: readonly AppRefusedMessageSend[];
+  readonly refused: readonly AppRefusedMessageSend[];
 }
 
-export const NO_MESSAGE_SENDS: AppMessageSends = { queued: [] };
+export const NO_MESSAGE_SENDS: AppMessageSends = { refused: [] };
 
 export interface AppHostRead<Rows> {
   rows?: Rows;

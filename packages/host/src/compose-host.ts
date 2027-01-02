@@ -1107,7 +1107,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping = inboxKeepingOf(local.keepsInbox, onDisk);
 
         const waiting = yield* local
-          .open(signedInId, agents.refused, {
+          .open(signedInId, {
             drawn: listDrawn,
             sized: (size) =>
               Effect.sync(() =>
@@ -1150,7 +1150,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* openingsStopped;
       yield* tasks.draftsForgotten;
       yield* Effect.orDie(pool.resetReplica(QUEUED_ON_RESET.DISCARDED));
-      yield* agents.refused.forgotten;
+      yield* agents.refusedForgotten;
       offlineRefused.clear();
       yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
     });

@@ -32,11 +32,7 @@ import {
 } from "../../host/launch-arguments.js";
 import { useAppState } from "../../host/use-app-state.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import {
-  useInboxDraftsSignOut,
-  useRefusedMessagesKept,
-  useRefusedStartsKept,
-} from "../../inbox/use-thread-answer.js";
+import { useInboxDraftsSignOut, useRefusedMessagesKept } from "../../inbox/use-thread-answer.js";
 import { InboxWidgetKeeper } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
@@ -174,7 +170,6 @@ function RootKept({
   useNoticeForAccount();
   useOfflineNotice();
   useShakeUndo();
-  useRefusedStartsKept();
   useRefusedMessagesKept();
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);

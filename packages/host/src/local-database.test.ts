@@ -4,7 +4,7 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { Context, Effect, Exit, Fiber, Layer, Path, Stream } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, expect, vi } from "vitest";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
@@ -55,7 +55,6 @@ const filled = (root: string, accountId: string) =>
       database
         .prepare("INSERT INTO outbox (name, idempotency_key, input) VALUES (?, ?, ?)")
         .run("renameTask", "k1", "{}");
-      database.prepare("INSERT INTO refused (entry) VALUES (?)").run("{}");
     }),
   );
 
@@ -76,16 +75,7 @@ it.effect("opens a database the user alone may read, holding every table", () =>
       ),
     );
 
-    assert.deepEqual(tables, [
-      "cursor",
-      "draft",
-      "held",
-      "held_read",
-      "meta",
-      "outbox",
-      "refused",
-      "row",
-    ]);
+    assert.deepEqual(tables, ["cursor", "draft", "held", "held_read", "meta", "outbox", "row"]);
     const info = yield* fileSystem.stat(yield* databaseFile(root, ACCOUNT));
     assert.equal(info.mode & 0o777, 0o600);
   }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -605,11 +595,7 @@ it.effect(
         const root = yield* temporaryDirectoryScoped("local-database-desktop-");
         const local = yield* localCopy(yield* sqliteBackend(root));
 
-        yield* local.open(ACCOUNT, {
-          kept: () => [],
-          moves: Stream.empty,
-          restored: () => Effect.void,
-        });
+        yield* local.open(ACCOUNT);
 
         const pool = yield* entityPool({
           mintKey: () => "key",
