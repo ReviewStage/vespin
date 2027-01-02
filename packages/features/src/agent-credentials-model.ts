@@ -92,7 +92,7 @@ export const HARNESS_INFO = {
     keyUrl: "https://cursor.com/dashboard/api",
     keySite: "Grok Build's dashboard",
     keyExample: "grok_…",
-    keyRule: "It must be a personal User API key, not a Team or Admin key.",
+    keyRule: "Use a personal User API key, not a Team or Admin key.",
     keyLoss: "Grok Build agents won't start without a Grok Build API key.",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {

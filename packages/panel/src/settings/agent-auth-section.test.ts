@@ -199,7 +199,7 @@ test("a connection chosen from Settings' Add menu is copied alone and keeps a ke
   act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
 
   expect(container.textContent).toContain(
-    "Create a key in Grok Build's dashboard. It must be a personal User API key, not a Team or Admin key.",
+    "Create a key in Grok Build's dashboard. Use a personal User API key, not a Team or Admin key.",
   );
   expect(container.textContent).not.toContain("Add all");
 
