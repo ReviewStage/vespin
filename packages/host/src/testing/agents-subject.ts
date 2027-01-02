@@ -766,6 +766,7 @@ function fakeService() {
     refreshPlanUsage: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     renameSubscription: unasked,
     setSubscriptionStopAt: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    setProviderKeyForAgents: unasked,
     reorderSubscriptions: unasked,
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),

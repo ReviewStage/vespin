@@ -60,6 +60,7 @@ export {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planUsageRefreshRequestSchema,
+  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,

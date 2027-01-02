@@ -121,6 +121,7 @@ import {
   type MemorySaveParams,
   type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
+  type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
   type ProviderKeyResetCreditParams,
   type ProviderKeySaveParams,
@@ -282,6 +283,7 @@ import {
   geminiPlanLoginStartRequestSchema,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
+  providerKeyForAgentsRequestSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
   providerKeysCopyRequestSchema,
@@ -826,6 +828,14 @@ export class HostedAgentClient {
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(subscriptionStopAtRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.setSubscriptionStopAt, admitted),
+    );
+  }
+
+  setProviderKeyForAgents(
+    params: ProviderKeyForAgentsParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(providerKeyForAgentsRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.setProviderKeyForAgents, admitted),
     );
   }
 

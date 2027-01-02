@@ -50,7 +50,6 @@ export {
   workspaceMembersAnswerSchema,
   workspacePhotoOfDataUrl,
   workspacePhotoSetRequestSchema,
-  workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSchema,
   workspaceSlugSetRequestSchema,

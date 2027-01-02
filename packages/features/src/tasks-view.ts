@@ -92,7 +92,6 @@ import {
   workspaceMemberRoleSchema,
   workspaceMemberSchema,
   workspacePhotoSetRequestSchema,
-  workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSchema,
   workspaceSlugSetRequestSchema,
@@ -764,12 +763,6 @@ export const tasksWorkspaceCreateParamsSchema = workspaceCreateRequestSchema;
 export const tasksWorkspaceRenameParamsSchema = workspaceRenameRequestSchema;
 
 export type TasksWorkspaceRenameParams = typeof tasksWorkspaceRenameParamsSchema.Type;
-
-export const tasksWorkspacePullRequestFooterSetParamsSchema =
-  workspacePullRequestFooterSetRequestSchema;
-
-export type TasksWorkspacePullRequestFooterSetParams =
-  typeof tasksWorkspacePullRequestFooterSetParamsSchema.Type;
 
 export const tasksWorkspaceSlugSetParamsSchema = workspaceSlugSetRequestSchema;
 

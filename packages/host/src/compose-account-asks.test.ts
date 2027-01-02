@@ -8,7 +8,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
@@ -202,6 +202,110 @@ it.effect(
       });
 
       expect(heldRows(providerKeys().at(-1), "workspace-b")).toEqual({ keys: [] });
+    }),
+);
+
+it.effect("a pause turns the one key it names at once, and back where the service refuses it", () =>
+  Effect.gen(function* () {
+    const { acts, client, providerKeys } = yield* subject();
+    const refusing = yield* Deferred.make<void>();
+
+    const kept = [
+      { ...KEPT, id: "first" },
+      { ...KEPT, id: "second" },
+    ];
+
+    vi.spyOn(client, "readProviderKeys").mockImplementation(() => Effect.succeed({ keys: kept }));
+
+    vi.spyOn(client, "setProviderKeyForAgents").mockImplementation(() =>
+      Effect.as(Deferred.await(refusing), { failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    );
+
+    yield* keysFollowed(acts, "workspace-a");
+
+    const pause = yield* Effect.forkChild(
+      acts.PROVIDER_KEY_FOR_AGENTS({
+        provider: ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.API_KEY,
+        subscriptionId: "second",
+        forAgents: false,
+        workspaceId: "workspace-a",
+      }),
+    );
+
+    yield* settled;
+    const whilePausing = providerKeys().at(-1);
+    yield* Deferred.succeed(refusing, undefined);
+    yield* Fiber.join(pause);
+
+    expect(heldRows(whilePausing, "workspace-a")).toEqual({
+      keys: [kept[0], { ...kept[1], forAgents: false }],
+    });
+    expect(heldRows(providerKeys().at(-1), "workspace-a")).toEqual({ keys: kept });
+  }),
+);
+
+it.effect(
+  "two providers' keys paused at once both stay paused, however late the first answers",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, providerKeys } = yield* subject();
+      const firstAnswers = yield* Deferred.make<void>();
+
+      let kept = [
+        { ...KEPT, id: "claude" },
+        { ...KEPT, id: "codex", provider: PROVIDER_KEY_PROVIDER.OPENAI },
+      ];
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation(() => Effect.succeed({ keys: kept }));
+
+      vi.spyOn(client, "setProviderKeyForAgents").mockImplementation((turn) =>
+        Effect.gen(function* () {
+          kept = kept.map((key) =>
+            key.id === turn.subscriptionId ? { ...key, forAgents: turn.forAgents } : key,
+          );
+          const answer = { keys: kept };
+
+          if (turn.subscriptionId === "claude") yield* Deferred.await(firstAnswers);
+
+          return answer;
+        }),
+      );
+
+      yield* keysFollowed(acts, "workspace-a");
+
+      const pause = (
+        provider: typeof ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
+        id: string,
+      ) =>
+        Effect.forkChild(
+          acts.PROVIDER_KEY_FOR_AGENTS({
+            provider,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            subscriptionId: id,
+            forAgents: false,
+            workspaceId: "workspace-a",
+          }),
+        );
+
+      const first = yield* pause(ANTHROPIC, "claude");
+      yield* settled;
+      const second = yield* pause(PROVIDER_KEY_PROVIDER.OPENAI, "codex");
+      yield* settled;
+      const bothOut = providerKeys().at(-1);
+      yield* Deferred.succeed(firstAnswers, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+
+      const paused = {
+        keys: [
+          { id: "claude", forAgents: false },
+          { id: "codex", forAgents: false },
+        ],
+      };
+
+      expect(heldRows(bothOut, "workspace-a")).toMatchObject(paused);
+      expect(heldRows(providerKeys().at(-1), "workspace-a")).toMatchObject(paused);
     }),
 );
 

@@ -770,7 +770,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return { ok: true, answer: RELAY } as const;
         }),
       rename: unasked,
-      setPullRequestFooter: unasked,
       setSlug: unasked,
       setPhoto: unasked,
       githubConnect: unasked,

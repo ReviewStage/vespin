@@ -114,6 +114,7 @@ const providerKeySummarySchema = EffectSchema.Struct({
   position: EffectSchema.optionalKey(countedNumber),
   label: EffectSchema.optionalKey(EffectSchema.String),
   baseUrl: EffectSchema.optionalKey(EffectSchema.String),
+  forAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type ProviderKeySummary = typeof providerKeySummarySchema.Type;
@@ -134,7 +135,6 @@ const subscriptionKeySummarySchema = EffectSchema.Struct({
   position: countedNumber,
   label: EffectSchema.optionalKey(EffectSchema.String),
   email: EffectSchema.optionalKey(EffectSchema.String),
-  forAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
   stopAtPercent: EffectSchema.optionalKey(countedNumber),
   usage: EffectSchema.optionalKey(planUsageSchema),
   usageWindows: EffectSchema.optionalKey(EffectSchema.Array(planUsageSchema)),
@@ -387,12 +387,6 @@ export const providerKeySaveInWorkspaceSchema = EffectSchema.Struct({
   ),
 );
 
-const subscriptionKindSchema = EffectSchema.Literals([
-  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-  PROVIDER_KEY_KIND.GEMINI_PLAN,
-]);
-
 const subscriptionLabelSchema = EffectSchema.NullOr(
   EffectSchema.String.check(
     EffectSchema.isMinLength(1),
@@ -444,7 +438,7 @@ export const subscriptionOrderRequestSchema = EffectSchema.Struct({
 export const providerKeyForAgentsRequestSchema = EffectSchema.Struct({
   ...keysWorkspaceField,
   provider: providerSchema,
-  kind: subscriptionKindSchema,
+  kind: providerKeyKindSchema,
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   forAgents: EffectSchema.Boolean,
 });

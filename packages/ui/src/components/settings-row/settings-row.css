@@ -285,6 +285,7 @@
       .ui-settings-row-leading :is(button, label),
       .ui-settings-row-title :is(button, input),
       .ui-settings-row-description :is(a, button),
+      .ui-settings-row-end > [role="switch"],
       .ui-settings-row-below,
       .ui-error-line-copy
     ),
