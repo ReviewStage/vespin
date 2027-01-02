@@ -176,7 +176,6 @@ const DECLARED_TABLES = [
   "task_number_counter",
   "task_number_forward",
   "task_pin",
-  "task_read",
   "task_section",
   "task_section_entry",
   "task_stall",
