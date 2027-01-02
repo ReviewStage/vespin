@@ -1,31 +1,40 @@
 import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
-import { type PlanUsageRow, percentWords } from "@repo/features/plan-usage-model";
+import type { PlanUsageRow } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
-import { MeterRow } from "@repo/ui-native";
+import { meterPercent, meterWords } from "@repo/features/usage-display";
+import { type MeterPin, MeterRow } from "@repo/ui-native";
+import { useUsageDisplayMode } from "./usage-preferences.js";
+
+interface PlanMeterRow extends PlanUsageRow {
+  readonly pin?: MeterPin | undefined;
+}
 
 export function PlanMeterRows({
   rows,
   now,
 }: {
-  readonly rows: readonly PlanUsageRow[];
+  readonly rows: readonly PlanMeterRow[];
   readonly now: number;
 }) {
-  return rows.map(({ label, usedPercent, resetsAt, full, stopAtPercent }) => (
+  const mode = useUsageDisplayMode();
+
+  return rows.map(({ label, usedPercent, resetsAt, full, stopAtPercent, pin }) => (
     <MeterRow
       key={label}
       label={label}
-      value={percentWords(usedPercent)}
-      share={usedPercent / 100}
+      value={meterWords(usedPercent, mode)}
+      share={meterPercent(usedPercent, mode) / 100}
       full={full === true}
       mark={
         stopAtPercent === undefined
           ? undefined
           : {
-              share: stopAtPercent / 100,
-              heard: `${CREDENTIAL_WORDS.STOPS_AT} ${percentWords(stopAtPercent)}`,
+              share: meterPercent(stopAtPercent, mode) / 100,
+              heard: `${CREDENTIAL_WORDS.STOPS_AT} ${meterWords(stopAtPercent, mode)}`,
             }
       }
       line={resetsAt === undefined ? undefined : `Resets ${untilText(resetsAt, now)}`}
+      pin={pin}
     />
   ));
 }

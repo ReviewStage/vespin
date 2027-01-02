@@ -11,6 +11,8 @@ import {
   type StoredUsagePreferences,
   USAGE_DISPLAY_MODE,
   usageDisplay,
+  usagePinToggled,
+  usageProviderMoved,
 } from "./usage-display.js";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
@@ -99,6 +101,45 @@ describe("usageDisplay", () => {
       "gemini",
       "claude",
       "chatgpt",
+    ]);
+  });
+});
+
+describe("usagePinToggled", () => {
+  it("keeps the other default pins on the first change, and pins of plans not shown after it", () => {
+    expect(JSON.parse(usagePinToggled(shown({}), undefined, "anthropic:10080"))).toEqual([
+      "anthropic:300",
+      "openai:300",
+      "google:300:Gemini models",
+      "anthropic:10080",
+    ]);
+    expect(JSON.parse(usagePinToggled(shown({}), undefined, "openai:300"))).toEqual([
+      "anthropic:300",
+      "google:300:Gemini models",
+    ]);
+    const stored = JSON.stringify(["anthropic:300", "cursor:300"]);
+    expect(
+      JSON.parse(usagePinToggled(shown({ pinnedUsageWindows: stored }), stored, "anthropic:300")),
+    ).toEqual(["cursor:300"]);
+  });
+});
+
+describe("usageProviderMoved", () => {
+  it("puts a provider where another stood, moving it up or down", () => {
+    const { ANTHROPIC, CURSOR, GOOGLE, OPENAI } = MODEL_PROVIDER;
+    const display = { providers: [ANTHROPIC, OPENAI, CURSOR, GOOGLE] };
+
+    expect(JSON.parse(usageProviderMoved(display, OPENAI, GOOGLE))).toEqual([
+      ANTHROPIC,
+      CURSOR,
+      GOOGLE,
+      OPENAI,
+    ]);
+    expect(JSON.parse(usageProviderMoved(display, GOOGLE, ANTHROPIC))).toEqual([
+      GOOGLE,
+      ANTHROPIC,
+      OPENAI,
+      CURSOR,
     ]);
   });
 });

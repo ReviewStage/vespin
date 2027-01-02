@@ -314,7 +314,7 @@ function OtherWorkspaceConnections({
   );
 }
 
-function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
+export function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
   const acts = useHostActs();
   const write = useWrite();
   const workspaceId = useTasksWorkspace()?.id;
@@ -723,7 +723,11 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
   return { ask, remove: setAsked };
 }
 
-function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList) => ReactNode }) {
+export function KeysRead({
+  children,
+}: {
+  readonly children: (answer: AppProviderKeyList) => ReactNode;
+}) {
   const { answer, failed, retry } = useAgentKeys();
 
   if (answer !== undefined) return children(answer);

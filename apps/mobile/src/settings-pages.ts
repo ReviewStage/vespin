@@ -8,6 +8,7 @@ import {
   PUSH_NOTIFICATIONS_TITLE,
   pushNotifyLabel,
 } from "@repo/features/push-device-model";
+import { USAGE_DISPLAY_MODE_LABEL } from "@repo/features/usage-display";
 import {
   LEAVE_WORDS,
   TRANSFER_WORDS,
@@ -16,7 +17,7 @@ import {
 } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
+import { byDesign, type ClientGapCell } from "@repo/host/contract";
 import {
   APP_SETTING_SCHEMA,
   GITHUB_WAKES_LABEL,
@@ -46,7 +47,7 @@ import {
   WORKSPACE_KEYS_ROW,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
-
+import { USAGE_SCREEN_WORDS } from "./agent-keys/usage-screen-words.js";
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { useAppState } from "./host/use-app-state.js";
 import { NOTIFICATION_STANDING, useNotificationPermission } from "./notification-permission.js";
@@ -65,6 +66,12 @@ const GIT_WORDS = [
 ];
 
 const PREFERENCE_WORDS = TOUCH_PREFERENCE_FIELDS.flatMap((field) => settingLabel(field) ?? []);
+
+const USAGE_PAGE_WORDS = [
+  USAGE_SCREEN_WORDS.SHOW_ON_HOME,
+  ...Object.values(USAGE_DISPLAY_MODE_LABEL),
+  ...[APP_SETTING_SCHEMA.usageDisplayMode.field].flatMap((field) => settingLabel(field) ?? []),
+];
 
 const VOICE_WORDS = [APP_SETTING_SCHEMA.voice.field].flatMap((field) => settingLabel(field) ?? []);
 
@@ -175,9 +182,12 @@ const PHONE_PAGE = {
     words: [],
     testId: "settings-experimental",
   },
-  [SETTINGS_VIEW.USAGE]: notYet(
-    "Usage's charts are read on the desktop and the web first; iOS follows as its own task",
-  ),
+  [SETTINGS_VIEW.USAGE]: {
+    route: SETTINGS_ROUTE.USAGE,
+    symbol: GLYPH.USAGE,
+    words: USAGE_PAGE_WORDS,
+    testId: "settings-usage",
+  },
   [SETTINGS_VIEW.BILLING]: byDesign("Billing isn't offered on iOS"),
   [SETTINGS_VIEW.SHORTCUTS]: byDesign(
     "iPadOS lists the app's keyboard shortcuts itself while ⌘ is held",
@@ -257,6 +267,7 @@ const PHONE_SECTIONS: ReadonlySet<string> = new Set(
 const NEEDS_WORKSPACE: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.WORKSPACE,
   SETTINGS_VIEW.AGENTS,
+  SETTINGS_VIEW.USAGE,
   PLANS_AND_KEYS_ROW,
   WORKSPACE_KEYS_ROW,
   SETTINGS_VIEW.CONNECTED_ACCOUNTS,
@@ -268,6 +279,7 @@ const NEEDS_WORKSPACE: ReadonlySet<DeviceSettingsRow> = new Set([
 const SIGNED_IN_PAGES: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.GIT,
+  SETTINGS_VIEW.USAGE,
 ]);
 
 export function phonePage(row: DeviceSettingsRow): TitledPhonePage | undefined {

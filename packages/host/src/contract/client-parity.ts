@@ -24,7 +24,7 @@ interface ClientParityRow {
   readonly ios: ClientCell;
 }
 
-export const notYet = (why: string): ClientGapCell => ({
+const notYet = (why: string): ClientGapCell => ({
   offered: false,
   gap: CLIENT_GAP.NOT_YET,
   why,

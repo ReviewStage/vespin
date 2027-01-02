@@ -133,6 +133,27 @@ export function usageDisplay(
   };
 }
 
+export function usagePinToggled(
+  { windows }: Pick<UsageDisplay, "windows">,
+  stored: string | undefined,
+  id: string,
+): string {
+  const pins =
+    usageListFrom(stored) ?? windows.flatMap((window) => (window.pinned ? [window.id] : []));
+
+  return JSON.stringify(pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id]);
+}
+
+export function usageProviderMoved(
+  { providers }: Pick<UsageDisplay, "providers">,
+  provider: CredentialProvider,
+  to: CredentialProvider,
+): string {
+  return JSON.stringify(
+    providers.filter((one) => one !== provider).toSpliced(providers.indexOf(to), 0, provider),
+  );
+}
+
 export function meterPercent(usedPercent: number, mode: UsageDisplayMode): number {
   return mode === USAGE_DISPLAY_MODE.REMAINING
     ? Math.max(0, FULL_PERCENT - Math.round(usedPercent))

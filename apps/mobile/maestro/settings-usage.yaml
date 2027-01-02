@@ -1,0 +1,80 @@
+appId: dev.vespin.ios
+tags: [settings, account]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-usage"
+    centerElement: true
+- takeScreenshot: settings-usage-row
+- tapOn:
+    id: "settings-usage"
+- waitForAnimationToEnd
+- assertVisible: "Show on Home"
+- assertVisible: "Claude plan 1"
+- assertVisible: "5-hour"
+- assertVisible: "Unpin 5-hour"
+- assertVisible: "Pin Weekly"
+- takeScreenshot: settings-usage-used
+- tapOn:
+    id: "usage-pin-anthropic:10080"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "usage-pin-anthropic:10080"
+    text: "Unpin Weekly"
+- assertVisible:
+    id: "usage-pin-anthropic:300"
+    text: "Unpin 5-hour"
+- takeScreenshot: settings-usage-pinned
+- tapOn: "Used"
+- waitForAnimationToEnd
+- tapOn: "Remaining"
+- waitForAnimationToEnd
+- takeScreenshot: settings-usage-remaining
+- longPressOn: "Claude plan 1"
+- waitForAnimationToEnd
+- assertVisible: "Refresh usage"
+- assertNotVisible: "Move up"
+- tapOn: "Move down"
+- waitForAnimationToEnd
+- takeScreenshot: settings-usage-reordered
+- scrollUntilVisible:
+    element: "Claude plan 1"
+    centerElement: true
+- longPressOn: "Claude plan 1"
+- waitForAnimationToEnd
+- assertVisible: "Move up"
+- tapOn: "Refresh usage"
+- waitForAnimationToEnd
+- assertVisible: "Updated just now"
+- scrollUntilVisible:
+    element:
+      id: "usage-on-home"
+    direction: UP
+- tapOn:
+    id: "usage-on-home"
+- waitForAnimationToEnd
+- takeScreenshot: settings-usage-off-home
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow: subflows/back.yaml
+      - waitForAnimationToEnd
+      - tapOn: "Done"
+      - waitForAnimationToEnd
+      - assertVisible: "Chief of Staff"
+      - assertNotVisible:
+          id: "home-tile-usage"
+      - takeScreenshot: settings-usage-home-without

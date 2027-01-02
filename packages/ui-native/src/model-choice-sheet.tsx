@@ -141,7 +141,7 @@ export const STANDING_TONE = {
 export type ProviderStanding = {
   readonly words: string;
   readonly tone: (typeof STANDING_TONE)[keyof typeof STANDING_TONE];
-  readonly usedPercent?: number | undefined;
+  readonly meterPercent?: number | undefined;
   readonly onPress?: (() => void) | undefined;
 };
 
@@ -259,7 +259,7 @@ function UsageBar({ share, attention }: { readonly share: number; readonly atten
 }
 
 function StandingWords({
-  standing: { words, tone, usedPercent },
+  standing: { words, tone, meterPercent },
   ink,
   stacked,
 }: {
@@ -280,9 +280,9 @@ function StandingWords({
       >
         {words}
       </Text>
-      {usedPercent === undefined ? null : (
+      {meterPercent === undefined ? null : (
         <UsageBar
-          share={Math.min(usedPercent / 100, 1)}
+          share={Math.min(meterPercent / 100, 1)}
           attention={tone === STANDING_TONE.ATTENTION}
         />
       )}

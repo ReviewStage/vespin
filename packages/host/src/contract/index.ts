@@ -72,7 +72,6 @@ export {
   type ClientGap,
   type ClientGapCell,
   iosFeatureGap,
-  notYet,
 } from "./client-parity.js";
 
 export {

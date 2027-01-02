@@ -709,6 +709,7 @@ export {
   type MemberRowAct,
   MenuRow,
   type MenuRowAct,
+  type MeterPin,
   MeterRow,
   NoteRow,
   type PersonPickOption,
