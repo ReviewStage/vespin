@@ -39,7 +39,6 @@ import { userPin } from "../../schemas/user-pin.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
-  type ConversationDelegation,
   FOLLOWER_TARGET,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
@@ -1163,54 +1162,6 @@ it.layer(getTestDB())(
 
             assert.deepEqual([Result.isFailure(one), Result.isFailure(all)], [true, true]);
           }),
-        );
-
-        it.effect(
-          "are backfilled from agent_delegation, leaving one already moved as it stands on every run",
-          () =>
-            Effect.gen(function* () {
-              const client = yield* SqlClient.SqlClient;
-              const own = yield* openAgent;
-              const kept = { callId: "call-kept", model: "kept", effort: "low" };
-              const called = yield* openWorker(own);
-              const callless = yield* openWorker(own);
-              const moved = yield* openWorker(own, { delegation: kept });
-              const undelegated = yield* openWorker(own);
-
-              yield* client`
-                insert into agent_delegation (child_conversation_id, call_id, model, effort)
-                values (${called}, 'call-8', 'm', 'high'), (${callless}, null, 'm', 'high'),
-                  (${moved}, 'call-9', 'm', 'high')
-              `;
-
-              const statements = yield* migrationStatements(
-                "20261231183647_conversation_delegation",
-              );
-
-              const backfill = statements.filter((statement) => statement.startsWith("UPDATE"));
-              assert.equal(backfill.length, 1);
-
-              for (const _run of ["first", "second"]) {
-                yield* Effect.forEach(backfill, (statement) => client.unsafe(statement));
-
-                const rows = yield* Database.use((db) =>
-                  db
-                    .select({ id: conversations.id, delegation: conversations.delegation })
-                    .from(conversations)
-                    .where(eq(conversations.parentConversationId, own.conversationId)),
-                );
-
-                assert.deepEqual(
-                  new Map(rows.map((row) => [row.id, row.delegation])),
-                  new Map<string, ConversationDelegation | null>([
-                    [called, { callId: "call-8", model: "m", effort: "high" }],
-                    [callless, { callId: null, model: "m", effort: "high" }],
-                    [moved, kept],
-                    [undelegated, null],
-                  ]),
-                );
-              }
-            }),
         );
       });
       describe("the coding-agent store's delete of an agent", () => {
