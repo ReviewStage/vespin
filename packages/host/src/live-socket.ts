@@ -9,12 +9,15 @@ import { type ClientIdentity, clientHeaders } from "@repo/features/client-identi
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import {
   isHeldRead,
+  LIVE_FIRST_PAGE,
+  LIVE_POLL,
   LIVE_READ_HOLD,
   LIVE_SOCKET,
   type LiveSocketAnswer,
   type LiveSocketAsk,
   liveSocketAnswerSchema,
   liveSocketTraceSchema,
+  liveSocketWakeSchema,
 } from "@repo/features/live-wire";
 import { openedUnderCredential } from "@repo/features/relay-credential";
 import type {
@@ -69,7 +72,33 @@ const UNAUTHORIZED = 401;
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
 
-const readAnswer = readServiceAnswer(Schema.fromJsonString(liveSocketAnswerSchema));
+const readFrame = readServiceAnswer(
+  Schema.fromJsonString(Schema.Union([liveSocketAnswerSchema, liveSocketWakeSchema])),
+);
+
+const WATCH_SLOTS = Array.from({ length: 64 }, (_, slot) => slot);
+
+const OK = 200;
+
+const NO_ROWS = "[]";
+
+const readDelta = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      queries: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          rows: Schema.optionalKey(Schema.String),
+          gone: Schema.optionalKey(Schema.Array(Schema.String)),
+          sync: Schema.Struct({
+            past: Schema.optionalKey(Schema.String),
+            heldBack: Schema.optionalKey(Schema.Literal(true)),
+          }),
+        }),
+      ),
+    }),
+  ),
+);
 
 const SOCKET_OPENING = {
   OPENED: "opened",
@@ -150,6 +179,7 @@ interface StandingSocket {
   readonly scope: Scope.Closeable;
   readonly openedAt: number;
   readonly waiting: Map<number, Deferred.Deferred<LiveSocketAnswer, SocketEnded>>;
+  readonly watching: Map<number, Deferred.Deferred<void, SocketEnded>>;
   heardAt: bigint;
   ended: boolean;
 }
@@ -210,6 +240,36 @@ function isLiveRead(
     request.method === "GET" &&
     url.origin === serviceOrigin &&
     url.pathname.startsWith(LIVE_SOCKET.READ_PREFIX)
+  );
+}
+
+function isHeldDelta({ searchParams }: URL): boolean {
+  return (
+    (searchParams.get(LIVE_POLL.SYNC) ?? "") !== "" &&
+    (searchParams.get(LIVE_POLL.PAGE) ?? LIVE_FIRST_PAGE) === LIVE_FIRST_PAGE &&
+    searchParams.get(LIVE_POLL.HOLD) !== LIVE_POLL.UNHELD
+  );
+}
+
+function unheldOf(url: URL): URL {
+  const unheld = new URL(url);
+  unheld.searchParams.set(LIVE_POLL.HOLD, LIVE_POLL.UNHELD);
+
+  return unheld;
+}
+
+function standsUnmoved({ status, body }: LiveSocketAnswer): boolean {
+  return (
+    status === OK &&
+    Option.exists(readDelta(body), ({ queries }) =>
+      Object.values(queries).every(
+        ({ rows = NO_ROWS, gone = [], sync }) =>
+          rows === NO_ROWS &&
+          gone.length === 0 &&
+          sync.past !== undefined &&
+          sync.heldBack === undefined,
+      ),
+    )
   );
 }
 
@@ -295,6 +355,11 @@ export function liveSocketClient(
         }
 
         standing.waiting.clear();
+
+        for (const woken of standing.watching.values()) {
+          yield* Deferred.fail(woken, new SocketEnded());
+        }
+
         yield* Scope.close(standing.scope, Exit.void);
       });
 
@@ -313,13 +378,25 @@ export function liveSocketClient(
           standing.heardAt = yield* Clock.monotonicTimeNanos;
 
           if (!("text" in arrival)) return;
-          const answer = readAnswer(unparsedWire(arrival.text));
+          const frame = readFrame(unparsedWire(arrival.text));
 
-          if (Result.isFailure(answer)) return;
-          const waiting = standing.waiting.get(answer.success.id);
-          standing.waiting.delete(answer.success.id);
+          if (Result.isFailure(frame)) return;
 
-          if (waiting !== undefined) yield* Deferred.succeed(waiting, answer.success);
+          if ("wake" in frame.success) {
+            for (const slot of frame.success.wake) {
+              const woken = standing.watching.get(slot);
+
+              if (woken !== undefined) yield* Deferred.succeed(woken, undefined);
+            }
+
+            return;
+          }
+
+          const answer = frame.success;
+          const waiting = standing.waiting.get(answer.id);
+          standing.waiting.delete(answer.id);
+
+          if (waiting !== undefined) yield* Deferred.succeed(waiting, answer);
         }),
       ).pipe(Effect.ensuring(end(standing)));
 
@@ -358,6 +435,7 @@ export function liveSocketClient(
         scope: socketScope,
         openedAt: yield* Clock.currentTimeMillis,
         waiting: new Map(),
+        watching: new Map(),
         heardAt: yield* Clock.monotonicTimeNanos,
         ended: false,
       };
@@ -475,6 +553,7 @@ export function liveSocketClient(
       standing: StandingSocket,
       request: HttpClientRequest.HttpClientRequest,
       url: URL,
+      watch?: number,
     ) =>
       Effect.gen(function* () {
         const path = `${url.pathname}${url.search}`;
@@ -483,7 +562,14 @@ export function liveSocketClient(
 
         if (standing.ended) return yield* Effect.fail(new SocketEnded());
         standing.waiting.set(id, answered);
-        const asked: LiveSocketAsk = { id, path, ...askTrace(request) };
+
+        const asked: LiveSocketAsk = {
+          id,
+          path,
+          ...askTrace(request),
+          ...(watch !== undefined && { watch }),
+        };
+
         yield* standing.socket.send({ text: JSON.stringify(asked) });
 
         const held = isHeldRead(url);
@@ -513,12 +599,76 @@ export function liveSocketClient(
         );
       });
 
+    const askUntilMoved = (
+      standing: StandingSocket,
+      request: HttpClientRequest.HttpClientRequest,
+      url: URL,
+      slot: number,
+    ) =>
+      Effect.suspend(() => {
+        const unheld = unheldOf(url);
+        let unmoved: LiveSocketAnswer | undefined;
+
+        return Effect.gen(function* () {
+          while (true) {
+            const woken = Deferred.makeUnsafe<void, SocketEnded>();
+            standing.watching.set(slot, woken);
+            const answer = yield* ask(standing, request, unheld, slot);
+
+            if (!standsUnmoved(answer)) return answer;
+            unmoved = answer;
+            yield* Deferred.await(woken);
+          }
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: LIVE_READ_HOLD,
+            orElse: () => Effect.fail(new SocketStalled()),
+          }),
+          Effect.catch((failure) =>
+            unmoved === undefined ? Effect.fail(failure) : Effect.succeed(unmoved),
+          ),
+        );
+      });
+
+    const takeSlot = (standing: StandingSocket) =>
+      Effect.sync(() => {
+        const slot = WATCH_SLOTS.find((each) => !standing.watching.has(each));
+
+        if (slot !== undefined) standing.watching.set(slot, Deferred.makeUnsafe());
+
+        return slot;
+      });
+
+    const freeSlot = (standing: StandingSocket, slot: number) =>
+      Effect.suspend(() =>
+        standing.ended
+          ? Effect.void
+          : standing.socket.send({ text: JSON.stringify({ unwatch: slot }) }),
+      ).pipe(Effect.andThen(Effect.sync(() => standing.watching.delete(slot))));
+
+    const askHeldDelta = (
+      standing: StandingSocket,
+      request: HttpClientRequest.HttpClientRequest,
+      url: URL,
+    ) =>
+      Effect.acquireUseRelease(
+        takeSlot(standing),
+        (slot) =>
+          slot === undefined
+            ? ask(standing, request, url)
+            : askUntilMoved(standing, request, url, slot),
+        (slot) => (slot === undefined ? Effect.void : freeSlot(standing, slot)),
+      );
+
     const live = (request: HttpClientRequest.HttpClientRequest, url: URL) =>
       Effect.gen(function* () {
         const standing = yield* socketFor;
 
         if (standing === undefined) return yield* http.execute(request);
-        const asked = yield* Effect.result(ask(standing, request, url));
+
+        const asked = yield* Effect.result(
+          isHeldDelta(url) ? askHeldDelta(standing, request, url) : ask(standing, request, url),
+        );
 
         if (Result.isSuccess(asked) && asked.success.status !== UNAUTHORIZED) {
           return responseOf(request, asked.success);
