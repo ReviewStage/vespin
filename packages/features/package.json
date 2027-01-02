@@ -565,7 +565,6 @@
     "./tool-call-model": "./src/tool-call-model.js",
     "./setup-card-model": "./src/setup-card-model.js",
     "./setup-proposal-wire": "./src/setup-proposal-wire.js",
-    "./turn-files-wire": "./src/turn-files-wire.js",
     "./agent-goal-model": "./src/agent-goal-model.js",
     "./agent-parts": "./src/agent-parts.js",
     "./apps-in-use": "./src/apps-in-use.js",

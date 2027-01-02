@@ -1,6 +1,6 @@
 import { Data, type Effect, type Scope, type Stream } from "effect";
 import type { EventSink } from "../events.js";
-import type { LaunchContext, LaunchOutcome } from "../launch.js";
+import type { LaunchContext, LaunchEnd } from "../launch.js";
 import type { LaunchFailure, RunnerMessage } from "../protocol.js";
 
 export const HARNESS_OPENING = {
@@ -38,7 +38,7 @@ export class HarnessUnlaunched extends Data.TaggedError("HarnessUnlaunched")<Lau
 export interface HarnessSession {
   readonly events: Stream.Stream<RunnerMessage>;
   readonly stop: (why: LaunchFailure) => Effect.Effect<void>;
-  readonly outcome: Effect.Effect<LaunchOutcome>;
+  readonly outcome: Effect.Effect<LaunchEnd>;
 }
 
 export interface HarnessAdapter<Config, Services> {
