@@ -2014,8 +2014,6 @@ const TODOS_AGENT = fixtureTodosAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.RUNNING, TODOS_AGENT_AGO),
 );
 
-const MANAGER_REPOSITORIES = ["stageinc/vespin", "stageinc/ledger"] as const;
-
 const RELEASE_MANAGER_FACE = {
   character: MANAGER_FACE_CHARACTER.PLANET,
   color: MANAGER_FACE_COLOR.BLUE,
@@ -3188,7 +3186,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ? WORKING_MANAGER
       : { ...MANAGER, settledAt: MANAGER.createdAt }),
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: MANAGER_REPOSITORIES[0],
+    repository: null,
   };
 
   const chiefOfStaff = {
@@ -6764,21 +6762,13 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
     (each) => each.id === held.taskId,
   );
 
-  const repositories: readonly string[] =
-    held.id === AGENT.MANAGER
-      ? MANAGER_REPOSITORIES
-      : task?.repository == null
-        ? []
-        : [task.repository];
-
   const { isPrivate: _, ...rest } = held;
 
   return {
     ...rest,
     automationId: null,
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: repositories[0] ?? null,
-    repositories,
+    repository: task?.repository ?? null,
     ...(privateManagers.has(held.id) ? { isPrivate: true } : undefined),
   };
 }
