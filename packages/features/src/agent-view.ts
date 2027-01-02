@@ -42,7 +42,6 @@ import {
   type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
-import { hostsContract } from "./contract/hosts.js";
 import { operationsContract } from "./contract/operations.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
@@ -184,9 +183,9 @@ const AGENT_ACCOUNT_CALLS = {
 
 const AGENT_HOST_CALLS = {
   hosts: {
-    list: hostsContract.list,
-    presence: hostsContract.presence,
-    remove: hostsContract.remove,
+    list: operationsContract.hosts.list,
+    presence: operationsContract.hosts.presence,
+    remove: operationsContract.hosts.remove,
   },
 };
 
@@ -367,29 +366,29 @@ export const agentDefaultAnswerViewSchema = EffectSchema.Union([
 
 export type AgentDefaultAnswer = typeof agentDefaultAnswerViewSchema.Type;
 
-const hostsAnswerViewSchema = answerView(hostsContract.list);
+const hostsAnswerViewSchema = answerView(operationsContract.hosts.list);
 
 export type HostsAnswerView = typeof hostsAnswerViewSchema.Type;
 
-const devicePresenceAnswerViewSchema = answerView(hostsContract.presence);
+const devicePresenceAnswerViewSchema = answerView(operationsContract.hosts.presence);
 
 export type DevicePresenceAnswerView = typeof devicePresenceAnswerViewSchema.Type;
 
-export const machineAllowedAppsAnswerViewSchema = answerView(hostsContract.allowedApps);
+export const machineAllowedAppsAnswerViewSchema = answerView(operationsContract.hosts.allowedApps);
 
 export type MachineAllowedAppsAnswerView = typeof machineAllowedAppsAnswerViewSchema.Type;
 
-export const macAppIconAnswerViewSchema = answerView(hostsContract.appIcon);
+export const macAppIconAnswerViewSchema = answerView(operationsContract.hosts.appIcon);
 
 export type MacAppIconAnswerView = typeof macAppIconAnswerViewSchema.Type;
 
-export const hostDoneAnswerViewSchema = answerView(hostsContract.remove);
+export const hostDoneAnswerViewSchema = answerView(operationsContract.hosts.remove);
 
 export type HostDoneAnswerView = typeof hostDoneAnswerViewSchema.Type;
 
 export const hostIdParamsSchema = hostIdRequestSchema;
 
-export const machineAskAnsweredViewSchema = answerView(hostsContract.answerMachineAsk);
+export const machineAskAnsweredViewSchema = answerView(operationsContract.hosts.answerMachineAsk);
 
 export type MachineAskAnsweredView = typeof machineAskAnsweredViewSchema.Type;
 

@@ -11,7 +11,7 @@ export {
 
 export { defineOperations, type OperationTable } from "./define-operations.js";
 
-export { exactBodyInput, exactInput } from "./exact-input.js";
+export { exactBodyInput } from "./exact-input.js";
 
 export { type ToolDefinition, UnknownTool } from "./exposed-tools.js";
 

@@ -11,6 +11,18 @@ export const RECORDING_LIMITS = {
   MAX_MARKS: 200,
 } as const;
 
+export const RECORDING_FAILURE = {
+  NONE: "none",
+  RUNNING: "running",
+  EMPTY: "empty",
+  ENCODER: "encoder",
+  TOO_LARGE: "too-large",
+  UNREACHABLE: "unreachable",
+  SLOW: "slow",
+} as const;
+
+export type RecordingFailure = (typeof RECORDING_FAILURE)[keyof typeof RECORDING_FAILURE];
+
 export const RECORDING_MARK_KIND = {
   CHAPTER: "chapter",
   STEP: "step",

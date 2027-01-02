@@ -12,16 +12,19 @@ import { automationOperations } from "@repo/wire/automations";
 import { billingOperations } from "@repo/wire/billing";
 import { customMcpServerOperations } from "@repo/wire/custom-mcp-servers";
 import { descriptionCommentOperations } from "@repo/wire/description-comments";
+import { deviceAgentOperations } from "@repo/wire/device-agents";
 import { dictationOperations } from "@repo/wire/dictation";
 import { eventOperations } from "@repo/wire/events";
 import { githubOperations } from "@repo/wire/github";
 import { githubTokenOperations } from "@repo/wire/github-token";
+import { hostOperations } from "@repo/wire/hosts";
 import { inboxOperations } from "@repo/wire/inbox";
 import { installedSkillOperations } from "@repo/wire/installed-skills";
 import { integrationOperations } from "@repo/wire/integrations";
 import { laterOperations } from "@repo/wire/later";
 import { linkPreviewOperations } from "@repo/wire/link-previews";
 import { liveActivityOperations } from "@repo/wire/live-activities";
+import { machineCommandOperations } from "@repo/wire/machine-commands";
 import { managerMemberOperations } from "@repo/wire/manager-members";
 import { mcpClientOperations } from "@repo/wire/mcp-clients";
 import { mediaCommentOperations } from "@repo/wire/media-comments";
@@ -109,6 +112,9 @@ type HostedOperations = OperationTable<
     ...typeof descriptionCommentOperations,
     ...typeof mediaCommentOperations,
     ...typeof pageCommentOperations,
+    ...typeof deviceAgentOperations,
+    ...typeof hostOperations,
+    ...typeof machineCommandOperations,
     ...typeof sentOperations,
     ...typeof dictationOperations,
     ...typeof voiceOperations,
@@ -165,6 +171,9 @@ export const hostedOperations: HostedOperations = defineOperations([
   ...descriptionCommentOperations,
   ...mediaCommentOperations,
   ...pageCommentOperations,
+  ...deviceAgentOperations,
+  ...hostOperations,
+  ...machineCommandOperations,
   ...sentOperations,
   ...dictationOperations,
   ...voiceOperations,

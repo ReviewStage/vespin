@@ -34,7 +34,7 @@ export {
   isVideoType,
 } from "./media-type.js";
 
-export { FUNCTION_BODY_LIMIT_BYTES, MAX_REQUEST_DATA_URL_BYTES } from "./request-body-limit.js";
+export { FUNCTION_BODY_LIMIT_BYTES } from "./request-body-limit.js";
 
 export {
   joinedBytes,

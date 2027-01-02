@@ -1,0 +1,16 @@
+export const DEVICE_AGENT_PATH = {
+  DEVICES: "/api/device-agents/devices",
+  PRESENCE: "/api/device-agents/presence",
+  LINES: "/api/device-agents/lines",
+  LINE_CLAIM: "/api/device-agents/lines/claim",
+  LINE_STEP: "/api/device-agents/lines/step",
+  REQUESTS: "/api/device-agents/requests",
+  REQUEST_CLAIM: "/api/device-agents/requests/claim",
+  SANDBOX_REQUESTS: "/api/device-agents/sandbox-requests",
+  SANDBOX_REQUEST_CLAIM: "/api/device-agents/sandbox-requests/claim",
+  SANDBOX_REPORT: "/api/device-agents/sandbox-report",
+  ENROLL_OWN: "/api/device-agents/devices/enroll",
+  LEAVE: "/api/device-agents/devices/leave",
+  PAIRING_START: "/api/device-agents/pairing",
+  PAIRING_POLL: "/api/device-agents/pairing/poll",
+} as const;
