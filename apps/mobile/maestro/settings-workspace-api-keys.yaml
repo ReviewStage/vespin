@@ -53,6 +53,7 @@ tags: [settings, account, workspace]
 - assertVisible:
     text: "Codex"
     below: "gateway.example.com"
+- assertNotVisible: "Connected"
 - takeScreenshot: settings-workspace-api-keys-added
 - longPressOn: "Grok Build rejected this key\\."
 - waitForAnimationToEnd

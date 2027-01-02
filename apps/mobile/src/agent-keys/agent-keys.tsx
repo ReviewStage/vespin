@@ -511,6 +511,7 @@ function KeyRow({
   const { open } = useKeysPlace();
   const now = useMinute();
   const stands = keyStanding(held.status);
+  const line = iosKeyLineWords(provider, held, now);
   const changes = manages && held.sending !== true;
   const replace = () => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
 
@@ -520,9 +521,7 @@ function KeyRow({
         swipeSymbols
         harness={provider}
         name={name}
-        lines={[
-          { text: iosKeyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands },
-        ]}
+        lines={line === undefined ? [] : [{ text: line, problem: !stands }]}
         menu={
           changes
             ? [
