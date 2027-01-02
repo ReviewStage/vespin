@@ -12,7 +12,7 @@
     cursor: grabbing;
   }
 
-  .ui-settings-ordered-rows[data-gutter="true"] .ui-settings-row:not(.ui-settings-row *) {
+  .ui-settings-ordered-row[data-gutter="true"] .ui-settings-row:not(.ui-settings-row *) {
     padding-inline-start: var(--ui-settings-row-words-inset);
   }
 

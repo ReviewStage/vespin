@@ -1,8 +1,7 @@
 import type { Harness } from "@repo/agent-runner/protocol";
 import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import type { UsageHold } from "@repo/features/agent-status";
-import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
-import type { ModelProvider } from "@repo/features/models-wire";
+import { planPayerOfHarness } from "@repo/features/harness-spec";
 import { planStopped, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { distanceText } from "@repo/features/time-format";
 import {
@@ -10,6 +9,7 @@ import {
   USAGE_HOLD_WORDS,
   usageHoldWords,
 } from "@repo/features/usage-limit-words";
+import { PLAN_LIMITS_LINK } from "@repo/settings/settings-views";
 import {
   BANNER_LOOK,
   Banner,
@@ -21,6 +21,7 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { useOpenSettings } from "../open-settings.js";
 import { useResetCreditOffer } from "../reset-credit.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
@@ -54,17 +55,17 @@ export function UsageHoldDock({
   harness,
   subscriptionId,
   onSwitchModel,
-  onOpenPlans,
+  readOnly = false,
 }: {
   readonly hold: UsageHold;
   readonly own: boolean;
   readonly harness: Harness | undefined;
   readonly subscriptionId: string | undefined;
   readonly onSwitchModel: (() => void) | undefined;
-  readonly onOpenPlans: ((provider: ModelProvider | undefined) => void) | undefined;
+  readonly readOnly?: boolean | undefined;
 }): React.JSX.Element {
   const now = useMinute();
-  const provider = harness === undefined ? undefined : HARNESS_SPEC[harness].provider;
+  const openSettings = useOpenSettings();
   const agent = harness === undefined ? undefined : usageLimitAgentOf(harness);
   const plan = useHoldingPlan(harness, subscriptionId);
   usePlanUsageReread(hold.resetsAt);
@@ -74,7 +75,7 @@ export function UsageHoldDock({
     !hold.onCap && hold.resetsAt > now && subscriptionId !== undefined ? plan : undefined,
   );
 
-  const adjusts = hold.onCap && own && onOpenPlans !== undefined;
+  const adjusts = hold.onCap && own && !readOnly;
 
   return (
     <div className={`usage-hold-dock ${COMPOSER_DOCK_CLASS}`}>
@@ -98,7 +99,7 @@ export function UsageHoldDock({
                 <Button
                   size={BUTTON_SIZE.COMPACT}
                   variant={BUTTON_VARIANT.QUIET}
-                  onClick={() => onOpenPlans(provider)}
+                  onClick={() => openSettings(PLAN_LIMITS_LINK)}
                 >
                   {USAGE_HOLD_WORDS.ADJUST_CAP}
                 </Button>

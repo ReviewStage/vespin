@@ -1,29 +1,11 @@
 import {
   CREDENTIAL_WORDS,
   HARNESS_INFO,
-  HARNESS_PLAN,
-  keepsPlan,
   type PlanProvider,
-  planProblemWords,
-  planStanding,
-  plansOf,
 } from "@repo/features/agent-credentials-model";
-import { type PlanUsageRow, planUsageMeters } from "@repo/features/plan-usage-model";
-import {
-  type ProviderKeysAnswer,
-  planNamesOf,
-  readsPlanUsage,
-  type SubscriptionKeySummary,
-} from "@repo/features/provider-key-wire";
+import type { PlanUsageRow } from "@repo/features/plan-usage-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  USAGE_DISPLAY_MODE_LABEL,
-  USAGE_DISPLAY_MODE_LIST,
-  type UsageDisplay,
-  usageDisplay,
-  usagePinToggled,
-  usageProviderMoved,
-} from "@repo/features/usage-display";
+import { type UsageDisplay, usageDisplay, usagePinToggled } from "@repo/features/usage-display";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -46,126 +28,28 @@ import {
   Tooltip,
   useMinute,
 } from "@repo/ui";
-import { PinIcon, RefreshCwIcon } from "@repo/ui/icons";
+import { PinIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useIsMutating, useMutation } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type RefObject, useState } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
-import { actMutation, pressMutation } from "../act-mutations.js";
+import { pressMutation } from "../act-mutations.js";
 import { HarnessMark } from "../harness-mark.js";
 import { ChoiceRow } from "../settings/choice-row.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
-import { usageRefreshAnswered, usageRefreshFailed } from "../settings/usage-refresh-outcome.js";
 import { usePlanUsageReread } from "../tasks/agent-payer.js";
-import { useWorkingToast } from "../toast.js";
 import { USAGE_METERS_WIDTH, UsageMeters } from "../usage-meters.js";
+import {
+  RefreshUsage,
+  USAGE_MODE_OPTIONS,
+  USAGE_WORDS,
+  type UsagePlan,
+  type UsageProvider,
+  usageProviders,
+  useUsageProviderDrag,
+} from "../usage-plans.js";
 import { useUsagePreferences } from "../usage-preferences.js";
-import { useRowDrag } from "./use-row-drag.js";
-
-export const USAGE_WORDS = {
-  TITLE: "Usage",
-  OPTIONS: "Usage options",
-  SHOW_IN_SIDEBAR: "Show in sidebar",
-  DISPLAY_MODE: "Plan usage",
-  NO_PLANS: "No plans connected",
-  NO_USAGE: "No usage reported",
-  PIN: "Pin to sidebar",
-  UNPIN: "Unpin from sidebar",
-} as const;
-
-const MODE_OPTIONS = USAGE_DISPLAY_MODE_LIST.map((value) => ({
-  value,
-  label: USAGE_DISPLAY_MODE_LABEL[value],
-}));
-
-interface UsagePlan {
-  readonly plan: SubscriptionKeySummary;
-  readonly name: string | undefined;
-  readonly problem: string | undefined;
-  readonly rows: readonly PlanUsageRow[];
-  readonly heard: string | undefined;
-}
-
-interface UsageProvider {
-  readonly provider: PlanProvider;
-  readonly plans: readonly UsagePlan[];
-}
-
-function usageProviders(
-  answer: ProviderKeysAnswer,
-  display: UsageDisplay,
-  now: number,
-): readonly UsageProvider[] {
-  return display.providers.filter(keepsPlan).flatMap((provider) => {
-    const plans = plansOf(answer, provider);
-    const names = planNamesOf(provider, plans);
-
-    if (plans.length === 0) return [];
-
-    return [
-      {
-        provider,
-        plans: plans.map((plan) => {
-          const meters = planStanding(plan) ? planUsageMeters(plan, now) : undefined;
-
-          return {
-            plan,
-            name:
-              plans.length > 1
-                ? (names.get(plan.id) ?? HARNESS_PLAN[provider].planName)
-                : undefined,
-            problem: planProblemWords(provider, plan, now),
-            rows: meters?.rows ?? [],
-            heard: meters?.heard,
-          };
-        }),
-      },
-    ];
-  });
-}
-
-function RefreshUsage({ plans }: { plans: readonly SubscriptionKeySummary[] }): React.JSX.Element {
-  const workspaceId = usePreferencesWorkspace();
-  const { mutateAsync } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE));
-
-  const refreshing = useIsMutating({ mutationKey: [ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE] }) > 0;
-
-  const working = useWorkingToast();
-  const read = plans.filter((plan) => planStanding(plan) && readsPlanUsage(plan.kind));
-
-  const refresh = async (within: string) => {
-    const settle = working(CREDENTIAL_WORDS.REFRESHING_USAGE);
-
-    const notices = await Promise.all(
-      read.map((plan) =>
-        mutateAsync({ subscriptionId: plan.id, workspaceId: within }).then(
-          (answer) => usageRefreshAnswered(answer, plan),
-          usageRefreshFailed,
-        ),
-      ),
-    );
-
-    const told = notices.find((notice) => notice.failure !== undefined) ?? notices[0];
-
-    if (told !== undefined) settle(told);
-  };
-
-  return (
-    <Tooltip label={CREDENTIAL_WORDS.REFRESH_USAGE}>
-      <IconButton
-        icon={<RefreshCwIcon />}
-        label={CREDENTIAL_WORDS.REFRESH_USAGE}
-        busy={refreshing}
-        busyLabel={CREDENTIAL_WORDS.REFRESHING_USAGE}
-        disabled={read.length === 0 || workspaceId === undefined}
-        onClick={() => {
-          if (workspaceId !== undefined) void refresh(workspaceId);
-        }}
-      />
-    </Tooltip>
-  );
-}
 
 function UsageOptions({ display }: { display: UsageDisplay }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -192,7 +76,7 @@ function UsageOptions({ display }: { display: UsageDisplay }): React.JSX.Element
           <ChoiceRow
             label={USAGE_WORDS.DISPLAY_MODE}
             value={display.mode}
-            items={MODE_OPTIONS}
+            items={USAGE_MODE_OPTIONS}
             controls={SETTINGS_ROW_CONTROLS.BESIDE}
             onChange={(value) =>
               updateSetting({ field: APP_SETTING_SCHEMA.usageDisplayMode.field, value })
@@ -235,12 +119,14 @@ function PinButton({
 function PlanMeters({
   provider,
   shown,
+  named,
   display,
   alignWith,
   onPin,
 }: {
   provider: PlanProvider;
   shown: UsagePlan;
+  named: boolean;
   display: UsageDisplay;
   alignWith: readonly PlanUsageRow[];
   onPin: (id: string) => void;
@@ -250,7 +136,7 @@ function PlanMeters({
 
   return (
     <div className="flex flex-col gap-ui-4 pb-ui-8 last:pb-0 not-first:border-t not-first:border-border not-first:pt-ui-8">
-      {name === undefined ? null : (
+      {!named ? null : (
         <OneLine className="text-muted-foreground">
           <ReplayPrivate>{name}</ReplayPrivate>
         </OneLine>
@@ -289,22 +175,9 @@ function UsageProviders({
   display: UsageDisplay;
 }): React.JSX.Element {
   const stored = useUsagePreferences();
-  const { mutate, mutateAsync } = useMutation(pressMutation(ACT_KIND.SETTING_UPDATE));
+  const { mutate } = useMutation(pressMutation(ACT_KIND.SETTING_UPDATE));
 
-  const drag = useRowDrag(
-    (from, to) => {
-      const shown = providers.map(({ provider }) => provider);
-      const value = usageProviderMoved(display, shown, from, to);
-
-      if (value === undefined) return undefined;
-
-      return mutateAsync({ field: APP_SETTING_SCHEMA.usageProviderOrder.field, value }).then(
-        () => undefined,
-        () => undefined,
-      );
-    },
-    { handle: SECTION_ORDER_HANDLE },
-  );
+  const drag = useUsageProviderDrag(providers, display, SECTION_ORDER_HANDLE);
 
   const pin = (id: string) => {
     const value = usagePinToggled(display, stored, id);
@@ -327,6 +200,7 @@ function UsageProviders({
             key={plan.plan.id}
             provider={provider}
             shown={plan}
+            named={plans.length > 1}
             display={display}
             alignWith={alignWith}
             onPin={pin}

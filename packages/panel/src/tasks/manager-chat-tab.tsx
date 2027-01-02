@@ -2219,7 +2219,6 @@ function ManagerChatTabBody({
                   onSwitchModel={
                     box.model === undefined ? undefined : () => setModelAsked((was) => was + 1)
                   }
-                  onOpenPlans={control.onOpenApiKeys}
                 />
               )}
               <div className="manager-chat-box contents" ref={boxRef}>

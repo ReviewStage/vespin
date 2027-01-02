@@ -82,7 +82,6 @@ const dockOn = (planId: string) =>
         harness: RUNNER_HARNESS.CODEX,
         subscriptionId: planId,
         onSwitchModel: undefined,
-        onOpenPlans: undefined,
       }),
     ),
   );

@@ -34,7 +34,7 @@ import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js
 import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
 import { tasksControl } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
-import { divertDangerToasts, forgetToasts } from "../toast.js";
+import { divertDangerToasts } from "../toast.js";
 import { ToastHost } from "../toast-host.js";
 import {
   AgentAuthSection,
@@ -617,104 +617,7 @@ test("a plain API key opens without a base URL field", async () => {
   expect(container.textContent).not.toContain("Auth token");
 });
 
-test("a Codex plan takes a usage cap from its menu, and Enter saves the one typed", async () => {
-  const sent: AnyAct[] = [];
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> => {
-      sent.push(request);
-
-      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
-    },
-  });
-  handState(
-    {},
-    {
-      account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: {
-        [ACCOUNT.id]: inShown({
-          rows: {
-            keys: [],
-            subscriptions: [
-              {
-                provider: PROVIDER_KEY_PROVIDER.OPENAI,
-                kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-                id: "codex-plan",
-                position: 0,
-                hint: "dana@example.com",
-                addedAt: 1,
-                status: PROVIDER_KEY_STATUS.VERIFIED,
-                statusAt: 1,
-              },
-            ],
-          },
-        }),
-      },
-    },
-  );
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() =>
-    root.render(
-      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
-    ),
-  );
-
-  const more = await vi.waitFor(() =>
-    requireElement(
-      container.querySelector<HTMLButtonElement>('button[aria-label="Codex plan actions"]'),
-      "the Codex plan's menu",
-    ),
-  );
-
-  act(() => more.click());
-
-  const cap = await vi.waitFor(() =>
-    requireElement(
-      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
-        (each) => each.textContent === "Usage cap…",
-      ),
-      "Usage cap…",
-    ),
-  );
-
-  act(() => cap.click());
-
-  const toggle = await vi.waitFor(() =>
-    requireElement(document.querySelector<HTMLElement>('[role="switch"]'), "Cap this plan"),
-  );
-
-  act(() => toggle.click());
-
-  const stopAt = await vi.waitFor(() =>
-    requireElement(document.querySelector<HTMLInputElement>('[role="spinbutton"]'), "Stop at"),
-  );
-
-  act(() => {
-    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-  });
-  expect(stopAt.value).toBe("90");
-
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stopAt, "63");
-    stopAt.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  act(() => {
-    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
-  act(() => stopAt.form?.requestSubmit());
-
-  await vi.waitFor(() =>
-    expect(sent).toContainEqual({
-      kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
-      payload: { subscriptionId: "codex-plan", stopAtPercent: 63, workspaceId: SHOWN_WORKSPACE },
-    }),
-  );
-});
-
-test("a Gemini plan refreshes its usage from its menu and offers no usage cap", async () => {
+test("a Gemini plan whose usage was never read is read once, and its menu offers no usage cap and no refresh", async () => {
   const plan = {
     provider: PROVIDER_KEY_PROVIDER.GOOGLE,
     kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
@@ -724,10 +627,7 @@ test("a Gemini plan refreshes its usage from its menu and offers no usage cap", 
     addedAt: 1,
     status: PROVIDER_KEY_STATUS.VERIFIED,
     statusAt: 1,
-    usageHeardAt: 1,
   };
-
-  cleanups.push(forgetToasts);
 
   const refreshed = { keys: [], subscriptions: [{ ...plan, usageHeardAt: 2 }] };
   const sent: AnyAct[] = [];
@@ -774,22 +674,16 @@ test("a Gemini plan refreshes its usage from its menu and offers no usage cap", 
 
   const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
 
-  const refresh = await vi.waitFor(() =>
-    requireElement(
-      items().find((each) => each.textContent === "Refresh usage"),
-      "Refresh usage",
-    ),
-  );
-
-  expect(items().map((each) => each.textContent)).not.toContain("Usage cap…");
-  act(() => refresh.click());
-
-  await vi.waitFor(() =>
-    expect(sent).toContainEqual({
+  await vi.waitFor(() => expect(items().length).toBeGreaterThan(0));
+  const offered = items().map((each) => each.textContent);
+  expect(offered).not.toContain("Usage cap…");
+  expect(offered).not.toContain("Refresh usage");
+  expect(sent.filter(({ kind }) => kind === ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE)).toEqual([
+    {
       kind: ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE,
       payload: { subscriptionId: "gemini-plan", workspaceId: SHOWN_WORKSPACE },
-    }),
-  );
+    },
+  ]);
 });
 
 test.each([
@@ -938,7 +832,7 @@ test("choosing Disconnect again after canceling removes the credential chosen la
   );
 });
 
-test("a connected provider in Settings keeps its usage in view and holds other workspaces' connections in its Add menu", async () => {
+test("a connected provider in Settings leaves its meters, cap, and limit to Usage, and holds other workspaces' connections in its Add menu", async () => {
   const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
   const now = Date.now();
 
@@ -961,7 +855,8 @@ test("a connected provider in Settings keeps its usage in view and holds other w
                 addedAt: 1,
                 status: PROVIDER_KEY_STATUS.VERIFIED,
                 statusAt: 1,
-                usageWindows: [{ usedPercent: 38, windowMins: 300, resetsAt: now + 3_600_000 }],
+                stopAtPercent: 80,
+                usageWindows: [{ usedPercent: 83, windowMins: 300, resetsAt: now + 3_600_000 }],
                 usageHeardAt: now,
               },
             ],
@@ -985,7 +880,10 @@ test("a connected provider in Settings keeps its usage in view and holds other w
     ),
   );
 
-  await vi.waitFor(() => expect(container.textContent).toContain("38%"));
+  await vi.waitFor(() => expect(container.textContent).toContain("Team"));
+  expect(container.textContent).not.toContain("Stopped at");
+  expect(container.textContent).not.toContain("83%");
+  expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
   expect(container.textContent).not.toContain("Spare");
 
   await chooseAdd(container, "Claude");
@@ -1002,105 +900,6 @@ test("a connected provider in Settings keeps its usage in view and holds other w
     ].map((item) => item.textContent),
   ).toEqual(["SpareP"]);
   expect(document.querySelector('[role=menuitem][aria-label="Spare, Personal"]')).not.toBeNull();
-});
-
-test("a plan whose usage was never read holds its place with a skeleton until the read is heard or ends without one", async () => {
-  const plan = (id: string, position: number) => ({
-    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-    id,
-    position,
-    label: id,
-    hint: "",
-    addedAt: 1,
-    status: PROVIDER_KEY_STATUS.UNVERIFIED,
-    statusAt: 1,
-  });
-
-  const heard = plan("Heard", 0);
-  const failed = plan("Failed", 1);
-
-  const down = { ...plan("Down", 2), status: PROVIDER_KEY_STATUS.INVALID };
-
-  const limited = {
-    ...plan("Limited", 3),
-    status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
-    limitResetsAt: Date.now() + 3_600_000,
-  };
-
-  const reads = new Map([
-    [heard.id, Promise.withResolvers<FakeActAnswer>()],
-    [failed.id, Promise.withResolvers<FakeActAnswer>()],
-    [limited.id, Promise.withResolvers<FakeActAnswer>()],
-  ]);
-
-  const asked: string[] = [];
-
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> => {
-      if (request.kind !== ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE)
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
-
-      const { subscriptionId } = request.payload;
-      asked.push(subscriptionId);
-
-      return (
-        reads.get(subscriptionId)?.promise ??
-        Promise.reject(new Error(`Unexpected usage read of ${subscriptionId}`))
-      );
-    },
-  });
-
-  const state = (subscriptions: NonNullable<ProviderKeysAnswer["subscriptions"]>) => ({
-    account: signedInAs(ACCOUNT).account,
-    [LIVE_READ.PROVIDER_KEYS]: {
-      [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions } }),
-    },
-  });
-
-  handState({}, state([heard, failed, down, limited]));
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() =>
-    root.render(
-      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
-    ),
-  );
-
-  const pending = () => container.querySelectorAll('[aria-busy="true"]');
-
-  await vi.waitFor(() => expect(pending()).toHaveLength(3));
-  expect(asked.toSorted()).toEqual([failed.id, heard.id, limited.id]);
-  expect(container.textContent).toContain("At its limit, back at");
-
-  await act(async () => reads.get(limited.id)?.reject(new Error("unread")));
-  await vi.waitFor(() => expect(pending()).toHaveLength(2));
-  expect(container.textContent).toContain("At its limit, back at");
-  expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
-
-  await act(async () => reads.get(failed.id)?.reject(new Error("unread")));
-  await vi.waitFor(() => expect(pending()).toHaveLength(1));
-
-  const answer = {
-    keys: [],
-    subscriptions: [
-      { ...heard, usageWindows: [{ usedPercent: 38, windowMins: 300 }], usageHeardAt: Date.now() },
-      failed,
-      down,
-      limited,
-    ],
-  };
-
-  await act(async () => {
-    writeExperiments({}, state(answer.subscriptions));
-    reads.get(heard.id)?.resolve({ status: FAKE_ANSWER.DONE, value: answer });
-  });
-  await vi.waitFor(() => expect(container.textContent).toContain("38%"));
-  expect(pending()).toHaveLength(0);
-  expect(asked).toHaveLength(3);
 });
 
 test("a refused key removal closes the question and shows its toast", async () => {

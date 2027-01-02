@@ -14,8 +14,8 @@ import type { Ref } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { HarnessMark } from "../harness-mark.js";
 import { usePlanUsageReread } from "../tasks/agent-payer.js";
+import { USAGE_WORDS } from "../usage-plans.js";
 import { useUsagePreferences } from "../usage-preferences.js";
-import { USAGE_WORDS } from "./usage-popover.js";
 
 const REREAD_MS = 5 * 60 * 1000;
 
@@ -46,10 +46,10 @@ export function UsageStrip({
   expanded,
   onClick,
 }: {
-  ref: Ref<HTMLButtonElement>;
+  ref?: Ref<HTMLButtonElement> | undefined;
   usage: UsageStripShown;
-  expanded: boolean;
-  onClick: () => void;
+  expanded?: boolean | undefined;
+  onClick?: (() => void) | undefined;
 }): React.JSX.Element {
   const ledByMark = lines.every((pins) => pins.every((pin) => pin.provider === pins[0]?.provider));
 

@@ -104,6 +104,7 @@ export const SECTION = {
   SLACK_TOKEN_STEPS: "slack-token-steps",
   SLACK_MANAGERS_IN: "slack-managers-in",
   SLACK_MANAGERS_OUT: "slack-managers-out",
+  PLAN_LIMITS: SETTINGS_SECTION.PLAN_LIMITS,
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
@@ -192,6 +193,14 @@ export const SETTINGS_SECTIONS = {
   [SECTION.SLACK_MANAGERS_OUT]: {
     found: SECTION_FOUND.PAGE,
     head: "Not in Slack",
+  },
+  [SECTION.PLAN_LIMITS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Plan limits",
+    words:
+      "plan limits usage plans claude codex gemini 5-hour weekly resets reset refresh used remaining left usage cap stop at stopped back order",
+    drawn: workspaceShown,
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,
