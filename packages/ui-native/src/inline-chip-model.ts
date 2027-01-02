@@ -53,6 +53,16 @@ function drawsChip(run: MarkdownRun | undefined): boolean {
   return run?.kind === MARKDOWN_RUN.CHIP || run?.kind === MARKDOWN_RUN.PICTURE;
 }
 
+function endsLine(run: MarkdownRun): boolean {
+  return (
+    run.kind === MARKDOWN_RUN.BREAK || (run.kind === MARKDOWN_RUN.WORDS && run.text.endsWith("\n"))
+  );
+}
+
+export function wordsLeadingChip(before: MarkdownRun | undefined): string {
+  return before === undefined || endsLine(before) ? NO_BREAK : "";
+}
+
 export function wordsBesideChips(
   text: string,
   before: MarkdownRun | undefined,
