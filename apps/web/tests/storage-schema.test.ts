@@ -76,7 +76,6 @@ const DECLARED_TABLES = [
   "invitation",
   "jwks",
   "later_item",
-  "live_activity",
   "machine_command",
   "machine_command_ask",
   "manager_chat_pin",
