@@ -73,22 +73,6 @@ const connectedNeonBranch = Effect.gen(function* () {
   return rows[0]?.branch?.trim() || undefined;
 });
 
-export const confirmProductionBranch = /* @__PURE__ */ Effect.fn("web/confirmProductionBranch")(
-  function* (
-    environment: Environment,
-  ): Effect.fn.Return<void, ProductionBranchMoved | SqlError, SqlClient.SqlClient> {
-    if (environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PRODUCTION_DEPLOYMENT) return;
-
-    const branch = yield* connectedNeonBranch;
-
-    if (branch === PRODUCTION_NEON_BRANCH) return;
-
-    return yield* new ProductionBranchMoved({
-      message: `production is on Neon branch ${branch ?? "unknown"}, not ${PRODUCTION_NEON_BRANCH}: update PRODUCTION_NEON_BRANCH, which keeps the Preview fork scrub off production`,
-    });
-  },
-);
-
 function refused(reason: PreviewForkScrubRefusal, message: string) {
   return Result.fail(new PreviewForkScrubRefused({ reason, message }));
 }
@@ -109,26 +93,54 @@ export function previewForkBranch(
   if (environment[PREVIEW_FORK_ENVIRONMENT.GIT_REF]?.trim() === PRODUCTION_GIT_REF) {
     return refused(
       PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_BRANCH,
-      `the Preview fork scrub never runs on a deployment of ${PRODUCTION_GIT_REF}`,
+      `a Preview deployment of ${PRODUCTION_GIT_REF} never migrates or scrubs its database`,
     );
   }
 
   if (!neonBranch) {
     return refused(
       PREVIEW_FORK_SCRUB_REFUSAL.NO_NEON_BRANCH,
-      `the database reports no ${NEON_BRANCH_SETTING}, so the Preview fork scrub cannot tell it is a fork`,
+      `the database reports no ${NEON_BRANCH_SETTING}, so a Preview cannot tell it is a fork to migrate and scrub`,
     );
   }
 
   if (neonBranch === PRODUCTION_NEON_BRANCH) {
     return refused(
       PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE,
-      "the Preview fork scrub never runs on the production database",
+      "a Preview never migrates or scrubs the production database",
     );
   }
 
   return Result.succeed(neonBranch);
 }
+
+export const confirmDeploymentBranch = /* @__PURE__ */ Effect.fn("web/confirmDeploymentBranch")(
+  function* (
+    environment: Environment,
+  ): Effect.fn.Return<
+    void,
+    ProductionBranchMoved | PreviewForkScrubRefused | SqlError,
+    SqlClient.SqlClient
+  > {
+    const deployment = environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT];
+
+    if (deployment !== PRODUCTION_DEPLOYMENT && deployment !== PREVIEW_DEPLOYMENT) return;
+
+    const branch = yield* connectedNeonBranch;
+
+    if (deployment === PREVIEW_DEPLOYMENT) {
+      yield* Effect.fromResult(previewForkBranch(environment, branch));
+
+      return;
+    }
+
+    if (branch === PRODUCTION_NEON_BRANCH) return;
+
+    return yield* new ProductionBranchMoved({
+      message: `production is on Neon branch ${branch ?? "unknown"}, not ${PRODUCTION_NEON_BRANCH}: update PRODUCTION_NEON_BRANCH, which keeps Preview migrations and the fork scrub off production`,
+    });
+  },
+);
 
 const databaseComment = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
