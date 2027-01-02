@@ -360,6 +360,18 @@ export function choiceLabel(choice: ModelChoice, models: readonly CatalogModel[]
   return `${words.model}${CHOICE_WORD_SEPARATOR}${words.detail}`;
 }
 
+export function planFallbackNote(
+  activeModel: string,
+  preferredModel: string,
+  models: readonly CatalogModel[],
+  ownPlan: boolean,
+): string {
+  const active = modelLabel(activeModel, models);
+  const preferred = modelLabel(preferredModel, models);
+
+  return `Running on ${active} while ${ownPlan ? "your" : "the"} plan excludes ${preferred}. Switches back automatically.`;
+}
+
 export type AgentRun = Pick<AgentSummary, "status" | "runStartedAt">;
 
 export const WORKING_PHASE = {

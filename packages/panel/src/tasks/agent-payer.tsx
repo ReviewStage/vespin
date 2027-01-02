@@ -14,7 +14,14 @@ import { planUsageMeters } from "@repo/features/plan-usage-model";
 import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { heldValue } from "@repo/host/held-read";
 import { providerKeysQuery, useRead } from "@repo/host/react";
-import { type MenuLastLine, OutsideLink } from "@repo/ui";
+import {
+  type MenuLastLine,
+  OutsideLink,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+} from "@repo/ui";
 import { KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useEffect } from "react";
@@ -129,4 +136,25 @@ export function payerLastLine(
   const manages = payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION && owner === undefined;
 
   return manages ? { ...line, end: <ManageUsageLink /> } : line;
+}
+
+export function notedLastLine(
+  line: MenuLastLine | undefined,
+  note: string | undefined,
+): MenuLastLine | undefined {
+  if (note === undefined) return line;
+
+  if (line === undefined) return { words: note };
+
+  return {
+    ...line,
+    below: (
+      <div className="flex flex-col gap-ui-6">
+        {line.below}
+        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {note}
+        </Text>
+      </div>
+    ),
+  };
 }

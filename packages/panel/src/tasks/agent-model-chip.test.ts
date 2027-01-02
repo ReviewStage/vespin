@@ -78,7 +78,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function openedOn(model: string, payer: AgentPayer, models: readonly CatalogModel[] = []) {
+function openedOn(
+  model: string,
+  payer: AgentPayer,
+  models: readonly CatalogModel[] = [],
+  activeModel?: string,
+) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   act(() =>
@@ -88,6 +93,7 @@ function openedOn(model: string, payer: AgentPayer, models: readonly CatalogMode
           createElement(AgentModelChip, {
             model: {
               choice: { model, effort: "high" },
+              activeModel,
               note: undefined,
               choose: () => undefined,
               runtime: RUNNER_HARNESS.CODEX,
@@ -212,3 +218,44 @@ test("closing the menu returns focus to its chip, and focus leaving for elsewher
   expect(expanded()).toBe("false");
   expect(document.activeElement).toBe(elsewhere);
 });
+
+test.each([
+  { activeModel: undefined, chip: "GPT-6.3 Astra High", noted: false },
+  { activeModel: "openai/gpt-6-luna", chip: "GPT-6 Luna High", noted: true },
+])(
+  "the chip names the model it runs on, and the menu keeps the chosen one checked: $chip",
+  ({ activeModel, chip, noted }) => {
+    const note =
+      "Running on GPT-6 Luna while your plan excludes GPT-6.3 Astra. Switches back automatically.";
+
+    const listed = (id: string, name: string): CatalogModel => ({
+      id,
+      name,
+      provider: MODEL_PROVIDER.OPENAI,
+      featured: true,
+      efforts: ["high"],
+    });
+
+    const menu = openedOn(
+      "openai/gpt-6.3-astra",
+      AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+      [listed("openai/gpt-6.3-astra", "GPT-6.3 Astra"), listed("openai/gpt-6-luna", "GPT-6 Luna")],
+      activeModel,
+    );
+
+    const trigger = document.body.querySelector("button");
+
+    expect(trigger?.getAttribute("aria-label")).toBe(chip);
+    expect(trigger?.textContent).toBe(chip);
+    expect(trigger?.querySelectorAll(".bg-attention")).toHaveLength(noted ? 1 : 0);
+    expect(
+      document.body.querySelector('[role="option"][aria-selected="true"]')?.textContent,
+    ).toContain("GPT-6.3 Astra");
+    expect(menu.words?.includes(note)).toBe(noted);
+    expect(menu.words).toContain("Your Codex plan (ChatGPT Pro)");
+    expect(menu.words).toContain("73%");
+
+    const described = trigger?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(described)?.textContent).toBe(noted ? note : undefined);
+  },
+);
