@@ -182,6 +182,7 @@ function PlanLimitsSections({
   const router = useRouter();
   const acts = useHostActs();
   const write = useWrite();
+  const writes = useLatestWrites<true, string | undefined>(() => true);
   const now = useMinute();
   const display = usageDisplay(answer, stored, now);
 
@@ -192,11 +193,22 @@ function PlanLimitsSections({
   });
 
   const store = (field: typeof FIELD.PINS | typeof FIELD.ORDER, value: string) =>
-    void write(() => acts[ACT_KIND.SETTING_UPDATE]({ field, value }), {
-      refused: actionRefused,
-      retry: true,
-      subject: { kind: WRITE_SUBJECT.SETTING, id: field },
-    });
+    void writes.run(field, value, () =>
+      write(() => acts[ACT_KIND.SETTING_UPDATE]({ field, value }), {
+        refused: actionRefused,
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.SETTING, id: field },
+      }).then((landed) => (landed ? undefined : true)),
+    );
+
+  const newestPins = () => writes.newest(FIELD.PINS, stored.pinnedUsageWindows);
+
+  const newestDisplay = () =>
+    usageDisplay(
+      answer,
+      { ...stored, usageProviderOrder: writes.newest(FIELD.ORDER, stored.usageProviderOrder) },
+      now,
+    );
 
   const moveAct = (
     provider: CredentialProvider,
@@ -210,7 +222,7 @@ function PlanLimitsSections({
           {
             label,
             symbol,
-            onPress: () => store(FIELD.ORDER, usageProviderMoved(display, provider, to)),
+            onPress: () => store(FIELD.ORDER, usageProviderMoved(newestDisplay(), provider, to)),
           },
         ];
 
@@ -239,7 +251,7 @@ function PlanLimitsSections({
         ...moveAct(provider, shown[at - 1]?.provider, MOVE_WORDS.UP, GLYPH.MOVE_UP),
         ...moveAct(provider, shown[at + 1]?.provider, MOVE_WORDS.DOWN, GLYPH.MOVE_DOWN),
       ]}
-      onPin={(id) => store(FIELD.PINS, usagePinToggled(display, stored.pinnedUsageWindows, id))}
+      onPin={(id) => store(FIELD.PINS, usagePinToggled(display, newestPins(), id))}
     />
   ));
 }
