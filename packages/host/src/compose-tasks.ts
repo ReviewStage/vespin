@@ -536,6 +536,7 @@ export interface TasksComposer extends Composer {
   taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   openedOutside: (id: string) => Effect.Effect<void>;
   inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
+  inboxKeptNamed: (taskIds: readonly string[]) => Effect.Effect<void>;
   coldMarked: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   repositoriesMoved: Effect.Effect<void>;
 }
@@ -1857,6 +1858,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   let inboxTaskIds: readonly string[] = [];
+  let inboxKeptTaskIds: readonly string[] = [];
   let inboxCarried: InboxCarried | undefined;
   let inboxWaiting = false;
   const inboxAsked = new Set<string>();
@@ -2352,7 +2354,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const pass: ColdPass = { collections, mark: collections.mark(), rows: new Map() };
     coldPass = pass;
 
-    const outside = inboxTaskIds.filter((id) => !takenCarried(id, pass));
+    const named = new Set([...inboxTaskIds, ...inboxKeptTaskIds]);
+    const outside = [...named].filter((id) => !takenCarried(id, pass));
 
     return Effect.forEach(outside, (id) => readForInbox(id, pass), {
       concurrency: INBOX_READS_AT_ONCE,
@@ -2372,6 +2375,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }
 
       return Effect.asVoid(FiberHandle.run(inboxReads, readInboxTasks));
+    });
+
+  const keptInboxTasksDrawn = Effect.suspend(() =>
+    Effect.asVoid(
+      Effect.forkIn(taskList.collections.restoreTasks(inboxKeptTaskIds), taskList.scope),
+    ),
+  );
+
+  const inboxKeptNamed = (taskIds: readonly string[]): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      inboxKeptTaskIds = taskIds;
+
+      return keptInboxTasksDrawn;
     });
 
   const coldMarked = (): ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined => {
@@ -2612,6 +2628,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       view = held;
       yield* Scope.close(taskList.scope, Exit.void);
       taskList = yield* openTaskList;
+      yield* keptInboxTasksDrawn;
       const stored = taskList.collections.stored();
       listAt = stored?.kept?.at;
 
@@ -3969,6 +3986,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     }),
     openedOutside,
     inboxNamed,
+    inboxKeptNamed,
     coldMarked,
     repositoriesMoved: repositoryLists.reread(() => true),
     reset: Effect.gen(function* () {
@@ -3996,6 +4014,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       yield* FiberHandle.clear(inboxReads);
       inboxTaskIds = [];
+      inboxKeptTaskIds = [];
       inboxCarried = undefined;
       inboxWaiting = false;
       inboxAsked.clear();

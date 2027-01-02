@@ -503,6 +503,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
     taskIds: readonly string[],
     carried: TaskListLiveRows | undefined,
   ) => Effect.Effect<void>;
+  inboxKeptNamed: (taskIds: readonly string[]) => Effect.Effect<void>;
   coldMarked: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   tasksListed: (taskIds: readonly string[]) => readonly TaskSummary[];
   reaches: Reaches;
@@ -2485,6 +2486,8 @@ function composed(
       const held = yield* accounts.held(userId);
 
       if (held === undefined || answered || !inboxFollowers.has(follower)) return;
+
+      yield* dependencies.inboxKeptNamed(inboxTaskIds(held));
 
       const laying = () => !answered;
 

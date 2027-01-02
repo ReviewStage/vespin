@@ -1413,6 +1413,7 @@ export function subject(
     const focus = yield* windowFocus;
     const pool = options.pool ?? (yield* entityPool());
     const coldDrawn: TaskListLiveRows[] = [];
+    const keptNamed: (readonly string[])[] = [];
 
     const composer = yield* composeAgents({
       kernel,
@@ -1430,6 +1431,10 @@ export function subject(
       pullRequestListings: Effect.succeed(Stream.empty),
       openedOutside: () => Effect.void,
       inboxNamed: () => Effect.void,
+      inboxKeptNamed: (taskIds) =>
+        Effect.sync(() => {
+          keptNamed.push(taskIds);
+        }),
       held: options.held,
       recordProductEvent: () => undefined,
       account,
@@ -1505,6 +1510,7 @@ export function subject(
     return {
       ...service,
       accountInboxFollow: composer.accountInboxFollow,
+      keptNamed,
       acts,
       queueable: composer.queueable(),
       transcripts,
