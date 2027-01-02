@@ -27,7 +27,7 @@ import { REPOSITORY_UNREACHED, type RepositoryUnreached } from "./repository-rea
 import type { DescriptionEditor } from "./task-wire.js";
 import { dayAndTimeText } from "./time-format.js";
 import { PLAN_CAPS_WORDS } from "./usage-limit-words.js";
-import { orList } from "./words.js";
+import { ACT_UNREACHED_WORDS, orList } from "./words.js";
 
 const START_NEEDS_REPOSITORY = "Choose a repository";
 
@@ -35,7 +35,7 @@ export const REPOSITORY_UNREACHED_NOTE = `${PRODUCT_NAME} cannot reach this task
 
 export const DEFAULT_SAVE_FAILED_NOTE = "The default could not be saved. Try again.";
 
-export const NOT_HEARD_BACK = "No answer came back.";
+export const NOT_HEARD_BACK = "Could not connect. Check your internet connection.";
 
 const SHARED_FAILURE_NOTE = {
   [AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: REPOSITORY_UNREACHED_NOTE,
@@ -303,12 +303,12 @@ export function messageFailureWords(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.UPSTREAM_ERROR:
     case AGENT_CALL_FAILURE.BILLING_REQUIRED:
     case AGENT_CALL_FAILURE.SANDBOX_UNSUPPORTED:
+    case AGENT_CALL_FAILURE.PERMISSION_MODE_REFUSED:
       return `${MESSAGE_NOT_SENT} Try again.`;
     case AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED:
       return localAgentRefusalWords(LOCAL_AGENT_REFUSAL.MAC_AWAY, undefined);
     case AGENT_CALL_FAILURE.UNANSWERED:
-    case AGENT_CALL_FAILURE.PERMISSION_MODE_REFUSED:
-      return `${NOT_HEARD_BACK} Try again.`;
+      return ACT_UNREACHED_WORDS;
     case AGENT_CALL_FAILURE.AGENT_RETIRED:
       return MESSAGE_RETIRED;
     case AGENT_CALL_FAILURE.DEVICE_REMOVED:

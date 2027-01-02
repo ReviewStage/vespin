@@ -75,7 +75,7 @@ test("Copy on a reply that was not sent puts its picture on the clipboard with i
               attachments: [PICTURE],
               files: 1,
               at: 5_000,
-              why: "No answer came back.",
+              why: "Could not connect. Check your internet connection.",
             },
           },
           item: ITEM,
