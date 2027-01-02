@@ -41,7 +41,7 @@ import type { ManagerFaceColor } from "@repo/features/manager-face";
 import type { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
-import { Predicate } from "effect";
+import { Predicate, Struct } from "effect";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import {
   IOSConfig,
@@ -210,16 +210,19 @@ const COLLECTED_DATA = {
   OtherDiagnosticData: [DATA_PURPOSE.APP],
 } as const;
 
+const collectedData = (types: readonly (keyof typeof COLLECTED_DATA)[]) =>
+  types.map((type) => ({
+    NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+    NSPrivacyCollectedDataTypeLinked: true,
+    NSPrivacyCollectedDataTypeTracking: false,
+    NSPrivacyCollectedDataTypePurposes: [...COLLECTED_DATA[type]],
+  }));
+
 const APP_PRIVACY_MANIFEST: PrivacyManifest = {
   NSPrivacyTracking: false,
   NSPrivacyTrackingDomains: [],
   NSPrivacyAccessedAPITypes: REQUIRED_REASON_APIS,
-  NSPrivacyCollectedDataTypes: Object.entries(COLLECTED_DATA).map(([type, purposes]) => ({
-    NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
-    NSPrivacyCollectedDataTypeLinked: true,
-    NSPrivacyCollectedDataTypeTracking: false,
-    NSPrivacyCollectedDataTypePurposes: [...purposes],
-  })),
+  NSPrivacyCollectedDataTypes: collectedData(Struct.keys(COLLECTED_DATA)),
 };
 
 interface XcodeBuildConfiguration {
@@ -391,7 +394,7 @@ const SHARE_EXTENSION: AppExtension = {
     NSPrivacyTracking: false,
     NSPrivacyTrackingDomains: [],
     NSPrivacyAccessedAPITypes: REQUIRED_REASON_APIS,
-    NSPrivacyCollectedDataTypes: [],
+    NSPrivacyCollectedDataTypes: collectedData(["OtherUserContent", "PhotosorVideos"]),
   },
   ATTRIBUTES: {
     NSExtensionActivationRule: {
