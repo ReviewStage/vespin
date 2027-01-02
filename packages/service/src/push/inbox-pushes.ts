@@ -399,6 +399,7 @@ function sendToDevices(
     const now = yield* Clock.currentTimeMillis;
     const badge = yield* inboxWaitingCount(yield* memberDb(userId), now);
     const notification = compose(badge);
+
     const expiration =
       notification.pushType === APNS_PUSH_TYPE.ALERT
         ? Math.floor((now + Duration.toMillis(ALERT_TTL)) / 1000)
