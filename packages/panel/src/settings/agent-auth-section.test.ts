@@ -760,6 +760,7 @@ test.each([
 
     const sent: AnyAct[] = [];
     let failing = false;
+    let landing = true;
 
     fakeActs({
       act: (request: AnyAct): Promise<FakeActAnswer> => {
@@ -772,7 +773,8 @@ test.each([
           return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
 
         const { forAgents } = request.payload;
-        writeExperiments({}, state(forAgents));
+
+        if (landing) writeExperiments({}, state(forAgents));
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: rows({ ...row, forAgents }) });
       },
@@ -813,18 +815,22 @@ test.each([
     });
 
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(container.textContent).not.toContain("Paused");
     expect(fixes()).toBe(1);
 
     await act(async () => toggle.click());
     await vi.waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
-    expect(container.textContent).toContain("Paused");
     expect(fixes()).toBe(1);
 
     await act(async () => toggle.click());
     await vi.waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
-    expect(container.textContent).not.toContain("Paused");
     expect(sent).toEqual([turned(false), turned(true)]);
+
+    landing = false;
+    await act(async () => toggle.click());
+    await vi.waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    await act(async () => toggle.click());
+    expect(sent.slice(2)).toEqual([turned(false), turned(true)]);
+    await vi.waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
 
     failing = true;
     await act(async () => toggle.click());

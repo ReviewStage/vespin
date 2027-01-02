@@ -83,7 +83,6 @@ import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_SCOPE_HEADING, SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
-  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -171,7 +170,7 @@ import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
 import { ReadFailed } from "./marks.js";
 import { useStopAt } from "./plan-stop-at.js";
-import { rowWrite } from "./row-write.js";
+import { rowWrite, useSettledWrite } from "./row-write.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
 
@@ -990,7 +989,6 @@ function PlanSteps({
 }
 
 interface Pausing {
-  readonly mark: React.JSX.Element | undefined;
   readonly error: ShownError | undefined;
   readonly toggle: React.JSX.Element;
 }
@@ -1012,10 +1010,13 @@ function usePausing(credential: ProviderKeySummary, kind: ProviderKeyKind, name:
     drawn: ({ forAgents }) => forAgents,
   });
 
+  useSettledWrite(write, active);
+
   return {
-    mark: active ? undefined : <Badge>{WORDS.PAUSED}</Badge>,
     error: refusalShown(write.refusal, FAILURE_SURFACE.SETTING_WRITE),
-    toggle: <Switch checked={active} label={`Use ${name}`} onChange={write.run} />,
+    toggle: (
+      <Switch checked={write.ahead?.value ?? active} label={`Use ${name}`} onChange={write.run} />
+    ),
   };
 }
 
@@ -1117,7 +1118,6 @@ function PlanRow({
             onEnd={({ value }) => rename.end(value === name ? undefined : value)}
           />
         }
-        adornment={pausing.mark}
         error={pausing.error}
         description={
           reconnecting ? undefined : (
@@ -1255,7 +1255,6 @@ function KeyRow({
             onEnd={({ value }) => rename.end(value === name ? undefined : value)}
           />
         }
-        adornment={pausing.mark}
         error={pausing.error}
         description={
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
