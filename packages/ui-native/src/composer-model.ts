@@ -4,6 +4,8 @@ const FIELD_INSET = SPACE_OFF_GRID.S1_5;
 
 const PILL_FIELD_INSET = ROW_INSET.VERTICAL;
 
+const APART_FIELD_TOP = SPACE_OFF_GRID.S3_5;
+
 const FIELD_LEADING = SPACE.S3;
 
 const FIELD_TRAILING = SPACE.S1;
@@ -39,9 +41,10 @@ export function composerFieldInsets({
   readonly leads: boolean;
 }): ComposerFieldInsets {
   const inline = pill && !apart;
+  const pillTop = apart ? APART_FIELD_TOP : PILL_FIELD_INSET;
 
   return {
-    top: pill ? PILL_FIELD_INSET : FIELD_INSET,
+    top: pill ? pillTop : FIELD_INSET,
     bottom: inline ? PILL_FIELD_INSET : 0,
     leading: leads ? 0 : FIELD_LEADING,
     trailing: inline ? FIELD_TRAILING : FIELD_LEADING,

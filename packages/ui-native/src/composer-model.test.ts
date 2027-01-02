@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { composerFieldInsets, pillStandsApart, stashHandBack } from "./composer-model.js";
-import { ROW_INSET, SPACE } from "./tokens/space.js";
+import { ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
 describe("pillStandsApart", () => {
   it("stays on one row when unfocused and empty", () => {
@@ -25,9 +25,9 @@ describe("pillStandsApart", () => {
 });
 
 describe("composerFieldInsets", () => {
-  it("drops bottom inset and balances horizontal padding when standing apart", () => {
+  it("drops bottom inset, adds top room, and balances horizontal padding when standing apart", () => {
     expect(composerFieldInsets({ pill: true, apart: true, leads: false })).toEqual({
-      top: ROW_INSET.VERTICAL,
+      top: SPACE_OFF_GRID.S3_5,
       bottom: 0,
       leading: SPACE.S3,
       trailing: SPACE.S3,

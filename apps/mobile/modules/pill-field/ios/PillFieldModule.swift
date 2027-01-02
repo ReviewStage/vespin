@@ -165,7 +165,7 @@ public final class PillFieldModule: Module {
   }
 }
 
-private let defaultMaxLines = 6
+private let defaultMaxLines = 5
 
 private let space: unichar = 0x20
 private let lineBreak: unichar = 0x0A
@@ -1750,8 +1750,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     super.layoutSubviews()
     let width = bounds.width
     guard width > 0 else { return }
-    let line = ceil(bodyFont().lineHeight)
-    let most = line * CGFloat(maxLines)
+    let font = bodyFont()
+    let line = ceil(font.lineHeight)
+    let spacedLine = font.lineHeight + font.leading
+    let most = ceil(spacedLine * CGFloat(maxLines))
     let length = textView.textStorage.length
 
     if textView.isScrollEnabled, let measured, measured.width == width, length >= measured.minLength {
@@ -1769,7 +1771,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let height = max(line, min(natural, most))
     let scrolls = natural > most
     if scrolls {
-      let excessLines = Int(floor((natural - most) / max(line, 1)))
+      let excessLines = Int(floor((natural - most) / max(spacedLine, 1)))
       let safeMin = max(1, length - excessLines)
       let kept = measured?.width == width ? min(measured!.minLength, safeMin) : safeMin
       measured = (kept, width)
