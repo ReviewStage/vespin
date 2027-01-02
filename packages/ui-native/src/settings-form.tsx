@@ -773,25 +773,64 @@ function MeterMark({ share, room }: { readonly share: number; readonly room: num
   );
 }
 
+export interface MeterPin {
+  readonly on: boolean;
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly testId: string;
+}
+
+function MeterPinButton({ pin: { on, label, onPress, testId } }: { readonly pin: MeterPin }) {
+  const colors = useColors();
+
+  return (
+    <SwiftUIButton
+      onPress={() => {
+        buzz(BUZZ.SELECTION);
+        onPress();
+      }}
+      modifiers={[
+        buttonStyle("plain"),
+        padding({ vertical: -ROW_MORE_REACH, trailing: -ROW_MORE_REACH }),
+        accessibilityLabel(label),
+        accessibilityIdentifier(testId),
+      ]}
+    >
+      <Image
+        {...glyphImage(on ? GLYPH.PINNED : GLYPH.PIN)}
+        modifiers={[
+          foregroundStyle(on ? colors.TEXT : colors.TEXT_MUTED),
+          frame({ width: PRESS_SIZE, height: PRESS_SIZE }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      />
+    </SwiftUIButton>
+  );
+}
+
 export function MeterRow({
   label,
   value,
   share,
   full,
+  spent,
   mark,
   line,
+  pin,
 }: {
   readonly label: string;
   readonly value: string;
   readonly share: number;
   readonly full: boolean;
+  readonly spent: boolean;
   readonly mark?: { readonly share: number; readonly heard: string } | undefined;
   readonly line?: string | undefined;
+  readonly pin?: MeterPin | undefined;
 }) {
   const colors = useColors();
   const [room, setRoom] = useState<number | undefined>(undefined);
 
-  return (
+  const meter = (
     <VStack
       alignment="leading"
       spacing={SPACE_OFF_GRID.S1_5}
@@ -804,7 +843,11 @@ export function MeterRow({
       <HStack>
         <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
         <Spacer />
-        <Text modifiers={[foregroundStyle(VALUE_INK), monospacedDigit()]}>{value}</Text>
+        <Text
+          modifiers={[foregroundStyle(spent ? colors.ATTENTION : VALUE_INK), monospacedDigit()]}
+        >
+          {value}
+        </Text>
       </HStack>
       <Overlay alignment="leading">
         <ProgressView
@@ -829,6 +872,15 @@ export function MeterRow({
         </Text>
       )}
     </VStack>
+  );
+
+  return pin === undefined ? (
+    meter
+  ) : (
+    <HStack spacing={SPACE.S2}>
+      {meter}
+      <MeterPinButton pin={pin} />
+    </HStack>
   );
 }
 

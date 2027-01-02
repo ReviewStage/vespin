@@ -6,6 +6,7 @@ import { GLYPH, type HomeTileShown, useMinute } from "@repo/ui-native";
 import { useMemo } from "react";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { usePushOnOwnTab } from "../tab-route.js";
+import { useUsageOnHome } from "../usage-preferences.js";
 import { useHomeTiles } from "./use-home-tiles.js";
 
 const USAGE_TILE_KEY = "usage";
@@ -31,9 +32,13 @@ function useUsageTile(workspaceId: string | undefined): HomeTileShown {
 export function useHomeRail(workspaceId: string | undefined): readonly HomeTileShown[] {
   const tiles = useHomeTiles(workspaceId);
   const usage = useUsageTile(workspaceId);
+  const usageShown = useUsageOnHome();
 
   return useMemo(
-    () => tiles.flatMap((tile) => (tile.key === HOME_TILE.CATCH_UP ? [tile, usage] : [tile])),
-    [tiles, usage],
+    () =>
+      tiles.flatMap((tile) =>
+        usageShown && tile.key === HOME_TILE.CATCH_UP ? [tile, usage] : [tile],
+      ),
+    [tiles, usage, usageShown],
   );
 }

@@ -14,6 +14,7 @@ import {
   providerOutOfRoomWords,
   providerUsage,
 } from "@repo/features/provider-room-model";
+import { meterPercent, meterWords } from "@repo/features/usage-display";
 import {
   GLYPH,
   ListSection,
@@ -38,6 +39,7 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { useUsageDisplayMode } from "../usage-preferences.js";
 import type { ModelPaying } from "./use-agent-usage.js";
 
 const CONNECT = "Connect";
@@ -194,6 +196,7 @@ export function useSheetPlan({
   const opening = useRef<(() => void) | undefined>(undefined);
   const { keys, paidBy, payer, provider: chosen } = paying;
   const now = useMinute();
+  const mode = useUsageDisplayMode();
   useFreshKeys(shown && paying.own, workspaceId);
 
   const leaveFor = (open: () => void) => {
@@ -222,14 +225,17 @@ export function useSheetPlan({
         return { words: CONNECT, tone: STANDING_TONE.LINK, onPress: () => leaveFor(openKeys) };
       }
 
-      const usage = keys === undefined ? undefined : providerUsage(keys, provider, now);
+      const usage =
+        keys === undefined
+          ? undefined
+          : providerUsage(keys, provider, now, (used) => meterWords(used, mode));
 
       if (keys !== undefined && usage !== undefined) {
         const { words, usedPercent, attention } = usage;
 
         return {
           words,
-          usedPercent,
+          meterPercent: usedPercent === undefined ? undefined : meterPercent(usedPercent, mode),
           tone: attention ? STANDING_TONE.ATTENTION : STANDING_TONE.NOTE,
           page: (
             <KeysPlaceContext value={place}>

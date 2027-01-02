@@ -38,6 +38,7 @@ export const SETTINGS_SCREEN = {
     "workspace-api-keys",
     SETTINGS_SECTIONS[SECTION.WORKSPACE_API_KEYS].label,
   ),
+  USAGE: screen("usage", SETTINGS_PAGE_TITLE[SETTINGS_VIEW.USAGE]),
   VOICE: screen("voice"),
   CONNECTED_ACCOUNTS: screen(
     "connected-accounts",

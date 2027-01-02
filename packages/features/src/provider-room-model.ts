@@ -192,6 +192,7 @@ export function providerUsage(
   answer: ProviderKeysAnswer,
   provider: CredentialProvider,
   now: number = Date.now(),
+  usedWords: (usedPercent: number) => string = percentWords,
 ): ProviderUsage | undefined {
   const out = outRows(answer, provider, now);
 
@@ -223,7 +224,7 @@ export function providerUsage(
   }
 
   return {
-    words: percentWords(usedPercent),
+    words: usedWords(usedPercent),
     usedPercent,
     attention: usedPercent >= (next.plan.stopAtPercent ?? FULL_PERCENT) - NEAR_PERCENT,
   };

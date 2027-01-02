@@ -46,6 +46,8 @@ env:
 - waitForAnimationToEnd
 - assertVisible:
     id: "settings-plans-and-keys"
+- assertVisible:
+    id: "settings-usage"
 - assertNotVisible:
     id: "settings-cloud-environment"
 - takeScreenshot: settings-search
