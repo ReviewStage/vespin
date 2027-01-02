@@ -25,7 +25,7 @@ tags: [asks]
     timeout: 5000
 - takeScreenshot: ask-replaced-line
 - assertVisible:
-    text: ".*replaced this with a newer question.*"
+    text: "Replaced this with a newer question"
     above: "The digest's schedule is ready too.*"
 - scrollUntilVisible:
     element: "Merge it, Recommended"

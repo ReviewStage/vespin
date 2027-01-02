@@ -1,11 +1,11 @@
 import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
-import type { SettledSaid } from "@repo/features/inbox-list-model";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
 import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { RecordingMark } from "@repo/features/recording-wire";
-import { sinceHeard, sinceText } from "@repo/features/time-format";
+import { sinceText } from "@repo/features/time-format";
 import type { WriteVia } from "@repo/features/write-via";
 import type { ReactNode } from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
@@ -34,22 +34,22 @@ import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
 import { mediaRuns } from "./media-run-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
-import { AgentFace, MessageRow, NativeAvatar, SenderPress } from "./message-row.js";
+import { AgentFace, MessageRow, NativeAvatar } from "./message-row.js";
 import { MessageWords } from "./message-words.js";
 import { useAgeWhile } from "./minute.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeWorkingFace } from "./native-marks.js";
-import { NativePendingTag, NativeRowTime } from "./native-row-marks.js";
+import { NativePendingTag } from "./native-row-marks.js";
 import { NativeText } from "./native-text.js";
 import { Picture } from "./picture.js";
 import { MESSAGE_BLEED, PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
-import { OwnPresses, Press } from "./press.js";
+import { OwnPresses } from "./press.js";
 import { ReactionPillChips } from "./reaction-chips.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
-import { messageHeadHeard } from "./thread-items-model.js";
+import { eventWords, messageHeadHeard } from "./thread-items-model.js";
 import { type RowMedia, VIEWED_KIND } from "./thread-media-model.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -59,8 +59,6 @@ import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { standsAlone, Video } from "./video.js";
 
 const EDITED_WORDS = "edited";
-
-const WRITER_HINT = "Opens their page";
 
 const WRITER_ID = "thread-writer";
 
@@ -79,16 +77,7 @@ const styles = StyleSheet.create({
   said: { gap: SPACE.S1 },
   edited: { fontSize: ROLE_SIZE.TIME },
   undelivered: { alignSelf: "flex-start" },
-  event: { flexDirection: "row", alignItems: "flex-start", gap: GLYPH_GAP.MESSAGE },
-  eventBody: { flex: 1, minWidth: 0, gap: SPACE.S1 },
-  eventLine: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "baseline",
-    columnGap: GLYPH_GAP.ROW,
-  },
-  eventWords: { flexShrink: 1, fontSize: ROLE_SIZE.WRITER },
-  eventName: { fontWeight: "700" },
+  reason: { fontSize: ROLE_SIZE.WRITER },
 });
 
 export const THREAD_MEDIA = {
@@ -562,7 +551,7 @@ export function ThreadMessageRow({
         stamp={sinceText(message.at, Date.now())}
         mark={message.pending === true ? <NativePendingTag /> : undefined}
         via={writer.agent ? undefined : writer.via}
-        settled={message.settles}
+        did={message.settles === undefined ? undefined : SETTLED_DID[message.settles]}
         waiting={undelivered === undefined ? message.waiting : undefined}
         reminded={message.reminded}
         onOpenSender={writer.onOpen}
@@ -625,47 +614,36 @@ export function ThreadMessageRow({
 export function ThreadEventRow({ event }: { readonly event: ThreadEvent }) {
   const colors = useColors();
   const { who, did, at, reason } = event;
-  const when = at === undefined ? "" : `, ${sinceHeard(at, Date.now())}`;
-  const heard = `${who.name} ${did}${when}${reason === undefined ? "" : `. ${reason}`}`;
-  const face = <WriterFace writer={who} />;
-
-  const line = (
-    <ReplayPrivate style={styles.eventLine}>
-      <NativeText style={[styles.eventWords, { color: colors.TEXT_MUTED }]}>
-        <NativeText style={[styles.eventName, { color: colors.TEXT }]}>{who.name}</NativeText>
-        {` ${did}`}
-      </NativeText>
-      {at === undefined ? null : <NativeRowTime at={at} />}
-    </ReplayPrivate>
-  );
+  useAgeWhile(at, true);
 
   return (
-    <View style={styles.event}>
-      <SenderPress name={who.name} onOpen={who.onOpen} heard={false}>
-        {face}
-      </SenderPress>
-      <View style={styles.eventBody}>
-        {who.onOpen === undefined ? (
-          <View accessible accessibilityLabel={heard}>
-            {line}
-          </View>
-        ) : (
-          <Press
-            onPress={who.onOpen}
-            accessibilityRole="button"
-            accessibilityLabel={heard}
-            accessibilityHint={WRITER_HINT}
-          >
-            {line}
-          </Press>
-        )}
+    <MessageRowBar
+      words={eventWords(did, reason)}
+      at={at}
+      link={undefined}
+      more={[]}
+      groups={[]}
+      undelivered={undefined}
+    >
+      <MessageRow
+        name={who.name}
+        heard={messageHeadHeard({ writer: who, at }, Date.now())}
+        face={<WriterFace writer={who} />}
+        opens
+        gap={0}
+        stamp={at === undefined ? undefined : sinceText(at, Date.now())}
+        via={who.agent ? undefined : who.via}
+        did={did}
+        onOpenSender={who.onOpen}
+        senderTestId={WRITER_ID}
+      >
         {reason === undefined ? null : (
           <ReplayPrivate>
-            <NativeText style={[styles.eventWords, { color: colors.TEXT }]}>{reason}</NativeText>
+            <NativeText style={[styles.reason, { color: colors.TEXT }]}>{reason}</NativeText>
           </ReplayPrivate>
         )}
         {event.ask}
-      </View>
-    </View>
+      </MessageRow>
+    </MessageRowBar>
   );
 }

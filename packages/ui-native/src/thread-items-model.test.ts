@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  eventWords,
   messageHeadHeard,
   THREAD_ITEM,
   type ThreadItem,
@@ -108,4 +109,14 @@ test("a message's head is heard as one line, its time in full", () => {
 
   expect(messageHeadHeard({ writer: ada, at: 0 }, now)).toBe("Ada, 5 hours ago");
   expect(messageHeadHeard({ writer: ada, at: now, pending: true }, now)).toBe("Ada, Pending, now");
+});
+
+test("an event heads like a message and its words stand on their own", () => {
+  const manager = { name: "Release", agent: true };
+
+  expect(messageHeadHeard({ writer: manager, at: undefined }, 0)).toBe("Release");
+  expect(eventWords("withdrew this ask", undefined)).toBe("Withdrew this ask");
+  expect(eventWords("withdrew this ask", "Settled in review.")).toBe(
+    "Withdrew this ask\nSettled in review.",
+  );
 });

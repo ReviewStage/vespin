@@ -13,12 +13,17 @@ tags: [asks]
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000016"
 - extendedWaitUntil:
-    visible: ".*withdrew this.*"
+    visible: "Withdrew this ask"
     timeout: 5000
 - assertVisible: "Per line"
 - assertVisible: "On the total"
 - waitForAnimationToEnd
 - takeScreenshot: held-withdrawn
+- tapOn: "Withdrew this ask"
+- assertVisible: "Copy message"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: held-withdrawn-bar
 - launchApp:
     clearState: true
     arguments:
@@ -31,10 +36,15 @@ tags: [asks]
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000017"
 - extendedWaitUntil:
-    visible: ".*replaced this with a newer message.*"
+    visible: "Replaced this with a newer message"
     timeout: 5000
 - assertVisible: "Down"
 - assertVisible: "Nearest cent"
 - assertVisible: "1 reply"
 - waitForAnimationToEnd
 - takeScreenshot: held-replaced
+- tapOn: "Replaced this with a newer message"
+- assertVisible: "Copy message"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: held-replaced-bar

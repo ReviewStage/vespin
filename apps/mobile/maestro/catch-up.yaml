@@ -629,8 +629,13 @@ tags: [inbox]
     direction: UP
     timeout: 10000
 - assertVisible: "The layout today"
-- assertVisible: ".*replaced this with a newer question.*"
+- assertVisible: "Replaced this with a newer question"
 - takeScreenshot: catch-up-replaced-ask-pictures
+- tapOn: "Replaced this with a newer question"
+- assertVisible: "Copy message"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: catch-up-replaced-bar
 - scrollUntilVisible:
     element: "Two subject lines fit the digest.*"
     direction: UP
