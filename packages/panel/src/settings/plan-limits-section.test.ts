@@ -18,6 +18,8 @@ import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testi
 import { handState, signedInAs, writeExperiments } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
+import { standingToastWords } from "../testing/toast.js";
+import { ToastHost } from "../toast-host.js";
 import { PlanLimitsSection } from "./plan-limits-section.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
@@ -56,13 +58,18 @@ const metered = (id: string, more: Partial<SubscriptionKeySummary>): Subscriptio
   ...more,
 });
 
-async function drawPlans(subscriptions: readonly SubscriptionKeySummary[]) {
+const unanswered = (): Promise<FakeActAnswer> => new Promise(() => {});
+
+async function drawPlans(
+  subscriptions: readonly SubscriptionKeySummary[],
+  answer: () => Promise<FakeActAnswer> = unanswered,
+) {
   const sent: AnyAct[] = [];
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       sent.push(request);
 
-      return new Promise(() => {});
+      return answer();
     },
   });
   handState(
@@ -78,7 +85,15 @@ async function drawPlans(subscriptions: readonly SubscriptionKeySummary[]) {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(withQueryClient(inShownWorkspace(createElement(PlanLimitsSection)))));
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(
+          createElement("div", null, createElement(PlanLimitsSection), createElement(ToastHost)),
+        ),
+      ),
+    ),
+  );
   await settle();
 
   return { container, sent };
@@ -125,6 +140,33 @@ test("every plan draws its limits and resets, and one refresh reads them all, an
     { subscriptionId: "codex", workspaceId: SHOWN_WORKSPACE },
     { subscriptionId: "gemini", workspaceId: SHOWN_WORKSPACE },
   ]);
+});
+
+test.each([
+  { beside: "a plan that stands", stands: true, told: "Usage refreshed" },
+  { beside: "no other plan", stands: false, told: "Couldn't refresh usage." },
+])("an expired plan's refused refresh beside $beside says $told", async ({ stands, told }) => {
+  const windows = { usageWindows: [{ usedPercent: 38, windowMins: 300 }], usageHeardAt: 1 };
+  const standing = metered("standing", windows);
+
+  const expired = metered("expired", {
+    ...windows,
+    position: 1,
+    status: PROVIDER_KEY_STATUS.INVALID,
+  });
+
+  const plans = stands ? [standing, expired] : [expired];
+
+  const { container } = await drawPlans(plans, () =>
+    Promise.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { keys: [], subscriptions: [{ ...standing, usageHeardAt: 2 }, expired] },
+    }),
+  );
+
+  act(() => container.querySelector<HTMLElement>('button[aria-label="Refresh usage"]')?.click());
+
+  await vi.waitFor(() => expect(standingToastWords()).toEqual([told]));
 });
 
 test("Remaining turns the meter and its cap's mark over, and both choices are saved", async () => {
