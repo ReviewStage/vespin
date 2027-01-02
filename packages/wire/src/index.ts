@@ -111,7 +111,7 @@ export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
 export { cutMiddle, cutText, isMiddleCut } from "./text-cut.js";
 
-export { boundedText, filledText, trimmedText } from "./text-schema.js";
+export { filledText, trimmedText } from "./text-schema.js";
 
 export {
   TURN_OPEN,
