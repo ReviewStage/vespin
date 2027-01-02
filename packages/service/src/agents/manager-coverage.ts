@@ -125,7 +125,7 @@ export const MANAGER_COVERAGE = {
   },
   [AGENT_TOOL.SETTINGS]: {
     procedures: {
-      account: ["preferences", "writePreferences"],
+      account: ["preferences", "writePreferences", "setProviderKeyForAgents"],
       workspaces: ["rename", "setSlug", "setExperiment"],
       workspaceSandboxSize: ["read", "put"],
       integrations: ["statuses", "connect"],
@@ -197,7 +197,6 @@ export const MANAGER_EXCLUSIONS = {
     providerKeys: SECRET,
     saveProviderKey: SECRET,
     copyProviderKeys: SECRET,
-    setProviderKeyForAgents: SECRET,
     useResetCredit: SECRET,
     refreshPlanUsage: SECRET,
     renameSubscription: SECRET,

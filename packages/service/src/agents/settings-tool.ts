@@ -1,6 +1,11 @@
 import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
+import {
+  listAccountProviderKeyRows,
+  type ProviderKeyRow,
+  setProviderKeyForAgents,
+} from "@repo/database/models/provider-key-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -39,7 +44,7 @@ import {
   type TieredSetting,
   tieredSettingOf,
 } from "@repo/settings/setting-tiers";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { PLAN_USE, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -50,7 +55,7 @@ import {
   commandsMachinesOf,
   machinesNamed,
 } from "../accounts/machine-commands-setting.js";
-import { planUsageRead } from "../accounts/plan-usage-setting.js";
+import { plansNamed, planTitle, planUsageRead } from "../accounts/plan-usage-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -87,6 +92,8 @@ const SETTINGS_ACTION = {
   SET: "set",
 } as const;
 
+type SettingsAction = (typeof SETTINGS_ACTION)[keyof typeof SETTINGS_ACTION];
+
 const CONNECT_REASON_MAX_CHARS = 140;
 
 const SETTINGS_INPUT = Schema.Struct({
@@ -118,6 +125,13 @@ const SETTINGS_INPUT = Schema.Struct({
         "id or name; leave it out where they have one.",
     ),
   ),
+  plan: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_LABEL_CHARS)),
+      `For set on ${SETTINGS_SEARCH_ROW.PLAN_USAGE}: the plan or key to change, by the id get ` +
+        "answers, or by its label or provider where only one has it.",
+    ),
+  ),
   reason: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CONNECT_REASON_MAX_CHARS)),
@@ -132,9 +146,14 @@ const readInput = Schema.decodeUnknownResult(SETTINGS_INPUT);
 
 const PLAN_USAGE_WORDS =
   `get ${SETTINGS_SEARCH_ROW.PLAN_USAGE} answers each plan and key the member who asked connected in this ` +
-  "workspace: its status, whether agents may use it, the percent used of each window (300 " +
-  "minutes is the 5-hour one, 10080 the 7-day one) with when it resets, the percent they stop " +
-  "it at, and its reset credits. usageHeardAt says how old the numbers are. It is read-only.";
+  "workspace: its id, its status, whether agents may use it (forAgents, false while paused), the " +
+  "percent used of each window (300 minutes is the 5-hour one, 10080 the 7-day one) with when it " +
+  "resets, the percent they stop it at, and its reset credits. usageHeardAt says how old the " +
+  "numbers are.";
+
+const PLAN_PAUSE_WORDS =
+  `set ${SETTINGS_SEARCH_ROW.PLAN_USAGE} with plan and value ${PLAN_USE.PAUSED} keeps new turns off that plan ` +
+  `or key while its usage is still read, and ${PLAN_USE.ACTIVE} brings it back. Its card has no Undo: set it back instead.`;
 
 export const SETTINGS_TOOL = {
   name: AGENT_TOOL.SETTINGS,
@@ -153,13 +172,13 @@ export const SETTINGS_TOOL = {
     "setting only when they ask for it, or right after a call failed for lack of it. Offer a " +
     "Connect card only when the missing integration blocks what they asked for, or they ask " +
     "to connect it, and at most one a turn unless they asked for several; name access that " +
-    `would merely help in plain words instead. ${PLAN_USAGE_WORDS}`,
+    `would merely help in plain words instead. ${PLAN_USAGE_WORDS} ${PLAN_PAUSE_WORDS}`,
   inputSchema: SETTINGS_INPUT,
 } as const;
 
 const CODER_SETTINGS_TOOL = {
   name: AGENT_TOOL.SETTINGS,
-  description: `Read the member's plan usage. ${PLAN_USAGE_WORDS} Only a Manager reads or changes any other setting.`,
+  description: `Read the member's plan usage. ${PLAN_USAGE_WORDS} Only a manager changes it, or reads or changes any other setting.`,
   inputSchema: SETTINGS_INPUT,
 } as const;
 
@@ -180,9 +199,15 @@ const SETTINGS_REFUSAL = {
   UNNAMED_REASON:
     "Not posted: a reason names the integration, as Slack shows the reason without the card's title.",
   NO_MANAGER: "Not run: only a Manager changes settings.",
-  CODER_KEY: `Not run: a coding agent reads only ${SETTINGS_SEARCH_ROW.PLAN_USAGE}; only a Manager reads or changes other settings.`,
+  CODER_KEY: `Not run: a coding agent reads only ${SETTINGS_SEARCH_ROW.PLAN_USAGE}; only a manager changes it, or reads or changes other settings.`,
+  WHICH_PLAN: (rows: readonly ProviderKeyRow[]) =>
+    rows.length === 0
+      ? "Not set: the member has no plan or key connected in this workspace."
+      : `Not set: name one of the member's plans or keys in \`plan\`: ${rows
+          .map((row) => `${planTitle(row)}, id "${row.id}"`)
+          .join("; ")}.`,
   NO_SOLE_ASKER:
-    "Not run: plan usage is answered only to the member who asks, and this turn was asked by " +
+    "Not run: plan usage is read and changed only for the member who asks, and this turn was asked by " +
     "several people, or by someone in Slack with no account here. Have the member ask again on " +
     "their own, or open Settings › Agents.",
   UNAVAILABLE: "Not run: the setting could not be reached just now. The call may be made again.",
@@ -211,8 +236,11 @@ function cantHere(setting: TieredSetting, reason: string) {
   };
 }
 
-function reachedBy(agent: Agent, setting: TieredSetting): boolean {
-  return agent.kind === AGENT_KIND.MANAGER || setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE;
+function reachedBy(agent: Agent, setting: TieredSetting, action: SettingsAction): boolean {
+  return (
+    agent.kind === AGENT_KIND.MANAGER ||
+    (setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE && action !== SETTINGS_ACTION.SET)
+  );
 }
 
 function whereItLives(setting: TieredSetting): string {
@@ -487,6 +515,57 @@ const machineCommandsSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
+const planUseSet = /* @__PURE__ */ Effect.fnUntraced(function* (
+  reach: SettingReach,
+  setting: TieredSetting,
+  value: SettingValue | undefined,
+  named: string | undefined,
+) {
+  if (value === undefined || !(yield* settingAccepts(reach, setting, value))) {
+    return agentToolRejected(SETTINGS_REFUSAL.NOT_TAKEN);
+  }
+
+  const { db, workspaceId } = reach;
+  const rows = yield* hostedStoreOrUnavailable(listAccountProviderKeyRows(db.userId, workspaceId));
+  const [row, ...others] = named === undefined ? rows : plansNamed(rows, named);
+
+  if (row === undefined || others.length > 0) {
+    return agentToolRejected(SETTINGS_REFUSAL.WHICH_PLAN(rows));
+  }
+
+  const title = setupTitle(planTitle(row));
+  const from = row.forAgents ? PLAN_USE.ACTIVE : PLAN_USE.PAUSED;
+
+  if (from === value) {
+    return {
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      already: `${title} is ${words(setting, value)}.`,
+    };
+  }
+
+  yield* hostedStoreOrUnavailable(
+    setProviderKeyForAgents(
+      db,
+      workspaceId,
+      row.provider,
+      row.kind,
+      value === PLAN_USE.ACTIVE,
+      row.id,
+    ),
+  );
+
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    setup: {
+      kind: SETUP_RESULT.DONE,
+      key: setting.key,
+      title,
+      subject: row.id,
+      change: { from, to: value },
+    },
+  };
+});
+
 const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
   addressee: SetupAddressee,
@@ -494,7 +573,11 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   setting: TieredSetting,
   value: SettingValue | undefined,
   sandbox: InboxSandboxDoor,
-  { machine, reason }: { readonly machine?: string; readonly reason?: string },
+  {
+    machine,
+    plan,
+    reason,
+  }: { readonly machine?: string; readonly plan?: string; readonly reason?: string },
 ) {
   const cant = cantReason(setting);
 
@@ -551,6 +634,10 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* machineCommandsSet(call, addressee, reach, setting, value, sandbox, machine);
   }
 
+  if (setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE) {
+    return yield* planUseSet(reach, setting, value, plan);
+  }
+
   if (
     value === undefined ||
     !settingWritable(setting) ||
@@ -582,21 +669,14 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-const runPlanUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: Agent,
-  setting: TieredSetting,
-) {
-  const asker = yield* hostedStoreOrUnavailable(soleAskerOf(agent));
-
-  if (Option.isNone(asker)) return agentToolRejected(SETTINGS_REFUSAL.NO_SOLE_ASKER);
-
-  const reach = { db: yield* memberDb(asker.value), workspaceId: agent.organizationId };
-
-  return {
-    status: ACTION_RESULT_STATUS.ACCEPTED,
-    setting: { ...settingRow(setting), value: yield* planUsageRead(reach) },
-  };
-});
+const planUsageAsker = (agent: Agent) =>
+  Effect.map(
+    hostedStoreOrUnavailable(soleAskerOf(agent)),
+    Option.match({
+      onNone: () => Result.fail(SETTINGS_REFUSAL.NO_SOLE_ASKER),
+      onSome: (userId) => Result.succeed<SetupAddressee>({ userId }),
+    }),
+  );
 
 function commandModesOf(userId: string) {
   return Effect.map(hostedStoreOrUnavailable(commandMachinesOf([userId])), (machines) =>
@@ -646,7 +726,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
       Effect.map(offeredSettings(agent.userId), (offered) => ({
         status: ACTION_RESULT_STATUS.ACCEPTED,
         settings: TIERED_SETTINGS.filter(
-          (setting) => reachedBy(agent, setting) && offered(setting),
+          (setting) => reachedBy(agent, setting, action) && offered(setting),
         ).map(settingRow),
       })),
       () => Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNAVAILABLE)),
@@ -658,15 +738,17 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
 
   if (setting === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNKNOWN));
 
-  if (!reachedBy(agent, setting)) {
+  if (!reachedBy(agent, setting, action)) {
     return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.CODER_KEY));
   }
 
   const answered = Effect.gen(function* () {
     const addressed =
-      action === SETTINGS_ACTION.SET && CARD_TIERS.has(setting.tier)
-        ? yield* setupAddresseeOf(agent, read.success.fromMessage, setting.role)
-        : Result.succeed<SetupAddressee>({ userId: agent.userId });
+      setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE
+        ? yield* planUsageAsker(agent)
+        : action === SETTINGS_ACTION.SET && CARD_TIERS.has(setting.tier)
+          ? yield* setupAddresseeOf(agent, read.success.fromMessage, setting.role)
+          : Result.succeed<SetupAddressee>({ userId: agent.userId });
 
     if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
     const addressee = addressed.success;
@@ -683,7 +765,10 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
     }
 
     if (action === SETTINGS_ACTION.GET && setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE) {
-      return yield* runPlanUsage(agent, setting);
+      return {
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        setting: { ...settingRow(setting), value: yield* planUsageRead(reach) },
+      };
     }
 
     return action === SETTINGS_ACTION.GET

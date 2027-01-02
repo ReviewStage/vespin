@@ -3,8 +3,10 @@ import {
   listAccountProviderKeyRows,
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import {
   CONNECTED_PROVIDER_KEY_STATUSES,
+  PLAN_NAME,
   type PlanUsage,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_STATUS,
@@ -48,6 +50,7 @@ function planReading(ring: KeyRing, userId: string, row: ProviderKeyRow, now: nu
   const { status, limitResetsAt } = standingOf(ring, userId, row, now);
 
   return {
+    id: row.id,
     provider: row.provider,
     kind: row.kind,
     ...(row.label === null ? undefined : { label: row.label }),
@@ -67,6 +70,24 @@ function planReading(ring: KeyRing, userId: string, row: ProviderKeyRow, now: nu
   };
 }
 
+export function plansNamed(rows: readonly ProviderKeyRow[], named: string) {
+  const wanted = named.trim().toLowerCase();
+
+  return rows.filter((row) =>
+    [row.id, row.label, row.provider].some((each) => each?.toLowerCase() === wanted),
+  );
+}
+
+export function planTitle(row: ProviderKeyRow): string {
+  return (
+    row.label ??
+    row.accountEmail ??
+    (row.kind === PROVIDER_KEY_KIND.API_KEY
+      ? HARNESS_SPEC[harnessOfProvider(row.provider)].keyName
+      : PLAN_NAME[row.provider])
+  );
+}
+
 export const planUsageRead = /* @__PURE__ */ Effect.fnUntraced(function* (reach: SettingReach) {
   const { userId } = reach.db;
   const ring = yield* hostedKeyRing;
@@ -77,10 +98,7 @@ export const planUsageRead = /* @__PURE__ */ Effect.fnUntraced(function* (reach:
   const asked = yield* refreshStalePlanUsage(
     userId,
     stood.filter(
-      (row) =>
-        row.forAgents &&
-        CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) &&
-        usageDue(row, asking),
+      (row) => CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) && usageDue(row, asking),
     ),
   );
 

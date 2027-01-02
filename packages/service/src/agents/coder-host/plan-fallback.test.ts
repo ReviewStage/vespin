@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
+import {
+  GEMINI_EVENT,
+  RUNNER_END,
+  RUNNER_ENV,
+  RUNNER_EVENT,
+  RUNNER_HARNESS,
+} from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
@@ -24,6 +30,7 @@ import {
   setPlanOfferedModels,
   setPlanStatus,
   setPlanUsage,
+  setProviderKeyForAgents,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
 import { turnOpeningLine } from "@repo/database/models/writer";
@@ -2379,6 +2386,103 @@ it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
           [unconnected.has(MODEL_PROVIDER.CURSOR), unconnected.has(MODEL_PROVIDER.OPENAI)],
           [true, false],
         );
+      }),
+  );
+});
+
+it.layer(SUITE)("an account that paused a plan or a key", (it) => {
+  it.effect(
+    "has its turns paid by what it left active, in its order, and is refused as if it kept none once all are paused",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const workspaceId = yield* openWorkspace(userId);
+        const { model, savePlan } = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+        const kind = PROVIDER_KEY_KIND.API_KEY;
+        const secret = "sk-ant-api03-saved-beside-two-plans";
+        yield* savePlan(userId, workspaceId, false);
+        yield* savePlan(userId, workspaceId, true);
+        yield* saveProviderKey({
+          userId,
+          workspaceId,
+          provider,
+          kind,
+          sealed: sealProviderKey(rigKeyRing(), { userId, provider, kind }, Redacted.make(secret)),
+          hint: "sk-ant-…lans",
+          fastAccess: null,
+          now: new Date(0),
+        });
+
+        const saved = [
+          ...(yield* listProviderKeyRows(
+            userId,
+            workspaceId,
+            PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          )),
+          ...(yield* listProviderKeyRows(userId, workspaceId, kind)),
+        ];
+
+        const agent = {
+          id: randomUUID(),
+          organizationId: workspaceId,
+          deviceId: null,
+          machine: AGENT_MACHINE.VERCEL,
+          model,
+        };
+
+        const paying = Effect.gen(function* () {
+          const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.ANTHROPIC);
+
+          const plan = yield* Effect.option(
+            subscriptionStanding(userId, workspaceId, RUNNER_HARNESS.CLAUDE_CODE, undefined),
+          );
+
+          const key = yield* agentApiKeyOf(
+            userId,
+            workspaceId,
+            provider,
+            RIG_ENVIRONMENT,
+            KEY_REACH.CLOUD,
+            undefined,
+            API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+          );
+
+          const unconnected = yield* unconnectedProviders(userId, workspaceId);
+
+          return {
+            row: turn.subscriptionId,
+            plan: Option.getOrUndefined(plan)?.id,
+            key: Predicate.hasProperty(key, "key") ? Redacted.value(key.key) : key,
+            connected: !unconnected.has(MODEL_PROVIDER.ANTHROPIC),
+          };
+        }).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(
+            recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+          ),
+        );
+
+        const owner = yield* memberDb(userId);
+        const seen = [yield* paying];
+
+        for (const row of saved) {
+          yield* setProviderKeyForAgents(owner, workspaceId, provider, row.kind, false, row.id);
+          seen.push(yield* paying);
+        }
+
+        const [first, second, key] = saved.map(({ id }) => id);
+
+        expect(seen).toEqual([
+          { row: first, plan: first, key: secret, connected: true },
+          { row: second, plan: second, key: secret, connected: true },
+          { row: key, plan: undefined, key: secret, connected: true },
+          { row: undefined, plan: undefined, key: undefined, connected: false },
+        ]);
+        assert.equal(new Set([first, second, key]).size, 3);
       }),
   );
 });

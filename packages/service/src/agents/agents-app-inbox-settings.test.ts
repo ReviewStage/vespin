@@ -61,7 +61,7 @@ import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { SETTING_TIER, SETTINGS_PAGE, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { PLAN_USE, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
@@ -1092,7 +1092,7 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
   );
 
   it.effect(
-    "plan usage answers a Manager and a coding agent the member's own plans, refreshed where it can be, and nothing of their credentials",
+    "plan usage answers a Manager and a coding agent the member's own plans, paused ones too, refreshed where it can be, and nothing of their credentials, while only a Manager pauses one, and only the asker's",
     () =>
       Effect.gen(function* () {
         const inbox = yield* openInbox();
@@ -1163,11 +1163,21 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
           );
 
         const key = SETTINGS_SEARCH_ROW.PLAN_USAGE;
-        const row = { key, label: "Plan usage", page: "Agents", tier: SETTING_TIER.NEVER };
+        const row = { key, label: "Plan usage", page: "Agents", tier: SETTING_TIER.JUST_DO };
         const got = yield* settings(agent, { action: "get", key });
         const { value } = readPlans(got).setting;
 
+        const inWorkspace = eq(accountProviderKey.organizationId, workspaceId);
+
+        const held = new Map(
+          (yield* db.select().from(accountProviderKey).where(inWorkspace)).map(({ label, id }) => [
+            label,
+            id,
+          ]),
+        );
+
         const plan = (label: string, usedPercent: number, usageHeardAt: number) => ({
+          id: held.get(label),
           provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
           kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
           label,
@@ -1187,11 +1197,7 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
         ).toStrictEqual([
           plan("answered", 50, now),
           { ...plan("unreachable", 40, heardAt.getTime()), status: PROVIDER_KEY_STATUS.UNVERIFIED },
-          {
-            ...plan("withheld", 40, heardAt.getTime()),
-            status: PROVIDER_KEY_STATUS.UNVERIFIED,
-            forAgents: false,
-          },
+          { ...plan("withheld", 50, now), forAgents: false },
         ]);
 
         const said = JSON.stringify(got);
@@ -1300,12 +1306,58 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
         ]);
         expect(yield* seenIn(agent, [{ agent: manager.id }])).toEqual(["theirs"]);
 
-        for (const caller of [agent, manager]) {
-          const set = yield* settings(caller, { action: "set", key, value: true });
-          assert.equal(set.status, ACTION_RESULT_STATUS.REJECTED);
-          assert.equal(readSetup(set).setup.kind, SETUP_RESULT.CANT);
-          expect(set).toMatchObject({ reason: expect.stringContaining("Settings › Agents") });
+        const pausedNow = Effect.map(
+          db
+            .select({ label: accountProviderKey.label })
+            .from(accountProviderKey)
+            .where(and(inWorkspace, eq(accountProviderKey.forAgents, false))),
+          (paused) => paused.map(({ label }) => label).toSorted(),
+        );
+
+        const set = (caller: Agent, plan: string | undefined, value: string = PLAN_USE.PAUSED) =>
+          settings(caller, { action: "set", key, value, ...(plan !== undefined && { plan }) });
+
+        yield* seenIn(manager, [own]);
+
+        for (const answer of [
+          yield* set(agent, "answered"),
+          yield* set(manager, undefined),
+          yield* set(manager, PROVIDER_KEY_PROVIDER.ANTHROPIC),
+          yield* set(manager, "theirs"),
+          yield* set(manager, held.get("theirs")),
+          yield* set(manager, "answered", "off"),
+        ]) {
+          assert.equal(answer.status, ACTION_RESULT_STATUS.REJECTED);
+          expect(JSON.stringify(answer)).not.toContain(held.get("theirs"));
         }
+
+        expect(yield* pausedNow).toEqual(["withheld"]);
+
+        expect(yield* set(manager, "Answered")).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          setup: {
+            kind: SETUP_RESULT.DONE,
+            key,
+            title: "answered",
+            subject: held.get("answered"),
+            change: { from: PLAN_USE.ACTIVE, to: PLAN_USE.PAUSED },
+          },
+        });
+        expect(yield* pausedNow).toEqual(["answered", "withheld"]);
+        expect(yield* set(manager, held.get("answered"))).toMatchObject({
+          already: "answered is Paused.",
+        });
+
+        yield* set(manager, held.get("answered"), PLAN_USE.ACTIVE);
+        expect(yield* pausedNow).toEqual(["withheld"]);
+
+        yield* seenIn(manager, [own, theirs]);
+        const joined = yield* set(manager, "answered");
+        assert.equal(joined.status, ACTION_RESULT_STATUS.REJECTED);
+
+        yield* seenIn(manager, [theirs]);
+        yield* set(manager, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+        expect(yield* pausedNow).toEqual(["theirs", "withheld"]);
       }),
   );
 

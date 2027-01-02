@@ -168,7 +168,7 @@ function openedOwnKey(
   lookup: ApiKeyLookup,
 ): TaskStoreEffect<OpenedKey> {
   return Effect.map(apiKeyRowsFor(userId, workspaceId, lookup), (rows) => {
-    const provided = rows.filter((each) => each.provider === provider);
+    const provided = rows.filter((each) => each.forAgents && each.provider === provider);
     const named = provided.find((each) => each.id === keyId);
 
     if (named !== undefined && !admitted(named)) return GATEWAY_UNREACHED;
