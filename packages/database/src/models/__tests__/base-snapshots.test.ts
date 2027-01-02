@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { DateTime, Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { getTestDB } from "../../testing/index.js";
@@ -129,8 +129,57 @@ it.layer(getTestDB())("a base snapshot", (it) => {
         Option.map(yield* baseSnapshotBuildOf(key), ({ state, failure }) => ({ state, failure })),
         Option.some({ state: "failed", failure: "provisioning exited 1" }),
       );
-      assert.equal((yield* claimed(key)).won, false);
     }),
+  );
+
+  it.effect("is built again at once when its build failed, as a new generation", () =>
+    Effect.gen(function* () {
+      const key = keyOf(randomUUID());
+      const first = yield* claimed(key);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* baseSnapshotBuildFailed(key, first.claimedAt, yield* DateTime.nowAsDate, "refused");
+      yield* TestClock.adjust(Duration.seconds(1));
+
+      const again = yield* claimed(key);
+
+      expect(again.won).toBe(true);
+      expect(
+        Option.map(yield* baseSnapshotBuildOf(key), ({ state, buildStartedAt, failure }) => ({
+          state,
+          buildStartedAt,
+          failure,
+        })),
+      ).toEqual(Option.some({ state: "building", buildStartedAt: again.claimedAt, failure: null }));
+      expect(again.claimedAt).not.toEqual(first.claimedAt);
+      expect((yield* claimed(key)).won).toBe(false);
+    }),
+  );
+
+  it.effect(
+    "refuses a late copy of a build request once the build it raced failed, and claims a fresh one at once",
+    () =>
+      Effect.gen(function* () {
+        const key = keyOf(randomUUID());
+        const startedAt = yield* DateTime.nowAsDate;
+        const staleBefore = new Date(startedAt.getTime() - Duration.toMillis(STALE));
+
+        expect(yield* claimBaseSnapshotBuild(key, startedAt, staleBefore, null)).toBe(true);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* baseSnapshotBuildFailed(key, startedAt, yield* DateTime.nowAsDate, "refused");
+        yield* TestClock.adjust(Duration.seconds(1));
+        const now = yield* DateTime.nowAsDate;
+        const later = new Date(now.getTime() - Duration.toMillis(STALE));
+
+        const failedAt = Option.map(yield* baseSnapshotBuildOf(key), ({ updatedAt }) => updatedAt);
+
+        expect(yield* claimBaseSnapshotBuild(key, now, later, null)).toBe(false);
+        expect(yield* claimBaseSnapshotBuild(key, now, later, startedAt)).toBe(false);
+        expect(Option.isSome(failedAt)).toBe(true);
+        expect(yield* claimBaseSnapshotBuild(key, now, later, Option.getOrThrow(failedAt))).toBe(
+          true,
+        );
+      }),
   );
 
   it.effect("is built again at once when it expired", () =>
