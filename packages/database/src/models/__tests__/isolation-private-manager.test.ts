@@ -30,6 +30,7 @@ import { task as taskTable } from "../../schemas/task.js";
 import { taskBlock } from "../../schemas/task-block.js";
 import { taskPageVersion } from "../../schemas/task-page.js";
 import { workspaceEnvironmentVariable } from "../../schemas/workspace-environment-variable.js";
+import { SHORTLIST_SUBJECT } from "../../shortlist-vocabulary.js";
 import { FOLLOWER_TARGET, MANAGER_MEMBER_ROLE } from "../../storage-vocabulary.js";
 import { SyncListener } from "../../sync/listener.js";
 import { SyncNotificationSchema, TOPIC } from "../../sync/notification.js";
@@ -51,6 +52,7 @@ import {
   updateTask,
   workspaceDb,
 } from "../../testing/index.js";
+import { deletePersonalAgents } from "../account-leaving.js";
 import {
   listAgentVariables,
   removeAgentVariable,
@@ -90,6 +92,14 @@ import { searchMessages } from "../message-search.js";
 import { removeWorkspaceMember } from "../organization-store.js";
 import { parseKeyRing, sealWorkspaceVariable } from "../provider-key-seal.js";
 import { listEveryWorkspaceVariable, rewrapWorkspaceVariableRow } from "../sealed-secret-rows.js";
+import {
+  createShortlistItem,
+  listShortlist,
+  readShortlistItem,
+  removeShortlistItem,
+  type ShortlistItemChanges,
+  updateShortlistItem,
+} from "../shortlist-store.js";
 import { addTaskBlock } from "../task-block-store.js";
 import { readTaskCounts } from "../task-counts.js";
 import { listTaskFollowers } from "../task-follower-store.js";
@@ -1405,6 +1415,156 @@ it.layer(getTestDB())(
               );
             }
           }),
+      );
+    });
+
+    describe("the Shortlist", () => {
+      const shortlisted = (userId: string, workspaceId: string, changes: ShortlistItemChanges) =>
+        Effect.gen(function* () {
+          const item = { title: "Raise", ...changes, workspaceId };
+          const made = yield* createShortlistItem(yield* memberDb(userId), item);
+
+          return Option.getOrThrow(made).id;
+        });
+
+      const listed = (userId: string, workspaceId: string, managerId?: string) =>
+        Effect.gen(function* () {
+          const items = yield* listShortlist(yield* memberDb(userId), workspaceId, managerId);
+
+          return items.map(({ id }) => id);
+        });
+
+      it.effect(
+        "an item only on the Manager is read, edited, and removed by its members alone",
+        () =>
+          Effect.gen(function* () {
+            const { workspace, manager, creator, invited, members, others } = yield* openTeam;
+            const id = yield* shortlisted(creator, workspace, { managerIds: [manager.id] });
+
+            for (const userId of members) {
+              expect(yield* listed(userId, workspace)).toEqual([id]);
+              expect(yield* listed(userId, workspace, manager.id)).toEqual([id]);
+            }
+
+            for (const userId of others) {
+              const db = yield* memberDb(userId);
+              expect(yield* listed(userId, workspace)).toEqual([]);
+              expect(yield* listed(userId, workspace, manager.id)).toEqual([]);
+              expect(Option.isNone(yield* readShortlistItem(db, id))).toBe(true);
+              expect(Option.isNone(yield* updateShortlistItem(db, id, { title: "Taken" }))).toBe(
+                true,
+              );
+              expect(yield* removeShortlistItem(db, id)).toBeUndefined();
+            }
+
+            const own = yield* memberDb(invited);
+            expect(Option.getOrThrow(yield* readShortlistItem(own, id)).title).toBe("Raise");
+            expect(yield* removeShortlistItem(own, id)).toBeDefined();
+            expect(yield* listed(creator, workspace)).toEqual([]);
+          }),
+      );
+
+      it.effect(
+        "a shared item shows others neither the Manager nor its work, and their edits keep both",
+        () =>
+          Effect.gen(function* () {
+            const { workspace, manager, task, coder, creator, others } = yield* openPrivateWork;
+            const shared = yield* openManagerAgent(creator, workspace);
+            const open = yield* createTask(creator, { organizationId: workspace, name: "Open" });
+            const db = yield* Database;
+            const itemId = yield* openInboxItem(creator, workspace, task.id, coder, true);
+
+            const [message] = yield* db
+              .select({ id: inboxMessage.id })
+              .from(inboxMessage)
+              .where(eq(inboxMessage.itemId, itemId));
+
+            const hidden = [
+              { kind: SHORTLIST_SUBJECT.TASK, taskId: task.id },
+              { kind: SHORTLIST_SUBJECT.AGENT, agentId: coder },
+              { kind: SHORTLIST_SUBJECT.THREAD, messageId: message?.id ?? "" },
+            ];
+
+            const shown = { kind: SHORTLIST_SUBJECT.TASK, taskId: open.id };
+
+            const id = yield* shortlisted(creator, workspace, {
+              managerIds: [manager.id, shared.id],
+              links: [...hidden, shown],
+            });
+
+            const read = (userId: string) =>
+              Effect.gen(function* () {
+                const item = yield* readShortlistItem(yield* memberDb(userId), id);
+                const { managerIds, links } = Option.getOrThrow(item);
+
+                return { managerIds, subjects: links.map(({ subject }) => subject) };
+              });
+
+            for (const userId of others) {
+              expect(yield* read(userId)).toEqual({ managerIds: [shared.id], subjects: [shown] });
+              expect(yield* listed(userId, workspace, shared.id)).toEqual([id]);
+              expect(yield* listed(userId, workspace, manager.id)).toEqual([]);
+
+              yield* updateShortlistItem(yield* memberDb(userId), id, {
+                managerIds: [shared.id],
+                links: [],
+              });
+              const kept = yield* read(creator);
+              expect(new Set(kept.managerIds)).toEqual(new Set([manager.id, shared.id]));
+              expect(kept.subjects).toEqual(hidden);
+
+              yield* updateShortlistItem(yield* memberDb(userId), id, { links: [shown] });
+            }
+          }),
+      );
+
+      it.effect("others can neither tag the Manager nor link its work", () =>
+        Effect.gen(function* () {
+          const { workspace, manager, task, coder, others } = yield* openPrivateWork;
+
+          for (const userId of others) {
+            const own = yield* shortlisted(userId, workspace, {});
+
+            for (const changes of [
+              { managerIds: [manager.id] },
+              { links: [{ kind: SHORTLIST_SUBJECT.TASK, taskId: task.id }] },
+              { links: [{ kind: SHORTLIST_SUBJECT.AGENT, agentId: coder }] },
+            ]) {
+              const db = yield* memberDb(userId);
+
+              const refused = yield* Effect.flip(
+                updateShortlistItem(db, own, { ...changes, title: "Taken" }),
+              );
+
+              expect(refused._tag).toBe("ShortlistSubjectUnreached");
+              expect(Option.getOrThrow(yield* readShortlistItem(db, own)).title).toBe("Raise");
+              yield* Effect.flip(
+                createShortlistItem(db, { workspaceId: workspace, title: "New", ...changes }),
+              );
+            }
+
+            expect(yield* removeShortlistItem(yield* memberDb(userId), own)).toBeDefined();
+            expect(yield* listed(userId, workspace)).toEqual([]);
+          }
+        }),
+      );
+
+      it.effect("an item only on a leaving member's own Managers goes with their account", () =>
+        Effect.gen(function* () {
+          const { workspace, creator, invited } = yield* openTeam;
+          const chief = yield* openChiefOfStaff(creator, workspace);
+          const shared = yield* openManagerAgent(creator, workspace);
+          yield* shortlisted(creator, workspace, { managerIds: [chief.id] });
+
+          const both = yield* shortlisted(creator, workspace, {
+            managerIds: [chief.id, shared.id],
+          });
+
+          const untagged = yield* shortlisted(creator, workspace, {});
+          expect(new Set(yield* listed(invited, workspace))).toEqual(new Set([both, untagged]));
+          yield* deletePersonalAgents(yield* memberDb(creator));
+          expect(new Set(yield* listed(invited, workspace))).toEqual(new Set([both, untagged]));
+        }),
       );
     });
   },

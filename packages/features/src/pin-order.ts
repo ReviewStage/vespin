@@ -110,6 +110,10 @@ function positionsAfterDrop<Row>(
   );
 }
 
+export function pinPositionsInOrder(count: number): readonly string[] {
+  return generateNKeysBetween(null, null, count);
+}
+
 export function pinPositionsForMove<Row>(
   order: readonly Row[],
   from: number,
