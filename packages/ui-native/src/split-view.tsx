@@ -268,7 +268,7 @@ export function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
   );
 }
 
-export const BarMenuButton = memo(function BarMenuButton({
+const BarMenuButton = memo(function BarMenuButton({
   menu,
   modifiers = [],
   worded = false,
