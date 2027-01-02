@@ -119,7 +119,7 @@ test.each(HARNESSES)("%s runs the speeds its payer reaches", (harness) => {
   );
 });
 
-test("only Claude Code blames an organization for its plan, and only Gemini its plan's models", () => {
+test("only Claude Code blames an organization for its plan, and only Gemini its plan's models, and only Grok Build asks for a personal key", () => {
   const blaming = (failure: Parameters<typeof agentFailureWords>[0]) => {
     const plain = agentFailureWords(failure, undefined);
 
@@ -130,4 +130,19 @@ test("only Claude Code blames an organization for its plan, and only Gemini its 
 
   assert.deepEqual(blaming(AGENT_FAILURE.PLAN_INELIGIBLE), [RUNNER_HARNESS.CLAUDE_CODE]);
   assert.deepEqual(blaming(AGENT_FAILURE.MODEL_NOT_IN_PLAN), [RUNNER_HARNESS.GEMINI]);
+  assert.deepEqual(blaming(AGENT_FAILURE.PROVIDER_KEY), [RUNNER_HARNESS.CURSOR]);
+});
+
+test("a refused Grok Build key asks whoever holds it for a personal User API key", () => {
+  const refused = (holder?: string) =>
+    agentFailureWords(AGENT_FAILURE.PROVIDER_KEY, holder, false, RUNNER_HARNESS.CURSOR);
+
+  assert.equal(
+    refused(),
+    "your API key was refused or cannot be read; Grok Build takes only a personal User API key on a paid plan, so replace yours in Settings with one from its dashboard",
+  );
+  assert.equal(
+    refused("Alex"),
+    "Alex's API key was refused or cannot be read; Grok Build takes only a personal User API key on a paid plan, so Alex can replace it in Settings with one from its dashboard",
+  );
 });

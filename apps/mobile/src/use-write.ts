@@ -30,6 +30,7 @@ import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { countOfflineRefused } from "./offline-refused-count.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
+import { noteTapAnswered } from "./repeat-taps.js";
 import { clearShakeUndo } from "./shake-undo/shake-undo.js";
 import type { WriteSubject, WriteSubjectKind } from "./write-subject.js";
 
@@ -117,6 +118,7 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
+        noteTapAnswered();
         const startedGeneration = sessionGeneration;
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));

@@ -58,8 +58,6 @@ export function unpickedAskWords(ask: InboxAsk | InboxAskRead): string {
 
 export const WRITE_AN_ANSWER = "Write an answer";
 
-export const ANSWER_IN_THREAD = "Answer…";
-
 export function fillInWords(labels: readonly string[]): string {
   return `Fill in ${labels.join(", ")}`;
 }

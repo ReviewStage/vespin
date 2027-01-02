@@ -47,7 +47,6 @@ import {
   type AgentTranscriptKey,
   agentInboxAnswerParamsSchema,
   agentInboxCloseParamsSchema,
-  agentInboxMessageParamsSchema,
   agentInboxReadAllParamsSchema,
   agentInboxReadStateParamsSchema,
   agentInboxRemindParamsSchema,
@@ -103,7 +102,7 @@ import {
   repliedNow,
   takenBackNow,
 } from "@repo/features/inbox-writes";
-import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
+import { writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
 import {
   INBOX_RECENT,
@@ -297,7 +296,7 @@ import {
 } from "./live-collection.js";
 import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
 import { keptMessageSearch } from "./message-search-kept.js";
-import { MESSAGE_QUEUED_WRITE, messageWrites } from "./message-writes.js";
+import { messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import type { InboxAnswers } from "./outbox-landed.js";
 import {
@@ -341,7 +340,6 @@ import {
 } from "./transcript-follow.js";
 import { followKeptTranscript, transcriptOfKept } from "./transcript-kept-follow.js";
 import type { TurnsPool } from "./turns-pool.js";
-import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
 
 function actionDone(answer: AgentPullRequestWriteAnswerView): boolean {
@@ -552,12 +550,7 @@ export interface AgentsComposer extends Composer {
   readonly openInbox: Effect.Effect<void>;
   readonly reset: Effect.Effect<void>;
   readonly queueable: () => readonly AnyWrite[];
-  readonly refused: {
-    readonly kept: () => readonly unknown[];
-    readonly moves: Stream.Stream<void>;
-    readonly restored: (account: string, kept: readonly unknown[]) => Effect.Effect<void>;
-    readonly forgotten: Effect.Effect<void>;
-  };
+  readonly refusedForgotten: Effect.Effect<void>;
 }
 
 const INBOX_QUEUED_WRITE = {
@@ -1647,16 +1640,7 @@ function composed(
 
   const rewound = queues.rewind(outboxSends);
 
-  const chatSent = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) => {
-    const sender = dependencies.accountId();
-
-    return sentUntilAnswered(asked(client.chatSend(agentId, request)), {
-      write: MESSAGE_QUEUED_WRITE.CHAT_SEND,
-      still: () => sender !== undefined && dependencies.accountId() === sender,
-    });
-  });
-
-  const chatSentOnce = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) =>
+  const chatSent = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) =>
     asked(client.chatSend(agentId, request)),
   );
 
@@ -1885,6 +1869,7 @@ function composed(
         readonly name: string;
         readonly input: Schema.Codec<Input, unknown>;
         readonly queued: (input: Input) => Answer;
+        readonly written?: (input: Input) => Answer;
         readonly holds?: (input: Input) => boolean;
       },
     ): WriteDeclaration<Row, InboxChange, Input, Answer> => ({
@@ -1895,7 +1880,10 @@ function composed(
         Effect.map(send(input, key, waited), (answer) =>
           queue === undefined || !("failure" in answer)
             ? inboxSent(answer, writtenOf(answer))
-            : untaken(writeUntakenOf(answer.cause), { kept: queue.queued(input), refused: answer }),
+            : untaken(writeUntakenOf(answer.cause), {
+                kept: (queue.written ?? queue.queued)(input),
+                refused: answer,
+              }),
         ),
       ...(queue === undefined ? undefined : { queue }),
     });
@@ -2003,28 +1991,13 @@ function composed(
     const messageOnce = ({ itemId, ...request }: AgentInboxMessageParams) =>
       asked(client.messageInbox(itemId, request));
 
-    const queuedMessaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
+    const messaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
       ({ itemId }) => [itemId],
       messageChange,
-      (params) =>
-        Effect.tap(messageOnce(params), (answer) =>
-          Effect.sync(() => {
-            if (!("failure" in answer)) {
-              messageWritten.clearRefused(params.clientKey);
-            } else if (writeUntakenOf(answer.cause) !== WRITE_UNTAKEN.UNANSWERED) {
-              messageWritten.refusedInbox(params, answer, kernel.now());
-            }
-          }),
-        ),
-      {
-        name: MESSAGE_QUEUED_WRITE.INBOX_MESSAGE_OUT,
-        input: agentInboxMessageParamsSchema,
-        queued: () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-        holds: () => true,
-      },
+      (params) => messageWritten.inboxSettled(params, messageOnce(params)),
     );
 
-    const message = declaredWrite(dependencies.pool, queuedMessaged);
+    const message = declaredWrite(dependencies.pool, messaged);
 
     const messageBeside = (_params: AgentInboxMessageParams) => [
       anyBeside({
@@ -2050,7 +2023,8 @@ function composed(
       {
         name: INBOX_QUEUED_WRITE.READ_STATE,
         input: agentInboxReadStateParamsSchema,
-        queued: ({ itemId, unread }) => ({ id: itemId, unread }),
+        queued: ({ itemId, unread }) => ({ id: itemId, unread, waiting: true }),
+        written: ({ itemId, unread }) => ({ id: itemId, unread }),
       },
     );
 
@@ -2102,7 +2076,6 @@ function composed(
       queueable: [
         anyWrite(nodded),
         anyWrite(closed),
-        anyWrite(queuedMessaged),
         anyWrite(marked),
         anyWrite(reminded),
         anyWrite(markedAll),
@@ -2131,12 +2104,14 @@ function composed(
   ): DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>> =>
     declaredAfter(dependencies.inboxKeepingKnown, declaredEither(keptLean, lean, whole));
 
+  const chatSentUnpooled = declaredWrite(dependencies.pool, chatSent);
+
   const inboxRowAt = (itemId: string) =>
     dependencies.pool.row(INBOX_THREAD, itemId) ?? dependencies.pool.row(INBOX_ITEM, itemId);
 
   const messageWritten = messageWrites({
     pool: dependencies.pool,
-    sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
+    sendOnce: chatSentUnpooled,
     edit: declaredWrite(dependencies.pool, chatEdited),
     react: declaredWrite(dependencies.pool, chatReacted),
     pin: declaredWrite(dependencies.pool, chatPinned),
@@ -2163,8 +2138,6 @@ function composed(
       return taskWorkspace ?? agentWorkspace(row.agentId);
     },
   });
-
-  const chatSentUnpooled = declaredWrite(dependencies.pool, chatSent);
 
   const acts: AgentsActs = {
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
@@ -2256,14 +2229,11 @@ function composed(
       }),
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
       read: (params) =>
-        Effect.tap(
-          Effect.map(Clock.currentTimeMillis, (sentAt) => ({
-            params,
-            sentAt,
-            sentBy: dependencies.accountId() ?? null,
-          })),
-          queues.messageAsked,
-        ),
+        Effect.map(Clock.currentTimeMillis, (sentAt) => ({
+          params,
+          sentAt,
+          sentBy: dependencies.accountId() ?? null,
+        })),
     }),
     AGENTS_ATTACHMENT_UPLOAD: (request) =>
       asked(
@@ -2274,10 +2244,7 @@ function composed(
     AGENTS_CHAT_SEND: (params) =>
       messageWritten.sends(params) ? messageWritten.sent(params) : chatSentUnpooled(params),
     AGENTS_CHAT_UNSEND: (params) => Effect.asVoid(messageWritten.unsent(params)),
-    AGENTS_INBOX_UNSEND: (params) =>
-      Effect.andThen(messageWritten.inboxUnsent(params), (letGo) =>
-        letGo ? threadStarts.letGo(params.clientKey) : Effect.void,
-      ),
+    AGENTS_INBOX_UNSEND: (params) => Effect.asVoid(messageWritten.inboxUnsent(params)),
     AGENTS_CHAT_REACT: messageWritten.reacted,
     AGENTS_CHAT_PIN: messageWritten.pinned,
     AGENTS_CHAT_EDIT: messageWritten.edited,
@@ -2613,24 +2580,17 @@ function composed(
     acts,
     accountInboxFollow,
     modelsMoved: models.wake(() => true),
-    lifetime: Effect.andThen(threadStarts.watch, messageWritten.watch),
+    lifetime: Effect.void,
     open,
     openInbox,
     reset,
-    refused: {
-      kept: queues.refusedKept,
-      moves: queues.refusedMoves,
-      restored: queues.refusedRestored,
-      forgotten: queues.refusedForgotten,
-    },
+    refusedForgotten: queues.refusedForgotten,
     queueable: () => [
       anyWrite(started),
-      anyWrite(sent),
       anyWrite(renamed),
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,
       ...messageWritten.queueable,
-      ...threadStarts.queueable,
     ],
   };
 }

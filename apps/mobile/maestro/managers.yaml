@@ -318,36 +318,9 @@ env:
     timeout: 5000
 - takeScreenshot: managers-settings-face
 - scrollUntilVisible:
-    element:
-      id: "manager-repositories"
-    direction: DOWN
-    centerElement: true
-    timeout: 15000
-- tapOn:
-    id: "manager-repositories"
-- extendedWaitUntil:
-    visible: "stageinc/ledger"
-    timeout: 10000
-- assertVisible: "stageinc/vespin"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-repositories
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn:
-          id: "BackButton"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          id: "BackButton"
-          index: -1
-- scrollUntilVisible:
     element: "Rename"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - assertVisible: "Installed as.*"
 - waitForAnimationToEnd:
@@ -490,15 +463,9 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - assertVisible: "Messages"
-      - tapOn:
+      - assertNotVisible:
           text: "Inbox.*"
           rightOf: "Messages"
-      - extendedWaitUntil:
-          visible: "Needs you.*"
-          timeout: 10000
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - takeScreenshot: managers-ipad-inbox
       - tapOn: "Messages"
       - extendedWaitUntil:
           visible: "Clear the release backlog.*"

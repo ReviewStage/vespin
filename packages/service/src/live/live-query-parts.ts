@@ -19,7 +19,6 @@ import { LIVE_ANSWER_ATTRIBUTE } from "./answer-span.js";
 import {
   LIVE_POLL_HOLD,
   PARTS_READ,
-  type PartRead,
   type PartsRead,
   partsReadOf,
   type ReadParts,
@@ -41,8 +40,17 @@ function movingFolded<Part extends string>(
   return { ...read, queries: { ...read.queries, [on]: { ...part, digest } } };
 }
 
+function withoutRows<Part extends string>(read: ReadParts<Part>): ReadParts<Part> {
+  return {
+    ...read,
+    queries: EffectRecord.map(
+      read.queries,
+      ({ rows: _rows, ...standing }): SealedLiveQueryWire => standing,
+    ),
+  };
+}
+
 const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends string, R>(
-  looked: Effect.Effect<ReadParts<Part>, HostedRefusal, R>,
   read: Effect.Effect<ReadParts<Part>, HostedRefusal, R>,
   moved: (standing: ReadParts<Part>) => boolean,
   topics: readonly SyncTopic[],
@@ -50,14 +58,17 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
   gated: Effect.Effect<Option.Option<LookGate>>,
   onWoken?: (heardAt: bigint) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
+  const looked = Effect.map(read, (standing) =>
+    moved(standing) ? standing : withoutRows(standing),
+  );
+
   const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_READ_HOLD, gated);
 
   if (!held.moved) return held.read;
-  const answer = yield* read;
 
   if (onWoken !== undefined && Option.isSome(held.heardAt)) yield* onWoken(held.heardAt.value);
 
-  return { ...answer, queries: wokenBy(answer.queries, held.txids) };
+  return { ...held.read, queries: wokenBy(held.read.queries, held.txids) };
 });
 
 function standingDigest<Part extends string>(
@@ -109,11 +120,7 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const held = heldLookOf(query, topics);
 
   return yield* heldParts(
-    ownLook(
-      held,
-      readParts(statements.value, (sealer) => sealer.digest, PARTS_READ.ONE_CONNECTION),
-    ),
-    read,
+    ownLook(held, read),
     (standing) =>
       standingDigest(standing.queries, heldOn) !== after &&
       (olderParts === undefined || liveDigestOn(standing.queries, olderParts) !== after),
@@ -159,7 +166,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   const followed: ReadonlySet<string> = new Set(following.parts);
   const pastCursor = query.statements(params, cursor);
 
-  const polled = (how: PartRead, reading: PartsRead) =>
+  const polled = (reading: PartsRead) =>
     Effect.gen(function* () {
       const standing = yield* hostedStoreOrUnavailable(following.standing(params));
 
@@ -171,7 +178,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
       const [parts, moved] = yield* Effect.all(
         [
-          readParts(statements.value, how, reading),
+          readParts(statements.value, (sealer) => sealer.seal, reading),
           moving === undefined
             ? Effect.succeed(undefined)
             : hostedStoreOrUnavailable(moving.read(params)),
@@ -195,7 +202,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
     });
 
   const after = asked[LIVE_POLL.AFTER];
-  const read = polled((sealer) => sealer.seal, partsReadOf(after === undefined));
+  const read = polled(partsReadOf(after === undefined));
 
   yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined);
 
@@ -204,11 +211,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   const held = heldLookOf(query, topics);
 
   return yield* heldParts(
-    ownLook(
-      held,
-      polled((sealer) => sealer.digest, PARTS_READ.ONE_CONNECTION),
-    ),
-    read,
+    ownLook(held, read),
     (standing) => cursorMoved(standing, after, followedParts),
     topics,
     look,

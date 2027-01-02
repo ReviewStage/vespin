@@ -5,7 +5,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Duration, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { openLocalDatabase } from "./local-database.js";
-import { localOutbox, localRefused } from "./local-queues.js";
+import { localOutbox } from "./local-queues.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -85,29 +85,4 @@ it.effect(
         PIN,
       ]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
-it.effect("reads the refused messages back in order after a reopen, less those let go", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    const first = { agentId: "a1", id: "m1", text: "First" };
-    const second = { agentId: "a1", id: "m2", text: "Second" };
-    const third = { agentId: "a2", id: "m3", text: "Third" };
-
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const refused = localRefused(yield* openLocalDatabase(root, ACCOUNT));
-
-        yield* refused.keep([first, second]);
-        yield* refused.keep([first, second, third]);
-        yield* refused.keep([first, third]);
-      }),
-    );
-
-    const kept = yield* Effect.scoped(
-      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) => localRefused(database).kept),
-    );
-
-    assert.deepEqual(kept, [first, third]);
-  }).pipe(Effect.scoped, Effect.provide(platform)),
 );

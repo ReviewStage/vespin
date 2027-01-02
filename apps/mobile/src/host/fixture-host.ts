@@ -29,7 +29,6 @@ import {
   type GitHubTokenSummary,
   pastedTokenHint,
 } from "@repo/features/github-token-wire";
-import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -64,9 +63,8 @@ import {
   type AppProviderKeyList,
   type AppSending,
   type AppStateSnapshot,
-  NO_MESSAGE_SENDS,
+  MESSAGE_SEND_KIND,
   OWN_TRANSCRIPT,
-  QUEUED_MESSAGE_SEND_KIND,
   RUN_PROFILE,
   type RunProfile,
 } from "@repo/host/app-state";
@@ -162,11 +160,15 @@ import {
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
-import { FIXTURE_MANAGER_PHOTO } from "@repo/host/fixture-manager-photo";
+import {
+  FIXTURE_MANAGER_PHOTO,
+  FIXTURE_MANAGER_PHOTO_ORIGINAL,
+} from "@repo/host/fixture-manager-photo";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
+import type { ManagerPhotoBackground } from "@repo/wire/agents";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
 import type { FixtureScenario } from "./launch-arguments.js";
@@ -509,19 +511,17 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
-function withManagerPhoto(lists: TaskListParts): TaskListParts {
+function withManagerPhoto(lists: TaskListParts, photo: ManagerPhotoBackground): TaskListParts {
   const agents = lists.taskAgents;
 
   const plain = (agent: ListedAgent) =>
-    agent.kind === AGENT_KIND.MANAGER && agent.background !== FIXTURE_MANAGER_PHOTO;
+    agent.kind === AGENT_KIND.MANAGER && agent.background !== photo;
 
   if (agents === undefined || !agents.some(plain)) return lists;
 
   return {
     ...lists,
-    taskAgents: agents.map((agent) =>
-      plain(agent) ? { ...agent, background: FIXTURE_MANAGER_PHOTO } : agent,
-    ),
+    taskAgents: agents.map((agent) => (plain(agent) ? { ...agent, background: photo } : agent)),
   };
 }
 
@@ -547,7 +547,7 @@ const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
-const MANAGER_PHOTOS = new WeakSet<object>();
+const MANAGER_PHOTOS = new WeakMap<object, ManagerPhotoBackground>();
 
 const INBOX_STORED = new WeakSet<object>();
 
@@ -568,12 +568,10 @@ const STAGED_UNSENT = new WeakMap<object, AppMessageSends>();
 const FIXTURE_UNSENT_KEYS = {
   FAILED_CHAT: "fixture-unsent-failed-chat",
   FAILED_INBOX: "fixture-unsent-failed-inbox",
-  QUEUED_CHAT: "fixture-unsent-queued-chat",
 } as const;
 
 const FIXTURE_UNSENT_AGENTS = {
   CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
-  MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
 } as const;
 
 function firstFixtureInboxItem(held: AppStateSnapshot) {
@@ -609,25 +607,11 @@ function withUnsentSends(state: FixtureState, held: AppStateSnapshot): AppStateS
   const found = firstFixtureInboxItem(held);
   const now = Date.now();
 
-  const queued: AppMessageSends["queued"] = [
-    ...(kept(FIXTURE_UNSENT_KEYS.QUEUED_CHAT)
-      ? [
-          {
-            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
-            key: FIXTURE_UNSENT_KEYS.QUEUED_CHAT,
-            agentId: FIXTURE_UNSENT_AGENTS.MANAGER,
-            text: "Hold off on the rollout until the train is out of the tunnel.",
-            at: now - 45_000,
-          },
-        ]
-      : []),
-  ];
-
-  const refused: NonNullable<AppMessageSends["refused"]> = [
+  const refused: AppMessageSends["refused"] = [
     ...(kept(FIXTURE_UNSENT_KEYS.FAILED_CHAT)
       ? [
           {
-            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
+            kind: MESSAGE_SEND_KIND.CHAT_SEND,
             key: FIXTURE_UNSENT_KEYS.FAILED_CHAT,
             agentId: FIXTURE_UNSENT_AGENTS.CHIEF_OF_STAFF,
             text: "Please post the release notes once the checks are green.",
@@ -639,7 +623,7 @@ function withUnsentSends(state: FixtureState, held: AppStateSnapshot): AppStateS
     ...(found !== undefined && kept(FIXTURE_UNSENT_KEYS.FAILED_INBOX)
       ? [
           {
-            kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+            kind: MESSAGE_SEND_KIND.INBOX_MESSAGE,
             key: FIXTURE_UNSENT_KEYS.FAILED_INBOX,
             itemId: found.item.id,
             taskId: found.taskId,
@@ -651,10 +635,7 @@ function withUnsentSends(state: FixtureState, held: AppStateSnapshot): AppStateS
       : []),
   ];
 
-  const messageSends: AppMessageSends = {
-    queued,
-    ...(refused.length === 0 ? undefined : { refused }),
-  };
+  const messageSends: AppMessageSends = { refused };
 
   STAGED_UNSENT.set(state, messageSends);
 
@@ -1178,63 +1159,6 @@ function streamTurn(state: FixtureState, act: PortActCall, every: number | undef
   }, every);
 }
 
-const QUEUED_ANSWERS = new WeakSet<object>();
-
-const QUEUED_ANSWER_SENDS: AppMessageSends = {
-  queued: [
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
-      key: "5d1e7a40-2b6c-4f3e-9a8d-1c0b2e3f4a51",
-      itemId: "queued-answer-item-1",
-      taskId: null,
-      text: "Ship it",
-      answers: {
-        ask: "6e2f8b51-3c7d-4a4f-8b9e-2d1c3f4a5b62",
-        reply: INBOX_REPLY.CHOSE,
-        choices: ["Ship it"],
-      },
-      at: 1,
-    },
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
-      key: "7f3a9c62-4d8e-4b5a-9caf-3e2d4a5b6c73",
-      itemId: "queued-answer-item-2",
-      taskId: null,
-      text: "Yes",
-      answers: {
-        ask: "8a4bad73-5e9f-4c6b-8db0-4f3e5b6c7d84",
-        reply: INBOX_REPLY.APPROVED,
-        choices: [],
-      },
-      at: 2,
-    },
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
-      key: "9b5cbe84-6fa0-4d7c-9ec1-5a4f6c7d8e95",
-      itemId: "queued-answer-item-3",
-      taskId: null,
-      text: "Wait until Monday",
-      answers: {
-        ask: "ac6dcf95-7ab1-4e8d-8fd2-6b5a7d8e9fa6",
-        reply: INBOX_REPLY.ANSWERED,
-        choices: [],
-      },
-      at: 3,
-    },
-  ],
-};
-
-function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppStateSnapshot {
-  if (!queuedAnswers) return held;
-  const sends = held.messageSends ?? NO_MESSAGE_SENDS;
-  const kept = new Set(sends.queued.map((send) => send.key));
-  const missing = QUEUED_ANSWER_SENDS.queued.filter((send) => !kept.has(send.key));
-
-  if (missing.length === 0) return held;
-
-  return { ...held, messageSends: { ...sends, queued: [...missing, ...sends.queued] } };
-}
-
 export function stageFixture(state: FixtureState, scenario: Partial<FixtureScenario> = {}): void {
   if (scenario.pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
@@ -1242,15 +1166,15 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.inboxStored) INBOX_STORED.add(state);
 
-  if (scenario.queuedAnswers) QUEUED_ANSWERS.add(state);
-
   if (scenario.emptyTasks) EMPTY_TASKS.add(state);
 
   if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
   if (scenario.arrangedSidebar) ARRANGED_SIDEBAR.add(state);
 
-  if (scenario.managerPhoto) MANAGER_PHOTOS.add(state);
+  if (scenario.managerPhoto) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO);
+
+  if (scenario.managerPhotoOriginal) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO_ORIGINAL);
 
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
@@ -1372,12 +1296,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const laid = {
-    ...withQueuedAnswers(
-      withDescriptionDiagram(
-        withLongLists(withSetupOwed(chosen, SETUP_OWED.has(state)), LONG_LISTS.has(state)),
-        DESCRIPTION_DIAGRAM.has(state),
-      ),
-      QUEUED_ANSWERS.has(state),
+    ...withDescriptionDiagram(
+      withLongLists(withSetupOwed(chosen, SETUP_OWED.has(state)), LONG_LISTS.has(state)),
+      DESCRIPTION_DIAGRAM.has(state),
     ),
     ...(CHATS_HELD.has(state) ? { [LIVE_READ.POOL_ROWS]: withoutChats(chosen) } : undefined),
     tasks: heldTasksView(listed.tasks, reading),
@@ -1406,7 +1327,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
   const chiefed = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
-  const lists = MANAGER_PHOTOS.has(state) ? withManagerPhoto(chiefed) : chiefed;
+  const photo = MANAGER_PHOTOS.get(state);
+  const lists = photo === undefined ? chiefed : withManagerPhoto(chiefed, photo);
 
   stagedLists.add(lists);
   state.update(

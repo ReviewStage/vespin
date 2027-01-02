@@ -4,8 +4,8 @@ import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
 import { useIncreaseContrast, useReduceTransparency } from "./accessibility.js";
 import { CardSurfaceProvider } from "./card.js";
-import { CHAT_BACKGROUND_FILL } from "./chat-background-model.js";
-import { type PictureRef, pictureUri, usePictureEvents, usePictureRef } from "./picture-source.js";
+import { CHAT_BACKGROUND_FILL, photoTreatment } from "./chat-background-model.js";
+import { pictureUri, usePictureEvents, usePictureRef } from "./picture-source.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -27,8 +27,12 @@ export function useOverChatBackground(): boolean {
   return useContext(OverBackground);
 }
 
+function useTheme() {
+  return useColorScheme() === "dark" ? "DARK" : "LIGHT";
+}
+
 function useBackgroundFill() {
-  return CHAT_BACKGROUND_FILL[useColorScheme() === "dark" ? "DARK" : "LIGHT"];
+  return CHAT_BACKGROUND_FILL[useTheme()];
 }
 
 export function useShownChatBackground<Background>(
@@ -37,8 +41,19 @@ export function useShownChatBackground<Background>(
   return useIncreaseContrast() ? undefined : background;
 }
 
-export function ChatBackground({ photo }: { readonly photo: PictureRef }) {
-  const source = usePictureRef(photo);
+export function ChatBackground({
+  photo,
+}: {
+  readonly photo: { readonly dark: string; readonly light: string };
+}) {
+  const theme = useTheme();
+  const treatment = photoTreatment(photo, theme);
+
+  const source = usePictureRef({
+    pictureId: theme === "DARK" ? photo.dark : photo.light,
+    peek: () => undefined,
+  });
+
   const events = usePictureEvents();
 
   if (source === undefined || source === null) return null;
@@ -51,10 +66,14 @@ export function ChatBackground({ photo }: { readonly photo: PictureRef }) {
         cachePolicy="memory"
         recyclingKey={uri}
         contentFit="cover"
+        blurRadius={treatment?.blurRadius ?? 0}
         style={StyleSheet.absoluteFill}
         onError={() => events?.failed(uri)}
         accessible={false}
       />
+      {treatment === undefined ? null : (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: treatment.scrim }]} />
+      )}
     </ReplayPrivate>
   );
 }

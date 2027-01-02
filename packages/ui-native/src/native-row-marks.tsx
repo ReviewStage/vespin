@@ -26,7 +26,7 @@ import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
-const UNREAD_WORDS = "Unread";
+const _UNREAD_WORDS = "Unread";
 
 const WEEKDAY_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -80,21 +80,6 @@ export function NativeUsageHoldMark({ hold }: { readonly hold: UsageHold }) {
         {distanceText(Math.max(0, hold.resetsAt - now))}
       </NativeText>
     </View>
-  );
-}
-
-export function NativeUnreadDot({ unread }: { readonly unread: boolean }) {
-  const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.UNREAD);
-
-  if (!unread) return null;
-
-  return (
-    <View
-      accessible
-      accessibilityLabel={UNREAD_WORDS}
-      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.ACCENT }}
-    />
   );
 }
 

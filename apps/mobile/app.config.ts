@@ -393,6 +393,7 @@ const SHARE_EXTENSION: AppExtension = {
       "app-returns",
       "file-protection",
       "shake-undo",
+      "scroll-hitches",
       "expo-video",
     ],
     COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],
@@ -452,6 +453,7 @@ const SENTRY_LAUNCH_OPTIONS = {
   environment: SENTRY_LAUNCH_ENVIRONMENT,
   release: `${BUNDLE_IDENTIFIER}@${VERSION}+${BUILD_NUMBER}`,
   dist: BUILD_NUMBER,
+  enableAutoBreadcrumbTracking: false,
   enableNetworkBreadcrumbs: false,
   enableMetricKit: true,
 } as const;

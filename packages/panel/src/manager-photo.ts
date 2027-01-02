@@ -11,7 +11,6 @@ import {
 import { Schema } from "effect";
 import { askAct, sendAct } from "./act.js";
 import { putStraight } from "./attachment-upload.js";
-import { useDrawnDark } from "./drawn-dark.js";
 import { pictureUnread } from "./failure-report.js";
 import { isHeicFile } from "./picture-files.js";
 import { pictureQuery } from "./picture-query.js";
@@ -25,10 +24,8 @@ const isPhotoType = Schema.is(managerPhotoTypeSchema);
 export const MANAGER_PHOTO_ACCEPT = managerPhotoTypeSchema.literals.join(",");
 
 export function useManagerPhoto(agentId: string, background: ManagerPhotoBackground): PictureState {
-  const id = useDrawnDark() ? background.dark : background.light;
-
   return usePicture(
-    pictureQuery(agentId, id, (owner, pictureId) =>
+    pictureQuery(agentId, background.dark, (owner, pictureId) =>
       askAct(ACT_KIND.AGENTS_PICTURE, { agentId: owner, pictureId, background: true }),
     ),
     pictureUnread,

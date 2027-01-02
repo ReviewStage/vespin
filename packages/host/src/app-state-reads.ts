@@ -42,9 +42,7 @@ import {
   type AppInboxStarts,
   type AppManagerChat,
   type AppManagerChatThread,
-  type AppMessageSends,
   type AppPoolThreads,
-  type AppQueuedMessageSend,
   type AppRefusedMessageSend,
   type AppState,
   type AppStateDelivery,
@@ -272,19 +270,9 @@ export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
 
-const NO_REFUSED_MESSAGE_SENDS: readonly AppRefusedMessageSend[] = [];
-
-export const selectMessageSends = (state: AppStateSnapshot): AppMessageSends =>
-  state.messageSends ?? NO_MESSAGE_SENDS;
-
-export const selectQueuedMessageSends = (
-  state: AppStateSnapshot,
-): readonly AppQueuedMessageSend[] => selectMessageSends(state).queued;
-
 export const selectRefusedMessageSends = (
   state: AppStateSnapshot,
-): readonly AppRefusedMessageSend[] =>
-  selectMessageSends(state).refused ?? NO_REFUSED_MESSAGE_SENDS;
+): readonly AppRefusedMessageSend[] => (state.messageSends ?? NO_MESSAGE_SENDS).refused;
 
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 

@@ -77,22 +77,20 @@ const listed = (opened: Opened) =>
 
 const filled = (opened: Opened) =>
   Effect.gen(function* () {
-    const { outbox, refused, drafts } = yield* queuesOf(opened);
+    const { outbox, drafts } = yield* queuesOf(opened);
     yield* listed(opened);
 
     for (const key of ["k1", "k2", "k3"]) yield* outbox.added(queued(key));
     yield* outbox.removed(queued("k2"));
-    yield* refused.keep([{ said: "one" }, { said: "two" }]);
     yield* drafts.kept("task-1", '{"id":"task-1"}');
   });
 
 const keptBy = (opened: Opened) =>
   Effect.gen(function* () {
-    const { outbox, refused, drafts } = yield* queuesOf(opened);
+    const { outbox, drafts } = yield* queuesOf(opened);
 
     return {
       outbox: yield* outbox.restored,
-      refused: yield* refused.kept,
       drafts: yield* drafts.restored,
       list: yield* opened.rows.loaded(LIST),
     };
@@ -100,7 +98,6 @@ const keptBy = (opened: Opened) =>
 
 const FILLED = {
   outbox: [queued("k1"), queued("k3")],
-  refused: [{ said: "one" }, { said: "two" }],
   drafts: [{ id: "task-1" }],
   list: { rows: [TASK], cursor: { syncId: "7" } },
 };
@@ -120,9 +117,8 @@ it.live("takes everything unsent from the previous build once, and leaves its fi
 
     yield* launched(root, BUILD.THIS, (opened) =>
       Effect.gen(function* () {
-        const { outbox, refused, drafts } = yield* queuesOf(opened);
+        const { outbox, drafts } = yield* queuesOf(opened);
         yield* outbox.removed(queued("k1"));
-        yield* refused.keep([{ said: "two" }, { said: "three" }]);
         yield* drafts.settled("task-1");
       }),
     );
@@ -130,7 +126,6 @@ it.live("takes everything unsent from the previous build once, and leaves its fi
     expect(yield* launched(root, BUILD.THIS, keptBy)).toEqual({
       ...FILLED,
       outbox: [queued("k3")],
-      refused: [{ said: "two" }, { said: "three" }],
       drafts: [],
     });
   }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -363,19 +358,18 @@ it.live("another account neither reads nor changes what one account left unsent"
 
     const theirs = yield* backend.open("account-2");
     const read = yield* keptBy(theirs);
-    const { outbox, refused, drafts } = yield* queuesOf(theirs);
+    const { outbox, drafts } = yield* queuesOf(theirs);
     yield* outbox.replaced({ ...queued("k1"), input: { text: "theirs" } });
     yield* outbox.removed(queued("k3"));
-    yield* refused.keep([]);
     yield* drafts.kept("task-1", '{"id":"theirs"}');
     yield* drafts.settled("task-1");
 
-    expect(read).toEqual({ outbox: [], refused: [], drafts: [], list: undefined });
+    expect(read).toEqual({ outbox: [], drafts: [], list: undefined });
     expect(yield* keptBy(mine)).toEqual(FILLED);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-const QUEUE_TABLES = /\b(?:outbox|refused|draft|cursor)\b/u;
+const QUEUE_TABLES = /\b(?:outbox|draft|cursor)\b/u;
 
 const isSlow = (step: string) =>
   (step.startsWith("SCAN") && !/^SCAN \(subquery-\d+\)$/u.test(step)) ||
@@ -395,9 +389,8 @@ it.live(
           Effect.gen(function* () {
             statements.clear();
             yield* filled(opened);
-            const { outbox, refused, drafts } = yield* queuesOf(opened);
+            const { outbox, drafts } = yield* queuesOf(opened);
             yield* outbox.replaced(queued("k1"));
-            yield* refused.keep([{ said: "two" }]);
             yield* drafts.settled("task-2");
             yield* keptBy(opened);
             yield* opened.rows.held?.(LIST) ?? Effect.void;
@@ -416,13 +409,13 @@ it.live(
 
       database.close();
 
-      const verbs = ["outbox", "refused", "draft", "cursor"].map((table) => [
+      const verbs = ["outbox", "draft", "cursor"].map((table) => [
         table,
         plans.filter(({ sql }) => new RegExp(`\\b(?:FROM|INTO|UPDATE) ${table}\\b`, "u").test(sql))
           .length,
       ]);
 
-      expect(Object.fromEntries(verbs)).toEqual({ outbox: 5, refused: 3, draft: 3, cursor: 3 });
+      expect(Object.fromEntries(verbs)).toEqual({ outbox: 5, draft: 3, cursor: 3 });
       expect(plans.filter(({ steps }) => steps.some(isSlow))).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );

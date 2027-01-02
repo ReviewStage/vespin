@@ -1,4 +1,5 @@
 import { type NativeModule, requireNativeModule } from "expo";
+import type { NativeLaunchTimes } from "./launch-phases.js";
 
 declare class CrashReportsModule extends NativeModule {
   sharesUsageData(): boolean;
@@ -7,6 +8,7 @@ declare class CrashReportsModule extends NativeModule {
   installedFromTestFlight(): boolean;
   processStartedAt(): number | null;
   physFootprintMegabytes(): number | null;
+  launchTimes?(): NativeLaunchTimes;
   nextFrameShownAt(): Promise<number>;
 }
 

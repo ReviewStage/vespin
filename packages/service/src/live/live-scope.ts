@@ -14,6 +14,7 @@ import {
   taskScope,
   workspaceScope,
 } from "@repo/database/core/scope";
+import type { ViewerReach } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -45,7 +46,7 @@ interface ScopeTables {
 }
 
 export interface LiveRowScope<Reached = SQL> extends ScopeTables {
-  reached(viewer: Viewer, id: string): Reached & SQL;
+  reached(viewer: Viewer, id: string, reach?: ViewerReach): Reached & SQL;
   mayLose(id: string, moved: SyncMoved): boolean;
 }
 
@@ -62,7 +63,7 @@ export interface LiveHomeScope extends LiveRowScope {
 }
 
 export interface LiveListScope<Reached = SQL> extends ScopeTables {
-  reached(viewer: Viewer): Reached;
+  reached(viewer: Viewer, reach?: ViewerReach): Reached;
   lost(userId: string, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
 }
 
@@ -90,30 +91,35 @@ const ONE = { one: sql`1` };
 
 const ONE_ROW = sql`(select 1) as "one"`;
 
-function throughItsTask(viewer: Viewer): SQL | undefined {
+function throughItsTask(viewer: Viewer, reach?: ViewerReach): SQL | undefined {
   const taskReached = exists(
     queryBuilder
       .select(ONE)
       .from(task)
-      .where(and(eq(task.id, agentTable.taskId), taskScope(viewer))),
+      .where(and(eq(task.id, agentTable.taskId), taskScope(viewer, reach))),
   );
 
   return or(isNull(agentTable.taskId), taskReached);
 }
 
-function managersReached(viewer: Viewer): SQL {
+function managersReached(viewer: Viewer, reach?: ViewerReach): SQL {
   return (
-    and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentScope(viewer), throughItsTask(viewer)) ??
-    sql`false`
+    and(
+      eq(agentTable.kind, AGENT_KIND.MANAGER),
+      agentScope(viewer, reach),
+      throughItsTask(viewer, reach),
+    ) ?? sql`false`
   );
 }
 
-function agentReached(viewer: Viewer, id: string, also?: SQL): SQL {
+function agentReached(viewer: Viewer, id: string, reach?: ViewerReach, also?: SQL): SQL {
   return exists(
     queryBuilder
       .select(ONE)
       .from(agentTable)
-      .where(and(eq(agentTable.id, id), also, agentScope(viewer), throughItsTask(viewer))),
+      .where(
+        and(eq(agentTable.id, id), also, agentScope(viewer, reach), throughItsTask(viewer, reach)),
+      ),
   );
 }
 
@@ -157,43 +163,45 @@ export const LIVE_SCOPE = {
   TASK: {
     rows: [taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) =>
+    reached: (viewer: Viewer, id: string, reach?: ViewerReach) =>
       exists(
         queryBuilder
           .select(ONE)
           .from(task)
-          .where(and(eq(task.id, id), taskScope(viewer))),
+          .where(and(eq(task.id, id), taskScope(viewer, reach))),
       ),
     mayLose: (id, moved) => moved.keys(taskSync, task.id).includes(id),
   },
   AGENT: {
     rows: [agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) => agentReached(viewer, id),
+    reached: (viewer: Viewer, id: string, reach?: ViewerReach) => agentReached(viewer, id, reach),
     mayLose: () => true,
   },
   UNTASKED_AGENT: {
     rows: [agentSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) => agentReached(viewer, id, isNull(agentTable.taskId)),
+    reached: (viewer: Viewer, id: string, reach?: ViewerReach) =>
+      agentReached(viewer, id, reach, isNull(agentTable.taskId)),
     mayLose: () => true,
   },
   MANAGER: {
     rows: [agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) => agentReached(viewer, id, eq(agentTable.kind, AGENT_KIND.MANAGER)),
+    reached: (viewer: Viewer, id: string, reach?: ViewerReach) =>
+      agentReached(viewer, id, reach, eq(agentTable.kind, AGENT_KIND.MANAGER)),
     mayLose: (id, moved) => moved.keys(agentSync, agentTable.id).includes(id),
     home: managerHome,
   },
   ITEM: {
     rows: [inboxItemSync, agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) =>
+    reached: (viewer: Viewer, id: string, reach?: ViewerReach) =>
       exists(
         queryBuilder
           .select(ONE)
           .from(inboxItem)
-          .where(and(eq(inboxItem.id, id), itemScope(viewer))),
+          .where(and(eq(inboxItem.id, id), itemScope(viewer, reach))),
       ),
     mayLose: (id, moved) =>
       moved.keys(inboxItemSync, inboxItem.id).includes(id) ||
@@ -204,19 +212,19 @@ export const LIVE_SCOPE = {
   PAGE: {
     rows: [taskPageVersionSync, agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) =>
+    reached: (viewer: Viewer, id: string, reach?: ViewerReach) =>
       exists(
         queryBuilder
           .select(ONE)
           .from(taskPageVersion)
-          .where(and(eq(taskPageVersion.pageId, id), pageScope(viewer))),
+          .where(and(eq(taskPageVersion.pageId, id), pageScope(viewer, reach))),
       ),
     mayLose: () => true,
   },
   ATTACHMENT: {
     rows: [attachmentSync, inboxItemSync, agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) =>
+    reached: (viewer: Viewer, id: string) =>
       exists(
         queryBuilder
           .select(ONE)

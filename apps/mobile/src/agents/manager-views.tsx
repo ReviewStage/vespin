@@ -9,20 +9,17 @@ import type { NativeStackHeaderItem } from "expo-router";
 
 export type ManagerViews = {
   readonly view: ManagerView;
-  readonly waiting: number;
-  readonly inbox: boolean;
   readonly pinned: number;
   readonly developer: boolean;
   readonly choose: (view: ManagerView) => void;
 };
 
-function viewCount(view: ManagerView, { waiting, pinned }: ManagerViews): number | undefined {
+function viewCount(view: ManagerView, { pinned }: ManagerViews): number | undefined {
   switch (view) {
-    case MANAGER_VIEW.INBOX:
-      return waiting;
     case MANAGER_VIEW.CHAT_PINS:
       return pinned;
     case MANAGER_VIEW.MESSAGES:
+    case MANAGER_VIEW.INBOX:
     case MANAGER_VIEW.OVERVIEW:
     case MANAGER_VIEW.TRANSCRIPT:
       return undefined;
@@ -35,7 +32,7 @@ export function ManagerViewsSwitch({ views }: { readonly views: ManagerViews }) 
       label={MANAGER_VIEW_WORDS.LABEL}
       scopes={managerViewsShown({
         view: views.view,
-        inbox: views.inbox,
+        inbox: false,
         pinned: views.pinned > 0,
         overview: true,
         developer: views.developer,

@@ -59,6 +59,8 @@ function isLiveReadPath(path: string): boolean {
 
 const liveSocketAskIdSchema = EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0));
 
+const liveSocketWatchSlotSchema = EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0));
+
 const BAGGAGE_MAX_CHARS = 8 * 1024;
 
 const BAGGAGE_PATTERN = /^[\x20-\x7e]*$/;
@@ -80,9 +82,26 @@ export const liveSocketAskSchema = EffectSchema.Struct({
     EffectSchema.makeFilter(isLiveReadPath),
   ),
   trace: EffectSchema.optionalKey(liveSocketTraceSchema),
+  watch: EffectSchema.optionalKey(liveSocketWatchSlotSchema),
 });
 
 export type LiveSocketAsk = typeof liveSocketAskSchema.Type;
+
+const liveSocketUnwatchSchema = EffectSchema.Struct({ unwatch: liveSocketWatchSlotSchema });
+
+export const liveSocketClientFrameSchema = EffectSchema.Union([
+  liveSocketAskSchema,
+  liveSocketUnwatchSchema,
+]);
+
+export type LiveSocketClientFrame = typeof liveSocketClientFrameSchema.Type;
+
+export const liveSocketWakeSchema = EffectSchema.Struct({
+  wake: EffectSchema.Array(liveSocketWatchSlotSchema),
+  x: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type LiveSocketWake = typeof liveSocketWakeSchema.Type;
 
 export const liveSocketAnswerSchema = EffectSchema.Struct({
   id: liveSocketAskIdSchema,

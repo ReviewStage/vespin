@@ -9,7 +9,7 @@ import type {
   ReplicaStorage,
   RowsStore,
 } from "@repo/sync";
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope, Stream } from "effect";
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope } from "effect";
 import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
@@ -24,12 +24,7 @@ import {
   keepsKind,
   type LocalDatabaseFailed,
 } from "./local-database.js";
-import type {
-  LocalDrafts,
-  LocalQueueReadFailed,
-  LocalQueues,
-  LocalRefused,
-} from "./local-queues.js";
+import type { LocalDrafts, LocalQueueReadFailed, LocalQueues } from "./local-queues.js";
 
 export type { LocalQueues } from "./local-queues.js";
 
@@ -41,15 +36,8 @@ const LOCAL_DATABASE_REPORT = {
   SIZE_FAILED: "host.localDatabase.sizeFailed",
   OUTBOX_UNREAD: "host.localDatabase.outboxUnread",
   DRAFTS_UNREAD: "host.localDatabase.draftsUnread",
-  REFUSED_UNREAD: "host.localDatabase.refusedUnread",
   FORGET_FAILED: "host.localDatabase.forgetFailed",
 } as const;
-
-export interface RefusedMessages {
-  readonly kept: () => readonly unknown[];
-  readonly moves: Stream.Stream<void>;
-  readonly restored: (account: string, kept: readonly unknown[]) => Effect.Effect<void>;
-}
 
 type LocalStoreFailure = LocalDatabaseFailed | LocalQueueReadFailed;
 
@@ -287,28 +275,9 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const open = (
     accountId: string,
-    refused: RefusedMessages,
     { drawn = Effect.void, sized = () => Effect.void, warm = Effect.void }: LocalOpening = {},
   ) =>
     Effect.gen(function* () {
-      const refusedOpened = (kept: LocalRefused, scope: Scope.Scope) =>
-        Effect.gen(function* () {
-          const stored = yield* Effect.result(kept.kept);
-
-          if (Result.isFailure(stored)) {
-            return yield* reported(LOCAL_DATABASE_REPORT.REFUSED_UNREAD, stored.failure);
-          }
-
-          yield* refused.restored(accountId, stored.success);
-          const keep = Effect.suspend(() => kept.keep(refused.kept()));
-          yield* keep;
-
-          yield* Effect.forkIn(
-            Stream.runForEach(refused.moves, () => keep),
-            scope,
-          );
-        });
-
       if (opened !== undefined) return [];
       account = accountId;
       const scope = yield* Scope.make();
@@ -331,8 +300,6 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
         const { rows } = store.success;
 
         const { queues } = store.success;
-
-        if (queues !== undefined) yield* refusedOpened(queues.refused, scope);
 
         const settling = Deferred.makeUnsafe<void>();
         let wordsOpened: (words: KeptWords) => void = () => undefined;

@@ -61,9 +61,6 @@ const FIRST: FeedEntriesRead = {
   threads: HELD_STANDING.LIVE,
   retryThreads: () => undefined,
   readerId: "ada",
-  workspaceId: "workspace",
-  onAtEnd: undefined,
-  retryOlder: undefined,
 };
 
 const countOf = (entries: FeedEntriesRead["entries"]) => ({ count: entries.length });

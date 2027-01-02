@@ -27,6 +27,7 @@ import { AppState } from "react-native";
 import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import { failureCounts } from "../failure-reports.js";
+import { watchJourneys } from "../journey-reports.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -188,12 +189,12 @@ async function launchOptions(): Promise<MobileHostStartOptions> {
 
   const base = {
     errorReporting: crashReportsErrorReporting,
-    watchActs: attachmentTelemetry.watchUploads,
+    watchActs: (link) => watchJourneys(attachmentTelemetry.watchUploads(link)),
     fixture: launchFixtureProfile(),
     fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
-  };
+  } satisfies Omit<MobileHostStartOptions, "device">;
 
   if (!launchStubsAuthServer()) return { ...base, device };
   standStubAuthServer(await busyAccountStub());

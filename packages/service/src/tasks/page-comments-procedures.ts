@@ -41,6 +41,7 @@ function pageCommentsPast(
     [
       [TOPIC.PAGE, pageId],
       [TOPIC.ACCOUNT, db.userId],
+      [TOPIC.ACCOUNT_COMMENT_READ, db.userId],
     ],
     CODER.MESSAGES_POLL,
     CODER.MESSAGES_HOLD,

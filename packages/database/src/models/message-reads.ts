@@ -1212,13 +1212,11 @@ const TURN_FIELDS = {
   failure: turns.failure,
   cancelRequestedAt: turns.cancelRequestedAt,
   fastRefused: turns.fastRefused,
-  files: turns.files,
 };
 
 const TURN_ROW_DECODERS = {
   responseIds: Schema.NullOr(Schema.Array(Schema.String)),
   usage: Schema.NullOr(WireValueSchema),
-  files: Schema.NullOr(WireValueSchema),
 };
 
 export type StoredTurnRecord = RowOf<typeof findTurnsBefore>;

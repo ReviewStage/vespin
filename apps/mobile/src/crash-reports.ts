@@ -76,10 +76,11 @@ import { sqliteReporting } from "./host/sqlite-reports.js";
 import type { SqliteTiming, SqliteTold } from "./host/sqlite-timing.js";
 import { useAppState } from "./host/use-app-state.js";
 import { APP_BUILD, INSTALLED_BUILD_NUMBER, OTA_UPDATE_ID } from "./installed-build.js";
-import { launchStartedAt } from "./launch-phases.js";
+import { launchStages, launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { NetworkContext } from "./network-context.js";
 import type { NetworkCrumb } from "./network-transitions.js";
+import type { NotificationServiceCrumb } from "./notification-service-runs.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import { playbackReporter } from "./playback-reports.js";
@@ -132,6 +133,8 @@ const TAP_OP = "ui.action.touch";
 const TAP_FRAME = { op: "ui.action.touch.frame", name: "First frame after the tap" } as const;
 
 const LAUNCH_PHASE_OP = "app.start.phase";
+
+const LAUNCH_STAGE_OP = "app.start.stage";
 
 const SURFACE_OPEN_OP = "ui.surface";
 
@@ -370,6 +373,15 @@ export function finishLaunchTrace(
       }).end((startedAt + ms) / 1000);
     }
 
+    for (const { name, from, to } of launchStages(crashReportsModule)) {
+      startInactiveSpan({
+        parentSpan: extension,
+        op: LAUNCH_STAGE_OP,
+        name,
+        startTime: (startedAt + from) / 1000,
+      }).end((startedAt + to) / 1000);
+    }
+
     for (const { from, to } of heldBeforeScreens) {
       startInactiveSpan({
         ...LAUNCH_LONG_TASK,
@@ -559,6 +571,10 @@ export function keepDroppedOpen(dropped: DroppedOpen): void {
 }
 
 export function keepDroppedPushCrumb(crumb: DroppedPushCrumb): void {
+  addBreadcrumb(crumb);
+}
+
+export function keepNotificationServiceCrumb(crumb: NotificationServiceCrumb): void {
   addBreadcrumb(crumb);
 }
 

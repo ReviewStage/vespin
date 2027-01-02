@@ -1,4 +1,5 @@
 import { syncStanding } from "@repo/database/models/sync-log";
+import { TOPIC } from "@repo/database/sync/notification";
 import { presentedClient } from "@repo/features/client-identity";
 import {
   type AnyLiveRead,
@@ -13,8 +14,10 @@ import { HOSTED_REFUSAL, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON } from "./answer-span.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
+import { topicsOf } from "./live-parts.js";
 import { liveCursorParts, liveQueryParts } from "./live-query-parts.js";
 import type { BoundLiveRead, PartOf } from "./live-read-binding.js";
+import { AdmittedTopics } from "./live-watches.js";
 
 export const sameUser = (
   input: { readonly [LIVE_USER_QUERY]?: string | undefined },
@@ -129,12 +132,20 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
 
     if (read.admit !== undefined) yield* read.admit(bound, asked);
 
+    const watch = yield* AdmittedTopics;
+
     const admitted =
-      read.admitTopics !== undefined && namesTopics(read, asked)
+      read.admitTopics !== undefined && (watch !== undefined || namesTopics(read, asked))
         ? yield* read.admitTopics(bound, asked)
         : undefined;
 
-    const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
+    const topics = admitted ?? (watch === undefined ? undefined : yield* topicsOf(read, bound));
+
+    if (watch !== undefined && topics !== undefined) {
+      yield* watch([...topics, [TOPIC.ACCOUNT, context.userId]]);
+    }
+
+    const looked = topics === undefined ? read : { ...read, topics: () => topics };
 
     const parts = boundParts(looked, bound, asked, context.request).pipe(Effect.result);
 

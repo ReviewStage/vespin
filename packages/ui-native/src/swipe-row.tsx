@@ -8,7 +8,6 @@ import {
   useRef,
 } from "react";
 import {
-  type AccessibilityActionEvent,
   type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -26,7 +25,6 @@ import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { SWIPE_FILL } from "./row-look.js";
 import {
-  type HeardAct,
   heardActs,
   isSubmenu,
   ROW_ACTION_TONE,
@@ -58,21 +56,6 @@ export const NO_SWIPES: RowSwipes = { leading: [], trailing: [] };
 const OpenSwipeContext = createContext<RefObject<OpenSwipe | undefined> | undefined>(undefined);
 
 export const OpenSwipeProvider = OpenSwipeContext.Provider;
-
-const SwipeActionsContext = createContext<readonly HeardAct[]>([]);
-
-export function useSwipeAccessibility() {
-  const swipes = useContext(SwipeActionsContext);
-
-  return useMemo(
-    () => ({
-      accessibilityActions: swipes.map(({ name }) => ({ name, label: name })),
-      onAccessibilityAction: ({ nativeEvent }: AccessibilityActionEvent) =>
-        swipes.find(({ name }) => name === nativeEvent.actionName)?.onPress(),
-    }),
-    [swipes],
-  );
-}
 
 const LEAST_WORDS_SCALE = 0.5;
 
@@ -288,7 +271,7 @@ export function SwipeRow({
         style={{ width }}
         onStartShouldSetResponderCapture={() => open?.current?.standsOpen() ?? false}
       >
-        <SwipeActionsContext value={heard}>{children}</SwipeActionsContext>
+        {children}
       </View>
       <SwipePaneView
         edge={SWIPE_EDGE.TRAILING}

@@ -20,6 +20,10 @@ class LongTasks {
   }
 }
 
+function reactSchedulerDrained(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -74,7 +78,10 @@ test("the tab's panel counts a boot not ready, then ready, its launch's load, an
     false,
   );
 
-  onTestFinished(panel.uninstall);
+  onTestFinished(async () => {
+    panel.uninstall();
+    await reactSchedulerDrained();
+  });
 
   const taskList = await panel.followed({
     // SAFETY: the tab makes only the calls answered above.
@@ -93,7 +100,8 @@ test("the tab's panel counts a boot not ready, then ready, its launch's load, an
     document.dispatchEvent(new Event("visibilitychange"));
   };
 
-  panel.drawn(document.body.appendChild(document.createElement("div")), taskList);
+  const rootElement = document.body.appendChild(document.createElement("div"));
+  panel.drawn(rootElement, taskList);
   await vi.waitFor(() => expect(counted).toEqual(["app:not_ready"]), 10_000);
 
   deliver({
@@ -107,4 +115,8 @@ test("the tab's panel counts a boot not ready, then ready, its launch's load, an
   show("visible");
   show("hidden");
   expect(counted).toEqual(["app:not_ready", "app:ready", "launch:load", "resume:load"]);
+
+  expect(rootElement.childElementCount).toBeGreaterThan(0);
+  panel.uninstall();
+  expect(rootElement.childElementCount).toBe(0);
 });

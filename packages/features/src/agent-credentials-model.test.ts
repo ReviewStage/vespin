@@ -83,6 +83,20 @@ describe("keyLineWords", () => {
       ),
     ).toBe("Paid Grok Build plan required");
   });
+
+  it("asks for a personal User API key once Grok Build rejects the key, and keeps to the rejection for the rest", () => {
+    const rejected = (provider: CredentialProvider) =>
+      keyLineWords(
+        provider,
+        { provider, hint: "…mnop", addedAt: 0, status: PROVIDER_KEY_STATUS.INVALID, statusAt: 0 },
+        0,
+      );
+
+    expect(rejected(PROVIDER_KEY_PROVIDER.CURSOR)).toBe(
+      "Grok Build rejected this key. Replace it with a personal User API key from Grok Build's dashboard.",
+    );
+    expect(rejected(PROVIDER_KEY_PROVIDER.OPENAI)).toBe("OpenAI rejected this key.");
+  });
 });
 
 describe("PLAN_DISCONNECT_WORDS", () => {

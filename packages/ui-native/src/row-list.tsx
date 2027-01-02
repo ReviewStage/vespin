@@ -52,6 +52,7 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
@@ -91,7 +92,6 @@ import {
 import { FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
 import { DockEndRoom } from "./dock-end-room.js";
 import { FadingScroll } from "./fading-scroll.js";
-import { feedPlaceHeld } from "./feed-card-model.js";
 import { FeedRowsContext, OUT_OF_SIGHT, useFeedSight } from "./feed-rows.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
@@ -126,6 +126,7 @@ import {
 } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { useOpenSwipe } from "./open-swipe.js";
+import { feedPlaceHeld } from "./place-held.js";
 import { ProblemLine } from "./problem-line.js";
 import {
   ReadingSidesContext,
@@ -154,6 +155,7 @@ import {
   RowWidthContext,
 } from "./row-open.js";
 import { InsidePageScroll } from "./scroll.js";
+import { scrollBegan } from "./scroll-watch.js";
 import { sectionInk } from "./section-ink.js";
 import {
   FOOTER_TONE,
@@ -1802,6 +1804,7 @@ export function FabricRowList({
                           onContentSizeChange={lookAround}
                           onScroll={scrolled}
                           onScrollBeginDrag={(event) => {
+                            scrollBegan(PRODUCT_SCROLL_LIST.ROWS, event);
                             openSwipe.close();
                             heard(SCROLLING.INTERACTING, scrolled(event));
                           }}

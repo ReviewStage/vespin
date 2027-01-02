@@ -17,8 +17,6 @@ const outboxRowSchema = Schema.Struct({
   baggage: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-const refusedRowSchema = Schema.Struct({ entry: Schema.String });
-
 const draftRowSchema = Schema.Struct({ task: Schema.String, draft: Schema.String });
 
 export interface OpenCounts {
@@ -28,7 +26,6 @@ export interface OpenCounts {
 
 export interface QueuesLeft {
   readonly outbox: readonly (typeof outboxRowSchema.Type)[];
-  readonly refused: readonly (typeof refusedRowSchema.Type)[];
   readonly drafts: readonly (typeof draftRowSchema.Type)[];
   readonly counts: OpenCounts;
 }
@@ -96,7 +93,6 @@ const QUEUE_READS = [
     columns: ["name", "idempotency_key", "input", "kept_at", "trace_parent", "baggage"],
     order: " ORDER BY seq",
   },
-  { table: "refused", columns: ["entry"], order: " ORDER BY seq" },
   { table: "draft", columns: ["task", "draft"], order: "" },
   { table: "meta", columns: ["key", "value"], order: "" },
 ] as const;
@@ -128,15 +124,13 @@ export async function queueRowsIn(
 }
 
 const decodeOutboxRow = Schema.decodeUnknownOption(outboxRowSchema);
-const decodeRefusedRow = Schema.decodeUnknownOption(refusedRowSchema);
 const decodeDraftRow = Schema.decodeUnknownOption(draftRowSchema);
 
 export function queuesOf(answers: readonly (readonly unknown[])[]): QueuesLeft {
-  const [outbox = [], refused = [], drafts = [], meta = []] = answers;
+  const [outbox = [], drafts = [], meta = []] = answers;
 
   return {
     outbox: outbox.flatMap((row) => Option.toArray(decodeOutboxRow(row))),
-    refused: refused.flatMap((row) => Option.toArray(decodeRefusedRow(row))),
     drafts: drafts.flatMap((row) => Option.toArray(decodeDraftRow(row))),
     counts: countsIn(metaIn(meta)),
   };
@@ -144,12 +138,11 @@ export function queuesOf(answers: readonly (readonly unknown[])[]): QueuesLeft {
 
 const QUEUES_CLEARED: readonly SqlStatement[] = [
   { sql: "DELETE FROM main.outbox" },
-  { sql: "DELETE FROM main.refused" },
   { sql: "DELETE FROM main.draft" },
 ];
 
 export function queueStatements(
-  { outbox, refused, drafts }: Omit<QueuesLeft, "counts">,
+  { outbox, drafts }: Omit<QueuesLeft, "counts">,
   handover: Handover,
 ): readonly SqlStatement[] {
   if (handover === HANDOVER.NONE) return [];
@@ -159,10 +152,6 @@ export function queueStatements(
     ...outbox.map(({ name, idempotency_key, input, kept_at, trace_parent, baggage }) => ({
       sql: "INSERT OR IGNORE INTO main.outbox (name, idempotency_key, input, kept_at, trace_parent, baggage) VALUES (?, ?, ?, ?, ?, ?)",
       params: [name, idempotency_key, input, kept_at, trace_parent ?? null, baggage ?? null],
-    })),
-    ...refused.map(({ entry }) => ({
-      sql: "INSERT INTO main.refused (entry) SELECT value FROM json_each(json_array(?)) WHERE value NOT IN (SELECT entry FROM main.refused)",
-      params: [entry],
     })),
     ...drafts.map(({ task, draft }) => ({
       sql: "INSERT OR IGNORE INTO main.draft (task, draft) VALUES (?, ?)",

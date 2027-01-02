@@ -11,6 +11,8 @@ const VIEW_HIERARCHY_WITHOUT_IDENTIFIERS = {
   reportAccessibilityIdentifier: false,
 } as const;
 
+const WITHOUT_NATIVE_BREADCRUMBS = { enableAutoBreadcrumbTracking: false } as const;
+
 type SentryOptions = Parameters<typeof init>[0];
 
 interface SentryStarts {
@@ -50,13 +52,18 @@ export function sentryStart(
 
   return {
     atLaunch: (options) => {
-      sentry.init({ ...options, ...VIEW_HIERARCHY_WITHOUT_IDENTIFIERS });
+      sentry.init({
+        ...options,
+        ...VIEW_HIERARCHY_WITHOUT_IDENTIFIERS,
+        ...WITHOUT_NATIVE_BREADCRUMBS,
+      });
       tagBuild();
     },
     onOptIn: (options, accountId) => {
       sentry.init({
         ...options,
         ...VIEW_HIERARCHY_WITHOUT_IDENTIFIERS,
+        ...WITHOUT_NATIVE_BREADCRUMBS,
         onReady: () => {
           tagBuild();
           sendNetwork();

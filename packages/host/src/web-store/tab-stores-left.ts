@@ -232,18 +232,15 @@ export function queuesTaken(
 ): Promise<void> {
   return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
     const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
-    const refused = transaction.objectStore(QUEUE_STORE.REFUSED);
     const drafts = transaction.objectStore(QUEUE_STORE.DRAFT);
     const meta = transaction.objectStore(QUEUE_STORE.META);
     const own = countsIn(metaIn(await requested(meta.getAll())));
     const handover = left === undefined ? HANDOVER.NONE : handoverOf(own, left.counts);
 
-    if (handover === HANDOVER.REPLACED)
-      for (const store of [outbox, refused, drafts]) store.clear();
+    if (handover === HANDOVER.REPLACED) for (const store of [outbox, drafts]) store.clear();
 
     if (left !== undefined && handover !== HANDOVER.NONE) {
       const keys = outbox.index(OUTBOX_KEY_INDEX);
-      const said = queuesOf([[], await requested(refused.getAll())]).refused;
 
       await laidUnlessThere(
         outbox,
@@ -251,10 +248,6 @@ export function queuesTaken(
         async ({ key }) => {
           return (await requested(keys.count(key))) > 0;
         },
-      );
-
-      await laidUnlessThere(refused, left.refused, async ({ entry }) =>
-        said.some((kept) => kept.entry === entry),
       );
 
       await laidUnlessThere(drafts, left.drafts, async ({ task }) => {

@@ -10,17 +10,13 @@ export const QUEUES_DATABASE_VERSION = 2;
 
 export const QUEUE_STORE = {
   OUTBOX: "outbox",
-  REFUSED: "refused",
   DRAFT: "draft",
   META: "meta",
 } as const;
 
-export const QUEUE_STORES = [
-  QUEUE_STORE.OUTBOX,
-  QUEUE_STORE.REFUSED,
-  QUEUE_STORE.DRAFT,
-  QUEUE_STORE.META,
-];
+const UNUSED_REFUSED_STORE = "refused";
+
+export const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.DRAFT, QUEUE_STORE.META];
 
 export const GENERATION_KEY = "generation";
 
@@ -56,10 +52,6 @@ export interface OutboxRecord {
   readonly key: string;
   readonly input: string;
   readonly at: number;
-}
-
-export interface RefusedRecord {
-  readonly entry: string;
 }
 
 export interface DraftRecord {
@@ -177,8 +169,8 @@ export function queuesUpgraded(database: IDBDatabase): void {
     outbox.createIndex(OUTBOX_KEY_INDEX, "key", { unique: true });
   }
 
-  if (!stands(QUEUE_STORE.REFUSED)) {
-    database.createObjectStore(QUEUE_STORE.REFUSED, { keyPath: "seq", autoIncrement: true });
+  if (!stands(UNUSED_REFUSED_STORE)) {
+    database.createObjectStore(UNUSED_REFUSED_STORE, { keyPath: "seq", autoIncrement: true });
   }
 
   if (!stands(QUEUE_STORE.DRAFT))

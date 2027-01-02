@@ -239,11 +239,6 @@ const WORK: AgentTranscriptMessage = {
   ],
   startedAt: STARTED_AT,
   finishedAt: STARTED_AT + 6 * MINUTE,
-  changedFiles: {
-    total: PULL_REQUEST.files.length,
-    additions: PULL_REQUEST.additions,
-    deletions: PULL_REQUEST.deletions,
-  },
 };
 
 const REVIEW_URL = `${PULL_REQUEST.url}#pullrequestreview-2001`;

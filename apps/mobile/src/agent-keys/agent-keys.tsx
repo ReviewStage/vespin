@@ -81,7 +81,6 @@ import {
   NoteRow,
   PUSH_ROW_GOES,
   PushRow,
-  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -298,7 +297,6 @@ function OtherWorkspaceConnections({
       {connectable.map(({ connection, name, detail }) => (
         <ConnectionRow
           key={connection.id}
-          ground={ROW_GROUND.SYSTEM}
           harness={provider}
           name={name}
           lines={[
@@ -440,7 +438,6 @@ function PlanSection({
       footerTone={footerToneOf(usage.refusal)}
     >
       <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
         swipeSymbols
         harness={provider}
         name={name}
@@ -454,15 +451,14 @@ function PlanSection({
         }
         menu={settled ? menu : []}
       />
-      {settled && fix !== undefined ? <ActionRow ground={ROW_GROUND.SYSTEM} {...fix} /> : null}
+      {settled && fix !== undefined ? <ActionRow {...fix} /> : null}
       {meters !== undefined ? (
-        <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} />
+        <PlanMeterRows rows={meters.rows} now={now} />
       ) : usage.pending ? (
-        <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
+        <LoadingRow words={loadingWords("plan usage")} carded />
       ) : null}
       {settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined ? (
         <PushRow
-          ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
           detail={percentWords(plan.stopAtPercent)}
           goes={PUSH_ROW_GOES.PAGE}
@@ -471,7 +467,6 @@ function PlanSection({
       ) : null}
       {reset === undefined ? null : (
         <ActionRow
-          ground={ROW_GROUND.SYSTEM}
           label={resetCreditPressWords(plan.resetCredits ?? 0)}
           detail={expiresAt === undefined ? undefined : resetCreditExpiryWords(expiresAt, now)}
           disabled={reset.busy}
@@ -519,7 +514,6 @@ function KeyRow({
   return (
     <>
       <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
         swipeSymbols
         harness={provider}
         name={name}
@@ -547,11 +541,7 @@ function KeyRow({
         }
       />
       {stands || !changes ? null : (
-        <ActionRow
-          ground={ROW_GROUND.SYSTEM}
-          label={CREDENTIAL_WORDS.REPLACE_KEY}
-          onPress={replace}
-        />
+        <ActionRow label={CREDENTIAL_WORDS.REPLACE_KEY} onPress={replace} />
       )}
     </>
   );
@@ -570,7 +560,6 @@ function AddCredentialRow({
   if (!keepsPlan(provider)) {
     return (
       <ActionRow
-        ground={ROW_GROUND.SYSTEM}
         label={CREDENTIAL_WORDS.ADD_API_KEY}
         symbol={GLYPH.ADD}
         onPress={onAddKey}
@@ -581,7 +570,6 @@ function AddCredentialRow({
 
   return (
     <ActionMenuRow
-      ground={ROW_GROUND.SYSTEM}
       label={WORDS.ADD_PLAN_OR_KEY}
       symbol={GLYPH.ADD}
       acts={[
@@ -825,13 +813,12 @@ function WorkspaceKeysSections({
       ))}
       {drawn.length === 0 && !manages ? (
         <ListSection footer={caption}>
-          <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+          <NoteRow words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
         </ListSection>
       ) : null}
       {unkeyed.length > 0 ? (
         <ListSection footer={caption}>
           <ActionMenuRow
-            ground={ROW_GROUND.SYSTEM}
             label={CREDENTIAL_WORDS.ADD_API_KEY}
             symbol={GLYPH.ADD}
             acts={unkeyed.map((provider) => ({
