@@ -23,10 +23,12 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { PARTS_READ, type PartRead, readParts } from "../live-parts.js";
+import { PARTS_READ, readParts } from "../live-parts.js";
 import { NO_ROWS_DIGEST } from "../poll-sealer.js";
 import { sidebarRead } from "./sidebar.js";
 import { tasksRead } from "./tasks.js";
+
+type PartRead = Parameters<typeof readParts>[1];
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
