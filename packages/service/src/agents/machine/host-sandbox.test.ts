@@ -930,6 +930,30 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
+  it.effect("counts opening or resuming a VM already up as a use of it", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+      const almostIdle = Duration.subtract(HOST_SANDBOX_IDLE, Duration.minutes(1));
+      const checked = answeredUntilDone(idleChecked(api, ask.label), answering);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(almostIdle);
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(almostIdle);
+      yield* checked;
+      const afterOpen = mac.vms.get(ask.label);
+
+      yield* answeredUntilDone(api.resume(ask.label), answering);
+      yield* TestClock.adjust(almostIdle);
+      yield* checked;
+      const afterResume = mac.vms.get(ask.label);
+
+      assert.equal(afterOpen, SANDBOX_VM_STATE.RUNNING);
+      assert.equal(afterResume, SANDBOX_VM_STATE.RUNNING);
+    }),
+  );
+
   it.effect("leaves an idle VM up while its agent's runner lease is held", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering, deviceId, agentId } = yield* openHostAgent(true);
