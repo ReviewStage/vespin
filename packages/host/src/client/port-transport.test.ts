@@ -485,9 +485,24 @@ it.effect("a window keeps its last 32 closed reads, for the account that read th
     expect(ids.filter((id) => open(id).snapshot() === undefined)).toEqual(["agent-0"]);
 
     state.update(signedIn("grace"));
-    expect(open("agent-32").snapshot()).toBeUndefined();
+    yield* settled;
     state.update(signedIn("ada"));
+    yield* settled;
     expect(open("agent-32").snapshot()).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a read closed after it failed over its rows opens on that failure", () =>
+  Effect.gen(function* () {
+    const { tells, transport } = yield* standing;
+    const open = () => transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const stop = open().subscribe(() => undefined);
+    yield* settled;
+    const read = { rows: SUGGESTED, kept: true, failed: true } as const;
+    tells.get("a")?.({ slice: LIVE_READ.AGENT_SUGGESTION, read });
+    yield* settled;
+    stop();
+    expect(open().snapshot()).toEqual(read);
   }).pipe(Effect.scoped),
 );
 
@@ -514,6 +529,7 @@ it.effect("a window's own state and task list serve every read", () =>
     });
 
     expect(transport.taskList).toBe(collections);
+    const hearingUnread = hearing.size;
     const shell = counted();
     const stopShell = transport.shell.subscribe(shell.hear);
     const read = transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
@@ -537,7 +553,7 @@ it.effect("a window's own state and task list serve every read", () =>
 
     stop();
     stopShell();
-    expect(hearing.size).toBe(0);
+    expect(hearing.size).toBe(hearingUnread);
   }).pipe(Effect.scoped),
 );
 

@@ -52,17 +52,17 @@ export function portTransport({
 
     const streamed = new Map<string, unknown>();
     const recent = new Map<string, LiveReadEvent>();
-    let recentOf: string | undefined;
 
     const accountNow = () => {
       const now = window.snapshot();
-      const account = now === undefined ? undefined : `${accountKeyOf(now)} `;
 
-      if (account !== recentOf) recent.clear();
-      recentOf = account;
-
-      return account;
+      return now === undefined ? undefined : `${accountKeyOf(now)} `;
     };
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => window.subscribe(whenMoved(accountNow, () => recent.clear()))),
+      (unhear) => Effect.sync(unhear),
+    );
 
     const keepRecent = (key: string) => {
       // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
@@ -70,12 +70,12 @@ export function portTransport({
 
       if (event === undefined) return;
       const account = accountNow();
-      const rows = event.read?.rows;
       recent.delete(key);
 
-      if (rows === undefined || account === undefined || !key.startsWith(account)) return;
-      // SAFETY: these are the event's own rows, under its own slice.
-      recent.set(key, { slice: event.slice, read: { rows, kept: true } } as LiveReadEvent);
+      if (event.read?.rows === undefined || account === undefined || !key.startsWith(account))
+        return;
+      // SAFETY: this is the event's own read, under its own slice.
+      recent.set(key, { ...event, read: { ...event.read, kept: true } } as LiveReadEvent);
       const [oldest] = recent.keys();
 
       if (recent.size > RECENT_READS && oldest !== undefined) recent.delete(oldest);
