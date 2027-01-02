@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 test("an error thrown while turning on this Mac reaches the failure report as its cause", async () => {
-  const unreached = new Error("No answer came back.");
+  const unreached = new Error("Could not connect. Check your internet connection.");
   handState(
     {},
     {

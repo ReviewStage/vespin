@@ -67,7 +67,7 @@ describe("unsentSendsOf", () => {
       attachments: [photo],
       files: 1,
       at: 300,
-      why: "No answer came back",
+      why: "Could not connect. Check your internet connection.",
     };
 
     const relaunched = undeliveredFromKept(keptUndelivered(original));

@@ -146,7 +146,7 @@ function Messages(): React.JSX.Element {
         <div className="catalog-frame">
           <MessageNotSent
             label="Not sent"
-            reason="No answer came back."
+            reason="Could not connect. Check your internet connection."
             acts={[
               { label: "Try again", onPress: () => {} },
               { label: "Delete", onPress: () => {} },
