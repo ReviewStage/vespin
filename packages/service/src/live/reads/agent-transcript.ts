@@ -700,6 +700,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
           );
         }),
   look: WATCHED_LOOK,
+  oneJsonStatement: true,
   woken: (heardAt) => Effect.andThen(countAnswerWait(heardAt), measured.woken(heardAt)),
   answered: (queries) =>
     Effect.flatMap(measured.answered(queries), ({ bytes }) => countAnswerBytes(bytes)),

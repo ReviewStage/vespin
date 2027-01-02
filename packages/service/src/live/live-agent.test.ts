@@ -89,7 +89,19 @@ import {
   toolPartType,
 } from "@repo/wire/ui-messages";
 import { sql as drizzleSql, eq } from "drizzle-orm";
-import { Clock, Context, Duration, Effect, Fiber, Layer, Option, Queue, Ref, Schema } from "effect";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Record as EffectRecord,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Ref,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
@@ -111,6 +123,7 @@ import {
   readOf,
 } from "../testing/live-asks.js";
 import { liveProcedures } from "./live-procedures.js";
+import { liveCursorParts } from "./live-query-parts.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 
 const askTranscript = (options: {
@@ -1081,6 +1094,64 @@ it.layer(getTestDB())("a transcript read past a reply its reader holds", (it) =>
         yield* write(id, { finishedAt: new Date(0) });
         const finished = yield* read({ cursor: settled.cursor, held: `${id}:${settled.snapshot}` });
         assert.deepEqual(finished.sent, whole);
+      }),
+  );
+
+  it.effect(
+    "is read in one statement a look, which holds nothing of it for an account that does not reach the agent",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agentId, begin } = yield* openReply;
+        const outsider = yield* openUser;
+        const conversationId = yield* conversationOf(agentId);
+        const id = yield* begin(1, [words("Theirs.")]);
+        const sql = yield* SqlClient.SqlClient;
+        const ran: string[] = [];
+
+        const counted = new Proxy(sql, {
+          get: (client, key: keyof SqlClient.SqlClient) =>
+            key === "unsafe"
+              ? (statement: string, params?: readonly unknown[]) => {
+                  ran.push(statement);
+
+                  return client.unsafe(statement, params);
+                }
+              : client[key],
+        });
+
+        const lookedBy = (userId: string) =>
+          Effect.map(
+            liveCursorParts(
+              agentTranscriptRead,
+              {
+                id: agentId,
+                call: "",
+                head: "",
+                held: "",
+                userId,
+                ownerId: owner,
+                conversationId,
+                parentConversationId: conversationId,
+                agentId,
+              },
+              {
+                [LIVE_POLL.CURSOR]: AGENT_CURSOR_START,
+                [LIVE_POLL.AFTER]: "moved",
+                [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD,
+              },
+            ).pipe(Effect.provideService(SqlClient.SqlClient, counted)),
+            ({ queries }) => EffectRecord.map(queries, ({ rows }) => rows ?? []),
+          );
+
+        const own = yield* lookedBy(owner);
+        assert.equal(ran.length, 1);
+        assert.deepEqual(keysOf({ rows: own.window }, "id"), [id]);
+        assert.deepEqual(keysOf({ rows: own.windowParts }, "messageId"), [id]);
+
+        const { messages: counts, ...others } = yield* lookedBy(outsider);
+        assert.deepEqual(counts, [{ rows: 0, seq: 0 }]);
+        assert.deepEqual(Object.values(others).flat(), []);
+        assert.deepEqual(yield* lookedBy(owner), own, "an outsider's look changes none of it");
       }),
   );
 
