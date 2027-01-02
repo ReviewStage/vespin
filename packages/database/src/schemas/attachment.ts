@@ -3,7 +3,6 @@ import {
   AGENT_BOUNDS,
   type AgentAttachmentType,
 } from "@repo/features/agent-wire";
-import { AUDIO_TYPE } from "@repo/features/audio-signature";
 import {
   CONVERSATION_MEDIA_TYPE,
   CONVERSATION_PICTURE_BOUNDS,
@@ -25,6 +24,7 @@ import {
   PLAYABLE_VIDEO_TYPE,
   type PlayableVideoType,
 } from "@repo/features/video-signature";
+import { AUDIO_TYPE } from "@repo/wire/media";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,

@@ -88,11 +88,9 @@ import {
 } from "@repo/features/automation-words";
 import { clockOfWords, dateToday, readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
-import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { ROW_SEARCH } from "@repo/features/search-score";
-import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockTime, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
 import {
@@ -181,6 +179,8 @@ import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import type { WorkspaceLinear } from "@repo/wire/workspace-linear";
+import type { WorkspaceSentry } from "@repo/wire/workspace-sentry";
 import { useMutation } from "@tanstack/react-query";
 import { Predicate, Result } from "effect";
 import { HistoryIcon, PlayIcon, ZapIcon } from "lucide-react";

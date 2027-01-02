@@ -19,7 +19,6 @@ import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
 import { BROWSER_AGENT_LIMITS } from "@repo/features/browser-agent-actions";
 import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture-wire";
 import { DESCRIPTION_ATTACHMENT_BOUNDS } from "@repo/features/description-attachment-wire";
-import { DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
@@ -39,6 +38,7 @@ import {
   DataTable,
 } from "@repo/ui/data-table";
 import { SANDBOX_VCPU_SIZES } from "@repo/wire";
+import { DICTATION_BOUNDS } from "@repo/wire/dictation";
 import { useMemo, useState } from "react";
 import { adminCatalogQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";

@@ -13,9 +13,7 @@ import {
   githubRepositoriesAnswerSchema,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
-import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import {
   workspaceSlackBotAnswerSchema,
   workspaceSlackBotChannelsAnswerSchema,
@@ -70,6 +68,8 @@ import {
   workspaceSchema,
 } from "@repo/features/workspace-wire";
 import { ACT } from "@repo/sync";
+import { workspaceLinearAnswerSchema } from "@repo/wire/workspace-linear";
+import { workspaceSentryAnswerSchema } from "@repo/wire/workspace-sentry";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";

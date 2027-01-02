@@ -6,7 +6,6 @@ import {
   AGENT_FOLLOWER_FAILURE,
   type AgentFollowersAnswerView,
 } from "@repo/features/agent-followers-view";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
@@ -20,6 +19,7 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import { Data, Deferred, Effect, Schema, type Scope } from "effect";
 import { type AppAgentFollowers, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";

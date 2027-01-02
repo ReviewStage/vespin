@@ -6,7 +6,6 @@ import {
   BROWSER_TABS_PLACE,
   type BrowserTabsPlaceKind,
 } from "@repo/features/agent-browser-tab-wire";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import {
   type AgentCallFailure,
@@ -102,6 +101,7 @@ import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import { readEither } from "@repo/wire/effect";
 import {
   Array as Arr,

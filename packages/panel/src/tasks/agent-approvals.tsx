@@ -1,3 +1,4 @@
+import { drawnCall } from "@repo/agent-runner/native-tool-calls";
 import {
   type AgentAsks,
   alwaysAllowOf,
@@ -29,7 +30,6 @@ import { AGENT_STATUS, type AgentRuntime, type AgentSummary } from "@repo/featur
 import { allowedCommandWords } from "@repo/features/allowed-command-model";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { providerOf } from "@repo/features/model-label";
-import { drawnCall } from "@repo/features/native-tool-calls";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";

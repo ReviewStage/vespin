@@ -1,3 +1,4 @@
+import { type DrawnCall, drawnCall } from "@repo/agent-runner/native-tool-calls";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { AgentRepositoryEntry } from "@repo/database/models/agent-repositories";
 import {
@@ -46,7 +47,6 @@ import { redactCredentialsKeepingPaths } from "@repo/features/credential-redacti
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { type DrawnCall, drawnCall } from "@repo/features/native-tool-calls";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { CALL_KIND, CALL_WORDS as ROW_CALL_WORDS } from "@repo/features/turn-rows";

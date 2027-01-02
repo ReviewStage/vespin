@@ -1,10 +1,13 @@
 import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import {
+  billingRequiredDataSchema,
   MANAGER_PHOTO_REFUSAL,
   managerPhotoRequestSchema,
   managerPhotoUploadRequestSchema,
 } from "@repo/wire/agents";
+import { dictationRequestSchema } from "@repo/wire/dictation";
 import { attachmentUploadAnswerSchema, attachmentUploadRequestSchema } from "@repo/wire/messages";
+import { slackMemberTokenRequestSchema } from "@repo/wire/slack-member-token";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -38,10 +41,8 @@ import {
   type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
-import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { hostsContract } from "./contract/hosts.js";
 import { operationsContract } from "./contract/operations.js";
-import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
 import { githubTokenSaveRequestSchema } from "./github-token-wire.js";
@@ -114,7 +115,6 @@ import {
   slackManagerAppListRequestSchema,
   slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
-import { slackMemberTokenRequestSchema } from "./slack-member-token-wire.js";
 import {
   soundAddRequestSchema,
   soundChoiceRequestSchema,

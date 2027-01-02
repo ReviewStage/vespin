@@ -33,7 +33,6 @@ import {
   descriptionCommentWordsSchema,
 } from "@repo/features/description-comment-wire";
 import { locatedPhrase } from "@repo/features/description-notes";
-import { agentFeedbackRequestSchema } from "@repo/features/feedback-wire";
 import {
   githubPullRequestNumberSchema,
   githubRepositoryFullNameSchema,
@@ -67,7 +66,6 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestWriteAnswer,
 } from "@repo/features/pull-request-write-wire";
-import { workspaceSentryDisconnectRequestSchema } from "@repo/features/sentry-install-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
@@ -108,7 +106,9 @@ import {
   workspacePhotoSetRequestSchema,
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
+import { agentFeedbackRequestSchema } from "@repo/wire/account";
 import { describeWire } from "@repo/wire/effect";
+import { workspaceSentryDisconnectRequestSchema } from "@repo/wire/workspace-sentry";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
 import { accountProcedureSeams } from "../accounts/account-seams.js";

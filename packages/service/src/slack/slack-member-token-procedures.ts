@@ -7,8 +7,8 @@ import {
   slackMemberTokenSaved,
 } from "@repo/database/models/slack-installation-store";
 import { hostedOperations } from "@repo/features/contract";
-import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import type { SlackMemberTokenAnswer } from "@repo/wire/slack-member-token";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceAs } from "../accounts/workspace-access.js";

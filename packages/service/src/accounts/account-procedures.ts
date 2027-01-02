@@ -6,12 +6,12 @@ import { stampPresence } from "@repo/database/models/presence-store";
 import { CLIENT_PLATFORM, presentedClient } from "@repo/features/client-identity";
 import { type HostedContract, hostedOperations } from "@repo/features/contract";
 import type { PresenceDoneAnswer } from "@repo/features/presence-wire";
-import type { TimeZoneDoneAnswer } from "@repo/features/time-zone-wire";
 import {
   isNewAgentServersOffJson,
   newAgentServersOffFrom,
   newAgentServersOffJsonOf,
 } from "@repo/settings";
+import type { TimeZoneDoneAnswer } from "@repo/wire/account";
 import { Clock, Effect, Predicate } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
 import { idleCheckInsResumed } from "../agents/idle-check-ins.js";

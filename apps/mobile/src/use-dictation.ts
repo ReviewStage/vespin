@@ -3,7 +3,6 @@ import {
   type ProductDictationOutcome,
   productLagMilliseconds,
 } from "@repo/features/analytics";
-import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -14,6 +13,7 @@ import {
   type DictationPhase,
   wordsHandedBack,
 } from "@repo/ui-native";
+import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/wire/dictation";
 import {
   AudioModule,
   getRecordingPermissionsAsync,

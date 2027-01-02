@@ -1,10 +1,10 @@
 import { optionalReadingUnknown } from "@repo/wire";
 import { ADMIN_ERROR } from "@repo/wire/admin";
+import { billingRequiredDataSchema } from "@repo/wire/agents";
 import type { HostedErrorMap } from "@repo/wire/operation";
 import { Schema as EffectSchema } from "effect";
 import { approvalSettledDataSchema } from "../agent-approval-wire.js";
 import { localAgentRefusalSchema, refusedDeviceSchema } from "../agent-wire.js";
-import { billingRequiredDataSchema } from "../billing-refusal-wire.js";
 import {
   hostPairingHeldDataSchema,
   hostRemovedDataSchema,

@@ -1,4 +1,4 @@
-import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/wire/media";
 import { Data, ErrorReporter } from "effect";
 
 const GIT_PACKET_RESERVE_BYTES = 65_520;
