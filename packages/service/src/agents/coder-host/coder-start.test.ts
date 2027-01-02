@@ -54,12 +54,12 @@ import {
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
-import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import type { ManagerCreateRequest } from "@repo/wire/agents";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";

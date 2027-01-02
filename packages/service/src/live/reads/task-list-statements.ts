@@ -62,13 +62,13 @@ import {
 } from "@repo/database/sync/tables";
 import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
-import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
 import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { NO_OWNER } from "@repo/features/owner-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { SANDBOX_STOP_AFTER } from "@repo/sandbox";
 import { Viewer } from "@repo/wire";
+import { SANDBOX_STATE, type SandboxState } from "@repo/wire/agents";
 import {
   and,
   asc,

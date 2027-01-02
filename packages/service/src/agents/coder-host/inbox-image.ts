@@ -1,7 +1,6 @@
 import { posix } from "node:path";
 import type { StoredAttachment, StoredPhoneCopy } from "@repo/database/models/attachment-body";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
-import type { AUDIO_TYPE } from "@repo/features/audio-signature";
 import { CONVERSATION_MEDIA_TYPE, isPlayedType } from "@repo/features/conversation-picture-wire";
 import { SIGNATURE_BYTES } from "@repo/features/image-signature";
 import { INBOX_BOUNDS, INBOX_FILE_TYPE, type InboxImageType } from "@repo/features/inbox-wire";
@@ -13,6 +12,7 @@ import {
 } from "@repo/features/media-signature";
 import { joinedBytes, MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
+import type { AUDIO_TYPE } from "@repo/wire/media";
 import { Effect, Option, Result } from "effect";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
 import type { StoredInboxImage } from "../../inbox/inbox-store.js";

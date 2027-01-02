@@ -29,7 +29,6 @@ import {
   AGENT_FOLLOWER_FAILURE,
   type AgentFollowersAnswerView,
 } from "@repo/features/agent-followers-view";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import {
   type AgentQueue,
   QUEUE_PAUSE,
@@ -150,7 +149,6 @@ import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import type { LinkPreviewView } from "@repo/features/link-preview-view";
-import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import {
@@ -240,13 +238,6 @@ import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wi
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
-import {
-  SENT_BLOCK,
-  SENT_TURN_HARNESS,
-  SENT_TURN_SOURCE,
-  type SentBlock,
-  type SentTurnAnswer,
-} from "@repo/features/sent-turn-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import {
   SLACK_MANAGER_APP_ROW_STATE,
@@ -293,7 +284,16 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import type { ManagerBackground } from "@repo/wire/agents";
+import { LINK_PREVIEW_REFUSAL } from "@repo/wire/link-previews";
+import {
+  SENT_BLOCK,
+  SENT_TURN_HARNESS,
+  SENT_TURN_SOURCE,
+  type SentBlock,
+  type SentTurnAnswer,
+} from "@repo/wire/messages";
 import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {

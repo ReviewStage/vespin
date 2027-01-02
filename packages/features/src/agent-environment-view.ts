@@ -1,5 +1,5 @@
+import { agentVariablesSaveRequestSchema } from "@repo/wire/agent-environment";
 import { Schema as EffectSchema } from "effect";
-import { agentVariablesSaveRequestSchema } from "./agent-environment-wire.js";
 import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { workspaceVariableNameSchema } from "./workspace-environment-wire.js";

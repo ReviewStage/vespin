@@ -5,7 +5,6 @@ import {
   tombstoneUnwrittenUploads,
 } from "@repo/database/models/attachment-blob-tombstones";
 import type { StoredAttachment, StoredPhoneCopy } from "@repo/database/models/attachment-body";
-import { AUDIO_TYPE } from "@repo/features/audio-signature";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { mediaSampler } from "@repo/features/media-signature";
 import {
@@ -14,6 +13,7 @@ import {
   mp4IsSoundOnly,
   streamableMp4,
 } from "@repo/features/video-signature";
+import { AUDIO_TYPE } from "@repo/wire/media";
 import { Context, Effect, Option, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { attachmentBlobPath } from "./attachment-blob-paths.js";

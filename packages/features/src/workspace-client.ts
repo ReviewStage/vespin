@@ -1,4 +1,14 @@
 import { HTTP_METHOD, type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import {
+  type WorkspaceLinear,
+  workspaceLinearDisconnectRequestSchema,
+  workspaceLinearRequestSchema,
+} from "@repo/wire/workspace-linear";
+import {
+  type WorkspaceSentry,
+  workspaceSentryDisconnectRequestSchema,
+  workspaceSentryRequestSchema,
+} from "@repo/wire/workspace-sentry";
 import { Effect, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -30,17 +40,7 @@ import { admittedCall, askLiveRead, type HostedPoll, hostedCall } from "./hosted
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { type ImageBody, imageBodyOf, imageBodyUnread } from "./image-body.js";
-import {
-  type WorkspaceLinear,
-  workspaceLinearDisconnectRequestSchema,
-  workspaceLinearRequestSchema,
-} from "./linear-install-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
-import {
-  type WorkspaceSentry,
-  workspaceSentryDisconnectRequestSchema,
-  workspaceSentryRequestSchema,
-} from "./sentry-install-wire.js";
 import { workspacePhotoPath } from "./service-paths.js";
 import { type HostedApiError, hostedErrorSchema, readServiceAnswer } from "./service-wire.js";
 import {

@@ -16,10 +16,10 @@ import {
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
 import { checkGrantedAppRepositories } from "@repo/database/models/workspace-repositories";
-import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/wire/media";
 import { send } from "@vercel/queue";
 import {
   Cache,

@@ -1,5 +1,13 @@
 import { optionalReadingUnknown, taskFollowerSchema } from "@repo/wire";
 import { githubConnectionSchema } from "@repo/wire/github";
+import {
+  workspaceLinearAnswerSchema,
+  workspaceLinearDisconnectRequestSchema,
+} from "@repo/wire/workspace-linear";
+import {
+  workspaceSentryAnswerSchema,
+  workspaceSentryDisconnectRequestSchema,
+} from "@repo/wire/workspace-sentry";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
@@ -30,20 +38,12 @@ import {
 } from "./github-repositories-wire.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
-  workspaceLinearAnswerSchema,
-  workspaceLinearDisconnectRequestSchema,
-} from "./linear-install-wire.js";
-import {
   pagePlaceSchema,
   pageVersionNumberSchema,
   taskPageVersionAnswerSchema,
 } from "./page-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
 import { readMarkSchema } from "./read-mark.js";
-import {
-  workspaceSentryAnswerSchema,
-  workspaceSentryDisconnectRequestSchema,
-} from "./sentry-install-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import { workspaceSlackBotAnswerSchema } from "./slack-bot-wire.js";
 import { TASK_SEARCH_QUERY_MAX_CHARS } from "./task-list-live.js";

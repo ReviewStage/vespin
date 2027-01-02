@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
-import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { AGENT_VIEWING } from "@repo/wire/agent-viewers";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";

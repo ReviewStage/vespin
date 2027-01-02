@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
+import { managerCreateRequestSchema } from "@repo/wire/agents";
 import { Exit, Schema } from "effect";
 import { test } from "vitest";
-import { managerCreateRequestSchema } from "./manager-wire.js";
 
 const WORKSPACE_ID = "Q7mXk2vR9tLpW4nB8cYhJ3dF6sGzA1eU";
 

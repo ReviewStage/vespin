@@ -26,7 +26,6 @@ import {
   type AgentBrowserTab,
   BROWSER_TABS_PLACE,
 } from "@repo/features/agent-browser-tab-wire";
-import { SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_CALL_FAILURE, type AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_AUTHOR,
@@ -49,7 +48,6 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type {
@@ -93,6 +91,8 @@ import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/cont
 import { FIXTURE_IDS, FIXTURE_MANAGER_PAGE, FIXTURE_PAGE } from "@repo/host/fixture-stage";
 import { agentTab, changesTab, cloudBrowserTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { SANDBOX_STATE } from "@repo/wire/agents";
+import { LINK_PREVIEW_REFUSAL } from "@repo/wire/link-previews";
 import { Predicate } from "effect";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";

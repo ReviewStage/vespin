@@ -1,7 +1,7 @@
-import { type AgentSandbox, SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_WARM_EVERY_MS, agentWarmable, agentWarmSayer } from "@repo/features/agent-warm";
 import { AGENT_CHAT, type AgentChat, type AgentSummary } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { type AgentSandbox, SANDBOX_STATE } from "@repo/wire/agents";
 import { Duration, Effect, Schedule } from "effect";
 import { useEffect, useRef } from "react";
 import { askAct, tellAct } from "../act.js";
