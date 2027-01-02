@@ -170,7 +170,7 @@ import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { Lifted, type Lifts, useArrivals } from "./transcript-arrivals.js";
 import { transcriptItemType } from "./transcript-item-type-model.js";
-import { CARD_GAP, type LandedEdges, landedEdges, lineOpens } from "./transcript-landed-model.js";
+import { CARD_GAP, landedEdges, lineOpens } from "./transcript-landed-model.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
   CALL_STANDING,
@@ -3246,13 +3246,11 @@ export type TranscriptReveal =
   | { readonly callId: string; readonly serial: number }
   | { readonly messageId: string; readonly serial: number };
 
-type LandedRow = {
-  readonly key: string;
-  readonly serial: number;
-  readonly below: TranscriptItem | undefined;
-};
+type LandedRow = { readonly key: string; readonly serial: number };
 
 const Landed = createContext<LandedRow | undefined>(undefined);
+
+const LandedBelow = createContext<TranscriptItem | undefined>(undefined);
 
 const RowLifts = createContext<Lifts>(new Map());
 
@@ -3274,13 +3272,7 @@ const TranscriptCell = memo(function TranscriptCell({
   return (
     <RecycledRow value={key}>
       {landed !== undefined && key === landed.key ? (
-        <LandedWash
-          key={landed.serial}
-          edges={landedEdges(item, landed.below, {
-            channel: drawing.channel !== undefined,
-            bubbles: drawing.look === TRANSCRIPT_LOOK.BUBBLES,
-          })}
-        >
+        <LandedWash key={landed.serial} item={item} drawing={drawing}>
           {row}
         </LandedWash>
       ) : lift !== undefined ? (
@@ -3313,12 +3305,15 @@ const LANDED_MS = { HOLD: 1200, FADE: 460 } as const;
 const LANDED_ALPHA = "2e";
 
 function LandedWash({
-  edges,
+  item,
+  drawing,
   children,
 }: {
-  readonly edges: LandedEdges;
+  readonly item: TranscriptItem;
+  readonly drawing: RowDrawing;
   readonly children: ReactNode;
 }) {
+  const below = useContext(LandedBelow);
   const colors = useColors();
   const reduceMotion = useReduceMotion();
   const [light] = useState(() => new Animated.Value(1));
@@ -3343,7 +3338,10 @@ function LandedWash({
         pointerEvents="none"
         style={[
           styles.landed,
-          edges,
+          landedEdges(item, below, {
+            channel: drawing.channel !== undefined,
+            bubbles: drawing.look === TRANSCRIPT_LOOK.BUBBLES,
+          }),
           { backgroundColor: `${colors.ACCENT}${LANDED_ALPHA}`, opacity: light },
         ]}
       />
@@ -3729,6 +3727,14 @@ export function AgentTranscript({
 
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
 
+  const landedBelow = useMemo(() => {
+    if (landed === undefined) return undefined;
+
+    const index = items.findIndex((item) => itemKey(item) === landed.key);
+
+    return index < 0 ? undefined : items[index + 1];
+  }, [items, landed]);
+
   const headed = head !== null;
 
   const renderItem = useCallback(
@@ -3772,13 +3778,7 @@ export function AgentTranscript({
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
       settled.current = false;
-    } else {
-      setLanded({
-        key: itemKey(row),
-        serial: reveal.serial,
-        below: itemsNow.current[index + 1],
-      });
-    }
+    } else setLanded({ key: itemKey(row), serial: reveal.serial });
 
     const frame =
       wholeAtEnd || reveal === openedOn ? undefined : requestAnimationFrame(() => revealRow(index));
@@ -3808,53 +3808,59 @@ export function AgentTranscript({
           <ThreadPicturesProvider rows={pictureRows}>
             <GapReach value={gapReach}>
               <Landed value={landed}>
-                <RowLifts value={arrivals.lifts}>
-                  <KeyboardDockScroll
-                    follows={followsEnd}
-                    arrivals={arrivals.count}
-                    style={styles.list}
-                  >
-                    <FlashList
-                      key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-                      ref={list}
-                      style={hasRows && !placed ? styles.unplaced : undefined}
-                      data={items}
-                      keyExtractor={itemKey}
-                      getItemType={transcriptItemType}
-                      renderItem={renderItem}
-                      ListHeaderComponent={listHead}
-                      ListEmptyComponent={
-                        empty === undefined || hasRows ? undefined : (
-                          <InlineHost style={styles.emptyHost}>
-                            <EmptyState {...empty} />
-                          </InlineHost>
-                        )
-                      }
-                      contentContainerStyle={content}
-                      contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-                      initialScrollIndex={
-                        !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-                      }
-                      initialScrollIndexParams={
-                        revealOpening >= 0
-                          ? { viewOffset: -revealTop }
-                          : { viewOffset: OPEN_PAST_NEWEST }
-                      }
-                      maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
-                      keyboardDismissMode="interactive"
-                      keyboardShouldPersistTaps="handled"
-                      onScroll={onScroll}
-                      onScrollBeginDrag={onScrollBegin}
-                      onContentSizeChange={onContentSize}
-                      onLoad={onLoad}
-                      onScrollEndDrag={onDragEnd}
-                      onMomentumScrollEnd={onMomentumEnd}
-                      scrollEventThrottle={64}
-                      onViewableItemsChanged={onShown}
-                      accessibilityLabel="Transcript"
-                    />
-                  </KeyboardDockScroll>
-                </RowLifts>
+                <LandedBelow value={landedBelow}>
+                  <RowLifts value={arrivals.lifts}>
+                    <KeyboardDockScroll
+                      follows={followsEnd}
+                      arrivals={arrivals.count}
+                      style={styles.list}
+                    >
+                      <FlashList
+                        key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                        ref={list}
+                        style={hasRows && !placed ? styles.unplaced : undefined}
+                        data={items}
+                        keyExtractor={itemKey}
+                        getItemType={transcriptItemType}
+                        renderItem={renderItem}
+                        ListHeaderComponent={listHead}
+                        ListEmptyComponent={
+                          empty === undefined || hasRows ? undefined : (
+                            <InlineHost style={styles.emptyHost}>
+                              <EmptyState {...empty} />
+                            </InlineHost>
+                          )
+                        }
+                        contentContainerStyle={content}
+                        contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                        initialScrollIndex={
+                          !hasRows
+                            ? undefined
+                            : revealOpening >= 0
+                              ? revealOpening
+                              : items.length - 1
+                        }
+                        initialScrollIndexParams={
+                          revealOpening >= 0
+                            ? { viewOffset: -revealTop }
+                            : { viewOffset: OPEN_PAST_NEWEST }
+                        }
+                        maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
+                        keyboardDismissMode="interactive"
+                        keyboardShouldPersistTaps="handled"
+                        onScroll={onScroll}
+                        onScrollBeginDrag={onScrollBegin}
+                        onContentSizeChange={onContentSize}
+                        onLoad={onLoad}
+                        onScrollEndDrag={onDragEnd}
+                        onMomentumScrollEnd={onMomentumEnd}
+                        scrollEventThrottle={64}
+                        onViewableItemsChanged={onShown}
+                        accessibilityLabel="Transcript"
+                      />
+                    </KeyboardDockScroll>
+                  </RowLifts>
+                </LandedBelow>
               </Landed>
             </GapReach>
           </ThreadPicturesProvider>
