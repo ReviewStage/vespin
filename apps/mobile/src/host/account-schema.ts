@@ -2,6 +2,7 @@ import type { SqlStatement } from "@repo/host/account-sql";
 import { DEVICE_STORED } from "@repo/host/device-stored";
 import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
+import { SQLITE_MIGRATION_NAME, type SqliteMigrationName } from "@repo/host/storage-telemetry";
 import type { StoredKind } from "@repo/sync";
 import { TASK_SETTLED } from "@repo/wire/tasks";
 
@@ -11,6 +12,7 @@ interface CachedTable {
   readonly rows?: StoredKind;
   readonly derived?: readonly string[];
   readonly cursorOn?: string;
+  readonly carriedBy?: SqliteMigrationName;
   readonly create: string;
 }
 
@@ -134,6 +136,7 @@ END;`,
     name: "inbox_threads",
     version: 2,
     rows: DEVICE_STORED.INBOX_THREAD,
+    carriedBy: SQLITE_MIGRATION_NAME.INBOX_CARRIED,
     create: `
 CREATE TABLE inbox_threads (
   id TEXT PRIMARY KEY,
@@ -158,6 +161,7 @@ CREATE INDEX idx_inbox_task ON inbox_threads (task_id, updated_at DESC, id DESC)
     rows: DEVICE_STORED.INBOX_MESSAGE,
     derived: ["inbox_messages_fts"],
     cursorOn: "inbox_threads",
+    carriedBy: SQLITE_MIGRATION_NAME.INBOX_CARRIED,
     create: `
 CREATE TABLE inbox_messages (
   message_row INTEGER PRIMARY KEY,
@@ -312,12 +316,15 @@ function storedVersion({ version, rows }: CachedTable): string {
 }
 
 function recreated(table: CachedTable): readonly SqlStatement[] {
-  const { name, derived = [], cursorOn = name, create } = table;
+  const { name, derived = [], cursorOn = name, carriedBy, create } = table;
 
   return [
     ...[...derived, name].map((table) => ({ sql: `DROP TABLE IF EXISTS ${table}` })),
     { sql: create },
     { sql: "DELETE FROM sync_cursors WHERE table_name IN (?, ?)", params: [name, cursorOn] },
+    ...(carriedBy === undefined
+      ? []
+      : [{ sql: "DELETE FROM meta WHERE key = ?", params: [carriedBy] }]),
     {
       sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
       params: [`${VERSION_KEY_PREFIX}${name}`, storedVersion(table)],

@@ -119,13 +119,23 @@ const CHAT_CARRY: Carry = {
   },
 };
 
+const INBOX_EMPTIED: readonly SqlStatement[] = [
+  { sql: `DELETE FROM main.${INBOX_MESSAGES.table}` },
+  { sql: `DELETE FROM main.${INBOX_THREADS.table}` },
+  { sql: "DELETE FROM main.sync_cursors WHERE table_name = ?", params: [INBOX_THREADS.table] },
+];
+
 const INBOX_CARRY: Carry = {
   mark: SQLITE_MIGRATION_NAME.INBOX_CARRIED,
   statements: async (carried) => {
     const messages = await messagesCarried(carried);
-    const threads = messages.length === 0 ? { ...INBOX_THREADS, read: undefined } : INBOX_THREADS;
 
-    return [...(await kindCarried(carried, threads)), ...messages];
+    const threads = await kindCarried(
+      carried,
+      messages.length === 0 ? { ...INBOX_THREADS, read: undefined } : INBOX_THREADS,
+    );
+
+    return threads.length === 0 ? [] : [...INBOX_EMPTIED, ...threads, ...messages];
   },
 };
 

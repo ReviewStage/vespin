@@ -305,6 +305,32 @@ WHERE generation.logical_id IN ('inboxThread', 'inboxMessage') ORDER BY name`,
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
+  it.live("an Inbox an older build emptied is carried over again, as that build left it", () =>
+    Effect.gen(function* () {
+      const root = yield* temporary;
+      yield* before(root);
+      yield* launched(root, { oneFile }, ({ wholeRead }) => wholeRead());
+
+      const later = [...THREADS.slice(1), thread(500)];
+      yield* launched(root, { oneFile, inTables: false }, ({ laid }) =>
+        laid(later, MESSAGES, { at: "20" }),
+      );
+      const database = new DatabaseSync(join(root, "accounts", ACCOUNT, "account.sqlite"));
+      database.exec(`DELETE FROM inbox_threads; DELETE FROM inbox_messages; DELETE FROM sync_cursors;
+UPDATE meta SET value = '2' WHERE key = 'schema_version:inbox_threads';
+UPDATE meta SET value = '1' WHERE key = 'schema_version:inbox_messages';`);
+      database.close();
+
+      const published = yield* launched(root, { oneFile }, ({ wholeRead }) => wholeRead());
+
+      expect(ids(published.at(-1) ?? [])).toEqual(ids(later));
+      expect(tableRows(root, "SELECT COUNT(*) AS kept FROM inbox_messages")).toEqual([
+        { kept: MESSAGES.length },
+      ]);
+      expect(cursorsIn(root).map(({ cursor }) => cursor)).toEqual([JSON.stringify({ at: "20" })]);
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
   it.live("an Inbox kept without its messages is drawn offline, and asked for again whole", () =>
     Effect.gen(function* () {
       const root = yield* temporary;
