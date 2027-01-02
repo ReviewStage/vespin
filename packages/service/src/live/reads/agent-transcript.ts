@@ -606,16 +606,11 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     voiceCallSync,
     agentMessageReactionSync,
   ],
-  topics: ({ conversationId, parentConversationId, agentId, userId }) => {
+  topics: ({ conversationId, parentConversationId, agentId }) => {
     const parent: readonly SyncTopic[] =
       parentConversationId === conversationId ? [] : [[TOPIC.CONVERSATION, parentConversationId]];
 
-    return [
-      [TOPIC.CONVERSATION, conversationId],
-      ...parent,
-      [TOPIC.AGENT, agentId],
-      [TOPIC.ACCOUNT, userId],
-    ];
+    return [[TOPIC.CONVERSATION, conversationId], ...parent, [TOPIC.AGENT, agentId]];
   },
   statements: (params, reached, past) =>
     transcriptStatements(params, reached, past === undefined ? undefined : cursorOfWire(past)),
