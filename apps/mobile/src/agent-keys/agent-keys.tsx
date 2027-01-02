@@ -15,8 +15,8 @@ import {
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
+  iosKeyLineWords,
   keepsPlan,
-  keyLineWords,
   keyRemovalWords,
   keyStanding,
   keysOf,
@@ -517,7 +517,9 @@ function KeyRow({
         swipeSymbols
         harness={provider}
         name={name}
-        lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
+        lines={[
+          { text: iosKeyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands },
+        ]}
         menu={
           changes
             ? [
