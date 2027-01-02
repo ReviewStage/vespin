@@ -62,7 +62,6 @@ const DECLARED_TABLES = [
   "github_pull_request_move",
   "github_repository",
   "github_repository_read",
-  "held_push",
   "host_sandbox",
   "host_workspace_seed",
   "hosted_usage",
