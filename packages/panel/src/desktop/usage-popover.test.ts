@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
@@ -211,10 +212,13 @@ test("one refresh reads every connected plan", async () => {
   ]);
 });
 
-test("Usage opened from the account menu stays closed when the sidebar hides and returns", async () => {
-  const foot = (shown: boolean) =>
+test.each([
+  { gone: "the sidebar hides", shown: false, account: signedInAs(ACCOUNT).account },
+  { gone: "the member signs out", shown: true, account: { status: ACCOUNT_STATUS.SIGNED_OUT } },
+])("Usage opened from the account menu stays closed once $gone and returns", async (away) => {
+  const foot = ({ shown, account }: { shown: boolean; account: AccountSnapshot }) =>
     createElement(SidebarFoot, {
-      account: signedInAs(ACCOUNT).account,
+      account,
       updates: {
         update: {
           status: UPDATE_STATUS.IDLE,
@@ -238,7 +242,8 @@ test("Usage opened from the account menu stays closed when the sidebar hides and
     });
 
   const popover = () => document.querySelector('[role=dialog][aria-label="Usage"]');
-  await draw(foot(true));
+  const here = { shown: true, account: signedInAs(ACCOUNT).account };
+  await draw(foot(here));
   act(() => document.querySelector<HTMLElement>("button[aria-haspopup=menu]")?.click());
 
   const usage = await vi.waitFor(() => {
@@ -254,7 +259,7 @@ test("Usage opened from the account menu stays closed when the sidebar hides and
   act(() => usage.click());
   await vi.waitFor(() => expect(popover()).not.toBeNull());
 
-  await redraw(foot(false));
-  await redraw(foot(true));
+  await redraw(foot(away));
+  await redraw(foot(here));
   await vi.waitFor(() => expect(popover()).toBeNull());
 });

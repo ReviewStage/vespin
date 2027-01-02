@@ -311,7 +311,7 @@ function AccountMenu({
   const row = useRef<HTMLButtonElement>(null);
   const [usageOpen, setUsageOpen] = useState(false);
 
-  if (usageOpen && !shown) setUsageOpen(false);
+  if (usageOpen && !(shown && signedIn)) setUsageOpen(false);
 
   const groups = useAccountMenuGroups(account, () => setUsageOpen(true), onSignOut);
 
