@@ -24,6 +24,7 @@ import {
   Array as Arr,
   Cause,
   Context,
+  Deferred,
   Duration,
   Effect,
   Layer,
@@ -102,11 +103,11 @@ const hostSocket = Effect.gen(function* () {
 
 const UNHELD = { [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD };
 
-const pushingService = Effect.gen(function* () {
+const pushingService = Effect.fnUntraced(function* (opening: Effect.Effect<void> = Effect.void) {
   const payloads = yield* Queue.unbounded<string>();
 
   const listener = Layer.succeed(SyncListener, {
-    listen: Effect.succeed({
+    listen: Effect.as(opening, {
       payloads: Stream.fromQueue(payloads),
       notify: (payload: string) => Effect.as(Queue.offer(payloads, payload), 0),
     }),
@@ -266,7 +267,7 @@ it.layer(getTestDB())("the live socket", (it) => {
         Effect.gen(function* () {
           const dana = yield* openAccount;
           const task = yield* startTask(dana, { name: "Teammate invitations" });
-          const { connected, notified, notifyWhileAnswering } = yield* pushingService;
+          const { connected, notified, notifyWhileAnswering } = yield* pushingService();
           const host = yield* connected(dana);
           const unwatching = yield* connected(dana);
           const record = readOf("/api/live/task-record", dana, { ...UNHELD, id: task.id });
@@ -324,6 +325,35 @@ it.layer(getTestDB())("the live socket", (it) => {
       ),
   );
 
+  it.effect(
+    "a watched read is answered while the sync listener is still opening, and woken once it is up",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dana = yield* openAccount;
+          const task = yield* startTask(dana, { name: "Teammate invitations" });
+          const opening = yield* Deferred.make<void>();
+          const { connected, notified } = yield* pushingService(Deferred.await(opening));
+          const host = yield* connected(dana);
+          const record = readOf("/api/live/task-record", dana, { ...UNHELD, id: task.id });
+
+          assert.equal(yield* host.statusOf({ id: 1, path: record, watch: 4 }), 200);
+
+          yield* Deferred.succeed(opening, undefined);
+          yield* TestClock.adjust("200 millis");
+          assert.deepEqual(
+            yield* host.wake,
+            { wake: [4] },
+            "a write the opening listener could not hear is not missed",
+          );
+
+          assert.equal(yield* host.statusOf({ id: 2, path: record, watch: 4 }), 200);
+          yield* notified([[TOPIC.TASK, task.id]], "9");
+          assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
+        }),
+      ),
+  );
+
   it.effect("a read refused or of another's workspace is never woken by it", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -331,7 +361,7 @@ it.layer(getTestDB())("the live socket", (it) => {
         const eli = yield* openAccount;
         const danaTask = yield* startTask(dana, { name: "Payroll" });
         const eliTask = yield* startTask(eli, { name: "Billing export" });
-        const { connected, notified } = yield* pushingService;
+        const { connected, notified } = yield* pushingService();
         const host = yield* connected(eli);
 
         const recordOf = (id: string) => readOf("/api/live/task-record", eli, { ...UNHELD, id });
