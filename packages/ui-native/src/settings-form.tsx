@@ -64,7 +64,7 @@ import { addressWords } from "./address-words-model.js";
 import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { useCodeRuns } from "./code-runs.js";
-import { codePieces } from "./code-runs-model.js";
+import { CodeWords } from "./code-words.js";
 import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
@@ -915,24 +915,15 @@ function SwiftScriptRow({ name, script, language }: ScriptRowProps) {
   return (
     <VStack alignment="leading" spacing={SPACE.S1} modifiers={[accessibilityElement("combine")]}>
       {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
-      <Text
+      <CodeWords
+        code={script}
+        runs={runs}
+        syntax={syntax}
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
           foregroundStyle(colors.TEXT_BODY),
         ]}
-      >
-        {runs.length === 0
-          ? script
-          : codePieces(script, runs).map(({ start, text, style }) => {
-              const ink = style === undefined ? undefined : syntax[style];
-
-              return (
-                <Text key={start} modifiers={ink === undefined ? [] : [foregroundStyle(ink)]}>
-                  {text}
-                </Text>
-              );
-            })}
-      </Text>
+      />
     </VStack>
   );
 }

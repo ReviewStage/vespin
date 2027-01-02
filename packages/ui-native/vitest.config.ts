@@ -11,6 +11,18 @@ const FLASH_LIST_DEVICE = fileURLToPath(
   new URL("src/testing/flash-list-device.ts", import.meta.url),
 );
 
+const EXPO_UI_MODULES = ["@expo/ui/swift-ui", "@expo/ui/swift-ui/modifiers"];
+
+const EXPO_UI_DEVICE = fileURLToPath(new URL("src/testing/expo-ui-device.ts", import.meta.url));
+
+function expoUiDevice(): Plugin {
+  return {
+    name: "expo-ui-device",
+    enforce: "pre",
+    resolveId: (source) => (EXPO_UI_MODULES.includes(source) ? EXPO_UI_DEVICE : null),
+  };
+}
+
 function flashListDevice(): Plugin {
   return {
     name: "flash-list-device",
@@ -29,7 +41,7 @@ function flashListDevice(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [flashListDevice()],
+  plugins: [flashListDevice(), expoUiDevice()],
   test: {
     name: "ui-native",
     include: ["src/**/*.test.ts"],
