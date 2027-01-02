@@ -195,7 +195,7 @@ function rootClass({
       parts.push("bg-fill-strong hover:bg-fill-selected focus-visible:bg-fill-selected");
     else
       parts.push(
-        "bg-fill-strong [@media(hover:hover)]:in-[:is(button,summary):hover]:bg-fill-selected in-[:is(button,summary):focus-visible]:bg-fill-selected",
+        "bg-fill-strong [@media(hover:hover)]:in-[:is(button,[data-slot=trace-collapsible-trigger]):hover]:bg-fill-selected in-[:is(button,[data-slot=trace-collapsible-trigger]):focus-visible]:bg-fill-selected",
       );
   }
 
