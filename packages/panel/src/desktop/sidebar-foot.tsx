@@ -376,8 +376,8 @@ export function SidebarFoot({
 
   if (usageOpen && !(shown && signedIn)) setUsageOpen(false);
 
-  const usage = useUsageStrip();
-  const stripShown = signedIn && usage.lines.length > 0;
+  const usage = useUsageStrip(shown && signedIn);
+  const stripShown = usage.lines.length > 0;
 
   return (
     <SidebarFootBox>
