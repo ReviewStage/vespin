@@ -1,5 +1,5 @@
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { AppStateSnapshot, AppTranscript } from "./app-state.js";
+import type { AppTranscript, LiveReadSlices, StagedAppState } from "./app-state.js";
 import type { PooledTurn } from "./turns-pool.js";
 
 const turnsLaid = new WeakMap<AppTranscript, readonly PooledTurn[]>();
@@ -14,11 +14,11 @@ function turnsOf(agentId: string, call: string, rows: AppTranscript): readonly P
   return turns;
 }
 
-type Transcripts = AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT];
+type Transcripts = LiveReadSlices[typeof LIVE_READ.TRANSCRIPT];
 
 export function deviceTurnsOf(
   transcripts: Transcripts,
-): AppStateSnapshot[typeof LIVE_READ.POOL_TURNS] {
+): LiveReadSlices[typeof LIVE_READ.POOL_TURNS] {
   return Object.fromEntries(
     Object.entries(transcripts).map(([agentId, calls]) => [
       agentId,
@@ -33,6 +33,6 @@ export function deviceTurnsOf(
   );
 }
 
-export function deviceTurnsAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function deviceTurnsAppState(state: StagedAppState): StagedAppState {
   return { ...state, [LIVE_READ.POOL_TURNS]: deviceTurnsOf(state[LIVE_READ.TRANSCRIPT]) };
 }

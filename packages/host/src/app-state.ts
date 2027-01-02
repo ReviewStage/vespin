@@ -789,21 +789,7 @@ export interface AppAccessSlice {
   pending?: true;
 }
 
-export interface AppState {
-  readonly version: number;
-  run: AppRunFacts;
-  settings?: AppSettings;
-  account: AccountSnapshot;
-  access: AppAccessSlice;
-  update: UpdateSnapshot;
-  audio: AppAudioSlice;
-  tasks: TasksView;
-  agents: AppAgentsSlice;
-  inbox: AppInboxSlice;
-  inboxStarts?: AppInboxStarts;
-  messageSends?: AppMessageSends;
-  syncApplied: readonly SyncSwitch[];
-  inboxWordsMoved?: number;
+export interface LiveReadSlices {
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_SUGGESTION]: AppAgentSuggestions;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
@@ -869,6 +855,23 @@ export interface AppState {
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
+}
+
+export interface AppState extends LiveReadSlices {
+  readonly version: number;
+  run: AppRunFacts;
+  settings?: AppSettings;
+  account: AccountSnapshot;
+  access: AppAccessSlice;
+  update: UpdateSnapshot;
+  audio: AppAudioSlice;
+  tasks: TasksView;
+  agents: AppAgentsSlice;
+  inbox: AppInboxSlice;
+  inboxStarts?: AppInboxStarts;
+  messageSends?: AppMessageSends;
+  syncApplied: readonly SyncSwitch[];
+  inboxWordsMoved?: number;
   machineCommands: AppMachineCommandsSlice;
   notifications: AppNotificationsSlice;
   network: AppNetworkSlice;
@@ -884,6 +887,8 @@ export interface AppWindowFacts {
 }
 
 export type AppStateSnapshot = AppState & { window: AppWindowFacts };
+
+export type StagedAppState = AppStateSnapshot & LiveReadSlices;
 
 const appStateSnapshotSchema = Schema.Struct({
   version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -1591,7 +1596,7 @@ export const NO_LIVE_READS = {
   [LIVE_READ.DESCRIPTION_COMMENTS]: NO_DESCRIPTION_COMMENTS,
   [LIVE_READ.HISTORY]: NO_KEYS_HELD,
   [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
-} as const satisfies Partial<AppState>;
+} as const satisfies Partial<LiveReadSlices>;
 
 export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
   return {

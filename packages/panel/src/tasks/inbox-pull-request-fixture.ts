@@ -24,8 +24,8 @@ import type {
 import { MERGE_METHOD } from "@repo/features/pull-request-write-wire";
 import {
   type AppRepositoryPullRequestHeld,
-  type AppStateSnapshot,
   RUN_PROFILE,
+  type StagedAppState,
 } from "@repo/host/app-state";
 
 const REPOSITORY = LIVED_IN_REPOSITORY.VESPIN;
@@ -246,7 +246,7 @@ const PARTS = {
     stagedPart<RepositoryOverviewConversationAnswerView>(OVERVIEW_CONVERSATION),
 };
 
-export function inboxPullRequestAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function inboxPullRequestAppState(state: StagedAppState): StagedAppState {
   if (state.run.profile !== RUN_PROFILE.INBOX) return state;
 
   return {

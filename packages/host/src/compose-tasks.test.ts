@@ -70,7 +70,13 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
-import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
+import {
+  type AppDescriptionComments,
+  type AppState,
+  AT_HEAD,
+  type LiveReadSlices,
+  NO_REPOSITORY,
+} from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import type { DraftStore } from "./description-drafts.js";
 import { DESCRIPTION_DRAFT } from "./description-drafts.js";
@@ -258,7 +264,7 @@ function toldLast<Read extends LiveRead & keyof AppState>(
   const told = launch.pushed.findLast(([kind]) => kind === read)?.[1];
 
   // SAFETY: the host tells a held read whole under its read's name (`liveTold`).
-  return told as AppState[Read] | undefined;
+  return told as LiveReadSlices[Read] | undefined;
 }
 
 it.effect(
