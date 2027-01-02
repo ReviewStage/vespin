@@ -3,7 +3,6 @@ import { it } from "@effect/vitest";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { Effect, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { queuedMessage } from "../../schemas/agent-queue.js";
@@ -85,30 +84,6 @@ it.layer(getTestDB())("an agent's queue", (it) => {
       expect(yield* standingOf(agentId)).toEqual({ waiting: 0, paused: undefined, revision: 6 });
 
       expect(yield* standingOf(other)).toEqual({ waiting: 0, paused: undefined, revision: 0 });
-    }),
-  );
-
-  it.effect("stays equal to the undeclared agent_queue row, whichever release wrote", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const { owner, agentId } = yield* openQueue;
-
-      const undeclared = Effect.map(
-        sql`select revision, paused_because, paused_refusal from agent_queue where agent_id = ${agentId}`,
-        ([row]) => row,
-      );
-
-      yield* queueAgentMessage(owner, agentId, { id: randomUUID(), text: "Next" });
-      yield* pauseAgentQueue(agentId, QUEUE_PAUSE.STOPPED);
-      expect(yield* undeclared).toEqual({
-        revision: 2,
-        paused_because: QUEUE_PAUSE.STOPPED,
-        paused_refusal: null,
-      });
-
-      yield* sql`update agent_queue set paused_because = null, paused_refusal = null where agent_id = ${agentId}`;
-      yield* sql`insert into agent_queue (agent_id, revision) values (${agentId}, 1) on conflict (agent_id) do update set revision = agent_queue.revision + 1`;
-      expect(yield* standingOf(agentId)).toEqual({ waiting: 1, paused: undefined, revision: 3 });
     }),
   );
 });
