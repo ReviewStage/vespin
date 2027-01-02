@@ -41,16 +41,11 @@ export function useShownChatBackground<Background>(
   return useIncreaseContrast() ? undefined : background;
 }
 
-export function ChatBackground({
-  photo,
-}: {
-  readonly photo: { readonly dark: string; readonly light: string };
-}) {
-  const theme = useTheme();
+export function ChatBackground({ photo }: { readonly photo: { readonly dark: string } }) {
   const { SCRIM } = useBackgroundFill();
 
   const source = usePictureRef({
-    pictureId: theme === "DARK" ? photo.dark : photo.light,
+    pictureId: photo.dark,
     peek: () => undefined,
   });
 
