@@ -478,7 +478,6 @@ final class PillViewProvider: NSTextAttachmentViewProvider {
     let font = attributes[.font] as? UIFont ?? bodyFont()
     let line = proposedLineFragment.width
     let takesTaps = attachment.onPress != nil && attachment.pill.opens
-    // A pill that opens on a tap leaves room beside it for the tap that places the caret.
     let widest = takesTaps && line > PillSpace.tapRoom ? line - PillSpace.tapRoom : line
     let size = PillView.size(of: attachment.pill, within: widest)
 
