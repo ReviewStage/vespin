@@ -52,7 +52,7 @@ const SESSION_REPLAY_CONFIG = {
   maskAllTextInputs: true,
   maskAllImages: true,
   maskAllSandboxedViews: true,
-  iOSCaptureMethod: "standard",
+  iOSCaptureMethod: "gpu",
   screenshotScale: 0.67,
   captureLog: false,
   captureNetworkTelemetry: false,
@@ -80,7 +80,7 @@ export function replayClientOptions(sharesUsage: () => boolean) {
     before_send: sharedWithoutLaunchLink(sharesUsage),
     disableSurveys: true,
     personProfiles: "always",
-    enableSessionReplay: true,
+    enableSessionReplay: false,
     sessionReplayConfig: SESSION_REPLAY_CONFIG,
   } as const satisfies PostHogOptions;
 }
