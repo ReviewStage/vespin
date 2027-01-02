@@ -351,6 +351,7 @@ const AGENT_COLUMNS = {
   conversationId: agentTable.conversationId,
   model: agentTable.model,
   effort: agentTable.effort,
+  fallbackModel: agentTable.fallbackModel,
   contextWindow: agentTable.contextWindow,
   descriptionSnapshot: agentTable.descriptionSnapshot,
   prompt: agentTable.prompt,
@@ -518,6 +519,7 @@ const AGENT_ROW_DECODERS = {
 type AgentRow = SelectedRow<typeof AGENT_COLUMNS, typeof AGENT_ROW_DECODERS>;
 
 type AgentOptionalColumn =
+  | "fallbackModel"
   | "source"
   | "personalName"
   | "face"
@@ -833,6 +835,23 @@ const AGENT_CHOICE_FIELDS = {
   contextWindow: contextWindowSchema,
 };
 
+function fallbackKeptOn(model: string): SQL<string | null> {
+  return sql`case when ${agentTable.model} = ${model} then ${agentTable.fallbackModel} end`;
+}
+
+const updateAgentFallback = SqlSchema.void({
+  Request: Schema.Struct({
+    db: MemberDatabaseSchema,
+    agentId: Schema.String,
+    fallbackModel: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ db, agentId, fallbackModel }) =>
+    db.updateAgents(
+      { fallbackModel },
+      and(ownedAgent(agentId), sql`${agentTable.fallbackModel} is distinct from ${fallbackModel}`),
+    ),
+});
+
 const updateOwnersAgentChoice = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, ...AGENT_CHOICE_FIELDS }),
   decode: AGENT_ROW_DECODERS,
@@ -840,7 +859,7 @@ const updateOwnersAgentChoice = findRowOption({
     Database.use((db) =>
       db
         .update(agentTable)
-        .set(choice)
+        .set({ ...choice, fallbackModel: fallbackKeptOn(choice.model) })
         .where(reachableAgent(userId, agentId))
         .returning(AGENT_COLUMNS),
     ),
@@ -851,7 +870,7 @@ const updateAgentChoiceRow = findRowOption({
   decode: AGENT_ROW_DECODERS,
   execute: ({ db, agentId, ...choice }) =>
     db
-      .updateAgents(choice, ownedAgent(agentId))
+      .updateAgents({ ...choice, fallbackModel: fallbackKeptOn(choice.model) }, ownedAgent(agentId))
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
 
@@ -3422,6 +3441,14 @@ export function listVisibleAgentsByIdPrefix(
 
 function choiceColumns({ model, effort, contextWindow = CONTEXT_WINDOW.LONG }: ModelChoice) {
   return { model, effort, contextWindow };
+}
+
+export function recordAgentFallback(input: {
+  readonly db: MemberDatabase;
+  readonly agentId: string;
+  readonly fallbackModel: string | null;
+}): AgentStoreEffect<void> {
+  return updateAgentFallback(input);
 }
 
 export function updateAgentChoice(

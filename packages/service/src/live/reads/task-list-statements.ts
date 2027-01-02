@@ -301,6 +301,9 @@ export function agentsStatement(
         workspaceId: agentTable.organizationId,
         model,
         effort,
+        fallbackModel: sql<
+          string | null
+        >`case when ${PENDING_CHOICE} is null then ${agentTable.fallbackModel} end`,
         contextWindow: sql<
           string | null
         >`case when ${PENDING_CHOICE} is null then ${agentTable.contextWindow} else coalesce(${PENDING_CHOICE} ->> 'contextWindow', ${CONTEXT_WINDOW.LONG}) end`,

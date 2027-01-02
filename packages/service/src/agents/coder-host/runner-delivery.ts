@@ -39,7 +39,7 @@ import { CheckoutRefused } from "./checkout.js";
 import { permissionModeOf } from "./permission-mode.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { handoffCounted, openedPlace, relaunched } from "./runner-boot.js";
-import { agentOf, type RunnerContext } from "./runner-context.js";
+import { agentForTurn, agentOf, onTurnModel, type RunnerContext } from "./runner-context.js";
 import { credentialRenewed } from "./runner-credentials.js";
 import {
   failureWords,
@@ -147,7 +147,7 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
     const read = yield* readAgentOfConversation(ctx.userId, delivered.conversationId);
 
     if (Option.isNone(read)) return TURN_HANDOVER.UNREACHED;
-    const agent = read.value;
+    const agent = yield* onTurnModel(read.value);
     const standing = yield* ctx.machine.findPlace(ctx.userId, sessionId);
 
     const wakes =
@@ -408,7 +408,7 @@ const heldForReset = (ctx: RunnerContext, agent: Agent, failure: { readonly _tag
 
 export const deliverTurn = (ctx: RunnerContext, sessionId: string, conversationId: string) =>
   Effect.gen(function* () {
-    const agent = yield* agentOf(ctx, conversationId).pipe(
+    const agent = yield* agentForTurn(ctx, conversationId).pipe(
       Effect.map(Option.some),
       Effect.catchIf(
         (failure) => failure instanceof LaunchRefused,

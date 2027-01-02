@@ -160,6 +160,7 @@ import {
   requeueUntaken,
   startTurn,
   stopTurn,
+  type TurnCarry,
   type TurnHold,
 } from "./turn-state.js";
 
@@ -514,7 +515,7 @@ export interface StoreWriter {
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   carryTurn(
     target: ConversationTarget,
-    carry: { readonly turnId: string; readonly attempt: number },
+    carry: TurnCarry,
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdTurn(
     target: ConversationTarget,

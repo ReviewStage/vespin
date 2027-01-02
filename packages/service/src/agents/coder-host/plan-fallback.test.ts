@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
+import {
+  GEMINI_EVENT,
+  INPUT_LINE,
+  RUNNER_END,
+  RUNNER_ENV,
+  RUNNER_EVENT,
+} from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   createAgent,
   latestTurnsOfReached,
+  readAgent,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
 import { conversationUsageOf } from "@repo/database/models/conversation-usage";
@@ -121,6 +128,8 @@ import {
   writtenLine,
 } from "../../testing/runner-rig.js";
 import {
+  launchRead,
+  readGeminiConfig,
   readInputLine,
   readRunnerConfig,
   runnerSandboxApi,
@@ -1137,6 +1146,188 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           subscriptionId: plan.id,
         });
       }),
+  );
+});
+
+it.layer(SUITE)("a manager whose plan leaves its model out", (it) => {
+  const NEON = "google/gemini-4-neon";
+  const HYDROGEN = "google/gemini-4-hydrogen";
+  const spec = HARNESS[CONVERSATION_RUNTIME.GEMINI];
+
+  const managerOn = (fallback: Fallback) =>
+    Effect.gen(function* () {
+      const run = yield* accountWith(
+        CONVERSATION_RUNTIME.GEMINI,
+        false,
+        fallback,
+        AGENT_KIND.MANAGER,
+      );
+
+      const { userId, workspaceId, agent, api, sessions, sequence, launches } = run;
+
+      const offering = (models: readonly string[]) =>
+        Effect.gen(function* () {
+          const [plan] = yield* listProviderKeyRows(
+            userId,
+            workspaceId,
+            PROVIDER_KEY_KIND.GEMINI_PLAN,
+          );
+
+          assert.ok(plan !== undefined);
+          yield* setPlanOfferedModels({
+            userId,
+            provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+            kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+            models,
+            savedBy: plan.createdAt,
+            subscriptionId: plan.id,
+          });
+        });
+
+      const handed = Effect.gen(function* () {
+        const { config, lines } = yield* launchRead(api.commands.at(-1), readGeminiConfig);
+
+        const switched = lines.flatMap((line) =>
+          line.type === INPUT_LINE.MODEL ? [line.model] : [],
+        );
+
+        return { launches: api.commands.length, model: switched.at(-1) ?? config.model };
+      });
+
+      const standing = Effect.gen(function* () {
+        const held = Option.getOrThrow(yield* readAgent(userId, agent.id));
+
+        const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
+          agent.conversationId,
+        );
+
+        return {
+          chosen: held.model,
+          fallback: held.fallbackModel,
+          status: turn?.status,
+          failure: agentFailureOf(turn),
+        };
+      });
+
+      const post = yield* eventsRoute(reaching(userId, sessions));
+
+      const said = (events: readonly unknown[]) =>
+        Effect.gen(function* () {
+          const launch = (yield* launches).at(-1);
+          assert.ok(launch !== undefined);
+          const posted = numbered(sequence.next, events);
+          sequence.next += posted.length;
+          assert.equal(yield* post(launch, posted), 200);
+        });
+
+      const opened = Effect.gen(function* () {
+        const sent = yield* writtenLine(agent, "Plan the release.");
+        const answer = yield* sessions.open(sent);
+        assert.ok(answer.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(answer));
+        yield* sessions.deliverTurn(answer.sessionId, agent.conversationId);
+
+        return { sent, sessionId: answer.sessionId };
+      });
+
+      return { ...run, offering, handed, standing, said, opened };
+    });
+
+  const excluded = (model: string): readonly unknown[] => [
+    { type: GEMINI_EVENT.MODELS, models: ["gemini-4-hydrogen", "gemini-4-carbon"] },
+    {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail: `agy offers no model ${model}, only gemini-4-hydrogen, gemini-4-carbon`,
+    },
+  ];
+
+  it.effect(
+    "runs the refused turn once more on the plan's first model and keeps the model it was given",
+    () =>
+      Effect.gen(function* () {
+        const { handed, standing, said, opened, launches, agent } = yield* managerOn(FALLBACK.NONE);
+
+        const { sent } = yield* opened;
+        yield* said(excluded("gemini-4-neon"));
+
+        assert.deepEqual(yield* handed, { launches: 2, model: "gemini-4-hydrogen" });
+        assert.deepEqual((yield* launches)[1]?.texts, ["Plan the release."]);
+        assert.deepEqual(yield* standing, {
+          chosen: NEON,
+          fallback: HYDROGEN,
+          status: TURN_STATUS.RUNNING,
+          failure: undefined,
+        });
+
+        yield* said(spec.finished(sent.lineId));
+        assert.deepEqual(yield* standing, {
+          chosen: NEON,
+          fallback: HYDROGEN,
+          status: TURN_STATUS.SETTLED,
+          failure: undefined,
+        });
+
+        const db = yield* Database;
+        assert.deepEqual(
+          yield* db
+            .select({ model: turns.model })
+            .from(turns)
+            .where(eq(turns.conversationId, agent.conversationId)),
+          [{ model: HYDROGEN }],
+        );
+      }),
+  );
+
+  it.effect("fails the turn as left out of the plan once the fallback is refused too", () =>
+    Effect.gen(function* () {
+      const { handed, standing, said, opened } = yield* managerOn(FALLBACK.NONE);
+      yield* opened;
+      yield* said(excluded("gemini-4-neon"));
+      yield* said(excluded("gemini-4-hydrogen"));
+
+      assert.deepEqual(yield* handed, { launches: 2, model: "gemini-4-hydrogen" });
+      assert.deepEqual(yield* standing, {
+        chosen: NEON,
+        fallback: HYDROGEN,
+        status: TURN_STATUS.FAILED,
+        failure: AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+      });
+    }),
+  );
+
+  it.effect(
+    "starts on the plan's first model where its list already leaves the given one out, and goes back once the list holds it",
+    () =>
+      Effect.gen(function* () {
+        const { offering, handed, standing, said, opened, sessions, agent } = yield* managerOn(
+          FALLBACK.NONE,
+        );
+
+        yield* offering(["gemini-4-carbon", "gemini-4-hydrogen"]);
+        const { sent, sessionId } = yield* opened;
+        assert.deepEqual(yield* handed, { launches: 1, model: "gemini-4-hydrogen" });
+        assert.equal((yield* standing).fallback, HYDROGEN);
+        yield* said(spec.finished(sent.lineId));
+
+        yield* offering(["gemini-4-neon", "gemini-4-hydrogen"]);
+        yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the notes."));
+        yield* sessions.deliverTurn(sessionId, agent.conversationId);
+
+        assert.equal((yield* handed).model, "gemini-4-neon");
+        const { chosen, fallback } = yield* standing;
+        assert.deepEqual({ chosen, fallback }, { chosen: NEON, fallback: null });
+      }),
+  );
+
+  it.effect("stays on the model it was given where an API key pays for it", () =>
+    Effect.gen(function* () {
+      const { offering, handed, standing, opened } = yield* managerOn(FALLBACK.API_KEY);
+      yield* offering(["gemini-4-hydrogen"]);
+      yield* opened;
+
+      assert.deepEqual(yield* handed, { launches: 1, model: "gemini-4-neon" });
+      assert.equal((yield* standing).fallback, null);
+    }),
   );
 });
 

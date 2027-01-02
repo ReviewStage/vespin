@@ -26,6 +26,8 @@ const NOW = new Date("2026-12-23T12:00:00.000Z");
 
 const RESET = new Date("2026-12-23T15:00:00.000Z");
 
+const CHOICE = { model: "google/gemini-4-hydrogen", reasoningEffort: "high" };
+
 const PICKUP_MS = 60_000;
 
 const openTarget = Effect.gen(function* () {
@@ -124,7 +126,7 @@ it.layer(getTestDB())("a paused turn", (it) => {
       const target = yield* openTarget;
       const turnId = yield* pausedIn(target, { startedAt: NOW });
 
-      expect(yield* carryTurn(target, { turnId, attempt: 5, at: NOW })).toBe(true);
+      expect(yield* carryTurn(target, { turnId, attempt: 5, ...CHOICE, at: NOW })).toBe(true);
       expect(yield* standingOf(turnId)).toEqual(going(TURN_STATUS.RUNNING));
     }),
   );
@@ -171,7 +173,7 @@ it.layer(getTestDB())("a paused turn", (it) => {
         const target = yield* openTarget;
         const turnId = yield* turnIn(target, TURN_STATUS.RUNNING, { waitsUntil: RESET });
 
-        expect(yield* carryTurn(target, { turnId, attempt: 5, at: NOW })).toBe(true);
+        expect(yield* carryTurn(target, { turnId, attempt: 5, ...CHOICE, at: NOW })).toBe(true);
         expect(yield* standingOf(turnId)).toEqual({
           ...going(TURN_STATUS.RUNNING),
           waitsUntil: RESET,

@@ -3520,7 +3520,9 @@ it.effect(
         kept: ephemeral(NOT_KEPT.PENDING),
       });
 
-      yield* rows.answer([{ ...agentListRow(TASK_ID, 1_000), id: AGENT_ID }]);
+      yield* rows.answer([
+        { ...agentListRow(TASK_ID, 1_000), id: AGENT_ID, fallbackModel: "openai/gpt-5.4" },
+      ]);
 
       const choice = {
         model: "openai/gpt-5.5",
@@ -3545,8 +3547,13 @@ it.effect(
       const row = pool.row(AGENT_KIND, AGENT_ID);
 
       assert.deepEqual(
-        { failed: "failure" in answered, model: row?.model, effort: row?.effort },
-        { failed: false, model: choice.model, effort: choice.effort },
+        {
+          failed: "failure" in answered,
+          model: row?.model,
+          effort: row?.effort,
+          fallbackModel: row?.fallbackModel,
+        },
+        { failed: false, model: choice.model, effort: choice.effort, fallbackModel: null },
       );
     }),
 );
