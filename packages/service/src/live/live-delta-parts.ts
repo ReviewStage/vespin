@@ -41,6 +41,7 @@ import {
   type PartsRead,
   partsReadOf,
   type ReadParts,
+  reachOf,
   readParts,
   topicsNamed,
   topicsOf,
@@ -137,11 +138,13 @@ function carriesAny<Part extends string>({ read, gone }: DeltaNarrowed<Part>): b
 }
 
 const narrowedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
+  query: BoundLiveRead<Read>,
   delta: NonNullable<BoundLiveRead<Read>["delta"]>,
   params: LiveReadParams<Read>,
   rows: DeltaStanding["window"]["rows"],
-): Effect.fn.Return<DeltaNarrowed<PartOf<Read>>, HostedRefusal, SqlClient.SqlClient> {
-  const statements = delta.statements(params, syncMovedOf(rows));
+): Effect.fn.Return<DeltaNarrowed<PartOf<Read>>, HostedRefusal, DatabaseServices> {
+  const reach = yield* reachOf(query, params);
+  const statements = delta.statements(params, syncMovedOf(rows), reach);
 
   if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
@@ -151,7 +154,7 @@ const narrowedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends 
     PARTS_READ.ONE_CONNECTION,
   );
 
-  const withheld = delta.withheld?.(params, syncMovedOf(rows));
+  const withheld = delta.withheld?.(params, syncMovedOf(rows), reach);
   const gone = new Map<PartOf<Read>, readonly string[]>();
 
   for (const [part, keys] of ownMovedKeys(delta.own, rows)) {
@@ -326,7 +329,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
       const narrowed =
         standing.window.rows.length === 0
           ? Option.none()
-          : Option.some(yield* narrowedParts<Read>(delta, params, standing.window.rows));
+          : Option.some(yield* narrowedParts<Read>(query, delta, params, standing.window.rows));
 
       if (!Option.exists(narrowed, carriesAny)) {
         from = standing.settled;
@@ -370,6 +373,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const answer = yield* Effect.gen(function* () {
     if (standing.whole && paged && delta.page !== undefined) {
       return yield* pagedParts(
+        query,
         delta.page,
         params,
         standing.settled,
@@ -379,7 +383,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     }
 
     if (standing.whole) {
-      const statements = query.statements(params);
+      const statements = query.statements(params, undefined, yield* reachOf(query, params));
 
       if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
@@ -419,14 +423,21 @@ function atSnapshot(at: number): string {
 }
 
 const pagedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
+  query: BoundLiveRead<Read>,
   page: NonNullable<NonNullable<BoundLiveRead<Read>["delta"]>["page"]>,
   params: LiveReadParams<Read>,
   at: number,
   after: readonly string[] | undefined,
   reading: PartsRead,
 ) {
-  const parents = yield* pageParents(page, params, at, after);
-  const statements = page.statements(params, { keys: parents.keys, first: after === undefined });
+  const reach = yield* reachOf(query, params);
+  const parents = yield* pageParents(page, params, at, after, reach);
+
+  const statements = page.statements(
+    params,
+    { keys: parents.keys, first: after === undefined },
+    reach,
+  );
 
   if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
@@ -470,7 +481,7 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const token = yield* pageTokenOf(asked.page);
 
-    return yield* pagedParts(page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
+    return yield* pagedParts(query, page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
   },
   (effect, query) => Effect.withSpan(effect, `web/live/${query.name}`),
 );

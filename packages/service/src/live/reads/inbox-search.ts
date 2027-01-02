@@ -16,7 +16,7 @@ import { inboxHoldersStatements, TASK_LIST_READS } from "./task-list-statements.
 const FoundSchema = Schema.fromJsonString(Schema.Array(Schema.String));
 
 export const inboxSearchRead = bindLiveRead(INBOX_SEARCH_READ, {
-  scope: { of: LIVE_SCOPE.ITEMS },
+  scope: { of: LIVE_SCOPE.ITEMS, foldsReach: true },
   reads: [...INBOX_THREAD_TABLES, ...TASK_LIST_READS],
   topics: ({ userId }) => [
     [TOPIC.ACCOUNT, userId],

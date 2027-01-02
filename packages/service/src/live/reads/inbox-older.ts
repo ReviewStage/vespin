@@ -52,7 +52,7 @@ function namedWorkspace(workspaceId: string | undefined): string | undefined {
 }
 
 export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
-  scope: { of: LIVE_SCOPE.ITEMS },
+  scope: { of: LIVE_SCOPE.ITEMS, foldsReach: true },
   reads: [...INBOX_THREAD_TABLES, ...TASK_LIST_READS],
   topics: ({ userId }) => [
     [TOPIC.ACCOUNT, userId],

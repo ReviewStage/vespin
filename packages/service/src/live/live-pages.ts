@@ -1,6 +1,7 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import type { ViewerReach } from "@repo/database/models/workspace-store";
 import { ORDER } from "@repo/features/live-read";
 import { and, asc, desc, getTableName, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
@@ -43,8 +44,8 @@ interface PageParentRows {
 export interface LivePageBinding<Params, Statements> {
   readonly size: number;
   readonly order: PageParentOrder;
-  parents(params: Params): PageParentRows;
-  statements(params: Params, page: LivePage): Statements;
+  parents(params: Params, reach?: ViewerReach): PageParentRows;
+  statements(params: Params, page: LivePage, reach?: ViewerReach): Statements;
 }
 
 type PageParentOrder = readonly (readonly [PgColumn, PageOrder])[];
@@ -84,8 +85,9 @@ function parentsStatement<Params>(
   binding: LivePageBinding<Params, unknown>,
   params: Params,
   after: readonly string[] | undefined,
+  reach: ViewerReach | undefined,
 ): Option.Option<LiveStatement> {
-  const { table, where, firstPageWithin } = binding.parents(params);
+  const { table, where, firstPageWithin } = binding.parents(params, reach);
 
   const selection = Object.fromEntries(
     binding.order.map(([column], at) => [`o${at}`, sql<string>`${column}::text`.as(`o${at}`)]),
@@ -114,12 +116,13 @@ export const pageParents = /* @__PURE__ */ Effect.fnUntraced(function* <Params>(
   params: Params,
   at: number,
   after: readonly string[] | undefined,
+  reach: ViewerReach | undefined,
 ): Effect.fn.Return<PageParents, HostedRefusal, SqlClient.SqlClient> {
   if (after !== undefined && after.length !== binding.order.length) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  const statement = parentsStatement(binding, params, after);
+  const statement = parentsStatement(binding, params, after, reach);
 
   if (Option.isNone(statement)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const sql = yield* SqlClient.SqlClient;

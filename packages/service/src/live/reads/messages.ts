@@ -634,6 +634,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
       } satisfies Record<ThreadKeyKind, LiveHomeScope>,
     },
     id: "id",
+    foldsReach: true,
   },
   reads: [
     inboxMessageSync,

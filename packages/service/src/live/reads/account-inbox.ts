@@ -46,7 +46,7 @@ function failedRunsStatement(userId: string) {
 }
 
 export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
-  scope: { of: LIVE_SCOPE.ITEMS },
+  scope: { of: LIVE_SCOPE.ITEMS, foldsReach: true },
   reads: [readStateSync, laterItemSync, ...TASK_LIST_READS],
   topics: ({ userId }) => inboxMarkTopics(userId),
   serve: (_params, query) =>

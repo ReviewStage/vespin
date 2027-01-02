@@ -22,6 +22,7 @@ import {
   type PartsRead,
   partsReadOf,
   type ReadParts,
+  reachOf,
   readParts,
   topicsOf,
   wokenBy,
@@ -102,16 +103,22 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   heldOn?: readonly PartOf<Read>[],
   olderParts?: readonly PartOf<Read>[],
 ) {
-  const statements = query.statements(params);
-
-  if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const after = asked[LIVE_POLL.AFTER];
 
-  const read = readParts(
-    statements.value,
-    (sealer) => sealer.seal,
-    partsReadOf(after === undefined),
-  );
+  const unfolded = query.reachOf === undefined ? query.statements(params) : undefined;
+
+  const read = Effect.gen(function* () {
+    const statements =
+      unfolded ?? query.statements(params, undefined, yield* reachOf(query, params));
+
+    if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+    return yield* readParts(
+      statements.value,
+      (sealer) => sealer.seal,
+      partsReadOf(after === undefined),
+    );
+  });
 
   yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined);
 

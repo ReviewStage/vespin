@@ -13,6 +13,7 @@ import {
   getTestDB,
   joinWorkspace,
   openAccount,
+  openWorkspace,
   planOf,
   startTask,
 } from "@repo/database/testing";
@@ -527,6 +528,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
   it.effect("a first page is sorted before each item's access is checked", () =>
     Effect.gen(function* () {
       const reader = yield* openAccount;
+      yield* openWorkspace(reader);
 
       const statements = yield* statementsOf(
         askRead(

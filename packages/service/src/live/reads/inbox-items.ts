@@ -101,7 +101,7 @@ function withheldItems(userId: string, moved: SyncMoved) {
 }
 
 export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
-  scope: { of: LIVE_SCOPE.ITEMS },
+  scope: { of: LIVE_SCOPE.ITEMS, foldsReach: true },
   reads: INBOX_THREAD_TABLES,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId], ...inboxMarkTopics(userId)],
   statements: (params, reached) =>

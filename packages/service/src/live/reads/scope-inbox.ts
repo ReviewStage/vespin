@@ -39,7 +39,7 @@ export const SCOPE_INBOX_READS = [
 ] as const;
 
 export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
-  scope: { of: LIVE_SCOPE.TASK_ITEMS, within: { of: LIVE_SCOPE.TASK, id: "id" } },
+  scope: { of: LIVE_SCOPE.TASK_ITEMS, foldsReach: true, within: { of: LIVE_SCOPE.TASK, id: "id" } },
   reads: [...INBOX_THREAD_TABLES, ...TASK_ADMISSION_TABLES],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],

@@ -23,7 +23,7 @@ function keysOf(pageKeys: string): readonly string[] | undefined {
 }
 
 export const inboxThreadRead = bindLiveRead(INBOX_THREAD_READ, {
-  scope: { of: LIVE_SCOPE.ITEMS, within: { of: LIVE_SCOPE.ITEM, id: "id" } },
+  scope: { of: LIVE_SCOPE.ITEMS, foldsReach: true, within: { of: LIVE_SCOPE.ITEM, id: "id" } },
   reads: INBOX_THREAD_TABLES,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId], ...inboxMarkTopics(userId)],
   statements: ({ userId, id, pageKeys }, reached) =>

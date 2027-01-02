@@ -1,4 +1,6 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
+import type { DatabaseServices } from "@repo/database/core/query";
+import type { ViewerReach } from "@repo/database/models/workspace-store";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { Clock, Duration, Effect, Record as EffectRecord, Option } from "effect";
@@ -115,6 +117,15 @@ export function emptyParts<Read extends AnyLiveRead>({
       SealedLiveQueryWire
     >,
   }));
+}
+
+export function reachOf<Read extends AnyLiveRead>(
+  query: BoundLiveRead<Read>,
+  params: LiveReadParams<Read>,
+): Effect.Effect<ViewerReach | undefined, HostedRefusal, DatabaseServices> {
+  return query.reachOf === undefined
+    ? Effect.undefined
+    : hostedStoreOrUnavailable(query.reachOf(params));
 }
 
 export function topicsNamed(named: LiveTopics) {
