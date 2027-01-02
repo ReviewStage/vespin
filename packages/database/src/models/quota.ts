@@ -14,7 +14,7 @@ const ONE_MORE_CALL = sql`${hostedUsage.calls} + 1`;
 const DictationUsageWriteSchema = Schema.Struct({
   userId: Schema.String,
   day: Schema.String,
-  seconds: Schema.Number,
+  seconds: Schema.Int,
 });
 
 const spendDictationUsage = SqlSchema.void({
@@ -44,7 +44,7 @@ export function spendDictationMeter(
 const VoiceUsageWriteSchema = Schema.Struct({
   userId: Schema.String,
   day: Schema.String,
-  seconds: Schema.Number,
+  seconds: Schema.Int,
 });
 
 const spendVoiceUsage = SqlSchema.void({
