@@ -910,6 +910,9 @@ const CURSOR_KEY_REFUSED_CODES: ReadonlySet<string> = new Set([
 
 const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";
 
+const CURSOR_KEY_EXCHANGE_DENIED =
+  /^API key exchange failed with status 403: \{"code":"permission_denied"/;
+
 export const CURSOR_PLAN_REQUIRED = "plan_required";
 
 const CURSOR_REFUSED_ERRORS: ReadonlySet<string> = new Set([
@@ -926,8 +929,15 @@ function cursorKeyRefused(cause: unknown): boolean {
     Predicate.isString(cause.code) &&
     CURSOR_KEY_REFUSED_CODES.has(cause.code);
 
+  const exchangeDenied =
+    Predicate.hasProperty(cause, "message") &&
+    Predicate.isString(cause.message) &&
+    CURSOR_KEY_EXCHANGE_DENIED.test(cause.message);
+
   return (
-    coded || (Predicate.hasProperty(cause, "name") && cause.name === CURSOR_AUTHENTICATION_ERROR)
+    coded ||
+    exchangeDenied ||
+    (Predicate.hasProperty(cause, "name") && cause.name === CURSOR_AUTHENTICATION_ERROR)
   );
 }
 
