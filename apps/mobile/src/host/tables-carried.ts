@@ -121,10 +121,12 @@ const CHAT_CARRY: Carry = {
 
 const INBOX_CARRY: Carry = {
   mark: SQLITE_MIGRATION_NAME.INBOX_CARRIED,
-  statements: async (carried) => [
-    ...(await kindCarried(carried, INBOX_THREADS)),
-    ...(await messagesCarried(carried)),
-  ],
+  statements: async (carried) => {
+    const messages = await messagesCarried(carried);
+    const threads = messages.length === 0 ? { ...INBOX_THREADS, read: undefined } : INBOX_THREADS;
+
+    return [...(await kindCarried(carried, threads)), ...messages];
+  },
 };
 
 async function carriedOver(

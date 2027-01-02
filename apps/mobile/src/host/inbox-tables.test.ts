@@ -305,6 +305,17 @@ WHERE generation.logical_id IN ('inboxThread', 'inboxMessage') ORDER BY name`,
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
+  it.live("an Inbox kept without its messages is drawn offline, and asked for again whole", () =>
+    Effect.gen(function* () {
+      const root = yield* temporary;
+      yield* launched(root, { oneFile, inTables: false }, ({ laid }) => laid(THREADS, [], CURSOR));
+      const published = yield* launched(root, { oneFile }, ({ wholeRead }) => wholeRead());
+
+      expect(ids(published.at(-1) ?? [])).toEqual(ids(THREADS));
+      expect(cursorsIn(root)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
   it.live("an Inbox that cannot be carried over keeps no cursor, and its next answer is kept", () =>
     Effect.gen(function* () {
       const root = yield* temporary;
