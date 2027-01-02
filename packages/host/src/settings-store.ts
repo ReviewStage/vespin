@@ -18,7 +18,7 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { declareReader } from "@repo/wire/effect";
-import { Data, Effect, Exit, Option, Result, Schema, Semaphore, type Types } from "effect";
+import { Data, Effect, Exit, Option, Result, Schema, Semaphore, Struct, type Types } from "effect";
 import { Base64 } from "effect/encoding";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -179,10 +179,7 @@ function storedSettingCodecs<
 const storedSettingFields = storedSettingCodecs(APP_SETTING_SCHEMA);
 
 function storedSettingsFromPersisted(persisted: PersistedSettings): StoredAppSettings {
-  const entries = Object.fromEntries(APP_SETTING_FIELDS.map((field) => [field, persisted[field]]));
-
-  // SAFETY: APP_SETTING_FIELDS copies every StoredAppSettings member and no persistence metadata.
-  return entries as StoredAppSettings;
+  return Struct.pick(persisted, APP_SETTING_FIELDS);
 }
 
 function sameAccountPreferenceValue(current: UnparsedWireValue, next: UnparsedWireValue): boolean {
@@ -273,12 +270,7 @@ function baselineOver(
 
   for (const field of uncovered) delete synced[field];
 
-  // SAFETY: each entry is this device's own value of an account preference, read by its guard.
-  const own = Object.fromEntries(
-    uncovered.flatMap((field) => (local[field] === undefined ? [] : [[field, local[field]]])),
-  ) as AccountPreferences;
-
-  return { ...synced, ...own };
+  return { ...synced, ...Struct.pick(local, uncovered) };
 }
 
 interface PersistedWorkspacePreferences {
@@ -288,26 +280,17 @@ interface PersistedWorkspacePreferences {
 }
 
 function workspacePreferencesOf(preferences: AccountPreferences): AccountPreferences {
-  // SAFETY: each entry is one of the record's own workspace-scoped values, kept as read.
-  return Object.fromEntries(
-    WORKSPACE_PREFERENCE_FIELDS.flatMap((field) =>
-      preferences[field] === undefined ? [] : [[field, preferences[field]]],
-    ),
-  ) as AccountPreferences;
+  return Struct.pick(preferences, WORKSPACE_PREFERENCE_FIELDS);
 }
 
 function withWorkspacePreferences(
   preferences: AccountPreferences,
   scoped: AccountPreferences,
 ): AccountPreferences {
-  const accountWide = Object.fromEntries(
-    Object.entries(preferences).filter(
-      ([field]) => !WORKSPACE_PREFERENCE_FIELDS.some((scopedField) => scopedField === field),
-    ),
-  );
-
-  // SAFETY: the account-wide entries are kept as read and the scoped ones come from a parsed record.
-  return { ...accountWide, ...workspacePreferencesOf(scoped) } as AccountPreferences;
+  return {
+    ...Struct.omit(preferences, WORKSPACE_PREFERENCE_FIELDS),
+    ...workspacePreferencesOf(scoped),
+  };
 }
 
 function storedWorkspacePreferences(
