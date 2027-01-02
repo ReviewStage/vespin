@@ -821,15 +821,8 @@ export const RUNNER_WARM = {
   IDLE_CAP_MS: 60 * 60 * 1_000,
 } as const;
 
-export interface TurnFilesSummary {
-  readonly total: number;
-  readonly additions: number;
-  readonly deletions: number;
-}
-
 export interface RunnerIdle {
   readonly type: typeof RUNNER_EVENT.IDLE;
-  readonly files?: TurnFilesSummary | undefined;
 }
 
 export const CHECKOUT_SNAPSHOT = {
@@ -1025,7 +1018,6 @@ export interface RunnerEndEvent {
   readonly reason: RunnerEnd;
   readonly failure?: RunnerFailure;
   readonly detail?: string;
-  readonly files?: TurnFilesSummary | undefined;
 }
 
 export const RunnerApprovalRequestedSchema = Schema.Struct({

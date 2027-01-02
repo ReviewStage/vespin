@@ -57,7 +57,7 @@ import {
 import { askPlanTokens, type CodexTokenFailed } from "../codex-token.js";
 import type { EventSink } from "../events.js";
 import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "../json-rpc.js";
-import { installedSkillsPath, type LaunchOutcome, runsOnHost, toolEnvOf } from "../launch.js";
+import { installedSkillsPath, type LaunchEnd, runsOnHost, toolEnvOf } from "../launch.js";
 import { controlLoop, crashed, ended, failed, resolveContentBlocks } from "../launch-loop.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "../mcp-servers.js";
 import { codexMemoryWatch } from "../out-of-memory.js";
@@ -89,7 +89,6 @@ import {
   RUNNER_EVENT,
   RUNNER_FAILURE,
   type RunnerMessage,
-  type TurnFilesSummary,
 } from "../protocol.js";
 import {
   awaitProvider,
@@ -543,7 +542,7 @@ function steerWaits(error: JsonRpcError): boolean {
   );
 }
 
-function requestFailed({ method, failure, detail }: JsonRpcError): LaunchOutcome {
+function requestFailed({ method, failure, detail }: JsonRpcError): LaunchEnd {
   return failed({ failure, detail: `${method}: ${detail}` });
 }
 
@@ -590,15 +589,6 @@ interface CodexLaunch {
   carriedOnAt: number | undefined;
   readonly heard: { count: number };
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
-  opening: string | undefined;
-  readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
-}
-
-function turnFilesOf(launch: CodexLaunch): Effect.Effect<TurnFilesSummary | undefined> {
-  const from = launch.opening;
-  launch.opening = undefined;
-
-  return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
 }
 
 function turnTierOf(launch: Pick<CodexLaunch, "auth" | "tier">): ServiceTier | null {
@@ -1072,7 +1062,6 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   const first = merged.lines[0];
   const snapshot = launch.open || first === undefined ? undefined : yield* launch.snapshot(first);
 
-  if (!launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
   launch.open = true;
   const outgoing: Outgoing = { ...merged, snapshot };
 
@@ -1229,7 +1218,7 @@ function isWarm({ state }: CodexLaunch): boolean {
 }
 
 function takeLine(launch: CodexLaunch, text: string) {
-  return takeInputLine<LaunchOutcome, JsonRpcError, Scope.Scope>(text, {
+  return takeInputLine<LaunchEnd, JsonRpcError, Scope.Scope>(text, {
     firstSequence: launch.context.config.firstSequence,
     message: (line) => takeMessage(launch, line),
     stop: takeStop(launch),
@@ -1363,11 +1352,7 @@ const turnOver = Effect.fn("agent-runner/codex/turnOver")(function* (launch: Cod
 
   if (launch.context.config.warm !== true) return ended(RUNNER_END.TURN_ENDED);
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
-  const files = yield* turnFilesOf(launch);
-  yield* launch.context.sink.emit({
-    type: RUNNER_EVENT.IDLE,
-    ...(files === undefined ? undefined : { files }),
-  });
+  yield* launch.context.sink.emit({ type: RUNNER_EVENT.IDLE });
 
   return undefined;
 });
@@ -1451,12 +1436,10 @@ const askGoal = Effect.fn("agent-runner/codex/askGoal")(function* (
     (ask.kind === GOAL_ASK.SET || ask.kind === GOAL_ASK.RESUME) &&
     launch.state.kind === LAUNCH_STATE.IDLE &&
     !launch.open &&
-    launch.opening === undefined &&
+    !waited &&
     first !== undefined;
 
   const snapshot = opens ? yield* launch.snapshot(first) : undefined;
-
-  if (snapshot !== undefined) launch.opening = snapshot.commit;
 
   const answer = yield* goalAsked(launch, ask).pipe(
     Effect.catch((error) =>
@@ -1575,7 +1558,7 @@ function takeSignal(
   launch: CodexLaunch,
   signal: Signal,
 ): Effect.Effect<
-  LaunchOutcome | undefined,
+  LaunchEnd | undefined,
   JsonRpcError,
   ChildProcessSpawner.ChildProcessSpawner | ProviderProbe | Scope.Scope
 > {
@@ -1797,8 +1780,6 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
       config.agentId === undefined
         ? Effect.succeed(undefined)
         : snapshots.take(checkoutOf(config), config.agentId, lineId),
-    opening: undefined,
-    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
   };
 
   yield* forwardLines(context.lines, signals);
@@ -1813,9 +1794,8 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
   yield* Scope.close(launch.serverScope, Exit.void);
   yield* mirrored(launch);
-  const files = yield* turnFilesOf(launch);
 
-  return files === undefined ? outcome : { ...outcome, files };
+  return outcome;
 });
 
 const launchCodex = Effect.fn("agent-runner/launchCodex")(function* (

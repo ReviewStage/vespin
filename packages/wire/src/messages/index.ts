@@ -127,4 +127,4 @@ export {
   turnRecordFields,
 } from "./transcript-wire.js";
 
-export { TurnFilesSummarySchema, type TurnFilesSummaryView } from "./turn-files-wire.js";
+export type { TurnFilesSummaryView } from "./turn-files-wire.js";

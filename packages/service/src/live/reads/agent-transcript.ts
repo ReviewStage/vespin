@@ -254,7 +254,7 @@ function windowOf(
         turnFailure: turns.failure,
         turnFastRefused: outerJoined(turns.fastRefused),
         turnSnapshotCommit: sql<string | null>`null::text`,
-        turnFiles: turns.files,
+        turnFiles: sql<unknown>`null::jsonb`,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(
         select count(*)::int from ${heldParts(messages)}
