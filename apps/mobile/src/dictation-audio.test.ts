@@ -1,4 +1,5 @@
 import { PRODUCT_DICTATION_OUTCOME, type ProductDictationOutcome } from "@repo/features/analytics";
+import { BUZZ, type Buzz } from "@repo/ui-native/haptics-model";
 import type { AudioMode } from "expo-audio";
 import { expect, it, vi } from "vitest";
 import {
@@ -7,10 +8,8 @@ import {
   createDictationPermissionCache,
   createDictationSession,
   DICTATION_AUDIO_MODE,
-  DICTATION_BUZZ,
   DICTATION_SESSION_PHASE,
   type DictationAudioSeam,
-  type DictationBuzz,
   type DictationRecorderSeam,
   type DictationSessionPhase,
   releaseDictationAudio,
@@ -207,7 +206,7 @@ function sessionFixture(overrides?: {
   let currentUri: string | null = null;
   const dropped: Array<string | null> = [];
   const phases: DictationSessionPhase[] = [];
-  const buzzes: DictationBuzz[] = [];
+  const buzzes: Buzz[] = [];
   const words: string[] = [];
   const notes: Array<string | undefined> = [];
   const recorderEvents: string[] = [];
@@ -422,7 +421,7 @@ it("enters recording and fires haptic before prepareToRecordAsync resolves when 
   const starting = fixture.session.start();
 
   expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING]);
-  expect(fixture.buzzes).toEqual([DICTATION_BUZZ.MEDIUM]);
+  expect(fixture.buzzes).toEqual([BUZZ.MEDIUM]);
   expect(fixture.recorder.isRecording).toBe(false);
 
   prepareGate.resolve();
