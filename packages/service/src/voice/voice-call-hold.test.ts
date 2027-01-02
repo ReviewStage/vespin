@@ -422,6 +422,35 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
     }),
   );
 
+  it.effect("a quiet call stays open while an older turn runs past a newer one that settled", () =>
+    Effect.gen(function* () {
+      const { call, callerId, agentId } = yield* openVoiceCall;
+      const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const older = yield* openRunningTurn(target, [{ member: callerId }]);
+      const newer = yield* openRunningTurn(target, [{ member: callerId }]);
+      const db = yield* Database;
+      yield* db.update(turns).set({ status: TURN_STATUS.SETTLED }).where(eq(turns.id, newer));
+      const session = fakeLiveSession(600);
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+        const latest = latestTurnOf(target.userId, target.conversationId);
+
+        yield* Effect.replicateEffect(Effect.andThen(TestClock.adjust("1 second"), latest), 330);
+        assert.deepEqual(session.sent, []);
+
+        yield* db.update(turns).set({ status: TURN_STATUS.SETTLED }).where(eq(turns.id, older));
+        yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), latest), {
+          until: () => session.sent.length > 0,
+          times: 330,
+        });
+        assert.deepEqual(session.sent, [LIVE_SIDEBAND_EVENT.CLOSE]);
+        yield* Fiber.join(holding);
+      }).pipe(Effect.provide(world(session)));
+    }),
+  );
+
   it.effect("a call whose agent never ends still closes at its longest", () =>
     Effect.gen(function* () {
       const { call } = yield* openVoiceCall;
