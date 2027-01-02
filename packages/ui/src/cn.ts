@@ -306,6 +306,7 @@ const PAGE_PATTERNS = {
     "settings-row-compact",
     "settings-row-compact-block",
     "settings-row-compact-inline",
+    "settings-row-drop-inset",
     "settings-row-indent",
     "settings-row-list",
     "settings-row-list-block",
