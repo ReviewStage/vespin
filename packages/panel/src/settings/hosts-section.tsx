@@ -165,8 +165,8 @@ const THIS_MAC_REMOVE = {
   running: "Removing",
 } as const;
 
-function turnOnFailedWords(answer: ThisMacHostSetAnswerView | undefined): string {
-  if (answer === undefined || !("failure" in answer)) return THIS_MAC_WORDS.TURN_ON_FAILED;
+function turnOnFailedWords(answer: ThisMacHostSetAnswerView): string {
+  if (!("failure" in answer)) return THIS_MAC_WORDS.TURN_ON_FAILED;
 
   if (answer.anotherAccount === true) return ANOTHER_ACCOUNTS_WORDS;
 
@@ -537,18 +537,20 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
 
   const thisMacOn = turningOn.isPending || thisMac?.enrolled === true;
 
+  const turnOnFailed = (words: string, cause: unknown) =>
+    showToast({
+      words,
+      tone: STATUS_TONE.DANGER,
+      failure: { surface: FAILURE_SURFACE.THIS_MAC_SET, cause },
+    });
+
   const turnThisMacOn = () => {
-    turningOn
-      .mutateAsync({ on: true })
-      .catch(() => undefined)
-      .then((answer) => {
-        if (answer !== undefined && !("failure" in answer)) return;
-        showToast({
-          words: turnOnFailedWords(answer),
-          tone: STATUS_TONE.DANGER,
-          failure: { surface: FAILURE_SURFACE.THIS_MAC_SET, cause: answer },
-        });
-      });
+    turningOn.mutateAsync({ on: true }).then(
+      (answer) => {
+        if ("failure" in answer) turnOnFailed(turnOnFailedWords(answer), answer);
+      },
+      (cause: unknown) => turnOnFailed(THIS_MAC_WORDS.TURN_ON_FAILED, cause),
+    );
   };
 
   const [deleteFolders, setDeleteFolders] = useState(true);
