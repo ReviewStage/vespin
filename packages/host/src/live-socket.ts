@@ -82,7 +82,7 @@ const OK = 200;
 
 const NO_ROWS = "[]";
 
-const readDelta = Schema.decodeUnknownOption(
+const readParts = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       queries: Schema.Record(
@@ -90,10 +90,12 @@ const readDelta = Schema.decodeUnknownOption(
         Schema.Struct({
           rows: Schema.optionalKey(Schema.String),
           gone: Schema.optionalKey(Schema.Array(Schema.String)),
-          sync: Schema.Struct({
-            past: Schema.optionalKey(Schema.String),
-            heldBack: Schema.optionalKey(Schema.Literal(true)),
-          }),
+          sync: Schema.optionalKey(
+            Schema.Struct({
+              past: Schema.optionalKey(Schema.String),
+              heldBack: Schema.optionalKey(Schema.Literal(true)),
+            }),
+          ),
         }),
       ),
     }),
@@ -243,11 +245,9 @@ function isLiveRead(
   );
 }
 
-function isHeldDelta({ searchParams }: URL): boolean {
+function isPushWokenRead(url: URL): boolean {
   return (
-    (searchParams.get(LIVE_POLL.SYNC) ?? "") !== "" &&
-    (searchParams.get(LIVE_POLL.PAGE) ?? LIVE_FIRST_PAGE) === LIVE_FIRST_PAGE &&
-    searchParams.get(LIVE_POLL.HOLD) !== LIVE_POLL.UNHELD
+    isHeldRead(url) && (url.searchParams.get(LIVE_POLL.PAGE) ?? LIVE_FIRST_PAGE) === LIVE_FIRST_PAGE
   );
 }
 
@@ -261,14 +261,16 @@ function unheldOf(url: URL): URL {
 function standsUnmoved({ status, body }: LiveSocketAnswer): boolean {
   return (
     status === OK &&
-    Option.exists(readDelta(body), ({ queries }) =>
-      Object.values(queries).every(
-        ({ rows = NO_ROWS, gone = [], sync }) =>
-          rows === NO_ROWS &&
-          gone.length === 0 &&
-          sync.past !== undefined &&
-          sync.heldBack === undefined,
-      ),
+    Option.exists(readParts(body), ({ queries }) =>
+      Object.values(queries).every(({ rows, gone = [], sync }) => {
+        if (gone.length > 0) return false;
+
+        if (sync === undefined) return rows === undefined;
+
+        return (
+          (rows ?? NO_ROWS) === NO_ROWS && sync.past !== undefined && sync.heldBack === undefined
+        );
+      }),
     )
   );
 }
@@ -646,7 +648,7 @@ export function liveSocketClient(
           : standing.socket.send({ text: JSON.stringify({ unwatch: slot }) }),
       ).pipe(Effect.andThen(Effect.sync(() => standing.watching.delete(slot))));
 
-    const askHeldDelta = (
+    const askPushWoken = (
       standing: StandingSocket,
       request: HttpClientRequest.HttpClientRequest,
       url: URL,
@@ -667,7 +669,7 @@ export function liveSocketClient(
         if (standing === undefined) return yield* http.execute(request);
 
         const asked = yield* Effect.result(
-          isHeldDelta(url) ? askHeldDelta(standing, request, url) : ask(standing, request, url),
+          isPushWokenRead(url) ? askPushWoken(standing, request, url) : ask(standing, request, url),
         );
 
         if (Result.isSuccess(asked) && asked.success.status !== UNAUTHORIZED) {
