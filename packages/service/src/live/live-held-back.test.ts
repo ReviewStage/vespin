@@ -606,6 +606,7 @@ const LANE_PERMITS = 6;
 
 const BURSTS: readonly {
   readonly of: string;
+  readonly pastLook?: true;
   readonly ask: (userId: string, past: string) => Effect.Effect<unknown, unknown, DatabaseServices>;
 }[] = [
   {
@@ -619,7 +620,8 @@ const BURSTS: readonly {
       ),
   },
   {
-    of: "delta reads answered whole",
+    of: "delta reads' whole answers",
+    pastLook: true,
     ask: (userId) =>
       liveDeltaParts(sidebarRead, { userId }, { sync: "", page: undefined, unheld: true }, "test"),
   },
@@ -640,7 +642,7 @@ const BURSTS: readonly {
 ];
 
 it.layer(getTestDB())("a burst of reads asked not to hold", (it) => {
-  for (const { of, ask: asks } of BURSTS) {
+  for (const { of, pastLook, ask: asks } of BURSTS) {
     it.effect(`reads the store for no more ${of} at once than the look lane admits`, () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -680,7 +682,7 @@ it.layer(getTestDB())("a burst of reads asked not to hold", (it) => {
               return asks(reader, past).pipe(
                 Effect.provideService(SqlClient.SqlClient, gated),
                 Effect.provideService(SyncTail, {
-                  fresh: Effect.as(gate, Option.none()),
+                  fresh: pastLook ? Effect.succeedNone : Effect.as(gate, Option.none()),
                   latest: Effect.succeedNone,
                 }),
                 Effect.provideService(LookLane, lane),
