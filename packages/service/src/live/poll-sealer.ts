@@ -41,7 +41,7 @@ const ROW_COLUMN = "_live_row";
 
 const QUOTED_OR_PARAMETER = /'(?:[^']|'')*'|"(?:[^"]|"")*"|\$(\d+)/gu;
 
-function numberedFrom(offset: number, sql: string): string {
+export function numberedFrom(offset: number, sql: string): string {
   return sql.replace(QUOTED_OR_PARAMETER, (found, parameter?: string) =>
     parameter === undefined ? found : `$${Number(parameter) + offset}`,
   );

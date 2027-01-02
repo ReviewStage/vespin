@@ -26,9 +26,21 @@ export const readConcurrency: Effect.Effect<number, never, SqlClient.SqlClient> 
     ),
 );
 
+const ReadsJoined = Context.Reference<boolean>("@repo/database/ReadsJoined", {
+  defaultValue: () => false,
+});
+
+export const joiningReads = Effect.provideService(ReadsJoined, true);
+
+export const readsAtOnce = (alone: number): Effect.Effect<number | "unbounded"> =>
+  Effect.map(ReadsJoined, (joined) => (joined ? "unbounded" : alone));
+
+export const makeDatabase: Effect.Effect<DatabaseClient, never, PgClient.PgClient> =
+  PgDrizzle.makeWithDefaults();
+
 export const databaseOverPgClient: Layer.Layer<Database, never, PgClient.PgClient> = Layer.effect(
   Database,
-  PgDrizzle.makeWithDefaults(),
+  makeDatabase,
 );
 
 export const queryBuilder = new QueryBuilder({ codecs: PgDrizzle.effectPgCodecs });

@@ -7,7 +7,7 @@ import { AWAITING_LINE_METADATA, literalsOrNullReadingUnknown } from "@repo/wire
 import { and, asc, count, eq, exists, isNotNull, isNull, lte, max, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, readsAtOnce, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
@@ -483,8 +483,12 @@ function reaches(userId: string, agentId: string): AgentQueueEffect<boolean> {
 
 export function agentQueueNow(agentId: string): AgentQueueEffect<AgentQueueRead> {
   return Effect.gen(function* () {
-    const [row] = yield* findQueueRow({ agentId });
-    const rows = yield* findMessages({ agentId });
+    const [[row], rows] = yield* Effect.all(
+      [findQueueRow({ agentId }), findMessages({ agentId })],
+      {
+        concurrency: yield* readsAtOnce(1),
+      },
+    );
 
     return {
       messages: rows.map(messageOf),
