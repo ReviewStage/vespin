@@ -259,3 +259,11 @@ test.each([
     expect(document.getElementById(described)?.textContent).toBe(noted ? note : undefined);
   },
 );
+
+test("a fallback chip names no effort until the models are read", () => {
+  openedOn("openai/gpt-6.3-astra", AGENT_PAYER.API_KEY, [], "openai/gpt-6-luna");
+
+  const label = document.body.querySelector("button")?.getAttribute("aria-label");
+
+  expect(label).toMatch(/luna$/iu);
+});

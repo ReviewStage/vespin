@@ -2,7 +2,7 @@ import { payingOf } from "@repo/features/agent-payer-model";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_RUNTIME, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
 import { choiceAtModel } from "@repo/features/model-effort";
-import type { CatalogModel } from "@repo/features/models-wire";
+import { type CatalogModel, NO_EFFORT } from "@repo/features/models-wire";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   CHIP_LOOK,
@@ -65,8 +65,8 @@ export function AgentModelChip({
     activeModel === undefined
       ? model.choice
       : (choiceAtModel(models ?? [], activeModel, model.choice) ?? {
-          ...model.choice,
           model: activeModel,
+          effort: NO_EFFORT,
         });
 
   const fallbackNote =
