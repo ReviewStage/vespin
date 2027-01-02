@@ -1569,11 +1569,11 @@ function drawnAhead(
   key: WindowKey,
   byId: ReadonlyMap<string, PooledMessage>,
   pending: Pending,
-  answered: AnsweredRows,
+  ahead: readonly AnsweredRows[],
   floor: number | undefined,
 ): readonly PooledMessage[] {
-  const landing = landingOver(stood.marks, key, [...byId.values()], answered);
   const over = new Map(byId);
+  let { marks } = stood;
 
   const refused = (id: string) => {
     const held = byId.get(id);
@@ -1581,18 +1581,34 @@ function drawnAhead(
     return held !== undefined && keepsRefused(stood, held);
   };
 
-  for (const id of landing.gone) if (!refused(id)) over.delete(id);
+  for (const answered of ahead) {
+    const landing = landingOver(marks, key, [...over.values()], answered);
 
-  for (const row of landing.rows) {
-    if (inThread(key, row) && !refused(row.id)) over.set(row.id, itemKept(row, byId.get(row.id)));
+    for (const id of landing.gone) if (!refused(id)) over.delete(id);
+
+    for (const row of landing.rows) {
+      if (inThread(key, row) && !refused(row.id)) over.set(row.id, itemKept(row, over.get(row.id)));
+    }
+
+    marks = marksRead(marks, key, landing.read);
   }
 
   const above = Math.max(
-    readDownTo(marksRead(stood.marks, key, landing.read), key) ?? Number.NEGATIVE_INFINITY,
+    readDownTo(marks, key) ?? Number.NEGATIVE_INFINITY,
     floor ?? Number.NEGATIVE_INFINITY,
   );
 
   return windowLaid(key, over, pending, above).shown;
+}
+
+function landedAfter(earlier: Landing | undefined, later: Landing): Landing {
+  if (earlier === undefined) return later;
+  const moved = new Set([...later.gone, ...later.rows.map((row) => row.id)]);
+
+  return {
+    rows: [...earlier.rows.filter((row) => !moved.has(row.id)), ...later.rows],
+    gone: [...earlier.gone.filter((id) => !moved.has(id)), ...later.gone],
+  };
 }
 
 function askedShown(
@@ -2431,6 +2447,7 @@ export function messagesPool(
     ) =>
       Effect.gen(function* () {
         const held = yield* standing;
+        const drawing = yield* Effect.scope;
         yield* holding(key);
         const first = firstDrawn(shows);
 
@@ -2460,8 +2477,9 @@ export function messagesPool(
         let queried = true;
         let painted = key.kind === THREAD_KEY.CHAT;
         let accepted = false;
-        let ahead: AnsweredRows | undefined;
+        let ahead: readonly AnsweredRows[] = [];
         let landing: Landing | undefined;
+        let landedAhead: Landing | undefined;
         let drewPainted = painted;
 
         const draw = () => {
@@ -2507,7 +2525,7 @@ export function messagesPool(
             if (shows || (accepted && !loading)) painted = false;
           }
 
-          const over = painted ? ahead : undefined;
+          const over = painted && ahead.length > 0 ? ahead : undefined;
 
           const shown =
             over === undefined
@@ -2551,22 +2569,29 @@ export function messagesPool(
           else draw();
         };
 
-        const confirmed = (answer?: Landing) =>
+        const acceptedOnce = (waited: readonly AnsweredRows[]) =>
           Effect.gen(function* () {
-            landing = answer;
-            lay();
             yield* held.rows.accepted;
 
-            if (!painted) return;
+            if (!painted || ahead !== waited) return;
             accepted = true;
             lay();
+          });
+
+        const confirmed = (answer?: Landing) =>
+          Effect.gen(function* () {
+            if (painted && answer !== undefined) landedAhead = landedAfter(landedAhead, answer);
+            landing = answer === undefined ? undefined : landedAhead;
+            lay();
+
+            if (painted) yield* Effect.forkIn(acceptedOnce(ahead), drawing);
           });
 
         const heardAhead = (rows: MessagesRows, said: SyncStanding | undefined) => {
           if (!painted) return;
           landing = undefined;
           accepted = false;
-          ahead = answeredRows(key, rows, said);
+          ahead = [...ahead, answeredRows(key, rows, said)];
           draw();
         };
 
@@ -2615,7 +2640,7 @@ export function messagesPool(
         yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
         read = true;
 
-        if (ahead === undefined) lay();
+        if (ahead.length === 0) lay();
         else draw();
         yield* drawnWidening(held, key, window, first, grows, at);
         yield* Deferred.await(moved);
