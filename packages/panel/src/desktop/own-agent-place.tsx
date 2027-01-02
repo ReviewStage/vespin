@@ -7,11 +7,8 @@ import type { MentionDoors } from "../tasks/mention-chip.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";
 import type { SkillSource } from "../tasks/skill-picker.js";
-import {
-  TaskMentions,
-  type TaskMentionsValue,
-  useTasklessMentions,
-} from "../tasks/task-mentions.js";
+import { TaskMentions, useTasklessMentions } from "../tasks/task-mentions.js";
+import type { TaskMentionsValue } from "../tasks/task-mentions-context.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 

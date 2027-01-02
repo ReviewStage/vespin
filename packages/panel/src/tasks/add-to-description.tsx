@@ -32,7 +32,7 @@ import { keepPictureRead } from "../picture-query.js";
 import { useWorkingToast } from "../toast.js";
 import { pressWrite, type UndoWrite } from "../undo-stack.js";
 import type { ViewerAction } from "./attachment-viewer.js";
-import { useTaskMentions } from "./task-mentions.js";
+import { useTaskMentions } from "./task-mentions-context.js";
 
 const ADD_LABEL = "Add to description";
 

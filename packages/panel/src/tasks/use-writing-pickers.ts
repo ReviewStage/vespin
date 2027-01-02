@@ -15,7 +15,7 @@ import {
   type SkillSource,
   useSkillPicker,
 } from "./skill-picker.js";
-import type { TaskMentionsValue } from "./task-mentions.js";
+import type { TaskMentionsValue } from "./task-mentions-context.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useNumberedTaskIdOf } from "./use-link-standing.js";
 

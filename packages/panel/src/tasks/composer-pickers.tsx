@@ -10,7 +10,7 @@ import { MentionNodeChip } from "./mention-chip.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
 import { MentionedServers } from "./server-card.js";
 import type { ComposerCommands, SkillSource } from "./skill-picker.js";
-import { useTaskMentions } from "./task-mentions.js";
+import { useTaskMentions } from "./task-mentions-context.js";
 import { DICTATION_PHASE, type DictationControl, useDictation } from "./use-dictation.js";
 import { useWritingPickers, type WritingServers } from "./use-writing-pickers.js";
 
