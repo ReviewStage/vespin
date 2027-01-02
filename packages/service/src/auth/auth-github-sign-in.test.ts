@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { betterAuth } from "better-auth";
-import { memoryAdapter } from "better-auth/adapters/memory";
+import { type MemoryDB, memoryAdapter } from "better-auth/adapters/memory";
 import { Schema } from "effect";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import type { WireValue } from "../core.js";
@@ -17,6 +17,7 @@ const NOW = new Date("2026-10-09T12:00:00.000Z");
 const decodeStarted = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
 
 const GITHUB_TOKEN = "ghu_app-token";
+const ID_TOKEN = "header.claims.signature";
 
 function json(body: WireValue): Response {
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -26,7 +27,12 @@ async function fakeGitHub(input: string | URL | Request): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input);
 
   if (url.href === "https://github.com/login/oauth/access_token") {
-    return json({ token_type: "bearer", access_token: GITHUB_TOKEN, scope: "" });
+    return json({
+      token_type: "bearer",
+      access_token: GITHUB_TOKEN,
+      id_token: ID_TOKEN,
+      scope: "",
+    });
   }
 
   if (url.href === "https://api.github.com/user") {
@@ -40,11 +46,13 @@ async function fakeGitHub(input: string | URL | Request): Promise<Response> {
   throw new Error(`this test reaches no network: ${url.href}`);
 }
 
-function authService() {
+const emptyStore = (): MemoryDB => ({ user: [], session: [], account: [], verification: [] });
+
+function authService(store = emptyStore()) {
   return betterAuth({
     baseURL: BASE_URL,
     secret: "fixture-session-secret-of-enough-length",
-    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    database: memoryAdapter(store),
     databaseHooks: authDatabaseHooks,
     account: ACCOUNT_TOKEN_STORAGE,
     disabledPaths: [...DISABLED_AUTH_PATHS],
@@ -117,5 +125,19 @@ test("the auth service hands no browser the GitHub token: the token endpoints ar
 
     assert.equal(response.status, 404, path);
     assert.equal((await response.text()).includes(GITHUB_TOKEN), false);
+  }
+});
+
+test("neither a first sign-in nor a later one stores the provider's id_token", async () => {
+  const store = emptyStore();
+  const auth = authService(store);
+
+  for (const time of ["first", "later"]) {
+    await signIn(auth);
+    assert.deepEqual(
+      store["account"]?.map((account) => account["idToken"]),
+      [null],
+      time,
+    );
   }
 });
