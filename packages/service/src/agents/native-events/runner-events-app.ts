@@ -250,7 +250,7 @@ interface Posting {
   readonly agentId: string;
   readonly workspaceId: string;
   readonly model: string;
-  readonly onFallback: boolean;
+  readonly chosenModel: string;
   readonly harness: PostingHarness;
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
@@ -635,7 +635,12 @@ function landWrite(
       return fallbackModel === undefined
         ? Effect.void
         : Effect.flatMap(memberDb(target.userId), (db) =>
-            recordAgentFallback({ db, agentId: applying.agentId, fallbackModel }),
+            recordAgentFallback({
+              db,
+              agentId: applying.agentId,
+              model: applying.chosenModel,
+              fallbackModel,
+            }),
           );
     }
 
@@ -924,7 +929,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 }
 
 function fallbackOf(applying: Applying, listed: readonly string[] | undefined) {
-  if (applying.onFallback) return Effect.succeed(null);
+  if (applying.model !== applying.chosenModel) return Effect.succeed(null);
 
   return fallbackAfterExclusion(
     {
@@ -1470,7 +1475,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     agentId: agent.value.id,
     workspaceId: agent.value.organizationId,
     model: running.model,
-    onFallback: running.model !== agent.value.model,
+    chosenModel: agent.value.model,
     harness,
     reasoningEffort: running.effort,
     writer,

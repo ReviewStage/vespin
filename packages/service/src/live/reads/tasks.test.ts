@@ -1527,14 +1527,29 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
               .map((row) => listedAgentOf(row, false, undefined).modelFallback),
           );
 
-        yield* recordAgentFallback({ db, agentId: manager.id, fallbackModel: activeModel });
-        yield* recordAgentFallback({ db, agentId: coder.id, fallbackModel: activeModel });
+        yield* recordAgentFallback({
+          db,
+          agentId: manager.id,
+          model: manager.model,
+          fallbackModel: activeModel,
+        });
+        yield* recordAgentFallback({
+          db,
+          agentId: coder.id,
+          model: coder.model,
+          fallbackModel: activeModel,
+        });
         assert.deepEqual(yield* seenOf(manager.id), [
           { activeModel, reason: MODEL_FALLBACK_REASON.MODEL_NOT_IN_PLAN },
         ]);
         assert.deepEqual(yield* seenOf(coder.id), [undefined]);
 
-        yield* recordAgentFallback({ db, agentId: manager.id, fallbackModel: null });
+        yield* recordAgentFallback({
+          db,
+          agentId: manager.id,
+          model: manager.model,
+          fallbackModel: null,
+        });
         assert.deepEqual(yield* seenOf(manager.id), [undefined]);
       }),
   );

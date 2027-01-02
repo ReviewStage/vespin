@@ -252,11 +252,13 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         yield* recordAgentFallback({
           db: yield* memberDb(starter),
           agentId: agent.id,
+          model: agent.model,
           fallbackModel: "openai/gpt-5.4",
         });
         yield* recordAgentFallback({
           db: yield* memberDb(stranger),
           agentId: agent.id,
+          model: agent.model,
           fallbackModel: null,
         });
 
@@ -267,6 +269,13 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
           );
 
         assert.equal(yield* fallbackOn(agent.model), "openai/gpt-5.4");
+        assert.equal(yield* fallbackOn("openai/gpt-5.5"), null);
+        yield* recordAgentFallback({
+          db: yield* memberDb(starter),
+          agentId: agent.id,
+          model: agent.model,
+          fallbackModel: "openai/gpt-5.4",
+        });
         assert.equal(yield* fallbackOn("openai/gpt-5.5"), null);
         assert.equal(
           Option.getOrUndefined(yield* readAgent(starter, agent.id))?.model,

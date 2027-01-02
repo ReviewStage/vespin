@@ -843,12 +843,17 @@ const updateAgentFallback = SqlSchema.void({
   Request: Schema.Struct({
     db: MemberDatabaseSchema,
     agentId: Schema.String,
+    model: Schema.String,
     fallbackModel: Schema.NullOr(Schema.String),
   }),
-  execute: ({ db, agentId, fallbackModel }) =>
+  execute: ({ db, agentId, model, fallbackModel }) =>
     db.updateAgents(
       { fallbackModel },
-      and(ownedAgent(agentId), sql`${agentTable.fallbackModel} is distinct from ${fallbackModel}`),
+      and(
+        ownedAgent(agentId),
+        eq(agentTable.model, model),
+        sql`${agentTable.fallbackModel} is distinct from ${fallbackModel}`,
+      ),
     ),
 });
 
@@ -3446,6 +3451,7 @@ function choiceColumns({ model, effort, contextWindow = CONTEXT_WINDOW.LONG }: M
 export function recordAgentFallback(input: {
   readonly db: MemberDatabase;
   readonly agentId: string;
+  readonly model: string;
   readonly fallbackModel: string | null;
 }): AgentStoreEffect<void> {
   return updateAgentFallback(input);

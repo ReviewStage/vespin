@@ -115,14 +115,7 @@ export const onTurnModel = /* @__PURE__ */ Effect.fnUntraced(function* (agent: A
   return onFallbackModel({ ...agent, fallbackModel });
 });
 
-export const turnModelRecorded = (agent: Agent) =>
-  agent.kind === AGENT_KIND.MANAGER
-    ? Effect.flatMap(memberDb(agent.userId), (db) =>
-        recordAgentFallback({ db, agentId: agent.id, fallbackModel: agent.fallbackModel ?? null }),
-      )
-    : Effect.void;
-
-export const agentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+const chosenAgentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   ctx: RunnerContext,
   conversationId: string,
 ) {
@@ -130,11 +123,30 @@ export const agentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(agent)) return yield* new LaunchRefused({ reason: "no agent" });
 
-  return yield* onTurnModel(agent.value);
+  return agent.value;
 });
 
-export const agentForTurn = (ctx: RunnerContext, conversationId: string) =>
-  Effect.tap(agentOf(ctx, conversationId), turnModelRecorded);
+export const agentOf = (ctx: RunnerContext, conversationId: string) =>
+  Effect.flatMap(chosenAgentOf(ctx, conversationId), onTurnModel);
+
+export const agentForTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
+  ctx: RunnerContext,
+  conversationId: string,
+) {
+  const chosen = yield* chosenAgentOf(ctx, conversationId);
+  const agent = yield* onTurnModel(chosen);
+
+  if (agent.kind === AGENT_KIND.MANAGER) {
+    yield* recordAgentFallback({
+      db: yield* memberDb(ctx.userId),
+      agentId: agent.id,
+      model: chosen.model,
+      fallbackModel: agent.fallbackModel ?? null,
+    });
+  }
+
+  return agent;
+});
 
 export const ownsPlace = (ctx: RunnerContext, found: FoundPlace) =>
   found.agentId === undefined
