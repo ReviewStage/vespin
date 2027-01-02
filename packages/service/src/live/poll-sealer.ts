@@ -29,7 +29,7 @@ export interface LiveSealer {
 const PRESENT_COLUMN = "_live_present";
 
 export function rowsSql(statement: LiveStatement): string {
-  return `select case when row_number() over () = 1 then ${SNAPSHOT} end as "${SNAPSHOT_COLUMN}", live_rows.* from (select 1) as live_seal left join (select true as "${PRESENT_COLUMN}", live_statement.* from (${statement.sql}\n) as live_statement) as live_rows on true`;
+  return `with live_rows as materialized (select true as "${PRESENT_COLUMN}", live_statement.* from (${statement.sql}\n) as live_statement) select case when row_number() over () = 1 then ${SNAPSHOT} end as "${SNAPSHOT_COLUMN}", live_rows.* from (select 1) as live_seal left join live_rows on true`;
 }
 
 export function sealedAt<Read extends object>(now: number, read: Read) {
