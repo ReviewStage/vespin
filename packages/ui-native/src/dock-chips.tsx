@@ -1,4 +1,4 @@
-import { Button, HStack, Image, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityHint,
@@ -9,22 +9,20 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
-  hidden,
   lineLimit,
   padding,
   resizable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { NEW_ITEMS_TOWARD } from "@repo/brand/new-below";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect } from "react";
 import { useScaledSize } from "./accessibility.js";
-import { type DockAsk, useDockAsk, useDockLatest } from "./dock-latest.js";
+import { type DockAsk, useDockAsk, useDockLatest, useTellRowStands } from "./dock-latest.js";
+import { latestSeats } from "./dock-latest-model.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { BAR_MARGIN, DECK_BAR_MARGIN, DockedRow } from "./glass-bar.js";
-import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
-import { BUZZ, buzz } from "./haptics.js";
-import { NewItemsPill } from "./new-above.js";
+import { type Glyph, glyphImage, type MarkLook } from "./glyph.js";
+import { JumpToLatest } from "./jump-to-latest.js";
 import { FOLD_HEARD } from "./row-look.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
@@ -37,13 +35,9 @@ const FILE_ADDRESS = "file://";
 
 const ROW_GAP = SPACE.S2;
 
-const JUMP_TO_LATEST = "Jump to latest";
-
 const ASK_HINT = "Scrolls to the open ask";
 
 const ASK_CHIP_ID = "dock-ask";
-
-const LINE_OF_WORDS = " ";
 
 export type DockChip = {
   readonly id: string;
@@ -161,30 +155,6 @@ function AskCapsule({ ask }: { readonly ask: DockAsk }) {
   );
 }
 
-function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
-  const colors = useColors();
-  const glyph = useScaledSize(MARK_SIZE.GLYPH);
-
-  return (
-    <Button
-      onPress={() => {
-        buzz(BUZZ.LIGHT);
-        onPress();
-      }}
-      modifiers={[buttonStyle("glass"), tint(colors.TEXT), accessibilityLabel(JUMP_TO_LATEST)]}
-    >
-      <ZStack>
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), hidden(), accessibilityHidden()]}
-        >
-          {LINE_OF_WORDS}
-        </Text>
-        <Image {...glyphImage(GLYPH.JUMP_DOWN)} size={glyph} />
-      </ZStack>
-    </Button>
-  );
-}
-
 export function DockChips({
   chips,
   opened,
@@ -199,15 +169,21 @@ export function DockChips({
   const ask = useDockAsk();
   const capsuled = chips.length > 0 || ask !== undefined;
 
-  if (!capsuled && opened === undefined && latest === undefined) return null;
+  const tellRowStands = useTellRowStands();
 
-  const landed = latest !== undefined && latest.count > 0 ? latest : undefined;
-  const atEnd = landed === undefined ? latest : undefined;
-  const trailing = atEnd === undefined ? margin : ROW_GAP;
+  useLayoutEffect(() => {
+    if (!capsuled) return;
+    tellRowStands?.(true);
 
-  const capsules = !capsuled ? (
-    <Spacer />
-  ) : (
+    return () => tellRowStands?.(false);
+  }, [tellRowStands, capsuled]);
+
+  if (!capsuled && opened === undefined) return null;
+
+  const { inRow } = latestSeats(latest, capsuled);
+  const trailing = inRow === undefined ? margin : ROW_GAP;
+
+  const capsules = (
     <FadingScroll inset={{ leading: margin, trailing }}>
       <HStack
         spacing={ROW_GAP}
@@ -226,23 +202,12 @@ export function DockChips({
 
   return (
     <VStack spacing={ROW_GAP}>
-      {landed === undefined ? null : (
-        <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM })]}>
-          <Spacer />
-          <NewItemsPill
-            toward={NEW_ITEMS_TOWARD.DOWN}
-            count={landed.count}
-            onShow={landed.onPress}
-          />
-          <Spacer />
-        </HStack>
-      )}
-      {!capsuled && atEnd === undefined ? null : (
+      {!capsuled ? null : (
         <HStack spacing={0}>
           {capsules}
-          {atEnd === undefined ? null : (
+          {inRow === undefined ? null : (
             <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM, trailing: margin })]}>
-              <JumpToLatest onPress={atEnd.onPress} />
+              <JumpToLatest onPress={inRow.onPress} />
             </HStack>
           )}
         </HStack>
@@ -255,12 +220,9 @@ export function DockChips({
 }
 
 export function useDockAbove(above: ReactNode | undefined): ReactNode | undefined {
-  const latest = useDockLatest();
   const ask = useDockAsk();
 
-  return (
-    above ?? (latest === undefined && ask === undefined ? undefined : <DockChips chips={[]} />)
-  );
+  return above ?? (ask === undefined ? undefined : <DockChips chips={[]} />);
 }
 
 export function LatestFoot() {

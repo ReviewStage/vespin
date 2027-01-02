@@ -38,6 +38,7 @@ import {
   useDockSeat,
 } from "./dock-guest-room.js";
 import { DockLatestProvider } from "./dock-latest.js";
+import { DockLatestAfloat } from "./dock-latest-afloat.js";
 import { DOCK_SPRING } from "./dock-spring.js";
 import { type MeasuredDockRoom, resolvedDockRoom } from "./glass-dock-model.js";
 import { HostedRoomInset } from "./hosted-views.js";
@@ -383,6 +384,7 @@ export function GlassDock({ children, bar }: DockProps) {
     undefined,
   );
 
+  const column = useDockColumn();
   const guest = useDockGuest();
   const seated = guest?.seated === true;
   const barRoom = resolvedDockRoom(KEPT_ROOMS, measuredRoom, kind, hasBar);
@@ -419,6 +421,9 @@ export function GlassDock({ children, bar }: DockProps) {
           <View style={styles.docked} collapsable={false}>
             <DockInset value={inset}>
               <DockBarMeasure value={setBarHeight}>
+                {hasBar ? (
+                  <DockLatestAfloat column={column} margin={BAR_MARGIN} gap={ABOVE_GAP} />
+                ) : null}
                 <DockGuestRoom room={overRoom} />
                 <DockColumn bar={bar} onRoom={measure} />
                 <DockGuestRoom room={seatRoom} />
