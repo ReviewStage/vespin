@@ -348,10 +348,12 @@ function UsageSkeleton(): React.JSX.Element {
 
 export function UsagePopover({
   anchor,
+  anchorToggles,
   open,
   onOpenChange,
 }: {
   anchor: RefObject<HTMLElement | null>;
+  anchorToggles?: boolean | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }): React.JSX.Element {
@@ -367,6 +369,7 @@ export function UsagePopover({
     <PopoverCard
       title={USAGE_WORDS.TITLE}
       anchor={anchor}
+      anchorToggles={anchorToggles}
       open={open}
       onOpenChange={onOpenChange}
       actions={

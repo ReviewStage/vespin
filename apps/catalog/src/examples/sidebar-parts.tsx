@@ -7,11 +7,13 @@ import {
   IconButton,
   NAV_CURRENT,
   NavItem,
+  PROGRESS_TONE,
   ProductMark,
   SearchIcon,
   SidebarAccountRow,
   SidebarFoot,
   SidebarIdentity,
+  SidebarMeters,
   SidebarPlaces,
   SidebarRule,
 } from "@repo/ui";
@@ -49,6 +51,33 @@ function SidebarParts(): React.JSX.Element {
       <CatalogSection id="sidebar-foot" title="Foot">
         <div className="catalog-narrow">
           <SidebarFoot>
+            <SidebarMeters
+              label="Usage"
+              expanded={false}
+              onClick={() => undefined}
+              lines={[
+                {
+                  key: "plan",
+                  mark: <ProductMark fill small />,
+                  meters: [
+                    {
+                      key: "5h",
+                      percent: 38,
+                      tone: PROGRESS_TONE.WORKING,
+                      words: "38%",
+                      unit: "5h",
+                    },
+                    {
+                      key: "wk",
+                      percent: 100,
+                      tone: PROGRESS_TONE.ATTENTION,
+                      words: "100%",
+                      unit: "wk",
+                    },
+                  ],
+                },
+              ]}
+            />
             <SidebarAccountRow>
               <NavItem icon={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.ACCOUNT} decorative />}>
                 Ada Lovelace

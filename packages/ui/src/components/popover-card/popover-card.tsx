@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { useRef } from "react";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
+import { pressOnButton } from "../popover-icon-button/press-on-button.js";
 import { PopoverCardHead } from "../popover-panel/popover-panel.js";
 
 const CARD =
@@ -10,6 +11,7 @@ export function PopoverCard({
   title,
   actions,
   anchor,
+  anchorToggles = false,
   open,
   onOpenChange,
   children,
@@ -17,6 +19,7 @@ export function PopoverCard({
   title: string;
   actions?: ReactNode | undefined;
   anchor: RefObject<HTMLElement | null>;
+  anchorToggles?: boolean | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
@@ -24,7 +27,13 @@ export function PopoverCard({
   const card = useRef<HTMLDivElement>(null);
 
   return (
-    <Popover open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (anchorToggles && !next && pressOnButton(details, anchor.current)) return;
+        onOpenChange(next);
+      }}
+    >
       <PopoverContent
         anchor={anchor}
         side="top"
