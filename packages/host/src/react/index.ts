@@ -50,7 +50,11 @@ export {
 
 export { hostsQuery } from "./hosts.js";
 
-export { inboxFoundQuery } from "./inbox-found.js";
+export {
+  type InboxServiceSearchRead,
+  inboxFoundQuery,
+  useInboxServiceSearch,
+} from "./inbox-found.js";
 
 export { inboxItemsQuery, useInboxItemsRetry } from "./inbox-items.js";
 
