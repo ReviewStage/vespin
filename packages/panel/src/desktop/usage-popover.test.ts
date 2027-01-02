@@ -9,13 +9,15 @@ import {
 } from "@repo/features/provider-key-wire";
 import { USAGE_DISPLAY_MODE } from "@repo/features/usage-display";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement, type RefObject } from "react";
+import { UPDATE_STATUS } from "@repo/settings/update";
+import { act, createElement, type ReactElement, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type AnyAct, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
+import { SidebarFoot } from "./sidebar-foot.js";
 import { UsagePopover } from "./usage-popover.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
@@ -61,7 +63,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function openPopover(): Promise<readonly AnyAct[]> {
+async function draw(element: ReactElement): Promise<readonly AnyAct[]> {
   const sent: AnyAct[] = [];
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
@@ -80,24 +82,23 @@ async function openPopover(): Promise<readonly AnyAct[]> {
     },
   );
 
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await redraw(element);
+
+  return sent;
+}
+
+async function redraw(element: ReactElement): Promise<void> {
+  act(() => root?.render(withQueryClient(inShownWorkspace(element))));
+  await settle();
+}
+
+function openPopover(): Promise<readonly AnyAct[]> {
   const anchor: RefObject<HTMLElement | null> = {
     current: document.body.appendChild(document.createElement("button")),
   };
 
-  const made = createRoot(document.body.appendChild(document.createElement("div")));
-  root = made;
-  act(() =>
-    made.render(
-      withQueryClient(
-        inShownWorkspace(
-          createElement(UsagePopover, { anchor, open: true, onOpenChange: () => undefined }),
-        ),
-      ),
-    ),
-  );
-  await settle();
-
-  return sent;
+  return draw(createElement(UsagePopover, { anchor, open: true, onOpenChange: () => undefined }));
 }
 
 const button = (label: string) =>
@@ -208,4 +209,52 @@ test("one refresh reads every connected plan", async () => {
     { subscriptionId: "claude", workspaceId: SHOWN_WORKSPACE },
     { subscriptionId: "chatgpt", workspaceId: SHOWN_WORKSPACE },
   ]);
+});
+
+test("Usage opened from the account menu stays closed when the sidebar hides and returns", async () => {
+  const foot = (shown: boolean) =>
+    createElement(SidebarFoot, {
+      account: signedInAs(ACCOUNT).account,
+      updates: {
+        update: {
+          status: UPDATE_STATUS.IDLE,
+          currentVersion: "1.0.0",
+          installSupported: true,
+          upToDate: false,
+        },
+        build: { packaged: false },
+        onCheck: async () => undefined,
+        onInstall: () => undefined,
+        onMoveToApplications: () => undefined,
+        onOpenLatest: () => undefined,
+      },
+      shown,
+      settingsOpen: false,
+      callDocked: false,
+      workspaceId: SHOWN_WORKSPACE,
+      onSettings: undefined,
+      onSettingsPreload: () => undefined,
+      onSignOut: async () => undefined,
+    });
+
+  const popover = () => document.querySelector('[role=dialog][aria-label="Usage"]');
+  await draw(foot(true));
+  act(() => document.querySelector<HTMLElement>("button[aria-haspopup=menu]")?.click());
+
+  const usage = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+      (each) => each.textContent === "Usage",
+    );
+
+    if (found === undefined) throw new Error("No Usage in the account menu");
+
+    return found;
+  });
+
+  act(() => usage.click());
+  await vi.waitFor(() => expect(popover()).not.toBeNull());
+
+  await redraw(foot(false));
+  await redraw(foot(true));
+  await vi.waitFor(() => expect(popover()).toBeNull());
 });

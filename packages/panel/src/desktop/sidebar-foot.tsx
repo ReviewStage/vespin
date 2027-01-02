@@ -310,6 +310,9 @@ function AccountMenu({
   const { drawn, close, trigger } = useMenu(shown);
   const row = useRef<HTMLButtonElement>(null);
   const [usageOpen, setUsageOpen] = useState(false);
+
+  if (usageOpen && !shown) setUsageOpen(false);
+
   const groups = useAccountMenuGroups(account, () => setUsageOpen(true), onSignOut);
 
   return (
@@ -335,9 +338,7 @@ function AccountMenu({
           onClose={close}
         />
       )}
-      {signedIn ? (
-        <UsagePopover anchor={row} open={shown && usageOpen} onOpenChange={setUsageOpen} />
-      ) : null}
+      {signedIn ? <UsagePopover anchor={row} open={usageOpen} onOpenChange={setUsageOpen} /> : null}
     </>
   );
 }
