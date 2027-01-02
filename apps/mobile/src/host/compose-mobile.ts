@@ -22,17 +22,14 @@ import {
   type WatchServiceCalls,
 } from "@repo/host";
 import {
-  ACT_PORT_CROSSING,
-  type ActPortDependencies,
+  type ActRouterDependencies,
   type AgentProceduresDependencies,
-  createActPortHandler,
+  createActPortRouter,
+  createInProcessActLink,
   feedbackProcedures,
-  inProcessChannel,
   type PlatformActProcedures,
   refusedPlatformProcedures,
-  sameProcessLink,
   shellReadProcedures,
-  WindowPushes,
 } from "@repo/host/act-port";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
 import { type AppInboxItems, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
@@ -271,7 +268,7 @@ function portDependencies(
   notices: AgentProceduresDependencies["notices"],
   reporter: string,
   device: DeviceSeams,
-): ActPortDependencies {
+): ActRouterDependencies {
   const host = operator.host;
   const { openExternal } = device;
 
@@ -284,7 +281,6 @@ function portDependencies(
     },
     acts: operator.acts,
     agents: { notices },
-    pushes: new WindowPushes(),
     settings: {
       host,
       acts: operator.acts,
@@ -317,38 +313,30 @@ const platformProcedures = (
 });
 
 const servedActPort = (
-  dependencies: ActPortDependencies,
+  dependencies: ActRouterDependencies,
   shells: Pick<OperatorClient["host"], "terminalList" | "terminalResume">,
   services: Context.Context<never>,
   http: HttpClient.HttpClient,
   watchActs: WatchActs = (link) => link,
 ) =>
   Effect.acquireRelease(
-    Effect.sync(() => {
-      const channel = inProcessChannel();
-      createActPortHandler(
-        dependencies,
-        platformProcedures(http, shells),
-        ACT_PORT_CROSSING.SAME_PROCESS,
-      ).upgrade(channel.port2, {
-        context: () => ({
+    Effect.sync(() => new AbortController()),
+    (closing) => Effect.sync(() => closing.abort()),
+  ).pipe(
+    Effect.map((closing) => {
+      const link = createInProcessActLink<MobileSender>(
+        createActPortRouter(dependencies, platformProcedures(http, shells)),
+        () => ({
           actor: { sender: APP_SCREENS, panel: true },
           trusted: true,
           "effect/context": services,
         }),
-      });
-      channel.port2.start();
-      const link = watchActs(sameProcessLink(channel.port1));
-      channel.port1.start();
+        closing.signal,
+      );
 
-      return { channel, acts: createORPCClient<ActPortClient>(link) };
+      return createORPCClient<ActPortClient>(watchActs(link));
     }),
-    ({ channel }) =>
-      Effect.sync(() => {
-        channel.port1.close();
-        channel.port2.close();
-      }),
-  ).pipe(Effect.map(({ acts }) => acts));
+  );
 
 const stagedFixture = (
   fixtureHost: typeof FixtureHost,
