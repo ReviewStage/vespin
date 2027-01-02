@@ -15,7 +15,12 @@ import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { filesWords } from "@repo/features/changed-files";
 import { markersAsNames } from "@repo/features/file-marker";
 import { githubLoginName } from "@repo/features/github-login";
-import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
+import {
+  agentGlyphState,
+  agentStateWords,
+  GLYPH_STATE,
+  type GlyphState,
+} from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
 import { pullRequestAddressOf, samePullRequest } from "@repo/features/link-grammar";
 import {
@@ -87,13 +92,21 @@ const PREVIEW_MESSAGES = 3;
 
 const STAMP_PART = " · ";
 
-export interface PreviewMessage {
-  readonly id: string;
-  readonly writer: string;
-  readonly agent: boolean;
+interface PersonMark {
+  readonly id?: string | undefined;
+  readonly name: string;
   readonly picture?: string | undefined;
+}
+
+interface AgentMark {
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFace | undefined;
+}
+
+export interface PreviewMessage {
+  readonly id: string;
+  readonly writer: PersonMark;
+  readonly agent?: AgentMark | undefined;
   readonly at: number;
   readonly words: string;
 }
@@ -101,10 +114,12 @@ export interface PreviewMessage {
 export function previewMessages(
   messages: readonly InboxThreadMessage[],
   pictureOf: (userId: string | undefined) => string | undefined = () => undefined,
-  harness?: ModelProvider | undefined,
+  agent: AgentMark = {},
 ): readonly PreviewMessage[] {
   return messages
     .flatMap((message) => {
+      const { writer } = message;
+
       const words = [message.stamp?.words, plainWords(markersAsNames(message.words))]
         .filter((part) => part !== undefined && part !== "")
         .join(STAMP_PART);
@@ -114,10 +129,12 @@ export function previewMessages(
       return [
         {
           id: message.id,
-          writer: message.writer.name,
-          agent: message.writer.agent,
-          picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
-          harness: message.writer.agent ? harness : undefined,
+          writer: {
+            id: writer.userId,
+            name: writer.name,
+            picture: writer.slackPicture ?? pictureOf(writer.userId),
+          },
+          agent: writer.agent ? agent : undefined,
           at: message.at,
           words,
         },
@@ -221,10 +238,9 @@ const MANAGER_WORDS = {
 
 type PreviewTask = { readonly name: string; readonly status?: TaskStatus | undefined };
 
-export type PreviewAgent = {
+export type PreviewAgent = AgentMark & {
   readonly id: string;
   readonly name: string;
-  readonly harness?: ModelProvider | undefined;
   readonly status: AgentStatus;
   readonly held?: string | undefined;
 };
@@ -244,10 +260,8 @@ type TaskPreviewFacts = {
   readonly agents: readonly PreviewAgent[];
 };
 
-type AgentPreviewFacts = {
+type AgentPreviewFacts = AgentMark & {
   readonly name: string;
-  readonly harness?: ModelProvider | undefined;
-  readonly face?: ManagerFace | undefined;
   readonly status: AgentStatus;
   readonly held?: string | undefined;
   readonly task?: PreviewTask | undefined;
@@ -268,9 +282,7 @@ type ManagerPreviewFacts = {
   readonly runStartedAt?: number | undefined;
   readonly movedAt: number;
   readonly model?: string | undefined;
-  readonly startedBy?:
-    | { readonly name: string; readonly you: boolean; readonly at: number }
-    | undefined;
+  readonly startedBy?: (PersonMark & { readonly you: boolean; readonly at: number }) | undefined;
   readonly counts: readonly ManagerCardCount[];
 };
 
@@ -634,6 +646,10 @@ function headGlyph(glyph: Glyph, ink: string): PreviewNode {
   };
 }
 
+function statusHead(status: TaskStatus, look: PreviewLook): PreviewNode {
+  return headGlyph(STATUS_MARK_SYMBOL[status], look.tone(TASK_STATUS_TONE[status]));
+}
+
 function statusMark(status: TaskStatus, look: PreviewLook): PreviewNode {
   return detailGlyph(STATUS_MARK_SYMBOL[status], look.tone(TASK_STATUS_TONE[status]), look);
 }
@@ -722,7 +738,7 @@ function hoverRow(
   },
   look: PreviewLook,
 ): PreviewNode {
-  const detail = (options.look ?? HOVER_ROW_LOOK.LINE) === HOVER_ROW_LOOK.DETAIL;
+  const detail = (options.look ?? HOVER_ROW_LOOK.DETAIL) === HOVER_ROW_LOOK.DETAIL;
 
   return row(GLYPH_GAP.REGULAR, [
     options.glyph,
@@ -807,12 +823,7 @@ function branchChip(name: string, look: PreviewLook): PreviewNode {
   };
 }
 
-function agentTile(
-  harness: ModelProvider | undefined,
-  size: number,
-  look: PreviewLook,
-  face?: ManagerFace | undefined,
-): PreviewNode {
+function agentTile({ harness, face }: AgentMark, size: number, look: PreviewLook): PreviewNode {
   const glyph = face === undefined ? undefined : managerFaceGlyph(face);
 
   if (face !== undefined && glyph !== undefined)
@@ -852,8 +863,7 @@ function agentTile(
 }
 
 function face(
-  name: string,
-  picture: string | undefined,
+  { name, id = name, picture }: PersonMark,
   size: number,
   look: PreviewLook,
   corner: number = size / 2,
@@ -864,7 +874,7 @@ function face(
     kind: PREVIEW_NODE.FACE,
     size,
     corner,
-    hue: tileHue(name, look.dark),
+    hue: tileHue(id, look.dark),
     letter: identityLetter(name),
     letterSize: size * LETTER_SCALE,
     letterInk: ON_IDENTITY,
@@ -876,7 +886,19 @@ function openerFace(opener: GitHubPerson, look: PreviewLook): PreviewNode {
   const size = MARK_SIZE.INLINE_GLYPH * look.scale;
   const corner = opener.bot ? size * TILE_ROUNDING : size / 2;
 
-  return face(githubLoginName(opener), opener.avatarUrl, size, look, corner);
+  return face({ name: githubLoginName(opener), picture: opener.avatarUrl }, size, look, corner);
+}
+
+function provenanceRow(
+  glyph: PreviewNode,
+  words: string,
+  at: number | undefined,
+  look: PreviewLook,
+): PreviewNode {
+  return hoverRow(
+    { glyph, label: timedLineOf([said(words), moment(PREVIEW_TIME.AGO, at)]), digits: true },
+    look,
+  );
 }
 
 function heldMark(look: PreviewLook): PreviewNode {
@@ -904,28 +926,26 @@ function agentRowEnd(
   return words === undefined ? undefined : cornerText(words, look);
 }
 
-function agentHeadCorner(
-  { status, held }: Pick<AgentPreviewFacts, "status" | "held">,
+function headCorner(
+  { state, held }: { readonly state: GlyphState | undefined; readonly held?: string | undefined },
+  words: readonly PreviewPiece[] | undefined,
   look: PreviewLook,
 ): PreviewNode | undefined {
   if (held !== undefined) return heldCorner(held, look);
 
-  const state = agentGlyphState(status);
-  const words = agentStateWords(status);
+  const failed = state === GLYPH_STATE.FAILED;
 
-  if (state === GLYPH_STATE.WORKING)
-    return row(GLYPH_GAP.COMPACT, [
-      workingMark(look),
-      words === undefined ? undefined : cornerText(words, look),
-    ]);
+  const text =
+    words === undefined
+      ? undefined
+      : cornerText(words, look, failed ? look.colors.DANGER : undefined);
 
-  if (state === GLYPH_STATE.FAILED)
-    return row(GLYPH_GAP.COMPACT, [
-      detailGlyph(GLYPH.FAILED, look.colors.DANGER, look),
-      words === undefined ? undefined : cornerText(words, look, look.colors.DANGER),
-    ]);
+  if (state === GLYPH_STATE.WORKING) return row(GLYPH_GAP.COMPACT, [workingMark(look), text]);
 
-  return words === undefined ? undefined : cornerText(words, look);
+  if (failed)
+    return row(GLYPH_GAP.COMPACT, [detailGlyph(GLYPH.FAILED, look.colors.DANGER, look), text]);
+
+  return text;
 }
 
 function agentPullRequestRow(
@@ -936,7 +956,6 @@ function agentPullRequestRow(
 
   return hoverRow(
     {
-      look: HOVER_ROW_LOOK.DETAIL,
       glyph: toneGlyph(badge.glyph, badge.tone, look),
       label: badge.words,
       digits: true,
@@ -952,12 +971,12 @@ function agentPullRequestRow(
 function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
   return column(SPACE.S1, [
     row(GLYPH_GAP.REGULAR, [
-      message.agent
-        ? agentTile(message.harness, MARK_SIZE.WRITER, look, message.face)
-        : face(message.writer, message.picture, MARK_SIZE.WRITER, look),
+      message.agent === undefined
+        ? face(message.writer, MARK_SIZE.WRITER, look)
+        : agentTile(message.agent, MARK_SIZE.WRITER, look),
       {
         kind: PREVIEW_NODE.TEXT,
-        words: message.writer,
+        words: message.writer.name,
         style: TYPE_ROLE.TIME,
         weight: "semibold",
         ink: look.colors.TEXT,
@@ -974,7 +993,7 @@ function agentNode(agent: PreviewAgent, look: PreviewLook): PreviewNode {
   return hoverRow(
     {
       look: HOVER_ROW_LOOK.LINE,
-      glyph: agentTile(agent.harness, MARK_SIZE.WRITER, look),
+      glyph: agentTile(agent, MARK_SIZE.WRITER, look),
       label: agent.name,
       end: agentRowEnd(agent, look),
     },
@@ -991,13 +1010,7 @@ function threadNodes(
   return [
     hoverHead(
       {
-        glyph:
-          facts.task?.status === undefined
-            ? undefined
-            : headGlyph(
-                STATUS_MARK_SYMBOL[facts.task.status],
-                look.tone(TASK_STATUS_TONE[facts.task.status]),
-              ),
+        glyph: facts.task?.status === undefined ? undefined : statusHead(facts.task.status, look),
         name: facts.title,
         sub: facts.task?.name,
         corner:
@@ -1022,10 +1035,7 @@ function taskNodes(
   return [
     hoverHead(
       {
-        glyph: headGlyph(
-          STATUS_MARK_SYMBOL[facts.status],
-          look.tone(TASK_STATUS_TONE[facts.status]),
-        ),
+        glyph: statusHead(facts.status, look),
         name: facts.name,
         sub: lineOf([TASK_STATUS_WORDS[facts.status], facts.taskKey, facts.repository]),
         corner:
@@ -1040,9 +1050,7 @@ function taskNodes(
       : [
           hoverRule(look),
           ...named.map((agent) => agentNode(agent, look)),
-          more === 0
-            ? undefined
-            : hoverRow({ look: HOVER_ROW_LOOK.DETAIL, label: AGENTS_WORDS.MORE(more) }, look),
+          more === 0 ? undefined : hoverRow({ label: AGENTS_WORDS.MORE(more) }, look),
         ]),
   ];
 }
@@ -1054,10 +1062,14 @@ function agentNodes(
   return [
     hoverHead(
       {
-        mark: agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
+        mark: agentTile(facts, MARK_SIZE.AVATAR, look),
         name: facts.name,
         sub: facts.model,
-        corner: agentHeadCorner(facts, look),
+        corner: headCorner(
+          { state: agentGlyphState(facts.status), held: facts.held },
+          said(agentStateWords(facts.status)),
+          look,
+        ),
       },
       look,
     ),
@@ -1065,7 +1077,6 @@ function agentNodes(
       ? undefined
       : hoverRow(
           {
-            look: HOVER_ROW_LOOK.DETAIL,
             glyph:
               facts.runsOnGlyph === undefined
                 ? undefined
@@ -1079,7 +1090,6 @@ function agentNodes(
       ? undefined
       : hoverRow(
           {
-            look: HOVER_ROW_LOOK.DETAIL,
             glyph:
               facts.task.status === undefined ? undefined : statusMark(facts.task.status, look),
             label: facts.task.name,
@@ -1090,7 +1100,6 @@ function agentNodes(
       ? undefined
       : hoverRow(
           {
-            look: HOVER_ROW_LOOK.DETAIL,
             label: needsYouWords(facts.waiting),
             ink: look.colors.ACCENT_TEXT,
             digits: true,
@@ -1120,24 +1129,6 @@ function managerStanding(facts: ManagerPreviewFacts): readonly PreviewPiece[] {
   return timedLineOf([said(ended), moment(PREVIEW_TIME.SINCE, facts.movedAt)]);
 }
 
-function managerHeadCorner(facts: ManagerPreviewFacts, look: PreviewLook): PreviewNode {
-  if (!facts.archived && facts.held !== undefined) return heldCorner(facts.held, look);
-
-  const standing = managerStanding(facts);
-  const state = facts.archived ? undefined : agentGlyphState(facts.status);
-
-  if (state === GLYPH_STATE.WORKING)
-    return row(GLYPH_GAP.COMPACT, [workingMark(look), cornerText(standing, look)]);
-
-  if (state === GLYPH_STATE.FAILED)
-    return row(GLYPH_GAP.COMPACT, [
-      detailGlyph(GLYPH.FAILED, look.colors.DANGER, look),
-      cornerText(standing, look, look.colors.DANGER),
-    ]);
-
-  return cornerText(standing, look);
-}
-
 function managerNodes(
   facts: ManagerPreviewFacts,
   look: PreviewLook,
@@ -1147,25 +1138,25 @@ function managerNodes(
   return [
     hoverHead(
       {
-        mark: agentTile(undefined, MARK_SIZE.AVATAR, look, facts.face),
+        mark: agentTile(facts, MARK_SIZE.AVATAR, look),
         name: facts.name,
         sub: facts.model,
-        corner: managerHeadCorner(facts, look),
+        corner: headCorner(
+          facts.archived
+            ? { state: undefined }
+            : { state: agentGlyphState(facts.status), held: facts.held },
+          managerStanding(facts),
+          look,
+        ),
       },
       look,
     ),
     startedBy === undefined
       ? undefined
-      : hoverRow(
-          {
-            look: HOVER_ROW_LOOK.DETAIL,
-            glyph: detailGlyph(GLYPH.PERSON, look.colors.TEXT_MUTED, look),
-            label: timedLineOf([
-              said(MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name)),
-              moment(PREVIEW_TIME.AGO, startedBy.at),
-            ]),
-            digits: true,
-          },
+      : provenanceRow(
+          face(startedBy, MARK_SIZE.INLINE_GLYPH * look.scale, look),
+          MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name),
+          startedBy.at,
           look,
         ),
     ...(facts.counts.length === 0
@@ -1261,19 +1252,10 @@ function pullRequestNodes(
   const footer =
     opener === undefined
       ? undefined
-      : hoverRow(
-          {
-            look: HOVER_ROW_LOOK.DETAIL,
-            glyph: openerFace(opener, look),
-            label: timedLineOf([
-              said(PULL_REQUEST_WORDS.OPENED_BY(opener.login)),
-              moment(
-                PREVIEW_TIME.AGO,
-                open && facts.title === undefined ? facts.openedAt : undefined,
-              ),
-            ]),
-            digits: true,
-          },
+      : provenanceRow(
+          openerFace(opener, look),
+          PULL_REQUEST_WORDS.OPENED_BY(opener.login),
+          open && facts.title === undefined ? facts.openedAt : undefined,
           look,
         );
 
@@ -1283,7 +1265,6 @@ function pullRequestNodes(
       ? undefined
       : hoverRow(
           {
-            look: HOVER_ROW_LOOK.DETAIL,
             glyph: toneGlyph(checked.symbol, checked.tone, look),
             label: PULL_REQUEST_WORDS.CHECKS(checks),
           },
@@ -1321,7 +1302,6 @@ function machineSettingRow(
 ): PreviewNode {
   return hoverRow(
     {
-      look: HOVER_ROW_LOOK.DETAIL,
       glyph: detailGlyph(glyph, look.colors.TEXT_MUTED, look),
       label,
       end: cornerText(value, look),
@@ -1473,11 +1453,10 @@ export function suggestionMark(
 
   switch (mark?.kind) {
     case CHIP_MARK.FACE:
-      return face(mark.name, mark.picture, size, look);
+      return face(mark, size, look);
     case CHIP_MARK.HARNESS:
-      return agentTile(mark.harness, size, look);
     case CHIP_MARK.MANAGER:
-      return agentTile(undefined, size, look, mark.face);
+      return agentTile(mark, size, look);
     case CHIP_MARK.MACHINE:
       return machineGlyph(mark, size, look);
     case CHIP_MARK.GLYPH:

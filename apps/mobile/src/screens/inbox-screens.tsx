@@ -1,5 +1,4 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
-import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { inboxOpening } from "@repo/features/drafts-sent-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -76,8 +75,6 @@ import {
 } from "@repo/features/manager-chat-ask";
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { providerOf } from "@repo/features/model-label";
-import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { setupItemAsked } from "@repo/features/setup-card-model";
@@ -106,7 +103,6 @@ import {
   optionMedia,
   PATH_PART,
   type PictureRef,
-  previewMessages,
   ROW_ACTION_TONE,
   RowForEach,
   type RowSubmenu,
@@ -118,7 +114,6 @@ import {
   type ThreadMessage,
   ThreadPage,
   taskLead,
-  threadPreview,
   useChipMark,
   useColors,
   useWindowSizeClass,
@@ -138,7 +133,7 @@ import {
   useMemo,
   useRef,
 } from "react";
-import type { ManagerNames } from "../agents/manager-names.js";
+import { type AgentLabel, agentLabelOf } from "../agents/agent-label.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useManagerNames } from "../agents/use-manager-names.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
@@ -196,6 +191,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
+import { inboxRowPreview } from "../tasks/row-preview-facts.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useBarRoom } from "../use-bar-room.js";
@@ -237,8 +233,6 @@ const PLAYED_LABEL = {
   [INBOX_MEDIA.VIDEO]: "Video",
   [INBOX_MEDIA.AUDIO]: "Sound clip",
 } as const;
-
-const UNLISTED_AGENT = "Agent";
 
 function newerAskMessages(item: InboxItem): ReadonlySet<string> {
   const newer = (item.thread ?? []).filter((each) => each.ask !== undefined && !knownAsk(each.ask));
@@ -320,7 +314,8 @@ function InboxRowView({
 }: InboxRowActs & InboxRowThread) {
   const unread = isUnread(item);
   const waitsOn = inboxWaitsOn(item);
-  const { name: agentName, harness } = useAgentLabel(item.agentId);
+  const agent = useAgentLabel(item.agentId);
+  const { name: agentName, harness } = agent;
   const links = useRowLinkNames(item);
   const title = storedTitle(item.title, links);
   const workspaces = useWorkspaces();
@@ -334,14 +329,16 @@ function InboxRowView({
     workspaceStep,
   );
 
-  const messages = useMemo(
+  const preview = useMemo(
     () =>
-      previewMessages(
-        inboxThreadMessages({ ...item, thread: item.digest.tail }, agentName, readerId),
+      inboxRowPreview(item, {
+        title,
+        task: { name: taskName, status: taskStatus },
+        agent,
+        readerId,
         pictureOf,
-        harness,
-      ),
-    [item, agentName, readerId, pictureOf, harness],
+      }),
+    [item, title, taskName, taskStatus, agent, readerId, pictureOf],
   );
 
   const resolve =
@@ -407,11 +404,7 @@ function InboxRowView({
       [{ ...itemMenu.copyLink, tone: ROW_ACTION_TONE.NEUTRAL }],
       [mark, laterMenu(item), ...resolve],
     ],
-    preview: threadPreview({
-      title,
-      task: { name: taskName, status: taskStatus },
-      messages,
-    }),
+    preview,
   };
 
   if (compact) {
@@ -510,21 +503,11 @@ function sameInboxRow(
 
 const InboxRow = memo(InboxRowView, sameInboxRow);
 
-function agentLabelOf(
-  agent: ListedAgent | undefined,
-  managerNames: ManagerNames,
-): {
-  readonly name: string;
-  readonly harness: ModelProvider | undefined;
-  readonly face: ManagerFace | undefined;
-} {
-  return agent === undefined
-    ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }
-    : { name: managerNames.nameOf(agent), harness: providerOf(agent.model), face: agent.face };
-}
+export function useAgentLabel(agentId: string): AgentLabel {
+  const agent = useAgentRow(agentId);
+  const managerNames = useManagerNames();
 
-export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
-  return agentLabelOf(useAgentRow(agentId), useManagerNames());
+  return useMemo(() => agentLabelOf(agent, managerNames), [agent, managerNames]);
 }
 
 const THREAD_ROUTE = "inbox/[id]";

@@ -104,7 +104,7 @@ export function useAgentsAskedByManager(managerId: string | undefined): readonly
   return windowRows(useAgentsInGroup(managerAskedForAgent, managerId));
 }
 
-export function useAgentsStartedBy(agentId: string): readonly ListedAgent[] {
+export function useAgentsStartedBy(agentId: string | undefined): readonly ListedAgent[] {
   return windowRows(useAgentsInGroup(starterOfAgent, agentId));
 }
 

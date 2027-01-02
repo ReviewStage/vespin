@@ -1,5 +1,5 @@
 import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
-import { AGENT_KIND, AGENT_MACHINE, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import {
   PRODUCT_PICTURE_KIND,
   PRODUCT_STANDING_FIELD,
@@ -57,8 +57,7 @@ import {
   type ListShows,
 } from "@repo/features/list-read-model";
 import { managerLockWords } from "@repo/features/manager-members-view";
-import { managerCardCounts } from "@repo/features/manager-overview-model";
-import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -117,7 +116,6 @@ import {
 } from "@repo/features/task-wire";
 import { deleteAgentWords, type StopAgentsWords } from "@repo/features/tasks-model";
 import { provenanceText } from "@repo/features/time-format";
-import { usageHoldWords } from "@repo/features/usage-limit-words";
 import {
   CHIEF_OF_STAFF_WORDS,
   countWords,
@@ -130,7 +128,6 @@ import {
   TERM,
   VERB,
 } from "@repo/features/words";
-import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
@@ -139,7 +136,6 @@ import {
   AddRow,
   AgentRow,
   type AgentTreeNest,
-  agentPreview,
   askForName,
   askForWords,
   BAR_TITLE,
@@ -181,7 +177,6 @@ import {
   MentionFoot,
   type MenuChoice,
   type MenuPhotoFile,
-  managerPreview,
   menuWithout,
   NativeProblemLine,
   NoSelection,
@@ -203,7 +198,6 @@ import {
   type RowSubmenu,
   type RowSwipe,
   releaseFields,
-  runsOnGlyph,
   Screen,
   SECTION_LOOK,
   type StandingMenus,
@@ -216,7 +210,6 @@ import {
   TaskOriginRow,
   TaskRow,
   TRY_AGAIN_WORDS,
-  taskPreview,
   unassignedChoice,
   useColors,
   useDockRoom,
@@ -254,7 +247,6 @@ import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useTasksOpened } from "../agents/use-tasks-opened.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
-import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
 import {
@@ -283,6 +275,8 @@ import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useHandTask } from "../tasks/handed-task.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
+import { agentRowPreview, keyOf, taskRowPreview } from "../tasks/row-preview-facts.js";
+import { useManagerRowPreview } from "../tasks/row-previews.js";
 import {
   type SectionIconAsk,
   SectionIconAsking,
@@ -290,11 +284,7 @@ import {
 } from "../tasks/section-icon-ask.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
 import { taskOpenTiming } from "../tasks/task-open.js";
-import {
-  useAgentPullRequestRow,
-  useAgentPullRequestsOf,
-  useAgentsStartedBy,
-} from "../tasks/task-windows.js";
+import { useAgentPullRequestRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
@@ -332,7 +322,7 @@ import {
   useSubTaskAddAsks,
 } from "../tasks/use-quick-add.js";
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
-import { useDevicePlatform } from "../tasks/use-start.js";
+import { useRunsOnGlyph } from "../tasks/use-start.js";
 import {
   type AskingTaskOverview,
   type ReadListing,
@@ -776,25 +766,6 @@ function rowActs(
   };
 }
 
-function taskRowPreview(task: TaskSummary, listing: TasksListing) {
-  const glance = listing.glanceOf(task.id);
-
-  return taskPreview({
-    name: task.name,
-    status: task.status ?? TASK_STATUS.TODO,
-    taskKey: keyOf(task, listing.workspace),
-    repository: task.repository?.split("/").at(-1),
-    needsYou: glance.waiting,
-    agents: glance.agents.map((agent) => ({
-      id: agent.id,
-      name: agentName(agent),
-      harness: providerOf(agent.model),
-      status: agent.status,
-      held: heldWords(agent),
-    })),
-  });
-}
-
 export function StatusQuestionAsk({ question }: { readonly question: StatusQuestion }) {
   return (
     <ConfirmAsk
@@ -807,12 +778,6 @@ export function StatusQuestionAsk({ question }: { readonly question: StatusQuest
       onDismiss={question.dismiss}
     />
   );
-}
-
-function keyOf(task: TaskSummary, workspace: Workspace | undefined): string | undefined {
-  if (workspace === undefined || task.number === undefined) return undefined;
-
-  return taskKey(workspace.name, task.number);
 }
 
 function rowFace(face: TaskRowFace | undefined, pictureOf: (userId: string) => string | undefined) {
@@ -866,7 +831,7 @@ export const TaskListRow = memo(function TaskListRow({
       taskKey={keyed ? keyOf(task, listing.workspace) : undefined}
       {...rowActs(task, look.unread, listing, asks, openRelation)}
       statusMenu={statusSubmenu(task, asks.setStatus)}
-      preview={taskRowPreview(task, listing)}
+      preview={taskRowPreview(task, listing.workspace, listing.glanceOf(task.id))}
       link={
         listing.workspace === undefined
           ? undefined
@@ -1808,12 +1773,6 @@ export function useTaskRowDoors(): TaskRowDoors {
   return useMemo(() => ({ history, moveDoor }), [history, moveDoor]);
 }
 
-function heldWords(agent: Pick<ListedAgent, "turn">): string | undefined {
-  const hold = usageHoldOf(agent.turn);
-
-  return hold === undefined ? undefined : usageHoldWords(undefined, hold, Date.now());
-}
-
 function standingMenus(
   overview: AskingTaskOverview,
   members: readonly ListedMember[],
@@ -2550,51 +2509,6 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
   };
 }
 
-function useManagerPreviewFacts(agent: ListedAgent, name: string) {
-  const listedAgents = useAgentsStartedBy(agent.id);
-
-  const pullRequests = useAgentPullRequestsOf(
-    useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
-  );
-
-  const waiting = useInboxWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
-  const readerId = useAppState(selectInboxReader);
-  const workspaces = useWorkspaces();
-  const shared = (workspaces.find((each) => each.id === agent.workspaceId)?.memberCount ?? 1) > 1;
-
-  const counts = useMemo(
-    () =>
-      managerCardCounts({
-        managerId: agent.id,
-        agents: listedAgents ?? [],
-        pullRequests: (pullRequests ?? []).map((each) => ({
-          agentId: each.agentId,
-          state: each.pullRequest.state,
-        })),
-        waiting,
-      }),
-    [agent.id, listedAgents, pullRequests, waiting],
-  );
-
-  const by = agent.startedBy;
-  const you = by !== undefined && by.userId === readerId;
-
-  return {
-    name,
-    status: agent.status,
-    held: heldWords(agent),
-    archived: agent.archivedAt !== undefined,
-    runStartedAt: agent.runStartedAt,
-    movedAt: agentLastMovedAt(agent),
-    model: modelLabel(agent.model),
-    startedBy:
-      by === undefined || (you && !shared)
-        ? undefined
-        : { name: by.name, you, at: agent.createdAt },
-    counts,
-  };
-}
-
 const UNNESTED: AgentTreeNest = { depth: 0, fold: undefined, lineage: undefined };
 
 export const MANAGER_ROW_AMONG = {
@@ -2621,7 +2535,7 @@ export function ManagerTaskRow({
   const name = managerNames.nameOf(agent);
   const state = shownGlyphState(agent);
   const { link, acts } = useAgentRowParts(agent, name, asking);
-  const preview = useManagerPreviewFacts(agent, name);
+  const preview = useManagerRowPreview(agent);
   const { face } = agent;
 
   const onDrop = (drop: RowDrop) => layDrop(agent.id, drop);
@@ -2652,7 +2566,7 @@ export function ManagerTaskRow({
       usageHold={usageHoldOf(agent.turn)}
       link={link}
       {...acts}
-      preview={managerPreview({ ...preview, face })}
+      preview={preview?.()}
       onDrop={onDrop}
       agentsFold={nest.fold}
       depth={nest.depth}
@@ -2743,8 +2657,7 @@ function AgentLineRow({
   const step = useHeldAgentStep(agent.id, agent.status);
   const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
   const { link, acts } = useAgentRowParts(agent, name, asking);
-  const platform = useDevicePlatform(agent.mac?.deviceId);
-  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
+  const placeGlyph = useRunsOnGlyph(agent);
 
   const onDrop =
     agent.kind === AGENT_KIND.MANAGER ? (drop: RowDrop) => layDrop(agent.id, drop) : undefined;
@@ -2792,15 +2705,9 @@ function AgentLineRow({
       agentsFold={nest.fold}
       depth={nest.depth}
       lineage={nest.lineage}
-      preview={agentPreview({
+      preview={agentRowPreview(agent, {
         name,
-        harness,
-        face: agent.face,
-        status: agent.status,
-        held: heldWords(agent),
         task: undefined,
-        model: modelLabel(agent.model),
-        runsOn: agentRunsOnWords(agent),
         runsOnGlyph: placeGlyph,
         step,
         waiting: needsYou,
@@ -2834,8 +2741,7 @@ export const TaskAgentRow = memo(function TaskAgentRow({
   const runsOn = agentRunsOnWords(agent);
   const { acts } = useAgentRowParts(agent, name, asking);
 
-  const platform = useDevicePlatform(agent.mac?.deviceId);
-  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
+  const placeGlyph = useRunsOnGlyph(agent);
 
   return (
     <AgentRow
@@ -2871,15 +2777,9 @@ export const TaskAgentRow = memo(function TaskAgentRow({
       }
       {...acts}
       onDrop={onDrop}
-      preview={agentPreview({
+      preview={agentRowPreview(agent, {
         name,
-        harness,
-        face: agent.face,
-        status: agent.status,
-        held: heldWords(agent),
-        task: task === undefined ? undefined : { name: task.name, status: task.status },
-        model: modelLabel(agent.model),
-        runsOn,
+        task,
         runsOnGlyph: placeGlyph,
         step,
         waiting,

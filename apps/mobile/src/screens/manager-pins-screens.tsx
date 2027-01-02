@@ -96,27 +96,31 @@ function PinnedThreadRow({
     return {
       id: message.id,
       writer: agent
-        ? manager.name
-        : userId === undefined
-          ? message.authorName
-          : inboxMemberName({ userId, name: message.authorName }, readerId),
-      agent,
-      picture: agent ? undefined : pictureOf(userId),
-      harness: agent ? manager.harness : undefined,
-      face: agent ? manager.face : undefined,
+        ? manager
+        : {
+            id: userId,
+            name:
+              userId === undefined
+                ? message.authorName
+                : inboxMemberName({ userId, name: message.authorName }, readerId),
+            picture: pictureOf(userId),
+          },
+      agent: agent ? manager : undefined,
       at: message.createdAt,
       words: plainWords(markersAsNames(message.text)),
     };
   });
 
   const reply = pins.findLast(({ id, words }) => id !== thread.root.id && words !== "");
-  const rootLine = thread.replyCount > 0 ? repliesWords(thread.replyCount) : pins[0]?.writer;
+  const rootLine = thread.replyCount > 0 ? repliesWords(thread.replyCount) : pins[0]?.writer.name;
 
   return (
     <ThreadLinkRow
       id={entry.key}
       title={title}
-      holder={reply === undefined ? (rootLine ?? manager.name) : `${reply.writer}: ${reply.words}`}
+      holder={
+        reply === undefined ? (rootLine ?? manager.name) : `${reply.writer.name}: ${reply.words}`
+      }
       line={ask === undefined ? INBOX_LINE.SAID : inboxLineKind(ask)}
       needsYou={entry.need !== undefined}
       unread={entry.unread}

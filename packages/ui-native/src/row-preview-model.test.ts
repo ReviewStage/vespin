@@ -26,6 +26,7 @@ import {
   managerPreview,
   type PreviewLook,
   type PreviewNode,
+  previewMessages,
   previewTree,
   pullRequestChipPreview,
   type RowPreview,
@@ -36,6 +37,7 @@ import {
 } from "./row-preview-model.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { RADIUS } from "./tokens/space.js";
+import { tileHue } from "./workspace-tile-model.js";
 
 const PAGE = "https://github.com/ada/relay/pull/131";
 
@@ -396,6 +398,78 @@ describe("suggestion faces", () => {
   });
 });
 
+describe("card faces", () => {
+  const avatar = "https://avatars.githubusercontent.com/u/583231";
+
+  const manager = {
+    face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE, emoji: "📱" },
+    harness: MODEL_PROVIDER.ANTHROPIC,
+  };
+
+  const said = { at: 1, media: [], named: new Map(), drawn: [] };
+
+  const lettersIn = (preview: RowPreview) =>
+    facesIn(previewTree(preview, PREVIEW_LOOK).root).map(({ letter }) => letter);
+
+  it("draws the picture of whoever started a manager beside their name", () => {
+    const starter = (picture: string | undefined) =>
+      facesIn(
+        previewTree(
+          managerPreview({
+            name: "Release manager",
+            face: manager.face,
+            status: AGENT_STATUS.COMPLETED,
+            archived: false,
+            movedAt: 1,
+            startedBy: { id: "user-1", name: "Ada", picture, you: true, at: 1 },
+            counts: [],
+          }),
+          PREVIEW_LOOK,
+        ).root,
+      )[1];
+
+    expect(starter(avatar)?.picture).toMatch(
+      /^https:\/\/avatars\.githubusercontent\.com\/u\/583231/u,
+    );
+    expect(starter(undefined)).toMatchObject({
+      letter: "A",
+      hue: tileHue("user-1", false),
+      picture: undefined,
+    });
+  });
+
+  it("draws a manager's own face on task and thread cards, and a Slack writer's picture", () => {
+    expect(
+      lettersIn(
+        taskPreview({
+          name: "Invites",
+          status: TASK_STATUS.IN_PROGRESS,
+          needsYou: 0,
+          agents: [{ id: "a", name: "Release", status: AGENT_STATUS.COMPLETED, ...manager }],
+        }),
+      ),
+    ).toEqual(["📱"]);
+
+    const slackPicture = "https://avatars.slack-edge.com/2026/ada_72.png";
+
+    const messages = previewMessages(
+      [
+        { ...said, id: "1", words: "Ready", writer: { name: "Release", agent: true } },
+        { ...said, id: "2", words: "Ship", writer: { name: "Ada", agent: false, slackPicture } },
+      ],
+      () => undefined,
+      manager,
+    );
+
+    const thread = facesIn(
+      previewTree(threadPreview({ title: "Ship", messages }), PREVIEW_LOOK).root,
+    );
+
+    expect(thread.map(({ letter }) => letter)).toEqual(["📱", "A"]);
+    expect(thread[1]?.picture).toMatch(/^https:\/\/avatars\.slack-edge\.com\//u);
+  });
+});
+
 describe("previewTree hover card layout", () => {
   it("says when a held agent's or Manager's limit resets, in place of Working", () => {
     const held = "At usage limit. Resets 5:00 PM";
@@ -544,13 +618,14 @@ describe("previewTree hover card layout", () => {
         messages: [
           {
             id: "message-1",
-            writer: "iOS engineer",
-            agent: true,
-            harness: MODEL_PROVIDER.ANTHROPIC,
-            face: {
-              character: MANAGER_FACE_CHARACTER.CAT,
-              color: MANAGER_FACE_COLOR.BLUE,
-              emoji: "📱",
+            writer: { name: "iOS engineer" },
+            agent: {
+              harness: MODEL_PROVIDER.ANTHROPIC,
+              face: {
+                character: MANAGER_FACE_CHARACTER.CAT,
+                color: MANAGER_FACE_COLOR.BLUE,
+                emoji: "📱",
+              },
             },
             at: 1_000,
             words: "Merge it now?",
