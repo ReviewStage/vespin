@@ -207,9 +207,7 @@ type OpenedFile =
   | { readonly refusal: string };
 
 async function openedFileOf(file: File): Promise<OpenedFile> {
-  const local = await fromDisk(file);
-
-  return isPictureFile(local) ? readImageOf(local) : { file: local };
+  return isPictureFile(file) ? readImageOf(await fromDisk(file)) : { file };
 }
 
 async function readOrUploadOf<Uploaded extends UploadedAttachment>(
@@ -220,9 +218,10 @@ async function readOrUploadOf<Uploaded extends UploadedAttachment>(
   if ("refusal" in opened) return opened;
 
   if ("file" in opened) {
-    const start = await uploadStartOf(opened.file, upload, inlineBytes);
+    const file = await fromDisk(opened.file);
+    const start = await uploadStartOf(file, upload, inlineBytes);
 
-    return start === undefined ? inlineFileOf(opened.file) : { start };
+    return start === undefined ? inlineFileOf(file) : start();
   }
 
   const { image } = opened;

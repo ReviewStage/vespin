@@ -217,6 +217,22 @@ it("refuses a video past a full message before it uploads, and keeps no upload t
   assert.deepEqual(discarded.written, []);
 });
 
+it("uploads large recordings one at a time, so a drop never holds them all in memory", async () => {
+  const box = uploading({ held: true });
+  await box.attach([videoFile("first.mov", 10_000_000), videoFile("second.mov", 10_000_000)]);
+
+  expect(box.uploaded.map(([name]) => name)).toStrictEqual(["first.mov"]);
+
+  await box.land();
+  await vi.waitFor(() =>
+    expect(box.uploaded.map(([name]) => name)).toStrictEqual(["first.mov", "second.mov"]),
+  );
+  await box.land();
+  box.unmount();
+
+  expect(box.written.at(-1)?.map((file) => file.name)).toStrictEqual(["first.mov", "second.mov"]);
+});
+
 function pngFile(name: string, bytes: number): File {
   const image = new Uint8Array(bytes);
   image.set(pngBytes(2, 2));
