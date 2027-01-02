@@ -12,7 +12,7 @@ const FOREIGN = "77";
 const WRITER = "writer";
 const ONLOOKER = Option.some("onlooker");
 const AS_WRITER = Option.some(WRITER);
-const LANE_FULL = [1, 2, 3];
+const LANE_FULL = [1, 2, 3, 4, 5, 6];
 
 it.effect(
   "the writer's own echo is looked at at once while the lane is full, and every other wake waits its turn",
@@ -126,25 +126,25 @@ it.effect("each admission reports its mode, its wait, its hold, and the lane's s
     );
 
     assert.deepEqual(seen.modes, [
-      "immediate",
-      "immediate",
-      "immediate",
+      ...LANE_FULL.map(() => "immediate"),
       "own_bypass",
       "own_bypass",
       "queued",
     ]);
-    assert.deepEqual(seen.values("wait_ms"), [0, 0, 0, 0, 250, 251]);
+    assert.deepEqual(seen.values("wait_ms"), [...LANE_FULL.map(() => 0), 0, 250, 251]);
     assert.deepEqual(
       seen.values("hold_ms").toSorted((a, b) => a - b),
-      [0, 251, 251, 251],
+      [0, ...LANE_FULL.map(() => 251)],
     );
     assert.deepEqual(seen.units("wait_ms"), new Set(["millisecond"]));
     assert.deepEqual(seen.units("hold_ms"), new Set(["millisecond"]));
     assert.deepEqual(seen.values("waiters"), [1, 2, 1, 0]);
-    assert.deepEqual(seen.values("in_use").slice(0, 3), [1, 2, 3]);
-    assert.equal(Math.max(...seen.values("in_use")), 3);
+    assert.deepEqual(seen.values("in_use").slice(0, LANE_FULL.length), LANE_FULL);
+    assert.equal(Math.max(...seen.values("in_use")), LANE_FULL.length);
     assert.equal(seen.values("in_use").at(-1), 0);
-    assert.deepEqual(seen.warnings, [{ waitMs: 251, mode: "queued", inUse: 3, waiters: 0 }]);
+    assert.deepEqual(seen.warnings, [
+      { waitMs: 251, mode: "queued", inUse: LANE_FULL.length, waiters: 0 },
+    ]);
   }),
 );
 
@@ -166,11 +166,11 @@ it.effect("a look that fails or is interrupted, holding or waiting, leaves the l
 
     assert.deepEqual(
       seen.modes,
-      Array.from({ length: 5 }, () => "immediate"),
+      Array.from({ length: LANE_FULL.length + 2 }, () => "immediate"),
     );
     assert.deepEqual(seen.values("waiters"), [1, 0]);
-    assert.deepEqual(seen.values("in_use"), [1, 2, 3, 2, 1, 0, 1, 0, 1, 0]);
-    assert.deepEqual(seen.values("hold_ms"), [10, 10, 10, 0, 0]);
+    assert.deepEqual(seen.values("in_use"), [...LANE_FULL, 5, 4, 3, 2, 1, 0, 1, 0, 1, 0]);
+    assert.deepEqual(seen.values("hold_ms"), [...LANE_FULL.map(() => 10), 0, 0]);
     assert.deepEqual(seen.warnings, []);
   }),
 );
