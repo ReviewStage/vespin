@@ -7,6 +7,7 @@ export const SYNC_PAYLOAD_BYTES = 8000;
 
 export const TOPIC = {
   ACCOUNT: "account",
+  ACCOUNT_ACCESS: "account-access",
   ACCOUNT_INTEGRATIONS: "account-integrations",
   ACCOUNT_SKILLS: "account-skills",
   ACCOUNT_INBOX: "account-inbox",

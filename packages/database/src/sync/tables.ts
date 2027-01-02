@@ -146,6 +146,7 @@ export const followerSync = defineSyncTable(follower, {
 export const managerMemberSync = defineSyncTable(managerMember, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: managerMember.userId },
+    { kind: TOPIC.ACCOUNT_ACCESS, column: managerMember.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: managerMember.userId },
     {
       through: agentTable,
@@ -403,6 +404,7 @@ export const memberSync = defineSyncTable(member, {
     { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId, ...sharedMemberChange },
     { kind: TOPIC.WORKSPACE_AUTOMATIONS, column: member.organizationId, ...sharedMemberChange },
     { kind: TOPIC.ACCOUNT, column: member.userId },
+    { kind: TOPIC.ACCOUNT_ACCESS, column: member.userId, ...sharedMemberChange },
     { kind: TOPIC.ACCOUNT_INBOX, column: member.userId, ...sharedMemberChange },
   ],
   log: LOG.EVERY,
@@ -495,6 +497,12 @@ export const githubInstallationSync = defineSyncTable(githubInstallation, {
 export const githubPersonalTokenSync = defineSyncTable(githubPersonalToken, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: githubPersonalToken.userId },
+    {
+      kind: TOPIC.ACCOUNT_ACCESS,
+      column: githubPersonalToken.userId,
+      on: TOPIC_ON.CHANGE,
+      changes: [githubPersonalToken.status],
+    },
     { kind: TOPIC.ACCOUNT_INBOX, column: githubPersonalToken.userId },
   ],
   log: LOG.EVERY,
@@ -503,6 +511,7 @@ export const githubPersonalTokenSync = defineSyncTable(githubPersonalToken, {
 export const githubRepositoryReadSync = defineSyncTable(githubRepositoryRead, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: githubRepositoryRead.userId },
+    { kind: TOPIC.ACCOUNT_ACCESS, column: githubRepositoryRead.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: githubRepositoryRead.userId },
   ],
   ignore: [githubRepositoryRead.checkedAt],
