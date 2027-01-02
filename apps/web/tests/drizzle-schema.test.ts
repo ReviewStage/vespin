@@ -15,8 +15,6 @@ afterAll(() => database.close());
 const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
   DRIZZLE_MIGRATIONS.TABLE,
   EFFECT_MIGRATIONS_TABLE,
-  "agent_runner_lease",
-  "sandbox_terminal_lease",
 ]);
 
 const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
