@@ -106,7 +106,6 @@ const DECLARED_TABLES = [
   "description_comment_version",
   "task_page_version",
   "description_revision",
-  "pull_request_chapters",
   "push_device",
   "read_state",
   "queued_message",
