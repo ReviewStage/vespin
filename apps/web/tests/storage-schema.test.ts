@@ -26,7 +26,6 @@ const DECLARED_TABLES = [
   "account_chatgpt_device_login",
   "account_chatgpt_host",
   "account_gemini_plan_login",
-  "account_preference",
   "account_provider_key",
   "account_sound",
   "account_sound_choice",
