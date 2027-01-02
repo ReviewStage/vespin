@@ -8,7 +8,7 @@ import type { Effect } from "effect";
 
 export type LiveReadName = keyof (typeof hostedContract)["live"];
 
-export interface MovedWhere {
+interface MovedWhere {
   readonly column: PgColumn;
   readonly is: string;
 }

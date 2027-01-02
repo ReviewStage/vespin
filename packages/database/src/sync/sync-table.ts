@@ -73,7 +73,7 @@ export interface SyncColumnTopic {
   readonly changes: readonly string[];
 }
 
-export interface SyncTableTopic extends SyncColumnTopic {
+interface SyncTableTopic extends SyncColumnTopic {
   readonly when: SyncCondition | undefined;
 }
 
