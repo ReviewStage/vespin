@@ -137,7 +137,7 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined && !unheld);
 
   if (after === undefined) return yield* unheld ? inLookLane(read) : read;
-  const topics = yield* topicsOf(query, params);
+  const topics = yield* topicsOf(query, params, unheld);
   const held = heldLookOf(query, topics);
 
   return yield* heldParts(
@@ -230,7 +230,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined && !unheld);
 
   if (after === undefined) return yield* unheld ? inLookLane(read) : read;
-  const topics = yield* topicsOf(query, params);
+  const topics = yield* topicsOf(query, params, unheld);
   const held = heldLookOf(query, topics);
 
   return yield* heldParts(

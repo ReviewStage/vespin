@@ -10,6 +10,7 @@ import {
 } from "@repo/features/live-read";
 import { LIVE_FIRST_PAGE, LIVE_POLL, LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { Effect, Option } from "effect";
+import { lanedUnheld } from "../http/held-read.js";
 import { HOSTED_REFUSAL, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON } from "./answer-span.js";
@@ -26,6 +27,10 @@ export const sameUser = (
 
 const UNNAMED_CLIENT = "unnamed";
 
+function asksUnheld(asked: Readonly<Record<string, string | undefined>>) {
+  return asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
+}
+
 function boundParts<Read extends AnyLiveRead>(
   read: BoundLiveRead<Read>,
   bound: LiveReadParams<Read>,
@@ -40,7 +45,7 @@ function boundParts<Read extends AnyLiveRead>(
   const sync = asked[LIVE_POLL.SYNC];
   const page = read.delta?.page === undefined ? undefined : asked[LIVE_POLL.PAGE];
 
-  const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
+  const unheld = asksUnheld(asked);
   const client = presentedClient(request.headers)?.platform ?? UNNAMED_CLIENT;
 
   if (read.delta !== undefined && (sync !== undefined || page !== undefined)) {
@@ -56,7 +61,7 @@ function boundParts<Read extends AnyLiveRead>(
   if (read.delta === undefined) return parts;
 
   return Effect.flatMap(
-    Effect.option(Effect.tapError(syncStanding(), logStoreFailure)),
+    Effect.option(lanedUnheld(unheld, Effect.tapError(syncStanding(), logStoreFailure))),
     (standing) =>
       Effect.annotateSpans(parts, {
         [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
@@ -91,7 +96,7 @@ function admittedBeside<Read extends AnyLiveRead>(
 ) {
   if (read.admitTopics === undefined || admittedFirst) return Effect.void;
 
-  return Effect.asVoid(read.admitTopics(bound, asked));
+  return Effect.asVoid(lanedUnheld(asksUnheld(asked), read.admitTopics(bound, asked)));
 }
 
 export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
@@ -120,25 +125,28 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
       }
     }
 
+    const unheld = asksUnheld(asked);
+
     // SAFETY: every param the query names is bound above, and the binding serves the rest (`bindLiveRead` holds it to).
     const served =
       read.serve === undefined
         ? undefined
-        : yield* read.serve(params as never, asked, context.request);
+        : yield* lanedUnheld(unheld, read.serve(params as never, asked, context.request));
 
     // SAFETY: every param the declaration names is bound above or served, and no other.
     const bound = { ...params, ...served } as LiveReadParams<Read>;
 
-    if (read.admit !== undefined) yield* read.admit(bound, asked);
+    if (read.admit !== undefined) yield* lanedUnheld(unheld, read.admit(bound, asked));
 
     const watch = yield* AdmittedTopics;
 
     const admitted =
       read.admitTopics !== undefined && (watch !== undefined || namesTopics(read, asked))
-        ? yield* read.admitTopics(bound, asked)
+        ? yield* lanedUnheld(unheld, read.admitTopics(bound, asked))
         : undefined;
 
-    const topics = admitted ?? (watch === undefined ? undefined : yield* topicsOf(read, bound));
+    const topics =
+      admitted ?? (watch === undefined ? undefined : yield* topicsOf(read, bound, unheld));
 
     if (watch !== undefined && topics !== undefined) {
       yield* watch([...topics, [TOPIC.ACCOUNT, context.userId]]);
