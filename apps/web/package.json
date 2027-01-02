@@ -19,7 +19,6 @@
     "functions:rewrites": "tsx scripts/function-rewrites.ts --write",
     "local-server": "tsx scripts/local-server.ts",
     "message-parts:backfill": "tsx server/message-parts.ts",
-    "presence:copy": "tsx server/presence-copy.ts",
     "preview": "vite preview --configLoader runner",
     "test": "vitest run",
     "test:e2e": "playwright test",

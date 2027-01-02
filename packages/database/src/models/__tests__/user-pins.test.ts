@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { UNTITLED_TASK_NAME } from "@repo/features/task-wire";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -16,7 +16,6 @@ import {
   joinWorkspace,
   migrationStatements,
   openAccount,
-  openManagerAgent,
   openPrivateManager,
   openPrivateTask,
   openTaskAgent,
@@ -32,7 +31,7 @@ import { deleteWorkspaceRows } from "../organization-store.js";
 import { listTasks } from "../task-store.js";
 import { endVoiceCall, insertVoiceCall } from "../voice-calls.js";
 
-const MIGRATION = "20261231174746_user_pin";
+const DROP_MIGRATION = "20270102055432_drop_task_pin_and_agent_pin";
 const STOPPED = { standsStopped: () => Effect.succeed(true), beforeDelete: () => Effect.void };
 const { TASK, AGENT } = USER_PIN_TARGET;
 
@@ -223,74 +222,27 @@ it.layer(getTestDB())("a member's pins", (it) => {
     }),
   );
 
-  it.effect("are copied from the two tables they replace, and a second copy changes nothing", () =>
+  it.effect("outlive the two old tables, whichever of them a database still has", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient;
-      const dean = yield* openAccount;
-      const organizationId = yield* openWorkspace(dean);
-      const manager = yield* openManagerAgent(dean, organizationId);
-
-      const { id: taskId } = yield* createTask(dean, {
-        organizationId,
-        name: "Billing",
-      });
-
-      yield* client`insert into task_pin (user_id, task_id, position, pinned_at) values (${dean}, ${taskId}, 'a1', '2026-12-01T00:00:00Z')`;
-      yield* client`insert into agent_pin (user_id, agent_id, position, pinned_at) values (${dean}, ${manager.id}, null, '2026-12-02T00:00:00Z')`;
-
-      yield* Database.use((db) => db.delete(userPin).where(eq(userPin.userId, dean)));
-
-      const copied = Effect.forEach(yield* migrationStatements(MIGRATION), (statement) =>
-        client.unsafe(statement),
-      );
-
-      yield* copied;
-      yield* pinTask(dean, taskId, "a5");
-      yield* copied;
-
-      assert.deepEqual(yield* pinsOf(dean), [
-        { kind: TASK, id: taskId, position: "a5" },
-        { kind: AGENT, id: manager.id, position: null },
-      ]);
-
-      const pinnedAt = yield* Database.use((db) =>
-        db
-          .select({ at: userPin.pinnedAt })
-          .from(userPin)
-          .where(and(eq(userPin.userId, dean), eq(userPin.targetKind, AGENT))),
-      );
-
-      assert.deepEqual(pinnedAt, [{ at: new Date("2026-12-02T00:00:00Z") }]);
-    }),
-  );
-
-  it.effect("follow what the release before writes to the two old tables, and no one else's", () =>
-    Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
-      const { dean, charles, workspace } = yield* openPinned;
-
-      const { id: taskId } = yield* createTask(dean, {
-        organizationId: workspace,
-        name: "Rollout",
-      });
-
-      const agentId = yield* openTaskAgent(dean, workspace, taskId);
+      const { dean } = yield* openPinned;
       const before = yield* pinsOf(dean);
-      const teammates = yield* pinsOf(charles);
+      const drop = yield* migrationStatements(DROP_MIGRATION);
 
-      yield* client`insert into task_pin (user_id, task_id, position, pinned_at) values (${dean}, ${taskId}, null, now())`;
-      yield* client`insert into agent_pin (user_id, agent_id, position, pinned_at) values (${dean}, ${agentId}, 'b2', now())`;
-      yield* client`update task_pin set position = 'b1' where user_id = ${dean} and task_id = ${taskId}`;
+      for (const standing of [[], ["task_pin"], ["agent_pin"], ["task_pin", "agent_pin"]]) {
+        for (const table of standing) {
+          yield* client`create table ${client(table)} (user_id text references "user" (id))`;
+        }
 
-      const pinnedTask = { kind: TASK, id: taskId, position: "b1" };
-      const pinnedAgent = { kind: AGENT, id: agentId, position: "b2" };
-      assert.deepEqual(yield* pinsOf(dean), [...before, pinnedTask, pinnedAgent]);
+        for (const statement of drop) yield* client.unsafe(statement);
 
-      yield* client`delete from agent_pin where user_id = ${dean} and agent_id = ${agentId}`;
-      assert.deepEqual(yield* pinsOf(dean), [...before, pinnedTask]);
-      yield* client`delete from task where id = ${taskId}`;
+        const left =
+          yield* client`select tablename from pg_tables where tablename in ('task_pin', 'agent_pin')`;
+
+        assert.deepEqual(left, [], `with ${standing.join(" and ") || "neither"} standing`);
+      }
+
       assert.deepEqual(yield* pinsOf(dean), before);
-      assert.deepEqual(yield* pinsOf(charles), teammates);
     }),
   );
 

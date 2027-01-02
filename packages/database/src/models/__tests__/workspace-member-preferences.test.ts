@@ -1,5 +1,4 @@
 import { expect, it } from "@effect/vitest";
-import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import { WORKING_STYLE } from "@repo/settings";
@@ -14,13 +13,10 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
-  migrationStatements,
   openAccount,
   openWorkspace,
 } from "../../testing/index.js";
 import { readMemberPreferences, writeMemberPreferences } from "../account-store.js";
-
-const MIGRATION = "20261231180224_member_preferences_backfill";
 
 const storedPreferences = (organizationId: string, userId: string) =>
   Effect.gen(function* () {
@@ -84,30 +80,6 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
 
         expect(yield* readMemberPreferences(yield* memberDb(stranger), theirs)).toBeUndefined();
       }),
-  );
-
-  it.effect("are taken from the account's own JSON over its row, and nothing else of it", () =>
-    Effect.gen(function* () {
-      const member = yield* openAccount;
-      const db = yield* Database;
-      const client = yield* SqlClient.SqlClient;
-      yield* client`insert into account_preference (user_id, agent_model, agent_effort, working_style)
-        values (${member}, 'anthropic/claude-sonnet-5.6', 'low', ${WORKING_STYLE.BALANCED})`;
-      yield* db
-        .update(user)
-        .set({
-          preferences: { agentModel: OPUS.model, agentEffort: OPUS.effort, setupFinished: true },
-        })
-        .where(eq(user.id, member));
-
-      const first = yield* openWorkspace(member);
-
-      expect(yield* storedPreferences(first, member)).toEqual({
-        agentModel: OPUS.model,
-        agentEffort: OPUS.effort,
-        workingStyle: WORKING_STYLE.BALANCED,
-      });
-    }),
   );
 
   it.effect(
@@ -177,91 +149,18 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
       expect(yield* readMemberPreferences(yield* memberDb(stranger), team)).toBeUndefined();
     }),
   );
-});
 
-it.layer(getTestDB())("workspace_member_preference's move into member.preferences", (it) => {
   it.effect(
-    "fills what the member has not set since, logs none of it, and changes nothing on a second run",
+    "copies only the agent choices among the account's preferences into a first workspace",
     () =>
       Effect.gen(function* () {
         const client = yield* SqlClient.SqlClient;
         const member = yield* openAccount;
-        const team = yield* openWorkspace(member);
-        const untouched = yield* openWorkspace(member);
-        yield* client`alter table workspace_member_preference disable trigger carry_over`;
-        yield* client`insert into workspace_member_preference (organization_id, user_id, agent_model, agent_effort, voice, updated_at)
-        values (${team}, ${member}, ${OPUS.model}, ${OPUS.effort}, ${LIVE_VOICE.MARIN}, '2026-12-30T12:00:00.123+00')`;
-        yield* client`alter table workspace_member_preference enable trigger carry_over`;
-        yield* client`update member set preferences = '{"agentEffort":"low"}' where organization_id = ${team}`;
+        yield* client`update "user" set preferences = '{"agentEffort":"low","setupFinished":true}' where id = ${member}`;
 
-        const migrated = client.withTransaction(
-          Effect.gen(function* () {
-            for (const statement of yield* migrationStatements(MIGRATION)) {
-              yield* client.unsafe(statement);
-            }
-          }),
-        );
+        const first = yield* openWorkspace(member);
 
-        const logged = client`select count(*)::int as count from sync_log`;
-
-        const expected = {
-          agentModel: OPUS.model,
-          agentEffort: "low",
-          voice: LIVE_VOICE.MARIN,
-          updatedAt: "2026-12-30T12:00:00.123Z",
-        };
-
-        const before = yield* logged;
-        yield* migrated;
-        expect(yield* storedPreferences(team, member)).toEqual(expected);
-        yield* migrated;
-        expect(yield* storedPreferences(team, member)).toEqual(expected);
-        expect(yield* logged).toEqual(before);
-        expect(yield* storedPreferences(untouched, member)).toEqual({});
+        expect(yield* storedPreferences(first, member)).toEqual({ agentEffort: "low" });
       }),
-  );
-
-  it.effect("carries over a row the release before it inserts, then only what it changes", () =>
-    Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
-      const member = yield* openAccount;
-      const team = yield* openWorkspace(member);
-      const db = yield* memberDb(member);
-      yield* client`insert into workspace_member_preference (organization_id, user_id, voice, agent_permission_mode)
-        values (${team}, ${member}, ${LIVE_VOICE.MARIN}, ${AGENT_PERMISSION_MODE.FULL_ACCESS})`;
-
-      expect(yield* storedPreferences(team, member)).toEqual({
-        voice: LIVE_VOICE.MARIN,
-        agentPermissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
-      });
-
-      yield* writeMemberPreferences(db, team, {
-        agent: OPUS,
-        workingStyle: WORKING_STYLE.BALANCED,
-      });
-      yield* client`update member set preferences = preferences - 'voice' where organization_id = ${team}`;
-
-      yield* client`update workspace_member_preference set agent_permission_mode = ${AGENT_PERMISSION_MODE.AUTO} where organization_id = ${team}`;
-
-      const read = yield* readMemberPreferences(db, team);
-      expect(read?.preferences.agentPermissionMode).toBe(AGENT_PERMISSION_MODE.AUTO);
-      expect(read?.preferences.workingStyle).toBe(WORKING_STYLE.BALANCED);
-      expect(read?.agent).toEqual(OPUS);
-      expect(read?.preferences.voice).toBeUndefined();
-    }),
-  );
-
-  it.effect("leaves a first workspace joinable once account_preference is gone", () =>
-    Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
-      const member = yield* openAccount;
-      yield* client`update "user" set preferences = '{"agentEffort":"low","setupFinished":true}' where id = ${member}`;
-
-      yield* client`alter table account_preference rename to account_preference_gone`;
-      const first = yield* openWorkspace(member);
-      yield* client`alter table account_preference_gone rename to account_preference`;
-
-      expect(yield* storedPreferences(first, member)).toEqual({ agentEffort: "low" });
-    }),
   );
 });
