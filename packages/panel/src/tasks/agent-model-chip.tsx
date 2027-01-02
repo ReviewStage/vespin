@@ -18,8 +18,8 @@ import type { Actor } from "../actor-model.js";
 import { HarnessMark } from "../harness-mark.js";
 import { type AgentModeControl, MODE_GLYPH, modeShown } from "./agent-approvals.js";
 import { choiceLabel, planFallbackNote, providerOf } from "./agent-model.js";
-import { notedLastLine, payerLastLine, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
-import { ModelLabel } from "./model-label.js";
+import { payerLastLine, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
+import { FallbackDot, ModelLabel } from "./model-label.js";
 import { ModelMenu, settledChoice, useModelMenu } from "./model-menu.js";
 import type { AgentModelControl } from "./use-agent-model.js";
 
@@ -69,10 +69,18 @@ export function AgentModelChip({
           effort: NO_EFFORT,
         });
 
-  const fallbackNote =
+  const fallback =
     activeModel === undefined
       ? undefined
-      : planFallbackNote(activeModel, model.choice.model, models ?? [], owner === undefined);
+      : {
+          activeModel,
+          note: planFallbackNote(
+            activeModel,
+            model.choice.model,
+            models ?? [],
+            owner === undefined,
+          ),
+        };
 
   const modelWords = choiceLabel(running, models ?? []).trim();
 
@@ -109,7 +117,7 @@ export function AgentModelChip({
 
   return (
     <div className="agent-model-chip relative flex min-w-0" ref={menu.root}>
-      <Tooltip label={fallbackNote ?? label}>
+      <Tooltip label={fallback?.note ?? label}>
         <Chip
           ref={menu.focusOnClose}
           look={look}
@@ -124,9 +132,7 @@ export function AgentModelChip({
           ) : narrow && provider !== undefined ? (
             <HarnessMark provider={provider} />
           ) : null}
-          {fallbackNote === undefined ? null : (
-            <span className="size-ui-6 flex-none rounded-disc bg-attention" aria-hidden="true" />
-          )}
+          {fallback === undefined ? null : <FallbackDot />}
           <ChipName>
             <ModelLabel choice={running} models={models ?? []} />
           </ChipName>
@@ -145,7 +151,8 @@ export function AgentModelChip({
           permissions={permissions}
           grouped={reach !== undefined}
           onChoose={model.choose}
-          lastLine={notedLastLine(payerLastLine(paying.payer, provider, owner, plan), fallbackNote)}
+          lastLine={payerLastLine(paying.payer, provider, owner, plan)}
+          fallback={fallback}
         />
       )}
     </div>

@@ -248,10 +248,14 @@ test.each([
     expect(trigger?.getAttribute("aria-label")).toBe(chip);
     expect(trigger?.textContent).toBe(chip);
     expect(trigger?.querySelectorAll(".bg-attention")).toHaveLength(noted ? 1 : 0);
-    expect(
-      document.body.querySelector('[role="option"][aria-selected="true"]')?.textContent,
-    ).toContain("GPT-6.3 Astra");
-    expect(menu.words?.includes(note)).toBe(noted);
+    const checked = document.body.querySelector('[role="option"][aria-current="true"]');
+    expect(checked?.textContent).toBe(`GPT-6.3 Astra${noted ? note : ""}High`);
+
+    const dotted = [...document.body.querySelectorAll('[role="option"]')].filter(
+      (row) => row.querySelector(".bg-attention") !== null,
+    );
+
+    expect(dotted.map((row) => row.textContent)).toEqual(noted ? ["GPT-6 Luna"] : []);
     expect(menu.words).toContain("Your Codex plan (ChatGPT Pro)");
     expect(menu.words).toContain("73%");
 
