@@ -1429,6 +1429,52 @@ it.effect("words typed while an edit is sent again stay as the draft once that e
   }),
 );
 
+it.effect.each(["no answer came", "its answer was still to come"] as const)(
+  "an edit made before the device's drafts open is stored once they do, beside the drafts already there, when %s",
+  (left) =>
+    Effect.gen(function* () {
+      const other = { id: BILLING, draft: "Mine.", base: "", current: "" };
+      const stored = new Map<string, unknown>([[BILLING, other]]);
+      let open = false;
+
+      const drafts: DraftStore = {
+        kept: (draft) =>
+          Effect.sync(() => {
+            if (open) stored.set(draft.id, draft);
+
+            return true;
+          }),
+        settled: (taskId) => Effect.sync(() => !open || stored.delete(taskId)),
+        restored: Effect.sync(() => [...stored.values()]),
+      };
+
+      const { service, pool, tasks, call, base } = yield* openedForEdits({ drafts });
+      const typed = `${base}\n\nInvites expire.`;
+      const edited = { id: INVITES, draft: typed, base, current: base };
+      const answers = yield* Deferred.make<void>();
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      service.editAnswered = Deferred.await(answers);
+
+      const sending = yield* Effect.forkChild(call("TASKS_EDIT", typedOver(base, typed)));
+      yield* followSettled;
+
+      if (left === "no answer came") {
+        yield* Deferred.succeed(answers, undefined);
+        yield* Fiber.join(sending);
+      }
+
+      open = true;
+      yield* tasks.draftsOpened;
+      assert.deepEqual([...stored.values()], [other, edited]);
+
+      yield* Deferred.succeed(answers, undefined);
+      yield* Fiber.join(sending);
+      assert.deepEqual(pool.row(DESCRIPTION_DRAFT, INVITES), edited);
+      assert.deepEqual(pool.row(DESCRIPTION_DRAFT, BILLING), other);
+      assert.deepEqual([...stored.values()], [other, edited]);
+    }),
+);
+
 it.effect("typing back to the edit on its way keeps only that edit stored", () =>
   Effect.gen(function* () {
     const stored = new Map<string, string>();
