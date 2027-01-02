@@ -842,7 +842,7 @@
     var(--ui-settings-row-words-inset)
   );
   --spacing-settings-row-words-inset: var(--ui-settings-row-words-inset);
-  --spacing-settings-row-drop-inset: var(--ui-settings-row-drop-inset, 0px);
+  --spacing-settings-row-waiting-outdent: var(--ui-settings-row-waiting-outdent, 0px);
   --spacing-settings-row-mark: var(--ui-settings-row-mark-size, 20px);
 
   --spacing-collection-page-inset: var(--ui-collection-page-inset);

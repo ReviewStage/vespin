@@ -1,49 +1,71 @@
 import "../src/app/app.css";
-import { SETTINGS_ROW_DENSITY, SettingsRow, SettingsRowMark, WaitingLine } from "@repo/ui";
-import { act, createElement as h } from "react";
+import { SettingsOrderedRows, SettingsRow, SettingsRowMark, WaitingLine } from "@repo/ui";
+import { act, createElement as h, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
-const WORDS = "Getting a code";
 const ALIGNED_WITHIN = 0.1;
 
 Object.assign(document.documentElement.dataset, { uiProfile: "web", uiDensity: "compact" });
 
-test.each(Object.values(SETTINGS_ROW_DENSITY))(
-  "a %s row's waiting spinner centers under its mark, and the words start at its label",
-  (density) => {
-    const card = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(card);
+const leading = h(SettingsRowMark, null, h("svg"));
+const waiting = () => h(WaitingLine, { quiet: true, children: "Getting a code" });
 
-    onTestFinished(() => {
-      act(() => root.unmount());
-      card.remove();
-    });
-    act(() =>
-      root.render(
-        h(SettingsRow, {
-          label: "Codex",
-          leading: h(SettingsRowMark, null, h("svg")),
-          density,
-          below: () => h(WaitingLine, { quiet: true, children: WORDS }),
-        }),
-      ),
-    );
+function drawn(children: ReactNode) {
+  const card = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(card);
 
-    const box = (part: string) => {
-      const drawn = card.querySelector(part)?.getBoundingClientRect();
+  onTestFinished(() => {
+    act(() => root.unmount());
+    card.remove();
+  });
+  act(() => root.render(children));
 
-      if (drawn === undefined) throw new Error(`No ${part} drawn`);
+  return (part: string) => {
+    const box = card.querySelector(part)?.getBoundingClientRect();
 
-      return { left: drawn.left, center: drawn.left + drawn.width / 2 };
-    };
+    if (box === undefined) throw new Error(`No ${part} drawn`);
 
-    const mark = box(".ui-settings-row-mark");
-    const spinner = box(".ui-waiting-line > :first-child > *");
-    const label = box(".ui-settings-row-label");
-    const words = box(".ui-waiting-line > :last-child > *");
+    return { left: box.left, center: box.left + box.width / 2 };
+  };
+}
 
-    expect(Math.abs(spinner.center - mark.center)).toBeLessThan(ALIGNED_WITHIN);
-    expect(Math.abs(words.left - label.left)).toBeLessThan(ALIGNED_WITHIN);
-  },
-);
+test.each([
+  { where: "adding an account over indented accounts", gutter: true, adding: true },
+  { where: "adding an account over flush accounts", gutter: false, adding: true },
+  { where: "reconnecting an indented account", gutter: true, adding: false },
+  { where: "reconnecting a flush account", gutter: false, adding: false },
+])("$where waits under the account's mark, its words under the account's name", (row) => {
+  const box = drawn([
+    h(SettingsRow, {
+      key: "provider",
+      label: "Codex",
+      leading,
+      headsGutter: row.gutter,
+      below: row.adding ? waiting : undefined,
+    }),
+    h(SettingsOrderedRows, {
+      key: "accounts",
+      label: "Codex",
+      gutter: row.gutter,
+      rows: [
+        {
+          key: "account",
+          row: h(SettingsRow, {
+            label: "dev@example.com",
+            leading,
+            below: row.adding ? undefined : waiting,
+          }),
+        },
+      ],
+    }),
+  ]);
+
+  const mark = box(".ui-settings-ordered-row .ui-settings-row-mark");
+  const name = box(".ui-settings-ordered-row .ui-settings-row-label");
+  const spinner = box(".ui-waiting-line > :first-child > *");
+  const words = box(".ui-waiting-line > :last-child > *");
+
+  expect(Math.abs(spinner.center - mark.center)).toBeLessThan(ALIGNED_WITHIN);
+  expect(Math.abs(words.left - name.left)).toBeLessThan(ALIGNED_WITHIN);
+});
