@@ -80,6 +80,7 @@ import { launchStages, launchStartedAt } from "./launch-phases.js";
 import { type LaunchTimes, type LaunchTraceEnd, launchTraceMarks } from "./launch-trace.js";
 import type { NetworkContext } from "./network-context.js";
 import type { NetworkCrumb } from "./network-transitions.js";
+import type { NotificationServiceCrumb } from "./notification-service-runs.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import { playbackReporter } from "./playback-reports.js";
@@ -570,6 +571,10 @@ export function keepDroppedOpen(dropped: DroppedOpen): void {
 }
 
 export function keepDroppedPushCrumb(crumb: DroppedPushCrumb): void {
+  addBreadcrumb(crumb);
+}
+
+export function keepNotificationServiceCrumb(crumb: NotificationServiceCrumb): void {
   addBreadcrumb(crumb);
 }
 

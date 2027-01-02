@@ -45,6 +45,7 @@ import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { useFootprintCount } from "../../memory-footprint.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNotificationPrompt } from "../../notification-permission.js";
+import { useNotificationServiceCount } from "../../notification-service-count.js";
 import { useInboxNotifications } from "../../notifications.js";
 import { useOtaStepCount } from "../../ota-step-count.js";
 import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
@@ -152,6 +153,7 @@ function RootKept({
   useKeptOpenCount();
   useDroppedPushCount();
   useScrollHitchCount();
+  useNotificationServiceCount(signedIn);
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
