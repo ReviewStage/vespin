@@ -33,7 +33,6 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -637,10 +636,6 @@ export interface AppSettledRun {
 
 type AppSettledRuns = AppHeldById<AppSettledRun>;
 
-export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
-
-export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
-
 type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
 
 export const WORKSPACE_OWN_MEMORIES = "workspace";
@@ -711,8 +706,6 @@ export interface AppHostReads {
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
   [LIVE_READ.TASK_PAGE]: AppSettledRun;
-  [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
@@ -818,8 +811,6 @@ export interface AppState {
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
   [LIVE_READ.TASK_PAGE]: AppSettledRuns;
-  [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
   [LIVE_READ.POOL_ROWS]: AppPoolRows;
   [LIVE_READ.POOL_THREAD]: AppPoolThreads;
@@ -950,8 +941,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.TASK_PAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.POOL_ROWS]: {
     keys: READ_KEYS.THREE,
@@ -1545,8 +1534,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,
   [LIVE_READ.PERSON_PAGE]: NO_KEYS_HELD,
   [LIVE_READ.TASK_PAGE]: NO_KEYS_HELD,
-  [LIVE_READ.WORKSPACE_BILLING]: NO_KEYS_HELD,
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: NO_KEYS_HELD,
   [LIVE_READ.COMPUTER_USE_STATUS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,

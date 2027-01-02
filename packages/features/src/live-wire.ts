@@ -172,8 +172,6 @@ export const LIVE_READ = {
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
   TASK_PAGE: "taskPage",
-  WORKSPACE_BILLING: "workspaceBilling",
-  WORKSPACE_BILLING_USAGE: "workspaceBillingUsage",
   COMPUTER_USE_STATUS: "computerUseStatus",
   INSTALLED_SKILL_CONTENT: "installedSkillContent",
   INBOX_ITEMS: "inboxItems",
