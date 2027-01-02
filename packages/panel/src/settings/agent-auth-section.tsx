@@ -472,7 +472,7 @@ function SetupTokenLead(): React.JSX.Element {
 
 function KeyLead({ provider }: { provider: SettingsProvider }): React.JSX.Element {
   const openLink = useOpenLink();
-  const { keyUrl, keySite, createKeyIn } = HARNESS[provider];
+  const { keyUrl, keySite, keyRule, createKeyIn }: Harness = HARNESS[provider];
 
   return (
     <Caption>
@@ -480,6 +480,7 @@ function KeyLead({ provider }: { provider: SettingsProvider }): React.JSX.Elemen
       <OutsideLink href={keyUrl} open={openLink}>
         {keySite}
       </OutsideLink>
+      {keyRule === undefined ? null : `. ${keyRule}`}
     </Caption>
   );
 }
