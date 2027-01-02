@@ -39,6 +39,7 @@ import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import type { ProviderKeysAnswerView } from "@repo/features/agent-view";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { percentWords, planUsageMeters, usageHeardSince } from "@repo/features/plan-usage-model";
 import {
   type AvailableConnection,
@@ -927,6 +928,15 @@ export function ProviderUsageSections({
 
 export function PlansAndKeysScreen() {
   return <CredentialsPage providers={HARNESSES_DRAWN} titled />;
+}
+
+export function UsageScreen() {
+  return (
+    <>
+      <Stack.Screen options={{ title: IOS_PLACE_WORDS.USAGE }} />
+      <PlansAndKeysScreen />
+    </>
+  );
 }
 
 export function WorkspaceKeysScreen() {

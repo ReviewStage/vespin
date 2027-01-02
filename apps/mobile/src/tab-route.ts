@@ -5,7 +5,7 @@ import {
   iosTabOfGroup,
 } from "@repo/features/ios-app-links";
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
-import { useNavigation, useRoute, useSegments } from "expo-router";
+import { useNavigation, useRoute, useRouter, useSegments } from "expo-router";
 import {
   createContext,
   useCallback,
@@ -76,4 +76,15 @@ export function useOnOwnTab(): (route: string) => string {
   const own = useOwnTab();
 
   return useCallback((route) => iosRouteOnTab(route, own), [own]);
+}
+
+export function usePushOnOwnTab(): (route: string) => void {
+  const router = useRouter();
+  const own = useOwnTab();
+
+  return useCallback(
+    (route) =>
+      router.push(own === undefined ? iosRouteOnTab(route, undefined) : `/(${own})${route}`),
+    [router, own],
+  );
 }
