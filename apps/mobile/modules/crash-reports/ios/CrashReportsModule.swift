@@ -57,12 +57,15 @@ private func powerState() -> [String: Any] {
   return state
 }
 
+private func readThermalStateSoItsChangesArePosted() {
+  _ = ProcessInfo.processInfo.thermalState
+}
+
 private final class PowerStateWatch {
   private let observers: [NSObjectProtocol]
 
   init(changed: @escaping () -> Void) {
-    // iOS posts thermal changes only to a process that read the state before it registered.
-    _ = ProcessInfo.processInfo.thermalState
+    readThermalStateSoItsChangesArePosted()
     observers = [
       ProcessInfo.thermalStateDidChangeNotification,
       Notification.Name.NSProcessInfoPowerStateDidChange,
@@ -103,7 +106,6 @@ public final class CrashReportsModule: Module {
 
     Events(powerStateChangedEvent)
 
-    // Expo calls this after addListener has returned, so a change before it is told here.
     OnStartObserving(powerStateChangedEvent) {
       DispatchQueue.main.async {
         self.powerStateWatch = PowerStateWatch { [weak self] in self?.tellPowerState() }
