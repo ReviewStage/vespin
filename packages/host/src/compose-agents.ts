@@ -1129,7 +1129,7 @@ function fetchedReads(
     const { client, kernel, focus, accountId } = dependencies;
     const gate = gateOf(dependencies);
 
-    const toolsTold = toldReads<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+    const toolsTold = yield* toldReads<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
       slice: LIVE_READ.WORKSPACE_TOOLS,
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],

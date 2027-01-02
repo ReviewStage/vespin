@@ -466,7 +466,7 @@ function fetchedReads(
     const gate = gateOf(dependencies);
     const presence = yield* fetchedPresence(dependencies, asked);
 
-    const keysTold = toldReads<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
+    const keysTold = yield* toldReads<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
       slice: LIVE_READ.PROVIDER_KEYS,
       empty: NO_KEYS_HELD,
       path: ({ userId, workspaceId }) => [userId, workspaceId],
@@ -500,7 +500,7 @@ function fetchedReads(
       tell: yield* besidePoolByInnerKey(dependencies.pool, PROVIDER_KEYS_KIND, keysTold.tell),
     });
 
-    const tokenTold = toldReads<typeof LIVE_READ.GITHUB_TOKEN, string>({
+    const tokenTold = yield* toldReads<typeof LIVE_READ.GITHUB_TOKEN, string>({
       slice: LIVE_READ.GITHUB_TOKEN,
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
@@ -523,7 +523,7 @@ function fetchedReads(
       tell: yield* besidePool(dependencies.pool, GITHUB_TOKEN_KIND, tokenTold.tell),
     });
 
-    const commandsTold = toldReads<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+    const commandsTold = yield* toldReads<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
       slice: LIVE_READ.ALLOWED_COMMANDS,
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],

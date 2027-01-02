@@ -673,7 +673,7 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
     const { kernel, client, tasks } = dependencies;
     let tokenRepositoriesFetched: AppTokenRepositories = NO_KEYS_HELD;
 
-    const toldTokenRepositories = toldReads<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+    const toldTokenRepositories = yield* toldReads<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
       slice: LIVE_READ.TOKEN_REPOSITORIES,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],

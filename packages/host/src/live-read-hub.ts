@@ -34,6 +34,8 @@ export function liveReadHub(): GatheredLiveReads {
         // SAFETY: `gather` sets each slice's own handle under its name, which its signature pairs.
         handles.get(slice) as LiveReadHandle<Slice> | undefined,
     },
-    gather: (slice, handle) => void handles.set(slice, handle),
+    gather: (slice, handle) => {
+      if (!handles.has(slice)) handles.set(slice, handle);
+    },
   };
 }

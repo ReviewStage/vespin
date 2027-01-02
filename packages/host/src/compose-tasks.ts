@@ -940,7 +940,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let repositoryListsFetched: AppRepositoryLists = NO_KEYS_HELD;
 
-  const toldRepositoryLists = toldReads<typeof LIVE_READ.REPOSITORY_LISTS, string>({
+  const toldRepositoryLists = yield* toldReads<typeof LIVE_READ.REPOSITORY_LISTS, string>({
     slice: LIVE_READ.REPOSITORY_LISTS,
     empty: NO_KEYS_HELD,
     path: (workspace) => [workspace],
