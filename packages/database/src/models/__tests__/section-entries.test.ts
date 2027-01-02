@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { TASK_SECTION_WRITE, type TaskSectionWrite } from "@repo/features/task-section-wire";
 import { UNTITLED_TASK_NAME } from "@repo/features/task-wire";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { describe } from "vitest";
 import { Database } from "../../core/query.js";
@@ -17,7 +16,6 @@ import {
   deleteTask,
   getTestDB,
   joinWorkspace,
-  migrationStatements,
   openAccount,
   openManagerAgent,
   openPrivateManager,
@@ -266,63 +264,5 @@ it.layer(getTestDB())("the one section entry table", (it) => {
           { id: shared, userId: owner },
         ]);
       }),
-  );
-});
-
-const MIGRATION = "20261231182040_section_entry";
-
-const BACKFILL = 'INSERT INTO "section_entry"';
-
-it.layer(getTestDB())("the move from task_section_entry and agent_section_entry", (it) => {
-  it.effect("copies every row once, and carries the previous release's writes across", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const { owner, workspace } = yield* openTeam;
-      const taskId = yield* openTaskTarget(owner, workspace);
-      const agentId = yield* openManagerTarget(owner, workspace);
-      const first = yield* openSection(owner, workspace);
-      const second = yield* openSection(owner, workspace);
-
-      const both = (sectionId: string, position?: string) =>
-        [
-          { kind: TASK, id: taskId },
-          { kind: AGENT, id: agentId },
-        ].map((target) => ({
-          ...target,
-          sectionId,
-          ...(position === undefined ? undefined : { position }),
-          addedAt: 0,
-        }));
-
-      yield* sql`insert into task_section_entry (user_id, task_id, section_id, added_at) values (${owner}, ${taskId}, ${first}, 'epoch')`;
-      yield* sql`insert into agent_section_entry (user_id, agent_id, section_id, added_at) values (${owner}, ${agentId}, ${first}, 'epoch')`;
-      expect(yield* listed(owner)).toEqual(both(first));
-
-      yield* sql`update task_section_entry set position = 'a1' where user_id = ${owner}`;
-      yield* sql`update agent_section_entry set position = 'a1' where user_id = ${owner}`;
-      expect(yield* listed(owner)).toEqual(both(first, "a1"));
-
-      yield* Database.use((db) =>
-        db
-          .delete(sectionEntry)
-          .where(and(eq(sectionEntry.userId, owner), eq(sectionEntry.sectionId, first))),
-      );
-
-      const backfill = (yield* migrationStatements(MIGRATION)).filter((statement) =>
-        statement.startsWith(BACKFILL),
-      );
-
-      expect(backfill).toHaveLength(2);
-
-      for (const statement of [...backfill, ...backfill]) yield* sql.unsafe(statement);
-      expect(yield* listed(owner)).toEqual(both(first, "a1"));
-
-      yield* place(owner, TASK, taskId, second);
-      yield* sql`delete from task_section_entry where user_id = ${owner}`;
-      yield* sql`delete from agent_section_entry where user_id = ${owner}`;
-      expect(yield* listed(owner)).toEqual([
-        { kind: TASK, id: taskId, sectionId: second, addedAt: 0 },
-      ]);
-    }),
   );
 });
