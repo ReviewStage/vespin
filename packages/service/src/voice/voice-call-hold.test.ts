@@ -706,14 +706,18 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
       const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
       const event = { conversationId: sessionKey(agent.conversationId), turnId };
 
-      const started = (sequence: number, callId: string, command: string) =>
+      const started = (
+        sequence: number,
+        callId: string,
+        input: { readonly command: string; readonly description?: string },
+      ) =>
         writer.consume(target, {
           ...event,
           kind: RUN_EVENT.TOOL_CALL_STARTED,
           sequence,
           callId,
           name: AGENT_TOOL.BASH,
-          input: { command },
+          input,
         });
 
       const progress = (step: string) => ({
@@ -731,7 +735,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           sequence: 1,
           step: 1,
         });
-        yield* started(2, "call_before", "git status");
+        yield* started(2, "call_before", { command: "git status" });
         yield* session.say(SPOKEN, { delta: "Run the tests.", start_ms: 0, end_ms: 900 });
         yield* session.say(DELEGATED, {
           delegation: { id: "item_steps", target: "client", type: "delegation" },
@@ -750,9 +754,12 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
         yield* TestClock.adjust("30 seconds");
         expect(session.sent).toEqual([]);
 
-        yield* started(3, "call_tests", "pnpm test");
+        yield* started(3, "call_tests", {
+          command: "PGPASSWORD=hunter2 pnpm test",
+          description: "Run the tests",
+        });
         yield* TestClock.adjust("30 seconds");
-        expect(yield* Queue.take(told)).toEqual(progress("Ran: pnpm test (running)"));
+        expect(yield* Queue.take(told)).toEqual(progress("Run the tests (running)"));
 
         yield* writer.consume(target, {
           ...event,
@@ -773,8 +780,14 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           settlement: { state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE, output: "passed" },
         });
         yield* TestClock.adjust("30 seconds");
-        expect(yield* Queue.take(told)).toEqual(progress("Ran: pnpm test"));
-        expect(session.sent).toHaveLength(2);
+        expect(yield* Queue.take(told)).toEqual(progress("Run the tests"));
+
+        yield* started(6, "call_bare", { command: "mysql --password=hunter2" });
+        yield* TestClock.adjust("30 seconds");
+        expect(yield* Queue.take(told)).toEqual(
+          progress(`Used the ${AGENT_TOOL.BASH} tool (running)`),
+        );
+        expect(session.sent).toHaveLength(3);
         yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
         yield* Fiber.join(holding);
