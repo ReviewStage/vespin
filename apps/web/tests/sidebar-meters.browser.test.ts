@@ -80,6 +80,9 @@ function drawn(lines: readonly SidebarMeterLine[], sidebar: number) {
     height: button?.clientHeight ?? 0,
     over: (button?.scrollWidth ?? 0) - column.clientWidth,
     past,
+    cut: [...column.querySelectorAll<HTMLElement>(".ui-one-line")].filter(
+      (words) => words.scrollWidth > words.clientWidth + 1,
+    ).length,
   };
 }
 
@@ -91,13 +94,14 @@ test.each([
   ["two lines at the default width", TWO_LINES, SIDEBAR.DEFAULT, 4],
   ["two lines in a narrow sidebar", TWO_LINES, SIDEBAR.MIN, 0],
 ])("%s draws equal inline bars only where they fit", (_, lines, sidebar, count) => {
-  const { bars, height, over } = drawn(lines, sidebar);
+  const { bars, height, over, cut } = drawn(lines, sidebar);
   const line = drawn(oneLine(1), SIDEBAR.DEFAULT).height;
 
   expect(bars).toHaveLength(count);
   expect(new Set(bars).size).toBeLessThanOrEqual(1);
   expect(Math.min(Number.POSITIVE_INFINITY, ...bars)).toBeGreaterThanOrEqual(16);
   expect(over).toBeLessThanOrEqual(0);
+  expect(cut).toBe(0);
 
   if (lines.length === 1) expect(height).toBe(line);
   else expect(height).toBeGreaterThan(line);
