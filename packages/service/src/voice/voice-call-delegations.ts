@@ -8,6 +8,7 @@ import {
   readMessageByClientId,
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
+import { hasTurnAtWork } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -128,6 +129,7 @@ const followed = Effect.fnUntraced(function* (
   target: AgentTarget,
   from: number,
   offer: (event: AgentTurnEvent) => Effect.Effect<void>,
+  working: VoiceCallHolder["agentWorking"],
 ) {
   let told = from;
 
@@ -177,6 +179,8 @@ const followed = Effect.fnUntraced(function* (
         delegationId: delegationOfTurn.get(turnId),
       });
     }
+
+    yield* working(yield* hasTurnAtWork(target.conversationId));
 
     if (records.length < PAGE_ROWS) yield* watch.next;
   }
@@ -396,5 +400,5 @@ export const voiceCallDelegations: VoiceCallObserver<
         ),
     ).pipe(Effect.ensuring(records.end));
 
-    return yield* Effect.raceFirst(followed(target, told, offer), carried);
+    return yield* Effect.raceFirst(followed(target, told, offer, holder.agentWorking), carried);
   });
