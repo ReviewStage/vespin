@@ -64,7 +64,7 @@ import { addressWords } from "./address-words-model.js";
 import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { useCodeRuns } from "./code-runs.js";
-import { codePieces } from "./code-runs-model.js";
+import { CodeWords } from "./code-words.js";
 import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
@@ -72,7 +72,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { codeWords, keepsPlace, type OpensOn, opensOnRow, softTopEdge } from "./interactions.js";
+import { keepsPlace, type OpensOn, opensOnRow, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
@@ -915,24 +915,15 @@ function SwiftScriptRow({ name, script, language }: ScriptRowProps) {
   return (
     <VStack alignment="leading" spacing={SPACE.S1} modifiers={[accessibilityElement("combine")]}>
       {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
-      <Text
+      <CodeWords
+        code={script}
+        runs={runs}
+        syntax={syntax}
         modifiers={[
-          ...(runs.length === 0
-            ? []
-            : [
-                codeWords(
-                  codePieces(script, runs).map(({ text, style }) => ({
-                    text,
-                    ink: style === undefined ? undefined : syntax[style],
-                  })),
-                ),
-              ]),
           font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
           foregroundStyle(colors.TEXT_BODY),
         ]}
-      >
-        {script}
-      </Text>
+      />
     </VStack>
   );
 }
