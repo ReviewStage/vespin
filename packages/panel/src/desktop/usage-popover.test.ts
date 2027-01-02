@@ -29,6 +29,8 @@ const WEEK = 7 * 24 * 60;
 
 const ROW_HEIGHT = 20;
 
+const MINUTE_MS = 60 * 1000;
+
 const CLAUDE: SubscriptionKeySummary = {
   provider: MODEL_PROVIDER.ANTHROPIC,
   kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
@@ -101,6 +103,35 @@ function openPopover(): Promise<readonly AnyAct[]> {
 
   return draw(createElement(UsagePopover, { anchor, open: true, onOpenChange: () => undefined }));
 }
+
+const foot = ({ shown, account }: { shown: boolean; account: AccountSnapshot }) =>
+  createElement(SidebarFoot, {
+    account,
+    updates: {
+      update: {
+        status: UPDATE_STATUS.IDLE,
+        currentVersion: "1.0.0",
+        installSupported: true,
+        upToDate: false,
+      },
+      build: { packaged: false },
+      onCheck: async () => undefined,
+      onInstall: () => undefined,
+      onMoveToApplications: () => undefined,
+      onOpenLatest: () => undefined,
+    },
+    shown,
+    settingsOpen: false,
+    callDocked: false,
+    workspaceId: SHOWN_WORKSPACE,
+    onSettings: undefined,
+    onSettingsPreload: () => undefined,
+    onSignOut: async () => undefined,
+  });
+
+const here = { shown: true, account: signedInAs(ACCOUNT).account };
+
+const popover = () => document.querySelector('[role=dialog][aria-label="Usage"]');
 
 const button = (label: string) =>
   vi.waitFor(() => {
@@ -216,33 +247,6 @@ test.each([
   { gone: "the sidebar hides", shown: false, account: signedInAs(ACCOUNT).account },
   { gone: "the member signs out", shown: true, account: { status: ACCOUNT_STATUS.SIGNED_OUT } },
 ])("Usage opened from the account menu stays closed once $gone and returns", async (away) => {
-  const foot = ({ shown, account }: { shown: boolean; account: AccountSnapshot }) =>
-    createElement(SidebarFoot, {
-      account,
-      updates: {
-        update: {
-          status: UPDATE_STATUS.IDLE,
-          currentVersion: "1.0.0",
-          installSupported: true,
-          upToDate: false,
-        },
-        build: { packaged: false },
-        onCheck: async () => undefined,
-        onInstall: () => undefined,
-        onMoveToApplications: () => undefined,
-        onOpenLatest: () => undefined,
-      },
-      shown,
-      settingsOpen: false,
-      callDocked: false,
-      workspaceId: SHOWN_WORKSPACE,
-      onSettings: undefined,
-      onSettingsPreload: () => undefined,
-      onSignOut: async () => undefined,
-    });
-
-  const popover = () => document.querySelector('[role=dialog][aria-label="Usage"]');
-  const here = { shown: true, account: signedInAs(ACCOUNT).account };
   await draw(foot(here));
   act(() => document.querySelector<HTMLElement>("button[aria-haspopup=menu]")?.click());
 
@@ -262,4 +266,70 @@ test.each([
   await redraw(foot(away));
   await redraw(foot(here));
   await vi.waitFor(() => expect(popover()).toBeNull());
+});
+
+test("the sidebar's strip opens Usage, whose switch takes the strip away and leaves Usage open", async () => {
+  const sent = await draw(foot(here));
+  const strip = await button("Usage: Claude 5-hour 38%, Codex 5-hour 38%");
+  act(() => strip.click());
+  const options = await button("Usage options");
+  act(() => options.click());
+
+  const shown = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>("[role=switch]");
+
+    if (found === null) throw new Error("No Show in sidebar switch");
+
+    return found;
+  });
+
+  act(() => shown.click());
+  await settle();
+
+  expect(writes(sent)).toEqual([{ field: "usageInSidebar", value: false }]);
+  expect(strip.isConnected).toBe(false);
+  expect(popover()).not.toBeNull();
+});
+
+test("a second press on the strip closes Usage", async () => {
+  await draw(foot(here));
+  const strip = await button("Usage: Claude 5-hour 38%, Codex 5-hour 38%");
+
+  const press = async () => {
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      await act(async () => {
+        strip.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+      });
+    }
+
+    await act(async () => strip.click());
+    await settle();
+  };
+
+  await press();
+  await vi.waitFor(() => expect(popover()).not.toBeNull());
+
+  await press();
+  await vi.waitFor(() => expect(popover()).toBeNull());
+  expect(strip.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("the strip rereads usage every five minutes while it is shown, and not once hidden", async () => {
+  const start = Date.parse("2027-01-01T12:00:00Z");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  const sent = await draw(foot(here));
+  const rereads = () => sent.filter(({ kind }) => kind === ACT_KIND.PROVIDER_KEYS_RETRY).length;
+  const first = rereads();
+
+  clock.mockReturnValue(start + 4 * MINUTE_MS);
+  await redraw(foot({ ...here }));
+  expect(rereads()).toBe(first);
+
+  clock.mockReturnValue(start + 5 * MINUTE_MS);
+  await redraw(foot({ ...here }));
+  expect(rereads()).toBe(first + 1);
+
+  clock.mockReturnValue(start + 10 * MINUTE_MS);
+  await redraw(foot({ ...here, shown: false }));
+  expect(rereads()).toBe(first + 1);
 });

@@ -1,9 +1,9 @@
-import type { PopoverRoot } from "@base-ui/react/popover";
 import { type ReactNode, type RefObject, useRef } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { type ButtonSize, type ButtonVariant, IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
+import { OUTSIDE_PRESS, pressOnButton } from "./press-on-button.js";
 
 const POPOVER_LAYER = {
   WINDOW: "window",
@@ -32,8 +32,6 @@ const PORTRAIT =
 const PORTRAIT_MARK =
   "absolute end-ui-4 bottom-ui-4 flex size-portrait-mark items-center justify-center rounded-disc border border-solid border-border-strong bg-popover text-muted-foreground group-hover/portrait:text-foreground group-focus-visible/portrait:text-foreground group-aria-expanded/portrait:text-foreground [&_svg]:size-control-icon";
 
-const OUTSIDE_PRESS = "outside-press" satisfies PopoverRoot.ChangeEventReason;
-
 const PRESS_END = "click";
 
 function afterPress(landed: () => void): void {
@@ -49,17 +47,6 @@ function afterPress(landed: () => void): void {
 
   document.addEventListener(PRESS_END, heard, true);
   document.addEventListener("pointercancel", end, true);
-}
-
-function pressOnButton(
-  details: PopoverRoot.ChangeEventDetails,
-  button: HTMLElement | null,
-): boolean {
-  const target = details.event?.target;
-
-  return (
-    details.reason === OUTSIDE_PRESS && target instanceof Node && button?.contains(target) === true
-  );
 }
 
 export function PopoverIconButton({
