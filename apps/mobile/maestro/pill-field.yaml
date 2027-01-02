@@ -26,6 +26,18 @@ tags: [composer, descriptions]
 - takeScreenshot: pill-field-picked
 - runFlow: subflows/lower-keyboard.yaml
 - takeScreenshot: pill-field-written
+- tapOn: "Clear"
+- assertVisible: "Message"
+- tapOn: "Attach a recording"
+- assertVisible: ".*\\[File: Teammate invitation walkthrough on the phone.mov\\].*"
+- takeScreenshot: pill-field-recording
+- tapOn:
+    id: "pill-field"
+    point: "95%, 50%"
+- inputText: "shows the crash"
+- assertVisible: ".*walkthrough on the phone.mov\\] shows the crash.*"
+- takeScreenshot: pill-field-recording-written
+- runFlow: subflows/lower-keyboard.yaml
 - runFlow:
     file: subflows/page-edge-scroll.yaml
     env:

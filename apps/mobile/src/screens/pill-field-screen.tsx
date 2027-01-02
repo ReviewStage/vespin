@@ -116,10 +116,20 @@ const DESCRIPTION = [
   "",
 ].join("\n");
 
+const RECORDING = "Teammate invitation walkthrough on the phone.mov";
+
+const RECORDING_STILLS: ReadonlyMap<string, string> = new Map([
+  [
+    RECORDING,
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  ],
+]);
+
 const WORDS = {
   PLACEHOLDER: "Message",
   MENTION: "Mention Dean",
   ATTACH: "Attach a picture",
+  ATTACH_RECORDING: "Attach a recording",
   CLEAR: "Clear",
   CLEAR_DESCRIPTION: "Clear description",
   MENTION_IN_DESCRIPTION: "Mention Dean in the description",
@@ -154,8 +164,7 @@ export function PillFieldScreen() {
   const [atWord, setAtWord] = useState<CaretAtWord | undefined>(undefined);
   const [description, setDescription] = useState(DESCRIPTION);
 
-  const attach = () => {
-    const name = nextPictureName(files);
+  const attach = (name: string) => {
     setFiles(new Set([...files, name]));
     field.current?.place([filePill(name)]);
   };
@@ -175,6 +184,7 @@ export function PillFieldScreen() {
             value={value}
             onChange={setValue}
             files={files}
+            thumbnails={RECORDING_STILLS}
             repository={REPOSITORY}
             placeholder={WORDS.PLACEHOLDER}
             onAtWord={setAtWord}
@@ -196,7 +206,15 @@ export function PillFieldScreen() {
             label={WORDS.ATTACH}
             look={BUTTON_LOOK.BORDERED}
             size={BUTTON_SIZE.SMALL}
-            onPress={attach}
+            onPress={() => attach(nextPictureName(files))}
+          />
+        </InlineHost>
+        <InlineHost matchContents>
+          <Button
+            label={WORDS.ATTACH_RECORDING}
+            look={BUTTON_LOOK.BORDERED}
+            size={BUTTON_SIZE.SMALL}
+            onPress={() => attach(RECORDING)}
           />
         </InlineHost>
         <InlineHost matchContents>
