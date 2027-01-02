@@ -61,6 +61,7 @@ export interface SettingGuardResult<Value> {
 export interface SettingsVisibility {
   settings: { experiments: ExperimentChoices; soundWhen?: SoundWhen | undefined };
   accountDrawn: boolean;
+  workspace?: object | undefined;
   capabilities: readonly HostCapability[];
 }
 

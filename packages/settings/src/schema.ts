@@ -141,6 +141,9 @@ const updatesDrawn = (view: SettingsVisibility): boolean =>
 
 const accountDrawn = (view: SettingsVisibility): boolean => view.accountDrawn;
 
+const workspaceDrawn = (view: SettingsVisibility): boolean =>
+  view.accountDrawn && view.workspace !== undefined;
+
 const inFileViewOnly = (): boolean => false;
 
 export const APP_SETTING_SCHEMA = {
@@ -499,7 +502,7 @@ export const APP_SETTING_SCHEMA = {
     default: USAGE_PREFERENCE_DEFAULT.IN_SIDEBAR,
     page: SETTINGS_PAGE.USAGE,
     order: 10,
-    visible: accountDrawn,
+    visible: workspaceDrawn,
   }),
   usageDisplayMode: choiceSetting({
     field: "usageDisplayMode",
@@ -511,7 +514,7 @@ export const APP_SETTING_SCHEMA = {
     default: USAGE_PREFERENCE_DEFAULT.DISPLAY_MODE,
     page: SETTINGS_PAGE.USAGE,
     order: 20,
-    visible: accountDrawn,
+    visible: workspaceDrawn,
   }),
   pinnedUsageWindows: hiddenSetting({
     field: "pinnedUsageWindows",

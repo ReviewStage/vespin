@@ -79,7 +79,7 @@ function PlanLimitsRow({
   const now = useMinute();
   const stop = useStopAt(plan);
   const door = useRef<HTMLButtonElement | null>(null);
-  const reading = useFirstUsageRead(plan, useKeysWorkspace());
+  const first = useFirstUsageRead(plan, useKeysWorkspace());
   const words = planLineWords(provider, stop.shown, now);
   const meters = planStanding(plan) ? planUsageMeters(stop.shown, now) : undefined;
   const takesStopAt = stopsAtUsage(plan.kind);
@@ -98,11 +98,13 @@ function PlanLimitsRow({
             {words === undefined ? null : <SettingsRowStateLine>{words}</SettingsRowStateLine>}
             {meters !== undefined ? (
               <SettingsRowUsage rows={meters.rows} heard={meters.updated} alignWith={alignWith} />
-            ) : reading ? (
+            ) : first.reading ? (
               <SettingsRowUsageSkeleton alignWith={alignWith} />
-            ) : words === undefined ? (
+            ) : words !== undefined ? null : first.failed ? (
+              CREDENTIAL_WORDS.REFRESH_USAGE_FAILED
+            ) : (
               USAGE_WORDS.NO_USAGE
-            ) : null}
+            )}
           </>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE}

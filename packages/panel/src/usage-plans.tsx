@@ -15,6 +15,7 @@ import {
   readsPlanUsage,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
+import { readFailed } from "@repo/features/read-failed";
 import {
   USAGE_DISPLAY_MODE_LABEL,
   USAGE_DISPLAY_MODE_LIST,
@@ -116,13 +117,17 @@ export function useUsageProviderDrag(
   );
 }
 
+interface FirstUsageRead {
+  readonly reading: boolean;
+  readonly failed: boolean;
+}
+
 export function useFirstUsageRead(
   plan: AppSending<SubscriptionKeySummary>,
   workspaceId: string | undefined,
-): boolean {
-  const { mutate, isIdle, isPending } = useMutation(
-    actMutation(ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE),
-  );
+): FirstUsageRead {
+  const read = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE));
+  const { mutate, isIdle, isPending } = read;
 
   const sending = plan.sending === true;
   const unread = readsPlanUsage(plan.kind) && usageNeverRead(plan);
@@ -132,7 +137,10 @@ export function useFirstUsageRead(
     if (reads && workspaceId !== undefined) mutate({ subscriptionId: plan.id, workspaceId });
   }, [reads, mutate, plan.id, plan.addedAt, workspaceId]);
 
-  return unread && (sending || isIdle || isPending);
+  return {
+    reading: unread && (sending || isIdle || isPending),
+    failed: unread && readFailed(read),
+  };
 }
 
 export function RefreshUsage({
@@ -146,23 +154,28 @@ export function RefreshUsage({
   const refreshing = useIsMutating({ mutationKey: [ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE] }) > 0;
 
   const working = useWorkingToast();
-  const read = plans.filter((plan) => planStanding(plan) && readsPlanUsage(plan.kind));
+  const read = plans.filter((plan) => readsPlanUsage(plan.kind));
+  const standing = read.filter(planStanding);
 
   const refresh = async (within: string) => {
     const settle = working(CREDENTIAL_WORDS.REFRESHING_USAGE);
 
     const notices = await Promise.all(
-      read.map((plan) =>
-        mutateAsync({ subscriptionId: plan.id, workspaceId: within }).then(
+      read.map(async (plan) => ({
+        plan,
+        notice: await mutateAsync({ subscriptionId: plan.id, workspaceId: within }).then(
           (answer) => usageRefreshAnswered(answer, plan),
           usageRefreshFailed,
         ),
-      ),
+      })),
     );
 
-    const told = notices.find((notice) => notice.failure !== undefined) ?? notices[0];
+    const heard =
+      standing.length === 0 ? notices : notices.filter(({ plan }) => standing.includes(plan));
 
-    if (told !== undefined) settle(told);
+    const told = heard.find(({ notice }) => notice.failure !== undefined) ?? heard[0];
+
+    if (told !== undefined) settle(told.notice);
   };
 
   return (

@@ -74,6 +74,7 @@ const isCount = Schema.is(Schema.Number);
 const EVERY_CLIENT: SettingsVisibility = {
   settings: { experiments: NO_EXPERIMENTS, soundWhen: SOUND_WHEN.ALWAYS },
   accountDrawn: true,
+  workspace: {},
   capabilities: Object.values(HOST_CAPABILITY),
 };
 

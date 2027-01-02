@@ -86,7 +86,7 @@ async function drawPlans(subscriptions: readonly SubscriptionKeySummary[]) {
 const writes = (sent: readonly AnyAct[]) =>
   sent.flatMap((request) => (request.kind === ACT_KIND.SETTING_UPDATE ? [request.payload] : []));
 
-test("every plan draws its limits and resets, and one refresh reads each that stands", async () => {
+test("every plan draws its limits and resets, and one refresh reads them all, an expired one included", async () => {
   const { container, sent } = await drawPlans([
     metered("claude", {
       usageWindows: [
@@ -122,6 +122,7 @@ test("every plan draws its limits and resets, and one refresh reads each that st
   ).toEqual([
     { subscriptionId: "claude", workspaceId: SHOWN_WORKSPACE },
     { subscriptionId: "codex", workspaceId: SHOWN_WORKSPACE },
+    { subscriptionId: "gemini", workspaceId: SHOWN_WORKSPACE },
   ]);
 });
 
@@ -368,6 +369,8 @@ test("a plan whose usage was never read holds its place with a skeleton until th
 
   await act(async () => reads.get(failed.id)?.reject(new Error("unread")));
   await vi.waitFor(() => expect(pending()).toHaveLength(1));
+  expect(container.textContent).toContain("Couldn't refresh usage.");
+  expect(container.textContent).not.toContain("No usage reported");
 
   const answer = {
     keys: [],
