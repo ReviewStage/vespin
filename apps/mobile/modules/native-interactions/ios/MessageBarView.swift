@@ -58,7 +58,7 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
 
   private weak var message: MessageBarView?
   private weak var scroll: UIScrollView?
-  private let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+  private let glass = UIVisualEffectView()
   private let buttons = UIStackView()
   private let more = MessageBar.button("More", UIImage(systemName: "ellipsis"))
   private let outsideTap = UITapGestureRecognizer()
@@ -75,10 +75,9 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     standing = bar
     content.addSubview(bar)
     window.addGestureRecognizer(bar.outsideTap)
-    bar.alpha = 0
     bar.fill()
     guard message.bar === bar else { return }
-    UIView.animate(withDuration: 0.18) { bar.alpha = 1 }
+    bar.show()
     UIAccessibility.post(notification: .layoutChanged, argument: bar.buttons.arrangedSubviews.first)
   }
 
@@ -92,6 +91,7 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     buttons.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     buttons.distribution = .fillEqually
+    buttons.alpha = 0
     more.accessibilityIdentifier = "message-bar-more"
     more.showsMenuAsPrimaryAction = true
     addSubview(glass)
@@ -142,6 +142,14 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     follow()
   }
 
+  private func show() {
+    layoutIfNeeded()
+    UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseOut) {
+      self.glass.effect = UIGlassEffect(style: .regular)
+      self.buttons.alpha = 1
+    }
+  }
+
   func follow() {
     guard let message, let scroll, let content = superview else { return leave() }
     let place = message.convert(message.bounds, to: scroll)
@@ -161,7 +169,13 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     watches = []
     outsideTap.view?.removeGestureRecognizer(outsideTap)
     isUserInteractionEnabled = false
-    UIView.animate(withDuration: 0.15, animations: { self.alpha = 0 }) { _ in self.removeFromSuperview() }
+    UIView.animate(
+      withDuration: 0.15,
+      animations: {
+        self.glass.effect = nil
+        self.buttons.alpha = 0
+      }
+    ) { _ in self.removeFromSuperview() }
   }
 
   private static func button(_ label: String, _ image: UIImage?) -> UIButton {
