@@ -1,3 +1,4 @@
+import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { SyncTopic } from "@repo/database/sync/notification";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import {
@@ -23,6 +24,7 @@ import {
   partsReadOf,
   type ReadParts,
   readParts,
+  readPartsTogether,
   topicsOf,
   wokenBy,
 } from "./live-parts.js";
@@ -105,6 +107,16 @@ function ownLook<A, E, R>(held: HeldLook, look: Effect.Effect<A, E, R>) {
   return Effect.tap(look, () => countLook(held.read, LOOK_KIND.OWN));
 }
 
+function sealedParts<Read extends AnyLiveRead>(
+  query: BoundLiveRead<Read>,
+  statements: Readonly<Record<PartOf<Read>, LiveStatement>>,
+  reading: PartsRead,
+) {
+  return query.oneJsonStatement === true
+    ? readPartsTogether(statements)
+    : readParts(statements, (sealer) => sealer.seal, reading);
+}
+
 const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
@@ -118,11 +130,7 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const after = asked[LIVE_POLL.AFTER];
 
-  const read = readParts(
-    statements.value,
-    (sealer) => sealer.seal,
-    partsReadOf(after === undefined),
-  );
+  const read = sealedParts(query, statements.value, partsReadOf(after === undefined));
 
   const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
   yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined && !unheld);
@@ -191,7 +199,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
       const [parts, moved] = yield* Effect.all(
         [
-          readParts(statements.value, (sealer) => sealer.seal, reading),
+          sealedParts(query, statements.value, reading),
           moving === undefined
             ? Effect.succeed(undefined)
             : hostedStoreOrUnavailable(moving.read(params)),

@@ -13,7 +13,8 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { idsOf, openUser } from "../testing/live-asks.js";
 import { liveQueryParts } from "./live-query-parts.js";
-import { NO_ROWS_DIGEST, pollSealer, rowsSql } from "./poll-sealer.js";
+import { NO_ROWS_DIGEST, pollSealer, rowsSql, togetherSql } from "./poll-sealer.js";
+import { agentTranscriptRead } from "./reads/agent-transcript.js";
 import { inboxOutsideStatements } from "./reads/task-list-statements.js";
 import { viewChoicesRead } from "./reads/view-choices.js";
 
@@ -76,6 +77,34 @@ it.layer(getTestDB())("a sealed statement's digest", (it) => {
   }
 });
 
+it.layer(getTestDB())("statements sealed together", (it) => {
+  it.effect("are each answered as they are alone, by their own parameters", () =>
+    Effect.gen(function* () {
+      const sealer = pollSealer(yield* SqlClient.SqlClient);
+
+      const statements: readonly LiveStatement[] = [
+        {
+          sql: `select id, id * 1.5::float8 as half, $2::text as "named $1", 'it''s $1' as quoted from generate_series(1, $1::int) as id order by id desc`,
+          params: [3, "first"],
+        },
+        { sql: "select 1 as id where false", params: [] },
+        {
+          sql: `select $1::text as text, null::text as none, true as held, '{"b": [1, "$1"], "a": null}'::jsonb as part`,
+          params: ["second"],
+        },
+      ];
+
+      const alone = yield* Effect.forEach(statements, (statement) => sealer.seal(statement));
+      const together = yield* sealer.sealTogether(statements);
+      const answers = (sealed: typeof together) => sealed.map(({ rows, digest }) => [rows, digest]);
+
+      assert.deepEqual(answers(together), answers(alone));
+      assert.equal(new Set(together.map(({ snapshot }) => snapshot)).size, 1);
+      assert.match(together[1]?.snapshot ?? "", /^\d+:\d+:/u);
+    }),
+  );
+});
+
 interface PlanNode {
   readonly "Node Type": string;
   readonly "Relation Name"?: string;
@@ -117,6 +146,35 @@ it.layer(getTestDB())("a statement read for its rows", (it) => {
       const read = yield* planOf({ ...outsideAgents, sql: rowsSql(outsideAgents) });
 
       assert.ok(plansWithin(read).includes(spelled(alone)), spelled(read));
+    }),
+  );
+
+  it.effect("runs on the plan it has alone beside a transcript's other parts", () =>
+    Effect.gen(function* () {
+      const id = randomUUID();
+
+      const parts = agentTranscriptRead.statements(
+        {
+          id,
+          call: "",
+          head: "",
+          held: "",
+          userId: "reader",
+          ownerId: "owner",
+          conversationId: id,
+          parentConversationId: id,
+          agentId: id,
+        },
+        "1:1",
+      );
+
+      const statements = Object.values(Option.getOrThrow(parts));
+      const together = plansWithin(yield* planOf(togetherSql(statements)));
+
+      for (const statement of statements) {
+        const alone = spelled(yield* planOf(statement));
+        assert.ok(together.includes(alone), alone);
+      }
     }),
   );
 });
