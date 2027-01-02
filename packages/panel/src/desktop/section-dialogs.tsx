@@ -76,7 +76,7 @@ export interface SectionDialogs {
     writes: readonly TaskSectionWrite[],
   ) => void;
   sections: TaskSections;
-  write: (writes: readonly TaskSectionWrite[]) => void;
+  write: (writes: readonly TaskSectionWrite[]) => Promise<void> | undefined;
   dialog: React.JSX.Element;
 }
 
@@ -338,7 +338,7 @@ export function useSectionDialogs(
   };
 }
 
-function newSectionAction(onSelect: () => void): MenuAction {
+export function newSectionAction(onSelect: () => void): MenuAction {
   return { label: NEW_SECTION, icon: <FolderPlusIcon />, onSelect };
 }
 

@@ -10,7 +10,6 @@ import { recordRunOutcomeAfterTurn } from "../../automations/run-failures.js";
 import type { HostedEnvironment } from "../../environment.js";
 import { turnEndCounted } from "../../events/server-events.js";
 import type { GitHubApp } from "../../github/github-app.js";
-import { postTurnToGitHub } from "../../github/github-mentions.js";
 import { afterResponse } from "../../http/after-response.js";
 import { ApnsSender } from "../../push/apns.js";
 import { pushSettledTurn } from "../../push/inbox-pushes.js";
@@ -59,12 +58,6 @@ export const settledTurnListenerReading = (
         afterResponse(
           "an agent's turn on Slack",
           postTurnToSlack(turn, agent).pipe(Effect.provideContext(reach), outsideTransaction),
-        );
-
-      const postedOnGitHub = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
-        afterResponse(
-          "an agent's turn on GitHub",
-          postTurnToGitHub(turn, agent).pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
       const pushed = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
@@ -144,7 +137,6 @@ export const settledTurnListenerReading = (
                       [
                         reported(turn, agent),
                         posted(turn, agent),
-                        postedOnGitHub(turn, agent),
                         pushed(turn, agent),
                         archived(agent),
                         archivedWithTask(agent),

@@ -1,4 +1,4 @@
-import type { InstalledSkillSummary } from "./installed-skill-route-wire.js";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillCallFailure,
@@ -18,7 +18,6 @@ import type { Workspace, WorkspaceMember } from "./workspace-wire.js";
 const SHORT_SHA = 7;
 
 export const SKILLS_LINE = {
-  PERSONAL: "Only you",
   NONE: noneYetWords(TERM.SKILL),
   READ_FAILED: "Couldn't load your skills.",
   READING: loadingWords("the skill"),
@@ -61,10 +60,6 @@ export const SKILLS_LINE = {
   LEFT_OUT:
     "This skill's scripts aren't included; commit it to your repo's .claude/skills or .agents/skills to use them",
 } as const;
-
-export function workspaceGroupTitle(workspace: Pick<Workspace, "name">): string {
-  return workspace.name;
-}
 
 export function addSkillsVerb(count: number): string {
   return count === 1 ? SKILLS_LINE.ADD_ONE : `Add ${count} skills`;

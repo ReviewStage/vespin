@@ -113,7 +113,6 @@ import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { API_KEY_LOOKUP, type ApiKeyLookup } from "../../accounts/own-api-key.js";
-import { cloudStartGate } from "../../billing/billing-gate.js";
 import {
   recordServerEvent,
   SERVER_AGENT_START_FAILURE,
@@ -231,6 +230,7 @@ export type StartAsk = StartPlace & {
   readonly cause?: WorkCause | undefined;
   readonly title?: string | undefined;
   readonly kind?: AgentKind | undefined;
+  readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
   readonly instructions?: string | undefined;
@@ -1235,6 +1235,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
               task: landing.task,
               workspaceId: landing.workspaceId,
               viewer: undefined,
+              senderWords: "",
             }),
           ),
         );
@@ -1265,7 +1266,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     userId,
     where.asked,
     runtime.runtime,
-    landing.repository !== null || ask.kind !== AGENT_KIND.MANAGER,
+    ask.kind !== AGENT_KIND.MANAGER,
   );
 
   if (!runsInSandbox(placed)) {
@@ -1274,8 +1275,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
     if (refused !== undefined) return yield* Effect.fail(refused);
   }
-
-  if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
   const agentId = ask.id ?? randomUUID();
 
@@ -1295,6 +1294,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     fromMessage: ask.cause === undefined ? undefined : fromMessageOfCause(ask.cause),
     title: rules.title,
     kind: ask.kind,
+    personalName: ask.personalName,
     face: ask.face,
     managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,

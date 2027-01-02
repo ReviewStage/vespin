@@ -4,15 +4,14 @@ import {
   CLOUD_SCRIPT_WORDS,
   SANDBOX_SIZE_WORDS,
 } from "@repo/features/cloud-environment-words";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { SANDBOX_SIZE, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { sandboxSizeQuery, useLiveRead } from "@repo/host/react";
 import {
   BUZZ,
   ListSection,
@@ -25,14 +24,12 @@ import {
   ValueRow,
 } from "@repo/ui-native";
 import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
-import { useHeld } from "../../../host/use-held.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { useSandboxSetup } from "../../../sandbox-setup.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
@@ -53,8 +50,8 @@ const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
 }));
 
 export default function CloudEnvironmentScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const workspaces = useWorkspaces();
+  const account = useAppState(selectAccount);
   const { chosen } = useChosenWorkspace(workspaces);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
@@ -77,28 +74,11 @@ function CloudEnvironmentPage({
   const [asked, setAsked] = useState<SandboxVcpus | undefined>(undefined);
   const router = useRouter();
 
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW]({ workspaceId: id }),
-  );
-
-  const heldSize = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_SANDBOX_SIZE][workspaceId],
-      [workspaceId],
-    ),
-  );
+  const { held, retry } = useLiveRead(sandboxSizeQuery(workspaceId));
+  const size = heldSectionRead(held, () => void retry());
 
   const environment = useWorkspaceVariables(workspaceId);
   const { remove } = useWorkspaceVariableWrites(workspaceId);
-
-  const retried = (retry: Promise<void>) =>
-    void retry.catch((cause: unknown) =>
-      console.error("Failed to refetch the cloud environment.", cause),
-    );
-
-  const size = heldSectionRead(heldSize, () =>
-    retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]({ workspaceId })),
-  );
 
   const setup = useSandboxSetup(workspaceId);
 
@@ -140,7 +120,7 @@ function CloudEnvironmentPage({
     <>
       {variables.search}
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           {variables.searching || (size.data !== undefined && !sandboxSizable(size.data)) ? null : (
             <ReadSection
               title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}

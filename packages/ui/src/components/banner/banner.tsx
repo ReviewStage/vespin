@@ -1,6 +1,6 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { type ReactNode, useId } from "react";
 import { Alert, AlertAction, AlertDescription, AlertGlyph, AlertRow } from "../../shadcn/alert.js";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 
 export const BANNER_LOOK = {

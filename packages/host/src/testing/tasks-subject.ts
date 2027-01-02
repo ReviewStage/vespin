@@ -7,7 +7,6 @@ import {
   WORKSPACE_CALL_FAILURE,
   type WorkspaceCallResult,
 } from "@repo/features";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   MEDIA_COMMENTS_READ,
   PAGE_COMMENTS_READ,
@@ -17,6 +16,7 @@ import { applyDocumentEdit, type DescriptionEditAnswer } from "@repo/features/de
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
 import {
+  LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_READ,
   type LIVE_SIGNED_OUT,
@@ -61,8 +61,10 @@ import {
   type TasksCommentMarkAnswer,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
-import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
+import {
+  type IntegrationsConfigured,
+  WORKSPACE_INTEGRATIONS_READ,
+} from "@repo/features/workspace-integrations-live";
 import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
@@ -76,6 +78,7 @@ import { type EntityPool, entityPool } from "@repo/sync";
 import type { WireBoundaryInput, WireRecord, WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { noNetwork } from "@repo/wire/testing";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { Data, Deferred, Duration, Effect, FiberMap, Predicate, Result, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppHeldTasks, type AppHostRead, NO_KEYS_HELD } from "../app-state.js";
@@ -127,8 +130,15 @@ export function task(id: string, name: string, body: string, updatedAt: number):
 
 const MARKED_AT = 5_000;
 
+type IntegrationsPart = "linearOrganizations" | "sentryInstallations" | "slackInstallation";
+
 export interface FakeService extends TasksClient, WorkspacesClient {
-  listLive: (userId: string | undefined, sync: string | undefined) => Effect.Effect<unknown>;
+  listLive: (
+    userId: string | undefined,
+    sync: string | undefined,
+    hold?: string,
+    page?: string,
+  ) => Effect.Effect<unknown>;
   tasks: Task[];
   commentCalls: string[];
   commentAnswer: TasksCommentAnswer | undefined;
@@ -158,8 +168,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   folders: Record<string, TaskTreeAnswer>;
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
   machines: WorkspaceMachinesAnswer | undefined;
-  billing: BillingStatusAnswer | undefined;
-  billingUsage: BillingDailyUsageAnswer | undefined;
   installScriptAnswered: Effect.Effect<void>;
   olderHistory: Record<number, DescriptionRevisionsAnswer>;
   revisions: Record<number, DescriptionRevisionAnswer["revision"]>;
@@ -168,6 +176,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   editKeys: (string | undefined)[];
   editCause: FailureFacts;
   editAnswered: Effect.Effect<void>;
+  createAnswered: Effect.Effect<void>;
   markTxid: string | undefined;
   markUntaken: WriteUntaken | undefined;
   markKeys: (string | undefined)[];
@@ -176,8 +185,9 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   memberships: Workspace[];
   readonly live: {
     readonly workspaces: PolledLive<"workspaces" | "installations" | "experiments">;
-    readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries" | "pins">;
+    readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries">;
     readonly environment: PolledLive<"variables">;
+    readonly integrations: PolledLive<IntegrationsPart>;
     readonly list: PolledLive<
       "tasks" | "agents" | "issues",
       {
@@ -187,6 +197,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     >;
   };
   notPermitted: boolean;
+  integrationsConfigured: IntegrationsConfigured | undefined;
   environmentConfigs: readonly { readonly name: string; readonly value: string }[];
   environmentGate: Effect.Effect<void>;
   variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
@@ -473,16 +484,20 @@ export function fakeService(tasks: Task[]): FakeService {
       ["workspaces", "installations", "experiments"],
       () => workspacesLiveRows(memberships),
     ),
-    sidebar: polledLive<"sections" | "entries" | "agentEntries" | "pins">(
-      ["sections", "entries", "agentEntries", "pins"],
+    sidebar: polledLive<"sections" | "entries" | "agentEntries">(
+      ["sections", "entries", "agentEntries"],
       () => ({
         sections: [],
         entries: [],
         agentEntries: [],
-        pins: [],
       }),
     ),
     environment: polledLive<"variables">(["variables"]),
+    integrations: polledLive<IntegrationsPart>([
+      "linearOrganizations",
+      "sentryInstallations",
+      "slackInstallation",
+    ]),
     list: polledLive<
       "tasks" | "agents" | "issues",
       {
@@ -561,8 +576,6 @@ export function fakeService(tasks: Task[]): FakeService {
     folders: {},
     sandboxSetup: undefined,
     machines: undefined,
-    billing: undefined,
-    billingUsage: undefined,
     installScriptAnswered: Effect.void,
     olderHistory: {},
     revisions: {},
@@ -622,7 +635,7 @@ export function fakeService(tasks: Task[]): FakeService {
         );
 
         return { ok: true, answer: { task: restored, txid: `txid-${seq}` } } as const;
-      }),
+      }).pipe(Effect.tap(() => service.editAnswered)),
     editAnswer: undefined,
     editUntaken: undefined,
     editKeys: [],
@@ -633,6 +646,7 @@ export function fakeService(tasks: Task[]): FakeService {
     renameUntaken: undefined,
     renameKeys: [],
     editAnswered: Effect.void,
+    createAnswered: Effect.void,
     get memberships() {
       return memberships;
     },
@@ -643,6 +657,7 @@ export function fakeService(tasks: Task[]): FakeService {
     },
     live,
     notPermitted: false,
+    integrationsConfigured: undefined,
     environmentConfigs: [],
     environmentGate: Effect.void,
     variablesSaved: UNANSWERED_WORKSPACE,
@@ -655,7 +670,6 @@ export function fakeService(tasks: Task[]): FakeService {
     },
     admin: {
       read: unasked,
-      favorite: unasked,
     },
     workspaces: {
       tokenRepositories: unasked,
@@ -692,19 +706,9 @@ export function fakeService(tasks: Task[]): FakeService {
       putRunActions: unasked,
       sandboxSize: unasked,
       putSandboxSize: unasked,
-      billingStatus: () =>
-        Effect.sync(() =>
-          service.billing === undefined
-            ? UNANSWERED_WORKSPACE
-            : ({ ok: true, answer: service.billing } as const),
-        ),
+      billingStatus: unasked,
       billingMembers: unasked,
-      billingDaily: () =>
-        Effect.sync(() =>
-          service.billingUsage === undefined
-            ? UNANSWERED_WORKSPACE
-            : ({ ok: true, answer: service.billingUsage } as const),
-        ),
+      billingDaily: unasked,
       billingBreakdown: unasked,
       billingTokens: unasked,
       billingActivity: unasked,
@@ -729,7 +733,13 @@ export function fakeService(tasks: Task[]): FakeService {
             case WORKSPACE_INTEGRATIONS_READ.name:
               if (!polled) service.reads.push(`integrations-live:${workspaceId}`);
 
-              return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
+              if (service.integrationsConfigured === undefined)
+                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
+
+              return Effect.map(asked(live.integrations, polled, after), (answer) => ({
+                ...answer,
+                ...service.integrationsConfigured,
+              }));
             case WORKSPACE_SANDBOX_MOVED_READ.name:
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
             case WORKSPACE_ENVIRONMENT_READ.name:
@@ -760,7 +770,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return { ok: true, answer: RELAY } as const;
         }),
       rename: unasked,
-      setExperiment: unasked,
       setPullRequestFooter: unasked,
       setSlug: unasked,
       setPhoto: unasked,
@@ -785,7 +794,6 @@ export function fakeService(tasks: Task[]): FakeService {
       leave: unasked,
       delete: unasked,
     },
-    pinRepository: unasked,
     writeTaskSection: unasked,
     edit: (taskId, edit, key) =>
       Effect.sync((): TaskCallResult<DescriptionEditAnswer, EditFailure> => {
@@ -843,11 +851,14 @@ export function fakeService(tasks: Task[]): FakeService {
         readonly query?: string;
         readonly userId?: string;
         readonly sync?: string;
+        readonly hold?: string;
       },
       poll?: { readonly after?: string | undefined },
     ) =>
       Effect.suspend((): Effect.Effect<unknown> => {
-        if (read.name === TASK_LIST_READ.name) return service.listLive(params.userId, params.sync);
+        if (read.name === TASK_LIST_READ.name) {
+          return service.listLive(params.userId, params.sync, params.hold, params.page);
+        }
 
         if (read.name === TASK_ROWS_READ.name) {
           service.reads.push(`task-rows:${params.id}`);
@@ -1066,7 +1077,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return Effect.succeed(gone ? NOT_FOUND_LIVE : UNANSWERED_LIVE);
       })) as TasksClient["liveRead"],
-    listLive: (_userId, sync) =>
+    listLive: (_userId, sync, hold) =>
       Effect.suspend((): Effect.Effect<unknown> => {
         if (sync === undefined) return Effect.succeed(live.list.first());
 
@@ -1078,7 +1089,10 @@ export function fakeService(tasks: Task[]): FakeService {
           );
         }
 
-        return Effect.map(live.list.poll(sync), (answer) =>
+        const standing =
+          hold === LIVE_POLL.UNHELD ? Effect.sync(live.list.first) : live.list.poll(sync);
+
+        return Effect.map(standing, (answer) =>
           "failure" in answer ? answer : listBySyncId(answer, sync, listAt),
         );
       }),
@@ -1099,11 +1113,11 @@ export function fakeService(tasks: Task[]): FakeService {
           : { ok: true, answer: found };
       }),
     create: (request, key) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         service.createKeys.push(key);
         service.createRequests.push(request);
 
-        return service.createAnswer;
+        return Effect.map(service.createAnswered, () => service.createAnswer);
       }),
     repositories: () =>
       Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED } as const),
@@ -1191,7 +1205,6 @@ export function subject(
     pool?: EntityPool;
     held?: HeldKeptStore;
     drafts?: DraftStore;
-    syncs?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1241,10 +1254,8 @@ export function subject(
       kept,
       focus,
       pool,
-      offlineRefused: { clear: () => undefined },
       held: options.held,
       drafts: options.drafts,
-      syncs: () => options.syncs === true,
     }).pipe(Effect.provide(noNetwork));
 
     const workspaces = yield* composeWorkspaces({
@@ -1257,7 +1268,6 @@ export function subject(
       focus,
       pool,
       githubMoved: Effect.void,
-      modelsMoved: Effect.void,
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
       held: options.held,

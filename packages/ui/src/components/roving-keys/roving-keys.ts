@@ -67,9 +67,15 @@ const WATCHED = {
 
 const NONE_SKIPPED = () => false;
 
+function leaving(box: HTMLElement, item: HTMLElement): boolean {
+  const inert = item.closest("[inert]");
+
+  return inert !== null && inert !== box && box.contains(inert);
+}
+
 function itemsOf(box: HTMLElement): HTMLElement[] {
   return Array.from(box.querySelectorAll<HTMLElement>(`[${ITEM_ATTRIBUTE}]`)).filter(
-    (item) => item.parentElement?.closest(`[${BOX_ATTRIBUTE}]`) === box,
+    (item) => item.parentElement?.closest(`[${BOX_ATTRIBUTE}]`) === box && !leaving(box, item),
   );
 }
 

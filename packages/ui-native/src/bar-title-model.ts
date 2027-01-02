@@ -2,26 +2,13 @@ import { emojiPresentation } from "@repo/features/emoji-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { GLYPH } from "./glyph.js";
-import {
-  managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
-  managerFaceGlyph,
-  managerGlyphInk,
-} from "./manager-face-look.js";
+import { managerFaceAsset, managerFaceGlyph, managerGlyphInk } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET } from "./mark-look.js";
 
 export type TitleMark = {
   readonly asset: string;
   readonly ink?: { readonly light: string; readonly dark: string } | undefined;
-  readonly emoji?:
-    | {
-        readonly emoji: string;
-        readonly fill: string;
-        readonly fillDark: string;
-        readonly edge: string;
-      }
-    | undefined;
+  readonly emoji?: string | undefined;
 };
 
 export type AgentMarkInput = {
@@ -53,17 +40,6 @@ function glyphInk(face: ManagerFace | undefined): TitleMark["ink"] {
   return light === undefined || dark === undefined ? undefined : { light, dark };
 }
 
-function emojiMark(face: ManagerFace | undefined): TitleMark["emoji"] {
-  if (face?.emoji === undefined) return undefined;
-
-  return {
-    emoji: emojiPresentation(face.emoji),
-    fill: managerFaceFill(face, false),
-    fillDark: managerFaceFill(face, true),
-    edge: managerFaceEdge(false) ?? "",
-  };
-}
-
 export function agentTitleMark(input: AgentMarkInput): TitleMark | undefined {
   const asset = faceAsset(input);
 
@@ -72,6 +48,6 @@ export function agentTitleMark(input: AgentMarkInput): TitleMark | undefined {
   return {
     asset,
     ink: glyphInk(input.face),
-    emoji: emojiMark(input.face),
+    emoji: input.face?.emoji === undefined ? undefined : emojiPresentation(input.face.emoji),
   };
 }

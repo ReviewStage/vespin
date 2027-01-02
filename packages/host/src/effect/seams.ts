@@ -3,8 +3,10 @@ import { ServiceReach } from "@repo/features";
 import type {
   ProductClientPlatform,
   ProductEvent,
+  ProductEventMachine,
   ProductLaunchedIn,
 } from "@repo/features/analytics";
+import type { WatchAuth } from "@repo/features/auth-watch";
 import type {
   DeviceArch,
   DeviceCapability,
@@ -45,8 +47,10 @@ export class RunMode extends Context.Service<RunMode, RunModeFacts>()("@repo/hos
 
 export interface AppIdentityFacts {
   readonly appVersion: string;
+  readonly appBuild?: string | undefined;
   readonly packaged: boolean;
   readonly platform: ProductClientPlatform;
+  readonly machine?: ProductEventMachine | undefined;
   readonly deviceZone?: () => string;
   readonly launchedIn?: ProductLaunchedIn;
 }
@@ -77,6 +81,10 @@ export class PlatformRenewalWindow extends Context.Service<
   AccountRenewalWindow
 >()("@repo/host/PlatformRenewalWindow") {}
 
+export class PlatformAuthWatch extends Context.Service<PlatformAuthWatch, WatchAuth>()(
+  "@repo/host/PlatformAuthWatch",
+) {}
+
 export class PlatformScreensInProcess extends Context.Service<PlatformScreensInProcess, true>()(
   "@repo/host/PlatformScreensInProcess",
 ) {}
@@ -93,6 +101,10 @@ export class PlatformMemoryWarnings extends Context.Service<
   PlatformMemoryWarnings,
   Stream.Stream<void>
 >()("@repo/host/PlatformMemoryWarnings") {}
+
+export class PlatformSuspends extends Context.Service<PlatformSuspends, Stream.Stream<boolean>>()(
+  "@repo/host/PlatformSuspends",
+) {}
 
 export interface IdSourceSeam {
   readonly create: () => string;
@@ -271,7 +283,9 @@ export interface ThisMacHostSeam {
       readonly name: string;
       readonly platform: DevicePlatform;
       readonly arch: DeviceArch;
-    } & DeviceMachine
+    } & DeviceMachine,
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
   >;
   readonly usage: Effect.Effect<
     MachineUsage | undefined,

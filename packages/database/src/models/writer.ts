@@ -72,6 +72,7 @@ import {
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   gte,
@@ -119,7 +120,7 @@ import {
   messageSenderSchema,
 } from "../storage-vocabulary.js";
 import { expireTurnApprovals } from "./agent-approvals.js";
-import { dataUrl, type HandedFile, lineParts, receivedPartsOf } from "./attached-file-parts.js";
+import { dataUrl, type HandedFile, lineParts } from "./attached-file-parts.js";
 import { EpochMillisColumnSchema, nullable } from "./columns.js";
 import {
   DispatchClaimHeld,
@@ -139,7 +140,7 @@ import {
   type ManagerChatOutcome,
   writeManagerChatMessage,
 } from "./manager-chat-messages.js";
-import { COALESCED_LINE_SEPARATOR, noReceiptOfLine } from "./message-reads.js";
+import { partsOf } from "./message-parts.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { unstartedTurn } from "./turn-standing.js";
 import {
@@ -198,6 +199,7 @@ export interface SettledAgentTurn {
   readonly failure: string | null;
   readonly failureDetail: string | null;
   readonly ranMs: number;
+  readonly neverStarted?: true;
   readonly switchPending?: boolean;
   readonly handOverRefused?: true;
 }
@@ -390,7 +392,6 @@ interface VoiceLineWrite {
   readonly sender: LineSender;
   readonly fromMs?: number | undefined;
   readonly toMs?: number | undefined;
-  readonly eventId?: string | undefined;
 }
 
 type VoiceLineWritten = Result.Result<
@@ -427,6 +428,7 @@ type AwaitingLineWritten = Result.Result<
     readonly id: string;
     readonly effect: StoreWriteEffect;
     readonly txid?: string;
+    readonly keptRefused?: true;
   }>,
   typeof NO_CONVERSATION | typeof CONVERSATION_BUSY | MessageRefused | ChatRefused
 >;
@@ -438,9 +440,10 @@ type LostLinesResent = Result.Result<
   typeof NO_CONVERSATION | typeof CONVERSATION_BUSY
 >;
 
-type AwaitingLineTake =
-  | { readonly text: string; readonly turnId: string }
-  | { readonly clientId: string; readonly turnId: string };
+interface AwaitingLineTake {
+  readonly clientId: string;
+  readonly turnId: string;
+}
 
 const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
@@ -461,7 +464,7 @@ export type LineDispatched =
 
 type LineResent = boolean | typeof LINE_WAITS_ON_DEVICE;
 
-type AwaitingLineTaken = Result.Result<readonly string[], typeof NO_CONVERSATION | typeof NO_TURN>;
+type AwaitingLineTaken = Result.Result<boolean, typeof NO_CONVERSATION | typeof NO_TURN>;
 
 interface TurnNoteWrite {
   readonly clientKey: string;
@@ -697,7 +700,7 @@ const findMessageByClientId = findRowOption({
       db
         .select({
           id: messages.id,
-          parts: messages.parts,
+          parts: partsOf(messages),
           metadata: messages.metadata,
           finishedAt: messages.finishedAt,
         })
@@ -860,7 +863,7 @@ const findCallLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           role: messages.role,
-          parts: messages.parts,
+          parts: partsOf(messages),
           metadata: messages.metadata,
         })
         .from(messages)
@@ -1325,7 +1328,6 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
           },
     ),
     responseIds: event.responseIds,
-    files: nullable(event.files),
   });
 
   if (!ended) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FENCED });
@@ -1354,6 +1356,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
       failure: failure ?? null,
       failureDetail: failureDetail ?? null,
       ranMs: Math.max(0, settledAt.getTime() - (startedAt ?? queuedAt).getTime()),
+      ...(startedAt === null ? { neverStarted: true } : undefined),
       switchPending: context.switchPending,
     });
     yield* quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, context.target.conversationId);
@@ -1798,38 +1801,25 @@ const moveMessage = SqlSchema.void({
     Database.use((db) => db.update(messages).set({ seq: row.seq }).where(eq(messages.id, row.id))),
 });
 
-const findAwaitingLines = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: Schema.Struct({
-    id: Schema.String,
-    clientId: Schema.String,
-    parts: StoredPartsColumnSchema,
-    withdrawn: Schema.Boolean,
-    awaitsTurnId: Schema.NullOr(Schema.String),
-  }),
+const findTakeableLine = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, clientId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, awaitsTurnId: Schema.NullOr(Schema.String) }),
   execute: (key) =>
     Database.use((db) =>
       db
-        .select({
-          id: messages.id,
-          clientId: messages.clientId,
-          parts: messages.parts,
-          withdrawn: sql<boolean>`${messages.withdrawnAt} is not null`,
-          awaitsTurnId: messages.awaitsTurnId,
-        })
+        .select({ id: messages.id, awaitsTurnId: messages.awaitsTurnId })
         .from(messages)
         .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .where(
           and(
             eq(messages.conversationId, key.conversationId),
+            eq(messages.clientId, key.clientId),
             eq(conversations.kind, CONVERSATION_KIND.AGENT),
             eq(messages.role, MESSAGE_ROLE.USER),
             isNull(messages.turnId),
             not(recordedSpokenLine(messages)),
-            noReceiptOfLine(),
           ),
-        )
-        .orderBy(asc(messages.seq)),
+        ),
     ),
 });
 
@@ -1865,29 +1855,6 @@ const stepsBegun = (context: WriterContext, turnId: string): Write<number | null
 
     return steps.length === 0 ? null : steps.length;
   });
-
-function coalescedRun<Row extends { readonly parts: Parts }>(
-  awaiting: readonly Row[],
-  received: string,
-): readonly Row[] {
-  for (let start = 0; start < awaiting.length; start += 1) {
-    const pieces: string[] = [];
-
-    for (const [offset, row] of awaiting.slice(start).entries()) {
-      const parts = receivedPartsOf(row.parts);
-
-      if (parts === undefined) break;
-      pieces.push(...parts);
-      const joined = pieces.join(COALESCED_LINE_SEPARATOR);
-
-      if (joined === received) return awaiting.slice(start, start + offset + 1);
-
-      if (!received.startsWith(joined)) break;
-    }
-  }
-
-  return [];
-}
 
 function dispatchedWithinDeadline<A extends LineDispatched>(
   dispatch: Effect.Effect<A>,
@@ -1939,13 +1906,12 @@ type LineClaimed = Result.Result<
 const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   line: AwaitingLineWrite,
-  place: number,
 ): Effect.fn.Return<
   LineClaimed,
   StoreFailure | DispatchClaimHeld | ChatMessageRefused,
   DatabaseServices
 > {
-  if (yield* dispatchClaimStands(context.target.conversationId, place)) {
+  if (yield* dispatchClaimStands(context.target.conversationId)) {
     return yield* new DispatchClaimHeld();
   }
 
@@ -1957,7 +1923,7 @@ const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   if (line.adopts !== undefined) {
-    const adopted = yield* adoptedLines(context, { ...line, adopts: line.adopts }, clientId, place);
+    const adopted = yield* adoptedLines(context, { ...line, adopts: line.adopts }, clientId);
 
     if (adopted !== undefined) return adopted;
   }
@@ -1988,7 +1954,7 @@ const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   if (line.chat !== undefined) yield* chatMessageOfLine(context, line, line.chat, id, awaited);
-  const claim = yield* takeDispatchClaim(context.target.conversationId, place, id);
+  const claim = yield* takeDispatchClaim(context.target.conversationId, id);
 
   return Result.succeed({
     id,
@@ -2088,7 +2054,6 @@ function callLineMetadata(
       line_key: line.key,
     }),
     ...(fromMs === undefined || toMs === undefined ? undefined : { from_ms: fromMs, to_ms: toMs }),
-    ...(line.eventId === undefined ? undefined : { event_id: line.eventId }),
   };
 }
 
@@ -2202,7 +2167,6 @@ const adoptedLines = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   line: AwaitingLineWrite & { readonly adopts: readonly string[] },
   clientId: string,
-  place: number,
 ): Effect.fn.Return<LineClaimed | undefined, StoreFailure, DatabaseServices> {
   const recorded = yield* findRecordedCallerLines({
     conversationId: context.target.conversationId,
@@ -2239,7 +2203,7 @@ const adoptedLines = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (row.id === newest.id) txid = Option.getOrUndefined(adopted)?.txid;
   }
 
-  const claim = yield* takeDispatchClaim(context.target.conversationId, place, newest.id);
+  const claim = yield* takeDispatchClaim(context.target.conversationId, newest.id);
   const written = yield* required(Option.fromUndefinedOr(txid), "the adopted line answered no row");
 
   return Result.succeed({
@@ -2386,7 +2350,7 @@ function recordedLine(
   );
 }
 
-const newerTurn = alias(turns, "newer_turn");
+const newestTurn = alias(turns, "newest_turn");
 
 const failedAwaited = alias(turns, "failed_awaited");
 
@@ -2401,6 +2365,52 @@ const LostLineSchema = Schema.Struct({
   metadata: Schema.NullOr(MessageMetadataColumnSchema),
 });
 
+const LineCauseSchema = Schema.Struct({
+  ...LostLineSchema.fields,
+  senderName: Schema.NullOr(Schema.String),
+  senderAgentId: Schema.NullOr(Schema.String),
+  senderAutomationId: Schema.NullOr(Schema.String),
+});
+
+export type LineCause = typeof LineCauseSchema.Type;
+
+const findLineCause = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...ConversationTargetSchema.fields, clientId: Schema.String }),
+  Result: LineCauseSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: messages.id,
+          clientId: messages.clientId,
+          parts: partsOf(messages),
+          sender: messages.sender,
+          senderUserId: messages.senderUserId,
+          metadata: messages.metadata,
+          senderName: messages.senderName,
+          senderAgentId: messages.senderAgentId,
+          senderAutomationId: messages.senderAutomationId,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.userId, key.userId),
+            eq(messages.conversationId, key.conversationId),
+            eq(messages.clientId, key.clientId),
+            eq(messages.role, MESSAGE_ROLE.USER),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+export function readLineCause(
+  target: ConversationTarget,
+  clientId: string,
+): Effect.Effect<Option.Option<LineCause>, StoreFailure, DatabaseServices> {
+  return findLineCause({ ...target, clientId });
+}
+
 const findOpeningLine = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...ConversationTargetSchema.fields, turnId: Schema.String }),
   Result: LostLineSchema,
@@ -2410,7 +2420,7 @@ const findOpeningLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2438,7 +2448,7 @@ const findSentLine = SqlSchema.findOneOption({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2480,7 +2490,7 @@ const findTurnWaitingLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2516,7 +2526,7 @@ const findUnsentTurnLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2579,7 +2589,7 @@ const findLostLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2597,7 +2607,15 @@ const findLostLines = SqlSchema.findAll({
         .innerJoin(
           turns,
           and(
-            eq(turns.conversationId, messages.conversationId),
+            eq(
+              turns.id,
+              queryBuilder
+                .select({ id: newestTurn.id })
+                .from(newestTurn)
+                .where(eq(newestTurn.conversationId, key.conversationId))
+                .orderBy(desc(newestTurn.queuedAt), desc(newestTurn.id))
+                .limit(1),
+            ),
             eq(turns.status, TURN_STATUS.FAILED),
             sql`${turns.failure} is distinct from ${TURN_FAILURE.SESSION_ENDED}`,
           ),
@@ -2611,18 +2629,6 @@ const findLostLines = SqlSchema.findAll({
             isNull(messages.turnId),
             isNull(messages.withdrawnAt),
             not(recordedSpokenLine(messages)),
-            noReceiptOfLine(),
-            notExists(
-              queryBuilder
-                .select({ id: newerTurn.id })
-                .from(newerTurn)
-                .where(
-                  and(
-                    eq(newerTurn.conversationId, turns.conversationId),
-                    sql`(${newerTurn.queuedAt}, ${newerTurn.id}) > (${turns.queuedAt}, ${turns.id})`,
-                  ),
-                ),
-            ),
             notExists(
               queryBuilder
                 .select({ id: takenLater.id })
@@ -2652,7 +2658,7 @@ const findCutOffLines = SqlSchema.findAll({
         .select({
           id: messages.id,
           clientId: messages.clientId,
-          parts: messages.parts,
+          parts: partsOf(messages),
           sender: messages.sender,
           senderUserId: messages.senderUserId,
           metadata: messages.metadata,
@@ -2674,7 +2680,6 @@ const findCutOffLines = SqlSchema.findAll({
             isNull(messages.turnId),
             isNull(messages.withdrawnAt),
             not(recordedSpokenLine(messages)),
-            noReceiptOfLine(),
           ),
         )
         .orderBy(asc(messages.seq)),
@@ -2763,11 +2768,10 @@ type ResendClaimed = Result.Result<
 const claimResend = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   id: string,
-  place: number,
 ): Effect.fn.Return<ResendClaimed, StoreFailure | DispatchClaimHeld, DatabaseServices> {
   const { conversationId } = context.target;
 
-  if (yield* dispatchClaimStands(conversationId, place)) return yield* new DispatchClaimHeld();
+  if (yield* dispatchClaimStands(conversationId)) return yield* new DispatchClaimHeld();
   const found = yield* findAwaitingPlace({ conversationId, id });
 
   if (Option.isNone(found)) return Result.succeed(Option.none());
@@ -2781,7 +2785,7 @@ const claimResend = /* @__PURE__ */ Effect.fnUntraced(function* (
   const awaited = yield* awaitedTurn(context.target, context.now, randomUUID);
   yield* awaitTurn(conversationId, [id], awaited.turnId);
   yield* markLineWithdrawn({ conversationId });
-  const claim = yield* takeDispatchClaim(conversationId, place, id);
+  const claim = yield* takeDispatchClaim(conversationId, id);
 
   return Result.succeed(
     Option.some({
@@ -2851,32 +2855,25 @@ const takeAwaitingLine = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<AwaitingLineTaken, StoreFailure, DatabaseServices> {
   if (Option.isNone(yield* turnRow(context, take.turnId))) return Result.fail(NO_TURN);
 
-  const awaiting = yield* findAwaitingLines({ conversationId: context.target.conversationId });
+  const line = yield* findTakeableLine({
+    conversationId: context.target.conversationId,
+    clientId: take.clientId,
+  });
 
-  const runAmong = (lines: typeof awaiting) =>
-    "clientId" in take
-      ? lines.filter((line) => line.clientId === take.clientId)
-      : coalescedRun(lines, take.text);
+  if (Option.isNone(line)) return Result.succeed(false);
+  const { id, awaitsTurnId } = line.value;
+  yield* giveLineToTurn({
+    id,
+    conversationId: context.target.conversationId,
+    turnId: take.turnId,
+    takenAfterStep: yield* stepsBegun(context, take.turnId),
+  });
 
-  const standing = runAmong(awaiting.filter((line) => !line.withdrawn));
-  const widened = runAmong(awaiting);
-  const run = widened.length > standing.length ? widened : standing;
-  const takenAfterStep = run.length === 0 ? null : yield* stepsBegun(context, take.turnId);
-
-  for (const line of run) {
-    yield* giveLineToTurn({
-      id: line.id,
-      conversationId: context.target.conversationId,
-      turnId: take.turnId,
-      takenAfterStep,
-    });
+  if (awaitsTurnId !== null && awaitsTurnId !== take.turnId) {
+    yield* dropAwaitingNothing(context.target, [awaitsTurnId]);
   }
 
-  const awaited = new Set(run.flatMap((line) => line.awaitsTurnId ?? []));
-  awaited.delete(take.turnId);
-  yield* dropAwaitingNothing(context.target, [...awaited]);
-
-  return Result.succeed(run.map((line) => line.id));
+  return Result.succeed(true);
 });
 
 function noteStanding(
@@ -3140,10 +3137,11 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     dispatch: Effect.Effect<LineDispatched>,
   ): Write<AwaitingLineWritten> {
     return Effect.gen(function* () {
-      const claimed = yield* waitingOutDispatchClaim(target.conversationId, (place) =>
+      const claimed = yield* waitingOutDispatchClaim(
+        target.conversationId,
         locked<LineClaimed, DispatchClaimHeld | ChatMessageRefused>(
           target,
-          (context) => claimLine(context, line, place),
+          (context) => claimLine(context, line),
           () => Result.fail(NO_CONVERSATION),
         ),
       ).pipe(
@@ -3162,9 +3160,8 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       if (!("claim" in written)) return Result.succeed(Option.some(written));
 
-      const answer = Result.succeed(
-        Option.some({ id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid }),
-      );
+      const stored = { id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid };
+      const answer = Result.succeed(Option.some(stored));
 
       if (written.waitsOnDevice) {
         yield* recordedLine(target, written, true);
@@ -3207,6 +3204,8 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       yield* recordedLine(target, written, dispatched === true || kept);
 
+      if (kept) return Result.succeed(Option.some({ ...stored, keptRefused: true as const }));
+
       if (dispatched !== true) return Result.succeed(Option.none());
 
       if (written.queuedTurnId !== undefined) {
@@ -3230,10 +3229,11 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       const taken: string[] = [];
 
       for (const line of lines) {
-        const claimed = yield* waitingOutDispatchClaim(target.conversationId, (place) =>
+        const claimed = yield* waitingOutDispatchClaim(
+          target.conversationId,
           locked<ResendClaimed, DispatchClaimHeld>(
             target,
-            (context) => claimResend(context, line.id, place),
+            (context) => claimResend(context, line.id),
             () => Result.fail(NO_CONVERSATION),
           ),
         ).pipe(

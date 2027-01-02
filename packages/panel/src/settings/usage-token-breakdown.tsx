@@ -3,6 +3,7 @@ import {
   type BillingActivityAnswer,
   type BillingTokenSource,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import { type DayRange, sameRange } from "@repo/features/day-range";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -10,6 +11,7 @@ import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mentio
 import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
 import {
   BUTTON_SIZE,
@@ -20,7 +22,6 @@ import {
   ChoiceBar,
   GAP,
   type RepositoryPictures,
-  RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -35,29 +36,41 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { billingActivityQuery } from "../billing.js";
+import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
-import { useMentionDoors } from "../tasks/task-mentions.js";
+import { useMentionDoors } from "../tasks/task-mentions-context.js";
+import { ChoiceRow } from "./choice-row.js";
+import { IncludeAgentsRow, USAGE_OF } from "./include-agents-row.js";
+import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import {
+  NoFilteredUsage,
+  resetFiltersLabel,
+  type UsageFilterNames,
+  usageFiltered,
+} from "./usage-filters.js";
 import {
   formatEstimatedUsd,
   matchesProvider,
   SOURCE_LABEL,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
+import { UsageRepositoryMark } from "./usage-repository-mark.js";
 
 const BREAKDOWN = {
   MODEL: "model",
   REPOSITORY: "repository",
   SOURCE: "source",
+  MANAGER: "manager",
   AGENT: "agent",
   MEMBER: "member",
 } as const;
@@ -68,6 +81,7 @@ const BREAKDOWN_LABEL = {
   [BREAKDOWN.MODEL]: "Model",
   [BREAKDOWN.REPOSITORY]: "Repository",
   [BREAKDOWN.SOURCE]: "Source",
+  [BREAKDOWN.MANAGER]: "Manager",
   [BREAKDOWN.AGENT]: "Agent",
   [BREAKDOWN.MEMBER]: "Member",
 } as const satisfies Record<Breakdown, string>;
@@ -80,15 +94,16 @@ const SOURCE_NOUN = {
 
 const WORDS = {
   SWITCH: "Break tokens down by",
+  GROUP_BY: "Group by",
   UNKNOWN_MODEL: "Unknown model",
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
+  UNTITLED_MANAGER: "Untitled manager",
   NONE: "No tokens",
-  SHOW_EVERYONE: "Show everyone",
-  SHOW_ALL_PROVIDERS: "Show all providers",
-  RESET_FILTERS: "Reset filters",
   READING: "tokens",
+  MANAGERS_READ_FAILED: "Couldn't load usage by manager.",
   merged: (count: number) => `${formatCount(count)} merged`,
+  unpriced: (tokens: number) => `${formatCompact(tokens)} unpriced`,
   cached: (share: string) => `${share} cached`,
   value: (tokens: number, share: string) => `${formatCompact(tokens)} · ${share}`,
 } as const;
@@ -249,8 +264,8 @@ function repositoryLines(
     )
     .map((row) => ({
       key: row.repository ?? WORDS.NO_REPOSITORY,
-      mark: <RepositoryRowMark repository={row.repository} pictures={pictures} />,
-      label: row.repository ?? WORDS.NO_REPOSITORY,
+      mark: <UsageRepositoryMark row={row} pictures={pictures} />,
+      label: row.privateWork === true ? PRIVATE_WORK : (row.repository ?? WORDS.NO_REPOSITORY),
       detail: detailOf([...activityWords(counts.get(row.repository)), cachedWords(row)]),
       tokens: tokensOf(row),
     }));
@@ -283,19 +298,52 @@ function agentLines(
   return agents.map((row) => ({
     key: row.agentId,
     mark: undefined,
-    label: (
-      <MentionName
-        mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
-        name={row.title ?? WORDS.UNTITLED}
-        workspaceStep={named.workspaceStep}
-      />
-    ),
+    label:
+      row.privateWork === true ? (
+        PRIVATE_WORK
+      ) : (
+        <MentionName
+          mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
+          name={row.title ?? WORDS.UNTITLED}
+          workspaceStep={named.workspaceStep}
+        />
+      ),
     detail: detailOf([
-      row.repository ?? WORDS.NO_REPOSITORY,
+      row.privateWork === true ? undefined : (row.repository ?? WORDS.NO_REPOSITORY),
       member === undefined ? named.nameOf?.(row.userId) : undefined,
       cachedWords(row),
     ]),
     tokens: tokensOf(row),
+  }));
+}
+
+function managerLines(
+  answer: BillingTokensAnswer,
+  named: Named,
+  member: string | undefined,
+  includeAgents: boolean,
+): readonly ShareLine[] {
+  return (answer.managers ?? []).map((row) => ({
+    key: row.agentId,
+    mark: undefined,
+    label:
+      row.privateWork === true ? (
+        PRIVATE_WORK
+      ) : (
+        <MentionName
+          mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
+          name={row.title ?? WORDS.UNTITLED_MANAGER}
+          workspaceStep={named.workspaceStep}
+        />
+      ),
+    detail: detailOf([
+      includeAgents ? countWords(row.agents, TERM.AGENT, { grouped: true }) : undefined,
+      row.privateWork === true && member === undefined ? named.nameOf?.(row.userId) : undefined,
+      cachedWords(row),
+      row.unpricedTokens === 0 ? undefined : WORDS.unpriced(row.unpricedTokens),
+    ]),
+    tokens: tokensOf(row),
+    listPriceMicroUsd: row.listPriceMicroUsd,
   }));
 }
 
@@ -324,7 +372,7 @@ function memberLines(
 }
 
 function linesOf(
-  breakdown: Breakdown,
+  breakdown: Exclude<Breakdown, typeof BREAKDOWN.MANAGER>,
   answer: BillingTokensAnswer,
   rows: readonly TokenRow[],
   activity: BillingActivityAnswer | undefined,
@@ -382,60 +430,87 @@ function ShareRow({ line, total }: { line: ShareLine; total: number }): React.JS
 }
 
 function NoTokensRow({
-  memberName,
-  providerName,
+  names,
   onResetFilters,
 }: {
-  memberName: string | undefined;
-  providerName: string | undefined;
+  names: UsageFilterNames;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
-  const filtered = memberName !== undefined || providerName !== undefined;
-
-  if (filtered) {
-    const label: ReactNode =
-      memberName !== undefined && providerName !== undefined ? (
-        <>
-          No {providerName} usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days
-        </>
-      ) : memberName !== undefined ? (
-        <>
-          No usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days
-        </>
-      ) : (
-        `No ${providerName} usage in these days`
-      );
-
-    const resetLabel =
-      memberName !== undefined && providerName !== undefined
-        ? WORDS.RESET_FILTERS
-        : memberName !== undefined
-          ? WORDS.SHOW_EVERYONE
-          : WORDS.SHOW_ALL_PROVIDERS;
-
-    return (
-      <SettingsRow label={label}>
-        {() =>
-          onResetFilters === undefined ? (
-            <SettingsRowValue>{formatCount(0)}</SettingsRowValue>
-          ) : (
-            <Button
-              variant={BUTTON_VARIANT.SUBTLE}
-              size={BUTTON_SIZE.COMPACT}
-              onClick={onResetFilters}
-            >
-              {resetLabel}
-            </Button>
-          )
-        }
-      </SettingsRow>
-    );
-  }
+  const filtered = usageFiltered(names);
 
   return (
-    <SettingsRow label={WORDS.NONE}>
-      {() => <SettingsRowValue>{formatCount(0)}</SettingsRowValue>}
+    <SettingsRow label={filtered ? <NoFilteredUsage {...names} /> : WORDS.NONE}>
+      {() =>
+        !filtered || onResetFilters === undefined ? (
+          <SettingsRowValue>{formatCount(0)}</SettingsRowValue>
+        ) : (
+          <Button
+            variant={BUTTON_VARIANT.SUBTLE}
+            size={BUTTON_SIZE.COMPACT}
+            onClick={onResetFilters}
+          >
+            {resetFiltersLabel(names)}
+          </Button>
+        )
+      }
     </SettingsRow>
+  );
+}
+
+function ManagerRows({
+  workspaceId,
+  range,
+  manages,
+  member,
+  provider,
+  named,
+  against,
+  total,
+  includeAgents,
+  onIncludeAgents,
+}: {
+  workspaceId: string;
+  range: DayRange;
+  manages: boolean;
+  member: string | undefined;
+  provider: ModelProvider | undefined;
+  named: Named;
+  against: DayRange;
+  total: number;
+  includeAgents: boolean;
+  onIncludeAgents: (included: boolean) => void;
+}): React.JSX.Element {
+  const read = useQuery(
+    billingTokensQuery(workspaceId, range, manages, member, provider, undefined, includeAgents),
+  );
+
+  const data = read.data !== undefined && sameRange(read.data, against) ? read.data : undefined;
+  const lines = data === undefined ? [] : managerLines(data, named, member, includeAgents);
+
+  return (
+    <>
+      <IncludeAgentsRow
+        of={USAGE_OF.MANAGERS}
+        included={includeAgents}
+        onChange={onIncludeAgents}
+      />
+      {data === undefined ? (
+        read.isError ? (
+          <ReadFailed
+            line={WORDS.MANAGERS_READ_FAILED}
+            surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+            error={read.error}
+            onRetry={() => void read.refetch()}
+          />
+        ) : (
+          <UsageTokenBreakdownSkeleton />
+        )
+      ) : lines.length === 0 ? (
+        <NoTokensRow names={{}} />
+      ) : (
+        lines.map((line) => <ShareRow key={line.key} line={line} total={total} />)
+      )}
+    </>
   );
 }
 
@@ -448,6 +523,10 @@ export function UsageTokenBreakdown({
   memberName,
   provider,
   providerName,
+  manager,
+  managerName,
+  includeAgents,
+  onIncludeAgents,
   answer,
   nameOf,
   onResetFilters,
@@ -460,17 +539,30 @@ export function UsageTokenBreakdown({
   memberName?: string | undefined;
   provider?: ModelProvider | undefined;
   providerName?: string | undefined;
+  manager?: string | undefined;
+  managerName?: string | undefined;
+  includeAgents: boolean;
+  onIncludeAgents: (included: boolean) => void;
   answer: BillingTokensAnswer | undefined;
   nameOf: ((userId: string) => string) | undefined;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
+  const phone = usePhoneSettingsRows();
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
-  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
+
+  const agentsCounted = manager === undefined || includeAgents;
+
+  const activity = useQuery({
+    ...billingActivityQuery(workspaceId, range, manages, member, manager),
+    enabled: agentsCounted,
+  });
+
   const pictures = useRepositoryPictures();
 
   if (answer === undefined) return <UsageTokenBreakdownSkeleton />;
 
   const activityRead =
+    agentsCounted &&
     provider === undefined &&
     activity.data !== undefined &&
     sameRange(activity.data, { from: answer.from, to: answer.to })
@@ -480,6 +572,8 @@ export function UsageTokenBreakdown({
   const offered = Object.values(BREAKDOWN).filter(
     (each) =>
       (each !== BREAKDOWN.MEMBER || (nameOf !== undefined && member === undefined)) &&
+      (each !== BREAKDOWN.MANAGER ||
+        ((answer.managers ?? []).length > 0 && manager === undefined)) &&
       (each !== BREAKDOWN.SOURCE || answer.sources !== undefined),
   );
 
@@ -490,38 +584,60 @@ export function UsageTokenBreakdown({
       (member === undefined || row.userId === member) && matchesProvider(row.model, provider),
   );
 
-  const lines = linesOf(
-    breakdown,
-    answer,
-    rows,
-    activityRead,
-    { workspaceStep, nameOf, pictures },
-    member,
-  );
+  const named = { workspaceStep, nameOf, pictures };
+
+  const lines =
+    breakdown === BREAKDOWN.MANAGER
+      ? []
+      : linesOf(breakdown, answer, rows, activityRead, named, member);
 
   const total =
     breakdown === BREAKDOWN.SOURCE
       ? lines.reduce((sum, line) => sum + line.tokens, 0)
       : rows.reduce((sum, row) => sum + tokensOf(row), 0);
 
+  const breakdowns = offered.map((each) => ({ value: each, label: BREAKDOWN_LABEL[each] }));
+
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_BREAKDOWN)}
       action={
-        <ChoiceBar
-          label={WORDS.SWITCH}
-          items={offered.map((each) => ({ value: each, label: BREAKDOWN_LABEL[each] }))}
-          value={breakdown}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          size={CHOICE_BAR_SIZE.COMPACT}
-          onChange={setChosen}
-        />
+        phone ? undefined : (
+          <ChoiceBar
+            label={WORDS.SWITCH}
+            items={breakdowns}
+            value={breakdown}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            size={CHOICE_BAR_SIZE.COMPACT}
+            onChange={setChosen}
+          />
+        )
       }
     >
-      {lines.length === 0 ? (
+      {phone ? (
+        <ChoiceRow
+          label={WORDS.GROUP_BY}
+          items={breakdowns}
+          value={breakdown}
+          onChange={setChosen}
+        />
+      ) : null}
+      {breakdown === BREAKDOWN.MANAGER ? (
+        <ManagerRows
+          workspaceId={workspaceId}
+          range={range}
+          manages={manages}
+          member={member}
+          provider={provider}
+          named={named}
+          against={answer}
+          total={total}
+          includeAgents={includeAgents}
+          onIncludeAgents={onIncludeAgents}
+        />
+      ) : lines.length === 0 ? (
         <NoTokensRow
-          memberName={memberName}
-          providerName={providerName}
+          names={{ memberName, managerName, providerName }}
           onResetFilters={onResetFilters}
         />
       ) : (

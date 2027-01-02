@@ -406,9 +406,19 @@ function WhenChip({
   );
 }
 
-function SearchFilters({
+function anyChipSet(chips: MessageSearchChips): boolean {
+  return (
+    chips.from.length > 0 ||
+    chips.in.length > 0 ||
+    chips.after !== undefined ||
+    chips.before !== undefined
+  );
+}
+
+export function SearchFilters({
   typed,
   sort,
+  room,
   tasks,
   places,
   onTyped,
@@ -416,13 +426,16 @@ function SearchFilters({
 }: {
   typed: string;
   sort: MessageSearchSort;
-  tasks: TasksControl;
+  room: ShellRoom;
+  tasks: Pick<TasksControl, "signedIn" | "workspace">;
   places: readonly MessageHitPlace[];
   onTyped: (typed: string) => void;
   onSort: (sort: MessageSearchSort) => void;
 }): React.JSX.Element {
   const fieldId = useId();
   const chips = useMemo(() => messageSearchChips(typed), [typed]);
+  const phone = room === SHELL_ROOM.NARROW;
+  const chipsShown = !phone || places.length > 0 || anyChipSet(chips);
   const fresh = useRef(typed === "");
 
   useEffect(() => {
@@ -434,30 +447,44 @@ function SearchFilters({
   useAppCommand(APP_COMMAND.FIND, () => focusSearchField(fieldId));
   useAppCommand(APP_COMMAND.SEARCH, () => focusSearchField(fieldId), FOCUSED_OFFER);
 
+  const field = (
+    <SearchField
+      id={fieldId}
+      label={WORDS.FIELD}
+      value={typed}
+      placeholder={WORDS.PLACEHOLDER}
+      keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
+      shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
+      onChange={onTyped}
+      onClear={() => onTyped("")}
+    />
+  );
+
   return (
     <>
-      <SearchField
-        id={fieldId}
-        label={WORDS.FIELD}
-        value={typed}
-        placeholder={WORDS.PLACEHOLDER}
-        keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
-        shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
-        onChange={onTyped}
-        onClear={() => onTyped("")}
-      />
-      <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />
-      <InChip typed={typed} chips={chips} tasks={tasks} places={places} onTyped={onTyped} />
+      <div
+        className={
+          phone ? "min-w-0 basis-full" : "min-w-0 max-w-message-search-field grow basis-find-field"
+        }
+      >
+        {field}
+      </div>
+      {chipsShown ? (
+        <>
+          <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />
+          <InChip typed={typed} chips={chips} tasks={tasks} places={places} onTyped={onTyped} />
 
-      <WhenChip typed={typed} chips={chips} onTyped={onTyped} />
+          <WhenChip typed={typed} chips={chips} onTyped={onTyped} />
 
-      <ChoiceBar<MessageSearchSort>
-        label={WORDS.SORT}
-        items={SORT_ITEMS}
-        value={sort}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
-        onChange={onSort}
-      />
+          <ChoiceBar<MessageSearchSort>
+            label={WORDS.SORT}
+            items={SORT_ITEMS}
+            value={sort}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            onChange={onSort}
+          />
+        </>
+      ) : null}
     </>
   );
 }
@@ -585,9 +612,9 @@ function searchState(
 ): CollectionState {
   if (!asked) return COLLECTION_STATE.EMPTY;
 
-  if (read.failed) return COLLECTION_STATE.ERROR;
-
   if (hits.length > 0) return COLLECTION_STATE.READY;
+
+  if (read.failed) return COLLECTION_STATE.ERROR;
 
   return read.reading ? COLLECTION_STATE.LOADING : COLLECTION_STATE.EMPTY;
 }
@@ -676,6 +703,7 @@ function SearchPage({
         <SearchFilters
           typed={typed}
           sort={sort}
+          room={room}
           tasks={tasks}
           places={places}
           onTyped={onTyped}
@@ -718,11 +746,11 @@ function SearchPage({
 }
 
 export function SearchPlace(): React.JSX.Element {
-  const { tasks, room, phoneAccount } = useShellPlaces();
+  const { tasks, room, phoneBack } = useShellPlaces();
 
   return (
     <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-      <SearchPage tasks={tasks} room={room} phoneStart={phoneAccount} />
+      <SearchPage tasks={tasks} room={room} phoneStart={phoneBack} />
     </MemberDirectory>
   );
 }

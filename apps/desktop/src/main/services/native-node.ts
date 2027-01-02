@@ -1,5 +1,4 @@
 import type { AppAudioSlice } from "@repo/host/app-state";
-import type { AppStateStore } from "@repo/host/client";
 import type { DesktopService } from "@repo/host/desktop-service";
 import {
   MICROPHONE_STATUS,
@@ -13,6 +12,7 @@ import {
   type MicrophoneRouteWatch,
 } from "../native/microphone-route";
 import type { DesktopConfig } from "./desktop-config";
+import type { ShellStore } from "./shell-store";
 
 const MICROPHONE_AWAY_READ_MS = 1000;
 
@@ -22,7 +22,7 @@ const readMicrophoneStatusWord = Schema.decodeUnknownSync(
 
 interface NativeNodeDependencies {
   config: DesktopConfig;
-  state: AppStateStore;
+  state: ShellStore;
 }
 
 export interface NativeNode extends DesktopService {

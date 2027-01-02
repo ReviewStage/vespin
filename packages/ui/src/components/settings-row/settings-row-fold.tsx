@@ -1,13 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { IconButton } from "../button/button.js";
-import {
-  DISCLOSURE_BODY,
-  DISCLOSURE_TURN,
-  DisclosureBody,
-  DisclosureChevron,
-  DisclosureScope,
-  useDisclosureFold,
-} from "../disclosure/disclosure.js";
+import { DISCLOSURE_TURN, DisclosureChevron } from "../disclosure/disclosure.js";
+import { DisclosureScope, useDisclosureFold } from "../disclosure/disclosure-state.js";
 import {
   SettingsRow,
   SettingsRowActSlot,
@@ -42,7 +36,7 @@ export function SettingsFoldRow({
   control?: ((control: SettingsRowControl) => ReactNode) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const { state } = useDisclosureFold(defaultOpen);
+  const state = useDisclosureFold(defaultOpen);
 
   return (
     <DisclosureScope state={state}>
@@ -58,7 +52,7 @@ export function SettingsFoldRow({
             state.open
               ? () => (
                   <div className="ui-settings-row-fold min-w-0">
-                    <DisclosureBody inset={DISCLOSURE_BODY.NONE}>{children}</DisclosureBody>
+                    <div className="ui-disclosure-body">{children}</div>
                   </div>
                 )
               : undefined
@@ -104,7 +98,7 @@ export function SettingsRowsFold({
   opened?: number | undefined;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const { state } = useDisclosureFold(false, { open, onOpenChange: setOpen });
+  const state = useDisclosureFold(false, { open, onOpenChange: setOpen });
   const folds = rows !== undefined && rows !== null && rows !== false;
   useEffect(() => {
     if (opened !== undefined) setOpen(true);

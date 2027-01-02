@@ -52,9 +52,9 @@ export const MEMORY_CALL = {
   VOLUME: "volume",
 } as const;
 
-export type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
+type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
 
-export interface MemoryRefusal {
+interface MemoryRefusal {
   readonly status?: number;
   readonly message: string;
   readonly limit?: string;
@@ -101,7 +101,7 @@ export const MEMORY_SNAPSHOT_STATUS = {
 export type MemorySnapshotStatus =
   (typeof MEMORY_SNAPSHOT_STATUS)[keyof typeof MEMORY_SNAPSHOT_STATUS];
 
-export interface MemorySnapshot {
+interface MemorySnapshot {
   readonly id: string;
   readonly name: string;
   readonly running: string;
@@ -149,9 +149,9 @@ export const MEMORY_PORT_ACCESS = {
   PRIVATE: "private",
 } as const;
 
-export type MemoryPortAccess = (typeof MEMORY_PORT_ACCESS)[keyof typeof MEMORY_PORT_ACCESS];
+type MemoryPortAccess = (typeof MEMORY_PORT_ACCESS)[keyof typeof MEMORY_PORT_ACCESS];
 
-export interface MemoryPublishedPort {
+interface MemoryPublishedPort {
   readonly name: string;
   readonly port: number;
   readonly access: MemoryPortAccess;

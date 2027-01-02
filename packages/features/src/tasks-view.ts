@@ -1,10 +1,19 @@
 import { optionalReadingUnknown, taskFollowerSchema } from "@repo/wire";
 import { githubConnectionSchema } from "@repo/wire/github";
+import {
+  workspaceLinearAnswerSchema,
+  workspaceLinearDisconnectRequestSchema,
+} from "@repo/wire/workspace-linear";
+import {
+  workspaceSentryAnswerSchema,
+  workspaceSentryDisconnectRequestSchema,
+} from "@repo/wire/workspace-sentry";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
 import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
+import { codeLinesSchema } from "./code-lines.js";
 import { operationsContract } from "./contract/operations.js";
 import {
   descriptionAttachmentTypeSchema,
@@ -29,20 +38,12 @@ import {
 } from "./github-repositories-wire.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
-  workspaceLinearAnswerSchema,
-  workspaceLinearDisconnectRequestSchema,
-} from "./linear-install-wire.js";
-import {
   pagePlaceSchema,
   pageVersionNumberSchema,
   taskPageVersionAnswerSchema,
 } from "./page-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
 import { readMarkSchema } from "./read-mark.js";
-import {
-  workspaceSentryAnswerSchema,
-  workspaceSentryDisconnectRequestSchema,
-} from "./sentry-install-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import { workspaceSlackBotAnswerSchema } from "./slack-bot-wire.js";
 import { TASK_SEARCH_QUERY_MAX_CHARS } from "./task-list-live.js";
@@ -52,8 +53,6 @@ import {
   descriptionRevisionSeqSchema,
   descriptionRevisionsAnswerSchema,
   listedPullRequestSchema,
-  repositoryPinRequestSchema,
-  repositoryPinSchema,
   type Task,
   taskAgentPinSchema,
   taskAssigneeIdSchema,
@@ -87,7 +86,6 @@ import {
   workspaceAppRepositoriesRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
-  workspaceExperimentSetRequestSchema,
   workspaceGithubRequestSchema,
   workspaceLeaveRequestSchema,
   workspaceMemberRemovalSchema,
@@ -120,18 +118,6 @@ export const HOST_LIVE = {
 
 export type HeldTask = { readonly task: Task } | { readonly gone: true };
 
-const codeTokenSchema = EffectSchema.Struct({
-  text: EffectSchema.String,
-  color: EffectSchema.optionalKey(EffectSchema.String),
-  lightColor: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type CodeToken = typeof codeTokenSchema.Type;
-
-export const codeLinesSchema = EffectSchema.Array(EffectSchema.Array(codeTokenSchema));
-
-export type CodeLines = typeof codeLinesSchema.Type;
-
 const tasksViewSchema = EffectSchema.Struct({
   taskAgentPins: EffectSchema.optionalKey(EffectSchema.Array(taskAgentPinSchema)),
   pendingTasks: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
@@ -139,6 +125,7 @@ const tasksViewSchema = EffectSchema.Struct({
   listFailure: EffectSchema.optionalKey(failureFactsSchema),
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  listWhole: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   taskWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   coldReads: EffectSchema.optionalKey(
@@ -148,7 +135,6 @@ const tasksViewSchema = EffectSchema.Struct({
   workspaces: EffectSchema.Array(workspaceSchema),
   workspacesStatus: EffectSchema.optionalKey(tasksReadSchema),
   github: EffectSchema.optionalKey(githubConnectionSchema),
-  repositoryPins: EffectSchema.optionalKey(EffectSchema.Array(repositoryPinSchema)),
   taskSections: EffectSchema.optionalKey(taskSectionsAnswerSchema),
   activeTaskId: EffectSchema.optionalKey(EffectSchema.String),
 });
@@ -233,10 +219,6 @@ export const tasksMarkReadParamsSchema = EffectSchema.Struct({
 });
 
 export type TasksMarkReadParams = typeof tasksMarkReadParamsSchema.Type;
-
-export const tasksPinRepositoryParamsSchema = repositoryPinRequestSchema;
-
-export type TasksPinRepositoryParams = typeof tasksPinRepositoryParamsSchema.Type;
 
 export const tasksWriteSectionParamsSchema = EffectSchema.Struct({
   writes: EffectSchema.NonEmptyArray(taskSectionWriteSchema),
@@ -341,7 +323,6 @@ const declaredTaskCalls = {
   tasks: operationsContract.tasks,
   files: operationsContract.taskFiles,
   sections: operationsContract.taskSections,
-  pins: operationsContract.repositoryPins,
   repositories: operationsContract.github.repositories,
   repositoryFile: operationsContract.github.repositoryFile,
   repositoryTree: operationsContract.github.repositoryTree,
@@ -581,8 +562,6 @@ export const tasksLinkStandingParamsSchema = EffectSchema.Struct({
   ),
 });
 
-export type TasksLinkStandingParams = typeof tasksLinkStandingParamsSchema.Type;
-
 export const BROWSER_TAB_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid-address",
   [HOSTED_API_ERROR.AGENT_NOT_READY]: "not-ready",
@@ -786,10 +765,6 @@ export const tasksWorkspaceRenameParamsSchema = workspaceRenameRequestSchema;
 
 export type TasksWorkspaceRenameParams = typeof tasksWorkspaceRenameParamsSchema.Type;
 
-export const tasksWorkspaceExperimentSetParamsSchema = workspaceExperimentSetRequestSchema;
-
-export type TasksWorkspaceExperimentSetParams = typeof tasksWorkspaceExperimentSetParamsSchema.Type;
-
 export const tasksWorkspacePullRequestFooterSetParamsSchema =
   workspacePullRequestFooterSetRequestSchema;
 
@@ -944,6 +919,7 @@ export const tasksCommentActParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   threadId: EffectSchema.NonEmptyString,
   action: descriptionCommentActionRequestSchema,
+  emoji: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type TasksCommentActParams = typeof tasksCommentActParamsSchema.Type;

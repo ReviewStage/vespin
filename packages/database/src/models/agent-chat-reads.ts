@@ -3,53 +3,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
-import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import type { AccountDatabase } from "../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentRead } from "../schemas/agent-read.js";
 import { chatColumns, inboxMessage } from "../schemas/inbox-message.js";
-import { threadRead } from "../schemas/thread-read.js";
-import { THREAD_KIND } from "../thread-read-vocabulary.js";
+import { readState } from "../schemas/read-state.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-
-const markLooked = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    agentId: Schema.String,
-    now: Schema.Date,
-    opened: Schema.Boolean,
-  }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, now, opened }) =>
-    Database.use((db) =>
-      db
-        .insert(agentRead)
-        .values({ userId, agentId, readThrough: now })
-        .onConflictDoUpdate({
-          target: [agentRead.userId, agentRead.agentId],
-          set: {
-            readThrough: sql`greatest(${agentRead.readThrough}, excluded.read_through)`,
-            ...(opened ? { markedUnread: false } : undefined),
-          },
-        })
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const markUnread = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, through: Schema.Date }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, through }) =>
-    Database.use((db) =>
-      db
-        .insert(agentRead)
-        .values({ userId, agentId, readThrough: through, markedUnread: true })
-        .onConflictDoUpdate({
-          target: [agentRead.userId, agentRead.agentId],
-          set: { readThrough: sql`excluded.read_through`, markedUnread: true },
-        })
-        .returning(TXID_RETURNING),
-    ),
-});
+import { markTargetRead, markTargetSeen, markTargetUnread, readersMarkOn } from "./read-state.js";
+import { threadMark, threadMarkIs } from "./thread-reads.js";
 
 const stampSaid = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
@@ -80,48 +41,49 @@ const findUnreadMessage = SqlSchema.findOneOption({
       db
         .select({ text: chatColumns.text })
         .from(inboxMessage)
-        .leftJoin(agentRead, and(eq(agentRead.agentId, agentId), eq(agentRead.userId, userId)))
+        .leftJoin(readState, readersMarkOn({ userId }, READ_STATE_TARGET.AGENT, agentId))
         .leftJoin(
-          threadRead,
-          and(
-            eq(threadRead.agentId, agentId),
-            eq(threadRead.userId, userId),
-            eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
-            sql`${threadRead.threadId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
-          ),
+          threadMark,
+          threadMarkIs(threadMark, {
+            userId,
+            agentId,
+            threadId: sql`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
+          }),
         )
         .where(
           and(
             eq(chatColumns.agentId, agentId),
             eq(chatColumns.id, messageId),
-            sql`coalesce(greatest(${agentRead.readThrough}, ${threadRead.readThrough}) < ${chatColumns.createdAt}, true)`,
+            sql`coalesce(greatest(${readState.readThrough}, ${threadMark.readThrough}) < ${chatColumns.createdAt}, true)`,
           ),
         ),
     ),
 });
 
+const agentTarget = (id: string) => ({ kind: READ_STATE_TARGET.AGENT, id });
+
 export function markAgentRead(
-  userId: string,
+  db: AccountDatabase,
   agentId: string,
   now: Date,
 ): AgentStoreEffect<string | undefined> {
-  return Effect.map(markLooked({ userId, agentId, now, opened: true }), (rows) => rows[0]?.txid);
+  return Effect.map(markTargetRead(db, agentTarget(agentId), now), ({ txid }) => txid);
 }
 
 export function markAgentSeen(
-  userId: string,
+  db: AccountDatabase,
   agentId: string,
   now: Date,
 ): AgentStoreEffect<string | undefined> {
-  return Effect.map(markLooked({ userId, agentId, now, opened: false }), (rows) => rows[0]?.txid);
+  return Effect.map(markTargetSeen(db, agentTarget(agentId), now), ({ txid }) => txid);
 }
 
 export function markAgentUnread(
-  userId: string,
+  db: AccountDatabase,
   agentId: string,
   through: Date,
 ): AgentStoreEffect<string | undefined> {
-  return Effect.map(markUnread({ userId, agentId, through }), (rows) => rows[0]?.txid);
+  return Effect.map(markTargetUnread(db, agentTarget(agentId), through), ({ txid }) => txid);
 }
 
 export function stampAgentSaid(agentId: string, now: Date): AgentStoreEffect<void> {

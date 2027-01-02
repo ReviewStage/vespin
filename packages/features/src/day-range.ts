@@ -1,3 +1,5 @@
+import { DateTime, Option } from "effect";
+
 export interface DayRange {
   readonly from: string;
   readonly to: string;
@@ -11,6 +13,30 @@ export function dayStart(day: string): Date {
 
 export function dayOf(instant: Date): string {
   return instant.toISOString().slice(0, 10);
+}
+
+const OFFSET_POSTGRES_INVERTS = /^[+-]/;
+
+export function namedZoneOrUtc(timeZone: string | undefined): DateTime.TimeZone.Named {
+  return Option.fromUndefinedOr(timeZone).pipe(
+    Option.flatMap(DateTime.zoneMakeNamed),
+    Option.filter((zone) => !OFFSET_POSTGRES_INVERTS.test(zone.id)),
+    Option.getOrElse(() => DateTime.zoneMakeNamedUnsafe("UTC")),
+  );
+}
+
+export function dayIn(instant: Date, zone: DateTime.TimeZone.Named): string {
+  return DateTime.formatIsoDate(DateTime.makeZonedUnsafe(instant, { timeZone: zone }));
+}
+
+export function dayStartIn(day: string, zone: DateTime.TimeZone.Named): Date {
+  return DateTime.toDateUtc(
+    DateTime.makeZonedUnsafe(dayStart(day), {
+      timeZone: zone,
+      adjustForTimeZone: true,
+      disambiguation: "compatible",
+    }),
+  );
 }
 
 export function shiftedDay(day: string, count: number): string {

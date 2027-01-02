@@ -2,10 +2,7 @@ import { type ContentBlock, ResolvedContentBlockSchema } from "@repo/agent-runne
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
-import {
-  readSessionEntryOfUuid,
-  type SessionEntry,
-} from "@repo/database/models/claude-session-entries";
+import type { SessionEntry } from "@repo/database/models/claude-session-segments";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readSentLine } from "@repo/database/models/writer";
 import { HARNESS_SPEC, TRANSCRIPT_HARNESS } from "@repo/features/harness-spec";
@@ -20,39 +17,22 @@ import {
   type SentTurnAnswer,
   type SentTurnHarness,
   type SentTurnSource,
-} from "@repo/features/sent-turn-wire";
+} from "@repo/wire/messages";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
-import { standingContext } from "../agent-runtime/standing-context.js";
+import { readSessionEntryOfUuid } from "../../storage/session-segments.js";
 import { SANDBOX_LAYOUT, sandboxLayoutOf } from "../machine/sandbox-machine.js";
-import {
-  COMMAND_ROUTE,
-  type CommandRoute,
-  commandRouteOf,
-  HARNESS_COMMANDS,
-} from "./harness-commands.js";
+import { COMMAND_ROUTE, commandRouteOf, HARNESS_COMMANDS } from "./harness-commands.js";
 import { coderInstructionsWith } from "./native-agent-sessions.js";
 import { harnessOf } from "./native-runtime.js";
 import type { RunnerFile } from "./runner-message.js";
 import { runnerContent } from "./runner-sessions.js";
 import { lostLineMessage } from "./steer.js";
-import { timeWithLead } from "./turn-context.js";
+import { envelopedLine } from "./turn-event.js";
 
 const UNSENT: SentTurnAnswer = { unsent: true };
 
 const KEPT_PICTURE = /^Image .* is attachment (\S+)$/su;
-
-const AHEAD_PLACE = {
-  [COMMAND_ROUTE.WORDS]: (ahead, content) => [ahead, ...content],
-  [COMMAND_ROUTE.ESCAPED]: (ahead, content) => [...content, ahead],
-  [COMMAND_ROUTE.BARE]: (_ahead, content) => content,
-  [COMMAND_ROUTE.COMPACT]: (_ahead, content) => content,
-  [COMMAND_ROUTE.GOAL]: (_ahead, content) => content,
-} as const satisfies Record<
-  CommandRoute,
-  (ahead: ContentBlock, content: readonly ContentBlock[]) => readonly ContentBlock[]
->;
 
 function flattensTurn(harness: SentTurnHarness): boolean {
   return harness !== SENT_TURN_HARNESS.UNKNOWN && HARNESS_SPEC[harness].flattensTurn;
@@ -147,13 +127,11 @@ function transcriptContentOf(entry: SessionEntry): readonly ContentBlock[] {
 
 const transcriptTurn = (userId: string, agent: Agent, uuid: string) =>
   Effect.gen(function* () {
-    const stored = yield* readSessionEntryOfUuid(userId, agent.conversationId, uuid);
+    const target = { userId, conversationId: agent.conversationId };
+    const entry = yield* readSessionEntryOfUuid(target, uuid);
 
-    if (Option.isNone(stored)) return undefined;
-    const [entry] = yield* restoredSessionEntries([stored.value]);
-
-    if (entry === undefined) return undefined;
-    const content = transcriptContentOf(entry);
+    if (Option.isNone(entry)) return undefined;
+    const content = transcriptContentOf(entry.value);
 
     return content.length === 0 ? undefined : content;
   });
@@ -184,17 +162,14 @@ const rebuiltContent = (
       fileImages: SANDBOX_LAYOUT.fileImages,
     });
 
-    const time: ContentBlock = {
-      type: "text",
-      text: timeWithLead(standingContext(undefined, { now, timeZone })),
-    };
+    const envelope = yield* envelopedLine(agent, line.clientId, content, { now, timeZone });
 
     const route =
       harness === SENT_TURN_HARNESS.UNKNOWN
         ? COMMAND_ROUTE.WORDS
-        : commandRouteOf(HARNESS_COMMANDS[harness], content, false);
+        : envelope.routeAllowed(commandRouteOf(HARNESS_COMMANDS[harness], content, false));
 
-    return { content: AHEAD_PLACE[route](time, content), files };
+    return { content: envelope.contentOn(route), files };
   });
 
 const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarness) =>

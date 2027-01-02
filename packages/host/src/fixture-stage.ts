@@ -21,7 +21,12 @@ import {
   setupSteps,
 } from "@repo/settings";
 import { ACT_KIND } from "./acts.js";
-import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
+import {
+  type LiveReadSlices,
+  RUN_PROFILE,
+  type RunProfile,
+  type StagedAppState,
+} from "./app-state.js";
 import type { PortActKind } from "./contract/kinds.js";
 import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
@@ -145,7 +150,7 @@ export interface FixtureStageDefinition {
   readonly name: FixtureStage;
   readonly profiles: readonly RunProfile[];
   readonly description: string;
-  readonly apply: (state: AppStateSnapshot) => AppStateSnapshot;
+  readonly apply: (state: StagedAppState) => StagedAppState;
   readonly unanswered?: readonly PortActKind[];
   readonly tasksView?: (view: ListedTasksView) => ListedTasksView;
 }
@@ -164,7 +169,7 @@ export interface FixtureComposerDraft {
 
 const THREAD_DRAFT_TEXT = "Ship the expired-invite copy behind a quick smoke check first.";
 
-export function stagedThreadDraft(state: AppStateSnapshot): FixtureComposerDraft | undefined {
+export function stagedThreadDraft(state: StagedAppState): FixtureComposerDraft | undefined {
   if (
     state.run.fixtureStage !== FIXTURE_STAGE.THREAD_DRAFT ||
     !fixtureStageApplies(FIXTURE_STAGE.THREAD_DRAFT, state.run.profile) ||
@@ -197,7 +202,7 @@ export function stagedThreadDraft(state: AppStateSnapshot): FixtureComposerDraft
   };
 }
 
-function applyTips(state: AppStateSnapshot): AppStateSnapshot {
+function applyTips(state: StagedAppState): StagedAppState {
   const settings = state.settings ?? {
     stored: APP_SETTING_DEFAULTS,
     experiments: {},
@@ -213,7 +218,7 @@ function applyTips(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
-function applyOffline(state: AppStateSnapshot): AppStateSnapshot {
+function applyOffline(state: StagedAppState): StagedAppState {
   return { ...state, network: { ...state.network, online: false } };
 }
 
@@ -232,8 +237,8 @@ function githubApprovalView<View extends TasksView>(view: View): View {
 }
 
 function uninstalledLists(
-  state: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.REPOSITORY_LISTS] {
+  state: StagedAppState,
+): LiveReadSlices[typeof LIVE_READ.REPOSITORY_LISTS] {
   return Object.fromEntries(
     Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
       workspace,
@@ -244,7 +249,7 @@ function uninstalledLists(
   );
 }
 
-function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+function applyGitHubApproval(state: StagedAppState): StagedAppState {
   return {
     ...state,
     tasks: githubApprovalView(state.tasks),
@@ -252,7 +257,7 @@ function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
-function openedOnSetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
+function openedOnSetupGitHub(state: StagedAppState): StagedAppState {
   const audience = SETUP_AUDIENCE.TEAM;
   const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
 
@@ -302,7 +307,7 @@ function githubHeldView<View extends TasksView>(view: View): View {
   return { ...view, workspaces };
 }
 
-function applySetupGitHubHeld(state: AppStateSnapshot): AppStateSnapshot {
+function applySetupGitHubHeld(state: StagedAppState): StagedAppState {
   return openedOnSetupGitHub({
     ...state,
     tasks: githubHeldView(state.tasks),
@@ -310,11 +315,11 @@ function applySetupGitHubHeld(state: AppStateSnapshot): AppStateSnapshot {
   });
 }
 
-function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+function applySetupGitHubApproval(state: StagedAppState): StagedAppState {
   return openedOnSetupGitHub(applyGitHubApproval(state));
 }
 
-function applySetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
+function applySetupGitHub(state: StagedAppState): StagedAppState {
   const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
     workspace,
     held.rows === undefined
@@ -328,7 +333,7 @@ function applySetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
   });
 }
 
-function applySlackUnconnected(state: AppStateSnapshot): AppStateSnapshot {
+function applySlackUnconnected(state: StagedAppState): StagedAppState {
   const integrations = Object.entries(state[LIVE_READ.WORKSPACE_INTEGRATIONS]).map(
     ([workspace, held]) => [
       workspace,
@@ -351,7 +356,7 @@ function memberView<View extends TasksView>(view: View): View {
   };
 }
 
-function applySlackUnconnectedMember(state: AppStateSnapshot): AppStateSnapshot {
+function applySlackUnconnectedMember(state: StagedAppState): StagedAppState {
   const unconnected = applySlackUnconnected(state);
 
   return { ...unconnected, tasks: memberView(unconnected.tasks) };
@@ -472,7 +477,7 @@ export function fixtureStageTasksView(
   return staged;
 }
 
-export function applyFixtureStage(state: AppStateSnapshot): AppStateSnapshot {
+export function applyFixtureStage(state: StagedAppState): StagedAppState {
   const stage = fixtureStageNamed(state.run.fixtureStage);
 
   if (stage === undefined || !fixtureStageApplies(stage, state.run.profile)) return state;

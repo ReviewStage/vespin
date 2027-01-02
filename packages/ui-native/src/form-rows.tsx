@@ -21,17 +21,15 @@ import {
   datePickerStyle,
   disabled,
   frame,
+  id,
   keyboardType,
-  labelsHidden,
   lineLimit,
-  listRowBackground,
-  listRowInsets,
   menuIndicator,
   pickerStyle,
-  tag,
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import type { StatusTone } from "@repo/brand/status-tone";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
 import { noteFieldFocus, useTrackedField, useTrackedSecret } from "./field-focus.js";
@@ -46,7 +44,6 @@ import type { PickOption } from "./settings-form.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const WORDS_LINES = { min: 4, max: 12 } as const;
@@ -65,11 +62,13 @@ type WordsFieldProps = {
   readonly initialWords?: string | undefined;
   readonly words?: string | undefined;
   readonly autoFocus?: boolean | undefined;
+  readonly rowId?: string | undefined;
   readonly testId?: string | undefined;
   readonly label?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly verbatim?: boolean | undefined;
   readonly email?: boolean | undefined;
+  readonly url?: boolean | undefined;
   readonly look?: WordsLook | undefined;
   readonly maxLength?: number | undefined;
 };
@@ -94,15 +93,16 @@ export function WordsField({
   initialWords = "",
   words,
   autoFocus = false,
+  rowId,
   testId,
   label,
   disabled = false,
   verbatim = false,
   email = false,
+  url = false,
   look = WORDS_LOOK.ROW,
   maxLength,
 }: WordsFieldProps) {
-  const colors = useColors();
   const text = useNativeState(words ?? initialWords);
   const shown = useRef(words ?? initialWords);
   const field = useTrackedField();
@@ -126,6 +126,7 @@ export function WordsField({
     SwiftModifiers.disabled(disabled),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...(label === undefined ? [] : [accessibilityLabel(label)]),
+    ...(rowId === undefined ? [] : [id(rowId)]),
   ];
 
   if (look === WORDS_LOOK.SECRET) {
@@ -135,15 +136,10 @@ export function WordsField({
         placeholder={placeholder}
         autoFocus={autoFocus}
         onTextChange={type}
-        modifiers={[replayPrivate(), ...marks, listRowBackground(colors.RAISED)]}
+        modifiers={[replayPrivate(), ...marks]}
       />
     );
   }
-
-  const bounds = {
-    [WORDS_LOOK.ROW]: [lineLimit(WORDS_LINES), listRowBackground(colors.RAISED)],
-    [WORDS_LOOK.LINE]: [listRowBackground(colors.RAISED)],
-  }[look];
 
   return (
     <TextField
@@ -159,9 +155,10 @@ export function WordsField({
       modifiers={[
         replayPrivate(),
         ...marks,
-        ...bounds,
+        ...(look === WORDS_LOOK.ROW ? [lineLimit(WORDS_LINES)] : []),
         ...(verbatim ? [autocorrectionDisabled(), textInputAutocapitalization("never")] : []),
         ...(email ? [keyboardType("email-address")] : []),
+        ...(url ? [keyboardType("url")] : []),
       ]}
     />
   );
@@ -181,10 +178,7 @@ export function AttachRow({ pictures, onAdd, onDetach, testId, onDropPictures }:
   return (
     <HStack
       spacing={SPACE.S2}
-      modifiers={[
-        listRowBackground(colors.RAISED),
-        ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
-      ]}
+      modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
       <Button
         onPress={onAdd}
@@ -268,7 +262,7 @@ export function MenuPickRow({
   const chosen = options.find((option) => option.id === picker.selection);
 
   return (
-    <LabeledContent label={label} modifiers={[listRowBackground(colors.RAISED)]}>
+    <LabeledContent label={label}>
       <Menu
         label={
           <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -317,38 +311,6 @@ export function MenuPickRow({
   );
 }
 
-export function SegmentedRow({
-  label,
-  options,
-  picked,
-  onPick,
-  disabled: off = false,
-}: PickRowProps) {
-  const picker = useHeldSelection<string | null>(picked ?? null, (id) => {
-    if (id !== null) onPick(id);
-  });
-
-  return (
-    <Picker<string | null>
-      label={label}
-      {...picker}
-      modifiers={[
-        pickerStyle("segmented"),
-        labelsHidden(),
-        disabled(off),
-        listRowBackground("clear"),
-        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-      ]}
-    >
-      {options.map((option) => (
-        <Text key={option.id} modifiers={[tag(option.id)]}>
-          {option.label}
-        </Text>
-      ))}
-    </Picker>
-  );
-}
-
 export const DATE_PICK_PART = {
   DAY: "day",
   TIME: "time",
@@ -379,11 +341,7 @@ export function DatePickRow({ label, value, part, earliest, onPick }: DatePickRo
       displayedComponents={[DATE_PICK_COMPONENT[part]]}
       {...(earliest === undefined ? {} : { range: { start: earliest } })}
       onDateChange={onPick}
-      modifiers={[
-        datePickerStyle("compact"),
-        tint(colors.ACCENT),
-        listRowBackground(colors.RAISED),
-      ]}
+      modifiers={[datePickerStyle("compact"), tint(colors.ACCENT)]}
     />
   );
 }

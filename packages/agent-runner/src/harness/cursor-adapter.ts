@@ -29,18 +29,21 @@ import { linkInstalledSkills } from "../cursor-skills.js";
 import { type CursorStore, cursorStore, restoredEntries } from "../cursor-store.js";
 import { type CursorTools, openCursorTools } from "../cursor-tools.js";
 import type { EventSink } from "../events.js";
-import { type LaunchOutcome, runsOnHost, toolEnvOf } from "../launch.js";
+import { type LaunchEnd, runsOnHost, toolEnvOf } from "../launch.js";
 import {
   awaitCancel,
   cancelUnanswered,
   controlLoop,
+  crashed,
   detailOf,
   ended,
+  failed,
   type Heard,
   merged,
   monotonicMillis,
   type Outgoing,
   outgoingOf,
+  refused,
   watchSilence,
   wentSilent,
   withInstructions,
@@ -56,16 +59,17 @@ import {
   type CursorModelCall,
   type CursorModelSelection,
   checkoutOf,
-  cursorFailureDetail,
+  cursorFailureOf,
   type INPUT_LINE,
+  type LaunchFailure,
   PERMISSION_MODE,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_UNANSWERED,
   type RunnerMessage,
-  type TurnFilesSummary,
 } from "../protocol.js";
 import { RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
@@ -131,7 +135,7 @@ const RUN_STARTED = {
   SUMMARY: "summary",
 } as const;
 
-class CursorFailed extends Data.TaggedError("CursorFailed")<{ readonly detail: string }> {}
+class CursorFailed extends Data.TaggedError("CursorFailed")<LaunchFailure> {}
 
 const SIGNAL = {
   ...LOOP_SIGNAL,
@@ -149,7 +153,7 @@ type Signal =
       readonly kind: typeof SIGNAL.RUN_ENDED;
       readonly run: CursorRun;
       readonly status: RunResultStatus;
-      readonly error: string | undefined;
+      readonly error: LaunchFailure | undefined;
     }
   | {
       readonly kind: typeof SIGNAL.STEERED;
@@ -158,7 +162,7 @@ type Signal =
     }
   | { readonly kind: typeof SIGNAL.CANCEL_UNANSWERED; readonly run: CursorRun }
   | { readonly kind: typeof SIGNAL.RUN_SILENT; readonly run: CursorRun }
-  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: string };
+  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: LaunchFailure };
 
 const LAUNCH_STATE = {
   IDLE: "idle",
@@ -192,8 +196,6 @@ interface CursorLaunch {
   model: CursorModelSelection;
   open: boolean;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
-  opening: string | undefined;
-  readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
   readonly calls: CursorModelCall[];
 }
 
@@ -279,13 +281,13 @@ const follow = Effect.fn("agent-runner/cursor/follow")(function* (
         kind: SIGNAL.RUN_ENDED,
         run,
         status: result.status,
-        error: result.error === undefined ? undefined : cursorFailureDetail(result.error),
+        error: result.error === undefined ? undefined : cursorFailureOf(result.error),
       }),
       onFailure: (cause): Signal => ({
         kind: SIGNAL.RUN_ENDED,
         run,
         status: RUN_STATUS.ERROR,
-        error: cursorFailureDetail(cause),
+        error: cursorFailureOf(cause),
       }),
     }),
     Effect.flatMap((signal) => Queue.offer(launch.signals, signal)),
@@ -324,14 +326,16 @@ const runStarted = Effect.fn("agent-runner/cursor/runStarted")(function* (
 ) {
   return yield* Effect.tryPromise({
     try: start,
-    catch: (cause) => new CursorFailed({ detail: cursorFailureDetail(cause) }),
+    catch: (cause) => new CursorFailed(cursorFailureOf(cause)),
   }).pipe(
     Effect.timeoutOrElse({
       duration: Duration.millis(RUNNER_UNANSWERED.SILENCE_MS),
       orElse: () =>
         Effect.andThen(
           Effect.logWarning(`agent-runner: Cursor never started the ${what}`),
-          Effect.fail(new CursorFailed({ detail: CURSOR_SILENT_DETAIL })),
+          Effect.fail(
+            new CursorFailed({ failure: RUNNER_FAILURE.CRASHED, detail: CURSOR_SILENT_DETAIL }),
+          ),
         ),
     }),
   );
@@ -345,7 +349,6 @@ const sendRun = Effect.fn("agent-runner/cursor/sendRun")(function* (
   const first = outgoing.lines[0];
   const snapshot = launch.open || first === undefined ? undefined : yield* launch.snapshot(first);
 
-  if (!launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
   launch.open = true;
   yield* launch.queue.accept(outgoing.lines, snapshot);
 
@@ -477,7 +480,7 @@ function isWarm({ state }: CursorLaunch): boolean {
 }
 
 function takeLine(launch: CursorLaunch, text: string) {
-  return takeInputLine<LaunchOutcome, CursorFailed, Scope.Scope | CheckoutSnapshots>(text, {
+  return takeInputLine<LaunchEnd, CursorFailed, Scope.Scope | CheckoutSnapshots>(text, {
     firstSequence: launch.context.config.firstSequence,
     message: (line) => takeMessage(launch, line),
     stop: takeStop(launch),
@@ -529,21 +532,10 @@ const settle = Effect.fn("agent-runner/cursor/settle")(function* (launch: Cursor
 const turnOver = Effect.fn("agent-runner/cursor/turnOver")(function* (launch: CursorLaunch) {
   if (launch.context.config.warm !== true) return ended(RUNNER_END.TURN_ENDED);
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
-  const files = yield* turnFilesOf(launch);
-  yield* launch.context.sink.emit({
-    type: RUNNER_EVENT.IDLE,
-    ...(files === undefined ? undefined : { files }),
-  });
+  yield* launch.context.sink.emit({ type: RUNNER_EVENT.IDLE });
 
   return undefined;
 });
-
-function turnFilesOf(launch: CursorLaunch): Effect.Effect<TurnFilesSummary | undefined> {
-  const from = launch.opening;
-  launch.opening = undefined;
-
-  return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
-}
 
 const takeRunEnded = Effect.fn("agent-runner/cursor/takeRunEnded")(function* (
   launch: CursorLaunch,
@@ -571,11 +563,11 @@ const takeRunEnded = Effect.fn("agent-runner/cursor/takeRunEnded")(function* (
   }
 
   if (signal.status === RUN_STATUS.ERROR) {
-    return ended(RUNNER_END.FAILED, signal.error ?? "the run failed");
+    return signal.error === undefined ? crashed("the run failed") : failed(signal.error);
   }
 
   if (signal.status === RUN_STATUS.CANCELED) {
-    return ended(RUNNER_END.FAILED, signal.error ?? "the run was canceled");
+    return signal.error === undefined ? crashed("the run was canceled") : failed(signal.error);
   }
 
   return yield* settle(launch);
@@ -609,7 +601,7 @@ function turnOf(launch: CursorLaunch, run: CursorRun) {
 function takeSignal(
   launch: CursorLaunch,
   signal: Signal,
-): Effect.Effect<LaunchOutcome | undefined, CursorFailed, Scope.Scope | CheckoutSnapshots> {
+): Effect.Effect<LaunchEnd | undefined, CursorFailed, Scope.Scope | CheckoutSnapshots> {
   switch (signal.kind) {
     case SIGNAL.LINE:
       return takeLine(launch, signal.text);
@@ -630,7 +622,7 @@ function takeSignal(
       return Effect.succeed(wentSilent(turnOf(launch, signal.run), CURSOR_SILENT_DETAIL));
 
     case SIGNAL.CUT_OFF:
-      return Effect.succeed(ended(RUNNER_END.FAILED, signal.why));
+      return Effect.succeed(failed(signal.why));
   }
 }
 
@@ -671,7 +663,7 @@ const openAgent = Effect.fn("agent-runner/cursor/openAgent")(function* (
         made
           ? cursor.create(config.sdk, { ...options, agentId: session })
           : cursor.resume(config.sdk, session, options),
-      catch: (cause) => new CursorFailed({ detail: cursorFailureDetail(cause) }),
+      catch: (cause) => new CursorFailed(cursorFailureOf(cause)),
     }),
   );
 
@@ -711,7 +703,9 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
       : `${CURSOR_AGENT_PREFIX}${randomUUID()}`;
 
   const store = yield* openStore(context, session).pipe(
-    Effect.mapError(() => new CursorFailed({ detail: STORE_UNREAD })),
+    Effect.mapError(
+      () => new CursorFailed({ failure: RUNNER_FAILURE.CRASHED, detail: STORE_UNREAD }),
+    ),
   );
 
   if (opening.kind !== HARNESS_OPENING.FRESH && opening.rewindBefore !== undefined) {
@@ -750,8 +744,6 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
       config.agentId === undefined
         ? Effect.succeed(undefined)
         : snapshots.take(checkoutOf(config), config.agentId, lineId),
-    opening: undefined,
-    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
     calls: [],
   };
 
@@ -769,12 +761,12 @@ const control = Effect.fn("agent-runner/cursor/control")(
       take: (signal: Signal) => takeSignal(launch, signal),
     });
   },
-  Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
+  Effect.catch((error) => Effect.succeed(failed(error))),
 );
 
 const closeLaunch = Effect.fn("agent-runner/cursor/closeLaunch")(function* (
   launch: CursorLaunch,
-  outcome: LaunchOutcome,
+  outcome: LaunchEnd,
 ) {
   if (launch.state.kind === LAUNCH_STATE.RUN) {
     const { run } = launch.state;
@@ -792,12 +784,7 @@ const closeLaunch = Effect.fn("agent-runner/cursor/closeLaunch")(function* (
     Effect.catch(() => Effect.succeed(false)),
   );
 
-  const files = yield* turnFilesOf(launch);
-
-  const settled =
-    kept || outcome.end === RUNNER_END.FAILED ? outcome : ended(RUNNER_END.FAILED, STORE_UNKEPT);
-
-  return files === undefined ? settled : { ...settled, files };
+  return kept || outcome.end === RUNNER_END.FAILED ? outcome : crashed(STORE_UNKEPT);
 });
 
 const runCursor = Effect.fn("agent-runner/runCursor")(function* (
@@ -806,19 +793,22 @@ const runCursor = Effect.fn("agent-runner/runCursor")(function* (
 ) {
   const { config } = context;
   const onHost = runsOnHost(context.env);
-  const apiKey = handedValue(context.env, RUNNER_ENV.CURSOR_API_KEY);
+
+  const apiKey =
+    handedValue(context.env, RUNNER_ENV.CURSOR_API_KEY) ??
+    handedValue(context.env, RUNNER_ENV.GROK_BUILD_API_KEY);
 
   if (!onHost && apiKey === undefined) {
-    return ended(RUNNER_END.FAILED, NO_KEY);
+    return refused(NO_KEY);
   }
 
   if (onHost && apiKey === undefined && !(yield* machineSignedIn(config.sdk))) {
-    return ended(RUNNER_END.FAILED, CURSOR_SIGNED_OUT_DETAIL);
+    return refused(CURSOR_SIGNED_OUT_DETAIL);
   }
 
   const opened = yield* openLaunch(context, signals, apiKey).pipe(Effect.result);
 
-  if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
+  if (Result.isFailure(opened)) return failed(opened.failure);
   const outcome = yield* control(opened.success);
 
   return yield* closeLaunch(opened.success, outcome);

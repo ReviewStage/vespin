@@ -1,12 +1,20 @@
-import { changeSignal } from "@repo/ui-native";
+import {
+  PRODUCT_NOTIFICATION_PERMISSION,
+  type ProductNotificationPermission,
+} from "@repo/features/analytics";
+import { useHeldValue } from "@repo/ui-native/held-value";
 import { openSettings, openURL } from "expo-linking";
 import {
   getPermissionsAsync,
   type NotificationPermissionsStatus,
   requestPermissionsAsync,
 } from "expo-notifications";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { AppState } from "react-native";
+import { reportPermissionFailure } from "./crash-reports.js";
+import { followedRead } from "./followed-read.js";
+import { PERMISSION_STEP, permissionFunnel } from "./permission-funnel.js";
+import { captureAppEvent } from "./session-replay.js";
 
 const NOTIFICATION_SETTINGS_URL = "app-settings:notifications";
 
@@ -31,8 +39,6 @@ export const NOTIFICATION_STANDING = {
 export type NotificationStanding =
   (typeof NOTIFICATION_STANDING)[keyof typeof NOTIFICATION_STANDING];
 
-const answered = changeSignal();
-
 function standingOf(answer: NotificationPermissionsStatus): NotificationStanding {
   if (answer.granted) return NOTIFICATION_STANDING.ALLOWED;
 
@@ -41,12 +47,30 @@ function standingOf(answer: NotificationPermissionsStatus): NotificationStanding
   return NOTIFICATION_STANDING.UNASKED;
 }
 
+const PERMISSION_OF = {
+  [NOTIFICATION_STANDING.ALLOWED]: PRODUCT_NOTIFICATION_PERMISSION.GRANTED,
+  [NOTIFICATION_STANDING.REFUSED]: PRODUCT_NOTIFICATION_PERMISSION.DENIED,
+  [NOTIFICATION_STANDING.UNASKED]: PRODUCT_NOTIFICATION_PERMISSION.UNDETERMINED,
+} as const satisfies Record<NotificationStanding, ProductNotificationPermission>;
+
+const funnel = permissionFunnel({ report: reportPermissionFailure, capture: captureAppEvent });
+
+const followedStanding = followedRead(
+  () =>
+    getPermissionsAsync().then((answer) => {
+      const standing = standingOf(answer);
+      funnel.stands(PERMISSION_OF[standing]);
+
+      return standing;
+    }),
+  (cause) => funnel.failed(PERMISSION_STEP.READ, cause),
+  AppState,
+);
+
 function askForNotifications(): void {
-  requestPermissionsAsync().then(
-    () => {
-      answered.tell();
-    },
-    (cause: unknown) => console.error("The notification permission was not asked.", cause),
+  funnel.asks();
+  requestPermissionsAsync().then(followedStanding.refresh, (cause: unknown) =>
+    funnel.failed(PERMISSION_STEP.ASK, cause),
   );
 }
 
@@ -56,28 +80,7 @@ type UseNotificationPermissionResult = {
 };
 
 export function useNotificationPermission(): UseNotificationPermissionResult {
-  const [standing, setStanding] = useState<NotificationStanding | undefined>(undefined);
-
-  const read = useCallback(() => {
-    getPermissionsAsync().then(
-      (answer) => setStanding(standingOf(answer)),
-      (cause: unknown) => console.error("The notification permission could not be read.", cause),
-    );
-  }, []);
-
-  useEffect(() => {
-    read();
-    const stop = answered.subscribe(read);
-
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") read();
-    });
-
-    return () => {
-      stop();
-      subscription.remove();
-    };
-  }, [read]);
+  const standing = useHeldValue(followedStanding);
 
   const allow = () => {
     if (standing === NOTIFICATION_STANDING.REFUSED) {

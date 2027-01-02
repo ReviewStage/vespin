@@ -6,6 +6,7 @@ import {
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { GITHUB_REPOSITORY_TREE_RECURSIVE } from "@repo/wire/github";
+import { LINK_PREVIEW_QUERY } from "@repo/wire/link-previews";
 import { TASK_FILE_QUERY_FLAG } from "@repo/wire/task-files";
 import { Effect, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -56,7 +57,6 @@ import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.
 import { imageBodyOf, imageBodyUnread } from "./image-body.js";
 import { WRITE_UNTAKEN, type WriteUntaken, writeUntakenOf } from "./keyed-write.js";
 import type { LinkPreviewView } from "./link-preview-view.js";
-import { LINK_PREVIEW_QUERY } from "./link-preview-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import type { PagePlace, PageVersion } from "./page-wire.js";
 import type { ReadMark } from "./read-mark.js";
@@ -81,8 +81,6 @@ import {
   type DescriptionRevisionAnswer,
   type DescriptionRevisionsAnswer,
   type HeldTaskListAnswer,
-  type RepositoryPinsWritten,
-  repositoryPinRequestSchema,
   TASK_LIST_ARCHIVED,
   TASK_SKILLS_INSTALLED,
   type Task,
@@ -977,27 +975,6 @@ export class HostedTaskClient {
         },
       ),
       (changed) => ("failure" in changed ? changed : writtenOf(changed)),
-    );
-  }
-
-  pinRepository(
-    repository: string,
-    pinned: boolean,
-    key?: string,
-  ): Effect.Effect<
-    TaskCallResult<RepositoryPinsWritten, WriteUntaken>,
-    never,
-    HttpClient.HttpClient
-  > {
-    const asked = Result.getOrUndefined(
-      readEither(repositoryPinRequestSchema)({ repository, pinned }),
-    );
-
-    if (asked === undefined) return Effect.succeed(UNTRAVELED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.repositoryPins.set, asked, keyedReading(key)),
-      (pinned) => ("failure" in pinned ? untakenAs(pinned) : succeeded(pinned)),
     );
   }
 

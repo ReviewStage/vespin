@@ -4,7 +4,6 @@ import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { createAgent } from "@repo/database/models/agent-store";
 import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
@@ -13,9 +12,9 @@ import {
   linkIntegrationInstallation,
   markIntegrationInstallationDeleted,
 } from "@repo/database/models/integration-installation-store";
+import { logMemoryRecalls } from "@repo/database/models/memory-recall-store";
 import { rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import {
   setInstallScript,
@@ -24,25 +23,21 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { member, user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { workspaceEnvironmentVariable } from "@repo/database/schemas/workspace-environment-variable";
 import {
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openAccount,
+  openPrivateManager,
   openWorkspace,
-  startTask,
   workspaceDb,
 } from "@repo/database/testing";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { orderedLiveRows } from "@repo/features/live-read";
 import { LIVE_POLL_URL, LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { memorySummaryOf, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import {
-  PULL_REQUEST_CHAPTERS_READ,
-  pullRequestChaptersOfLive,
-  REPOSITORY_PULL_REQUEST_CHAPTERS_READ,
-} from "@repo/features/pull-request-chapters-live";
 import {
   pullRequestMovedOfLive,
   REPOSITORY_PULL_REQUEST_MOVED_READ,
@@ -64,9 +59,10 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
+import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import {
   connectWorkspaceGitHub,
   type FakeGitHub,
@@ -75,14 +71,8 @@ import {
   repositoryIdOf,
 } from "../testing/github-app-fake.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
-import {
-  ask,
-  askHeld,
-  CHAPTERS_ENVIRONMENT,
-  idsOf,
-  ORIGIN,
-  openUser,
-} from "../testing/live-asks.js";
+import { ask, askHeld, idsOf, KEYED_ENVIRONMENT, ORIGIN, openUser } from "../testing/live-asks.js";
+import { posthogServing } from "../testing/posthog-flags.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
 import { liveProcedures } from "./live-procedures.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
@@ -258,6 +248,8 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
   );
 });
 
+const turnDiscord = posthogServing(FEATURE_FLAG.DISCORD_SERVER_TOOLS);
+
 it.layer(getTestDB())("a workspace's integrations live read", (it) => {
   it.effect(
     "a member is answered their workspace's active Sentry installations and Linear organizations, its Slack bot's team, default repository, and channels' repositories, and whether the deployment holds each integration; another workspace's never appear, an outsider is not found, and a read named for another account is signed out",
@@ -386,6 +378,36 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "a workspace with the Discord flag is told its server is connected, and one without it, or a deployment without a server, is told nothing of Discord",
+    () =>
+      Effect.gen(function* () {
+        const [owner, outsider] = [yield* openUser, yield* openUser];
+        const flagged = yield* openWorkspace(owner);
+        const unflagged = yield* openWorkspace(outsider);
+        turnDiscord(flagged, true);
+        const discord = { connectorUid: "discord/fixture", guildId: "100000000000000001" };
+
+        const read = (bearer: string, workspaceId: string, held?: typeof discord) =>
+          Effect.map(
+            ask({
+              bearer,
+              path: `/api/live/workspace-integrations?workspaceId=${workspaceId}`,
+              ...(held === undefined ? undefined : { discord: held }),
+            }),
+            ({ body }) => {
+              const answer = Schema.decodeUnknownSync(WORKSPACE_INTEGRATIONS_READ.answer)(body);
+
+              return "discordConnected" in answer ? answer.discordConnected : "absent";
+            },
+          );
+
+        assert.equal(yield* read(owner, flagged, discord), true);
+        assert.equal(yield* read(outsider, unflagged, discord), "absent");
+        assert.equal(yield* read(owner, flagged), "absent");
+      }),
+  );
 });
 
 it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
@@ -460,6 +482,71 @@ it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
 });
 
 it.layer(getTestDB())("a workspace's memories' live read", (it) => {
+  it.effect(
+    "counts a memory's recalls over the last 30 UTC days and dates the last, to its own workspace's members alone",
+    () =>
+      Effect.gen(function* () {
+        const [owner, outsider] = [yield* openAccount, yield* openAccount];
+        const workspaceId = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(outsider);
+
+        const keep = (userId: string, workspace: string, text: string) =>
+          Effect.map(
+            Effect.flatMap(memberDb(userId), (db) =>
+              rememberMemory(db, workspace, text, undefined),
+            ),
+            (kept) => ("memory" in kept ? kept.memory.id : assert.fail(kept.kind)),
+          );
+
+        const deploys = yield* keep(owner, workspaceId, "Deployments go out from main.");
+        yield* keep(owner, workspaceId, "Store tests run on PGlite.");
+        yield* keep(outsider, elsewhere, "Pricing lives in billing.");
+
+        for (const instant of [
+          "2026-11-10T23:59:59Z",
+          "2026-11-11T00:00:00Z",
+          "2026-12-10T09:00:00Z",
+        ]) {
+          yield* TestClock.setTime(Date.parse(instant));
+          yield* logMemoryRecalls(workspaceId, [deploys]);
+          yield* logMemoryRecalls(elsewhere, [deploys]);
+        }
+
+        const recallsRead = (bearer: string, workspace: string) =>
+          Effect.gen(function* () {
+            const polled = yield* ask({
+              bearer,
+              path: `/api/live/workspace-memories?workspaceId=${workspace}`,
+            });
+
+            assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+            const answer = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.answer)(polled.body);
+
+            const { memories } = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.rows)({
+              memories: answer.queries.memories.rows,
+            });
+
+            return memories.map((row) => [row.text, row.recalls30d, row.lastRecalledAt]).sort();
+          });
+
+        assert.deepEqual(yield* recallsRead(owner, workspaceId), [
+          ["Deployments go out from main.", 2, Date.parse("2026-12-10T09:00:00Z")],
+          ["Store tests run on PGlite.", 0, null],
+        ]);
+        assert.deepEqual(yield* recallsRead(outsider, elsewhere), [
+          ["Pricing lives in billing.", 0, null],
+        ]);
+
+        yield* TestClock.setTime(Date.parse("2026-12-11T00:00:00Z"));
+
+        assert.deepEqual((yield* recallsRead(owner, workspaceId))[0], [
+          "Deployments go out from main.",
+          1,
+          Date.parse("2026-12-10T09:00:00Z"),
+        ]);
+      }),
+  );
+
   it.effect(
     "a member is answered every memory of their workspace polled, named by its keeper and forgettable by its keeper and an owner but no other member; a member of another workspace reads only their own, and is not found asking for this one",
     () =>
@@ -552,7 +639,7 @@ const RELAY_INSTALLATION: InstallationFixture = {
   repositories: [RELAY],
 };
 
-const askChapters = (options: {
+const askWithGitHub = (options: {
   readonly bearer: string;
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
@@ -562,7 +649,7 @@ const askChapters = (options: {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      Layer.succeed(HostedEnvironment, CHAPTERS_ENVIRONMENT),
+      Layer.succeed(HostedEnvironment, KEYED_ENVIRONMENT),
       options.github.layer,
     );
 
@@ -591,7 +678,7 @@ const askChapters = (options: {
 
 it.layer(getTestDB())("a workspace's environment variables' live read", (it) => {
   it.effect(
-    "a member is answered every variable of their workspace, a config's value beside them and never a secret's; an outsider is not found",
+    "a member is answered every variable of their workspace and none a Manager holds, a config's value beside them and never a secret's; an outsider is not found",
     () =>
       Effect.gen(function* () {
         const [owner, teammate, outsider] = [yield* openUser, yield* openUser, yield* openUser];
@@ -616,8 +703,19 @@ it.layer(getTestDB())("a workspace's environment variables' live read", (it) => 
           ],
         });
 
+        const manager = yield* openPrivateManager(owner, workspaceId);
+        yield* (yield* Database).insert(workspaceEnvironmentVariable).values({
+          organizationId: workspaceId,
+          agentId: manager.id,
+          name: "BANK_TOKEN",
+          keyVersion: 1,
+          sealedDataKey: "sealed-key",
+          sealedValue: "sealed-value",
+          secret: true,
+        });
+
         const read = (bearer: string) =>
-          askChapters({
+          askWithGitHub({
             bearer,
             path: "/api/live/workspace-environment",
             query: { workspaceId },
@@ -661,115 +759,6 @@ it.layer(getTestDB())("a workspace's environment variables' live read", (it) => 
   );
 });
 
-it.layer(getTestDB())("a pull request's chapters' live read", (it) => {
-  it.effect(
-    "a member is answered the workspace's newest chapters polled, through the agent and by the repository and number alike, with whether they can generate them, and an account outside it is not found either way though its own workspace keeps chapters of the same pull request",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openUser;
-        const teammate = yield* openUser;
-        const stranger = yield* openUser;
-        const task = yield* startTask(owner, { name: "Invitations", repository: RELAY_FULL_NAME });
-        yield* joinWorkspace(task.workspaceId, teammate);
-        yield* connectAgentApiKeys(teammate);
-        yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
-
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: RELAY_FULL_NAME,
-          descriptionSnapshot: "# Invitations\n",
-          prompt: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        assert.ok(Option.isSome(started));
-        const agentId = started.value.agent.id;
-
-        const claimed = (
-          organizationId: string,
-          requestedBy: string,
-          headSha: string,
-          at: number,
-        ) =>
-          Effect.flatMap(memberDb(requestedBy), (db) =>
-            claimChapterGeneration(db, {
-              organizationId,
-              repository: RELAY_FULL_NAME,
-              pullRequestNumber: 7,
-              baseSha: "ba5e000",
-              headSha,
-              now: new Date(at),
-            }),
-          );
-
-        yield* claimed(task.workspaceId, owner, "c0ffee1", 1_000);
-        yield* claimed(yield* openWorkspace(stranger), stranger, "dec0de2", 2_000);
-        const github = githubReaching([RELAY_INSTALLATION]);
-
-        const throughAgent = {
-          path: "/api/live/pull-request-chapters",
-          query: { id: agentId, number: "7" },
-          github,
-        };
-
-        const byRepository = {
-          path: "/api/live/repository-pull-request-chapters",
-          query: { workspaceId: task.workspaceId, repository: RELAY_FULL_NAME, number: "7" },
-          github,
-        };
-
-        const polled = yield* askChapters({ bearer: teammate, ...throughAgent });
-        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-        const answer = Schema.decodeUnknownSync(PULL_REQUEST_CHAPTERS_READ.answer)(polled.body);
-        assert.equal(answer.url, LIVE_POLL_URL);
-        const read = pullRequestChaptersOfLive(answer.queries.chapters.rows ?? [], 7, answer);
-        const repositoryPolled = yield* askChapters({ bearer: teammate, ...byRepository });
-        assert.equal(repositoryPolled.status, HOSTED_HTTP_STATUS.OK);
-
-        const repositoryAnswer = Schema.decodeUnknownSync(
-          REPOSITORY_PULL_REQUEST_CHAPTERS_READ.answer,
-        )(repositoryPolled.body);
-
-        assert.deepEqual(
-          pullRequestChaptersOfLive(
-            repositoryAnswer.queries.chapters.rows ?? [],
-            7,
-            repositoryAnswer,
-          ),
-          read,
-        );
-        assert.deepEqual(read, {
-          pullRequest: {
-            number: 7,
-            generatable: true,
-            runsOn: { provider: MODEL_PROVIDER.ANTHROPIC, model: "claude-haiku-5-5" },
-            runsOnChoices: [
-              { provider: MODEL_PROVIDER.ANTHROPIC, model: "claude-haiku-5-5" },
-              { provider: MODEL_PROVIDER.OPENAI, model: "gpt-6-luna" },
-            ],
-            chapters: {
-              status: "generating",
-              headSha: "c0ffee1",
-              baseSha: "ba5e000",
-              startedAt: 1_000,
-            },
-          },
-        });
-
-        const notFound = {
-          status: HOSTED_HTTP_STATUS.NOT_FOUND,
-          body: { error: HOSTED_API_ERROR.NOT_FOUND },
-        };
-
-        assert.deepEqual(yield* askChapters({ bearer: stranger, ...throughAgent }), notFound);
-        assert.deepEqual(yield* askChapters({ bearer: stranger, ...byRepository }), notFound);
-      }),
-  );
-});
-
 it.layer(getTestDB())("a pull request's move's live read", (it) => {
   it.effect(
     "a member is answered when the pull request last moved polled, an account outside the workspace is not found, and no row of the statement reaches one",
@@ -803,7 +792,7 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
           github: githubReaching([RELAY_INSTALLATION]),
         };
 
-        const polled = yield* askChapters({ bearer: teammate, ...moved });
+        const polled = yield* askWithGitHub({ bearer: teammate, ...moved });
         assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
 
         const answer = Schema.decodeUnknownSync(REPOSITORY_PULL_REQUEST_MOVED_READ.answer)(
@@ -826,7 +815,7 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
           Schema.decodeUnknownSync(Schema.Array(releasedRow))(answer.queries.moved.rows ?? []),
           [{ number: 7, headSha: "c0ffee1", movedAt: 2_000 }],
         );
-        assert.deepEqual(yield* askChapters({ bearer: stranger, ...moved }), {
+        assert.deepEqual(yield* askWithGitHub({ bearer: stranger, ...moved }), {
           status: HOSTED_HTTP_STATUS.NOT_FOUND,
           body: { error: HOSTED_API_ERROR.NOT_FOUND },
         });

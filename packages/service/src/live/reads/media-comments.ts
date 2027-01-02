@@ -3,9 +3,10 @@ import { readCommentPicture } from "@repo/database/models/media-comments";
 import { descriptionCommentThread } from "@repo/database/schemas/attachment";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
-  commentThreadReadSync,
+  descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
+  readStateSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { MEDIA_COMMENTS_READ } from "@repo/features/description-comment-live";
@@ -34,6 +35,7 @@ function mediaCommentsTopics({ userId, id }: MediaCommentsParams) {
     (picture): readonly SyncTopic[] => [
       [TOPIC.ATTACHMENT, id],
       [TOPIC.ACCOUNT, userId],
+      [TOPIC.ACCOUNT_COMMENT_READ, userId],
       ...Option.match(picture, {
         onNone: (): readonly SyncTopic[] => [],
         onSome: ({ taskId, agentId }): readonly SyncTopic[] => [
@@ -47,7 +49,13 @@ function mediaCommentsTopics({ userId, id }: MediaCommentsParams) {
 
 export const mediaCommentsRead = bindLiveRead(MEDIA_COMMENTS_READ, {
   scope: { of: LIVE_SCOPE.ATTACHMENT, id: "id" },
-  reads: [descriptionCommentThreadSync, commentThreadReadSync, descriptionCommentSync, userSync],
+  reads: [
+    descriptionCommentThreadSync,
+    readStateSync,
+    descriptionCommentSync,
+    descriptionCommentReactionSync,
+    userSync,
+  ],
   topics: mediaCommentsTopics,
   ...commentsOn(MEDIA_COMMENTS_READ.parts, onPicture, offPicture),
 });

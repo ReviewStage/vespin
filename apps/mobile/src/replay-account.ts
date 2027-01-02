@@ -3,11 +3,16 @@ import {
   PRODUCT_RELEASE_ENVIRONMENT,
   type ProductEvent,
 } from "@repo/features/analytics";
-import type PostHog from "posthog-react-native";
+import { LINK_ORIGIN } from "@repo/features/link-home";
+import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import type { PostHog, PostHogOptions, PostHogSessionReplayConfig } from "posthog-react-native";
+import { type EventBuild, keptEvents } from "./kept-events.js";
+import { keepFlags } from "./kept-flags.js";
+import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
+import { NO_POWER_CONTEXT, type PowerContext } from "./power-context.js";
 
 export type ReplayClient = Pick<
   PostHog,
-  | "ready"
   | "reset"
   | "optIn"
   | "optOut"
@@ -15,20 +20,74 @@ export type ReplayClient = Pick<
   | "identify"
   | "screen"
   | "group"
+  | "register"
+  | "registerForSession"
   | "capture"
+  | "flush"
+  | "optedOut"
+  | "setPersonPropertiesForFlags"
+  | "resetPersonPropertiesForFlags"
 >;
 
+export interface FollowedAccount {
+  readonly accountId: string;
+  readonly sharing: boolean;
+}
+
+export type RunningBundle = {
+  readonly ota_update_id: string | null;
+  readonly ota_channel: string | null;
+};
+
 export interface ReplayFollower {
-  readonly follow: (accountId: string | undefined) => Promise<void>;
+  readonly follow: (account: FollowedAccount | undefined) => Promise<void>;
+  readonly enroll: (flag: string, on: boolean) => Promise<void>;
   readonly showScreen: (name: string) => Promise<void>;
   readonly showWorkspace: (workspaceId: string | undefined) => Promise<void>;
+  readonly showNetwork: (context: NetworkContext) => void;
+  readonly showPower: (context: PowerContext) => void;
   readonly capture: (event: ProductEvent) => void;
   readonly dropWaiting: () => void;
 }
 
-const WORKSPACE_GROUP_TYPE = "workspace";
+const SESSION_REPLAY_CONFIG = {
+  maskAllTextInputs: true,
+  maskAllImages: true,
+  maskAllSandboxedViews: true,
+  iOSCaptureMethod: "gpu",
+  screenshotScale: 0.67,
+  captureLog: false,
+  captureNetworkTelemetry: false,
+} as const satisfies PostHogSessionReplayConfig;
 
-const WAITING_EVENTS_MOST = 200;
+type BeforeSend = Extract<PostHogOptions["before_send"], CallableFunction>;
+
+const LIFECYCLE_EVENT = /^Application /;
+
+const sharedWithoutLaunchLink =
+  (sharesUsage: () => boolean): BeforeSend =>
+  (event) => {
+    if (LIFECYCLE_EVENT.test(event.event) && !sharesUsage()) return null;
+
+    const { url: _, ...properties } = event.properties ?? {};
+
+    return { ...event, properties };
+  };
+
+export function replayClientOptions(sharesUsage: () => boolean) {
+  return {
+    host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
+    defaultOptIn: false,
+    captureAppLifecycleEvents: true,
+    before_send: sharedWithoutLaunchLink(sharesUsage),
+    disableSurveys: true,
+    personProfiles: "always",
+    enableSessionReplay: false,
+    sessionReplayConfig: SESSION_REPLAY_CONFIG,
+  } as const satisfies PostHogOptions;
+}
+
+const WORKSPACE_GROUP_TYPE = "workspace";
 
 export interface ReplayLaunch {
   readonly projectApiKey: string;
@@ -47,68 +106,86 @@ export function recordsReplay(launch: ReplayLaunch): boolean {
   );
 }
 
+function forgetAccount(client: ReplayClient): void {
+  client.reset();
+  keepFlags([]);
+}
+
 async function followAccount(
   client: ReplayClient,
-  accountId: string | undefined,
+  account: FollowedAccount | undefined,
+  bundle: RunningBundle,
   isLatest: () => boolean,
 ): Promise<boolean | undefined> {
-  await client.ready();
-
   if (!isLatest()) return undefined;
 
-  if (accountId === undefined) {
-    client.reset();
+  if (account === undefined) {
+    forgetAccount(client);
     await client.optOut();
 
     return false;
   }
 
+  const { accountId, sharing } = account;
   const switched = client.getDistinctId() !== accountId;
 
-  if (switched) client.reset();
+  if (switched) forgetAccount(client);
 
-  await client.optIn();
+  await client.register(bundle);
+  await (sharing ? client.optIn() : client.optOut());
 
-  if (switched && isLatest()) client.identify(accountId);
+  if (!isLatest()) return undefined;
 
-  return true;
+  if (switched) client.identify(accountId);
+  client.resetPersonPropertiesForFlags();
+
+  return sharing;
 }
 
 export function replayFollower(
-  client: ReplayClient,
+  opening: Promise<ReplayClient>,
   appVersion: string,
+  bundle: RunningBundle,
   reportFailure: (cause: unknown) => void,
+  sharesUsage: () => boolean,
 ): ReplayFollower {
+  const waiting = keptEvents();
+  const build: EventBuild = { app_version: appVersion, ...bundle };
   let following = Promise.resolve();
   let latest = 0;
-  let optedIn = false;
+  let optedIn: ReplayClient | undefined;
+  let refused = false;
   let screen: string | undefined;
   let sentScreen: string | undefined;
   let workspace: string | undefined;
-  let waiting: ProductEvent[] = [];
-  let waitingUnder: string | undefined;
+  let network = NO_NETWORK_CONTEXT;
+  let power = NO_POWER_CONTEXT;
 
-  const after = (step: () => Promise<void>) => {
-    following = following.then(step).catch(reportFailure);
+  const after = (step: (client: ReplayClient) => Promise<void>) => {
+    following = following.then(async () => step(await opening)).catch(reportFailure);
 
     return following;
   };
 
   const sendScreen = async () => {
-    if (!optedIn || screen === undefined || screen === sentScreen) return;
+    if (optedIn === undefined || screen === undefined || screen === sentScreen) return;
     sentScreen = screen;
-    await client.screen(screen);
+    await optedIn.screen(screen);
   };
 
   const sendWorkspace = async () => {
-    if (optedIn && workspace !== undefined) client.group(WORKSPACE_GROUP_TYPE, workspace);
+    if (workspace !== undefined) optedIn?.group(WORKSPACE_GROUP_TYPE, workspace);
   };
 
-  const send = ({ name, at, properties }: ProductEvent) => {
+  const send = (
+    client: ReplayClient,
+    { name, at, properties }: ProductEvent,
+    sentFrom: EventBuild & Partial<NetworkContext & PowerContext>,
+  ) => {
     client.capture(
       name,
       {
-        app_version: appVersion,
+        ...sentFrom,
         environment: PRODUCT_RELEASE_ENVIRONMENT,
         packaged: true,
         platform: PRODUCT_PLATFORM.IOS,
@@ -118,30 +195,65 @@ export function replayFollower(
     );
   };
 
+  const sendWaiting = (client: ReplayClient) => {
+    const events = waiting.take();
+
+    if (events.length === 0) return;
+
+    for (const kept of events) {
+      send(client, kept.event, {
+        ...kept.build,
+        ...(kept.network ?? NO_NETWORK_CONTEXT),
+        ...(kept.power ?? NO_POWER_CONTEXT),
+      });
+    }
+
+    client.flush().catch(reportFailure);
+  };
+
   return {
-    follow: (accountId) => {
+    follow: (account) => {
       latest += 1;
 
       const generation = latest;
       const isLatest = () => generation === latest;
 
-      if (waitingUnder !== undefined && waitingUnder !== accountId) waiting = [];
+      refused = account?.sharing === false;
 
-      waitingUnder = accountId;
-      optedIn = false;
+      if (refused) waiting.clear();
+      waiting.holdFor(account?.accountId);
+
+      optedIn = undefined;
       sentScreen = undefined;
 
-      return after(async () => {
-        const followed = await followAccount(client, accountId, isLatest);
+      return after(async (client) => {
+        const followed = await followAccount(client, account, bundle, isLatest);
 
         if (followed === undefined || !isLatest()) return;
-        optedIn = followed;
+        optedIn = followed ? client : undefined;
+        client.registerForSession(
+          followed ? { ...network, ...power } : { ...NO_NETWORK_CONTEXT, ...NO_POWER_CONTEXT },
+        );
         await sendWorkspace();
 
-        if (optedIn) for (const event of waiting.splice(0)) send(event);
+        if (followed) sendWaiting(client);
         await sendScreen();
       });
     },
+    enroll: (flag, on) =>
+      after(async (client) => {
+        const enrollment = `$feature_enrollment/${flag}`;
+        const { optedOut } = client;
+        const optingIn = optedOut ? client.optIn() : undefined;
+        client.capture("$feature_enrollment_update", {
+          $feature_flag: flag,
+          $feature_enrollment: on,
+          $set: { [enrollment]: on },
+        });
+
+        if (optedOut) await Promise.all([optingIn, client.optOut()]);
+        client.setPersonPropertiesForFlags({ [enrollment]: on });
+      }),
     showScreen: (name) => {
       screen = name;
 
@@ -152,12 +264,18 @@ export function replayFollower(
 
       return after(sendWorkspace);
     },
+    showNetwork: (context) => {
+      network = context;
+      optedIn?.registerForSession(context);
+    },
+    showPower: (context) => {
+      power = context;
+      optedIn?.registerForSession(context);
+    },
     capture: (event) => {
-      if (optedIn) send(event);
-      else if (waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
+      if (optedIn !== undefined) send(optedIn, event, build);
+      else if (!refused && sharesUsage()) waiting.add({ event, build, network, power });
     },
-    dropWaiting: () => {
-      waiting = [];
-    },
+    dropWaiting: waiting.clear,
   };
 }

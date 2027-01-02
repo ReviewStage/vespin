@@ -1,18 +1,18 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { describe, expect, it } from "vitest";
 import {
   type AppHostRead,
-  type AppManagerChatThread,
   type AppStateSnapshot,
   appStateDelivery,
   taskListDelivery,
   withAppStateDelivery,
   withoutPanelReads,
 } from "./app-state.js";
+import type { PooledMessage } from "./messages-pool.js";
+import type { PoolRow } from "./pool-rows.js";
 
 const WORKSPACE = "workspace-1";
 
@@ -46,17 +46,17 @@ function laid(
   return now[LIVE_READ.AUTOMATIONS][WORKSPACE]?.rows;
 }
 
-type ThreadRead = AppHostRead<AppManagerChatThread>;
+type ThreadRead = AppHostRead<readonly PoolRow[]>;
 
-function reply(id: string): ManagerChatLiveMessage {
+function reply(id: string): PooledMessage {
   // SAFETY: a delivery reads a row only by its id and its identity, so the other fields of the message are never read.
-  return { id } as ManagerChatLiveMessage;
+  return { id } as PooledMessage;
 }
 
 function threadSnapshot(version: number, read: ThreadRead): AppStateSnapshot {
   const held: Partial<AppStateSnapshot> = {
     version,
-    [LIVE_READ.MANAGER_CHAT_THREAD]: { "agent-1": { "root-1": read } },
+    [LIVE_READ.POOL_THREAD]: { "agent-1": { "root-1": read } },
   };
 
   // SAFETY: a delivery reads only the entries a snapshot holds, and this one holds its version and the threads slice.
@@ -68,7 +68,7 @@ function threadLaid(sent: ThreadRead, next: ThreadRead): ThreadRead | undefined 
   const delivery = appStateDelivery(held, threadSnapshot(2, next));
   const now = delivery === undefined ? held : withAppStateDelivery(held, delivery);
 
-  return now[LIVE_READ.MANAGER_CHAT_THREAD]["agent-1"]?.["root-1"];
+  return now[LIVE_READ.POOL_THREAD]["agent-1"]?.["root-1"];
 }
 
 function movedRows(sent: TaskListParts, next: TaskListParts): readonly object[] | undefined {
@@ -91,9 +91,8 @@ describe("appStateDelivery", () => {
   });
 
   it("hands a window how a read stands as well as the rows it holds", () => {
-    // SAFETY: a delivery reads a thread's rows and passes its other fields through, so the rest are left out.
-    const rows = { messages: [reply("one")] } as AppManagerChatThread;
-    const grown = { ...rows, messages: [reply("two"), ...rows.messages] };
+    const rows = [reply("one")];
+    const grown = [reply("two"), ...rows];
     const stored: ThreadRead = { rows, kept: true };
     const unanswered: ThreadRead = { rows, kept: true, failed: true };
 

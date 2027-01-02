@@ -5,6 +5,12 @@ import {
   machineCommandModeSchema,
 } from "@repo/features/machine-command-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import {
+  USAGE_DISPLAY_MODE_LABEL,
+  USAGE_DISPLAY_MODE_LIST,
+  USAGE_PREFERENCE_DEFAULT,
+  usageListJson,
+} from "@repo/features/usage-display";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import {
   APP_SETTING_ID,
@@ -234,7 +240,7 @@ export const APP_SETTING_SCHEMA = {
   voice: choiceSetting({
     field: "voice",
     id: APP_SETTING_ID.VOICE,
-    label: "Default voice",
+    label: "Voice",
     values: OFFERED_VOICE_LIST,
     token: (voice) => voice,
     optionLabel: voiceOptionLabel,
@@ -486,6 +492,41 @@ export const APP_SETTING_SCHEMA = {
     order: 960,
     json: workspaceOrderJson,
   }),
+  usageInSidebar: accountToggleSetting({
+    field: "usageInSidebar",
+    id: APP_SETTING_ID.USAGE_IN_SIDEBAR,
+    label: "Show in sidebar",
+    default: USAGE_PREFERENCE_DEFAULT.IN_SIDEBAR,
+    page: SETTINGS_PAGE.USAGE,
+    order: 10,
+    visible: () => false,
+  }),
+  usageDisplayMode: choiceSetting({
+    field: "usageDisplayMode",
+    id: APP_SETTING_ID.USAGE_DISPLAY_MODE,
+    label: "Plan usage",
+    values: USAGE_DISPLAY_MODE_LIST,
+    token: (mode) => mode,
+    optionLabel: (mode) => USAGE_DISPLAY_MODE_LABEL[mode],
+    default: USAGE_PREFERENCE_DEFAULT.DISPLAY_MODE,
+    page: SETTINGS_PAGE.USAGE,
+    order: 20,
+    visible: () => false,
+  }),
+  pinnedUsageWindows: hiddenSetting({
+    field: "pinnedUsageWindows",
+    id: APP_SETTING_ID.PINNED_USAGE_WINDOWS,
+    page: SETTINGS_PAGE.USAGE,
+    order: 30,
+    json: usageListJson,
+  }),
+  usageProviderOrder: hiddenSetting({
+    field: "usageProviderOrder",
+    id: APP_SETTING_ID.USAGE_PROVIDER_ORDER,
+    page: SETTINGS_PAGE.USAGE,
+    order: 40,
+    json: usageListJson,
+  }),
   inbox: accountToggleSetting({
     field: "inbox",
     id: APP_SETTING_ID.INBOX,
@@ -628,7 +669,7 @@ export const APP_SETTING_SCHEMA = {
     visible: inFileViewOnly,
     order: 230,
   }),
-  developerMode: toggleSetting({
+  developerMode: accountToggleSetting({
     field: "developerMode",
     id: APP_SETTING_ID.DEVELOPER_MODE,
     label: "Developer mode",

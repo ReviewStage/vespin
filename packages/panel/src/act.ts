@@ -1,6 +1,5 @@
 import type { AGENT_CALL_FAILURE, AgentAgentAnswer } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import type { SendTrace } from "@repo/features/sentry-tracing";
 import { FAILURE_CONDITION, FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { type Unreached, unreachedAs } from "@repo/features/unreached";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
@@ -15,6 +14,7 @@ import {
   type PortActResult,
   portActUse,
 } from "@repo/host/contract";
+import type { SendTrace } from "@repo/sync/send-trace";
 import { STATUS_TONE } from "@repo/ui";
 import type { ActionResult } from "@repo/wire";
 import { actPort } from "./app-bridge.js";
@@ -146,6 +146,20 @@ export function actFailureWords(cause: unknown): string {
 
 export function actFailureFacts(cause: unknown): FailureFacts | undefined {
   return cause instanceof ActRefusal ? cause.facts : undefined;
+}
+
+export function actRefused(cause: unknown): boolean {
+  return cause instanceof ActRefusal && actRefusalSentence(cause.cause) !== undefined;
+}
+
+export function readFailedWith(read: {
+  readonly error: unknown;
+  readonly data?: object | undefined;
+}): object | undefined {
+  return (
+    actFailureFacts(read.error) ??
+    (read.data !== undefined && "failure" in read.data ? read.data : undefined)
+  );
 }
 
 export function isDemoRefusal(cause: unknown): boolean {

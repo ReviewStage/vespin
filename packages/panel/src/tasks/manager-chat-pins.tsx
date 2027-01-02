@@ -1,30 +1,22 @@
-import {
-  isChatPinned,
-  type ManagerChatLiveMessage,
-  type ManagerChatPinPress,
-  withPinPress,
-} from "@repo/features/manager-chat-live";
+import { isChatPinned, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_PIN_WORDS } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { OneLine } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useCallback } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { ActorRef } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
-import { drawAhead } from "../use-app-state.js";
-import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 
 export type ChatPin = (messageId: string, pinned: boolean) => void;
 
 export function useChatPin(agentId: string): ChatPin {
-  const client = useQueryClient();
   const { members, readerId: ownId } = useMemberDirectory();
   const ownName = members?.find((member) => member.userId === ownId)?.name;
 
-  const { mutateAsync: pin } = useMutation(
+  const { mutate: pin } = useMutation(
     pressMutation(ACT_KIND.AGENTS_CHAT_PIN, {
       words: (_, { pinned }) =>
         pinned ? CHAT_PIN_WORDS.PIN_REFUSED : CHAT_PIN_WORDS.UNPIN_REFUSED,
@@ -33,23 +25,6 @@ export function useChatPin(agentId: string): ChatPin {
 
   return useCallback(
     (messageId: string, pinned: boolean) => {
-      const { promise: settled, resolve } = Promise.withResolvers<void>();
-
-      const press: ManagerChatPinPress = {
-        messageId,
-        pinned,
-        pinnedAt: Date.now(),
-        pinnedByName: ownName ?? null,
-        pinnedById: ownId ?? null,
-      };
-
-      drawAhead(
-        client,
-        (state) =>
-          withChatMessagesDrawn(state, agentId, (messages) => withPinPress(messages, press)),
-        settled,
-      );
-
       const asked = {
         agentId,
         messageId,
@@ -58,12 +33,9 @@ export function useChatPin(agentId: string): ChatPin {
         ...(ownId === undefined ? undefined : { pinnedById: ownId }),
       };
 
-      pin(asked).then(
-        () => resolve(),
-        () => resolve(),
-      );
+      pin(asked);
     },
-    [agentId, client, ownId, ownName, pin],
+    [agentId, ownId, ownName, pin],
   );
 }
 

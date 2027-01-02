@@ -6,7 +6,7 @@ import { getColumns, getTableName, is } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 
 const database = await openHostedStoreTestDatabase();
 
@@ -15,6 +15,8 @@ afterAll(() => database.close());
 const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
   DRIZZLE_MIGRATIONS.TABLE,
   EFFECT_MIGRATIONS_TABLE,
+  "agent_runner_lease",
+  "sandbox_terminal_lease",
 ]);
 
 const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
@@ -185,4 +187,20 @@ test("every declared column carries the type and the nullability the migrated da
   }
 
   assert.deepEqual(drift, []);
+});
+
+test("every foreign key says what deleting the row it references does", async () => {
+  const unsaid = await database.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      return yield* sql`
+        select conrelid::regclass::text as table_name, conname
+        from pg_constraint
+        where contype = 'f' and confdeltype = 'a' and connamespace = 'public'::regnamespace
+      `;
+    }),
+  );
+
+  expect(unsaid).toEqual([]);
 });

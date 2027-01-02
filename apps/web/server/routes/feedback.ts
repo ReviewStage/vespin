@@ -7,11 +7,18 @@ import {
   type FeedbackImage,
   type FeedbackSubmission,
   feedbackSubmission,
+  isAgentFeedback,
+  isReplyableEmail,
 } from "@repo/features/feedback";
 import { sniffPictureType } from "@repo/features/image-signature";
+import { LINK_HOME } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { RATE_LIMIT_SCOPE, rateLimitRejected } from "@repo/service/observability/rejections";
+import { sentryLayer, sentryLogger, sentryReportedFetch } from "@repo/service/observability/sentry";
 import type { Route } from "@repo/service/route";
 import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
+import { waitUntil } from "@vercel/functions";
+import { Effect, Layer, Logger, ManagedRuntime } from "effect";
 
 const RESEND_URL = "https://api.resend.com/emails";
 
@@ -34,6 +41,24 @@ const RATE_LIMIT = {
   MAX_PER_WINDOW: 6,
   MAX_TRACKED_SENDERS: 10_000,
 };
+
+type FeedbackTelemetry = ManagedRuntime.ManagedRuntime<never, never>;
+
+const FEEDBACK_FAILURE = {
+  MAIL_UNREACHABLE: "mail_unreachable",
+  MAIL_REFUSED: "mail_refused",
+  SURVEY_UNREACHABLE: "survey_unreachable",
+  SURVEY_REFUSED: "survey_refused",
+} as const;
+
+type FeedbackFailure = (typeof FEEDBACK_FAILURE)[keyof typeof FEEDBACK_FAILURE];
+
+function feedbackFailed(reason: FeedbackFailure, status?: number): Effect.Effect<void> {
+  return Effect.annotateLogs(Effect.logError("feedback was not forwarded"), {
+    reason,
+    ...(status === undefined ? undefined : { status }),
+  });
+}
 
 interface SenderWindow {
   windowStart: number;
@@ -100,11 +125,30 @@ function carriesImageSignature({ base64, mediaType }: FeedbackImage): boolean {
   return sniffPictureType(Buffer.from(base64.slice(0, 64), "base64")) === mediaType;
 }
 
-function isReplyableEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const FEEDBACK_SOURCE = {
+  HOSTED: LINK_HOME.HOST,
+  SELF_HOSTED: "self-hosted",
+  UNVERIFIED: "unverified",
+} as const;
+
+type FeedbackSource = (typeof FEEDBACK_SOURCE)[keyof typeof FEEDBACK_SOURCE];
+
+function feedbackSource(
+  request: Request,
+  member: string | undefined,
+  submission: FeedbackSubmission,
+): FeedbackSource {
+  if (member !== undefined) return FEEDBACK_SOURCE.HOSTED;
+
+  const selfHosted =
+    request.headers.has(FEEDBACK_MEMBER_HEADER.SIGNATURE) ||
+    isAgentFeedback(submission) ||
+    (submission.email !== undefined && !isReplyableEmail(submission.email));
+
+  return selfHosted ? FEEDBACK_SOURCE.SELF_HOSTED : FEEDBACK_SOURCE.UNVERIFIED;
 }
 
-function emailBody(submission: FeedbackSubmission): string {
+function emailBody(submission: FeedbackSubmission, source: FeedbackSource): string {
   const credit =
     submission.name || submission.email
       ? `From: ${[submission.name, submission.email].filter(Boolean).join(" — ")}`
@@ -114,10 +158,22 @@ function emailBody(submission: FeedbackSubmission): string {
     ? [`Workspace: ${submission.workspace.name} (${submission.workspace.id})`]
     : [];
 
-  return [submission.message, "", "—", credit, ...workspace, "Sent from the panel."].join("\n");
+  const replyTo = submission.replyTo ? [`Reply to: ${submission.replyTo} (unverified)`] : [];
+  const sentBy = isAgentFeedback(submission) ? "an agent" : "the panel";
+
+  return [
+    submission.message,
+    "",
+    "—",
+    credit,
+    ...replyTo,
+    ...workspace,
+    `Source: ${source}`,
+    `Sent from ${sentBy}.`,
+  ].join("\n");
 }
 
-function surveyResponse(submission: FeedbackSubmission, apiKey: string) {
+function surveyResponse(submission: FeedbackSubmission, source: FeedbackSource, apiKey: string) {
   const submissionId = crypto.randomUUID();
 
   return {
@@ -140,6 +196,8 @@ function surveyResponse(submission: FeedbackSubmission, apiKey: string) {
       feedback_kind: submission.kind,
       feedback_name: submission.name ?? null,
       feedback_email: submission.email ?? null,
+      feedback_reply_to: submission.replyTo ?? null,
+      feedback_source: source,
       feedback_experiment: submission.experiment ?? null,
       feedback_workspace_id: submission.workspace?.id ?? null,
       feedback_screenshot_count: submission.images.length,
@@ -150,24 +208,33 @@ function surveyResponse(submission: FeedbackSubmission, apiKey: string) {
   };
 }
 
-async function recordSurveyResponse(submission: FeedbackSubmission): Promise<void> {
+async function recordSurveyResponse(
+  submission: FeedbackSubmission,
+  source: FeedbackSource,
+  telemetry: FeedbackTelemetry,
+): Promise<void> {
   const apiKey = process.env.POSTHOG_PROJECT_API_KEY?.trim();
 
   if (!apiKey) return;
   const host = process.env.POSTHOG_HOST?.trim() || POSTHOG_DEFAULT_HOST;
 
+  let response: Response;
+
   try {
-    const response = await fetch(new URL(POSTHOG_CAPTURE_PATH, host), {
+    response = await fetch(new URL(POSTHOG_CAPTURE_PATH, host), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(surveyResponse(submission, apiKey)),
+      body: JSON.stringify(surveyResponse(submission, source, apiKey)),
       signal: AbortSignal.timeout(POSTHOG_TIMEOUT_MS),
     });
-
-    if (!response.ok)
-      console.error(`Feedback survey response failed with status ${response.status}`);
   } catch {
-    console.error("Feedback survey response did not reach PostHog");
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.SURVEY_UNREACHABLE));
+
+    return;
+  }
+
+  if (!response.ok) {
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.SURVEY_REFUSED, response.status));
   }
 }
 
@@ -175,7 +242,7 @@ function refused(status: number, reason: string): Response {
   return Response.json({ reason }, { status });
 }
 
-async function deliverFeedback(request: Request): Promise<Response> {
+async function deliverFeedback(request: Request, telemetry: FeedbackTelemetry): Promise<Response> {
   if (request.method !== HTTP_METHOD.POST) {
     return new Response(null, { status: 405, headers: { allow: HTTP_METHOD.POST } });
   }
@@ -195,6 +262,8 @@ async function deliverFeedback(request: Request): Promise<Response> {
     : rateLimited(recentSenders, senderAddress(request), Date.now());
 
   if (limited) {
+    await telemetry.runPromise(rateLimitRejected(RATE_LIMIT_SCOPE.FEEDBACK));
+
     return refused(429, "Too many submissions from this sender. Try again later.");
   }
 
@@ -212,25 +281,32 @@ async function deliverFeedback(request: Request): Promise<Response> {
     return refused(400, "Malformed submission.");
   }
 
+  const source = feedbackSource(request, member, submission);
   const signature = submission.name ?? submission.email;
 
   const topic = submission.experiment
     ? `${SUBJECT_LINE[submission.kind]} on the ${submission.experiment} experiment`
     : SUBJECT_LINE[submission.kind];
 
-  const subject = signature ? `${topic} from ${signature}` : topic;
+  const credited = signature ? `${topic} from ${signature}` : topic;
+
+  const subject =
+    source === FEEDBACK_SOURCE.SELF_HOSTED
+      ? `[${FEEDBACK_SOURCE.SELF_HOSTED}] ${credited}`
+      : credited;
 
   let response: Response;
 
   try {
-    const { email, images } = submission;
+    const { images } = submission;
+    const replyTo = submission.replyTo ?? submission.email;
 
     const mailBody = {
       from: sender,
       to: [destination],
       subject,
-      text: emailBody(submission),
-      ...(email && isReplyableEmail(email) ? { reply_to: [email] } : undefined),
+      text: emailBody(submission, source),
+      ...(replyTo && isReplyableEmail(replyTo) ? { reply_to: [replyTo] } : undefined),
       ...(images.length > 0
         ? {
             attachments: images.map((image, index) => ({
@@ -251,22 +327,28 @@ async function deliverFeedback(request: Request): Promise<Response> {
       signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
     });
   } catch {
-    console.error("Feedback forwarding did not reach the mail service");
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.MAIL_UNREACHABLE));
 
     return refused(502, "The mail service could not be reached.");
   }
 
   if (!response.ok) {
-    console.error(`Feedback forwarding failed with status ${response.status}`);
+    await telemetry.runPromise(feedbackFailed(FEEDBACK_FAILURE.MAIL_REFUSED, response.status));
 
     return refused(502, "The mail service refused this submission.");
   }
 
-  await recordSurveyResponse(submission);
+  await recordSurveyResponse(submission, source, telemetry);
 
   return Response.json({ delivered: true });
 }
 
-const route: Route = { fetch: deliverFeedback };
+export function feedbackRoute(telemetry: FeedbackTelemetry): Route {
+  return {
+    fetch: sentryReportedFetch((request) => deliverFeedback(request, telemetry), waitUntil),
+  };
+}
 
-export default route;
+export default feedbackRoute(
+  ManagedRuntime.make(Layer.merge(sentryLayer(), Logger.layer([Logger.consoleJson, sentryLogger]))),
+);

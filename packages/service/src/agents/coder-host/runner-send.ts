@@ -1,3 +1,6 @@
+import type { InputLine } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { turnRunningIn } from "@repo/database/models/abandoned-turns";
 import { sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes";
 import {
   type Agent,
@@ -5,27 +8,27 @@ import {
   latestTurnOfReached,
   readAgentRouting,
   recordAgentNativeSession,
+  recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import {
   ANY_LAUNCH,
+  discardRunnerLine,
   requeueRunnerLine,
   runnerLineWaitingSince,
 } from "@repo/database/models/runner-line-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
-import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
-import { SandboxUnavailable } from "@repo/sandbox";
 import { Clock, Duration, Effect, Exit, Option } from "effect";
 import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
-import type { FoundPlace, MachineLayout, MachinePlace } from "../machine/agent-machine.js";
+import type { FoundPlace, MachineLayout } from "../machine/agent-machine.js";
 import { SESSION_SEND_OUTCOME, type SessionMessage } from "../sessions/agent-sessions.js";
-import { agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
+import { agentLogIds, keptFailureWords } from "./agent-log.js";
 import { CODER } from "./bounds.js";
-import { agentGitHubCredential, agentGitHubCredentials } from "./checkout.js";
 import { type HandoffPath, handoffCounted, relaunched } from "./runner-boot.js";
 import { agentOf, type RunnerContext, withCallerServices } from "./runner-context.js";
+import { credentialRenewed, signInRenewed } from "./runner-credentials.js";
 import {
   cloudSandboxUnavailable,
   failed,
@@ -39,8 +42,9 @@ import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import { line, queued, stopWritten } from "./runner-lines.js";
 import { messageLine, messageMissed, type RunnerMessage } from "./runner-message.js";
 import { openedLine } from "./runner-opening.js";
-import { foundAwake, letGo, onAnotherMode, placeOfHandle } from "./runner-place.js";
+import { letGo, onAnotherMode, placeOfHandle, wokenInTime } from "./runner-place.js";
 import { experimentsChanged, lostSessionMarked, queuedSessionOf } from "./runner-resume.js";
+import { frozenWoken } from "./runner-wake.js";
 
 const SEND_PLACE = {
   FOUND: "found",
@@ -53,25 +57,31 @@ type SendPlace =
   | { readonly kind: typeof SEND_PLACE.UNREACHED }
   | { readonly kind: typeof SEND_PLACE.RETIRED };
 
-const reachedInTime = Effect.timeoutOrElse({
-  duration: CODER.SEND_REACH,
-  orElse: () =>
-    Effect.fail(
-      new SandboxUnavailable({
-        retryable: true,
-        detail: `waking a sandbox for a send outlasted ${Duration.format(CODER.SEND_REACH)}`,
-      }),
-    ),
-});
+const placeForSend = (
+  ctx: RunnerContext,
+  sessionId: string,
+  agent: Agent,
+  layout: MachineLayout,
+  handsOn: boolean,
+  wakes: boolean,
+) =>
+  Effect.gen(function* () {
+    const find = ctx.machine.findPlace(ctx.userId, sessionId);
+    const found = yield* handsOn ? wokenInTime(find) : find;
 
-const placeForSend = (ctx: RunnerContext, sessionId: string, agent: Agent, handsOn: boolean) =>
-  foundAwake(
-    ctx.machine,
-    ctx.userId,
-    sessionId,
-    handsOn ? ctx.harness.ahead(agent) : Effect.void,
-  ).pipe(
-    (found) => (handsOn ? reachedInTime(found) : found),
+    if (
+      !wakes ||
+      Option.isNone(found) ||
+      found.value.agentId !== agent.id ||
+      found.value.frozen === undefined
+    ) {
+      return found;
+    }
+
+    yield* handsOn ? ctx.harness.ahead(agent) : ctx.harness.launch(agent, layout);
+
+    return yield* frozenWoken(ctx, sessionId, agent, found.value);
+  }).pipe(
     Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
     Effect.catchIf(
       (failure) => handsOn && cloudSandboxUnavailable(failure),
@@ -94,25 +104,6 @@ const placeForSend = (ctx: RunnerContext, sessionId: string, agent: Agent, hands
     ),
   );
 
-const signInRenewed = (ctx: RunnerContext, agent: Agent, place: MachinePlace) =>
-  Effect.gen(function* () {
-    if (ctx.harness.signInFiles === undefined || place.machine === AGENT_MACHINE.DEVICE) return;
-    const files = yield* ctx.harness.signInFiles(agent);
-
-    if (files.length > 0) yield* ctx.machine.writeHomeFiles(place, files);
-  });
-
-const renewCredential = (
-  ctx: RunnerContext,
-  target: ConversationTarget,
-  agent: Agent,
-  place: MachinePlace,
-) =>
-  ctx.machine.writeGitHubCredentials(
-    place,
-    agentGitHubCredentials(agent, agentGitHubCredential(target, agent)),
-  );
-
 function pastWarmWindow(turnRunning: boolean, lastEndedAt: Date | undefined, now: number) {
   if (turnRunning || lastEndedAt === undefined) return false;
 
@@ -132,8 +123,21 @@ const sendHolding = (
   Effect.gen(function* () {
     const agentRead = yield* Effect.exit(agentOf(ctx, message.conversationId));
 
+    const turn = Exit.isSuccess(agentRead)
+      ? yield* latestTurnOfReached(agentRead.value.conversationId)
+      : undefined;
+
+    const turnRunning = turn !== undefined && turnStarted(turn);
+
     const lookup = Exit.isSuccess(agentRead)
-      ? yield* placeForSend(ctx, sessionId, agentRead.value, handsOn)
+      ? yield* placeForSend(
+          ctx,
+          sessionId,
+          agentRead.value,
+          layout,
+          handsOn,
+          !handsOn || turnRunning,
+        )
       : ({
           kind: SEND_PLACE.FOUND,
           found: yield* ctx.machine.findPlace(ctx.userId, sessionId),
@@ -165,8 +169,6 @@ const sendHolding = (
       return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
     }
 
-    const target = { userId: ctx.userId, conversationId: agent.conversationId };
-
     const accepted = {
       outcome: SESSION_SEND_OUTCOME.ACCEPTED,
       sessionId,
@@ -174,8 +176,8 @@ const sendHolding = (
     } as const;
 
     const { conversationId } = agent;
-    const turn = yield* latestTurnOfReached(conversationId);
-    const turnRunning = turn !== undefined && turnStarted(turn);
+    const frozen = handsOn ? standing?.frozen : undefined;
+    const aheadOfFrozen = frozen === undefined ? [] : (yield* ctx.harness.ahead(agent)).lines;
     const restart = replayed || (yield* experimentsChanged(ctx, agent, turnRunning));
 
     if (replayed) yield* lostSessionMarked(ctx, agent);
@@ -190,7 +192,10 @@ const sendHolding = (
     const handed = (path: HandoffPath) =>
       handoffCounted(ctx, agent, path, turnRunning, turn?.settledAt ?? null, handedAt);
 
-    const queuedForDelivery = Effect.gen(function* () {
+    const queuedForDelivery = Effect.fnUntraced(function* (
+      launch: number,
+      ahead: readonly InputLine[],
+    ) {
       const from = yield* queuedSessionOf(ctx, agent, layout, standing !== undefined || unreached);
 
       const opened =
@@ -204,13 +209,19 @@ const sendHolding = (
           from.replay === true,
         ));
 
-      yield* queued(ctx, agent, ANY_LAUNCH, [opened.line], {
+      yield* queued(ctx, agent, launch, [...ahead, opened.line], {
         files: sent.files,
         handed: opened.handed,
       });
 
       return accepted;
     });
+
+    if (standing !== undefined && frozen !== undefined) {
+      if (restart) yield* recordAgentRunnerToken(ctx.userId, agent.id, null);
+
+      return yield* queuedForDelivery(frozen.mark.firstSequence, aheadOfFrozen);
+    }
 
     const running = standing?.runner;
 
@@ -232,7 +243,7 @@ const sendHolding = (
         if (handsOn) {
           yield* letGo(ctx, standing, agent.id, running.handle);
 
-          return yield* queuedForDelivery;
+          return yield* queuedForDelivery(ANY_LAUNCH, []);
         }
 
         yield* ctx.machine.kill(running.handle);
@@ -265,13 +276,7 @@ const sendHolding = (
               () => Effect.succeedNone,
             ),
           ),
-          signInRenewed(ctx, agent, runnerPlace).pipe(
-            Effect.catch((failure) =>
-              Effect.logWarning(
-                `A ${HARNESS_SPEC[ctx.harness.harness].name} runner's sign-in was not renewed: ${keptFailureWords(failureWords(failure))}`,
-              ),
-            ),
-          ),
+          signInRenewed(ctx, agent, runnerPlace),
         ],
         { concurrency: "unbounded" },
       );
@@ -313,14 +318,7 @@ const sendHolding = (
         if (!reads) yield* opened.taken;
         yield* afterResponse(
           `A ${HARNESS_SPEC[ctx.harness.harness].name} runner's credential renewal`,
-          renewCredential(ctx, target, agent, runnerPlace).pipe(
-            Effect.catch((failure) =>
-              Effect.logWarning(
-                `A ${HARNESS_SPEC[ctx.harness.harness].name} runner's credential was not renewed: ${keptFailureWords(failureWords(failure))}`,
-              ),
-            ),
-            Effect.annotateLogs(runningLogId(runnerPlace.running)),
-          ),
+          credentialRenewed(ctx, agent, runnerPlace),
         );
         yield* handed(SERVER_HANDOFF_PATH.WARM);
 
@@ -328,7 +326,7 @@ const sendHolding = (
       }
     }
 
-    if (handsOn || standing === undefined) return yield* queuedForDelivery;
+    if (handsOn || standing === undefined) return yield* queuedForDelivery(ANY_LAUNCH, []);
     const wasUp = standing.running !== undefined;
     yield* relaunched(
       ctx,
@@ -370,7 +368,7 @@ export const sentTo = (
         );
 
     if (Option.isSome(handed)) return handed.value;
-    const lookup = yield* placeForSend(ctx, sessionId, agent, handsOn);
+    const lookup = yield* placeForSend(ctx, sessionId, agent, layout, handsOn, false);
 
     if (lookup.kind === SEND_PLACE.RETIRED) {
       return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
@@ -384,6 +382,8 @@ export const sentTo = (
     }
 
     const recorded = Option.isSome(found) ? found.value.runner : undefined;
+    const frozen = Option.isSome(found) ? found.value.frozen : undefined;
+    const wakesForTurn = frozen !== undefined && (yield* turnRunningIn(agent.conversationId));
 
     const waitsForFiles =
       sent.files.length > 0 &&
@@ -393,7 +393,11 @@ export const sentTo = (
           (routing) => routing.runnerTokenHash !== null,
         ));
 
-    if ((recorded !== undefined && onAnotherMode(recorded.mark, agent)) || waitsForFiles) {
+    if (
+      (recorded !== undefined && onAnotherMode(recorded.mark, agent)) ||
+      waitsForFiles ||
+      wakesForTurn
+    ) {
       return yield* holdingRunner(
         agent.id,
         sendHolding(ctx, sessionId, message, layout, sent, handsOn),
@@ -418,9 +422,10 @@ export const sentTo = (
     );
 
     const carried = { files: sent.files, handed: opened.handed };
-    yield* recorded === undefined
+    const reader = recorded ?? frozen;
+    yield* reader === undefined
       ? queued(ctx, agent, ANY_LAUNCH, [opened.line], carried)
-      : queued(ctx, agent, recorded.mark.firstSequence, [...ahead.lines, opened.line], carried);
+      : queued(ctx, agent, reader.mark.firstSequence, [...ahead.lines, opened.line], carried);
 
     return {
       outcome: SESSION_SEND_OUTCOME.ACCEPTED,
@@ -455,10 +460,14 @@ export const retrySend = (
     const first = messageLine(ctx, message, layout);
     const sent = { ...first, line: { ...first.line, resent: true } };
 
+    const lineFreed = replayed
+      ? discardRunnerLine(yield* memberDb(ctx.userId), agent.id, sent.line.uuid)
+      : requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid);
+
     return yield* holdingRunner(
       agent.id,
       Effect.andThen(
-        layout.linesRead ? requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid) : Effect.void,
+        layout.linesRead ? lineFreed : Effect.void,
         sendHolding(ctx, sessionId, message, layout, sent, false, true, replayed),
       ),
       CODER.RUNNER_LEASE.SEND_WAIT,

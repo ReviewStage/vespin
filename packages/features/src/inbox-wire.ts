@@ -1,4 +1,5 @@
 import {
+  filledText,
   isWireBoolean,
   isWireNumber,
   isWireString,
@@ -38,9 +39,9 @@ import {
   SETUP_CARD,
   SETUP_FIELDS,
 } from "@repo/wire/inbox";
+import { AUDIO_TYPE } from "@repo/wire/media";
 import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "./agent-wire.js";
-import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
 import { fileMarkers, unescapedMarkers } from "./file-marker.js";
 import { fenceOpened } from "./markdown-fence.js";
@@ -49,7 +50,6 @@ import { pageVersionNumberSchema } from "./page-wire.js";
 import { parsedUrl } from "./parsed-url.js";
 import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js";
 import { wireUuidSchema } from "./service-wire.js";
-import { filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export {
@@ -1026,6 +1026,16 @@ export function threadLineWords(text: string, event: ThreadLineMetadata["event"]
   return [did, rest.trim()].filter((part) => part !== "").join(PARAGRAPH);
 }
 
+export function threadLineSaid(
+  message: string,
+  event: ThreadLineMetadata["event"],
+): string | undefined {
+  const paragraphs = message.split(PARAGRAPH);
+  const header = paragraphs.findIndex((each) => each.startsWith(`${THREAD_LINE_LEAD[event]} on "`));
+
+  return header === -1 ? undefined : paragraphs.toSpliced(header, 1).join(PARAGRAPH);
+}
+
 export function threadLineTitle(
   text: string,
   event: ThreadLineMetadata["event"],
@@ -1229,6 +1239,8 @@ export function inboxAnswerMessage(
   return answerLines(inboxHeardMessage(item, answerWords(replyAnswered(reply, todo))), reply, todo);
 }
 
+const CHAT_ANSWER_LEAD = "Answering your ask";
+
 export function chatAnswerMessage(
   item: Pick<InboxItem, "title">,
   reply: InboxReply,
@@ -1237,10 +1249,16 @@ export function chatAnswerMessage(
   const title = item.title.replace(/\s+/gu, " ").trim();
 
   return answerLines(
-    `Answering your ask "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
+    `${CHAT_ANSWER_LEAD} "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
     reply,
     todo,
   );
+}
+
+export function chatAnswerSaid(message: string): string | undefined {
+  const [header, ...said] = message.split("\n\n");
+
+  return header?.startsWith(`${CHAT_ANSWER_LEAD} "`) === true ? said.join("\n\n") : undefined;
 }
 
 export function chatClosedMessage(item: Pick<InboxItem, "title">, note: string): string {

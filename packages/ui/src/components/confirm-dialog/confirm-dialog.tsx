@@ -12,7 +12,7 @@ import {
   useConfirm,
 } from "../../confirm-state.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
-import { DIALOG_ROLE, Dialog, type RestoreTo } from "../dialog/dialog.js";
+import { DIALOG_ROLE, Dialog, type DialogSize, type RestoreTo } from "../dialog/dialog.js";
 import {
   DIALOG_TONE,
   DialogActions,
@@ -77,6 +77,7 @@ function ConfirmCard({
   open,
   confirm,
   question,
+  size,
   field,
   gate,
   other,
@@ -87,6 +88,7 @@ function ConfirmCard({
   open: boolean;
   confirm: DialogConfirm;
   question: DialogQuestion;
+  size: DialogSize | undefined;
   field: React.RefObject<HTMLInputElement | null> | undefined;
   gate: string | undefined;
   other: DialogOther | undefined;
@@ -123,6 +125,7 @@ function ConfirmCard({
     <Dialog
       open={open}
       role={DIALOG_ROLE.ALERT_DIALOG}
+      size={size}
       title={question.title}
       describedBy={question.body ? bodyId : undefined}
       titleReplayMasked={question.titleReplayMasked}
@@ -235,6 +238,7 @@ export function ConfirmDialog({
   open,
   confirm,
   question,
+  size,
   field,
   gate,
   other,
@@ -244,6 +248,7 @@ export function ConfirmDialog({
   open: boolean;
   confirm: DialogConfirm;
   question: DialogQuestion;
+  size?: DialogSize | undefined;
   field?: React.RefObject<HTMLInputElement | null> | undefined;
   gate?: string | undefined;
   other?: DialogOther | undefined;
@@ -258,6 +263,7 @@ export function ConfirmDialog({
       open={open && answer.shown}
       confirm={confirm}
       question={question}
+      size={size}
       field={field}
       gate={gate}
       other={other}

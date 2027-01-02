@@ -1,4 +1,10 @@
-import type { PlanUsage, SubscriptionKeySummary } from "./provider-key-wire.js";
+import { isGeminiWindow } from "@repo/agent-runner/agy-usage-windows";
+import {
+  type PlanUsage,
+  PROVIDER_KEY_KIND,
+  type ProviderKeysAnswer,
+  type SubscriptionKeySummary,
+} from "./provider-key-wire.js";
 import { agoText } from "./time-format.js";
 
 export interface PlanUsageRow {
@@ -49,8 +55,8 @@ export function percentWords(usedPercent: number): string {
   return `${String(Math.round(usedPercent))}%`;
 }
 
-function windowRow(window: PlanUsage, stopAtPercent: number | undefined): PlanUsageRow {
-  const stopsAt = window.model === undefined ? stopAtPercent : undefined;
+export function planWindowRow(plan: SubscriptionKeySummary, window: PlanUsage): PlanUsageRow {
+  const stopsAt = window.model === undefined ? plan.stopAtPercent : undefined;
 
   return {
     label: windowLabel(window),
@@ -71,19 +77,33 @@ function updatedWords(heardAt: number, now: number): string {
   return now - heardAt < JUST_NOW_MS ? "Updated just now" : `Updated ${agoText(heardAt, now)}`;
 }
 
-function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
+export function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
   return plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
 }
 
-export function fullestLimitWords(plan: SubscriptionKeySummary): string | undefined {
-  const [fullest] = planWindows(plan).toSorted((a, b) => b.usedPercent - a.usedPercent);
+export function countsForPlan(plan: SubscriptionKeySummary, window: PlanUsage): boolean {
+  return plan.kind === PROVIDER_KEY_KIND.GEMINI_PLAN
+    ? isGeminiWindow(window)
+    : window.model === undefined;
+}
 
-  if (fullest === undefined) return undefined;
-  const { windowMins, model, usedPercent } = fullest;
-  const length = windowMins === undefined ? "" : `${lengthLabel(windowMins).toLowerCase()} `;
-  const on = model === undefined ? "" : `${model} `;
+export function fullestPercent(plan: SubscriptionKeySummary, now: number): number | undefined {
+  const used = planWindows(plan)
+    .filter((window) => countsForPlan(plan, window))
+    .map(({ resetsAt, usedPercent }) =>
+      resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent,
+    );
 
-  return `${percentWords(usedPercent)} of ${length}${on}limit`;
+  return used.length === 0 ? undefined : Math.max(...used);
+}
+
+export function usageHeardSince(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+  plan: Pick<SubscriptionKeySummary, "id" | "usageHeardAt">,
+): boolean {
+  const heardAt = answer.subscriptions?.find((one) => one.id === plan.id)?.usageHeardAt;
+
+  return heardAt !== undefined && heardAt > (plan.usageHeardAt ?? Number.NEGATIVE_INFINITY);
 }
 
 export function planUsageMeters(
@@ -93,8 +113,7 @@ export function planUsageMeters(
   const windows = planWindows(plan);
 
   if (windows.length === 0) return undefined;
-  const stopAt = plan.stopAtPercent ?? undefined;
-  const rows = windows.map((window) => windowRow(window, stopAt));
+  const rows = windows.map((window) => planWindowRow(plan, window));
   const heardAt = plan.usageHeardAt;
 
   if (heardAt === undefined) return { rows };

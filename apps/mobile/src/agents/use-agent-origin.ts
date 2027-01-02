@@ -1,43 +1,27 @@
 import type { AgentOrigin } from "@repo/features/agent-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useEffectEvent, useMemo } from "react";
-import { AppState } from "react-native";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { agentOriginQuery, useLiveRead } from "@repo/host/react";
 
-function selectOrigin(agentId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.AGENT_ORIGINS][agentId];
-}
+import { useFocusEffect } from "expo-router/react-navigation";
+import { useCallback, useEffect, useEffectEvent } from "react";
+import { AppState } from "react-native";
 
 export function useAgentOrigin(agentId: string, automated: boolean): AgentOrigin | undefined {
-  const acts = useHostActs();
   const followed = automated && agentId !== "" ? agentId : undefined;
-  useLiveFollow(followed, (id) => acts[ACT_KIND.AGENTS_ORIGIN_FOLLOW]({ agentId: id }));
-  const select = useMemo(() => selectOrigin(agentId), [agentId]);
-  const read = useQuery({ ...appStateQuery, select }).data;
-  const failed = followed !== undefined && read?.failed === true;
+  const { held, retry } = useLiveRead(agentOriginQuery(followed));
 
-  const retry = useEffectEvent(() => {
-    if (!failed || followed === undefined) return;
-
-    void acts[ACT_KIND.AGENTS_ORIGIN_RETRY]({ agentId: followed }).catch((cause: unknown) =>
-      console.error("Failed to refetch the agent's origin run.", cause),
-    );
+  const retryFailed = useEffectEvent(() => {
+    if (held.standing === HELD_STANDING.NEVER_FAILED) void retry();
   });
 
-  useFocusEffect(useCallback(() => retry(), []));
+  useFocusEffect(useCallback(() => retryFailed(), []));
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") retry();
+      if (state === "active") retryFailed();
     });
 
     return () => subscription.remove();
   }, []);
 
-  return read?.rows ?? undefined;
+  return heldValue(held) ?? undefined;
 }

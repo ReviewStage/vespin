@@ -25,6 +25,7 @@ import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import { TASK_LIST_READ, TASK_ROWS_READ, taskSummaryOf } from "@repo/features/task-list-live";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { workspaceSchema } from "@repo/features/workspace-wire";
+import { accountSqlOver, inOneTurn } from "@repo/host/account-sql";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
   keptCollectionsOver,
@@ -34,6 +35,7 @@ import { portedKeptStore, type SpawnKeptStoreProcess } from "@repo/host/kept-sql
 import { openLocalDatabase } from "@repo/host/local-database";
 import { localRows } from "@repo/host/local-rows";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "@repo/host/node";
+import { type StorageTelemetry, storageTelemetryIn } from "@repo/host/storage-telemetry";
 import {
   type EntityPool,
   entityPool,
@@ -45,7 +47,7 @@ import {
 } from "@repo/sync";
 import type { WireRecord } from "@repo/wire";
 import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import {
   INBOX_THREAD,
   type InboxChange,
@@ -54,11 +56,7 @@ import {
 } from "../../packages/host/src/inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "../../packages/host/src/inbox-messages.js";
 import { KEPT_LIST } from "../../packages/host/src/kept-lists.js";
-import {
-  type KeptWordsDatabase,
-  keptWordsIn,
-  messageWordsOf,
-} from "../../packages/host/src/kept-words.js";
+import { keptWordsIn, messageWordsOf } from "../../packages/host/src/kept-words.js";
 import { leadingAgent } from "../../packages/host/src/task-list-first.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
@@ -794,27 +792,10 @@ function tasksDeltaBody(agents: readonly AgentRow[]): string {
   return JSON.stringify(body);
 }
 
-function nodeWordsDatabase(file: string): KeptWordsDatabase {
-  const database = new DatabaseSync(file);
-
-  return {
-    exec: async (sql) => {
-      database.exec(sql);
-    },
-    run: async (sql, params) => {
-      database.prepare(sql).run(...params);
-    },
-    all: async (sql, params) => database.prepare(sql).all(...params),
-    close: async () => {
-      database.close();
-    },
-  };
-}
-
 const keepWords = (file: string, inbox: readonly SeededThread[]) =>
   Effect.promise(async () => {
-    const database = nodeWordsDatabase(file);
-    const words = await keptWordsIn(database);
+    const database = nodeSqlitePrimitives(file);
+    const words = await keptWordsIn(accountSqlOver(inOneTurn(database)));
     await words.replaced(inbox.flatMap(({ item }) => messageWordsOf(item)));
     await database.close();
   });
@@ -874,12 +855,15 @@ const threadSpawn: SpawnKeptStoreProcess = (listeners) => {
   };
 };
 
-const timedInto = (into: Timings) => (milliseconds: number) => {
-  into.calls += 1;
-  into.longest = Math.max(into.longest, milliseconds);
+const timedInto = (into: Timings): StorageTelemetry => ({
+  ...storageTelemetryIn(Context.empty()),
+  queried: (_sql, milliseconds) => {
+    into.calls += 1;
+    into.longest = Math.max(into.longest, milliseconds);
 
-  if (milliseconds > FRAME_MILLISECONDS) into.overFrame += 1;
-};
+    if (milliseconds > FRAME_MILLISECONDS) into.overFrame += 1;
+  },
+});
 
 const STORED_PLAN: RowKind<PlanRow, never> = {
   key: (row) => row.id,
@@ -915,8 +899,6 @@ const pooledOver = (file: string, timed: Timings, place: Place = PLACE.HERE) =>
 
     return yield* entityPool({
       mintKey: () => "busy-account",
-      replayedForMs: Number.POSITIVE_INFINITY,
-      replayRefused: Effect.void,
       store: { collections: () => collections },
     });
   });
@@ -1021,8 +1003,6 @@ const pressed = (file: string) =>
 
       const pool = yield* entityPool({
         mintKey: () => "busy-account",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
         store: { collections: () => collections },
       });
 

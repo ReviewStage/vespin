@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
+import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { TASKS_READ } from "@repo/features/tasks-view";
+import type { AppStateDelivery, AppStateRead, AppStateSnapshot } from "@repo/host/app-state";
 import { QueryClient, useQuery } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { installSyncTelemetry } from "./sync-telemetry.js";
 import { fakeAppBridge } from "./testing/app-bridge.js";
 import { deliveryOf, signedInAs, stateWith } from "./testing/app-state.js";
 import {
@@ -14,7 +18,12 @@ import {
   withQueryClient,
   writeAppState,
 } from "./testing/copy-feedback.js";
-import { appStateQuery, drawAhead, followAppState, useAppStateSlice } from "./use-app-state.js";
+import {
+  type AppStateFollowing,
+  appStateQuery,
+  followAppState,
+  useAppStateSlice,
+} from "./use-app-state.js";
 
 let root: Root | undefined;
 
@@ -131,44 +140,6 @@ test("a delivery heard after the window's second read is refused asks for the wh
   assert.deepEqual(testQueryClientNow().getQueryData(appStateQuery.queryKey), after);
 });
 
-test("a write drawn ahead that is refused leaves the window on the document main put back, though main delivered it before refusing", async () => {
-  const placed = (position: string): AppStateSnapshot => {
-    const state = stateWith({}, {});
-
-    const section = {
-      id: "section-launch",
-      workspaceId: "workspace",
-      title: "Launch",
-      position,
-      createdAt: 1,
-    };
-
-    return {
-      ...state,
-      tasks: {
-        ...state.tasks,
-        taskSections: { sections: [section], entries: [], agentEntries: [] },
-      },
-    };
-  };
-
-  const positionIn = (state: AppStateSnapshot | undefined) =>
-    state?.tasks.taskSections?.sections[0]?.position;
-
-  const { deliver } = await window(placed("a0"));
-  const held = () => positionIn(testQueryClientNow().getQueryData(appStateQuery.queryKey));
-  const { promise: refused, resolve: refuse } = Promise.withResolvers<boolean>();
-  act(() => drawAhead(testQueryClientNow(), () => placed("a2"), refused));
-  await settle();
-  assert.equal(held(), "a2", "the write is drawn at once");
-
-  await deliver({ ...placed("a0"), version: 2 });
-  assert.equal(held(), "a2", "the write is drawn over main's document while it is asked");
-  refuse(false);
-  await settle();
-  assert.equal(held(), "a0");
-});
-
 test("a slice whose select answers an equal value after a write keeps the value it drew", async () => {
   const first = stateWith({}, { version: 1, network: { online: true, reachable: true } });
   const onlineOf = (state: AppStateSnapshot) => ({ online: state.network.online });
@@ -182,6 +153,7 @@ test("a slice whose select answers an equal value after a write keeps the value 
     return null;
   }
 
+  fakeAppBridge({});
   writeAppState(first);
   root = createRoot(document.createElement("div"));
   act(() => root?.render(withQueryClient(createElement(Reader))));
@@ -232,4 +204,111 @@ test("a window following the host reads the whole document once, so no second re
   following.stop();
 
   assert.equal(reads, 1);
+});
+
+function agent(id: string): ListedAgent {
+  return {
+    id,
+    taskId: null,
+    model: "claude-opus-5-5",
+    effort: "high",
+    title: id,
+    createdAt: 1,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    workspaceId: "workspace",
+    repository: null,
+  };
+}
+
+async function following(read: AppStateRead, early?: AppStateDelivery): Promise<AppStateFollowing> {
+  const answer = Promise.withResolvers<AppStateRead>();
+  const listeners = new Set<(delivery: AppStateDelivery) => void>();
+  fakeAppBridge({
+    requestAppState: () => answer.promise,
+    onAppState: (listener) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+  });
+  const followed = followAppState(new QueryClient());
+
+  if (early !== undefined) for (const listener of listeners) listener(early);
+  answer.resolve(read);
+  await followed.written;
+
+  return followed;
+}
+
+function listRead(listStatus: AppStateSnapshot["tasks"]["listStatus"]): AppStateSnapshot {
+  const state = stateWith({}, { version: 3 });
+
+  return { ...state, tasks: { ...state.tasks, listStatus } };
+}
+
+test("a task list whose first read failed counts as loaded, and one still being read does not", async () => {
+  const taskList = { tasks: [] };
+  const failed = await following({ ...listRead(TASKS_READ.FAILED), taskList });
+  const reading = await following({ ...listRead(TASKS_READ.READING), taskList });
+
+  assert.equal(failed.taskList.standing.loaded(), true);
+  assert.equal(reading.taskList.standing.loaded(), false);
+  failed.stop();
+  reading.stop();
+});
+
+test("a long task list counts as loaded only once an update heard during its read is in", async () => {
+  const taskAgents = Array.from({ length: 250 }, (_, at) => agent(`agent-${at}`));
+
+  const followed = await following(
+    { ...listRead(TASKS_READ.READY), taskList: { tasks: [], taskAgents } },
+    {
+      version: 4,
+      entries: {},
+      taskList: { version: 4, moved: [{ key: ["taskAgents"], rows: [{ ...agent("early") }] }] },
+    },
+  );
+
+  const { agents, standing } = followed.taskList;
+  const heldOnceLoaded = Promise.withResolvers<boolean>();
+  assert.equal(standing.loaded(), false);
+  standing.whenLoaded(() => heldOnceLoaded.resolve(agents.has("early")));
+
+  assert.equal(await heldOnceLoaded.promise, true);
+  followed.stop();
+});
+
+test("sharing a document over 50ms is reported, and a quicker one is not", () => {
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const distribution = vi.fn();
+  const ignored = () => undefined;
+  const uninstall = installSyncTelemetry({ count: ignored, gauge: ignored, distribution });
+  const { structuralSharing } = appStateQuery;
+  assert.ok(Predicate.isFunction(structuralSharing));
+
+  const sharedIn = (milliseconds: number) =>
+    structuralSharing(
+      { version: 1 },
+      {
+        get version() {
+          now += milliseconds;
+
+          return 2;
+        },
+      },
+    );
+
+  sharedIn(20);
+  expect(distribution).not.toHaveBeenCalled();
+  sharedIn(60);
+  expect(distribution.mock.calls).toEqual([
+    [
+      "host.delivery.slow",
+      expect.any(Number),
+      { unit: "millisecond", attributes: { phase: "share_app_state" } },
+    ],
+  ]);
+  uninstall();
 });

@@ -23,12 +23,12 @@ export interface CliRelease {
   readonly SHA256: { readonly [target in HostTarget]: string };
 }
 
-export const CLI_RELEASE: CliRelease | undefined = {
-  VERSION: "0.18.0",
+export const CLI_RELEASE: CliRelease = {
+  VERSION: "0.21.0",
   SHA256: {
-    [HOST_TARGET.LINUX_X64]: "6b4afac511eae26df4a729ce324bbd5486ea1f5749d2dccced42715fa76d6f43",
-    [HOST_TARGET.LINUX_ARM64]: "82d3ad4a79da8a69a21b4889d5171fee29d9613802948ce2215aeb299b176109",
-    [HOST_TARGET.DARWIN_ARM64]: "093d77486eacc315cbb779528bf1041665afde3b2898d940b7a6542b0a94cb3b",
+    [HOST_TARGET.LINUX_X64]: "68f64094d1cfccb0ea35428c0a2042135990cab0407c0f3a43951e2e2916f6a7",
+    [HOST_TARGET.LINUX_ARM64]: "2e3be8d73f46189ce07e00ce79b2d8c7789d8fef7cee083caa16493353ecb0c0",
+    [HOST_TARGET.DARWIN_ARM64]: "205cd4817c89bea7b2d8a953d1ecfa822b46c3d7a89fa76eb8d9a4835022d07b",
   },
 };
 

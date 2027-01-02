@@ -143,6 +143,7 @@ const upsertInstallation = SqlSchema.findOneOption({
   Result: Schema.Struct({ installationId: Schema.Number }),
   execute: (row) => {
     const sameWorkspace = eq(githubInstallation.organizationId, row.organizationId);
+    const sameInstallation = sql`${sameWorkspace} and ${githubInstallation.installationId} = ${row.installationId}`;
 
     return Database.use((db) =>
       db
@@ -154,7 +155,7 @@ const upsertInstallation = SqlSchema.findOneOption({
           accountLogin: row.accountLogin,
           accountType: row.accountType,
           status: row.status,
-          appChecksCarriedAt: row.now,
+          appChecksCarriedAt: null,
           createdAt: row.now,
           updatedAt: row.now,
         })
@@ -165,8 +166,8 @@ const upsertInstallation = SqlSchema.findOneOption({
             installationId: row.installationId,
             accountLogin: row.accountLogin,
             accountType: row.accountType,
-            status: sql`case when ${sameWorkspace} and ${githubInstallation.installationId} = ${row.installationId} then ${githubInstallation.status} else ${row.status} end`,
-            appChecksCarriedAt: sql`case when ${sameWorkspace} then ${githubInstallation.appChecksCarriedAt} else ${row.now} end`,
+            status: sql`case when ${sameInstallation} then ${githubInstallation.status} else ${row.status} end`,
+            appChecksCarriedAt: sql`case when ${sameInstallation} then ${githubInstallation.appChecksCarriedAt} end`,
             createdAt: sql`case when ${sameWorkspace} then ${githubInstallation.createdAt} else ${row.now} end`,
             updatedAt: row.now,
           },

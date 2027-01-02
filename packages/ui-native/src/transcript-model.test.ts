@@ -25,14 +25,17 @@ import { messageReactionsOf } from "@repo/features/message-reactions";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
-import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
-import { describe, expect, it } from "vitest";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitAgent } from "@repo/wire/ui-messages";
+import { assert, describe, expect, it } from "vitest";
 import {
+  addressedMediaIds,
   chatCardPictures,
   deliveredMessageLink,
+  itemKey,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
+  saidByManager,
   saidFileNames,
   saidPicturesByName,
   sentByAgentIds,
@@ -164,6 +167,38 @@ function threadOf(rows: readonly TranscriptItem[], seq: number) {
   return row?.kind === TRANSCRIPT_ITEM.SAID ? row.thread : undefined;
 }
 
+describe("a transcript item's key", () => {
+  it("differs wherever any field of its place does, and holds for an equal place", () => {
+    const line = { message: "a", row: "bc", member: undefined, piece: "line" } as const;
+
+    const places = [
+      line,
+      { ...line, message: "ab", row: "c" },
+      { ...line, row: "b" },
+      { ...line, member: 0 },
+      { ...line, member: 1 },
+      { ...line, work: "message" },
+      { ...line, work: "live" },
+      { ...line, piece: "page" },
+      { ...line, piece: "pull-request" },
+      { ...line, piece: "setup" },
+      { ...line, piece: "media" },
+      { ...line, piece: "foot" },
+      { ...line, piece: "working" },
+      { ...line, piece: "rule" },
+      { ...line, piece: "notice" },
+      { ...line, piece: "end" },
+      { ...line, piece: "call-start" },
+      { ...line, piece: "call-end" },
+      { ...line, piece: "gap" },
+      { ...line, piece: "day" },
+    ] as const;
+
+    expect(new Set(places.map((place) => itemKey({ place }))).size).toBe(places.length);
+    expect(itemKey({ place: { ...line } })).toBe(itemKey({ place: line }));
+  });
+});
+
 describe("a Manager's chat read by its own messages", () => {
   it("says each of a Chief of Staff's 30 threads' replies from its own row, with none of the replies held", () => {
     const messages = CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count));
@@ -257,11 +292,11 @@ describe("a Manager's chat read by its own messages", () => {
   });
 });
 
-const GREETING = "Hi, I'm your Chief of Staff.";
+const INTRO = { name: "Qodo", chief: false };
 
 function headsDrawn(
   newestFirst: readonly ManagerChatLiveMessage[],
-  greeting: string | undefined,
+  intro: typeof INTRO | undefined,
 ): readonly string[] {
   const view = managerChatView(newestFirst, [], { running: undefined });
 
@@ -271,7 +306,7 @@ function headsDrawn(
     toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
     now: new Date(2026, 11, 6, 12, 0).getTime(),
     pullRequests: [],
-    greeting,
+    intro,
   });
 
   return items.map((item) => {
@@ -284,7 +319,7 @@ function headsDrawn(
 }
 
 describe("a Manager's chat parted by day", () => {
-  it("heads the Chief's greeting with its first message's time, joins that message under it, and opens each day with one rule", () => {
+  it("opens on its intro, says the manager's own first message once under its own head, and opens each day with one rule", () => {
     const wednesday = new Date(2026, 11, 2, 11, 34).getTime();
     const sunday = new Date(2026, 11, 6, 9, 31).getTime();
 
@@ -294,10 +329,17 @@ describe("a Manager's chat parted by day", () => {
         { ...said(2), createdAt: sunday },
         { ...said(1), createdAt: wednesday },
       ],
-      GREETING,
+      INTRO,
     );
 
-    expect(drawn).toEqual(["Wednesday, Dec 2", "11:34 AM", "joined", "Today", "9:31 AM", "joined"]);
+    expect(drawn).toEqual([
+      TRANSCRIPT_ITEM.INTRO,
+      "Wednesday, Dec 2",
+      "11:34 AM",
+      "Today",
+      "9:31 AM",
+      "joined",
+    ]);
   });
 
   it("opens a new day's first message with its own head and rule, even a minute after the same writer's last", () => {
@@ -312,12 +354,8 @@ describe("a Manager's chat parted by day", () => {
     expect(drawn).toEqual(["Yesterday", "11:58 PM", "Today", "12:01 AM"]);
   });
 
-  it("keeps a first message mirrored from Slack under its own head beside the greeting", () => {
-    const at = new Date(2026, 11, 6, 9, 31).getTime();
-
-    const drawn = headsDrawn([{ ...said(1), createdAt: at, slackMirrored: true }], GREETING);
-
-    expect(drawn).toEqual(["Today", "9:31 AM", "9:31 AM"]);
+  it("holds its intro alone before anyone writes", () => {
+    expect(headsDrawn([], INTRO)).toEqual([TRANSCRIPT_ITEM.INTRO]);
   });
 });
 
@@ -529,6 +567,23 @@ describe("a Manager's message with words and pictures", () => {
 
     expect(shownMediaIds(rowsOf([message]))).toEqual(["p1", "p2"]);
   });
+
+  it("draws its pictures and recordings from their addresses, and reads a sound clip's file", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(1),
+      text: "The run:",
+      attachments: [
+        { id: "p1", mediaType: "image/png", width: 4, height: 3, byteCount: 9 },
+        { id: "v1", mediaType: "video/mp4", width: 4, height: 3, byteCount: 9 },
+        { id: "a1", mediaType: "audio/mpeg", byteCount: 9 },
+      ],
+    };
+
+    const rows = rowsOf([message]);
+
+    expect(shownMediaIds(rows)).toEqual(["p1", "v1", "a1"]);
+    expect([...addressedMediaIds(rows)]).toEqual(["p1", "v1"]);
+  });
 });
 
 describe("a message another agent sent into an agent's transcript", () => {
@@ -566,6 +621,11 @@ describe("a message another agent sent into an agent's transcript", () => {
       harness: MODEL_PROVIDER.ANTHROPIC,
     });
     expect(sentByAgentIds(items)).toEqual([sender]);
+
+    assert(said?.kind === TRANSCRIPT_ITEM.SAID);
+    const named = (id: string) => (id === sender ? "Alex" : undefined);
+    expect(saidByManager(said, named).sender).toBe("Alex");
+    expect(saidByManager(said, () => undefined)).toBe(said);
   });
 });
 
@@ -1034,6 +1094,123 @@ describe("a persistent agent's working line", () => {
 
   it("still reads ∞ Sleeping once a member steers the sleeping agent", () => {
     expect(workingLine({ startedAt: 60_000 }, steered)?.words).toBe("∞ Sleeping");
+  });
+});
+
+describe("a turn held at its plan's usage limit", () => {
+  const RESETS_AT = Date.parse("2026-12-07T17:00:00Z");
+  const HELD_AT = Date.parse("2026-12-07T15:00:00Z");
+  const TURN_ID = "turn-held";
+
+  const heldTurn = (agent: UsageLimitAgent): readonly AgentTranscriptMessage[] => [
+    {
+      id: "line-1",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Try again on the plan." }],
+      sentAt: HELD_AT - 60_000,
+    },
+    {
+      id: TURN_ID,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "text", text: "Reading the exports." },
+        { type: USAGE_LIMIT_PART, data: { agent, resetsAt: RESETS_AT } },
+      ],
+      startedAt: HELD_AT - 30_000,
+    },
+  ];
+
+  const held = (agent: UsageLimitAgent, onCap = false) => ({
+    writing: true,
+    usageHold: { hold: { resetsAt: RESETS_AT, onCap }, agent },
+    readerId: TEAMMATE.userId,
+    toggles: NO_TOGGLES,
+    now: HELD_AT,
+    pullRequests: [],
+  });
+
+  it("ends an agent's transcript on the limit and its reset, once, in place of Working…", () => {
+    const drawn = (agent: UsageLimitAgent, onCap?: boolean) =>
+      transcriptItems(heldTurn(agent), held(agent, onCap)).filter(
+        (item) => item.kind === TRANSCRIPT_ITEM.WORKING || item.kind === TRANSCRIPT_ITEM.NOTICE,
+      );
+
+    expect(drawn(USAGE_LIMIT_AGENT.CLAUDE)).toMatchObject([
+      {
+        notice: { words: expect.stringMatching(/^Claude at usage limit\. Resets /), pause: false },
+      },
+    ]);
+    expect(drawn(USAGE_LIMIT_AGENT.CODEX)).toMatchObject([
+      { notice: { words: expect.stringMatching(/^Codex at usage limit\. Resets /), pause: true } },
+    ]);
+    expect(drawn(USAGE_LIMIT_AGENT.CODEX, true)).toMatchObject([
+      { notice: { words: expect.stringMatching(/^Codex at usage cap\. Resets /), pause: false } },
+    ]);
+  });
+
+  it("says the limit and its reset in a Manager's chat, never that the Manager is working", () => {
+    const messages = heldTurn(USAGE_LIMIT_AGENT.CLAUDE);
+    const view = managerChatView([said(1)], messages, { running: TURN_ID });
+
+    const line = managerChatItems(view, messages, {
+      ...held(USAGE_LIMIT_AGENT.CLAUDE),
+      managerName: "Billing manager",
+    }).find((item) => item.kind === TRANSCRIPT_ITEM.WORKING);
+
+    expect(line).toMatchObject({
+      words: expect.stringMatching(/^Claude at usage limit\. Resets /),
+      waiting: true,
+      workShown: false,
+    });
+  });
+});
+
+describe("a Manager's thread on its own", () => {
+  const TURN_ID = "turn-live";
+
+  const messages: readonly AgentTranscriptMessage[] = [
+    {
+      id: TURN_ID,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "text", text: "Reading the queue." }],
+      startedAt: 1_000,
+    },
+  ];
+
+  const thread = (writing: boolean, liveWork = false) => {
+    const reply = { ...said(2), threadRoot: idOf(1) };
+
+    const view = managerChatView([reply, said(1)], messages, {
+      running: writing ? TURN_ID : undefined,
+    });
+
+    return managerThreadItems(view, idOf(1), messages, {
+      writing,
+      readerId: TEAMMATE.userId,
+      toggles: { ...NO_TOGGLES, liveWork },
+      now: 500_000,
+      pullRequests: [],
+      managerName: "Release manager",
+    });
+  };
+
+  it("ends on the Manager's working line, whose work opens under it, and drops both once the turn settles", () => {
+    expect(thread(true)?.at(-1)).toMatchObject({
+      kind: TRANSCRIPT_ITEM.WORKING,
+      words: "Release manager is working…",
+      chat: true,
+      workShown: false,
+    });
+
+    const opened = thread(true, true) ?? [];
+    const line = opened.findIndex((item) => item.kind === TRANSCRIPT_ITEM.WORKING);
+    expect(opened.slice(line + 1).length).toBeGreaterThan(0);
+
+    const settled = thread(false, true) ?? [];
+    expect(settled.some((item) => item.kind === TRANSCRIPT_ITEM.WORKING)).toBe(false);
+    expect(settled.map((item) => item.place)).toEqual(
+      opened.slice(0, line).map((item) => item.place),
+    );
   });
 });
 

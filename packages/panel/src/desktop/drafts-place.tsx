@@ -1,3 +1,5 @@
+import type { SentListAnswerView } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   DRAFTS_AND_SENT_WORDS,
   DRAFTS_SENT_WORDS,
@@ -6,9 +8,9 @@ import {
   type DraftsTab,
   sentDestination,
 } from "@repo/features/drafts-sent-model";
+import { keptFirst } from "@repo/features/kept-first";
 import { agentPlace, inboxItemPlace, messagePlace } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
@@ -31,7 +33,12 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
+import {
+  experimental_streamedQuery as streamedQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
@@ -58,6 +65,8 @@ import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
 import { draftItemOf, useWorkspaceDrafts } from "./workspace-drafts.js";
 
+const UNANSWERED: SentListAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
 const WORDS = DRAFTS_SENT_WORDS;
 
 const TAB_WORDS = DRAFTS_TAB_WORDS;
@@ -76,9 +85,22 @@ function useSentRead(workspaceId: string | undefined, shown: boolean) {
 
   return useQuery({
     queryKey: [QUERY_ROOT.SENT, accountId, workspaceId],
-    queryFn: () => askAct(ACT_KIND.SENT_LIST, { workspaceId: workspaceId ?? "" }),
+    queryFn: streamedQuery({
+      streamFn: () => {
+        const read = { workspaceId: workspaceId ?? "" };
+
+        return keptFirst({
+          kept: () => askAct(ACT_KIND.SENT_LIST, { ...read, kept: true }),
+          served: () => askAct(ACT_KIND.SENT_LIST, read),
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
     enabled: shown && workspaceId !== undefined && accountId !== undefined,
-    refetchOnMount: "always",
+    staleTime: 0,
+    retry: false,
     refetchOnWindowFocus: "always",
   });
 }
@@ -424,11 +446,11 @@ export function DraftsPage({
 }
 
 export function DraftsPlace(): React.JSX.Element {
-  const { tasks, room, phoneAccount } = useShellPlaces();
+  const { tasks, room, phoneBack } = useShellPlaces();
 
   return (
     <PageFind page={FIND_PAGE.DRAFTS} active={tasks.shown}>
-      <DraftsPage tasks={tasks} room={room} phoneStart={phoneAccount} />
+      <DraftsPage tasks={tasks} room={room} phoneStart={phoneBack} />
     </PageFind>
   );
 }

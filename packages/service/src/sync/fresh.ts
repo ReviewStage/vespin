@@ -14,18 +14,21 @@ export function freshOnce<A, E, R>(run: Effect.Effect<A, E, R>): Effect.Effect<A
     const asked = started;
 
     return lock.withPermits(1)(
-      Effect.suspend((): Effect.Effect<A, E, R> => {
-        if (last !== undefined && last.run > asked) return Effect.succeed(last.value);
+      Effect.andThen(
+        Effect.yieldNow,
+        Effect.suspend((): Effect.Effect<A, E, R> => {
+          if (last !== undefined && last.run > asked) return Effect.succeed(last.value);
 
-        started += 1;
-        const taken = started;
+          started += 1;
+          const taken = started;
 
-        return Effect.map(run, (value) => {
-          last = { run: taken, value };
+          return Effect.map(run, (value) => {
+            last = { run: taken, value };
 
-          return value;
-        });
-      }),
+            return value;
+          });
+        }),
+      ),
     );
   });
 }

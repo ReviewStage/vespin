@@ -1,5 +1,6 @@
-import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { useKeptShownNow } from "@repo/ui";
+import { AGENT_VIEWING } from "@repo/wire/agent-viewers";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { personActor } from "../actor-model.js";
@@ -15,10 +16,11 @@ const VIEWERS_WORDS = {
 
 const DRAWN_VIEWERS = 3;
 
-function agentViewersQuery(agentId: string) {
+function agentViewersQuery(agentId: string, shown: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_VIEWERS, agentId],
     queryFn: () => askAct(ACT_KIND.AGENTS_VIEWERS, { agentId }),
+    enabled: shown,
     refetchInterval: AGENT_VIEWING.BEAT_EVERY_MS,
     refetchOnWindowFocus: true,
     retry: false,
@@ -26,7 +28,7 @@ function agentViewersQuery(agentId: string) {
 }
 
 export function AgentViewers({ agentId }: { agentId: string }): React.JSX.Element | null {
-  const { data } = useQuery(agentViewersQuery(agentId));
+  const { data } = useQuery(agentViewersQuery(agentId, useKeptShownNow()));
   const { members, readerId, former } = useMemberDirectory();
   const viewers = data === undefined || "failure" in data ? [] : data.viewers;
 

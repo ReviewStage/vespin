@@ -33,7 +33,8 @@ import {
 import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_TARGET, type ToolCallView, type ToolTarget } from "@repo/features/tool-call-model";
 import { CALL_KIND } from "@repo/features/turn-rows";
-import type { AppTranscriptGap } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
+import { agentPullRequestQuery, useRead } from "@repo/host/react";
 import {
   BUTTON_VARIANT,
   Button,
@@ -55,7 +56,6 @@ import {
 import { ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronsUpIcon, SplitIcon, TextQuoteIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "../actor-model.js";
@@ -64,7 +64,6 @@ import { Message, RECEIVED_MESSAGE_CLASS } from "../ai-elements/message.js";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
-import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { Time } from "../time.js";
 import { lineSender, providerOf } from "./agent-model.js";
@@ -80,7 +79,7 @@ import { ForkProvider } from "./fork-action.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, ORIGIN_CHIP } from "./mention-chip.js";
 import { RewindProvider } from "./rewind-action.js";
 import { SentMessage } from "./skill-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { TranscriptTool, TranscriptWords } from "./transcript-blocks.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
@@ -445,27 +444,11 @@ function useCarried(replay: Replay, place: ReplayPlace): CarriedRead | undefined
   });
 
   const { messages, pages, hasOlder, loadingOlder, olderFailed, loadOlder, failed } = read;
-  const gap = read.gaps[0];
-  const whole = pages > 0 && !hasOlder && gap === undefined;
-
-  const gapRead = useMutation({
-    mutationFn: (unread: AppTranscriptGap) =>
-      read.readGap(unread).then((answer) => {
-        if ("failure" in answer) throw new Error(String(answer.failure));
-
-        return answer;
-      }),
-  });
+  const whole = pages > 0 && !hasOlder;
 
   useEffect(() => {
     if (holds && hasOlder && !loadingOlder && !olderFailed) loadOlder();
   }, [holds, hasOlder, loadingOlder, olderFailed, loadOlder]);
-
-  const { mutate: readGap, isPending: gapReading } = gapRead;
-  const gapFailed = gapRead.isError && gapRead.variables?.before === gap?.before;
-  useEffect(() => {
-    if (holds && !hasOlder && gap !== undefined && !gapReading && !gapFailed) readGap(gap);
-  }, [holds, hasOlder, gap, gapReading, gapFailed, readGap]);
 
   const transcript = useMemo(
     () => (whole ? carriedTranscript(messages, replay) : undefined),
@@ -474,7 +457,7 @@ function useCarried(replay: Replay, place: ReplayPlace): CarriedRead | undefined
 
   if (!carried) return undefined;
 
-  if (failed || olderFailed || gapFailed) return { kind: CARRIED_READ.UNREAD };
+  if (failed || olderFailed) return { kind: CARRIED_READ.UNREAD };
 
   if (!whole) return { kind: CARRIED_READ.READING };
 
@@ -539,7 +522,7 @@ function ReplayFoot({
   agentId: string;
   place: ReplayPlace;
 }): React.JSX.Element | null {
-  const held = useQuery(pullRequestPublishedQuery(agentId)).data;
+  const held = heldValue(useRead(agentPullRequestQuery(agentId)));
   const published = held === undefined || "failure" in held ? undefined : held;
   const doors = useMentionDoors();
   const pullRequest = place.pullRequests.get(agentId) ?? published?.pullRequest;

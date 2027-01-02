@@ -1,14 +1,13 @@
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { Task, TaskSummary } from "@repo/features/task-wire";
 import { type HeldDocumentRead, taskAsListed } from "@repo/features/tasks-model";
 import type { HeldTask } from "@repo/features/tasks-view";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { heldTaskQuery, useRead } from "@repo/host/react";
 import { windowRows } from "@repo/host/read-window";
 
 import { useEffect, useMemo, useRef } from "react";
-import { heldTaskQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -17,9 +16,6 @@ import {
   type FirstDraw,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
-
-const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
 const DOCUMENT_DRAW = {
   READING: "reading",
@@ -33,7 +29,6 @@ export interface TaskDocument {
   readonly read: HeldDocumentRead;
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
-  readonly applied: boolean;
 }
 
 function storedOutranks(stored: Task, held: Task | undefined, heldLive: boolean): boolean {
@@ -47,23 +42,21 @@ function drawnDocument(
   heldLive: boolean,
   heldFailed: boolean,
   stored: Task | undefined,
-  applied: boolean,
 ): TaskDocument {
   if (held !== undefined && "gone" in held) {
-    return { read: { rows: held }, local: false, from: undefined, applied };
+    return { read: { rows: held }, local: false, from: undefined };
   }
 
   const fromDevice = stored !== undefined && storedOutranks(stored, held?.task, heldLive);
 
   if (fromDevice) {
-    return { read: { rows: { task: stored } }, local: true, from: FIRST_DRAW.STORED, applied };
+    return { read: { rows: { task: stored } }, local: true, from: FIRST_DRAW.STORED };
   }
 
   return {
     read: { rows: held, failed: held === undefined && heldFailed },
     local: held !== undefined && heldLive,
     from: held === undefined ? undefined : heldLive ? FIRST_DRAW.LIVE : FIRST_DRAW.KEPT,
-    applied,
   };
 }
 
@@ -81,9 +74,8 @@ export function useTaskDocument(
   taskId: string | undefined,
   listed: TaskSummary | undefined,
 ): TaskDocument {
-  const held = useHeld(heldTaskQuery(taskId));
-  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
-  const kept = usePoolRows(POOL_KIND.TASK_RECORD, POOL_INDEX.TASK, applied ? taskId : undefined);
+  const held = useRead(heldTaskQuery(taskId));
+  const kept = usePoolRows(POOL_KIND.TASK_RECORD, POOL_INDEX.TASK, taskId);
   const record = windowRows(kept).find((task) => task.id === taskId);
 
   const stored = useMemo(
@@ -96,8 +88,8 @@ export function useTaskDocument(
   const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(
-    () => drawnDocument(heldRows, heldLive, heldFailed, stored, applied),
-    [heldRows, heldLive, heldFailed, stored, applied],
+    () => drawnDocument(heldRows, heldLive, heldFailed, stored),
+    [heldRows, heldLive, heldFailed, stored],
   );
 }
 
@@ -112,14 +104,14 @@ export function useTaskOpenSpan(
 
   useEffect(() => {
     if (taskId === undefined || !onScreen) return;
-    const { read, local, applied } = documentNow.current;
+    const { read, local } = documentNow.current;
     const some = drawOf(read, taskId) === DOCUMENT_DRAW.DRAWN;
 
     opening.current = beginSurfaceOpen(
       {
         family: SURFACE_FAMILY.TASKS,
         kind: SURFACE_KIND.TASK,
-        switched: applied,
+        switched: true,
         heldSome: some,
         heldNewest: some && local,
       },

@@ -1,22 +1,17 @@
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { threadViewOf } from "@repo/host/thread-view";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
-import { useAgentsPending, useManagerWorkspaces } from "../task-list-collections.js";
-import { useMessagesFromDevice } from "./thread-rows.js";
+import { useManagerWorkspaces, useTaskListLoaded } from "../task-list-collections.js";
 
 type DrawnThread = PoolKindRows[typeof POOL_KIND.MANAGER_THREAD];
 
 const NO_THREADS: readonly ManagerThreadView[] = [];
-
-const NO_AGENT_IDS: readonly string[] = [];
 
 interface ThreadsRead {
   readonly every: readonly ManagerThreadView[];
@@ -29,7 +24,6 @@ interface ThreadsRead {
 
 export interface FeedThreads extends Omit<ThreadsRead, "every"> {
   readonly threads: readonly ManagerThreadView[];
-  readonly fromDevice: boolean;
 }
 
 function useDeviceThreads(readerId: string | undefined): ThreadsRead {
@@ -67,63 +61,19 @@ function useDeviceThreads(readerId: string | undefined): ThreadsRead {
   };
 }
 
-function useServiceThreads(readerId: string | undefined): ThreadsRead {
-  const held = useHeld(managerThreadsQuery(readerId));
-  const page = heldValue(held);
-  const before = page?.before;
-  const asked = useRef<number | undefined>(undefined);
-  const latest = useRef<number | undefined>(undefined);
-  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
-
-  const { mutate: readOlder } = useMutation({
-    ...actMutation(ACT_KIND.AGENTS_MANAGER_THREADS_OLDER),
-    onSettled: (answer, _error, variables) => {
-      if (variables.before !== latest.current) return;
-      const failed = answer === undefined || "failure" in answer;
-
-      if (failed) asked.current = undefined;
-      setFailedAt(failed ? variables.before : undefined);
-    },
-  });
-
-  const readBefore = useCallback(() => {
-    if (before === undefined || asked.current === before) return;
-    asked.current = before;
-    latest.current = before;
-    readOlder({ before });
-  }, [before, readOlder]);
-
-  return {
-    every: page?.threads ?? NO_THREADS,
-    pending: held.standing === HELD_STANDING.NEVER,
-    older: before === undefined ? undefined : readBefore,
-    olderFailed: before !== undefined && failedAt === before,
-    heldSome: page !== undefined,
-    heldNewest: held.standing === HELD_STANDING.LIVE,
-  };
-}
-
 export function useFeedThreads(
   readerId: string | undefined,
   workspaceId: string | undefined,
 ): FeedThreads {
-  const fromDevice = useMessagesFromDevice();
-  const device = useDeviceThreads(fromDevice ? readerId : undefined);
-  const service = useServiceThreads(fromDevice ? undefined : readerId);
-  const { every, ...read } = fromDevice ? device : service;
+  const { every, ...read } = useDeviceThreads(readerId);
   const managerWorkspaces = useManagerWorkspaces();
 
-  const unplaced = useMemo(
-    () =>
-      workspaceId === undefined
-        ? NO_AGENT_IDS
-        : every.flatMap((thread) =>
-            managerWorkspaces.has(thread.agentId) ? [] : [thread.agentId],
-          ),
-    [every, managerWorkspaces, workspaceId],
-  );
+  const loaded = useTaskListLoaded();
 
-  const placing = useAgentsPending(unplaced);
+  const placing =
+    !loaded &&
+    workspaceId !== undefined &&
+    every.some((thread) => !managerWorkspaces.has(thread.agentId));
 
   const threads = useMemo(
     () =>
@@ -133,5 +83,5 @@ export function useFeedThreads(
     [every, managerWorkspaces, workspaceId],
   );
 
-  return { ...read, threads, pending: read.pending || placing, fromDevice };
+  return { ...read, threads, pending: read.pending || placing };
 }

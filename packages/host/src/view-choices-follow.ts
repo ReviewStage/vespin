@@ -1,5 +1,5 @@
 import type { ViewChoiceWriteParams, ViewChoiceWrittenView } from "@repo/features/agent-view";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   VIEW_CHOICES_READ,
   type ViewChoiceLiveRow,
@@ -52,7 +52,8 @@ export interface ViewChoicesFollowDependencies {
   readonly seal: (
     userId: string,
     poll: boolean,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<ViewChoicesLiveAnswer | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -65,15 +66,16 @@ export function heldViewChoices(
   dependencies: ViewChoicesFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.VIEW_CHOICES, string>({
+    slice: LIVE_READ.VIEW_CHOICES,
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed(LIVE_SIGNED_OUT),
           rows: VIEW_CHOICES_READ.rows,
           part: "choices",
@@ -89,6 +91,17 @@ export function heldViewChoices(
     tell: dependencies.tell,
     kept: keptViewChoices(dependencies.held),
   });
+}
+
+export function viewChoiceOverRow(
+  pool: EntityPool,
+  write: ViewChoiceWriteParams,
+): ViewChoiceWriteParams {
+  const standing = pool
+    .standing(VIEW_CHOICE_ROW)
+    ?.drawn.toArray.find((row) => row.key === write.key && row.workspaceId === write.workspaceId);
+
+  return standing === undefined ? write : { ...write, id: standing.id };
 }
 
 export function viewChoiceWritten(

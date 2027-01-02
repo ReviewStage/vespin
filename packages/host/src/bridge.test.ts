@@ -1,19 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { ACT_PORT, actPortForwarder } from "./bridge.js";
+import { checkedBridge } from "./bridge.js";
+import { WINDOW_LINE, windowPortsForwarder } from "./bridge-channels.js";
 
-describe("actPortForwarder", () => {
+describe("windowPortsForwarder", () => {
   it("forwards only the window's own first act-port request", () => {
     const window = { name: "window" };
     const framedPage = { name: "framed page" };
     const forwarded: string[] = [];
-    const hear = actPortForwarder<string, object>(window, (port) => forwarded.push(port));
+    const hear = windowPortsForwarder<string, object>(window, (ports) => forwarded.push(...ports));
 
-    hear({ data: ACT_PORT.REQUEST, source: framedPage, ports: ["framed"] });
-    hear({ data: ACT_PORT.REQUEST, source: null, ports: ["sourceless"] });
+    hear({ data: WINDOW_LINE, source: framedPage, ports: ["framed"] });
+    hear({ data: WINDOW_LINE, source: null, ports: ["sourceless"] });
     hear({ data: "other", source: window, ports: ["other"] });
-    hear({ data: ACT_PORT.REQUEST, source: window, ports: ["own"] });
-    hear({ data: ACT_PORT.REQUEST, source: window, ports: ["again"] });
+    hear({ data: WINDOW_LINE, source: window, ports: ["own"] });
+    hear({ data: WINDOW_LINE, source: window, ports: ["again"] });
 
     expect(forwarded).toEqual(["own"]);
+  });
+});
+
+describe("checkedBridge", () => {
+  it("refuses an app state the contract cannot read", async () => {
+    const bridge = checkedBridge({
+      requestAppState: () => Promise.resolve({ version: "not a snapshot" }),
+      notifyReady: () => undefined,
+    });
+
+    await expect(bridge.requestAppState()).rejects.toThrow("Invalid bridge response");
   });
 });

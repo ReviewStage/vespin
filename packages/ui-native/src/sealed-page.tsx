@@ -47,6 +47,7 @@ import {
   type WebViewNavigation,
   type WebViewProps,
 } from "react-native-webview";
+import { ReplayPrivate } from "./replay-private.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { LAYOUT_MARGIN, RADIUS, READING_WIDTH } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
@@ -329,36 +330,38 @@ function SealedPageAt({
 
   return (
     <View style={styles.page}>
-      <PageWebView
-        ref={view}
-        {...webView}
-        source={{ html: document }}
-        injectedJavaScriptBeforeContentLoaded={
-          placed === 0
-            ? textScaleScript(fontScale)
-            : `${textScaleScript(fontScale)}\n${placeKeptScript(placed)}`
-        }
-        onScroll={scrollMoved}
-        originWhitelist={EVERY_ADDRESS}
-        onShouldStartLoadWithRequest={staysSealed}
-        onLoadEnd={loadEnded}
-        onContentProcessDidTerminate={() => setLoads((was) => Math.max(was, 1))}
-        javaScriptEnabled
-        domStorageEnabled={false}
-        cacheEnabled={false}
-        incognito
-        allowsLinkPreview={false}
-        allowFileAccess={false}
-        allowsInlineMediaPlayback
-        setSupportMultipleWindows={false}
-        directionalLockEnabled
-        decelerationRate="normal"
-        contentInsetAdjustmentBehavior="automatic"
-        style={[styles.page, { backgroundColor: colors.GROUND }]}
-        accessibilityLabel={title}
-        accessibilityElementsHidden={!revealed}
-        importantForAccessibility={revealed ? "auto" : "no-hide-descendants"}
-      />
+      <ReplayPrivate style={styles.page}>
+        <PageWebView
+          ref={view}
+          {...webView}
+          source={{ html: document }}
+          injectedJavaScriptBeforeContentLoaded={
+            placed === 0
+              ? textScaleScript(fontScale)
+              : `${textScaleScript(fontScale)}\n${placeKeptScript(placed)}`
+          }
+          onScroll={scrollMoved}
+          originWhitelist={EVERY_ADDRESS}
+          onShouldStartLoadWithRequest={staysSealed}
+          onLoadEnd={loadEnded}
+          onContentProcessDidTerminate={() => setLoads((was) => Math.max(was, 1))}
+          javaScriptEnabled
+          domStorageEnabled={false}
+          cacheEnabled={false}
+          incognito
+          allowsLinkPreview={false}
+          allowFileAccess={false}
+          allowsInlineMediaPlayback
+          setSupportMultipleWindows={false}
+          directionalLockEnabled
+          decelerationRate="normal"
+          contentInsetAdjustmentBehavior="automatic"
+          style={[styles.page, { backgroundColor: colors.GROUND }]}
+          accessibilityLabel={title}
+          accessibilityElementsHidden={!revealed}
+          importantForAccessibility={revealed ? "auto" : "no-hide-descendants"}
+        />
+      </ReplayPrivate>
       {revealed ? null : <PageLoading loaded={loaded} onGone={reveal} />}
     </View>
   );

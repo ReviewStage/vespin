@@ -1,11 +1,5 @@
-import { agentAtWork, offersStop } from "@repo/features/agent-status";
-import {
-  AGENT_KIND,
-  AGENT_MACHINE,
-  AGENT_STATUS,
-  type AgentStatus,
-  type ListedAgent,
-} from "@repo/features/agent-wire";
+import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
+import { AGENT_KIND, AGENT_MACHINE, type ListedAgent } from "@repo/features/agent-wire";
 import {
   PRODUCT_PICTURE_KIND,
   PRODUCT_STANDING_FIELD,
@@ -19,7 +13,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/description-markdown";
-import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
+import { GLYPH_STATE, shownGlyphState } from "@repo/features/glyph-state";
 import {
   ADD_TASK,
   HOME_RUN,
@@ -62,6 +56,7 @@ import {
   LIST_SHOWS,
   type ListShows,
 } from "@repo/features/list-read-model";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
@@ -70,6 +65,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { withAskStatus } from "@repo/features/status-ask-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
@@ -121,6 +117,7 @@ import {
 } from "@repo/features/task-wire";
 import { deleteAgentWords, type StopAgentsWords } from "@repo/features/tasks-model";
 import { provenanceText } from "@repo/features/time-format";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import {
   CHIEF_OF_STAFF_WORDS,
   countWords,
@@ -136,13 +133,11 @@ import {
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   AddRow,
-  AGENT_ROW_STATE,
   AgentRow,
-  type AgentRowState,
   type AgentTreeNest,
   agentPreview,
   askForName,
@@ -160,13 +155,18 @@ import {
   type DocumentComments,
   DocumentField,
   EmptyState,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   type Face,
   FailedReadRow,
   FieldRow,
+  fabricQuickAddRows,
   GLYPH,
   type Glyph,
   glyphIcon,
   glyphSymbol,
+  HostedPage,
   KIND_BADGE,
   LEAD_COLUMN,
   LINK_ROW_LOOK,
@@ -183,10 +183,10 @@ import {
   type MenuPhotoFile,
   managerPreview,
   menuWithout,
+  NativeProblemLine,
   NoSelection,
   PATH_PART,
   PartedSections,
-  ProblemLine,
   personChoice,
   priorityChoice,
   QUIET_ROW_QUESTION,
@@ -213,7 +213,7 @@ import {
   sectionGlyphColor,
   statusChoice,
   TaskHead,
-  TaskOriginSection,
+  TaskOriginRow,
   TaskRow,
   TRY_AGAIN_WORDS,
   taskPreview,
@@ -228,29 +228,32 @@ import {
   WordsRow,
   WordsRowSkeleton,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
+  memo,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
+import { useAgentPinned, useAgentPins } from "../agents/agent-pins.js";
 import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { managerMenu, useOpenManagerSettings } from "../agents/manager-menu.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useTasksOpened } from "../agents/use-tasks-opened.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
@@ -264,6 +267,7 @@ import { useMenuPhotos } from "../menu-photos.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
+import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SwitcherBarLead, useAccountBarItem, useRailSwitcher } from "../settings-button.js";
@@ -272,6 +276,7 @@ import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -284,6 +289,7 @@ import {
   useSectionIconAsk,
 } from "../tasks/section-icon-ask.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
+import { taskOpenTiming } from "../tasks/task-open.js";
 import {
   useAgentPullRequestRow,
   useAgentPullRequestsOf,
@@ -349,6 +355,7 @@ import {
   useTaskWrites,
 } from "../tasks/use-tasks.js";
 import { readDroppedItems } from "../use-attached-pictures.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
@@ -783,6 +790,7 @@ function taskRowPreview(task: TaskSummary, listing: TasksListing) {
       name: agentName(agent),
       harness: providerOf(agent.model),
       status: agent.status,
+      held: heldWords(agent),
     })),
   });
 }
@@ -823,17 +831,19 @@ function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly
   );
 }
 
-export function TaskListRow({
+export const TaskListRow = memo(function TaskListRow({
   task,
   listing,
   depth,
-  fold,
+  open,
+  onToggle,
   keyed,
 }: {
   readonly task: TaskSummary;
   readonly listing: TasksListing;
   readonly depth?: number | undefined;
-  readonly fold?: RowFold | undefined;
+  readonly open?: boolean | undefined;
+  readonly onToggle?: ((taskId: string) => void) | undefined;
   readonly keyed: boolean;
 }) {
   const look = listing.lookOf(task);
@@ -866,10 +876,14 @@ export function TaskListRow({
             )
       }
       depth={depth}
-      fold={fold}
+      fold={
+        open === undefined || onToggle === undefined
+          ? undefined
+          : { open, onToggle: () => onToggle(task.id) }
+      }
     />
   );
-}
+});
 
 export function TaskRows({
   tasks,
@@ -990,7 +1004,8 @@ function FoldedRows({
           listing={listing}
           keyed={false}
           depth={depth}
-          fold={hasChildren ? { open, onToggle: () => toggle(task.id) } : undefined}
+          open={hasChildren ? open : undefined}
+          onToggle={toggle}
         />
       )}
     </RowForEach>
@@ -1353,7 +1368,7 @@ function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement
 }
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
-  const pins = useDrawnAgentPins();
+  const pins = useAgentPins();
 
   return useMemo(() => homeGroups({ tree, managers, pins }), [tree, managers, pins]);
 }
@@ -1780,20 +1795,23 @@ function useHistoryDoor(): (task: TaskSummary) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  return (task) => router.push({ pathname: onOwnTab(HISTORY_ROUTE), params: { id: task.id } });
+  return useCallback(
+    (task) => router.push({ pathname: onOwnTab(HISTORY_ROUTE), params: { id: task.id } }),
+    [router, onOwnTab],
+  );
 }
 
 export function useTaskRowDoors(): TaskRowDoors {
   const history = useHistoryDoor();
   const moveDoor = useMoveTaskDoor();
 
-  return { history, moveDoor };
+  return useMemo(() => ({ history, moveDoor }), [history, moveDoor]);
 }
 
-function agentState(status: AgentStatus): AgentRowState {
-  if (agentAtWork(status)) return AGENT_ROW_STATE.WORKING;
+function heldWords(agent: Pick<ListedAgent, "turn">): string | undefined {
+  const hold = usageHoldOf(agent.turn);
 
-  return status === AGENT_STATUS.FAILED ? AGENT_ROW_STATE.FAILED : AGENT_ROW_STATE.REST;
+  return hold === undefined ? undefined : usageHoldWords(undefined, hold, Date.now());
 }
 
 function standingMenus(
@@ -1924,7 +1942,7 @@ function OverviewOrigin({ overview }: { readonly overview: TaskOverview }) {
   );
 
   return (
-    <TaskOriginSection
+    <TaskOriginRow
       trail={held?.trail}
       workspace={held === undefined ? undefined : stepOf(held.workspaceId)}
       requester={requester?.name}
@@ -2044,7 +2062,7 @@ function useRelatedRowsListing(
   );
 
   const placing = useTaskPlacing(workspace?.id);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const { setStatus, workingAgents, rename, setPriority, setAssignee, relations } = overview;
 
   return useMemo(
@@ -2085,7 +2103,7 @@ function useRelatedRowsListing(
   );
 }
 
-function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview }) {
+function useRelationSections(overview: AskingTaskOverview): ReactElement {
   const openRelation = useOpenRelation();
   const { task, document, tasks } = overview;
   const [subTasksFolded, setSubTasksFolded] = useState(false);
@@ -2094,6 +2112,13 @@ function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview
     { workspaceId: task.workspaceId, parentTaskId: task.id },
     overview.placing.placeStarted,
   );
+
+  const draft = useRef("");
+
+  const closeQuickAdd = () => {
+    draft.current = "";
+    quick.close();
+  };
 
   const addSubTask = () => {
     setSubTasksFolded(false);
@@ -2120,11 +2145,14 @@ function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview
 
   return (
     <>
-      <ListSection
+      <FabricListSection
         title={WORDS.SUB_TASKS}
         foldable={subTasks.length > 0}
         folded={subTasksFolded}
-        onFold={(shut) => foldAfterRelease(quick, shut, setSubTasksFolded)}
+        onFold={(shut) => {
+          if (shut && draft.current.trim() === "") closeQuickAdd();
+          setSubTasksFolded(shut);
+        }}
         progress={
           finished.total === 0
             ? undefined
@@ -2146,29 +2174,29 @@ function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview
           ],
         }}
       >
-        {subTasks.map((sub) => (
-          <RelatedTaskRow
-            key={sub.id}
-            overview={overview}
-            id={sub.id}
-            kind={TASK_RELATION_KIND.SUB_TASK}
-            listing={listing}
-          />
-        ))}
-        <QuickAddRows
-          drafting={quick.drafting}
-          words={quick.words}
-          onWords={quick.setWords}
-          onAdd={quick.add}
-          onClose={quick.close}
-          pending={quick.pending}
-          note={quick.note}
-          maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
-          look={LINK_ROW_LOOK.LIST}
-        />
-      </ListSection>
+        <FabricRowForEach data={subTasks} keyOf={(sub) => sub.id}>
+          {(sub) => (
+            <RelatedTaskRow
+              overview={overview}
+              id={sub.id}
+              kind={TASK_RELATION_KIND.SUB_TASK}
+              listing={listing}
+            />
+          )}
+        </FabricRowForEach>
+        {fabricQuickAddRows({
+          drafting: quick.drafting,
+          draft,
+          onAdd: quick.add,
+          onClose: closeQuickAdd,
+          pending: quick.pending,
+          note: quick.note,
+          maxLength: TASK_BOUNDS.MAX_NAME_CHARS,
+          look: LINK_ROW_LOOK.LIST,
+        })}
+      </FabricListSection>
       {related === 0 ? null : (
-        <ListSection
+        <FabricListSection
           title={WORDS.TASK_RELATIONS}
           count={related}
           add={{
@@ -2187,7 +2215,7 @@ function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview
               <RelatedTaskRow key={id} overview={overview} id={id} kind={kind} listing={listing} />
             )),
           )}
-        </ListSection>
+        </FabricListSection>
       )}
     </>
   );
@@ -2449,7 +2477,7 @@ function managerPin(
     label: pinned ? WORDS.UNPIN : WORDS.PIN,
     symbol: pinned ? GLYPH.UNPIN : GLYPH.PIN,
     tone: ROW_ACTION_TONE.PIN,
-    onPress: () => acts.pin(agent.id, !pinned, agent.taskId),
+    onPress: () => acts.pin(agent.id, !pinned),
   };
 }
 
@@ -2457,7 +2485,7 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
   const agentActs = useAgentRowActs();
   const asker = useRowAsker();
   const keeping = useKeeping();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const linkStep = linkWorkspaceStep(agent.workspaceId, workspaces);
   const openSettings = useOpenManagerSettings();
   const pinned = useAgentPinned(agent.id);
@@ -2530,8 +2558,8 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   );
 
   const waiting = useInboxWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const readerId = useAppState(selectInboxReader);
+  const workspaces = useWorkspaces();
   const shared = (workspaces.find((each) => each.id === agent.workspaceId)?.memberCount ?? 1) > 1;
 
   const counts = useMemo(
@@ -2554,6 +2582,7 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   return {
     name,
     status: agent.status,
+    held: heldWords(agent),
     archived: agent.archivedAt !== undefined,
     runStartedAt: agent.runStartedAt,
     movedAt: agentLastMovedAt(agent),
@@ -2588,8 +2617,9 @@ export function ManagerTaskRow({
   readonly unread?: boolean | undefined;
   readonly nest?: AgentTreeNest | undefined;
 }) {
-  const name = agentName(agent);
-  const state = agentGlyphState(agent.status);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
+  const state = shownGlyphState(agent);
   const { link, acts } = useAgentRowParts(agent, name, asking);
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
@@ -2614,11 +2644,12 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: agent.isPrivate,
+        lock: managerLockWords(agent),
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
+      usageHold={usageHoldOf(agent.turn)}
       link={link}
       {...acts}
       preview={managerPreview({ ...preview, face })}
@@ -2647,7 +2678,8 @@ function PendingManagerRow({
   readonly agent: ListedAgent;
   readonly nest: AgentTreeNest;
 }) {
-  const name = agentName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
 
   return (
     <TaskRow
@@ -2704,9 +2736,10 @@ function AgentLineRow({
 }) {
   const { agent, needsYou, unread } = line;
   const openPullRequest = useOpenPullRequest();
-  const name = agentName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const harness = providerOf(agent.model);
-  const state = agentGlyphState(agent.status);
+  const state = shownGlyphState(agent);
   const step = useHeldAgentStep(agent.id, agent.status);
   const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
   const { link, acts } = useAgentRowParts(agent, name, asking);
@@ -2745,12 +2778,13 @@ function AgentLineRow({
         badged: false,
         harness,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: agent.isPrivate,
+        lock: managerLockWords(agent),
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       pullRequest={pullRequest}
       at={agentLastMovedAt(agent)}
+      usageHold={usageHoldOf(agent.turn)}
       link={link}
       {...acts}
       menu={[...pullRequestMenu, ...acts.menu]}
@@ -2763,6 +2797,7 @@ function AgentLineRow({
         harness,
         face: agent.face,
         status: agent.status,
+        held: heldWords(agent),
         task: undefined,
         model: modelLabel(agent.model),
         runsOn: agentRunsOnWords(agent),
@@ -2775,7 +2810,7 @@ function AgentLineRow({
   );
 }
 
-export function TaskAgentRow({
+export const TaskAgentRow = memo(function TaskAgentRow({
   line,
   task,
   named = false,
@@ -2793,7 +2828,8 @@ export function TaskAgentRow({
   const openPullRequest = useOpenPullRequest();
   const { agent, waiting, pullRequest } = line;
   const step = useHeldAgentStep(agent.id, agent.status);
-  const name = agentName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const harness = providerOf(agent.model);
   const runsOn = agentRunsOnWords(agent);
   const { acts } = useAgentRowParts(agent, name, asking);
@@ -2807,7 +2843,8 @@ export function TaskAgentRow({
       name={name}
       harness={harness}
       face={agent.face}
-      state={agentState(agent.status)}
+      state={shownGlyphState(agent)}
+      usageHold={usageHoldOf(agent.turn)}
       runsOn={runsOn}
       runsOnGlyph={placeGlyph}
       depth={nest?.depth}
@@ -2839,6 +2876,7 @@ export function TaskAgentRow({
         harness,
         face: agent.face,
         status: agent.status,
+        held: heldWords(agent),
         task: task === undefined ? undefined : { name: task.name, status: task.status },
         model: modelLabel(agent.model),
         runsOn,
@@ -2849,7 +2887,7 @@ export function TaskAgentRow({
       })}
     />
   );
-}
+});
 
 type AgentNest = {
   readonly depth: number;
@@ -2857,13 +2895,7 @@ type AgentNest = {
   readonly started: StartedAgentsStanding | undefined;
 };
 
-function OverviewAgents({
-  overview,
-  asking,
-}: {
-  readonly overview: TaskOverview;
-  readonly asking: AgentAsking;
-}) {
+function useAgentSection(overview: TaskOverview, asking: AgentAsking): ReactElement {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const newAgent = useNewAgent();
@@ -2890,7 +2922,7 @@ function OverviewAgents({
     });
 
   return (
-    <ListSection
+    <FabricListSection
       title={WORDS.AGENTS}
       foldable={overview.agents.length > 0}
       count={overview.agents.length === 0 ? undefined : overview.agents.length}
@@ -2905,7 +2937,7 @@ function OverviewAgents({
         ],
       }}
     >
-      <RowForEach data={tree} keyOf={({ entry }) => entry.agent.id}>
+      <FabricRowForEach data={tree} keyOf={({ entry }) => entry.agent.id}>
         {({ entry, depth, started, folded }) => (
           <TaskAgentRow
             line={{
@@ -2924,7 +2956,7 @@ function OverviewAgents({
             }}
           />
         )}
-      </RowForEach>
+      </FabricRowForEach>
       {overview.waitingElsewhere === 0 ? null : (
         <LinkRow
           symbol={GLYPH.INBOX}
@@ -2933,25 +2965,19 @@ function OverviewAgents({
           onPress={() => router.push(onOwnTab(IOS_CATCH_UP_ROUTE))}
         />
       )}
-    </ListSection>
+    </FabricListSection>
   );
 }
 
 let archivedUnfolded = false;
 
-function OverviewArchived({
-  overview,
-  asking,
-}: {
-  readonly overview: TaskOverview;
-  readonly asking: AgentAsking;
-}) {
+function useArchivedSection(overview: TaskOverview, asking: AgentAsking): ReactElement | null {
   const [folded, setFolded] = useState(!archivedUnfolded);
 
   if (overview.archived.length === 0) return null;
 
   return (
-    <ListSection
+    <FabricListSection
       title={WORDS.ARCHIVED}
       glyph={GLYPH.ARCHIVE}
       count={overview.archived.length}
@@ -2962,20 +2988,28 @@ function OverviewArchived({
         setFolded(shut);
       }}
     >
-      <RowForEach data={overview.archived} keyOf={(line) => line.agent.id}>
+      <FabricRowForEach data={overview.archived} keyOf={(line) => line.agent.id}>
         {(line) => <TaskAgentRow line={line} task={overview.task} asking={asking} />}
-      </RowForEach>
-    </ListSection>
+      </FabricRowForEach>
+    </FabricListSection>
   );
 }
 
-function OverviewPages({ overview }: { readonly overview: TaskOverview }) {
-  const now = useMinute();
+function PageRow({
+  at,
+  ...row
+}: Pick<ComponentProps<typeof LinkRow>, "label" | "menu" | "onPress"> & {
+  readonly at: TaskOverview["pages"][number]["at"];
+}) {
+  return <LinkRow {...row} symbol={GLYPH.PAGE} detail={provenanceText(at, useMinute())} />;
+}
+
+function usePagesSection(overview: TaskOverview): ReactElement | null {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const keeping = useKeeping();
   const { task, pages } = overview;
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const linkStep = linkWorkspaceStep(task.workspaceId, workspaces);
 
   if (pages.length === 0) return null;
@@ -3007,29 +3041,29 @@ function OverviewPages({ overview }: { readonly overview: TaskOverview }) {
   };
 
   return (
-    <ListSection title={WORDS.PAGES} count={pages.length}>
-      {pages.map((page) => (
-        <LinkRow
-          key={page.id}
-          symbol={GLYPH.PAGE}
-          label={page.title}
-          detail={provenanceText(page.at, now)}
-          menu={pageMenu(page.id)}
-          onPress={() =>
-            router.push({
-              pathname: onOwnTab("/tasks/page/[id]"),
-              params: {
-                id: page.id,
-                task: task.id,
-                workspace: task.workspaceId,
-                version: overview.pagesKept ? "" : String(page.version),
-                title: page.title,
-              },
-            })
-          }
-        />
-      ))}
-    </ListSection>
+    <FabricListSection title={WORDS.PAGES} count={pages.length}>
+      <FabricRowForEach data={pages} keyOf={(page) => page.id}>
+        {(page) => (
+          <PageRow
+            at={page.at}
+            label={page.title}
+            menu={pageMenu(page.id)}
+            onPress={() =>
+              router.push({
+                pathname: onOwnTab("/tasks/page/[id]"),
+                params: {
+                  id: page.id,
+                  task: task.id,
+                  workspace: task.workspaceId,
+                  version: overview.pagesKept ? "" : String(page.version),
+                  title: page.title,
+                },
+              })
+            }
+          />
+        )}
+      </FabricRowForEach>
+    </FabricListSection>
   );
 }
 
@@ -3040,15 +3074,11 @@ const COMMENT_WORDS = {
   heard: (count: number) => countWords(count, TERM.COMMENT),
 } as const;
 
-function OverviewDescription({
-  overview,
-  body,
-  onPressBlock,
-}: {
-  readonly overview: TaskOverview;
-  readonly body: string;
-  readonly onPressBlock?: ((at: number, x: number, y: number) => void) | undefined;
-}) {
+function useReadDescriptionSection(
+  overview: TaskOverview,
+  body: string,
+  onPress: () => void,
+): ReactElement {
   const openCommentThread = useOpenCommentThread();
   const openNewComment = useOpenNewComment();
   const openLink = useOpenLink(overview.task.workspaceId);
@@ -3067,24 +3097,11 @@ function OverviewDescription({
   );
 
   const { pictureSource, videoAt, fileAt } = useDescriptionPictures(shown, files);
-  const chipPullRequests = useChipPullRequests(task.id);
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
-  const withPictures = (section: ReactNode) => (
-    <PicturesProvider
-      owner={PICTURE_OWNER.TASK}
-      ownerId={task.id}
-      kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
-    >
-      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
-        {section}
-      </ChipPullRequestsProvider>
-    </PicturesProvider>
-  );
-
   if (blocks.length === 0) {
-    return withPictures(
-      <ListSection title={WORDS.DESCRIPTION}>
+    return (
+      <FabricListSection title={WORDS.DESCRIPTION}>
         <WordsRow
           words={shown}
           repository={task.repository}
@@ -3092,15 +3109,15 @@ function OverviewDescription({
           pictureSource={pictureSource}
           videoAt={videoAt}
           fileAt={fileAt}
-          onPressAt={onPressBlock === undefined ? undefined : (x, y) => onPressBlock(0, x, y)}
+          onPressAt={onPress}
         />
-      </ListSection>,
+      </FabricListSection>
     );
   }
 
-  return withPictures(
-    <ListSection title={WORDS.DESCRIPTION}>
-      <RowForEach data={blocks} keyOf={(block) => `${block.from}`}>
+  return (
+    <FabricListSection title={WORDS.DESCRIPTION}>
+      <FabricRowForEach data={blocks} keyOf={(block) => `${block.from}`}>
         {(block) => {
           const standing = onBlocks.get(block.from) ?? [];
           const oldest = standing[0];
@@ -3116,9 +3133,7 @@ function OverviewDescription({
               last={block.from === blocks.at(-1)?.from}
               marked={marked.get(block.from)}
               onOpenMarked={openThread}
-              onPressAt={
-                onPressBlock === undefined ? undefined : (x, y) => onPressBlock(block.from, x, y)
-              }
+              onPressAt={onPress}
               menuActions={
                 block.quote === undefined
                   ? undefined
@@ -3148,8 +3163,8 @@ function OverviewDescription({
             />
           );
         }}
-      </RowForEach>
-    </ListSection>,
+      </FabricRowForEach>
+    </FabricListSection>
   );
 }
 
@@ -3218,13 +3233,10 @@ export function CommentRow({
   );
 }
 
-function OverviewComments({
-  overview,
-  comments,
-}: {
-  readonly overview: TaskOverview;
-  readonly comments: HeldRead<readonly DescriptionCommentThread[]>;
-}) {
+function useCommentSection(
+  overview: TaskOverview,
+  comments: HeldRead<readonly DescriptionCommentThread[]>,
+): ReactElement | null {
   const taskId = overview.task.id;
   const threads = heldValue(comments) ?? NO_COMMENTS;
   const pictureOf = useMemberPictures();
@@ -3252,17 +3264,17 @@ function OverviewComments({
 
   if (comments.standing === HELD_STANDING.NEVER_FAILED) {
     return (
-      <ListSection title={WORDS.COMMENTS}>
+      <FabricListSection title={WORDS.COMMENTS}>
         <ReadFailedRow words={WORDS.COMMENTS_UNREAD} onRetry={retry} />
-      </ListSection>
+      </FabricListSection>
     );
   }
 
   if (open.length === 0 && resolved.length === 0) return null;
 
   return (
-    <ListSection title={WORDS.COMMENTS} count={listed.length}>
-      <RowForEach data={listed} keyOf={(thread) => thread.id}>
+    <FabricListSection title={WORDS.COMMENTS} count={listed.length}>
+      <FabricRowForEach data={listed} keyOf={(thread) => thread.id}>
         {(thread) => (
           <CommentRow
             thread={thread}
@@ -3271,7 +3283,7 @@ function OverviewComments({
             onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
           />
         )}
-      </RowForEach>
+      </FabricRowForEach>
       {resolved.length === 0 ? null : (
         <LinkRow
           symbol={showingResolved ? GLYPH.COMMENT : GLYPH.RESOLVED}
@@ -3280,7 +3292,7 @@ function OverviewComments({
           onPress={() => setResolvedShown(!showingResolved)}
         />
       )}
-    </ListSection>
+    </FabricListSection>
   );
 }
 
@@ -3302,15 +3314,7 @@ function usePushedDescriptionDrawn(held: boolean, stood: boolean): DescriptionDr
   return held || stood ? DESCRIPTION_DRAWN.WHOLE : DESCRIPTION_DRAWN.READING;
 }
 
-function DescriptionReading() {
-  return (
-    <ListSection title={WORDS.DESCRIPTION}>
-      <WordsRowSkeleton heard={WORDS.DESCRIPTION_READING} />
-    </ListSection>
-  );
-}
-
-function InlineDescriptionSection({
+function InlineDescription({
   overview,
   body,
   chrome,
@@ -3366,35 +3370,33 @@ function InlineDescriptionSection({
   const room = useDockRoom();
 
   return (
-    <PicturesProvider
-      owner={PICTURE_OWNER.TASK}
-      ownerId={task.id}
-      kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
-    >
-      <ListSection title={WORDS.DESCRIPTION}>
-        {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
+    <>
+      {inline.problem === undefined ? null : (
         <FieldRow>
-          <DocumentField
-            ref={field}
-            value={inline.draft}
-            onChange={inline.onChange}
-            repository={task.repository}
-            placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
-            editable={inline.editable}
-            onAtWord={inline.onAtWord}
-            fitsWords
-            tapsToEdit
-            onFocusChange={inline.focused}
-            onOpenLink={openLink}
-            keepClear={inline.mentions === undefined ? undefined : room}
-            media={media}
-            comments={comments}
-            onComment={(commented) => openNewComment(task.id, commented)}
-            testID={DESCRIPTION_FIELD_ID}
-          />
+          <NativeProblemLine text={inline.problem} />
         </FieldRow>
-      </ListSection>
-    </PicturesProvider>
+      )}
+      <FieldRow>
+        <DocumentField
+          ref={field}
+          value={inline.draft}
+          onChange={inline.onChange}
+          repository={task.repository}
+          placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
+          editable={inline.editable}
+          onAtWord={inline.onAtWord}
+          fitsWords
+          tapsToEdit
+          onFocusChange={inline.focused}
+          onOpenLink={openLink}
+          keepClear={inline.mentions === undefined ? undefined : room}
+          media={media}
+          comments={comments}
+          onComment={(commented) => openNewComment(task.id, commented)}
+          testID={DESCRIPTION_FIELD_ID}
+        />
+      </FieldRow>
+    </>
   );
 }
 
@@ -3408,15 +3410,13 @@ function DescriptionPrompt({
   const openLink = useOpenLink(overview.task.workspaceId);
 
   return (
-    <ListSection title={WORDS.DESCRIPTION}>
-      <WordsRow
-        words=""
-        placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
-        repository={overview.task.repository}
-        onOpenLink={openLink}
-        onPressAt={() => onPress()}
-      />
-    </ListSection>
+    <WordsRow
+      words=""
+      placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
+      repository={overview.task.repository}
+      onOpenLink={openLink}
+      onPressAt={() => onPress()}
+    />
   );
 }
 
@@ -3513,6 +3513,27 @@ function OverviewPage({
 
   const inSheet = () => editDoor(task);
 
+  const bar = useBarRoom();
+  const chipPullRequests = useChipPullRequests(task.id);
+  const relationSections = useRelationSections(overview);
+  const agentSection = useAgentSection(overview, asking);
+  const archivedSection = useArchivedSection(overview, asking);
+  const pagesSection = usePagesSection(overview);
+  const commentSection = useCommentSection(overview, comments);
+
+  const showsRead =
+    described &&
+    !inPlace &&
+    overview.documentRetry === undefined &&
+    document !== undefined &&
+    document.description.body.trim() !== "";
+
+  const readDescriptionSection = useReadDescriptionSection(
+    overview,
+    showsRead ? document.description.body : "",
+    inSheet,
+  );
+
   const related = new Set(overview.tasks.map((each) => each.id));
   const agents = new Set([...overview.agents, ...overview.archived].map(({ agent }) => agent.id));
   const commented = new Set(threads.map((thread) => thread.id));
@@ -3526,40 +3547,49 @@ function OverviewPage({
 
   return (
     <LinkWorkspace id={task.workspaceId}>
-      <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={onRefresh}>
-        <ListSection>
-          <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
-        </ListSection>
-        <OverviewOrigin overview={overview} />
-        <OverviewRelations overview={overview} />
-        <OverviewAgents overview={overview} asking={asking} />
-        <OverviewArchived overview={overview} asking={asking} />
-        <OverviewPages overview={overview} />
-        {drawn === DESCRIPTION_DRAWN.NONE ? null : !described ? (
-          <DescriptionReading />
-        ) : overview.documentRetry !== undefined ? (
-          <ListSection title={WORDS.DESCRIPTION}>
-            <ReadFailedRow words={WORDS.DESCRIPTION_UNREAD} onRetry={overview.documentRetry} />
-          </ListSection>
-        ) : document === undefined ? (
-          <DescriptionReading />
-        ) : chrome !== undefined && inPlace ? (
-          <InlineDescriptionSection
-            overview={overview}
-            body={document.description.body}
-            chrome={chrome}
-          />
-        ) : document.description.body.trim() === "" ? (
-          <DescriptionPrompt overview={overview} onPress={inSheet} />
-        ) : (
-          <OverviewDescription
-            overview={overview}
-            body={document.description.body}
-            onPressBlock={inSheet}
-          />
-        )}
-        {described ? <OverviewComments overview={overview} comments={comments} /> : null}
-      </RowList>
+      <PicturesProvider
+        owner={PICTURE_OWNER.TASK}
+        ownerId={task.id}
+        kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
+      >
+        <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+          <FabricRowList look={LIST_LOOK.DETAIL} bar={bar} onSelect={open} onRefresh={onRefresh}>
+            <FabricListSection>
+              <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
+            </FabricListSection>
+            <FabricListSection>
+              <OverviewOrigin overview={overview} />
+            </FabricListSection>
+            {relationSections}
+            {agentSection}
+            {archivedSection}
+            {pagesSection}
+            {drawn === DESCRIPTION_DRAWN.NONE ? null : showsRead ? (
+              readDescriptionSection
+            ) : (
+              <FabricListSection title={WORDS.DESCRIPTION}>
+                {described && overview.documentRetry !== undefined ? (
+                  <ReadFailedRow
+                    words={WORDS.DESCRIPTION_UNREAD}
+                    onRetry={overview.documentRetry}
+                  />
+                ) : !described || document === undefined ? (
+                  <WordsRowSkeleton heard={WORDS.DESCRIPTION_READING} />
+                ) : chrome !== undefined && inPlace ? (
+                  <InlineDescription
+                    overview={overview}
+                    body={document.description.body}
+                    chrome={chrome}
+                  />
+                ) : (
+                  <DescriptionPrompt overview={overview} onPress={inSheet} />
+                )}
+              </FabricListSection>
+            )}
+            {described ? commentSection : null}
+          </FabricRowList>
+        </ChipPullRequestsProvider>
+      </PicturesProvider>
     </LinkWorkspace>
   );
 }
@@ -3682,6 +3712,12 @@ function timedStatusDoors(
   };
 }
 
+function TaskReadOnOpen({ task }: { readonly task: TaskSummary }) {
+  useTaskReadOnOpen(task);
+
+  return null;
+}
+
 function useTaskDetail(
   selected: string | undefined,
   doors: TaskDetailDoors,
@@ -3699,20 +3735,22 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
     overview !== undefined ? (
       <InlineFoot chrome={chrome}>
-        <OverviewPage
-          key={overview.task.id}
-          overview={overview}
-          onRefresh={refreshTasks}
-          asking={asking}
-          drawn={drawn}
-          chrome={chrome}
-        />
+        <TaskReadOnOpen task={overview.task} />
+        <HostedPage>
+          <OverviewPage
+            key={overview.task.id}
+            overview={overview}
+            onRefresh={refreshTasks}
+            asking={asking}
+            drawn={drawn}
+            chrome={chrome}
+          />
+        </HostedPage>
       </InlineFoot>
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
@@ -3839,6 +3877,29 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
   );
 }
 
+const TASK_SURFACES = [SURFACE_KIND.TASK] as const;
+
+function TaskBar(bar: { readonly menu: BarMenu; readonly onNewAgent: () => void }) {
+  const { menu, onNewAgent } = useSteady(bar);
+
+  const items = useMemo(
+    () => [
+      stackBarMenu(menu, "menu"),
+      <Stack.Toolbar.Button
+        key="new-agent"
+        icon={glyphSymbol(GLYPH.AGENT)}
+        accessibilityLabel={WORDS.NEW_AGENT}
+        onPress={onNewAgent}
+      >
+        {WORDS.NEW_AGENT}
+      </Stack.Toolbar.Button>,
+    ],
+    [menu, onNewAgent],
+  );
+
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+}
+
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
@@ -3887,40 +3948,52 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
-  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
+  const described = held?.document !== undefined;
+
+  const taskOpenDrawn = useScreenOpenSpan(
+    taskOpenTiming({
+      routeId: id,
+      taskId: handing,
+      handed,
+      document: described ? { live: held.documentLive } : undefined,
+    }),
+  );
+
+  useEffect(() => {
+    if (!described) return;
+    const frame = requestAnimationFrame(taskOpenDrawn);
+
+    return () => cancelAnimationFrame(frame);
+  }, [described, taskOpenDrawn]);
+
+  const title =
+    overview === undefined
+      ? ""
+      : headUnder
+        ? overview.task.name
+        : taskPath(overview.task, overview.workspace).join(PATH_PART);
+
+  const barOptions = useMemo(
+    () => ({
+      headerBackTitle: TASKS_TITLE,
+      title,
+      headerTitleStyle: headUnder
+        ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
+        : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
+    }),
+    [title, headUnder, colors],
+  );
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerBackTitle: TASKS_TITLE,
-          title:
-            overview === undefined
-              ? ""
-              : headUnder
-                ? overview.task.name
-                : taskPath(overview.task, overview.workspace).join(PATH_PART),
-          headerTitleStyle: headUnder
-            ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
-            : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
-        }}
-      />
+      <Stack.Screen options={barOptions} />
       <InlineBar chrome={chrome}>
         {menu === undefined || overview === undefined ? null : (
-          <Stack.Toolbar placement="right">
-            {stackBarMenu(menu)}
-            <Stack.Toolbar.Button
-              icon={glyphSymbol(GLYPH.AGENT)}
-              accessibilityLabel={WORDS.NEW_AGENT}
-              onPress={() => newAgent(overview.task)}
-            >
-              {WORDS.NEW_AGENT}
-            </Stack.Toolbar.Button>
-          </Stack.Toolbar>
+          <TaskBar menu={menu} onNewAgent={() => newAgent(overview.task)} />
         )}
       </InlineBar>
       <InlineDock chrome={chrome}>
-        <Screen>
+        <FocusedPlaceholderScope surfaces={TASK_SURFACES}>
           {overview !== undefined ? (
             <OverviewPage
               overview={overview}
@@ -3931,10 +4004,13 @@ export function TaskScreen() {
               onHeadUnderBar={setHeadUnder}
             />
           ) : (
-            <TaskMissing taskId={id} workspace={workspace} />
+            <Screen>
+              <TaskMissing taskId={id} workspace={workspace} />
+            </Screen>
           )}
-        </Screen>
+        </FocusedPlaceholderScope>
       </InlineDock>
+      {handed || !stood || overview === undefined ? null : <TaskReadOnOpen task={overview.task} />}
       <StatusQuestionAsk question={question} />
       <StatusQuestionAsk question={deletion.question} />
     </>

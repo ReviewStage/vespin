@@ -6,7 +6,6 @@ import {
   BROWSER_TABS_PLACE,
   type BrowserTabsPlaceKind,
 } from "@repo/features/agent-browser-tab-wire";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import {
   type AgentCallFailure,
@@ -33,7 +32,6 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -46,7 +44,6 @@ import type { GitHubTokenSummary } from "@repo/features/github-token-wire";
 import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxAnswers, InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
@@ -55,10 +52,6 @@ import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import type { ManagerChatLiveMessage, ManagerChatPageView } from "@repo/features/manager-chat-live";
-import type {
-  ManagerThreadsPageView,
-  ManagerThreadView,
-} from "@repo/features/manager-threads-live";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import type { MirrorStandings } from "@repo/features/mirror-steps";
@@ -66,7 +59,6 @@ import type { ModelsAnswer } from "@repo/features/models-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
 import type { PortForwarding } from "@repo/features/port-forward-acts";
 import type { ProviderKeysAnswer } from "@repo/features/provider-key-wire";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import type {
   RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
@@ -93,12 +85,10 @@ import {
 } from "@repo/features/tasks-view";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { StandingCall } from "@repo/features/voice-wire";
-import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import type { WorkspaceMachine, WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
@@ -108,7 +98,11 @@ import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
 import { readEither } from "@repo/wire/effect";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
+import type { WorkspaceVariable } from "@repo/wire/workspace-environment";
 import {
   Array as Arr,
   Record as EffectRecord,
@@ -135,10 +129,11 @@ export const RUN_PROFILE = {
   INBOX_LARGE: "inbox-large",
   INBOX_MANAGER_LONG: "inbox-manager-long",
   INBOX_MANAGER_HELD: "inbox-manager-held",
-  INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_MANAGER_APART: "inbox-manager-apart",
   INBOX_MANAGER_TOP: "inbox-manager-top",
   INBOX_MANAGER_ASKED: "inbox-manager-asked",
+  INBOX_MANAGER_LIMIT: "inbox-manager-limit",
+  INBOX_MANAGER_WORKING: "inbox-manager-working",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
   TASKS_OPEN: "tasks-open",
@@ -151,7 +146,6 @@ export const RUN_PROFILE = {
   AGENT_VOICE_LIVE: "agent-voice-live",
   AGENT_CHECKS: "agent-checks",
   AGENT_FILES: "agent-files",
-  AGENT_CHAPTERS: "agent-chapters",
   AGENT_FILE: "agent-file",
   AGENT_PAGE: "agent-page",
   AGENT_BROWSER: "agent-browser",
@@ -166,7 +160,6 @@ export const RUN_PROFILE = {
   SETTINGS_MCP: "settings-mcp",
   SETTINGS_SKILLS: "settings-skills",
   SETTINGS_USAGE: "settings-usage",
-  SETTINGS_BILLING: "settings-billing",
   SETTINGS_MEMORY: "settings-memory",
   ADMIN: "admin",
   AUTOMATIONS: "automations",
@@ -190,7 +183,6 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
-  switchHeld?: true;
 }
 
 export interface AppAudioSlice {
@@ -247,30 +239,29 @@ export interface AppInboxStartOut {
   readonly key: string;
   readonly itemId: string;
   readonly taskId: string | null;
+  readonly workspaceId: string;
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   readonly at: number;
 }
 
-export type AppInboxStartRefused = AppInboxStartOut & { readonly failure: AgentCallFailure };
-
 export interface AppInboxStarts {
   readonly starts: readonly AppInboxStartOut[];
-  readonly refused?: readonly AppInboxStartRefused[];
 }
 
 export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
 
-export const QUEUED_MESSAGE_SEND_KIND = {
+export const MESSAGE_SEND_KIND = {
   INBOX_MESSAGE: "inbox-message",
   CHAT_SEND: "chat-send",
 } as const;
 
-export interface AppQueuedInboxMessageSend {
-  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE;
+export interface AppInboxMessageSend {
+  readonly kind: typeof MESSAGE_SEND_KIND.INBOX_MESSAGE;
   readonly key: string;
   readonly itemId: string;
   readonly taskId: string | null;
+  readonly workspaceId?: string | undefined;
   readonly text: string;
   readonly attachments?: readonly AgentAttachment[] | undefined;
   readonly answers?: InboxAnswers | undefined;
@@ -278,30 +269,30 @@ export interface AppQueuedInboxMessageSend {
   readonly at: number;
 }
 
-export interface AppQueuedChatSend {
-  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.CHAT_SEND;
+export interface AppChatSend {
+  readonly kind: typeof MESSAGE_SEND_KIND.CHAT_SEND;
   readonly key: string;
   readonly agentId: string;
+  readonly workspaceId?: string | undefined;
   readonly text: string;
   readonly threadRoot?: string | undefined;
   readonly broadcast?: boolean | undefined;
   readonly at: number;
 }
 
-export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
+export type AppMessageSend = AppInboxMessageSend | AppChatSend;
 
-export type AppRefusedMessageSend = AppQueuedMessageSend &
+export type AppRefusedMessageSend = AppMessageSend &
   Omit<ManagerChatRefusal, "failure" | "cause"> & {
     readonly failure: AgentCallFailure;
     readonly cause?: FailureFacts | undefined;
   };
 
 export interface AppMessageSends {
-  readonly queued: readonly AppQueuedMessageSend[];
-  readonly refused?: readonly AppRefusedMessageSend[];
+  readonly refused: readonly AppRefusedMessageSend[];
 }
 
-export const NO_MESSAGE_SENDS: AppMessageSends = { queued: [] };
+export const NO_MESSAGE_SENDS: AppMessageSends = { refused: [] };
 
 export interface AppHostRead<Rows> {
   rows?: Rows;
@@ -645,10 +636,6 @@ export interface AppSettledRun {
 
 type AppSettledRuns = AppHeldById<AppSettledRun>;
 
-export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
-
-export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
-
 type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
 
 export const WORKSPACE_OWN_MEMORIES = "workspace";
@@ -675,39 +662,11 @@ export type AppHistories = AppHeldById<DescriptionRevisionsAnswer>;
 
 export interface AppManagerChat extends ManagerChatPageView {
   readonly sending?: readonly ManagerChatSending[];
-  readonly gaps?: readonly ManagerChatGap[];
-  readonly failed?: { readonly cause?: FailureFacts };
 }
-
-export interface ManagerChatGap {
-  readonly above: number;
-  readonly below: number;
-}
-
-export type AppManagerChats = AppHeldById<AppManagerChat>;
 
 export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
   readonly root?: ManagerChatLiveMessage;
 };
-
-export interface AppManagerChatPins {
-  readonly threads: readonly ManagerThreadView[];
-}
-
-export type AppManagerChatThreads = Readonly<
-  Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
->;
-
-export interface ManagerThreadsGap {
-  readonly below: number;
-  readonly after?: number;
-}
-
-export interface AppManagerThreadsPage extends ManagerThreadsPageView {
-  readonly gaps?: readonly ManagerThreadsGap[];
-}
-
-export type AppManagerThreads = Readonly<Record<string, AppHostRead<AppManagerThreadsPage>>>;
 
 export type AppAutomationReads = Pick<
   AppState,
@@ -747,8 +706,6 @@ export interface AppHostReads {
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
   [LIVE_READ.TASK_PAGE]: AppSettledRun;
-  [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
@@ -778,7 +735,6 @@ export interface AppHostReads {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: RepositoryPullRequestViewedAnswerView;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: RepositoryChangesAnswerView;
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: RepositoryReviewOptionsAnswerView;
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: PullRequestChaptersAnswer;
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresence;
   [LIVE_READ.HOSTS]: AppHostsHeld;
   [LIVE_READ.MACHINES]: readonly MachineLine[];
@@ -803,10 +759,6 @@ export interface AppHostReads {
   [LIVE_READ.AUTOMATION_RUNS]: readonly AppAutomationRun[];
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
-  [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
-  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThread;
-  [LIVE_READ.MANAGER_CHAT_PINS]: AppManagerChatPins;
-  [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
 
@@ -824,7 +776,6 @@ export interface AppNotificationsSlice {
 export interface AppNetworkSlice {
   online: boolean;
   reachable: boolean;
-  offlineRefused?: number;
   updateNeeded?: true;
 }
 
@@ -838,21 +789,7 @@ export interface AppAccessSlice {
   pending?: true;
 }
 
-export interface AppState {
-  readonly version: number;
-  run: AppRunFacts;
-  settings?: AppSettings;
-  account: AccountSnapshot;
-  access: AppAccessSlice;
-  update: UpdateSnapshot;
-  audio: AppAudioSlice;
-  tasks: TasksView;
-  agents: AppAgentsSlice;
-  inbox: AppInboxSlice;
-  inboxStarts?: AppInboxStarts;
-  messageSends?: AppMessageSends;
-  syncApplied: readonly SyncSwitch[];
-  inboxWordsMoved?: number;
+export interface LiveReadSlices {
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_SUGGESTION]: AppAgentSuggestions;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
@@ -860,8 +797,6 @@ export interface AppState {
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
   [LIVE_READ.TASK_PAGE]: AppSettledRuns;
-  [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
   [LIVE_READ.POOL_ROWS]: AppPoolRows;
   [LIVE_READ.POOL_THREAD]: AppPoolThreads;
@@ -895,7 +830,6 @@ export interface AppState {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: AppRepositoryPullRequestHeld<RepositoryPullRequestViewedAnswerView>;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: AppRepositoryPullRequestHeld<RepositoryChangesAnswerView>;
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: AppRepositoryPullRequestHeld<RepositoryReviewOptionsAnswerView>;
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresences;
   [LIVE_READ.HOSTS]: AppHosts;
   [LIVE_READ.MACHINES]: AppMachines;
@@ -920,11 +854,24 @@ export interface AppState {
   [LIVE_READ.AUTOMATION_RUNS]: AppHeldById<readonly AppAutomationRun[]>;
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
-  [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
-  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThreads;
-  [LIVE_READ.MANAGER_CHAT_PINS]: AppHeldById<AppManagerChatPins>;
-  [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
+}
+
+export interface AppState extends LiveReadSlices {
+  readonly version: number;
+  run: AppRunFacts;
+  settings?: AppSettings;
+  account: AccountSnapshot;
+  access: AppAccessSlice;
+  update: UpdateSnapshot;
+  audio: AppAudioSlice;
+  tasks: TasksView;
+  agents: AppAgentsSlice;
+  inbox: AppInboxSlice;
+  inboxStarts?: AppInboxStarts;
+  messageSends?: AppMessageSends;
+  syncApplied: readonly SyncSwitch[];
+  inboxWordsMoved?: number;
   machineCommands: AppMachineCommandsSlice;
   notifications: AppNotificationsSlice;
   network: AppNetworkSlice;
@@ -940,6 +887,8 @@ export interface AppWindowFacts {
 }
 
 export type AppStateSnapshot = AppState & { window: AppWindowFacts };
+
+export type StagedAppState = AppStateSnapshot & LiveReadSlices;
 
 const appStateSnapshotSchema = Schema.Struct({
   version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -957,7 +906,7 @@ export function isAppStateSnapshot(value: UnparsedWireValue): boolean {
 
 type AppStateEntry = Exclude<keyof AppStateSnapshot, "version">;
 
-export const READ_KEYS = {
+const READ_KEYS = {
   ONE: "one",
   TWO: "two",
   THREE: "three",
@@ -965,7 +914,7 @@ export const READ_KEYS = {
   PARTS: "parts",
 } as const;
 
-export const READ_KEY_DEPTH = {
+const READ_KEY_DEPTH = {
   [READ_KEYS.ONE]: 1,
   [READ_KEYS.TWO]: 2,
   [READ_KEYS.THREE]: 3,
@@ -997,8 +946,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.TASK_PAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.POOL_ROWS]: {
     keys: READ_KEYS.THREE,
@@ -1062,32 +1009,12 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.DESCRIPTION_COMMENTS]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof DescriptionCommentThread,
   },
   [LIVE_READ.HISTORY]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.MANAGER_CHAT]: {
-    keys: READ_KEYS.ONE,
-    on: KEYS_ON.SLICE,
-    rowId: "id" satisfies keyof ManagerChatLiveMessage,
-    rowsAt: "messages" satisfies keyof AppManagerChat,
-  },
-  [LIVE_READ.MANAGER_CHAT_THREAD]: {
-    keys: READ_KEYS.TWO,
-    on: KEYS_ON.SLICE,
-    rowId: "id" satisfies keyof ManagerChatLiveMessage,
-    rowsAt: "messages" satisfies keyof AppManagerChatThread,
-  },
-  [LIVE_READ.MANAGER_CHAT_PINS]: {
-    keys: READ_KEYS.ONE,
-    on: KEYS_ON.SLICE,
-    rowId: "rootId" satisfies keyof ManagerThreadView,
-    rowsAt: "threads" satisfies keyof AppManagerChatPins,
-  },
-  [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.DEVICE_PRESENCE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.HOSTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
@@ -1579,24 +1506,6 @@ export interface TaskListDelivery {
   readonly version: number;
   readonly whole?: TaskListParts;
   readonly moved?: readonly TaskListPartMoved[];
-  readonly more?: true;
-  readonly answered?: number;
-}
-
-export const taskListRowsWantedSchema = Schema.Struct({
-  agentIds: Schema.Array(Schema.String),
-  agentsOfTasks: Schema.Array(Schema.String),
-});
-
-export type TaskListRowsWanted = typeof taskListRowsWantedSchema.Type;
-
-export interface TaskListPagesHeard {
-  readonly more: boolean;
-  readonly answered: number;
-}
-
-export interface TaskListPaged extends TaskListPagesHeard {
-  readonly parts: TaskListParts;
 }
 
 export function taskListDelivery(
@@ -1617,28 +1526,8 @@ export function taskListDelivery(
   return moved.length === 0 ? undefined : { version, moved };
 }
 
-export function pagedTaskListDelivery(
-  sent: TaskListPaged | undefined,
-  next: TaskListPaged,
-  version: number,
-): TaskListDelivery | undefined {
-  const rows = taskListDelivery(sent?.parts, next.parts, version);
-  const unmoved = sent?.more === next.more && sent.answered === next.answered;
-
-  if (rows === undefined && unmoved) return undefined;
-
-  return {
-    ...rows,
-    version,
-    ...(next.more ? { more: true } : undefined),
-    ...(next.answered === 0 ? undefined : { answered: next.answered }),
-  };
-}
-
 export type AppStateRead = AppStateSnapshot & {
   readonly taskList?: TaskListParts;
-  readonly taskListMore?: true;
-  readonly taskListAnswered?: number;
 };
 
 export const NO_LIVE_READS = {
@@ -1650,8 +1539,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,
   [LIVE_READ.PERSON_PAGE]: NO_KEYS_HELD,
   [LIVE_READ.TASK_PAGE]: NO_KEYS_HELD,
-  [LIVE_READ.WORKSPACE_BILLING]: NO_KEYS_HELD,
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: NO_KEYS_HELD,
   [LIVE_READ.COMPUTER_USE_STATUS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
@@ -1684,7 +1571,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: NO_KEYS_HELD,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: NO_KEYS_HELD,
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: NO_KEYS_HELD,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: NO_KEYS_HELD,
   [LIVE_READ.DEVICE_PRESENCE]: NO_KEYS_HELD,
   [LIVE_READ.HOSTS]: NO_KEYS_HELD,
   [LIVE_READ.MACHINES]: NO_KEYS_HELD,
@@ -1709,21 +1595,14 @@ export const NO_LIVE_READS = {
   [LIVE_READ.AUTOMATION_RUNS]: NO_KEYS_HELD,
   [LIVE_READ.DESCRIPTION_COMMENTS]: NO_DESCRIPTION_COMMENTS,
   [LIVE_READ.HISTORY]: NO_KEYS_HELD,
-  [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
-  [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
-  [LIVE_READ.MANAGER_CHAT_PINS]: NO_KEYS_HELD,
-  [LIVE_READ.MANAGER_THREADS]: NO_KEYS_HELD,
   [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
-} as const satisfies Partial<AppState>;
+} as const satisfies Partial<LiveReadSlices>;
 
 export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
   return {
     ...state,
     [LIVE_READ.TRANSCRIPT]: NO_TRANSCRIPTS,
     [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
-    [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
-    [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
-    [LIVE_READ.MANAGER_CHAT_PINS]: NO_KEYS_HELD,
     [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
     [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
     [LIVE_READ.POOL_TURNS]: NO_KEYS_HELD,
@@ -1781,7 +1660,9 @@ export function isAppStateDelivery(value: UnparsedWireValue): boolean {
   return Result.isSuccess(readAppStateDelivery(value));
 }
 
-export function sharesUsageData(state: Pick<AppState, "settings">): boolean | undefined {
+export function sharesUsageData(state: {
+  readonly settings?: AppSettings | undefined;
+}): boolean | undefined {
   return state.settings === undefined ? undefined : state.settings.stored.usageData === true;
 }
 
@@ -1789,12 +1670,11 @@ export function sessionReplayBootstrap(
   state: Pick<AppState, "run" | "sessionReplay">,
   usageData: boolean | undefined,
 ): SessionReplayBootstrap {
+  const flags = state.sessionReplay.permitted && !state.sessionReplay.halted;
+
   return {
-    permitted:
-      state.run.packaged &&
-      usageData === true &&
-      state.sessionReplay.permitted &&
-      !state.sessionReplay.halted,
+    permitted: state.run.packaged && flags && usageData === true,
+    flags,
     appVersion: state.run.appVersion,
     packaged: state.run.packaged,
     ...(state.sessionReplay.accountId ? { accountId: state.sessionReplay.accountId } : undefined),

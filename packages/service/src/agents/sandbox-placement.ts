@@ -7,7 +7,6 @@ import {
   sessionSandboxProviderOf,
 } from "@repo/database/models/agent-sandbox-placement";
 import { sessionAgentOf, sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { readWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import {
   SANDBOX_PLACEMENT,
@@ -18,8 +17,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { EXPERIMENT } from "@repo/settings";
-import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import type { SandboxProviderKey } from "@repo/wire";
 import { Effect, Option } from "effect";
 
 const PLACEMENT = {
@@ -45,22 +43,11 @@ function cloudPlaceable(
     : undefined;
 }
 
-const experimentProvider = (registry: SandboxRegistryService, organizationId: string) =>
-  Effect.map(storeRead(workspaceExperimentOn(organizationId, EXPERIMENT.SANDBOX_INSTABOX)), (on) =>
-    on ? cloudPlaceable(registry, SANDBOX_PROVIDER.INSTABOX) : undefined,
-  );
-
 const cloudDefault = (registry: SandboxRegistryService, organizationId: string) =>
-  Effect.flatMap(storeRead(readWorkspaceSandboxProvider(organizationId)), (chosen) => {
-    const placeable = cloudPlaceable(registry, chosen);
-
-    return placeable === undefined
-      ? Effect.map(
-          experimentProvider(registry, organizationId),
-          (trying) => trying ?? registry.deploymentDefault,
-        )
-      : Effect.succeed(placeable);
-  });
+  Effect.map(
+    storeRead(readWorkspaceSandboxProvider(organizationId)),
+    (chosen) => cloudPlaceable(registry, chosen) ?? registry.deploymentDefault,
+  );
 
 const placed = (agentId: string, unplaced: SandboxProviderKey) =>
   Effect.flatMap(storeRead(placedCloudAgentSandboxProvider(agentId, unplaced)), (provider) =>
@@ -84,15 +71,16 @@ const cloudPlacement = (site: AgentSandboxSite, provider: SandboxProviderKey) =>
     organizationId: site.organizationId,
   }) satisfies SandboxPlacement;
 
+const siteFound = (site: Option.Option<AgentSandboxSite>) =>
+  Option.isNone(site)
+    ? Effect.fail(unavailable(PLACEMENT.UNREAD, false))
+    : Effect.succeed(site.value);
+
 const placementSite = (agentId: string) =>
-  Effect.flatMap(storeRead(agentSandboxSiteOf(agentId)), (site) =>
-    Option.isNone(site)
-      ? Effect.fail(unavailable(PLACEMENT.UNREAD, false))
-      : Effect.succeed(site.value),
-  );
+  Effect.flatMap(storeRead(agentSandboxSiteOf(agentId)), siteFound);
 
 const devicePlacement = ({ provider, userId, place }: AgentSandboxSite) =>
-  provider === null || place.kind !== AGENT_PLACE.DEVICE
+  provider === null || userId === null || place.kind !== AGENT_PLACE.DEVICE
     ? Effect.fail(unavailable(PLACEMENT.ON_DEVICE, false))
     : Effect.succeed({
         kind: SANDBOX_PLACEMENT.DEVICE,
@@ -101,17 +89,18 @@ const devicePlacement = ({ provider, userId, place }: AgentSandboxSite) =>
         deviceId: place.deviceId,
       } satisfies SandboxPlacement);
 
+const sitePlacement = Effect.fnUntraced(function* (site: AgentSandboxSite) {
+  const registry = yield* SandboxRegistry;
+
+  if (site.place.kind !== AGENT_PLACE.CLOUD) return yield* devicePlacement(site);
+
+  return cloudPlacement(site, site.provider ?? (yield* unplacedProvider(registry, site)));
+});
+
 export const agentSandboxPlacement = (
   agentId: string,
 ): Effect.Effect<SandboxPlacement, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
-  Effect.gen(function* () {
-    const registry = yield* SandboxRegistry;
-    const site = yield* placementSite(agentId);
-
-    if (site.place.kind !== AGENT_PLACE.CLOUD) return yield* devicePlacement(site);
-
-    return cloudPlacement(site, site.provider ?? (yield* unplacedProvider(registry, site)));
-  });
+  Effect.flatMap(placementSite(agentId), sitePlacement);
 
 export const agentSandboxPlaced = (
   agentId: string,
@@ -182,6 +171,21 @@ export const onAgentSandbox = <A, E, R>(
   E | SandboxUnavailable,
   Exclude<R, Sandbox> | DatabaseServices | SandboxRegistry
 > => Effect.flatMap(agentPlacedSandbox(agentId), (api) => Effect.provideService(use, Sandbox, api));
+
+export const onSiteSandbox = <A, E, R>(
+  site: Option.Option<AgentSandboxSite>,
+  use: Effect.Effect<A, E, R>,
+): Effect.Effect<
+  A,
+  E | SandboxUnavailable,
+  Exclude<R, Sandbox> | DatabaseServices | SandboxRegistry
+> =>
+  Effect.gen(function* () {
+    const placement = yield* Effect.flatMap(siteFound(site), sitePlacement);
+    const api = yield* (yield* SandboxRegistry).open(placement);
+
+    return yield* Effect.provideService(use, Sandbox, api);
+  });
 
 export const onSessionSandbox = <A, E, R>(
   sessionId: string,

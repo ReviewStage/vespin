@@ -8,7 +8,6 @@ import {
   groupViolationsByRule,
   HOOK_DEP_RULE_IDS,
   HOOK_DEP_RULES,
-  HOOK_DEPS_DIRS,
   HOOK_DEPS_SOURCE,
   type HookDepRule,
   type HookDepViolation,
@@ -17,12 +16,12 @@ import {
   runHookDepsOxlint,
   shrunkHookDepBaselines,
 } from "./shared/hook-deps-guard.ts";
-import { PLUGIN_DIRECTORY, REPOSITORY_ROOT } from "./shared/repository-path.ts";
+import { PLUGIN_DIRECTORY, REPOSITORY_ROOT, UI_SURFACE_ROOTS } from "./shared/repository-path.ts";
 
 const SHRINK_FLAG = "--shrink";
 
 function watchedSourceFiles(): readonly string[] {
-  return gitFiles(REPOSITORY_ROOT, [...UNTRACKED_TOO, "--", ...HOOK_DEPS_DIRS]).filter((file) =>
+  return gitFiles(REPOSITORY_ROOT, [...UNTRACKED_TOO, "--", ...UI_SURFACE_ROOTS]).filter((file) =>
     HOOK_DEPS_SOURCE.test(file),
   );
 }

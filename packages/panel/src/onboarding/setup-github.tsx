@@ -15,6 +15,7 @@ import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-reposito
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { andList, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import {
   ALIGN,
   ANNOUNCE,
@@ -80,7 +81,7 @@ const WORDS = {
   OPEN_AGAIN: "Open GitHub again",
 } as const;
 
-function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
+export function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
   return githubHeldElsewhere(useAppStateSlice(selectWorkspaces) ?? [], workspaceId);
 }
 
@@ -139,11 +140,7 @@ function HeldElsewhereNotice({
   );
 }
 
-export function HeldElsewhereNotices({
-  workspaceId,
-}: {
-  workspaceId: string;
-}): React.JSX.Element | null {
+function HeldElsewhereNotices({ workspaceId }: { workspaceId: string }): React.JSX.Element | null {
   const held = useHeldElsewhere(workspaceId);
 
   if (held.length === 0) return null;
@@ -223,7 +220,7 @@ function GitHubMoveCard({
           </Button>
         </Inline>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          Repositories and webhooks move to <ReplayPrivate>{destination}</ReplayPrivate>.
+          Repositories move to <ReplayPrivate>{destination}</ReplayPrivate>.
         </Text>
       </Stack>
     </Card>
@@ -535,19 +532,19 @@ export function GitHubSetup({
         ? GITHUB_ACCESS.TOKEN
         : undefined;
 
-  const known = listing.data !== undefined && tokens.read === TOKEN_REPOSITORIES_READ.READY;
+  const known = standingHolds(listing.standing) && tokens.read === TOKEN_REPOSITORIES_READ.READY;
 
   useEffect(() => {
     onReached({ access, known, save: changed ? () => saveNow.current() : undefined });
   }, [access, known, changed, onReached]);
-  const installed = listing.data?.installed === true && app.rows.length > 0;
+  const installed = heldValue(listing)?.installed === true && app.rows.length > 0;
   const held = useHeldToken();
   const onTokenAlone = !installed && (held === true || token.checked.length > 0);
   const opening = onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP;
 
   const read =
     held !== undefined &&
-    (listing.data !== undefined || listing.isError) &&
+    listing.standing !== HELD_STANDING.NEVER &&
     tokens.read !== TOKEN_REPOSITORIES_READ.READING;
 
   useEffect(() => {

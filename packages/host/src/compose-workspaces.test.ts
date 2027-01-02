@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import {
+  GITHUB_ACCESS,
+  type GitHubRepositoriesAnswer,
+  type GitHubRepository,
+} from "@repo/features/github-repositories-wire";
 import {
   LIVE_POLL_URL,
   LIVE_READ,
@@ -17,12 +21,11 @@ import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
 import type {
   AppPersonMachines,
   AppPersonPages,
-  AppWorkspaceBilling,
-  AppWorkspaceBillingUsage,
   AppWorkspaceMembers,
   AppWorkspaceVariable,
 } from "./app-state.js";
@@ -111,101 +114,6 @@ it.effect("a refused workspace create carries its trace", () =>
 
     expect(refused).toMatchObject({ cause: service.editCause });
   }),
-);
-
-it.effect(
-  "a workspace's billing is kept by the account that read it, drawn at once on its next launch, and never for another account",
-  () =>
-    Effect.gen(function* () {
-      const store = memoryKept();
-      const service = fakeService([]);
-      service.memberships = [PERSONAL, ACME];
-
-      const status: BillingStatusAnswer = {
-        live: true,
-        setUp: true,
-        blocked: false,
-        usage: [],
-        includedMicroUsd: 20_000_000,
-        owedMicroUsd: 1_500_000,
-      };
-
-      const launch = (reader: string, answers: boolean) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            service.billing = answers ? status : undefined;
-
-            const { workspaces, pushed, settled } = yield* subject(service, {
-              held: store,
-              accountId: () => reader,
-            });
-
-            yield* workspaces.acts.WORKSPACE_BILLING_FOLLOW.hold({ workspaceId: ACME.id });
-            yield* settled;
-            const told = pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_BILLING).at(-1);
-            // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
-            const billing = told?.[1] as AppWorkspaceBilling | undefined;
-            yield* TestClock.adjust(Duration.seconds(10));
-            yield* settled;
-
-            return billing?.[ACME.id];
-          }),
-        );
-
-      assert.deepEqual(yield* launch(DANA.userId, true), { rows: status });
-      assert.deepEqual(yield* launch(DANA.userId, false), { rows: status, kept: true });
-      const another = yield* launch(ALAN.userId, false);
-      assert.equal(another?.rows, undefined, "another account draws none of Dana's");
-    }),
-);
-
-it.effect(
-  "a workspace's usage this month is kept as the reader may see it now, so one no longer its admin draws their own days alone",
-  () =>
-    Effect.gen(function* () {
-      const store = memoryKept();
-      const service = fakeService([]);
-      service.memberships = [PERSONAL, ACME];
-      const danaDay = { day: "2026-12-01", userId: DANA.userId, amountMicroUsd: 2_000_000 };
-
-      const usage: BillingDailyUsageAnswer = {
-        live: true,
-        month: "2026-12",
-        months: ["2026-12"],
-        generatedAt: 0,
-        days: [danaDay, { day: "2026-12-02", userId: ALAN.userId, amountMicroUsd: 5_000_000 }],
-      };
-
-      const launch = Effect.scoped(
-        Effect.gen(function* () {
-          const { call, workspaces, pushed, settled } = yield* subject(service, {
-            held: store,
-            accountId: () => DANA.userId,
-          });
-
-          yield* call("TASKS_REFRESH", undefined);
-          yield* settled;
-          yield* workspaces.acts.WORKSPACE_BILLING_USAGE_FOLLOW.hold({ workspaceId: ACME.id });
-          yield* settled;
-
-          const told = pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_BILLING_USAGE).at(-1);
-
-          // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
-          const held = told?.[1] as AppWorkspaceBillingUsage | undefined;
-          yield* TestClock.adjust(Duration.seconds(10));
-          yield* settled;
-
-          return held?.[ACME.id];
-        }),
-      );
-
-      service.billingUsage = usage;
-      assert.deepEqual(yield* launch, { rows: usage });
-
-      service.billingUsage = undefined;
-      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
-      assert.deepEqual(yield* launch, { rows: { ...usage, days: [danaDay] }, kept: true });
-    }),
 );
 
 it.effect(
@@ -301,6 +209,9 @@ it.effect(
       const shown = (): WireValue | undefined =>
         pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_SANDBOX_SETUP).at(-1)?.[1];
 
+      const live = () =>
+        workspaces.acts.WORKSPACE_SANDBOX_SETUP_FOLLOW.live?.({ workspaceId: ACME.id });
+
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
       yield* workspaces.acts.WORKSPACE_SANDBOX_SETUP_FOLLOW.hold({ workspaceId: ACME.id });
@@ -319,12 +230,14 @@ it.effect(
       assert.deepEqual(shown(), {
         [ACME.id]: { rows: { ...before, install: { script: "echo after", updatedAt: 0 } } },
       });
+      assert.deepEqual({ [ACME.id]: live()?.read }, shown());
       yield* Deferred.succeed(answered, undefined);
 
       assert.deepEqual(yield* Fiber.join(saving), {
         refused: WORKSPACE_NOT_PERMITTED_REFUSAL,
       });
       assert.deepEqual(shown(), { [ACME.id]: { rows: before } });
+      assert.deepEqual({ [ACME.id]: live()?.read }, shown());
     }),
 );
 
@@ -358,8 +271,6 @@ it.effect(
 
       const pool = yield* entityPool({
         mintKey: () => "key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
         store: {
           rows: {
             answered: () => Effect.void,
@@ -734,6 +645,41 @@ it.effect(
     }),
 );
 
+it.effect(
+  "Discord leaves a workspace's integrations once the service stops naming it, with no row moved",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+      const configured = { linearConfigured: true, sentryConfigured: true, slackConfigured: true };
+      service.integrationsConfigured = { ...configured, discordConnected: true };
+      service.live.integrations.set({
+        linearOrganizations: [],
+        sentryInstallations: [],
+        slackInstallation: [],
+      });
+      const { workspaces, pushed, settled } = yield* subject(service);
+
+      const shown = () =>
+        pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_INTEGRATIONS).at(-1)?.[1];
+
+      const rows = {
+        linear: { configured: true, organizations: [] },
+        sentry: { configured: true, installations: [] },
+        slack: { configured: true },
+      };
+
+      yield* workspaces.acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      expect(shown()).toEqual({ [ACME.id]: { rows: { ...rows, discordConnected: true } } });
+
+      service.integrationsConfigured = configured;
+      service.live.integrations.move();
+      yield* nextPoll(settled);
+      expect(shown()).toEqual({ [ACME.id]: { rows } });
+    }),
+);
+
 it.effect("a workspace integrations read ends when the service refuses with not permitted", () =>
   Effect.gen(function* () {
     const service = fakeService([]);
@@ -751,4 +697,68 @@ it.effect("a workspace integrations read ends when the service refuses with not 
       pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_INTEGRATIONS).at(-1)?.[1],
     ).toEqual({ [ACME.id]: { failed: true } });
   }),
+);
+
+it.effect(
+  "a repository unchecked for the App streams from its workspace's list at once, and comes back where refused",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+
+      const relay: GitHubRepository = {
+        owner: "acme",
+        name: "relay",
+        fullName: "acme/relay",
+        defaultBranch: "main",
+        private: true,
+        updatedAt: 1,
+        access: GITHUB_ACCESS.APP,
+        checked: true,
+      };
+
+      const listing: GitHubRepositoriesAnswer = {
+        installed: true,
+        installationUrl: "https://github.com/apps/vespin-agent",
+        repositories: [relay],
+        unchecked: [],
+      };
+
+      const answered = yield* Deferred.make<void>();
+      vi.spyOn(service, "repositories").mockReturnValue(
+        Effect.succeed({ ok: true, answer: listing }),
+      );
+      vi.spyOn(service.workspaces, "setAppRepositories").mockReturnValue(
+        Effect.as(Deferred.await(answered), {
+          ok: false,
+          failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+        }),
+      );
+      const { call, tasks, act, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* settled;
+
+      const live = tasks.acts.TASKS_REPOSITORIES_FOLLOW.live?.({ workspaceId: ACME.id });
+      assert.ok(live);
+      const streamed: unknown[] = [];
+      live.subscribe(() => streamed.push(live.read));
+      yield* tasks.acts.TASKS_REPOSITORIES_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+
+      const saving = yield* Effect.forkChild(
+        act("WORKSPACE_APP_REPOSITORIES_SET", {
+          workspaceId: ACME.id,
+          checked: false,
+          repositories: [relay.fullName],
+        }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(saving);
+      yield* settled;
+
+      const unchecked = { ...listing, repositories: [], unchecked: [{ ...relay, checked: false }] };
+      assert.deepEqual(streamed, [{ rows: listing }, { rows: unchecked }, { rows: listing }]);
+    }),
 );

@@ -14,15 +14,19 @@ import {
   MARK_PROVIDER,
   type MarkProvider,
   MoreButton,
+  OneLine,
   PlusIcon,
   PROVIDER_MARK_SIZE,
   ProviderMark,
-  RepositoryLines,
   SETTINGS_ROW_ALIGN,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_DENSITY,
   SETTINGS_ROW_INDENT,
+  SETTINGS_ROW_REACH,
   SETTINGS_ROW_STATE,
+  SETTINGS_ROWS_LOOK,
+  Select,
+  SettingsActionRow,
   SettingsAttentionMark,
   SettingsConnectedMark,
   SettingsFacts,
@@ -35,6 +39,7 @@ import {
   SettingsRowMark,
   SettingsRowStateLine,
   SettingsRowsFold,
+  SettingsRowsLookProvider,
   SettingsRowValue,
   SettingsSection,
   Shortcut,
@@ -258,7 +263,7 @@ function StateRows(): React.JSX.Element {
         label={NOTE}
         description="Saved 2 days ago by Ada Lovelace"
         align={SETTINGS_ROW_ALIGN.FIRST_LINE}
-        controls={SETTINGS_ROW_CONTROLS.BESIDE}
+        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
         end={() => <MoreButton thing="Memory" />}
       >
         {() => <SettingsRowValue>12 recalls</SettingsRowValue>}
@@ -394,6 +399,16 @@ function ListRows(): React.JSX.Element {
   );
 }
 
+function Names({ names }: { names: readonly string[] }): React.JSX.Element {
+  return (
+    <Stack gap={GAP.TIGHT}>
+      {names.map((name) => (
+        <OneLine key={name}>{name}</OneLine>
+      ))}
+    </Stack>
+  );
+}
+
 function FoldRows(): React.JSX.Element {
   return (
     <SettingsSection>
@@ -408,17 +423,12 @@ function FoldRows(): React.JSX.Element {
         foldLabel="ada-lovelace's repositories"
         defaultOpen
       >
-        <RepositoryLines
-          label="ada-lovelace's repositories"
-          repositories={[
-            { repository: "ada-lovelace/dotfiles" },
-            { repository: "ada-lovelace/ada-lovelace.github.io" },
-            {
-              repository:
-                "ada-lovelace/notes-on-the-analytical-engine-and-the-sketch-of-its-operation",
-            },
+        <Names
+          names={[
+            "dotfiles",
+            "ada-lovelace.github.io",
+            "notes-on-the-analytical-engine-and-the-sketch-of-its-operation",
           ]}
-          pictures={undefined}
         />
       </SettingsFoldRow>
       <SettingsFoldRow
@@ -428,13 +438,7 @@ function FoldRows(): React.JSX.Element {
         leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
         foldLabel="analytical-engine's repositories"
       >
-        <RepositoryLines
-          label="analytical-engine's repositories"
-          repositories={Array.from({ length: 24 }, (_, at) => ({
-            repository: `analytical-engine/part-${at + 1}`,
-          }))}
-          pictures={undefined}
-        />
+        <Names names={Array.from({ length: 24 }, (_, at) => `part-${at + 1}`)} />
       </SettingsFoldRow>
       <SettingsFoldRow
         indent={SETTINGS_ROW_INDENT.MARK}
@@ -445,14 +449,7 @@ function FoldRows(): React.JSX.Element {
         defaultOpen
         actions={() => <MoreButton thing="byron" />}
       >
-        <RepositoryLines
-          label="byron's repositories"
-          repositories={[
-            { repository: "byron/poems", token: true },
-            { repository: "byron/letters", token: true },
-          ]}
-          pictures={undefined}
-        />
+        <Names names={["poems", "letters"]} />
       </SettingsFoldRow>
     </SettingsSection>
   );
@@ -493,15 +490,7 @@ function RowsFoldRows(): React.JSX.Element {
             leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
             foldLabel="analytical-engine's repositories"
           >
-            <RepositoryLines
-              label="analytical-engine's repositories"
-              repositories={[
-                { repository: "analytical-engine/mill" },
-                { repository: "analytical-engine/store" },
-                { repository: "analytical-engine/cards" },
-              ]}
-              pictures={undefined}
-            />
+            <Names names={["mill", "store", "cards"]} />
           </SettingsFoldRow>
         }
       />
@@ -577,21 +566,8 @@ function LinkRows(): React.JSX.Element {
           label="Linear"
           adornment={<AccountWords>Acme</AccountWords>}
           leading={<Mark provider={MARK_PROVIDER.LINEAR} />}
-          description={
-            <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
-              Sign-in expired
-            </SettingsRowStateLine>
-          }
+          warning="Sign-in expired"
           onOpen={() => setOpened("Opened Linear")}
-          control={(control) => (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              aria-describedby={control["aria-describedby"]}
-              onClick={() => setOpened("Reconnecting Linear")}
-            >
-              Reconnect
-            </Button>
-          )}
         />
         <SettingsLinkRow
           label="Notion"
@@ -604,6 +580,47 @@ function LinkRows(): React.JSX.Element {
         {opened}
       </Text>
     </Stack>
+  );
+}
+
+function PhoneRows(): React.JSX.Element {
+  const [effort, setEffort] = useState("high");
+
+  return (
+    <SettingsRowsLookProvider value={SETTINGS_ROWS_LOOK.PHONE}>
+      <SettingsSection title="Preferences">
+        <SettingsRow label="Effort" reach={SETTINGS_ROW_REACH.VALUE}>
+          {() => (
+            <Select
+              aria-label="Effort"
+              className="w-auto max-w-full"
+              value={effort}
+              options={[
+                { value: "medium", label: "Medium" },
+                { value: "high", label: "High" },
+              ]}
+              onChange={setEffort}
+            />
+          )}
+        </SettingsRow>
+        <SettingsRow
+          label="Ada Lovelace"
+          description="ada@example.com"
+          reach={SETTINGS_ROW_REACH.MENU}
+          end={() => <MoreButton thing="Ada Lovelace" />}
+        >
+          {() => <SettingsRowValue>Owner</SettingsRowValue>}
+        </SettingsRow>
+        <SettingsActionRow label="URL" value="example.com/acme" />
+        <SettingsActionRow label="What's new" external />
+        <SettingsActionRow label="Leave workspace" tone={TEXT_TONE.DANGER} />
+        <SettingsActionRow
+          label="Leave workspace"
+          description="Transfer ownership before leaving."
+          disabled
+        />
+      </SettingsSection>
+    </SettingsRowsLookProvider>
   );
 }
 
@@ -658,6 +675,11 @@ function SettingsRows(): React.JSX.Element {
       <CatalogSection id="settings-row-link-narrow" title="Opening a page narrower than 380px">
         <div className="catalog-settings catalog-settings-narrow">
           <LinkRows />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="settings-row-phone" title="On a phone, pressed anywhere">
+        <div className="catalog-settings catalog-settings-narrow">
+          <PhoneRows />
         </div>
       </CatalogSection>
       <CatalogSection id="settings-row-state" title="State, mark, and value">

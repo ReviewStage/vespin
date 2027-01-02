@@ -2,7 +2,7 @@ import { type LinkDestination, taskLinkStep } from "@repo/features/link-grammar"
 import type { ManagerView } from "@repo/features/manager-overview-model";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { type StripTab, sameTab } from "@repo/ui/tab-strip-model";
-import { isOverviewTab } from "../tasks/task-tab-model.js";
+import { isOverviewTab, type PushedPullRequestView } from "../tasks/task-tab-model.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 
@@ -11,6 +11,8 @@ export type SideStep = SidePanelTab | null | undefined;
 export interface PanelStep {
   readonly open: boolean;
   readonly tab: SidePanelTab | undefined;
+  readonly pushed?: PushedPullRequestView | undefined;
+  readonly file?: string | undefined;
 }
 
 export interface ThreadsStep {
@@ -62,8 +64,22 @@ export function openPanelTab(panel: PanelStep | undefined): SidePanelTab | undef
   return panel?.open === true ? panel.tab : undefined;
 }
 
-function subStepOf(shown: StepShown): boolean | undefined {
-  return shown.panel?.open;
+const FILE_STEP = "file";
+
+function subStepOf(
+  shown: StepShown,
+): boolean | PushedPullRequestView | typeof FILE_STEP | undefined {
+  const { panel } = shown;
+
+  if (panel?.open !== true) return panel?.open;
+
+  return panel.file === undefined ? (panel.pushed ?? true) : FILE_STEP;
+}
+
+function sameFile(one: StepShown, other: StepShown): boolean {
+  return (
+    one.panel === undefined || other.panel === undefined || one.panel.file === other.panel.file
+  );
 }
 
 function sameOrUnknownTab(one: StripTab | undefined, other: StripTab | undefined): boolean {
@@ -141,7 +157,7 @@ function opensWithin(standing: StepShown, next: StepShown): boolean {
   return next.threads?.itemId !== undefined && !sameThreadsOrNone(standing.threads, next.threads);
 }
 
-export function sameSubStep(one: StepShown, other: StepShown): boolean {
+function sameSubStep(one: StepShown, other: StepShown): boolean {
   const mine = subStepOf(one);
   const theirs = subStepOf(other);
 
@@ -151,6 +167,7 @@ export function sameSubStep(one: StepShown, other: StepShown): boolean {
 export function sameStepShown(one: StepShown, other: StepShown): boolean {
   return (
     sameSubStep(one, other) &&
+    sameFile(one, other) &&
     sameChosen(one, other) &&
     sameThreads(one, other) &&
     sameShownSide(one, other) &&
@@ -159,7 +176,7 @@ export function sameStepShown(one: StepShown, other: StepShown): boolean {
 }
 
 export function stoodAlike(one: StepShown, other: StepShown): boolean {
-  if (subStepOf(one) !== subStepOf(other)) return false;
+  if (subStepOf(one) !== subStepOf(other) || !sameFile(one, other)) return false;
   const panelTab = sameTabOrNone(one.panel?.tab, other.panel?.tab);
 
   return (

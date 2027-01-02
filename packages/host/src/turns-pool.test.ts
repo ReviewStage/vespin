@@ -12,9 +12,10 @@ import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { OWN_TRANSCRIPT } from "./app-state.js";
+import { DEVICE_STORED } from "./device-stored.js";
+import { brokenBy, ROW_UNDECODED } from "./live-follow.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows, heldPoolTurns } from "./pool-rows-read.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 import { poolOn } from "./testing/pool-on-disk.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TranscriptKey } from "./transcript-follow.js";
@@ -53,7 +54,7 @@ function opened(file: string, read: ReturnType<typeof transcriptRead>) {
     const { pool, scope, close } = yield* poolOn(file);
 
     const kept = yield* Scope.provide(scope)(
-      turnsPool({ pool, on: () => true, seal: read.seal, before: read.before }),
+      turnsPool({ pool, seal: read.seal, before: read.before }),
     );
 
     const held = Effect.gen(function* () {
@@ -269,7 +270,7 @@ it.effect("a page whose rows the service could not read changes nothing kept", (
     read.serve(AGENT, rowsOf(1, 200));
     yield* kept.drawnUntil(AGENT, reaches("agent-a-200"));
 
-    assert.equal(yield* kept.turns.older(OWN), OLDER_PAGE.FAILED);
+    assert.deepEqual(yield* kept.turns.older(OWN), { unread: brokenBy(ROW_UNDECODED) });
     assert.deepEqual(yield* kept.held, ids(AGENT, 1, 200));
     yield* kept.close;
   }),
@@ -330,6 +331,34 @@ it.effect("older turns paged into a draw stay drawn as newer ones land", () =>
     yield* drawn.stop;
     yield* kept.close;
   }),
+);
+
+it.effect(
+  "an edit to a turn far above a drawn transcript's oldest is never paged from: older pages read every turn between, and say there is nothing older only once one brings no turn",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 300));
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      const drawn = yield* kept.drawing(AGENT);
+      yield* drawn.until(reaches("agent-a-300"));
+
+      read.edit(AGENT, 60);
+      read.serve(AGENT, rowsOf(1, 301));
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* drawn.until(reaches("agent-a-301")), ids(AGENT, 201, 301));
+
+      const answers: OlderPage[] = [];
+
+      while (answers.at(-1) !== OLDER_PAGE.DONE) answers.push(yield* kept.turns.older(OWN));
+
+      assert.equal(read.pages[0], "201");
+      assert.deepEqual(yield* drawn.until((rows) => rows.length === 301), ids(AGENT, 1, 301));
+      assert.equal(read.pages.length, new Set(read.pages).size);
+      assert.equal(read.pages.at(-1), "1");
+      yield* drawn.stop;
+      yield* kept.close;
+    }),
 );
 
 it.effect("an undrawn transcript at its cap answers that no older page would be kept", () =>
@@ -561,7 +590,7 @@ it.effect(
       const seeded = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
+        kept: { name: "turns", kind: DEVICE_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 
@@ -605,7 +634,7 @@ it.effect(
       const stray = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
+        kept: { name: "turns", kind: DEVICE_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 
@@ -937,7 +966,7 @@ function draftOf(agentId: string, draft: number) {
   };
 }
 
-it.effect("drafts of two transcripts landing in turn write nothing to the device", () =>
+it.effect("drafts of two transcripts landing in turn neither read nor write the device", () =>
   Effect.gen(function* () {
     const read = transcriptRead();
     const agents = [AGENT, "agent-b"];
@@ -980,14 +1009,14 @@ it.effect("drafts of two transcripts landing in turn write nothing to the device
       });
 
     for (const agentId of agents) yield* drawn(agentId, 0);
-    const writes: string[] = [];
+    const statements: string[] = [];
     const prepare = DatabaseSync.prototype.prepare;
 
     vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
       this: DatabaseSync,
       sql: string,
     ) {
-      if (!sql.trimStart().toLowerCase().startsWith("select")) writes.push(sql);
+      statements.push(sql);
 
       return prepare.call(this, sql);
     });
@@ -1001,7 +1030,109 @@ it.effect("drafts of two transcripts landing in turn write nothing to the device
     }
 
     vi.restoreAllMocks();
-    assert.deepEqual(writes, []);
+    assert.deepEqual(statements, []);
+    yield* kept.close;
+  }),
+);
+
+it.effect("older turns paged in while a reply streams stay drawn, and are kept as it settles", () =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.turn(AGENT, TURN_STATUS.RUNNING);
+    read.serve(AGENT, [...rowsOf(1, 150), grown(151)]);
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    const open = yield* kept.drawing(AGENT);
+    yield* open.until((rows) => rows.length === 100);
+
+    const release = read.holdPages();
+    const paging = yield* Effect.forkChild(olderUntilSettled(kept.turns.older));
+    yield* TestClock.adjust("1 second");
+    read.edit(AGENT, 151);
+    yield* TestClock.adjust("1 second");
+    yield* release;
+    assert.equal(yield* Fiber.join(paging), OLDER_PAGE.DONE);
+    assert.deepEqual(read.pages, ["52", "52", "2", "1"]);
+    yield* open.until((rows) => rows.length === 151);
+
+    read.edit(AGENT, 151);
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual(yield* kept.held, ids(AGENT, 1, 150));
+
+    read.serve(AGENT, [...rowsOf(1, 150), settledAt(151), windowRow(AGENT, 152)]);
+    read.edit(AGENT, 151);
+    read.turn(AGENT, TURN_STATUS.SETTLED);
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual(yield* open.until(reaches("agent-a-152")), ids(AGENT, 1, 152));
+    assert.deepEqual(yield* kept.held, ids(AGENT, 1, 152));
+    yield* open.stop;
+    yield* kept.close;
+  }),
+);
+
+it.effect.each([
+  {
+    lands: "a draft that lands within a frame of the last draws as the frame ends",
+    settles: false,
+  },
+  { lands: "a turn that settles within a frame of its last draft draws at once", settles: true },
+])("$lands", ({ settles }) =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.turn(AGENT, TURN_STATUS.RUNNING);
+    read.serve(AGENT, [draftOf(AGENT, 0)]);
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    let draws: readonly string[] = [];
+
+    const drawing = yield* Effect.forkChild(
+      kept.turns.drawn(
+        OWN,
+        (rows) => {
+          draws = [...draws, JSON.stringify(rows)];
+        },
+        200,
+      ),
+    );
+
+    const until = (done: Effect.Effect<boolean>) =>
+      Effect.gen(function* () {
+        while (!(yield* done)) yield* Effect.promise(() => new Promise(setImmediate));
+      });
+
+    const redrew = Effect.sync(() => draws.some((rows) => rows.includes("draft-1")));
+
+    const freshlyDrawn = Effect.gen(function* () {
+      const first = yield* Deferred.make<string>();
+
+      return yield* Effect.raceFirst(
+        Deferred.await(first),
+        Effect.andThen(
+          kept.turns.drawn(OWN, (rows) =>
+            Deferred.doneUnsafe(first, Effect.succeed(JSON.stringify(rows))),
+          ),
+          Effect.never,
+        ),
+      );
+    });
+
+    yield* until(Effect.sync(() => draws.some((rows) => rows.includes("draft-0"))));
+
+    if (settles) {
+      const settled = { turnStatus: TURN_STATUS.SETTLED, finishedAt: 1 };
+      read.serve(AGENT, [{ ...draftOf(AGENT, 1), ...settled }]);
+      read.edit(AGENT, 1);
+      read.turn(AGENT, TURN_STATUS.SETTLED);
+      yield* until(redrew);
+    } else {
+      read.serve(AGENT, [draftOf(AGENT, 1)]);
+      read.edit(AGENT, 1);
+      yield* until(Effect.map(freshlyDrawn, (rows) => rows.includes("draft-1")));
+      yield* TestClock.adjust("15 millis");
+      assert.equal(yield* redrew, false);
+      yield* TestClock.adjust("1 millis");
+      assert.equal(yield* redrew, true);
+    }
+
+    yield* Fiber.interrupt(drawing);
     yield* kept.close;
   }),
 );
@@ -1017,9 +1148,85 @@ it.effect("a turns part read back in another order keeps a growing row in memory
 
     read.serve(AGENT, [...rowsOf(1, 2), grown(3), grown(4)]);
     read.turn(AGENT, TURN_STATUS.RUNNING, TURN_STATUS.SETTLED);
+    yield* TestClock.adjust("1 second");
     yield* open.until(reaches("agent-a-4"));
     assert.deepEqual(yield* kept.held, ids(AGENT, 1, 2));
     yield* open.stop;
     yield* kept.close;
   }),
+);
+
+const REPLY = "0d3ff2a5-4a4b-4c54-9f5e-2f6f4a1f9b11";
+
+const said = (text: string, hidden = false) => ({ text, hidden });
+
+const shownOf = (...texts: readonly string[]) => texts.map((text) => ({ type: "text", text }));
+
+it.effect.each([
+  { service: "one that reads the held reply", reads: true },
+  { service: "one that ignores it", reads: false },
+])(
+  "a reply is kept whole as it grows, loses a part, and has a call hidden and shown again, over $service",
+  ({ reads }) =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const read = transcriptRead();
+
+      if (!reads) read.ignoreHeld();
+      read.serve(AGENT, [{ ...windowRow(AGENT, 1), id: REPLY }]);
+
+      const device = Effect.gen(function* () {
+        const { turns, close } = yield* opened(file, read);
+        let shown: readonly PooledTurn[] = [];
+
+        const drawing = yield* Effect.forkChild(
+          turns.drawn(
+            OWN,
+            (rows) => {
+              shown = rows;
+            },
+            200,
+          ),
+        );
+
+        const parts = Effect.gen(function* () {
+          yield* TestClock.adjust("2 seconds");
+
+          while (shown.length === 0) yield* Effect.promise(() => new Promise(setImmediate));
+
+          return shown.flatMap(({ parts }) => parts);
+        });
+
+        return { parts, close: Effect.andThen(Fiber.interrupt(drawing), close) };
+      });
+
+      const [a, b, c, d] = [said("One."), said("Two."), said("Three."), said("Four.")];
+      read.say(AGENT, REPLY, [a, b, c]);
+      const first = yield* device;
+      assert.deepEqual(yield* first.parts, shownOf("One.", "Two.", "Three."));
+
+      const steps = [
+        { parts: [a, b, c, d], sent: ["Four."] },
+        { parts: [a, said("Changed."), c, d], sent: ["Changed."] },
+        { parts: [a, said("Gone.", true), c, d], sent: ["Three.", "Four."] },
+        { parts: [a, b, c, d], sent: ["One.", "Two.", "Three.", "Four."] },
+        { parts: [a, b, c], sent: [] },
+        { parts: [a, b, c, said("Last.")], sent: ["Last."] },
+      ];
+
+      for (const { parts, sent } of steps) {
+        const texts = parts.flatMap(({ text, hidden }) => (hidden ? [] : [text]));
+        read.say(AGENT, REPLY, parts);
+        assert.deepEqual(yield* first.parts, shownOf(...texts));
+        assert.deepEqual(read.sent.at(-1), reads ? sent : texts);
+      }
+
+      yield* first.close;
+      const missed = [a, b, said("While away."), said("Last.")];
+      read.say(AGENT, REPLY, missed);
+      const relaunched = yield* device;
+      assert.deepEqual(yield* relaunched.parts, shownOf("One.", "Two.", "While away.", "Last."));
+      assert.equal(read.sent.at(-1)?.length, 4);
+      yield* relaunched.close;
+    }),
 );

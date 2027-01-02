@@ -1,4 +1,6 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
+import { PICTURE_MEDIA, pictureFailureOf } from "@repo/features/picture-failure";
+import { PLAYBACK_KIND } from "@repo/features/playback-health";
 import {
   activeStepIndex,
   groupRecordingMarks,
@@ -8,7 +10,7 @@ import type { RecordingMark } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { useEvent } from "expo";
+import { useEvent, useEventListener } from "expo";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayer, type VideoSource, VideoView } from "expo-video";
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
@@ -31,9 +33,11 @@ import { NativeText as Text } from "./native-text.js";
 import {
   type PictureRef,
   type PictureSource,
+  pictureUri,
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
+import { usePlaybackHealth } from "./playback-health.js";
 import { Press } from "./press.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
@@ -127,6 +131,12 @@ function playerSource(source: PictureSource | null | undefined): VideoSource {
   return { uri: source.uri, headers: { ...source.headers }, useCaching: true };
 }
 
+export function standsAlone(
+  marks: readonly RecordingMark[] | undefined,
+): marks is readonly RecordingMark[] {
+  return marks !== undefined && marks.length > 0;
+}
+
 function useViewedVideo(source: PictureSource | null | undefined): ViewedSource | undefined {
   const uri = source == null ? undefined : Predicate.isString(source) ? source : source.uri;
   const headers = source == null || Predicate.isString(source) ? undefined : source.headers;
@@ -149,6 +159,15 @@ function useRefusedOnce(source: PictureSource | null | undefined, failed: boolea
   }, [address, events, failed]);
 }
 
+function useTellsLost(player: VideoPlayer, source: PictureSource | null | undefined): void {
+  const events = usePictureEvents();
+
+  useEventListener(player, "statusChange", ({ status, error }) => {
+    if (status !== "error" || source == null) return;
+    events?.lost(pictureUri(source), PICTURE_MEDIA.VIDEO, pictureFailureOf(error?.message));
+  });
+}
+
 type VideoProps = {
   readonly source: PictureRef | null | undefined;
   readonly label: string;
@@ -156,6 +175,7 @@ type VideoProps = {
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly onOpenElsewhere?: (() => void) | undefined;
   readonly tileAspect?: number | undefined;
+  readonly heardAs?: string | undefined;
   readonly onRetry?: (() => void) | undefined;
 };
 
@@ -323,7 +343,7 @@ export function Video(props: VideoProps) {
       <MediaFailed
         glyph={GLYPH.VIDEO_PLAY}
         line={MEDIA_READ_WORDS.VIDEO_IN_APP}
-        heard={`${props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
+        heard={`${props.heardAs ?? props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
         style={styles.frame}
       />
     );
@@ -339,21 +359,20 @@ function PlayingVideo({
   marks,
   onOpenElsewhere,
   tileAspect,
+  heardAs,
   onRetry,
 }: VideoProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const source = usePictureRef(ref);
-  const hasMarks = marks !== undefined && marks.length > 0;
+  const hasMarks = standsAlone(marks);
+  const heard = heardAs ?? label;
 
   const player = useVideoPlayer(playerSource(source), (made) => {
     if (hasMarks) made.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_S;
   });
 
-  const view = useRef<VideoView>(null);
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const [full, setFull] = useState(false);
-  const floating = useRef(false);
   const { status } = useEvent(player, "statusChange", { status: player.status });
   const { videoTrack } = useEvent(player, "videoTrackChange", { videoTrack: player.videoTrack });
 
@@ -366,6 +385,8 @@ function PlayingVideo({
 
   const natural = videoTrack?.size;
   const failed = status === "error";
+  useTellsLost(player, source);
+  usePlaybackHealth(player, source == null ? undefined : pictureUri(source), PLAYBACK_KIND.VIDEO);
   useRefusedOnce(source, failed);
   const length = useVideoLength(player);
 
@@ -385,7 +406,7 @@ function PlayingVideo({
       <MediaBox frame={frame}>
         <MediaFailed
           line={MEDIA_READ_WORDS.VIDEO_FAILED}
-          heard={MEDIA_READ_WORDS.UNLOADED(label)}
+          heard={MEDIA_READ_WORDS.UNLOADED(heard)}
           onRetry={onRetry}
           elsewhere={
             onOpenElsewhere === undefined
@@ -413,13 +434,13 @@ function PlayingVideo({
               { backgroundColor: colors.WELL },
             ]}
             accessible={!offers}
-            accessibilityLabel={offers ? undefined : failed ? `${label}. ${CANNOT_PLAY}` : label}
+            accessibilityLabel={offers ? undefined : failed ? `${heard}. ${CANNOT_PLAY}` : heard}
           >
             {failed ? null : <ActivityIndicator color={colors.TEXT_MUTED} />}
             {failed ? (
               <Text
                 style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
-                accessibilityLabel={`${label}. ${CANNOT_PLAY}`}
+                accessibilityLabel={`${heard}. ${CANNOT_PLAY}`}
               >
                 {CANNOT_PLAY}
               </Text>
@@ -450,31 +471,15 @@ function PlayingVideo({
 
   const runs = length === undefined ? undefined : playheadText(length * 1000);
 
-  const open =
-    viewAmong === undefined
-      ? () => void view.current?.enterFullscreen()
-      : () => {
-          player.pause();
-          viewAmong();
-        };
-
-  const closeFullScreen = () => {
-    if (!floating.current) player.pause();
-    setFull(false);
-  };
-
-  const startFloating = () => {
-    floating.current = true;
-    player.play();
-  };
+  const open = viewAmong === undefined ? undefined : () => viewAmong();
 
   const ready = status === "readyToPlay";
 
   const seekTo = (timeMs: number) => {
     if (!ready) return;
-    player.currentTime = timeMs / MS_PER_SECOND;
-    player.play();
-    void view.current?.enterFullscreen();
+    const seconds = timeMs / MS_PER_SECOND;
+    player.currentTime = seconds;
+    viewAmong?.(seconds);
   };
 
   const playerBlock = (
@@ -484,23 +489,17 @@ function PlayingVideo({
           ref={drawn}
           style={[styles.frame, tiled]}
           accessible
-          accessibilityLabel={runs === undefined ? label : `${label}, ${runs}`}
-          accessibilityHint={OPENS_FULL_SCREEN}
+          accessibilityLabel={runs === undefined ? heard : `${heard}, ${runs}`}
+          accessibilityHint={open === undefined ? undefined : OPENS_FULL_SCREEN}
           onAccessibilityTap={open}
           testID={status === "readyToPlay" ? VIDEO_PLAYER_ID : undefined}
         >
           <VideoView
-            ref={view}
             player={player}
-            nativeControls={full}
-            onFullscreenEnter={() => setFull(true)}
-            onFullscreenExit={closeFullScreen}
-            onPictureInPictureStart={startFloating}
-            onPictureInPictureStop={() => {
-              floating.current = false;
-            }}
-            contentFit="contain"
-            fullscreenOptions={{ enable: true }}
+            nativeControls={false}
+            allowsVideoFrameAnalysis={false}
+            contentFit={heardAs === undefined ? "contain" : "cover"}
+            fullscreenOptions={{ enable: false }}
             allowsPictureInPicture
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.WELL }]}
           />
@@ -520,10 +519,10 @@ function PlayingVideo({
     <MediaBox frame={frame}>
       <ReplayPrivate style={styles.stack}>
         {playerBlock}
-        {hasMarks ? (
+        {standsAlone(marks) ? (
           <VideoStepList
             marks={marks}
-            currentTimeMs={currentTime * MS_PER_SECOND}
+            currentTimeMs={Math.round(currentTime * MS_PER_SECOND)}
             ready={ready}
             onSeek={seekTo}
           />

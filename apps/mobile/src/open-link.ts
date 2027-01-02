@@ -6,11 +6,12 @@ import {
 } from "@repo/features/ios-app-links";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { selectPullRequestsOnGitHub } from "@repo/host/app-state-reads";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { openURL } from "expo-linking";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { tellDroppedOpen } from "./dropped-open-count.js";
+import { tappedLinkDropped } from "./dropped-opens.js";
+import { appState } from "./host/use-app-state.js";
 import { handHostConnect } from "./host-connect-link.js";
 import { useOnTabHeld } from "./inbox/use-held-route.js";
 import { notePick } from "./row-picks.js";
@@ -29,8 +30,8 @@ export function openInSafari(address: string): void {
   openURL(address).catch((cause: unknown) => console.error("The address did not open.", cause));
 }
 
-function pullRequestsOnGitHubNow(client: QueryClient): boolean {
-  const state = client.getQueryData(appStateQuery.queryKey);
+function pullRequestsOnGitHubNow(): boolean {
+  const state = appState.now();
 
   return state !== undefined && selectPullRequestsOnGitHub(state);
 }
@@ -45,13 +46,12 @@ export interface OpenedPullRequest {
 export function useOpenPullRequest(): (pullRequest: OpenedPullRequest) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const client = useQueryClient();
 
   return useCallback(
     ({ url, workspaceId, agentId, from }) => {
       const named = pullRequestAddressOf(url);
 
-      if (workspaceId === undefined || named === undefined || pullRequestsOnGitHubNow(client)) {
+      if (workspaceId === undefined || named === undefined || pullRequestsOnGitHubNow()) {
         openInSafari(url);
 
         return;
@@ -60,7 +60,7 @@ export function useOpenPullRequest(): (pullRequest: OpenedPullRequest) => void {
       if (from !== undefined) notePick(from);
       router.push(onOwnTab(iosRepositoryPullRequestRoute({ workspaceId, ...named }, agentId)));
     },
-    [router, onOwnTab, client],
+    [router, onOwnTab],
   );
 }
 
@@ -70,7 +70,6 @@ export function useOpenLink(
 ): (address: string) => void {
   const router = useRouter();
   const onTab = useOnTabHeld();
-  const client = useQueryClient();
 
   return useCallback(
     (address: string) => {
@@ -84,13 +83,15 @@ export function useOpenLink(
 
       const route = iosAppRouteOfAddress(
         address,
-        pullRequestsOnGitHubNow(client) ? undefined : workspaceId,
+        pullRequestsOnGitHubNow() ? undefined : workspaceId,
       );
 
-      if (route === undefined) openInSafari(address);
-      else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route), ON_TAB_ANCHORED);
+      if (route === undefined) {
+        tellDroppedOpen(tappedLinkDropped(address));
+        openInSafari(address);
+      } else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route), ON_TAB_ANCHORED);
       else router.push(onTab(route), ON_TAB_ANCHORED);
     },
-    [router, onTab, client, workspaceId, opens],
+    [router, onTab, workspaceId, opens],
   );
 }

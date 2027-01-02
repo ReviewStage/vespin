@@ -1,22 +1,28 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
+import { chiefOfStaffOf } from "@repo/database/models/chief-of-staff";
 import {
   claimSlackThreadTurn,
+  currentSlackThread,
   recordSlackAgentThread,
   type SlackThread,
   slackAgentThreadAt,
   slackMessagePostedAs,
   slackTeamWorkspaces,
+  slackThreadOfLine,
 } from "@repo/database/models/slack-installation-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { type SettledAgentTurn, turnOpeningLine } from "@repo/database/models/writer";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { causeKind } from "@repo/runtime/effect";
 import { EXCESS_KEYS, MESSAGE_CHANNEL, TURN_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Exit, Option, Predicate, Result } from "effect";
+import { listMembers } from "../accounts/workspace-members.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import {
@@ -28,19 +34,31 @@ import {
   type SlackAddressed,
   threadOf,
 } from "./slack-addressed.js";
-import { earlierInThread, sendToAgent, startFromSlack } from "./slack-agent-sends.js";
-import { SlackBot, type SlackMessageContent, type SlackTeammate } from "./slack-bot.js";
+import { earlierInThread, sendToAgent } from "./slack-agent-sends.js";
+import {
+  SlackBot,
+  type SlackMessageContent,
+  type SlackTeammate,
+  type SlackWorkspaceBot,
+} from "./slack-bot.js";
 import { type EventCallback, EventCallbackSchema } from "./slack-event-callback.js";
 import { actOnSlackEdit, type SlackEditScope } from "./slack-heard-edits.js";
+import { slackManagerTitle } from "./slack-manager-app-manifest.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
-import { agentHears, memberIn } from "./slack-member.js";
+import { agentHears, HEARING, type Hearing, memberIn, memberOpensAgent } from "./slack-member.js";
+import { slackThreadBot } from "./slack-thread-bot.js";
 import { plainReply, told } from "./slack-thread-replies.js";
 import { slackPostFiring } from "./slack-trigger.js";
 
 const SLACK_MESSAGE_CHANGED = "message_changed";
 
-const SLACK_REPLY = {
+const SLACK_ROUTE = { SHARED_BOT: "shared_bot", OWN_APP: "own_app" } as const;
+
+type SlackRoute = (typeof SLACK_ROUTE)[keyof typeof SLACK_ROUTE];
+
+export const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
+  NO_CHIEF_OF_STAFF: `Open ${PRODUCT_NAME} to finish setting up, then write to me again.`,
   UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
   NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
 } as const;
@@ -65,6 +83,40 @@ const heldByManager = (agentId: string) =>
     readChosenIdHolder(agentId),
     Option.exists((agent) => agent.kind === AGENT_KIND.MANAGER),
   );
+
+const sendToChiefOfStaff = Effect.fnUntraced(function* (
+  bot: SlackWorkspaceBot,
+  addressed: SlackAddressed,
+  organizationId: string,
+  userId: string,
+) {
+  const { channel, threadTs } = addressed;
+  const thread = threadOf(addressed);
+  const chiefOfStaff = yield* chiefOfStaffOf({ userId, workspaceId: organizationId });
+
+  if (Option.isNone(chiefOfStaff)) {
+    yield* told(bot, channel, thread, plainReply(SLACK_REPLY.NO_CHIEF_OF_STAFF));
+
+    return;
+  }
+
+  const agentId = chiefOfStaff.value;
+
+  const earlier =
+    threadTs === undefined
+      ? []
+      : earlierInThread(yield* bot.threadMessages(channel, thread), addressed);
+
+  yield* recordSlackAgentThread({
+    organizationId,
+    channelId: channel,
+    threadTs: thread,
+    agentId,
+    userId,
+    origin: SLACK_THREAD_ORIGIN.START,
+  });
+  yield* sendToAgent(bot, addressed, organizationId, userId, agentId, earlier);
+});
 
 const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   const slack = yield* SlackBot;
@@ -96,7 +148,15 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
 
       if (Option.isNone(kept)) continue;
 
-      if (!bot.connected || (yield* heldByManager(kept.value.agentId))) return;
+      if (!bot.connected) return;
+
+      if (yield* heldByManager(kept.value.agentId)) {
+        if (kept.value.origin === SLACK_THREAD_ORIGIN.START) {
+          yield* actOnManagerAddressed(addressed, kept.value.agentId, SLACK_ROUTE.SHARED_BOT);
+        }
+
+        return;
+      }
 
       if (!(yield* agentHears(kept.value.agentId, addressed))) return;
       const member = yield* memberIn(bot, email, organizationId, addressed);
@@ -122,7 +182,7 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
     const member = yield* memberIn(bot, email, organizationId, addressed);
 
     if (Option.isNone(member)) continue;
-    yield* startFromSlack(bot, addressed, organizationId, member.value);
+    yield* sendToChiefOfStaff(bot, addressed, organizationId, member.value);
 
     return;
   }
@@ -130,9 +190,55 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   yield* told(answering, addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
 });
 
+const notSharedWords = Effect.fnUntraced(function* (manager: Agent) {
+  const members = yield* listMembers(manager.organizationId);
+  const refused = `${slackManagerTitle(manager, members)} isn't shared with you.`;
+  const owner = members.find(({ userId }) => userId === manager.userId)?.name.trim() ?? "";
+
+  return isChiefOfStaff(manager) || owner === ""
+    ? refused
+    : `${refused} Ask ${owner} to share it in ${PRODUCT_NAME}.`;
+});
+
+const REFUSED_WORDS = {
+  [HEARING.NOT_SHARED]: notSharedWords,
+  [HEARING.NO_MEMBER]: () => Effect.succeed(SLACK_REPLY.NO_MEMBER),
+  [HEARING.UNREAD]: () => Effect.succeed(SLACK_REPLY.UNREAD_TEAMMATE),
+};
+
+const refuseManagerDirect = Effect.fnUntraced(function* (
+  addressed: SlackAddressed,
+  managerId: string,
+  why: keyof typeof REFUSED_WORDS,
+) {
+  const manager = yield* readChosenIdHolder(managerId);
+
+  if (Option.isNone(manager)) return;
+
+  const { bot } = yield* slackThreadBot(yield* SlackBot, manager.value, {
+    channelId: addressed.channel,
+    ts: threadOf(addressed),
+  });
+
+  if (!bot.connected) return;
+  const words = yield* REFUSED_WORDS[why](manager.value);
+  yield* told(bot, addressed.channel, threadOf(addressed), plainReply(words));
+});
+
+const speakingIn = Effect.fnUntraced(function* (manager: Agent, memberId: string) {
+  if (yield* memberOpensAgent(memberId, manager.id)) {
+    return { userId: memberId, colleague: undefined };
+  }
+
+  const name = (yield* readAccountName(memberId)) ?? "A colleague";
+
+  return { userId: manager.userId, colleague: { name, colleagueId: memberId } };
+});
+
 const actOnManagerAddressed = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   managerId: string,
+  route: SlackRoute,
 ) {
   const slack = yield* SlackBot;
 
@@ -151,11 +257,27 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     if (!Option.exists(kept, (held) => held.agentId === managerId)) return;
   }
 
-  const bot = yield* slack.forAgent(manager.value);
+  const { bot, sharedThread } = yield* slackThreadBot(slack, manager.value, {
+    channelId: addressed.channel,
+    ts: thread,
+  });
 
-  if (!bot.connected) return;
+  const throughSharedBot = route === SLACK_ROUTE.SHARED_BOT;
+
+  if (!bot.connected || Option.isSome(sharedThread) !== throughSharedBot) return;
   const email = bot.userEmail(addressed.slackUserId);
   const member = yield* memberIn(bot, email, organizationId, addressed);
+
+  if (throughSharedBot) {
+    if (Option.isSome(member)) {
+      const { userId, colleague } = yield* speakingIn(manager.value, member.value);
+      yield* sendToAgent(bot, addressed, organizationId, userId, managerId, [], colleague);
+    } else if (!addressed.overheard) {
+      yield* told(bot, addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
+    }
+
+    return;
+  }
 
   const read = Option.isSome(member)
     ? Result.succeed(Option.none<SlackTeammate>())
@@ -262,7 +384,28 @@ export function slackManagerInbound(
 
   if (Predicate.isString(addressed)) return { heard: heardLine(kind, addressed), work: undefined };
 
-  return { heard: heardLine(kind, "acted"), work: actOnManagerAddressed(addressed, managerId) };
+  return {
+    heard: heardLine(kind, "acted"),
+    work: actOnManagerAddressed(addressed, managerId, SLACK_ROUTE.OWN_APP),
+  };
+}
+
+export function slackManagerRefusal(
+  payload: UnparsedWireValue,
+  managerId: string,
+  why: Exclude<Hearing, typeof HEARING.HEARD>,
+) {
+  if (why === HEARING.CLOSED) return Effect.void;
+  const callback = readEither(EventCallbackSchema, { excess: EXCESS_KEYS.DROP })(payload);
+
+  if (Result.isFailure(callback)) return Effect.void;
+
+  if (heardKind(callback.success.event) !== SLACK_HEARD.DIRECT_MESSAGE) return Effect.void;
+  const addressed = addressedOf(callback.success);
+
+  return Predicate.isString(addressed)
+    ? Effect.void
+    : refuseManagerDirect(addressed, managerId, why);
 }
 
 export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) {
@@ -309,31 +452,22 @@ function turnNotice(turn: SettledAgentTurn): Option.Option<SlackMessageContent> 
   return Option.none();
 }
 
-const PERMALINK_MESSAGE = /^p(\d+)(\d{6})$/u;
-
-function permalinkIn(url: string, thread: SlackThread): boolean {
-  const parsed = URL.parse(url);
-  const [, archives, channel, message] = parsed?.pathname.split("/") ?? [];
-
-  if (parsed === null || archives !== "archives" || channel !== thread.channelId) return false;
-  const digits = PERMALINK_MESSAGE.exec(message ?? "");
-  const own = digits === null ? undefined : `${digits[1]}.${digits[2]}`;
-
-  return (parsed.searchParams.get("thread_ts") ?? own) === thread.threadTs;
-}
-
-const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
-  Effect.map(
-    turnOpeningLine({ userId: turn.userId, conversationId: turn.conversationId }, turn.turnId),
-    Option.exists(
-      (line) =>
-        line.metadata !== null &&
-        "channel" in line.metadata &&
-        line.metadata.channel === MESSAGE_CHANNEL.SLACK &&
-        line.metadata.url !== undefined &&
-        permalinkIn(line.metadata.url, thread),
-    ),
+const threadOpening = Effect.fnUntraced(function* (manager: Agent, turn: SettledAgentTurn) {
+  const line = yield* turnOpeningLine(
+    { userId: turn.userId, conversationId: turn.conversationId },
+    turn.turnId,
   );
+
+  const fromSlack = Option.filter(
+    line,
+    ({ metadata }) =>
+      metadata !== null && "channel" in metadata && metadata.channel === MESSAGE_CHANNEL.SLACK,
+  );
+
+  return Option.isNone(fromSlack)
+    ? Option.none<SlackThread>()
+    : yield* slackThreadOfLine({ agentId: manager.id, lineId: fromSlack.value.id });
+});
 
 export function postTurnToSlack(
   turn: SettledAgentTurn,
@@ -345,27 +479,35 @@ export function postTurnToSlack(
     if (!slack.configured) return;
 
     if (Option.isNone(agent)) return;
-    const bot = yield* slack.forAgent(agent.value);
+    const notice = turnNotice(turn);
 
-    if (!bot.connected) return;
-    const thread = yield* claimSlackThreadTurn(agent.value.id, turn.turnId);
+    if (Option.isNone(notice)) return;
+
+    const thread =
+      agent.value.kind === AGENT_KIND.MANAGER
+        ? yield* threadOpening(agent.value, turn)
+        : yield* currentSlackThread(agent.value.id);
 
     if (Option.isNone(thread)) return;
+    const { channelId, threadTs } = thread.value;
+    const { bot } = yield* slackThreadBot(slack, agent.value, { channelId, ts: threadTs });
+
+    if (!bot.connected) return;
+
+    const claimed = yield* claimSlackThreadTurn({
+      ...thread.value,
+      agentId: agent.value.id,
+      turnId: turn.turnId,
+    });
+
+    if (Option.isNone(claimed)) return;
 
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    const { channelId, threadTs } = thread.value;
 
-    const notice =
-      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, thread.value))
-        ? Option.none()
-        : turnNotice(turn);
-
-    if (Option.isSome(notice)) {
-      yield* bot.reply(channelId, threadTs, {
-        text: notice.value.text,
-        blocks: [...notice.value.blocks, slackOpenInBlock(link)],
-      });
-    }
+    yield* bot.reply(channelId, threadTs, {
+      text: notice.value.text,
+      blocks: [...notice.value.blocks, slackOpenInBlock(link)],
+    });
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("an agent's turn was not posted in Slack", { failure: causeKind(cause) }),

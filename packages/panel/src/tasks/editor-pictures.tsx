@@ -8,13 +8,12 @@ import {
 import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { formatBytes } from "@repo/features/number-format";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { PICTURE_KEEP_FAILURE } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  ATTACHMENT_CHIP_STATE,
+  ATTACHMENT_STATE,
   BUTTON_VARIANT,
   CAPTION_LEAVE,
   CARD_CORNER,
@@ -36,6 +35,7 @@ import {
 } from "@repo/ui";
 import { CaptionsIcon, GLYPH, Maximize2Icon, TextCursorInputIcon } from "@repo/ui/icons";
 import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -200,7 +200,7 @@ function UploadingPicture({
         <PdfFile
           url={url}
           name={name}
-          state={sending ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.FAILED}
+          state={sending ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.ERROR}
           {...(sending ? {} : { failure: words, reported: failure, onRetry: retry, onRemove })}
         />
       </span>

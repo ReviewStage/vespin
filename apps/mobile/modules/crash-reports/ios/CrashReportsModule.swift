@@ -1,9 +1,10 @@
 import ExpoModulesCore
 import Foundation
 import QuartzCore
-import UIKit
 
 private let sharesUsageDataKey = "VespinSharesUsageData"
+
+private let powerStateChangedEvent = "onPowerStateChanged"
 
 public enum CrashReportsLaunch {
   public static func sharesUsageData() -> Bool {
@@ -11,7 +12,7 @@ public enum CrashReportsLaunch {
   }
 }
 
-private func processStartedAt() -> Double? {
+func processStartedAt() -> Double? {
   var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
   var info = kinfo_proc()
   var size = MemoryLayout<kinfo_proc>.stride
@@ -21,6 +22,61 @@ private func processStartedAt() -> Double? {
   let started = info.kp_proc.p_un.__p_starttime
 
   return Double(started.tv_sec) * 1000 + Double(started.tv_usec) / 1000
+}
+
+private func physFootprintMegabytes() -> Double? {
+  var info = task_vm_info_data_t()
+  var count = mach_msg_type_number_t(
+    MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+  let result = withUnsafeMutablePointer(to: &info) {
+    $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+      task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+    }
+  }
+
+  guard result == KERN_SUCCESS else { return nil }
+
+  return Double(info.phys_footprint) / 1_048_576
+}
+
+private func thermalStateName(_ state: ProcessInfo.ThermalState) -> String? {
+  switch state {
+  case .nominal: "nominal"
+  case .fair: "fair"
+  case .serious: "serious"
+  case .critical: "critical"
+  @unknown default: nil
+  }
+}
+
+private func powerState() -> [String: Any] {
+  let process = ProcessInfo.processInfo
+  var state: [String: Any] = ["lowPowerMode": process.isLowPowerModeEnabled]
+  if let thermal = thermalStateName(process.thermalState) { state["thermalState"] = thermal }
+
+  return state
+}
+
+private func readThermalStateSoItsChangesArePosted() {
+  _ = ProcessInfo.processInfo.thermalState
+}
+
+private final class PowerStateWatch {
+  private let observers: [NSObjectProtocol]
+
+  init(changed: @escaping () -> Void) {
+    readThermalStateSoItsChangesArePosted()
+    observers = [
+      ProcessInfo.thermalStateDidChangeNotification,
+      Notification.Name.NSProcessInfoPowerStateDidChange,
+    ].map { name in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in changed() }
+    }
+  }
+
+  deinit {
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+  }
 }
 
 private final class NextFrame: NSObject {
@@ -42,49 +98,32 @@ private final class NextFrame: NSObject {
   }
 }
 
-private struct ViewFrame: Sendable {
-  let name: String
-  let inWindow: CGRect
-
-  @MainActor init(_ view: UIView) {
-    name = String(String(describing: type(of: view)).prefix { $0 != "<" })
-    inWindow = view.convert(view.bounds, to: nil)
-  }
-}
-
-@MainActor
-private func framesAround(_ mark: UIView) -> [ViewFrame] {
-  guard mark.window != nil else { return [] }
-  var frames: [ViewFrame] = []
-  var outer = mark.superview
-
-  while let view = outer {
-    frames.append(ViewFrame(view))
-    outer = view.superview
-  }
-
-  var inner = mark.superview.flatMap { largest(in: $0, besides: mark) }
-
-  while let view = inner {
-    frames.append(ViewFrame(view))
-    inner = view is UIScrollView ? nil : largest(in: view, besides: mark)
-  }
-
-  return frames
-}
-
-@MainActor
-private func largest(in view: UIView, besides mark: UIView) -> UIView? {
-  let held = view.bounds.size
-
-  return view.subviews
-    .filter { $0 !== mark && $0.bounds.width * 3 > held.width && $0.bounds.height * 3 > held.height }
-    .max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
-}
-
 public final class CrashReportsModule: Module {
+  private var powerStateWatch: PowerStateWatch?
+
   public func definition() -> ModuleDefinition {
     Name("CrashReports")
+
+    Events(powerStateChangedEvent)
+
+    OnStartObserving(powerStateChangedEvent) {
+      DispatchQueue.main.async {
+        self.powerStateWatch = PowerStateWatch { [weak self] in self?.tellPowerState() }
+        self.tellPowerState()
+      }
+    }
+
+    OnStopObserving(powerStateChangedEvent) {
+      DispatchQueue.main.async { self.powerStateWatch = nil }
+    }
+
+    OnDestroy {
+      DispatchQueue.main.async { self.powerStateWatch = nil }
+    }
+
+    Function("powerState") { () -> [String: Any] in
+      powerState()
+    }
 
     Function("sharesUsageData") { () -> Bool in
       CrashReportsLaunch.sharesUsageData()
@@ -106,19 +145,26 @@ public final class CrashReportsModule: Module {
       processStartedAt()
     }
 
+    Function("physFootprintMegabytes") { () -> Double? in
+      physFootprintMegabytes()
+    }
+
+    Function("launchTimes") { () -> [String: Double] in
+      let times: [String: Double?] = [
+        "preMainMs": LaunchTimes.preMainMs,
+        "mainAt": LaunchTimes.mainAt,
+        "finishedLaunchingAt": LaunchTimes.finishedLaunchingAt,
+      ]
+
+      return times.compactMapValues { $0 }
+    }
+
     AsyncFunction("nextFrameShownAt") { (promise: Promise) in
       NextFrame { promise.resolve($0) }.start()
     }.runOnQueue(.main)
+  }
 
-    AsyncFunction("framesAround") { (viewTag: Int) -> [[String: Any]] in
-      guard let mark = self.appContext?.findView(withTag: viewTag, ofType: UIView.self) else { return [] }
-
-      return MainActor.assumeIsolated { framesAround(mark) }.map {
-        [
-          "name": $0.name, "x": $0.inWindow.minX, "y": $0.inWindow.minY,
-          "width": $0.inWindow.width, "height": $0.inWindow.height,
-        ]
-      }
-    }.runOnQueue(.main)
+  private func tellPowerState() {
+    sendEvent(powerStateChangedEvent, powerState())
   }
 }

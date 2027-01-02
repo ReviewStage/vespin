@@ -1,4 +1,10 @@
-import { EXCESS_KEYS, isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
+import {
+  EXCESS_KEYS,
+  isRecord,
+  isWireArray,
+  trimmedText,
+  type UnparsedWireValue,
+} from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Schema as EffectSchema, Result } from "effect";
 import { taskPicturesIn } from "./description-attachment-link.js";
@@ -7,7 +13,6 @@ import { fenceCloses, fenceOpened, openFenceAt } from "./markdown-fence.js";
 import { mentionLinksIn } from "./mention-link.js";
 import { DESCRIPTION_SECTION_BOUNDS, TASK_BOUNDS } from "./task-wire.js";
 import { escapePattern } from "./text-escape.js";
-import { trimmedText } from "./text-schema.js";
 import { withoutTrailingNewlines } from "./trailing-newlines.js";
 
 const SETEXT_LINE = /^( {0,3}(?:>[ \t]*)*)(?=(?:=+|-+)[ \t]*$)/u;

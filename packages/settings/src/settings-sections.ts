@@ -1,8 +1,8 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { CUSTOM_MCP_SECTION_HEAD } from "@repo/features/integration-settings-words";
-import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
+import { ADD_MACHINE_WORDS, MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { MEMORY_GROUP } from "@repo/features/memory-settings-words";
-import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
+import { SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
@@ -10,22 +10,19 @@ import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   PREFERENCES_SECTION_HEAD,
+  SETTINGS_SCOPE_HEADING,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
+  type SettingsSubPage,
   type SettingsView,
-  WORKSPACE_CONNECTIONS_HEADING,
 } from "@repo/settings/settings-views";
-import {
-  CHAPTERS_GROUP_TITLE,
-  FILES_CHANGED_GROUP_TITLE,
-  WRITING_GROUP_TITLE,
-} from "@repo/settings/shortcuts";
+import { FILES_CHANGED_GROUP_TITLE, WRITING_GROUP_TITLE } from "@repo/settings/shortcuts";
 
 export interface SettingsSearchEntry {
   id: string;
   label: string;
-  replayMaskedFrom?: number;
   page: SettingsView;
+  sub?: SettingsSubPage;
   haystack: readonly string[];
 }
 
@@ -49,30 +46,14 @@ const SECTION_ROWS = {
 
 type SectionRows = (typeof SECTION_ROWS)[keyof typeof SECTION_ROWS];
 
-export interface SectionWords {
-  readonly text: string;
-  readonly maskedFrom?: number;
-}
-
-interface HeadSectionBase {
+interface HeadSection {
   readonly found: typeof SECTION_FOUND.HEAD;
   readonly page: SettingsView;
+  readonly head: string;
   readonly label?: string;
   readonly words: string;
   readonly drawn: (input: SettingsSectionInput) => boolean;
 }
-
-interface FixedHeadSection extends HeadSectionBase {
-  readonly head: string;
-  readonly headFor?: undefined;
-}
-
-interface WorkspaceHeadSection extends HeadSectionBase {
-  readonly head?: undefined;
-  readonly headFor: (workspace: Workspace) => SectionWords;
-}
-
-type HeadSection = FixedHeadSection | WorkspaceHeadSection;
 
 interface RowsSection {
   readonly found: typeof SECTION_FOUND.ROWS;
@@ -89,10 +70,12 @@ export type SectionDeclaration = HeadSection | RowsSection | PageSection;
 
 const CLOUD_WORDS = "cloud sandbox";
 
-const EXPERIMENTS_WORKSPACE_LABEL = EXPERIMENTAL_WORDS.WORKSPACE_TITLE;
-
 function workspaceShown(input: SettingsSectionInput): boolean {
   return input.workspace !== undefined;
+}
+
+function teamWorkspaceShown(input: SettingsSectionInput): boolean {
+  return input.workspace !== undefined && input.workspace.personal !== true;
 }
 
 function workspaceManaged(input: SettingsSectionInput): boolean {
@@ -117,10 +100,10 @@ function accountDrawn(input: SettingsSectionInput): boolean {
 
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
-  WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
-  SLACK_CONFIG_TOKENS: "slack-config-tokens",
-  YOUR_SLACK: "your-slack",
+  SLACK_TOKEN_STEPS: "slack-token-steps",
+  SLACK_MANAGERS_IN: "slack-managers-in",
+  SLACK_MANAGERS_OUT: "slack-managers-out",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
@@ -143,10 +126,9 @@ export const SECTION = {
   MCP_CLIENTS: SETTINGS_SEARCH_ROW.MCP_CLIENTS,
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
-  SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
+  SKILLS_WORKSPACE: SETTINGS_SEARCH_ROW.SKILLS_WORKSPACE,
   MEMORY_PINNED: "memory-pinned",
   MEMORY_OTHER: "memory-other",
-  EXPERIMENTS_WORKSPACE: SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
   EXPERIMENTS_ACCOUNT: SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
   PREFERENCES_GENERAL: "preferences-general",
   PRIVACY: "privacy",
@@ -154,7 +136,6 @@ export const SECTION = {
   AGENT_PREFERENCES: "agent-preferences",
   PROVIDERS: "providers",
   WORKSPACE_API_KEYS: "workspace-api-keys",
-  VOICE: "voice",
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
@@ -165,7 +146,6 @@ export const SECTION = {
   SHORTCUTS_GROUP: "shortcuts-group",
   SHORTCUTS_WRITING: "shortcuts-writing",
   SHORTCUTS_FILES_CHANGED: "shortcuts-files-changed",
-  SHORTCUTS_CHAPTERS: "shortcuts-chapters",
 } as const;
 
 export type SettingsSectionKey = (typeof SECTION)[keyof typeof SECTION];
@@ -197,24 +177,21 @@ export const SETTINGS_SECTIONS = {
     words: "people team remove role",
     drawn: workspaceShown,
   },
-  [SECTION.WORKSPACE_CONNECTIONS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.WORKSPACE,
-    head: WORKSPACE_CONNECTIONS_HEADING,
-    words: "integrations GitHub repositories connect choose manage disconnect organization",
-    drawn: workspaceShown,
-  },
   [SECTION.GITHUB_ACCOUNTS]: {
     found: SECTION_FOUND.PAGE,
     head: "Repositories",
   },
-  [SECTION.SLACK_CONFIG_TOKENS]: {
+  [SECTION.SLACK_TOKEN_STEPS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Configuration",
+    head: "Add managers to Slack",
   },
-  [SECTION.YOUR_SLACK]: {
+  [SECTION.SLACK_MANAGERS_IN]: {
     found: SECTION_FOUND.PAGE,
-    head: "Your Slack",
+    head: "In Slack",
+  },
+  [SECTION.SLACK_MANAGERS_OUT]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Not in Slack",
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,
@@ -345,23 +322,20 @@ export const SETTINGS_SECTIONS = {
   [SECTION.PROVIDERS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.AGENTS,
-    head: "Providers",
+    head: "Plans & API keys",
+    label: "Your plans & API keys",
     words:
-      "providers harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
+      "providers personal harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
     drawn: () => true,
   },
   [SECTION.WORKSPACE_API_KEYS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.AGENTS,
-    head: "Workspace API keys",
+    head: "API keys",
+    label: "Workspace API keys",
     words:
       "workspace api key keys shared team provider providers anthropic openai cursor google gateway base url",
-    drawn: workspaceShown,
-  },
-  [SECTION.VOICE]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-    head: "Voice",
+    drawn: teamWorkspaceShown,
   },
   [SECTION.PERMISSIONS]: {
     found: SECTION_FOUND.PAGE,
@@ -370,7 +344,7 @@ export const SETTINGS_SECTIONS = {
   [SECTION.ADD_HOSTS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.HOSTS,
-    head: "Add a machine",
+    head: ADD_MACHINE_WORDS.TITLE,
     words: "machines machine hosts host server linux mac install vespin-host",
     drawn: accountDrawn,
   },
@@ -417,20 +391,19 @@ export const SETTINGS_SECTIONS = {
   [SECTION.SKILLS_FIRST]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.SKILLS,
-    headFor: (workspace) =>
-      workspace.personal === true
-        ? { text: SKILLS_LINE.PERSONAL }
-        : { text: workspaceGroupTitle(workspace), maskedFrom: 0 },
+    head: SETTINGS_SCOPE_HEADING.YOU,
     label: SKILLS_LINE.NEW_SKILL,
-    words: "skills skill new create edit paste github SKILL.md instructions agents",
+    words:
+      "skills skill new create edit paste github SKILL.md instructions agents personal mine just me",
     drawn: workspaceShown,
   },
-  [SECTION.SKILLS_PERSONAL]: {
+  [SECTION.SKILLS_WORKSPACE]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.SKILLS,
-    head: SKILLS_LINE.PERSONAL,
-    words: "skills skill personal mine just me",
-    drawn: (input) => input.workspace !== undefined && input.workspace.personal !== true,
+    head: SETTINGS_SCOPE_HEADING.WORKSPACE,
+    label: "Workspace skills",
+    words: "skills skill shared team everyone",
+    drawn: teamWorkspaceShown,
   },
   [SECTION.MEMORY_PINNED]: {
     found: SECTION_FOUND.PAGE,
@@ -439,16 +412,6 @@ export const SETTINGS_SECTIONS = {
   [SECTION.MEMORY_OTHER]: {
     found: SECTION_FOUND.PAGE,
     head: MEMORY_GROUP.OTHER,
-  },
-  [SECTION.EXPERIMENTS_WORKSPACE]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.EXPERIMENTAL,
-    headFor: (workspace) => ({
-      text: `${EXPERIMENTS_WORKSPACE_LABEL}${workspace.name}`,
-      maskedFrom: EXPERIMENTS_WORKSPACE_LABEL.length,
-    }),
-    words: "workspace team everyone members admins experiments",
-    drawn: (input) => input.accountDrawn && workspaceShown(input),
   },
   [SECTION.EXPERIMENTS_ACCOUNT]: {
     found: SECTION_FOUND.HEAD,
@@ -475,11 +438,6 @@ export const SETTINGS_SECTIONS = {
     rows: SECTION_ROWS.SHORTCUTS,
     head: FILES_CHANGED_GROUP_TITLE,
   },
-  [SECTION.SHORTCUTS_CHAPTERS]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SHORTCUTS,
-    head: CHAPTERS_GROUP_TITLE,
-  },
 } as const satisfies Record<SettingsSectionKey, SectionDeclaration>;
 
 export type SettingsSections = typeof SETTINGS_SECTIONS;
@@ -492,17 +450,6 @@ export type FoundSectionKey = {
     : never;
 }[SettingsSectionKey];
 
-export function settingsSectionWords(
-  section: HeadSection,
-  workspace: Workspace | undefined,
-): SectionWords {
-  if (section.headFor === undefined) return { text: section.head };
-
-  if (workspace === undefined) throw new Error("A workspace's section is named without one");
-
-  return section.headFor(workspace);
-}
-
 export function settingsSectionEntries(
   input: SettingsSectionInput,
 ): readonly SettingsSearchEntry[] {
@@ -511,18 +458,15 @@ export function settingsSectionEntries(
 
     if (section.found !== SECTION_FOUND.HEAD || !section.drawn(input)) return [];
 
-    const head = settingsSectionWords(section, input.workspace);
-    const label = section.label === undefined ? head : { text: section.label };
+    const label = section.label ?? section.head;
 
-    const entry: SettingsSearchEntry = {
-      id: key,
-      label: label.text,
-      page: section.page,
-      haystack: [label.text, ...(head.text === label.text ? [] : [head.text]), section.words],
-    };
-
-    if (label.maskedFrom !== undefined) entry.replayMaskedFrom = label.maskedFrom;
-
-    return [entry];
+    return [
+      {
+        id: key,
+        label,
+        page: section.page,
+        haystack: [label, ...(section.head === label ? [] : [section.head]), section.words],
+      },
+    ];
   });
 }

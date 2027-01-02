@@ -1,8 +1,4 @@
-import {
-  type AgentQueue,
-  type QueuedMessage,
-  queueReordered,
-} from "@repo/features/agent-queue-wire";
+import type { AgentQueue, QueuedMessage } from "@repo/features/agent-queue-wire";
 import { QUEUE_LEFT_WORDS, QUEUE_REFUSED_WORDS } from "@repo/features/agent-queue-words";
 import { AGENT_CALL_FAILURE, type AgentQueueAnswerView } from "@repo/features/agent-view";
 import {
@@ -16,7 +12,6 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   QUEUE_EDIT_SEND,
   type QueueEditSend,
@@ -28,7 +23,6 @@ import {
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { type AppStateSnapshot, OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -39,7 +33,6 @@ import { sendMutation } from "../act-mutations.js";
 import { uploadedAttachment } from "../attachment-upload.js";
 import { keepPictureRead, pictureNow, pictureQuery } from "../picture-query.js";
 import { useToast } from "../toast.js";
-import { drawAhead } from "../use-app-state.js";
 import { fittedAttachments } from "../use-attached-files.js";
 import type { AgentPictureDoor } from "./agent-pictures.js";
 import { putBackRefused } from "./refused-send.js";
@@ -82,35 +75,12 @@ function keepLandedFiles(
   }
 }
 
-function withQueueOrder(
-  state: AppStateSnapshot,
-  agentId: string,
-  order: readonly string[],
-): AppStateSnapshot {
-  const transcripts = state[LIVE_READ.TRANSCRIPT];
-  const held = transcripts[agentId];
-  const own = held?.[OWN_TRANSCRIPT];
-  const word = own?.rows?.word;
-
-  if (held === undefined || own?.rows === undefined || word?.queue === undefined) return state;
-  const queue = { ...word.queue, messages: queueReordered(word.queue.messages, order) };
-  const rows = { ...own.rows, word: { ...word, queue } };
-
-  return {
-    ...state,
-    [LIVE_READ.TRANSCRIPT]: {
-      ...transcripts,
-      [agentId]: { ...held, [OWN_TRANSCRIPT]: { ...own, rows } },
-    },
-  };
-}
-
 export interface AgentQueueControl {
   readonly messages: readonly QueuedMessage[];
   readonly listed: ReadonlySet<string>;
   readonly paused: AgentQueue["paused"];
   readonly change: (change: AgentQueueChange) => Promise<AgentQueueAnswerView>;
-  readonly move: (from: number, to: number) => void;
+  readonly move: (from: number, to: number) => Promise<void> | undefined;
   readonly remove: (message: QueuedMessage) => Promise<ActionResult>;
 }
 
@@ -181,10 +151,10 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
     const ids = messages.map((message) => message.id);
     const [taken] = ids.splice(from, 1);
 
-    if (taken === undefined) return;
+    if (taken === undefined) return undefined;
     ids.splice(to, 0, taken);
-    const asked = change({ change: QUEUE_CHANGE.REORDER, order: ids });
-    drawAhead(queryClient, (state) => withQueueOrder(state, agentId, ids), asked);
+
+    return change({ change: QUEUE_CHANGE.REORDER, order: ids }).then(() => undefined);
   };
 
   const remove = (message: QueuedMessage) => {

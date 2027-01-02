@@ -1,9 +1,12 @@
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
+import { SETUP_WORDS } from "@repo/settings";
 
 export const CHIEF_START = {
   SETUP_TITLE: "Get set up",
   ASKS_TITLE: "Try one of these",
-  AGENT: "Connect an agent",
+  MANAGERS: "Create your Managers",
+  ENVIRONMENT: "Set up your cloud environment",
+  AGENT: SETUP_WORDS.AGENT,
   GITHUB: "Connect GitHub",
   FIRST_TASK: "Ask for your first task",
   FIRST_TASK_DONE: "Sent. Your Chief of Staff takes it from here.",
@@ -18,21 +21,19 @@ export const CHIEF_START_SHOWN = {
 export type ChiefStartShown = (typeof CHIEF_START_SHOWN)[keyof typeof CHIEF_START_SHOWN];
 
 export interface ChiefSetupState {
+  readonly managersLeft: boolean | undefined;
+  readonly environmentLeft: boolean | undefined;
   readonly agentLeft: boolean | undefined;
   readonly repositoryLeft: boolean | undefined;
   readonly written: boolean;
 }
 
-export function chiefStartShown({
-  agentLeft,
-  repositoryLeft,
-  written,
-}: ChiefSetupState): ChiefStartShown {
-  if (agentLeft === true || repositoryLeft === true) return CHIEF_START_SHOWN.CHECKLIST;
+export function chiefStartShown({ written, ...left }: ChiefSetupState): ChiefStartShown {
+  const steps = Object.values(left);
 
-  if (written || agentLeft === undefined || repositoryLeft === undefined) {
-    return CHIEF_START_SHOWN.NONE;
-  }
+  if (steps.includes(true)) return CHIEF_START_SHOWN.CHECKLIST;
+
+  if (written || steps.includes(undefined)) return CHIEF_START_SHOWN.NONE;
 
   return CHIEF_START_SHOWN.ASKS;
 }
@@ -50,6 +51,8 @@ export function chiefChatFresh(
 }
 
 export const CHIEF_ASK_KIND = {
+  MANAGERS: "managers",
+  ENVIRONMENT: "environment",
   ISSUES: "issues",
   PULL_REQUESTS: "pull-requests",
   RED_MAIN: "red-main",
@@ -125,6 +128,28 @@ export function chiefAsks(repositories: readonly string[]): readonly ChiefAsk[] 
       "An automation that posts a digest to your Inbox.",
     ),
   ];
+}
+
+export const MANAGERS_ASK: ChiefAsk = ask(
+  CHIEF_ASK_KIND.MANAGERS,
+  "Look through my repositories and suggest the Managers I need.",
+  undefined,
+  "",
+  "",
+);
+
+export function environmentAsk(repositories: readonly string[]): ChiefAsk {
+  const [first] = repositories;
+
+  return ask(
+    CHIEF_ASK_KIND.ENVIRONMENT,
+    "Set up ",
+    first,
+    first === undefined
+      ? "my repositories so cloud agents start ready to work."
+      : " so cloud agents start ready to work.",
+    "",
+  );
 }
 
 export function firstTaskAsk(repositories: readonly string[]): ChiefAsk {

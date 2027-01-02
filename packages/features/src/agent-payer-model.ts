@@ -8,7 +8,6 @@ import {
   planPayerOfHarness,
 } from "./harness-spec.js";
 import type { ModelProvider } from "./models-wire.js";
-import { formatUsd } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   PLAN_NAME,
@@ -76,13 +75,11 @@ export function planWordsOf(
   return planNamesOf(provider, alike).get(plan.id) ?? PLAN_NAME[provider];
 }
 
-export function apiKeyWords(provider: ModelProvider): string {
+function apiKeyWords(provider: ModelProvider): string {
   return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
 }
 
 const ANY_API_KEY = "API key";
-
-const PRICED_PAYERS: ReadonlySet<AgentPayer> = new Set([AGENT_PAYER.API_KEY, AGENT_PAYER.APP]);
 
 export const PAYER_MARK = {
   PLAN: "plan",
@@ -96,24 +93,18 @@ export interface PayerParts {
   readonly mark: PayerMark;
   readonly owned: boolean;
   readonly words: string;
-  readonly cost: string | undefined;
   readonly masked: boolean;
 }
 
-function costWords(payer: AgentPayer, costUsd: number | undefined): string | undefined {
-  if (costUsd === undefined) return undefined;
+function payerMarkOf(payer: AgentPayer): PayerMark {
+  if (planPayer(payer)) return PAYER_MARK.PLAN;
 
-  if (PRICED_PAYERS.has(payer)) return `${formatUsd(costUsd)} so far`;
-
-  if (!planPayer(payer) || costUsd === 0) return undefined;
-
-  return `${formatUsd(costUsd)} at API prices`;
+  return payer === AGENT_PAYER.MAC_SIGN_IN ? PAYER_MARK.MAC : PAYER_MARK.KEY;
 }
 
 export function agentPayerParts(
   payer: AgentPayer | undefined,
   provider: ModelProvider | undefined,
-  costUsd: number | undefined,
   planWords?: string | undefined,
 ): PayerParts | undefined {
   if (payer === undefined) return undefined;
@@ -127,22 +118,18 @@ export function agentPayerParts(
 
   const named = planPayer(payer) && planWords !== undefined ? planWords : plan;
 
-  const mark = planPayer(payer)
-    ? PAYER_MARK.PLAN
-    : payer === AGENT_PAYER.MAC_SIGN_IN
-      ? PAYER_MARK.MAC
-      : PAYER_MARK.KEY;
-
   return {
-    mark,
+    mark: payerMarkOf(payer),
     owned: payer !== AGENT_PAYER.APP,
     words: named,
-    cost: costWords(payer, costUsd),
     masked: named !== plan,
   };
 }
 
-export function payerWords(parts: PayerParts, teammate?: string | undefined): string {
+export function payerWords(
+  parts: Pick<PayerParts, "owned" | "words">,
+  teammate?: string | undefined,
+): string {
   if (!parts.owned) return parts.words;
 
   return `${teammate === undefined ? "Your" : `${teammate}’s`} ${parts.words}`;

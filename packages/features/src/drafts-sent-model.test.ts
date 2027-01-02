@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
+import { describe, expect, it, vi } from "vitest";
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { AGENT_KIND } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE } from "./composer-draft-wire.js";
 import {
@@ -23,11 +25,15 @@ import {
   workspaceDrafts,
   workspaceUnsentSends,
 } from "./drafts-sent-model.js";
-import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
+import {
+  keptUndelivered,
+  UNDELIVERED_FILES_LOST,
+  UNDELIVERED_WORDS,
+  undeliveredFromKept,
+} from "./inbox-undelivered.js";
 import { INBOX_REPLY, INBOX_STATUS } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
-import { SENT_PLACE, type SentRow } from "./sent-wire.js";
-import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
+import { UNSENT_SEND_KIND, type UnsentSend, unsentSendsOf } from "./unsent-sends.js";
 
 const AGENT_1 = "11111111-1111-4111-8111-111111111111";
 const AGENT_2 = "22222222-2222-4222-8222-222222222222";
@@ -295,6 +301,20 @@ describe("draft helpers and workspaceDrafts", () => {
     ]);
   });
 
+  it("looks up no ask for a draft holding only words, since a drafts count reruns as they change", () => {
+    const threadAskOf = vi.fn(() => undefined);
+
+    const listed = workspaceDrafts({
+      drafts: [draftOf({ text: "Agent note" })],
+      agentIds: new Set([AGENT_1]),
+      inboxItemOf: () => undefined,
+      threadAskOf,
+    });
+
+    expect(listed).toHaveLength(1);
+    expect(threadAskOf).not.toHaveBeenCalled();
+  });
+
   it("checks draft content and sorts stably by updatedAt descending", () => {
     expect(
       draftHasContent({
@@ -497,10 +517,9 @@ describe("unsent sends helpers", () => {
   });
 
   it("formats unsent place titles, previews, status lines, and retry eligibility", () => {
-    const queuedInbox: UnsentSend = {
+    const failedInbox: UnsentSend = {
       kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
-      key: "q-inbox",
-      state: UNSENT_SEND_STATE.QUEUED,
+      key: "f-inbox",
       itemId: "item-1",
       taskId: null,
       text: "",
@@ -518,7 +537,6 @@ describe("unsent sends helpers", () => {
     const failedFilesLost: UnsentSend = {
       kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
       key: "f-files",
-      state: UNSENT_SEND_STATE.FAILED,
       itemId: "item-2",
       taskId: "task-1",
       text: "  ",
@@ -531,36 +549,35 @@ describe("unsent sends helpers", () => {
     const failedChat: UnsentSend = {
       kind: UNSENT_SEND_KIND.CHAT_SEND,
       key: "f-chat",
-      state: UNSENT_SEND_STATE.FAILED,
       agentId: AGENT_1,
       threadRoot: "root-1",
       text: "Check the deploy",
       at: 3000,
     };
 
-    expect(unsentPlaceTitle(queuedInbox, "Deploy approval")).toBe("Deploy approval");
-    expect(unsentPlaceTitle(queuedInbox)).toBe(DRAFTS_SENT_WORDS.REPLY);
+    expect(unsentPlaceTitle(failedInbox, "Deploy approval")).toBe("Deploy approval");
+    expect(unsentPlaceTitle(failedInbox)).toBe(DRAFTS_SENT_WORDS.REPLY);
     expect(unsentPlaceTitle(failedChat)).toBe(DRAFTS_SENT_WORDS.THREAD);
     expect(unsentPlaceTitle({ ...failedChat, threadRoot: undefined })).toBeUndefined();
 
-    expect(unsentPreviewText(queuedInbox)).toBe("Approve, 2 checked");
+    expect(unsentPreviewText(failedInbox)).toBe("Approve, 2 checked");
     expect(unsentPreviewText(failedFilesLost)).toBe("2 files");
     expect(unsentPreviewText(failedChat)).toBe("Check the deploy");
 
-    expect(unsentStatusLine(queuedInbox)).toBeUndefined();
     expect(unsentStatusLine(failedFilesLost)).toBe(UNDELIVERED_FILES_LOST);
     expect(unsentStatusLine(failedChat)).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
+    expect(unsentStatusLine({ ...failedChat, why: "" })).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
     expect(unsentStatusLine({ ...failedChat, why: "You can't do this on this agent." })).toBe(
-      UNDELIVERED_WORDS.NOT_DELIVERED,
+      "You can't do this on this agent.",
     );
 
-    expect(unsentCanRetry(queuedInbox)).toBe(false);
+    expect(unsentCanRetry(failedInbox)).toBe(true);
     expect(unsentCanRetry(failedFilesLost)).toBe(false);
     expect(unsentCanRetry(failedChat)).toBe(true);
 
     expect(unsentAgentId(failedChat, AGENT_2)).toBe(AGENT_1);
-    expect(unsentAgentId(queuedInbox, AGENT_2)).toBe(AGENT_2);
-    expect(unsentAgentId(queuedInbox)).toBeUndefined();
+    expect(unsentAgentId(failedInbox, AGENT_2)).toBe(AGENT_2);
+    expect(unsentAgentId(failedInbox)).toBeUndefined();
   });
 
   it("filters unsent sends by workspace while keeping sends whose workspace is not yet known", () => {
@@ -568,7 +585,6 @@ describe("unsent sends helpers", () => {
       {
         kind: UNSENT_SEND_KIND.CHAT_SEND,
         key: "ws-1",
-        state: UNSENT_SEND_STATE.FAILED,
         agentId: AGENT_1,
         text: "Mine",
         at: 1000,
@@ -576,7 +592,6 @@ describe("unsent sends helpers", () => {
       {
         kind: UNSENT_SEND_KIND.CHAT_SEND,
         key: "ws-2",
-        state: UNSENT_SEND_STATE.FAILED,
         agentId: AGENT_2,
         text: "Other",
         at: 2000,
@@ -584,7 +599,6 @@ describe("unsent sends helpers", () => {
       {
         kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
         key: "ws-unknown",
-        state: UNSENT_SEND_STATE.QUEUED,
         itemId: "item-unknown",
         taskId: null,
         text: "Unloaded",
@@ -594,15 +608,96 @@ describe("unsent sends helpers", () => {
       },
     ];
 
-    const workspaces = new Map([
-      ["ws-1", WORKSPACE_1],
-      ["ws-2", "workspace-2"],
-    ]);
+    const rows = {
+      agentIdOf: (send: UnsentSend) => unsentAgentId(send),
+      agentWorkspaces: new Map([
+        [AGENT_1, WORKSPACE_1],
+        [AGENT_2, "workspace-2"],
+      ]),
+      taskWorkspaces: new Map<string, string>(),
+    };
 
-    expect(
-      workspaceUnsentSends(sends, WORKSPACE_1, (send) => workspaces.get(send.key)).map(
-        (send) => send.key,
-      ),
-    ).toEqual(["ws-1", "ws-unknown"]);
+    expect(workspaceUnsentSends(sends, WORKSPACE_1, rows).map((send) => send.key)).toEqual([
+      "ws-1",
+      "ws-unknown",
+    ]);
+  });
+
+  it("places an Inbox send kept with no workspace by its task, then by its agent", () => {
+    const send: UnsentSend = {
+      kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+      key: "kept",
+      itemId: "item-1",
+      taskId: "task-1",
+      text: "Kept by an older build",
+      files: 0,
+      filesLost: false,
+      at: 1000,
+    };
+
+    const byAgent = {
+      agentIdOf: () => AGENT_1,
+      agentWorkspaces: new Map([[AGENT_1, "workspace-2"]]),
+      taskWorkspaces: new Map<string, string>(),
+    };
+
+    const byTask = { ...byAgent, taskWorkspaces: new Map([["task-1", WORKSPACE_1]]) };
+
+    expect(workspaceUnsentSends([send], WORKSPACE_1, byTask)).toEqual([send]);
+    expect(workspaceUnsentSends([send], "workspace-2", byTask)).toEqual([]);
+    expect(workspaceUnsentSends([send], WORKSPACE_1, byAgent)).toEqual([]);
+    expect(workspaceUnsentSends([send], "workspace-2", byAgent)).toEqual([send]);
+  });
+
+  it("shows a refused or undelivered send only in the workspace it was sent in, with none of its rows held", () => {
+    const unsent = unsentSendsOf({
+      refused: [
+        {
+          kind: UNSENT_SEND_KIND.CHAT_SEND,
+          key: "refused-chat",
+          agentId: AGENT_1,
+          workspaceId: WORKSPACE_1,
+          text: "Refused in chat",
+          at: 1000,
+          failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+        },
+        {
+          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+          key: "refused",
+          itemId: "item-gone",
+          taskId: null,
+          workspaceId: WORKSPACE_1,
+          text: "Refused",
+          at: 2000,
+          failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+        },
+      ],
+      undelivered: [
+        undeliveredFromKept(
+          keptUndelivered({
+            key: "undelivered",
+            itemId: "item-gone",
+            taskId: null,
+            workspaceId: WORKSPACE_1,
+            text: "Undelivered",
+            attachments: [],
+            files: 0,
+            at: 3000,
+            why: "",
+          }),
+        ),
+      ],
+      refusedWhy: () => "",
+    });
+
+    const shownIn = (workspaceId: string) =>
+      workspaceUnsentSends(unsent, workspaceId, {
+        agentIdOf: () => undefined,
+        agentWorkspaces: new Map(),
+        taskWorkspaces: new Map(),
+      }).map((send) => send.key);
+
+    expect(shownIn(WORKSPACE_1)).toEqual(["undelivered", "refused", "refused-chat"]);
+    expect(shownIn("workspace-2")).toEqual([]);
   });
 });

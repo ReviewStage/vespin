@@ -25,8 +25,5 @@ export type AutomationsPlace =
       readonly automationId: string;
       readonly runId?: string;
       readonly created?: true;
+      readonly editor?: true;
     };
-
-export function automationsTab(place: AutomationsPlace): boolean {
-  return place.kind === AUTOMATIONS_PAGE.LIST || place.kind === AUTOMATIONS_PAGE.RUNS;
-}

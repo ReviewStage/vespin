@@ -7,7 +7,7 @@ import {
   pageThemeMessage,
 } from "@repo/features/page-theme";
 import { drawnDark, onDrawnThemeChange } from "@repo/ui/appearance";
-import { Schema } from "effect";
+import { Record as EffectRecord, Schema } from "effect";
 import { type RefObject, useEffect } from "react";
 import { insetBeside, OUTLINE_ROOM, outlineRoomAt } from "./outline-edge.js";
 
@@ -75,13 +75,7 @@ function insetIn(
 function themeNow(room: PageRoom, outline: PageOutlineRoom): PageTheme {
   const drawn = getComputedStyle(document.documentElement);
 
-  // SAFETY: ROLE_OF is a literal keyed by every PageThemeVariable, and by nothing else.
-  const variables = Object.fromEntries(
-    Object.entries(ROLE_OF).map(([variable, role]) => [
-      variable,
-      drawn.getPropertyValue(role).trim(),
-    ]),
-  ) as Record<PageThemeVariable, string>;
+  const variables = EffectRecord.map(ROLE_OF, (role) => drawn.getPropertyValue(role).trim());
 
   return {
     scheme: drawnDark() ? PAGE_THEME_SCHEME.DARK : PAGE_THEME_SCHEME.LIGHT,

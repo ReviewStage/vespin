@@ -35,7 +35,7 @@ function plainPath(uri: string): string {
   return path.endsWith("/") ? path.slice(0, -1) : path;
 }
 
-function fileUri(path: string): string {
+export function fileUri(path: string): string {
   return path.startsWith(FILE_SCHEME) ? path : `${FILE_SCHEME}${path}`;
 }
 

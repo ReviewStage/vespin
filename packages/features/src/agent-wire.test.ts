@@ -7,6 +7,7 @@ import {
   AGENT_BOUNDS,
   AGENT_CURSOR_START,
   AGENT_FAILURE,
+  AGENT_PAYER,
   AGENT_STATUS,
   type AgentTranscriptMessage,
   agentAttachmentsSchema,
@@ -279,7 +280,7 @@ describe("a primary repository on its way off the wire", () => {
         repositories: Schema.optionalKey(Schema.Array(Schema.String)),
       }),
       sent: { ...agent, automationId: null },
-      lists: { repositories: [REPOSITORY], repositoryBranches: REPOSITORIES },
+      lists: { repositoryBranches: REPOSITORIES },
     },
     {
       answer: "a listed agent",
@@ -332,4 +333,35 @@ describe("a primary repository on its way off the wire", () => {
       Schema.decodeUnknownSync<Schema.Codec<unknown, unknown>>(released)(sent),
     ).toThrow();
   });
+});
+
+test("usage reads with the split by payer or without it, and a payer a newer service names leaves its share unnamed", () => {
+  const read = Schema.decodeUnknownSync(
+    Schema.Struct({ usage: agentMessagesAnswerSchema.fields.usage }),
+  );
+
+  const tokens = { inputTokens: 10, outputTokens: 1, cachedInputTokens: 0 };
+  const share = { ...tokens, model: "anthropic/claude-opus-5.5", costUsd: 2 };
+
+  assert.deepEqual(read({ usage: { ...tokens, costUsd: 2 } }).usage, { ...tokens, costUsd: 2 });
+
+  assert.deepEqual(
+    read({
+      usage: {
+        ...tokens,
+        costUsd: 2,
+        costPartial: true,
+        shares: [
+          { ...share, payer: AGENT_PAYER.API_KEY },
+          { ...share, payer: "a_newer_payer" },
+        ],
+      },
+    }).usage,
+    {
+      ...tokens,
+      costUsd: 2,
+      costPartial: true,
+      shares: [{ ...share, payer: AGENT_PAYER.API_KEY }, share],
+    },
+  );
 });

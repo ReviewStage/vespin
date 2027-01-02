@@ -717,7 +717,6 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
 
         assert.deepEqual(Schema.decodeUnknownSync(released)(paged.body).agent, {
           repository: RELAY_FULL_NAME,
-          repositories: [RELAY_FULL_NAME, webName],
         });
 
         const changesOf = (bearer: string, number?: string) =>
@@ -899,6 +898,7 @@ it.layer(getTestDB())("an agent and a task that keep no repository", (it) => {
         slackBotHeld: false,
         managesWorkspace: false,
         previewLinks: false,
+        discordServer: false,
       };
 
       assert.equal(GATES[TOOL_GATE.REPOSITORY].opens(stored, facts), agentShows !== null);

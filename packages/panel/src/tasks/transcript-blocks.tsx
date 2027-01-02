@@ -1,3 +1,4 @@
+import { HELD_WORDS } from "@repo/features/agent-approval-model";
 import {
   CUT_PART_WORDS,
   cutPartText,
@@ -74,6 +75,7 @@ import {
 import { keyWordsIn } from "@repo/features/workspace-key";
 import {
   APP_ICON_STAND_IN,
+  Confirmation,
   DISCLOSURE_BODY,
   DISCLOSURE_LOOK,
   DISCLOSURE_SUMMARY,
@@ -86,12 +88,12 @@ import {
   GLYPH_INK,
   GlyphSlot,
   INLINE_REF_LOOK,
+  InlineCitation,
   InlineCode,
   InlineRef,
   type InlineRefLook,
   LAYOUT_ELEMENT,
   LineButton,
-  LineRow,
   NOTE_LINE_LOOK,
   NoteLine,
   OneLine,
@@ -106,6 +108,8 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
+  TraceCollapsibleContent,
+  TraceLine,
   TextLink as UiTextLink,
   useDisclosurePreviewShown,
   useDisclosureState,
@@ -155,6 +159,7 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
+import { linkFace } from "@repo/ui/link-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -188,7 +193,6 @@ import {
   slackPersonActor,
 } from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
-import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
   REASONING_BODY_CLASS,
@@ -208,6 +212,7 @@ import {
   ToolStateMark,
   ToolSummary,
   ToolTerminal,
+  ToolWords,
 } from "../ai-elements/tool.js";
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -233,6 +238,7 @@ import {
   type InlineCodeTarget,
   inlineCodeTarget,
 } from "./inline-code-target.js";
+import { LinkPreviewCard } from "./link-preview-card.js";
 import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
@@ -245,7 +251,7 @@ import { OnMachine } from "./on-machine.js";
 import { ServerCard } from "./server-card.js";
 import { useNamedEmoji } from "./slack-emoji-read.js";
 import { SubagentMark } from "./tab-look.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import {
   TRANSCRIPT_CODE_AND_TABLE_COMPONENTS,
   TranscriptMarkdownSource,
@@ -334,6 +340,11 @@ const MESSAGE_CARD_ELEMENT = {
   TARGET: "to",
 } as const;
 
+const CITATION_ELEMENT = {
+  TAG: "app-citation",
+  TARGET: "to",
+} as const;
+
 const PICTURE_ROW_ELEMENT = {
   TAG: "app-pictures",
   CLASS: "transcript-pictures",
@@ -344,13 +355,14 @@ const MENTION_TAGS = {
   [TASK_KEY_ELEMENT.TAG]: [TASK_KEY_ELEMENT.KEY],
   [PICTURE_ELEMENT.TAG]: [PICTURE_ELEMENT.ADDRESS, PICTURE_ELEMENT.WORDS, PICTURE_ELEMENT.CAPTION],
   [LONE_LINK_ELEMENT.TAG]: [LONE_LINK_ELEMENT.TARGET, LONE_LINK_ELEMENT.WORDS],
+  [CITATION_ELEMENT.TAG]: [CITATION_ELEMENT.TARGET],
   [PICTURE_ROW_ELEMENT.TAG]: [],
   [MESSAGE_CARD_ELEMENT.TAG]: [MESSAGE_CARD_ELEMENT.TARGET],
 };
 
 interface WordsNode {
   readonly type: string;
-  readonly value?: string;
+  value?: string;
   readonly children?: readonly WordsNode[];
 }
 
@@ -375,13 +387,19 @@ function wordsOf(node: WordsNode): string {
   return (node.children ?? []).map((child) => wordsOf(child)).join("");
 }
 
+function linkTargetOf(
+  node: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): string | undefined {
+  if (node.type === "link") return node.url;
+
+  return node.type === "linkReference" && node.identifier !== undefined
+    ? definitions.get(node.identifier)?.url
+    : undefined;
+}
+
 function markMentions(node: MarkdownNode, definitions: ReadonlyMap<string, MarkdownNode>): void {
-  const target =
-    node.type === "link"
-      ? node.url
-      : node.type === "linkReference" && node.identifier !== undefined
-        ? definitions.get(node.identifier)?.url
-        : undefined;
+  const target = linkTargetOf(node, definitions);
 
   if (target !== undefined && (mayNameChip(target) || readReplyButtonLink(target) !== undefined)) {
     node.data = {
@@ -460,12 +478,7 @@ function markLoneLinks(tree: MarkdownNode, definitions: ReadonlyMap<string, Mark
 
     if (paragraph.type !== "paragraph" || said.length !== 1 || link === undefined) continue;
 
-    const target =
-      link.type === "link"
-        ? link.url
-        : link.type === "linkReference" && link.identifier !== undefined
-          ? definitions.get(link.identifier)?.url
-          : undefined;
+    const target = linkTargetOf(link, definitions);
 
     if (target === undefined) continue;
     paragraph.data = {
@@ -560,22 +573,17 @@ function messageLinksIn(
   node: MarkdownNode,
   definitions: ReadonlyMap<string, MarkdownNode>,
 ): readonly MessageLinkNode[] {
-  const target =
-    node.type === "link"
-      ? node.url
-      : node.type === "linkReference" && node.identifier !== undefined
-        ? definitions.get(node.identifier)?.url
-        : undefined;
+  const target = linkTargetOf(node, definitions);
 
   if (target !== undefined) return isMessageLink(target) ? [{ node, target }] : [];
 
   return (node.children ?? []).flatMap((child) => messageLinksIn(child, definitions));
 }
 
-function messageCard(target: string): MarkdownNode {
+function messageCard(target: string, link: readonly MarkdownNode[] = []): MarkdownNode {
   return {
     type: "paragraph",
-    children: [],
+    children: link,
     data: {
       hName: MESSAGE_CARD_ELEMENT.TAG,
       hProperties: { [MESSAGE_CARD_ELEMENT.TARGET]: target },
@@ -600,16 +608,97 @@ function withoutRawMessageElements(node: MarkdownNode): void {
   for (const child of node.children) withoutRawMessageElements(child);
 }
 
+interface ParagraphLine {
+  readonly before: MarkdownNode | undefined;
+  readonly nodes: MarkdownNode[];
+}
+
+function linesOf(paragraph: MarkdownNode): readonly ParagraphLine[] {
+  let line: ParagraphLine = { before: undefined, nodes: [] };
+  const lines = [line];
+
+  const startLine = (before: MarkdownNode) => {
+    line = { before, nodes: [] };
+    lines.push(line);
+  };
+
+  for (const child of paragraph.children ?? []) {
+    if (child.type === "break") {
+      startLine(child);
+    } else if (child.type === "text") {
+      for (const [index, value] of (child.value ?? "").split("\n").entries()) {
+        if (index > 0) startLine({ type: "text", value: "\n" });
+        line.nodes.push({ type: "text", value });
+      }
+    } else {
+      line.nodes.push(child);
+    }
+  }
+
+  return lines;
+}
+
+function loneMessageTarget(
+  { nodes }: ParagraphLine,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): string | undefined {
+  const said = nodes.filter((node) => !blank(node));
+  const [only] = said;
+
+  if (only === undefined || said.length !== 1) return undefined;
+  const [link] = messageLinksIn(only, definitions);
+
+  return link?.node === only ? link.target : undefined;
+}
+
 function paragraphCarded(
   block: MarkdownNode,
   definitions: ReadonlyMap<string, MarkdownNode>,
   budget: CardBudget,
 ): readonly MarkdownNode[] {
   const found = messageLinksIn(block, definitions);
-  const targets = [...new Set(found.map((link) => link.target))].slice(0, budget.left);
-  budget.left -= targets.length;
+  const targets = new Set([...new Set(found.map((link) => link.target))].slice(0, budget.left));
+  budget.left -= targets.size;
 
-  return [block, ...targets.map(messageCard)];
+  const lines = linesOf(block).map((line) => ({
+    ...line,
+    lone: loneMessageTarget(line, definitions),
+  }));
+
+  const lone = new Set(lines.map((line) => line.lone));
+
+  const withCards = (words: MarkdownNode): readonly MarkdownNode[] => [
+    words,
+    ...messageLinksIn(words, definitions).flatMap(({ target }) =>
+      !lone.has(target) && targets.delete(target) ? [messageCard(target)] : [],
+    ),
+  ];
+
+  if (!lines.some((line) => line.lone !== undefined && targets.has(line.lone))) {
+    return withCards(block);
+  }
+
+  const blocks: MarkdownNode[] = [];
+  let prose: MarkdownNode[] = [];
+
+  const endProse = () => {
+    if (!prose.every(blank)) blocks.push(...withCards({ type: "paragraph", children: prose }));
+    prose = [];
+  };
+
+  for (const line of lines) {
+    if (line.lone !== undefined && targets.delete(line.lone)) {
+      endProse();
+      blocks.push(messageCard(line.lone, line.nodes));
+    } else {
+      if (line.before !== undefined && prose.length > 0) prose.push(line.before);
+      prose.push(...line.nodes);
+    }
+  }
+
+  endProse();
+
+  return blocks;
 }
 
 function cardsIn(
@@ -652,6 +741,46 @@ function markDocument(tree: MarkdownNode): void {
   markPictureRows(tree);
   markLoneLinks(tree, definitions);
   markMessageCards(tree, definitions);
+}
+
+function markCitations(parent: MarkdownNode, definitions: ReadonlyMap<string, MarkdownNode>): void {
+  for (const [at, node] of (parent.children ?? []).entries()) {
+    markCitations(node, definitions);
+    const target = linkTargetOf(node, definitions);
+    const site = target === undefined ? undefined : siteName(target);
+    const words = wordsOf(node);
+
+    if (target === undefined || site === undefined || words === "" || node.data !== undefined) {
+      continue;
+    }
+
+    const before = parent.children?.[at - 1];
+    const after = parent.children?.[at + 1];
+
+    const bracketed =
+      before?.type === "text" &&
+      after?.type === "text" &&
+      before.value?.endsWith("(") === true &&
+      after.value?.startsWith(")") === true;
+
+    const named = !isAutolink(node) && words.toLowerCase().replace(/^www\./u, "") === site;
+
+    if (!named && (!bracketed || linkFace(target, words).bare)) continue;
+
+    node.data = {
+      hName: CITATION_ELEMENT.TAG,
+      hProperties: { [CITATION_ELEMENT.TARGET]: target },
+    };
+
+    if (bracketed) {
+      before.value = before.value?.slice(0, -1) ?? "";
+      after.value = after.value?.slice(1) ?? "";
+    }
+  }
+}
+
+function markCitationsStep(): (tree: MarkdownNode) => void {
+  return (tree) => markCitations(tree, definitionsIn(tree));
 }
 
 const UNNAMED_PICTURE = "Picture";
@@ -699,6 +828,7 @@ function remarkPluginsFor(
   asDocument: boolean,
   autolinks: boolean,
   pictureRows: boolean,
+  citations: boolean,
 ): MarkdownSteps {
   return [
     MARKDOWN_STEP.TRANSCRIPT_REMARK,
@@ -707,6 +837,7 @@ function remarkPluginsFor(
     ...(autolinks ? [] : [unlinkAddressesStep]),
     asDocument ? markDocumentStep : markLinksStep,
     ...(pictureRows && !asDocument ? [markPictureRowsStep] : []),
+    ...(citations ? [markCitationsStep] : []),
   ];
 }
 
@@ -738,6 +869,36 @@ function MentionElement({
         {children}
       </TranscriptLink>
     )
+  );
+}
+
+function CitationElement({
+  node,
+  children,
+}: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
+  const openLink = useOpenLink();
+  const href = String(node?.properties[CITATION_ELEMENT.TARGET] ?? "");
+
+  if (!opensAsLink(href)) {
+    return (
+      <TranscriptLink href={href} words={node === undefined ? "" : wordsOf(node)}>
+        {children}
+      </TranscriptLink>
+    );
+  }
+
+  return (
+    <InlineCitation
+      href={href}
+      card={<LinkPreviewCard href={href} />}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openLink(href);
+      }}
+    >
+      {children}
+    </InlineCitation>
   );
 }
 
@@ -808,16 +969,22 @@ function quotedWords(text: string): ReactNode {
   return insideQuote(<TranscriptWords text={text} />);
 }
 
-function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
+function MessageCardElement({
+  node,
+  children,
+}: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   const inside = useContext(InsideMessageCard);
   const doors = useMentionDoors();
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
 
-  if (inside) return null;
+  const chip = node === undefined || node.children.length === 0 ? null : <p>{children}</p>;
+
+  if (inside) return chip;
 
   return (
     <MessageLinkCard
       target={target}
+      fallback={chip}
       drawing={{
         face: authorFace,
         useAuthor: useQuoteAuthor,
@@ -915,6 +1082,7 @@ const TRANSCRIPT_COMPONENTS: MarkdownComponents = {
   [TASK_KEY_ELEMENT.TAG]: TaskKeyElement,
   [PICTURE_ELEMENT.TAG]: PictureElement,
   [LONE_LINK_ELEMENT.TAG]: LoneLinkElement,
+  [CITATION_ELEMENT.TAG]: CitationElement,
   [PICTURE_ROW_ELEMENT.TAG]: PictureRowElement,
   [MESSAGE_CARD_ELEMENT.TAG]: MessageCardElement,
   img: () => null,
@@ -1098,6 +1266,7 @@ export function TranscriptWords({
   line = false,
   autolinks = true,
   pictureRows = false,
+  citations = false,
 }: {
   text: string;
   element?: TranscriptElement | undefined;
@@ -1107,10 +1276,11 @@ export function TranscriptWords({
   line?: boolean | undefined;
   autolinks?: boolean | undefined;
   pictureRows?: boolean | undefined;
+  citations?: boolean | undefined;
 }): ReactNode {
   const remarkPlugins = useMemo(
-    () => remarkPluginsFor(typed, asDocument, autolinks, pictureRows),
-    [typed, asDocument, autolinks, pictureRows],
+    () => remarkPluginsFor(typed, asDocument, autolinks, pictureRows, citations),
+    [typed, asDocument, autolinks, pictureRows, citations],
   );
 
   const { components, allowedTags, literal } = useElementDraw(element);
@@ -1145,11 +1315,11 @@ export function TranscriptReasoning({
       {cut === undefined ? (
         <ReasoningContent text={thoughtWords(text)} />
       ) : (
-        <FoldBody className={REASONING_BODY_CLASS}>
+        <TraceCollapsibleContent className={REASONING_BODY_CLASS}>
           <CutWords cut={cut} waiting={CUT_PART_WORDS.THOUGHT}>
             <p className={REASONING_WORDS_CLASS}>{cutPartText(cut)}</p>
           </CutWords>
-        </FoldBody>
+        </TraceCollapsibleContent>
       )}
     </Reasoning>
   );
@@ -1215,6 +1385,8 @@ const CALL_ICON = {
   [CALL_KIND.WORKSPACE_MEMBERS]: LayoutListIcon,
   [CALL_KIND.SLACK_READ]: ScrollTextIcon,
   [CALL_KIND.SLACK_REACT]: SmilePlusIcon,
+  [CALL_KIND.DISCORD_CHANNELS]: LayoutListIcon,
+  [CALL_KIND.DISCORD_READ]: ScrollTextIcon,
   [CALL_KIND.MCP_SERVER_DRAFT]: PlugIcon,
   [CALL_KIND.SEND_FEEDBACK]: SendIcon,
   [CALL_KIND.START_AGENT]: PlayIcon,
@@ -1496,6 +1668,7 @@ export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> 
     cut?: CutBody | undefined;
     held?: HeldCall | undefined;
     answered?: ReactNode;
+    "data-call-id"?: string | undefined;
   };
 
 export interface HeldCall {
@@ -1529,6 +1702,7 @@ export function TranscriptTool({
   cut,
   held,
   answered,
+  "data-call-id": callId,
   ...props
 }: TranscriptToolProps): ReactNode {
   const { kind, subject, input, output } = view;
@@ -1606,29 +1780,95 @@ export function TranscriptTool({
       />
     ) : undefined;
 
-  const row = (
-    <Tool {...props} {...(held === undefined ? undefined : opened)}>
+  const icon =
+    provider !== undefined ? (
+      <ProviderMark provider={provider} />
+    ) : view.kind === CALL_KIND.COMPUTER ? (
+      <KeptAppIcon id={view.appIcon} standIn={APP_ICON_STAND_IN.COMPUTER_USE} />
+    ) : (
+      (reacted?.icon ?? <Icon aria-hidden="true" />)
+    );
+
+  const words = {
+    label: line.verb,
+    labelReplayMasked: line.verb === callDescription(view),
+    chip,
+    subjectIsCode: line.code,
+    placeChip: onMachineChip ?? serverChip,
+  };
+
+  const subjectInBody =
+    (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject));
+
+  const body =
+    notRun !== undefined ? (
+      <>
+        {input.kind === TOOL_BLOCK.COMMAND ? (
+          <ToolTerminal input={input} block={undefined} errorText={undefined} />
+        ) : (
+          <ToolInput block={input} markdown={toolMarkdown} />
+        )}
+        <MachineNotRunNote notRun={notRun} machine={machine} />
+      </>
+    ) : input.kind === TOOL_BLOCK.COMMAND ? (
+      cut === undefined ? (
+        <ToolTerminal input={input} block={output} errorText={errorText} />
+      ) : (
+        <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
+          <ToolTerminal
+            input={input}
+            block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
+            errorText={undefined}
+          />
+        </CutWords>
+      )
+    ) : (
+      <>
+        <ToolInput block={input} markdown={toolMarkdown} />
+        {cut === undefined ? (
+          <ToolOutput block={output} errorText={errorText} markdown={toolMarkdown} />
+        ) : (
+          <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
+            <ToolOutput
+              block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
+              errorText={undefined}
+              markdown={toolMarkdown}
+            />
+          </CutWords>
+        )}
+      </>
+    );
+
+  if (held?.actions !== undefined) {
+    return (
+      <Confirmation
+        className="my-tight-gap"
+        data-call-id={callId}
+        label={HELD_WORDS.WAITING}
+        icon={<GlyphSlot label={reacted?.iconLabel}>{icon}</GlyphSlot>}
+        title={<ToolWords {...words} subject={subjectInBody ? undefined : line.subject} />}
+        description={
+          held.about === undefined ? undefined : <ReplayPrivate>{held.about}</ReplayPrivate>
+        }
+        actions={held.actions}
+      >
+        <ReplayPrivate>
+          {body}
+          {answered}
+        </ReplayPrivate>
+      </Confirmation>
+    );
+  }
+
+  return (
+    <Tool {...props} data-call-id={callId} {...(held === undefined ? undefined : opened)}>
       <ToolHeader
+        {...words}
         state={state}
-        icon={
-          provider !== undefined ? (
-            <ProviderMark provider={provider} />
-          ) : view.kind === CALL_KIND.COMPUTER ? (
-            <KeptAppIcon id={view.appIcon} standIn={APP_ICON_STAND_IN.COMPUTER_USE} />
-          ) : (
-            (reacted?.icon ?? <Icon aria-hidden="true" />)
-          )
-        }
+        icon={icon}
         iconLabel={reacted?.iconLabel}
-        label={line.verb}
-        labelReplayMasked={line.verb === callDescription(view)}
         subject={line.subject}
-        chip={chip}
-        subjectIsCode={line.code}
-        subjectInBody={
-          (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject))
-        }
-        placeChip={onMachineChip ?? serverChip}
+        subjectInBody={subjectInBody}
         status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
         paused={held?.waiting}
         refused={"refused" in view && view.refused}
@@ -1639,55 +1879,10 @@ export function TranscriptTool({
             <ReplayPrivate>{held.about}</ReplayPrivate>
           </NoteLine>
         )}
-        {notRun !== undefined ? (
-          <>
-            {input.kind === TOOL_BLOCK.COMMAND ? (
-              <ToolTerminal input={input} block={undefined} errorText={undefined} />
-            ) : (
-              <ToolInput block={input} markdown={toolMarkdown} />
-            )}
-            <MachineNotRunNote notRun={notRun} machine={machine} />
-          </>
-        ) : input.kind === TOOL_BLOCK.COMMAND ? (
-          cut === undefined ? (
-            <ToolTerminal input={input} block={output} errorText={errorText} />
-          ) : (
-            <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
-              <ToolTerminal
-                input={input}
-                block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
-                errorText={undefined}
-              />
-            </CutWords>
-          )
-        ) : (
-          <>
-            <ToolInput block={input} markdown={toolMarkdown} />
-            {cut === undefined ? (
-              <ToolOutput block={output} errorText={errorText} markdown={toolMarkdown} />
-            ) : (
-              <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
-                <ToolOutput
-                  block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
-                  errorText={undefined}
-                  markdown={toolMarkdown}
-                />
-              </CutWords>
-            )}
-          </>
-        )}
+        {body}
         {answered}
       </ToolContent>
     </Tool>
-  );
-
-  if (held?.actions === undefined || held.actions === null) return row;
-
-  return (
-    <>
-      {row}
-      <div className="tool-held ml-transcript-gutter">{held.actions}</div>
-    </>
   );
 }
 
@@ -1951,10 +2146,10 @@ export function TranscriptTodos({
         subject={subject}
         subjectIsCode={words.code}
       />
-      <FoldBody className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
+      <TraceCollapsibleContent className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
         <TodoItems todos={todos} live={live} />
         <ToolOutput block={undefined} errorText={errorText} markdown={toolMarkdown} />
-      </FoldBody>
+      </TraceCollapsibleContent>
     </Tool>
   );
 }
@@ -2064,9 +2259,9 @@ export function TranscriptSubagent({
         </ToolContent>
       </Tool>
     ) : onOpen === undefined ? (
-      <LineRow data-subagent-row="" data-call-id={callId}>
+      <TraceLine data-subagent-row="" data-call-id={callId}>
         {line}
-      </LineRow>
+      </TraceLine>
     ) : (
       <Tooltip label={SUBAGENT_HINT} card={card ?? undefined}>
         <LineButton data-subagent-row="" data-call-id={callId} onClick={onOpen}>

@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import { deflateSync, gzipSync } from "node:zlib";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
@@ -109,19 +110,17 @@ interface FixtureCommit {
 }
 
 function fixtureCommit(parents: readonly string[], message: string): FixtureCommit {
-  return rawCommit([
-    `tree ${TREE_OID}`,
-    ...parents.map((parent) => `parent ${parent}`),
-    "author Agent <agent@example.test> 1765000000 +0000",
-    "committer Agent <agent@example.test> 1765000000 +0000",
-    "",
-    message,
-    "",
-  ]);
-}
-
-function rawCommit(lines: readonly string[]): FixtureCommit {
-  const content = Buffer.from(lines.join("\n"));
+  const content = Buffer.from(
+    [
+      `tree ${TREE_OID}`,
+      ...parents.map((parent) => `parent ${parent}`),
+      "author Agent <agent@example.test> 1765000000 +0000",
+      "committer Agent <agent@example.test> 1765000000 +0000",
+      "",
+      message,
+      "",
+    ].join("\n"),
+  );
 
   const oid = createHash("sha1")
     .update(Buffer.concat([Buffer.from(`commit ${content.length}\0`), content]))
@@ -358,6 +357,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Logger.layer([captureLogger]),
@@ -389,9 +389,15 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
     const mintedRepositories = () =>
       github.sent.filter(handedRepositoryMint).map((sent) => JSON.parse(sent.body).repositories);
 
+    const mintedContents = () =>
+      github.sent
+        .filter(handedRepositoryMint)
+        .map((sent) => JSON.parse(sent.body).permissions?.contents);
+
     return {
       send,
       mintedRepositories,
+      mintedContents,
       forwarded,
       logs,
       reports,
@@ -591,7 +597,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
   );
 
   it.effect(
-    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth, and strips hop-by-hop headers",
+    "forwards GET info/refs with and without .git suffix, injects x-access-token Basic auth on a token scoped to the service, and strips hop-by-hop headers",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -640,6 +646,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
 
           expect(withSuffix.status).toBe(200);
           expect(box.forwarded).toHaveLength(2);
+          expect(box.mintedContents()).toEqual(["read", "write"]);
 
           const [first, second] = box.forwarded;
           expect(first?.url).toBe(
@@ -843,14 +850,12 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       body: () =>
         receivePackBody([[fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets"]]),
       gzip: false,
-      reason: "may not be deleted",
     },
     {
       case: "deleting refs/heads/pr-assets in a gzipped body",
       body: () =>
         receivePackBody([[fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets"]]),
       gzip: true,
-      reason: "may not be deleted",
     },
     {
       case: "deleting refs/heads/pr-assets beside another ref's update",
@@ -866,18 +871,6 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         );
       },
       gzip: false,
-      reason: "may not be deleted",
-    },
-    {
-      case: "rewinding refs/heads/pr-assets to a commit GitHub already holds",
-      body: () => {
-        const earlier = fixtureCommit([], "earlier pictures");
-        const tip = fixtureCommit([earlier.oid], "latest pictures");
-
-        return receivePackBody([[tip.oid, earlier.oid, "refs/heads/pr-assets"]]);
-      },
-      gzip: false,
-      reason: "fast-forward",
     },
     {
       case: "replacing refs/heads/pr-assets with an unrelated commit",
@@ -891,21 +884,6 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         );
       },
       gzip: false,
-      reason: "fast-forward",
-    },
-    {
-      case: "replacing refs/heads/pr-assets with an unrelated commit in a gzipped body",
-      body: () => {
-        const tip = fixtureCommit([], "latest pictures");
-        const orphan = fixtureCommit([], "orphan pictures");
-
-        return receivePackBody(
-          [[tip.oid, orphan.oid, "refs/heads/pr-assets"]],
-          fixturePack([orphan]),
-        );
-      },
-      gzip: true,
-      reason: "fast-forward",
     },
     {
       case: "deleting refs/heads/pr-assets from a shallow clone",
@@ -915,13 +893,6 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         return receivePackBody([[tip.oid, ZERO_OID, "refs/heads/pr-assets"]], undefined, [tip.oid]);
       },
       gzip: false,
-      reason: "may not be deleted",
-    },
-    {
-      case: "deleting refs/heads/pr-assets from a zero old OID",
-      body: () => receivePackBody([[ZERO_OID, ZERO_OID, "refs/heads/pr-assets"]]),
-      gzip: false,
-      reason: "may not be deleted",
     },
     {
       case: "deleting refs/heads/pr-assets named before a NUL in a later command",
@@ -931,44 +902,28 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           [fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets\0trailing"],
         ]),
       gzip: false,
-      reason: "may not be deleted",
     },
     {
-      case: "moving refs/heads/pr-assets to a commit naming the tip only after its author",
+      case: "a fast-forward of refs/heads/pr-assets",
+      gzip: false,
       body: () => {
         const tip = fixtureCommit([], "latest pictures");
+        const next = fixtureCommit([tip.oid], "new pictures");
 
-        const disguised = rawCommit([
-          `tree ${TREE_OID}`,
-          "author Agent <agent@example.test> 1765000000 +0000",
-          `parent ${tip.oid}`,
-          "committer Agent <agent@example.test> 1765000000 +0000",
-          "",
-          "disguised pictures",
-          "",
-        ]);
-
-        return receivePackBody(
-          [[tip.oid, disguised.oid, "refs/heads/pr-assets"]],
-          fixturePack([disguised]),
-        );
+        return receivePackBody([[tip.oid, next.oid, "refs/heads/pr-assets"]], fixturePack([next]));
       },
-      gzip: false,
-      reason: "fast-forward",
     },
     {
-      case: "a fast-forward of refs/heads/pr-assets whose commit inflates past the inspection budget",
+      case: "creating refs/heads/pr-assets",
+      gzip: false,
       body: () => {
-        const tip = fixtureCommit([], "latest pictures");
-        const bloated = fixtureCommit([tip.oid], "x".repeat(2 * 1024 * 1024));
+        const first = fixtureCommit([], "first pictures");
 
         return receivePackBody(
-          [[tip.oid, bloated.oid, "refs/heads/pr-assets"]],
-          fixturePack([bloated]),
+          [[ZERO_OID, first.oid, "refs/heads/pr-assets"]],
+          fixturePack([first]),
         );
       },
-      gzip: false,
-      reason: "fast-forward",
     },
   ])("refuses $case and forwards nothing", (row) =>
     Effect.scoped(
@@ -995,50 +950,14 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         expect(answer.status).toBe(200);
         expect(answer.headers.get("content-type")).toBe("application/x-git-receive-pack-result");
         expect(answer.body).toContain("unpack ok");
-        expect(answer.body).toContain(`ng refs/heads/pr-assets`);
-        expect(answer.body).toContain(row.reason);
+        expect(answer.body).toContain("ng refs/heads/pr-assets");
+        expect(answer.body).toContain("post_pull_request_evidence");
         expect(box.forwarded).toHaveLength(0);
       }),
     ),
   );
 
   it.effect.each([
-    {
-      case: "a fast-forward of refs/heads/pr-assets",
-      gzip: false,
-      body: () => {
-        const tip = fixtureCommit([], "latest pictures");
-        const next = fixtureCommit([tip.oid], "new pictures");
-
-        return receivePackBody([[tip.oid, next.oid, "refs/heads/pr-assets"]], fixturePack([next]));
-      },
-    },
-    {
-      case: "a gzipped fast-forward of refs/heads/pr-assets across several commits",
-      gzip: true,
-      body: () => {
-        const tip = fixtureCommit([], "latest pictures");
-        const middle = fixtureCommit([tip.oid], "middle pictures");
-        const next = fixtureCommit([middle.oid], "new pictures");
-
-        return receivePackBody(
-          [[tip.oid, next.oid, "refs/heads/pr-assets"]],
-          fixturePack([next, middle]),
-        );
-      },
-    },
-    {
-      case: "creating refs/heads/pr-assets",
-      gzip: false,
-      body: () => {
-        const first = fixtureCommit([], "first pictures");
-
-        return receivePackBody(
-          [[ZERO_OID, first.oid, "refs/heads/pr-assets"]],
-          fixturePack([first]),
-        );
-      },
-    },
     {
       case: "the flush-only probe git sends before a large push",
       gzip: false,
@@ -1071,8 +990,8 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         ]),
     },
     {
-      case: "deleting and force-pushing other branches",
-      gzip: false,
+      case: "a gzipped push deleting and force-pushing other branches",
+      gzip: true,
       body: () => {
         const orphan = fixtureCommit([], "orphan");
 

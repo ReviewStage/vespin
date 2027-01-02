@@ -5,18 +5,21 @@ import {
   READER_READ_THROUGH,
   readerMarkOn,
 } from "@repo/database/models/comment-thread-reads";
+import { COMMENT_REACTIONS } from "@repo/database/models/comment-thread-rows";
 import {
   attachment,
   descriptionComment,
   descriptionCommentThread,
 } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
-import { commentThreadRead } from "@repo/database/schemas/comment-thread-read";
+import { descriptionCommentReaction } from "@repo/database/schemas/description-comment-reaction";
+import { readState } from "@repo/database/schemas/read-state";
 import {
   attachmentSync,
-  commentThreadReadSync,
+  descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
+  readStateSync,
 } from "@repo/database/sync/tables";
 import type { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { DESCRIPTION_COMMENT_ENTRY } from "@repo/features/description-comment-wire";
@@ -66,6 +69,7 @@ const ENTRY_COLUMNS = {
     words: descriptionComment.words,
     askedActor: descriptionComment.askedActor,
     askedAgentId: descriptionComment.askedAgentId,
+    reactions: COMMENT_REACTIONS,
   },
   instants: { createdAt: descriptionComment.createdAt, editedAt: descriptionComment.editedAt },
 } as const;
@@ -88,7 +92,7 @@ function threadRows(
   return queryBuilder
     .select(selection)
     .from(descriptionCommentThread)
-    .leftJoin(commentThreadRead, readerMarkOn(userId));
+    .leftJoin(readState, readerMarkOn(userId));
 }
 
 function entryRows(
@@ -149,9 +153,12 @@ export function movedCommentKeys(moved: SyncMoved) {
   return {
     threads: [
       ...moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
-      ...moved.keys(commentThreadReadSync, commentThreadRead.threadId),
+      ...moved.keys(readStateSync, readState.targetId),
     ],
-    entries: moved.keys(descriptionCommentSync, descriptionComment.id),
+    entries: [
+      ...moved.keys(descriptionCommentSync, descriptionComment.id),
+      ...moved.keys(descriptionCommentReactionSync, descriptionCommentReaction.commentId),
+    ],
     files: moved.keys(attachmentSync, attachment.id),
   };
 }

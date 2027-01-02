@@ -8,17 +8,17 @@ import {
   mcpClientRevokeRefused,
 } from "@repo/features/mcp-clients-words";
 import {
-  cursorInstallUrl,
-  MCP_ADD_COMMAND,
-  MCP_COMMAND_AGENT,
-  MCP_SERVER_NAME,
-  shellLine,
-} from "@repo/features/mcp-connect";
+  CONNECT_STEP,
+  grantedSince,
+  type McpGrants,
+  mcpGrantsOf,
+} from "@repo/features/mcp-connect-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { CONNECT_AGENT, CONNECT_APP_NAME, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { mcpClientsQuery, useTransportLiveRead } from "@repo/host/react";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   ALIGN,
@@ -58,7 +58,6 @@ import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
-import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useRefusalToast } from "./instant-writes.js";
@@ -66,57 +65,18 @@ import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 
-const SERVER_NAME = MCP_SERVER_NAME;
-
 const PAGE_LINE = {
   READ_FAILED: MCP_CLIENTS_WORDS.READ_FAILED,
   NONE: MCP_CLIENTS_WORDS.NONE,
   UNNAMED: MCP_CLIENTS_WORDS.UNNAMED,
   CONNECTED: "Connected apps",
   CONNECT: "Connect",
-  CONNECT_APP: "Connect an app",
+  CONNECT_APP: MCP_CLIENTS_WORDS.CONNECT_APP,
   CANCEL: "Cancel",
-  SERVER: "Server URL",
+  SERVER: MCP_CLIENTS_WORDS.SERVER,
   DISCONNECT: MCP_CLIENTS_WORDS.DISCONNECT,
   DISCONNECTED: MCP_CLIENTS_WORDS.DISCONNECTED,
 } as const;
-
-type ConnectStep = { readonly next: string } & (
-  | { readonly command: (serverUrl: string) => string }
-  | { readonly install: { readonly label: string; readonly url: (serverUrl: string) => string } }
-  | { readonly address: true }
-);
-
-const CONNECT_STEP: Readonly<Record<ConnectAgent, ConnectStep>> = {
-  [CONNECT_AGENT.CLAUDE_CODE]: {
-    command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.CLAUDE_CODE](serverUrl)),
-    next: "Run in a terminal, then type /mcp in Claude Code to sign in.",
-  },
-  [CONNECT_AGENT.CODEX]: {
-    command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.CODEX](serverUrl)),
-    next: "Run in a terminal, then sign in from your browser.",
-  },
-  [CONNECT_AGENT.CURSOR]: {
-    install: { label: "Open in Grok Build", url: cursorInstallUrl },
-    next: `Sign in to ${SERVER_NAME} from Grok Build's MCP settings.`,
-  },
-  [CONNECT_AGENT.VS_CODE]: {
-    command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.VS_CODE](serverUrl)),
-    next: `Run in a terminal, then start ${SERVER_NAME} from VS Code's MCP servers.`,
-  },
-  [CONNECT_AGENT.CLAUDE]: {
-    address: true,
-    next: "In Claude, add it under Customize › Connectors.",
-  },
-  [CONNECT_AGENT.CHATGPT]: {
-    address: true,
-    next: "In ChatGPT, add it under Plugins › Add custom MCP server.",
-  },
-  [CONNECT_AGENT.OTHER]: {
-    address: true,
-    next: "Add it to any app that supports remote MCP servers.",
-  },
-};
 
 const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
@@ -231,12 +191,6 @@ function ClientRow({
   );
 }
 
-type Grants = ReadonlyMap<string, McpClient["allowedAt"]>;
-
-function grantsOf(clients: readonly McpClient[]): Grants {
-  return new Map(clients.map((client) => [client.clientId, client.allowedAt]));
-}
-
 function shownClients(listed: readonly McpClient[], revoked: ReadonlyMap<string, McpClient>) {
   const disconnected = new Map(revoked);
   const connected: McpClient[] = [];
@@ -302,7 +256,7 @@ function ConnectBody({
 
 interface Connecting {
   readonly agent: ConnectAgent;
-  readonly listed: Grants;
+  readonly listed: McpGrants;
 }
 
 function ConnectRows({
@@ -316,17 +270,14 @@ function ConnectRows({
   const press = useRef<HTMLButtonElement | null>(null);
   const [connecting, setConnecting] = useState<Connecting | undefined>(undefined);
 
-  if (
-    connecting !== undefined &&
-    clients.some((client) => connecting.listed.get(client.clientId) !== client.allowedAt)
-  ) {
+  if (connecting !== undefined && grantedSince(connecting.listed, clients)) {
     setConnecting(undefined);
   }
 
   const agent = connecting?.agent;
 
   const connect = (picked: ConnectAgent) =>
-    setConnecting({ agent: picked, listed: grantsOf(clients) });
+    setConnecting({ agent: picked, listed: mcpGrantsOf(clients) });
 
   const cancel = () => {
     setConnecting(undefined);
@@ -384,13 +335,13 @@ function ConnectRows({
 
 export function McpSection(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const { held, retry } = useTransportLiveRead(mcpClientsQuery(accountId));
   const rows = heldValue(held);
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
-  const [known, setKnown] = useState<Grants | undefined>(undefined);
+  const [known, setKnown] = useState<McpGrants | undefined>(undefined);
 
   if (rows !== undefined && known === undefined) {
-    setKnown(grantsOf(rows.clients));
+    setKnown(mcpGrantsOf(rows.clients));
   }
 
   if (rows === undefined && held.standing !== HELD_STANDING.NEVER_FAILED) {

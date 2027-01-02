@@ -1,5 +1,7 @@
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import type { FileChip } from "@repo/features/attachment-model";
 import {
+  accountSender,
   CONNECTION_REQUEST_WORDS,
   draftHasWords,
   draftSubmission,
@@ -11,24 +13,23 @@ import {
   type FeedbackDraft,
   type FeedbackImage,
   type FeedbackKind,
+  type FeedbackSender,
   type FeedbackSignature,
   type FeedbackWorkspace,
   FRESH_FEEDBACK_DRAFT,
   feedbackSignature,
-  signatureLine,
+  senderCredit,
+  senderEmailInvalid,
 } from "@repo/features/feedback";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { Experiment } from "@repo/settings";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
-  ALIGN,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
   CHOICE_BAR_LOOK,
-  Checkbox,
+  CHOICE_BAR_SIZE,
   ChoiceBar,
+  COMPOSER_LOOK,
   ComposerBody,
   ComposerFoot,
   ComposerFrame,
@@ -37,18 +38,20 @@ import {
   Dialog,
   DROP_LEAVE,
   DROP_PAYLOAD,
-  GAP,
-  Inline,
-  LAYOUT_ELEMENT,
+  ErrorLine,
+  Separator,
   TEXT_AREA_LOOK,
   TEXT_ELEMENT,
+  TEXT_FIELD_TYPE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextArea,
+  TextField,
   useDropTarget,
 } from "@repo/ui";
-import { UNREPORTED } from "@repo/ui/reported-failure";
+import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -56,8 +59,10 @@ import { actMutation } from "./act-mutations.js";
 import { enterKeyHint, enterSubmitKey } from "./enter-sends.js";
 import { failureShown } from "./failure-report.js";
 import { encodeImage } from "./feedback-images.js";
+import type { FeedbackFeature } from "./open-feedback.js";
 import { imageFiles } from "./picture-files.js";
 import { AttachFilesButton } from "./tasks/attach-files-button.js";
+import { AttachedFileChips } from "./tasks/attached-file-chips.js";
 
 interface Rejection {
   readonly words: string;
@@ -66,76 +71,47 @@ interface Rejection {
 
 const MESSAGE_ROWS = 5;
 
-type FeedbackDrafts = Readonly<Record<FeedbackKind, FeedbackDraft>>;
+const DRAFT_SLOT = { NOTE: "note", CONNECTION: "connection" } as const;
+
+type DraftSlot = (typeof DRAFT_SLOT)[keyof typeof DRAFT_SLOT];
+
+const KIND_SLOT = {
+  [FEEDBACK_KIND.FEEDBACK]: DRAFT_SLOT.NOTE,
+  [FEEDBACK_KIND.PROMPT]: DRAFT_SLOT.NOTE,
+  [FEEDBACK_KIND.CONNECTION]: DRAFT_SLOT.CONNECTION,
+} satisfies Record<FeedbackKind, DraftSlot>;
+
+interface EditedSender extends FeedbackSender {
+  readonly accountId: string | undefined;
+}
+
+interface DialogDraft extends FeedbackDraft {
+  readonly editedSender?: EditedSender | undefined;
+}
+
+type FeedbackDrafts = Readonly<Record<DraftSlot, DialogDraft>>;
 
 const FRESH_DRAFTS = {
-  [FEEDBACK_KIND.FEEDBACK]: FRESH_FEEDBACK_DRAFT,
-  [FEEDBACK_KIND.PROMPT]: FRESH_FEEDBACK_DRAFT,
-  [FEEDBACK_KIND.CONNECTION]: FRESH_FEEDBACK_DRAFT,
+  [DRAFT_SLOT.NOTE]: FRESH_FEEDBACK_DRAFT,
+  [DRAFT_SLOT.CONNECTION]: FRESH_FEEDBACK_DRAFT,
 } satisfies FeedbackDrafts;
 
 function accountSignature(account: AccountSnapshot | undefined): FeedbackSignature | undefined {
   return feedbackSignature(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
 }
 
-function dialogTitle(kind: FeedbackKind, about: Experiment | undefined): string {
-  return kind === FEEDBACK_KIND.CONNECTION ? CONNECTION_REQUEST_WORDS.TITLE : feedbackTitle(about);
+function dialogTitle(kind: FeedbackKind, about: FeedbackFeature | undefined): string {
+  return kind === FEEDBACK_KIND.CONNECTION
+    ? CONNECTION_REQUEST_WORDS.TITLE
+    : feedbackTitle(about?.name);
 }
 
-function kindChosen(kind: FeedbackKind, about: Experiment | undefined): boolean {
+function kindChosen(kind: FeedbackKind, about: FeedbackFeature | undefined): boolean {
   return about === undefined && kind !== FEEDBACK_KIND.CONNECTION;
 }
 
-function feedbackImageUrl(image: FeedbackImage): string {
-  return `data:${image.mediaType};base64,${image.base64}`;
-}
-
-function FeedbackImages({
-  images,
-  busy,
-  onRemove,
-}: {
-  images: readonly FeedbackImage[];
-  busy: boolean;
-  onRemove: (image: FeedbackImage) => void;
-}): React.JSX.Element | null {
-  const [ids] = useState(() => new WeakMap<FeedbackImage, string>());
-  const minted = useRef(0);
-
-  const idOf = (image: FeedbackImage): string => {
-    const known = ids.get(image);
-
-    if (known !== undefined) return known;
-    minted.current += 1;
-    const id = String(minted.current);
-    ids.set(image, id);
-
-    return id;
-  };
-
-  if (images.length === 0) return null;
-
-  return (
-    <Inline
-      as={LAYOUT_ELEMENT.UL}
-      gap={GAP.CONTROL}
-      align={ALIGN.STRETCH}
-      className="feedback-dialog-images"
-      aria-label="Screenshots"
-    >
-      {images.map((image) => (
-        <AttachmentChip
-          key={idOf(image)}
-          name={image.name}
-          image={feedbackImageUrl(image)}
-          state={busy ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
-          lands={false}
-          removeDisabled={busy}
-          onRemove={() => onRemove(image)}
-        />
-      ))}
-    </Inline>
-  );
+function feedbackImageChip({ name, mediaType, base64 }: FeedbackImage): FileChip {
+  return { name, mediaType, url: `data:${mediaType};base64,${base64}` };
 }
 
 async function takenImages(
@@ -178,6 +154,84 @@ function composerNote(rejection: Rejection | undefined, cut: boolean): ComposerN
     : undefined;
 }
 
+const SENDER_FIELDS =
+  "grid grid-cols-2 items-start gap-ui-8 room-narrow:grid-cols-1 [--ui-tf-faint:var(--ui-tf-muted)] [--ui-tf-shadow-hover:var(--ui-tf-shadow)] [--ui-tf-shadow:inset_0_0_0_1px_var(--ui-color-chip-edge-strong)] [--ui-tf-surface:light-dark(var(--ui-color-surface),var(--ui-color-chip-selected))]";
+
+function SenderFields({
+  sender,
+  workspace,
+  emailRefused,
+  emailField,
+  busy,
+  onChange,
+  onEmailLeft,
+  onSend,
+}: {
+  sender: FeedbackSender;
+  workspace: FeedbackWorkspace | undefined;
+  emailRefused: boolean;
+  emailField: React.Ref<HTMLInputElement>;
+  busy: boolean;
+  onChange: (next: Partial<FeedbackSender>) => void;
+  onEmailLeft: () => void;
+  onSend: () => void;
+}): React.JSX.Element {
+  const errorId = useId();
+  const signed = sender.name.trim() !== "" || sender.email.trim() !== "";
+
+  return (
+    <ReplayPrivate>
+      <div className="flex min-w-0 flex-col gap-ui-8">
+        <div className={SENDER_FIELDS}>
+          <TextField
+            label={FEEDBACK_WORDS.NAME}
+            placeholder={FEEDBACK_WORDS.NAME_PLACEHOLDER}
+            maxLength={FEEDBACK_LIMITS.NAME_MAX_LENGTH}
+            autoCorrect={false}
+            spellCheck={false}
+            disabled={busy}
+            value={sender.name}
+            onChange={(name) => onChange({ name })}
+            onEnter={onSend}
+          />
+          <div className="flex min-w-0 flex-col gap-tight-gap">
+            <TextField
+              ref={emailField}
+              label={FEEDBACK_WORDS.EMAIL}
+              type={TEXT_FIELD_TYPE.EMAIL}
+              placeholder={FEEDBACK_WORDS.EMAIL_PLACEHOLDER}
+              maxLength={FEEDBACK_LIMITS.EMAIL_MAX_LENGTH}
+              autoCorrect={false}
+              spellCheck={false}
+              disabled={busy}
+              invalid={emailRefused}
+              describedBy={emailRefused ? errorId : undefined}
+              value={sender.email}
+              onChange={(email) => onChange({ email })}
+              onBlur={onEmailLeft}
+              onEnter={onSend}
+            />
+            <ErrorLine
+              id={errorId}
+              error={inputProblem(emailRefused ? FEEDBACK_WORDS.EMAIL_INVALID : undefined)}
+            />
+          </div>
+        </div>
+        {workspace === undefined || !signed ? null : (
+          <Text
+            as={TEXT_ELEMENT.SPAN}
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            truncate
+          >
+            {`${workspace.name} workspace`}
+          </Text>
+        )}
+      </div>
+    </ReplayPrivate>
+  );
+}
+
 export function FeedbackDialog({
   kind,
   about,
@@ -187,7 +241,7 @@ export function FeedbackDialog({
   onClose,
 }: {
   kind: FeedbackKind | undefined;
-  about?: Experiment | undefined;
+  about?: FeedbackFeature | undefined;
   workspace?: FeedbackWorkspace | undefined;
   account: AccountSnapshot | undefined;
   onKind: (kind: FeedbackKind) => void;
@@ -196,14 +250,14 @@ export function FeedbackDialog({
   const { mutateAsync: sendFeedback } = useMutation(actMutation(ACT_KIND.FEEDBACK_SEND));
   const [drafts, setDrafts, latestDrafts] = useStateWithRef<FeedbackDrafts>(FRESH_DRAFTS);
 
-  const discards = useRef<Record<FeedbackKind, number>>({
-    [FEEDBACK_KIND.FEEDBACK]: 0,
-    [FEEDBACK_KIND.PROMPT]: 0,
-    [FEEDBACK_KIND.CONNECTION]: 0,
+  const discards = useRef<Record<DraftSlot, number>>({
+    [DRAFT_SLOT.NOTE]: 0,
+    [DRAFT_SLOT.CONNECTION]: 0,
   });
 
-  const shownKind = useRef(kind);
-  shownKind.current = kind;
+  const slot = kind === undefined ? undefined : KIND_SLOT[kind];
+  const shownSlot = useRef(slot);
+  shownSlot.current = slot;
   const [busy, setBusy, latestBusy] = useStateWithRef(false);
   const [rejection, setRejection] = useState<Rejection>();
   const [cutWords, setCutWords] = useState<string>();
@@ -217,42 +271,50 @@ export function FeedbackDialog({
 
   const open = kind !== undefined;
   const field = useRef<HTMLTextAreaElement | null>(null);
-  const signatureId = useId();
+  const titleId = useId();
+  const emailField = useRef<HTMLInputElement | null>(null);
+  const [emailLeft, setEmailLeft] = useState(false);
   const signature = accountSignature(account);
 
-  const draftAbout = useRef<Record<FeedbackKind, string | undefined>>({
-    [FEEDBACK_KIND.FEEDBACK]: undefined,
-    [FEEDBACK_KIND.PROMPT]: undefined,
-    [FEEDBACK_KIND.CONNECTION]: undefined,
+  const draftAbout = useRef<Record<DraftSlot, string | undefined>>({
+    [DRAFT_SLOT.NOTE]: undefined,
+    [DRAFT_SLOT.CONNECTION]: undefined,
   });
 
-  const subject = kind === FEEDBACK_KIND.CONNECTION ? workspace?.id : about;
+  const subject = kind === FEEDBACK_KIND.CONNECTION ? workspace?.id : about?.flag;
 
   useLayoutEffect(() => {
-    if (kind === undefined || draftAbout.current[kind] === subject) return;
-    draftAbout.current[kind] = subject;
-    discards.current[kind] += 1;
-    setDrafts({ ...latestDrafts(), [kind]: FRESH_FEEDBACK_DRAFT });
-  }, [kind, subject, latestDrafts, setDrafts]);
+    if (slot === undefined || draftAbout.current[slot] === subject) return;
+    draftAbout.current[slot] = subject;
+    discards.current[slot] += 1;
+    setDrafts({ ...latestDrafts(), [slot]: FRESH_FEEDBACK_DRAFT });
+  }, [slot, subject, latestDrafts, setDrafts]);
 
   useEffect(() => {
     if (!open) fileDrop.clear();
   }, [open]);
 
-  const draft = drafts[kind ?? FEEDBACK_KIND.FEEDBACK];
+  const draft = drafts[slot ?? DRAFT_SLOT.NOTE];
 
-  const writeDraft = (of: FeedbackKind, next: FeedbackDraft) => {
+  const accountId = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
+
+  const senderOf = ({ editedSender }: DialogDraft): FeedbackSender =>
+    editedSender !== undefined && editedSender.accountId === accountId
+      ? { name: editedSender.name, email: editedSender.email }
+      : accountSender(signature);
+
+  const writeDraft = (of: DraftSlot, next: DialogDraft) => {
     setDrafts({ ...latestDrafts(), [of]: next });
   };
 
-  const discardDraft = (of: FeedbackKind) => {
+  const discardDraft = (of: DraftSlot) => {
     discards.current[of] += 1;
     writeDraft(of, FRESH_FEEDBACK_DRAFT);
   };
 
-  const changeDraft = (next: Partial<FeedbackDraft>) => {
-    if (kind === undefined) return;
-    writeDraft(kind, { ...latestDrafts()[kind], ...next });
+  const changeDraft = (next: Partial<DialogDraft>) => {
+    if (slot === undefined) return;
+    writeDraft(slot, { ...latestDrafts()[slot], ...next });
     setRejection(undefined);
   };
 
@@ -270,16 +332,16 @@ export function FeedbackDialog({
   };
 
   const close = () => {
-    if (kind === undefined || latestBusy()) return;
+    if (slot === undefined || latestBusy()) return;
 
-    if (!draftHasWords(latestDrafts()[kind])) discardDraft(kind);
+    if (!draftHasWords(latestDrafts()[slot])) discardDraft(slot);
     setRejection(undefined);
     onClose();
   };
 
   const attach = async (files: readonly File[]) => {
-    if (kind === undefined || files.length === 0 || latestBusy()) return;
-    const of = kind;
+    if (slot === undefined || files.length === 0 || latestBusy()) return;
+    const of = slot;
     const discarded = discards.current[of];
 
     const taken = await takenImages(
@@ -294,22 +356,31 @@ export function FeedbackDialog({
       images: [...current.images, ...taken.images].slice(0, FEEDBACK_LIMITS.MAX_IMAGES),
     });
 
-    if (shownKind.current === of) {
+    if (shownSlot.current === of) {
       setRejection(taken.refusal === undefined ? undefined : { words: taken.refusal, input: true });
     }
   };
 
   const send = async () => {
-    if (kind === undefined) return;
-    const current = latestDrafts()[kind];
+    if (kind === undefined || slot === undefined) return;
+    const current = latestDrafts()[slot];
 
     if (latestBusy() || !draftHasWords(current)) return;
+    const sender = senderOf(current);
+
+    if (senderEmailInvalid(sender)) {
+      setEmailLeft(true);
+      emailField.current?.focus();
+
+      return;
+    }
+
     setBusy(true);
     setRejection(undefined);
 
     const refusal = await sendFeedback({
-      submission: draftSubmission(kind, current, signature, {
-        experiment: about,
+      submission: draftSubmission(kind, current, senderCredit(sender, signature), {
+        experiment: about?.flag,
         workspace: kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
       }),
     }).then(
@@ -325,24 +396,25 @@ export function FeedbackDialog({
       return;
     }
 
-    discardDraft(kind);
+    discardDraft(slot);
     onClose();
   };
 
   const standing = useRef<
-    { kind: FeedbackKind; about: Experiment | undefined; draft: FeedbackDraft } | undefined
+    { kind: FeedbackKind; about: FeedbackFeature | undefined; draft: DialogDraft } | undefined
   >(undefined);
 
   if (kind !== undefined) standing.current = { kind, about, draft };
   const shown = standing.current;
 
+  const sender = senderOf(shown?.draft ?? draft);
   const full = draft.images.length >= FEEDBACK_LIMITS.MAX_IMAGES;
 
   return shown === undefined ? null : (
     <Dialog
       open={open}
       size={DIALOG_SIZE.WIDE}
-      title={dialogTitle(shown.kind, shown.about)}
+      labelledBy={titleId}
       busy={busy}
       refused={rejection !== undefined}
       holding={draftHasWords(draft)}
@@ -352,34 +424,59 @@ export function FeedbackDialog({
       dropTarget={fileDrop.target}
     >
       <div className="feedback-dialog flex min-h-0 flex-col gap-block-gap">
-        {kindChosen(shown.kind, shown.about) ? (
-          <ChoiceBar<FeedbackKind>
-            label={FEEDBACK_WORDS.KIND}
-            items={FEEDBACK_KIND_CHOICES}
-            value={shown.kind}
-            look={CHOICE_BAR_LOOK.SEGMENTED}
-            disabled={busy}
-            onChange={onKind}
-          />
-        ) : null}
+        <div className="flex min-w-0 items-center justify-between gap-control-gap">
+          <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
+            {dialogTitle(shown.kind, shown.about)}
+          </Text>
+          {kindChosen(shown.kind, shown.about) ? (
+            <ChoiceBar<FeedbackKind>
+              label={FEEDBACK_WORDS.KIND}
+              items={FEEDBACK_KIND_CHOICES}
+              value={shown.kind}
+              look={CHOICE_BAR_LOOK.SEGMENTED}
+              size={CHOICE_BAR_SIZE.COMPACT}
+              disabled={busy}
+              onChange={onKind}
+            />
+          ) : null}
+        </div>
+        <SenderFields
+          sender={sender}
+          workspace={shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined}
+          emailRefused={emailLeft && senderEmailInvalid(sender)}
+          emailField={emailField}
+          busy={busy}
+          onChange={(next) => {
+            if (next.email !== undefined) setEmailLeft(false);
+            changeDraft({ editedSender: { ...sender, ...next, accountId } });
+          }}
+          onEmailLeft={() => setEmailLeft(true)}
+          onSend={() => void send()}
+        />
+        <div className="py-ui-4">
+          <Separator />
+        </div>
         <ComposerFrame
-          className="feedback-dialog-composer flex min-w-0 flex-col"
+          look={COMPOSER_LOOK.BARE}
+          className="feedback-dialog-composer -mb-ui-12 flex min-w-0 flex-col"
           dropping={fileDrop.over}
         >
           <ComposerBody
             files={
-              <FeedbackImages
-                images={shown.draft.images}
-                busy={busy}
-                onRemove={(image) =>
+              <AttachedFileChips
+                files={shown.draft.images.map(feedbackImageChip)}
+                uploading={busy}
+                onRemove={(index) =>
                   changeDraft({
-                    images: latestDrafts()[shown.kind].images.filter((held) => held !== image),
+                    images: latestDrafts()[KIND_SLOT[shown.kind]].images.filter(
+                      (_, at) => at !== index,
+                    ),
                   })
                 }
               />
             }
           >
-            <div className="feedback-dialog-field px-ui-12 pt-ui-12">
+            <div className="feedback-dialog-field">
               <TextArea
                 ref={field}
                 label={FEEDBACK_COPY[shown.kind].field}
@@ -432,31 +529,6 @@ export function FeedbackDialog({
             notes={[composerNote(rejection, cutWords === shown.draft.message)]}
           />
         </ComposerFrame>
-        {signature ? (
-          <Checkbox
-            checked={shown.draft.signed}
-            disabled={busy}
-            aria-describedby={signatureId}
-            onChange={(signed) => changeDraft({ signed })}
-            detail={
-              <Text
-                as={TEXT_ELEMENT.SPAN}
-                variant={TEXT_VARIANT.CAPTION}
-                tone={TEXT_TONE.MUTED}
-                truncate
-                id={signatureId}
-              >
-                {signatureLine(
-                  signature,
-                  shown.draft.signed,
-                  shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
-                )}
-              </Text>
-            }
-          >
-            {FEEDBACK_WORDS.SIGN}
-          </Checkbox>
-        ) : null}
       </div>
     </Dialog>
   );

@@ -6,6 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences, writeMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import { reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
 import {
   type MemoryOutcome,
@@ -13,15 +14,25 @@ import {
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openManagerAgent, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openInboxItem,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { GRADUATED_WORKSPACE_EXPERIMENT, WORKING_STYLE, workingStyleFrom } from "@repo/settings";
 import { isWireArray } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Predicate } from "effect";
 import {
   ACTION_RESULT_STATUS,
@@ -55,6 +66,7 @@ import {
   handedAfterCompaction,
   handedToFreshSession,
   type PromptHeld,
+  REACTIONS_HANDED,
   type TurnHanded,
 } from "./turn-context.js";
 import {
@@ -241,7 +253,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
         const thread = yield* runReadChatThread(
           callOf(agent),
-          unparsedWire({ message_id: again.message_id }),
+          unparsedWire({ thread: again.message_id }),
         );
 
         assert.deepEqual(idsOf(thread), [
@@ -324,7 +336,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         }
 
         assert.deepEqual(
-          reactionsOn(yield* runReadChatThread(callOf(agent), unparsedWire({ message_id: "p1" }))),
+          reactionsOn(yield* runReadChatThread(callOf(agent), unparsedWire({ thread: "p1" }))),
           [null],
         );
 
@@ -650,6 +662,180 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         yield* landNativeTurnHanded(target, queued.handed);
 
         expect(changedLines((yield* typed(yield* readNativeTurnHanded(target))).text)).toEqual([]);
+      }),
+  );
+
+  const reactingTo = (agent: Agent, member: string, messageId: string) => {
+    return (kind: string, emoji: string, at: number, reacted = true) =>
+      reactMessage(member, {
+        agentId: agent.id,
+        messageId,
+        by: MANAGER_CHAT_AUTHOR.PERSON,
+        kind,
+        emoji,
+        reacted,
+        now: new Date(at),
+      });
+  };
+
+  const chatMessage = (agent: Agent, authorKind: ManagerChatAuthor, text: string) =>
+    Effect.gen(function* () {
+      const byMember = authorKind === MANAGER_CHAT_AUTHOR.PERSON;
+      const id = randomUUID();
+
+      yield* writeManagerChatMessage(yield* memberDb(agent.userId), {
+        agentId: agent.id,
+        id,
+        clientKey: randomUUID(),
+        authorKind,
+        authorUserId: byMember ? agent.userId : null,
+        authorName: "Ada",
+        text,
+        attachments: [],
+        inReplyTo: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: new Date(TURN_STARTS_AT),
+      });
+
+      const [row] = yield* Database.use((db) =>
+        db.select({ id: inboxMessage.id }).from(inboxMessage).where(eq(inboxMessage.chatId, id)),
+      );
+
+      return row?.id ?? assert.fail("the message was not written");
+    });
+
+  const threadMessage = (agent: Agent) =>
+    Effect.gen(function* () {
+      const itemId = yield* openInboxItem(
+        agent.userId,
+        agent.organizationId,
+        agent.taskId,
+        agent.id,
+        false,
+      );
+
+      const [row] = yield* Database.use((db) =>
+        db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, itemId)),
+      );
+
+      return row?.id ?? assert.fail("the thread has no message");
+    });
+
+  const namedMember = (userId: string, name: string) =>
+    Database.use((db) => db.update(user).set({ name }).where(eq(user.id, userId)));
+
+  const REACTIONS_LEAD = "Reactions members added to your messages";
+
+  const reactionLines = (text: string | undefined) =>
+    (text ?? "")
+      .split("\n\n")
+      .filter((part) => part.startsWith(REACTIONS_LEAD))
+      .flatMap((part) => part.split("\n").slice(1));
+
+  const REACTED_AGENTS = [
+    {
+      name: "a Manager",
+      opened: Effect.flatMap(openManager, (opened) =>
+        Effect.map(
+          chatMessage(opened.agent, MANAGER_CHAT_AUTHOR.AGENT, "Rebase onto main?"),
+          (messageId) => ({ ...opened, messageId }),
+        ),
+      ),
+    },
+    {
+      name: "a coding agent",
+      opened: Effect.flatMap(openAgent, (opened) =>
+        Effect.map(threadMessage(opened.agent), (messageId) => ({ ...opened, messageId })),
+      ),
+    },
+  ];
+
+  it.effect.each(REACTED_AGENTS)(
+    "$name is handed members' new reactions once, on its next turn, and none that were taken off before it",
+    ({ opened }) =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted, messageId } = yield* opened;
+        const teammate = yield* openGithubUser();
+        yield* joinWorkspace(agent.organizationId, teammate);
+        yield* namedMember(userId, "Ada");
+        yield* namedMember(teammate, "Grace");
+        const typed = typedWith(admitted, agent);
+        const byOwner = reactingTo(agent, userId, messageId);
+        const byTeammate = reactingTo(agent, teammate, messageId);
+
+        const first = yield* typed({});
+        expect(first.text ?? "").not.toContain(REACTIONS_LEAD);
+
+        yield* byOwner("eyes", "👀", TURN_STARTS_AT + 1);
+        yield* byOwner("eyes", "👀", TURN_STARTS_AT + 2, false);
+        const takenOff = yield* typed(first.handed);
+        expect(takenOff.text ?? "").not.toContain(REACTIONS_LEAD);
+
+        yield* byOwner("thumbsup", "👍", TURN_STARTS_AT + 3);
+        yield* byTeammate("thumbsup", "👍", TURN_STARTS_AT + 4);
+        yield* byTeammate("tada", "🎉", TURN_STARTS_AT + 5);
+        const reacted = yield* typed(takenOff.handed);
+        expect(reactionLines(reacted.text)).toEqual([
+          '- "Rebase onto main?": 👍 Ada, Grace; 🎉 Grace',
+        ]);
+
+        for (const handed of [
+          reacted.handed,
+          handedAfterCompaction(reacted.handed),
+          handedToFreshSession(reacted.handed),
+        ]) {
+          expect((yield* typed(handed)).text ?? "").not.toContain(REACTIONS_LEAD);
+        }
+
+        yield* byOwner("rocket", "🚀", TURN_STARTS_AT + 6);
+        expect(reactionLines((yield* typed(reacted.handed)).text)).toEqual([
+          '- "Rebase onto main?": 🚀 Ada',
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a burst of reactions is cut to the newest, the words they are on too, and a reaction on a member's message or another agent's is not handed",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted } = yield* openManager;
+        const other = yield* openManagerAgent(userId, agent.organizationId);
+        yield* namedMember(userId, "Ada");
+        const typed = typedWith(admitted, agent);
+        const first = yield* typed({});
+
+        const asked = yield* chatMessage(agent, MANAGER_CHAT_AUTHOR.PERSON, "Is it out?");
+        const elsewhere = yield* chatMessage(other, MANAGER_CHAT_AUTHOR.AGENT, "Not yours.");
+        yield* reactingTo(agent, userId, asked)("eyes", "👀", TURN_STARTS_AT + 1);
+        yield* reactingTo(other, userId, elsewhere)("eyes", "👀", TURN_STARTS_AT + 1);
+        const none = yield* typed(first.handed);
+        expect(none.text ?? "").not.toContain(REACTIONS_LEAD);
+
+        const long = yield* chatMessage(
+          agent,
+          MANAGER_CHAT_AUTHOR.AGENT,
+          "Shipped it. ".repeat(50),
+        );
+
+        const react = reactingTo(agent, userId, long);
+
+        for (let at = 0; at < REACTIONS_HANDED.LIMIT + 3; at += 1) {
+          yield* react(`kind-${at}`, `:${at}:`, TURN_STARTS_AT + 10 + at);
+        }
+
+        const burst = yield* typed(none.handed);
+        const [left, line = "", ...more] = reactionLines(burst.text);
+        expect(left).toBe("- 3 earlier, not shown");
+        expect(line).toContain(":12: Ada");
+        expect(line).not.toContain(":2: Ada");
+        expect(line.length).toBeLessThan(250);
+        expect(more).toEqual([]);
+        expect((yield* typed(burst.handed)).text ?? "").not.toContain(REACTIONS_LEAD);
       }),
   );
 });

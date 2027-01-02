@@ -1,9 +1,3 @@
-import type {
-  InstalledSkillCandidate,
-  InstalledSkillContent,
-  InstalledSkillSummary,
-} from "@repo/features/installed-skill-route-wire";
-import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillInstallParams,
@@ -13,7 +7,7 @@ import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
-import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills-model";
+import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
@@ -72,6 +66,12 @@ import {
 import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
+import type {
+  InstalledSkillCandidate,
+  InstalledSkillContent,
+  InstalledSkillSummary,
+} from "@repo/wire/installed-skills";
+import { SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { actFailureWords, askAct } from "../act.js";
@@ -85,7 +85,6 @@ import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
-import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
 const EDIT_AGAIN = "Edit";
 
@@ -376,19 +375,15 @@ function ByHand({
 function useFromLink({
   workspace,
   scope,
-  readerId,
   running,
   onWritten,
   onClose,
-  run,
 }: {
   workspace: Workspace;
   scope: InstalledSkillScope;
-  readerId: string | undefined;
   running: boolean;
   onWritten: (skill: InstalledSkillSummary) => void;
   onClose: () => void;
-  run: (act: () => Promise<string | undefined>) => void;
 }) {
   const { mutateAsync: sendInstall } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_INSTALL));
   const toast = useToast();
@@ -408,34 +403,15 @@ function useFromLink({
       ? offered.skills.filter((each) => ticked.includes(each.name))
       : [];
 
-  const addAtOnce = (accountId: string, request: InstalledSkillInstallParams) => {
+  const addAtOnce = (request: InstalledSkillInstallParams) => {
     onClose();
 
-    const keys = new Map(
-      picked.map((each) => {
-        const key = crypto.randomUUID();
-        skillAsked({
-          key,
-          accountId,
-          workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
-          scope,
-          name: each.name,
-          description: each.description ?? "",
-          at: Date.now(),
-        });
-
-        return [each.name, key] as const;
-      }),
-    );
-
-    const refusedWith = (words: string, cause: unknown) => {
-      for (const key of keys.values()) skillLetGo(key);
+    const refusedWith = (words: string, cause: unknown) =>
       toast({
         words,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.SKILL_ADD, cause },
       });
-    };
 
     void sendInstall(request).then(
       (answer) => {
@@ -445,15 +421,7 @@ function useFromLink({
           return;
         }
 
-        for (const made of answer.skills) {
-          const key = keys.get(made.name);
-          keys.delete(made.name);
-
-          if (key !== undefined) skillMade(key, made.id);
-          onWritten(made);
-        }
-
-        for (const key of keys.values()) skillLetGo(key);
+        for (const made of answer.skills) onWritten(made);
       },
       (cause: unknown) => refusedWith(actFailureWords(cause), cause),
     );
@@ -462,30 +430,13 @@ function useFromLink({
   const add = () => {
     if (offered?.kind !== OFFERED.SOURCE || picked.length === 0 || running) return;
 
-    const request = {
+    addAtOnce({
       workspaceId: workspace.id,
       scope,
       text: offered.text,
       sha: offered.sha,
       skills: picked.map((each) => each.name),
-    };
-
-    if (readerId !== undefined) {
-      addAtOnce(readerId, request);
-
-      return;
-    }
-
-    run(() =>
-      sendInstall(request).then((answer) => {
-        if ("failure" in answer) return failureLine(answer);
-
-        for (const made of answer.skills) onWritten(made);
-        onClose();
-
-        return undefined;
-      }),
-    );
+    });
   };
 
   return {
@@ -582,7 +533,6 @@ function ScopePicker({
 export function SkillFormDialog({
   open,
   workspace,
-  readerId,
   subject,
   onWritten,
   onEditAgain,
@@ -591,7 +541,6 @@ export function SkillFormDialog({
 }: {
   open: boolean;
   workspace: Workspace;
-  readerId?: string | undefined;
   subject: SkillFormSubject;
   onWritten: (skill: InstalledSkillSummary) => void;
   onEditAgain?:
@@ -634,11 +583,9 @@ export function SkillFormDialog({
   const link = useFromLink({
     workspace,
     scope,
-    readerId,
     running: writing.running,
     onWritten,
     onClose,
-    run: (act) => void writing.run(act),
   });
 
   const content = useQuery({
@@ -687,22 +634,10 @@ export function SkillFormDialog({
     return true;
   };
 
-  const createAtOnce = (accountId: string, sent: SkillForm, kept: SkillForm) => {
-    const key = crypto.randomUUID();
-    const { name, description } = skillListFields(sent);
+  const createAtOnce = (sent: SkillForm, kept: SkillForm) => {
     onClose();
-    skillAsked({
-      key,
-      accountId,
-      workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
-      scope,
-      name,
-      description,
-      at: Date.now(),
-    });
 
-    const refusedWith = (words: string, cause: unknown) => {
-      skillLetGo(key);
+    const refusedWith = (words: string, cause: unknown) =>
       toast({
         words,
         tone: STATUS_TONE.DANGER,
@@ -717,7 +652,6 @@ export function SkillFormDialog({
               persists: true,
             }),
       });
-    };
 
     void sendCreate({ workspaceId: workspace.id, scope, form: sent }).then(
       (answer) => {
@@ -728,7 +662,6 @@ export function SkillFormDialog({
           return;
         }
 
-        skillMade(key, answer.skill.id);
         onWritten(answer.skill);
       },
       (cause: unknown) => refusedWith(actFailureWords(cause), cause),
@@ -756,8 +689,8 @@ export function SkillFormDialog({
       return;
     }
 
-    if (readerId !== undefined && skillDrawsAtOnce(sent)) {
-      createAtOnce(readerId, sent, form);
+    if (skillDrawsAtOnce(sent)) {
+      createAtOnce(sent, form);
 
       return;
     }

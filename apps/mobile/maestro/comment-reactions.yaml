@@ -1,0 +1,63 @@
+appId: dev.vespin.ios
+tags: [descriptions, reactions]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Should an owner be able to resend an expired invite from this page?"
+      BESIDE: ${FLOATING_TABS}
+- tapOn: "Should an owner be able to resend an expired invite from this page?"
+- assertVisible: "Resolve"
+- assertVisible: "Charles Pan reacted with thumbs up"
+- assertVisible: "You and Charles Pan reacted with :tada:"
+- waitForAnimationToEnd
+- takeScreenshot: comment-reactions
+- tapOn: "Charles Pan reacted with thumbs up"
+- assertVisible: "You and Charles Pan reacted with thumbs up"
+- tapOn: "You and Charles Pan reacted with :tada:"
+- assertVisible: "Charles Pan reacted with :tada:"
+- waitForAnimationToEnd
+- takeScreenshot: comment-reactions-toggled
+- tapOn: "Yes: Resend stands beside each expired invite.*"
+- tapOn:
+    id: "message-bar-more"
+- assertVisible: "Thumbs up"
+- assertVisible: "Copy link"
+- waitForAnimationToEnd
+- takeScreenshot: comment-reactions-menu
+- tapOn: "More emoji…"
+- extendedWaitUntil:
+    visible: "Search emoji"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: comment-reactions-picker
+- tapOn: "Search emoji"
+- inputText: "waving"
+- extendedWaitUntil:
+    visible: "waving hand"
+    timeout: 10000
+- tapOn: "waving hand"
+- assertVisible: "Medium skin tone"
+- waitForAnimationToEnd
+- takeScreenshot: comment-reactions-skin-tones
+- tapOn: "Medium skin tone"
+- extendedWaitUntil:
+    visible: "You reacted with :wave:"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: comment-reactions-toned

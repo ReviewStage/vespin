@@ -17,6 +17,7 @@ export const RUNNER_ENV = {
   API_KEY: "ANTHROPIC_API_KEY",
   OPENAI_API_KEY: "OPENAI_API_KEY",
   CURSOR_API_KEY: "CURSOR_API_KEY",
+  GROK_BUILD_API_KEY: "GROK_BUILD_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
   AGY_TOKEN: "APP_RUNNER_AGY_TOKEN",
   AGY_AUTH_STATE: "APP_RUNNER_AGY_AUTH_STATE",
@@ -40,6 +41,7 @@ export const PROVIDER_CREDENTIALS = [
   RUNNER_ENV.API_KEY,
   RUNNER_ENV.OPENAI_API_KEY,
   RUNNER_ENV.CURSOR_API_KEY,
+  RUNNER_ENV.GROK_BUILD_API_KEY,
   RUNNER_ENV.GEMINI_API_KEY,
 ] as const;
 
@@ -77,6 +79,12 @@ export function mcpServerRule(server: string): string {
 
 export function mcpToolPrefix(server: string): string {
   return `${mcpServerRule(server)}${MCP_TOOL_NAME.SEPARATOR}`;
+}
+
+const MCP_TOOL_PREFIX = /(?=(mcp__[\w-]*?__))/gu;
+
+export function mcpToolPrefixesIn(text: string): ReadonlySet<string> {
+  return new Set(Array.from(text.matchAll(MCP_TOOL_PREFIX), ([, prefix = ""]) => prefix));
 }
 
 export function mcpToolName(server: string, tool: string): string {
@@ -199,6 +207,8 @@ const CLAUDE_CODE_DENIED_TOOL = {
   REMOTE_TRIGGER: "RemoteTrigger",
   PUSH_NOTIFICATION: "PushNotification",
   ASK_USER_QUESTION: "AskUserQuestion",
+  REPORT_FINDINGS: "ReportFindings",
+  WORKFLOW: "Workflow",
 } as const;
 
 export const CLAUDE_CODE_TOOLS = {
@@ -218,8 +228,22 @@ export const CLAUDE_CODE_TOOLS = {
     CLAUDE_CODE_DENIED_TOOL.REMOTE_TRIGGER,
     CLAUDE_CODE_DENIED_TOOL.PUSH_NOTIFICATION,
     CLAUDE_CODE_DENIED_TOOL.ASK_USER_QUESTION,
+    CLAUDE_CODE_DENIED_TOOL.REPORT_FINDINGS,
     CLAUDE_CODE_TOOL.SCHEDULE_WAKEUP,
   ],
+  MANAGER_DENIED: [CLAUDE_CODE_DENIED_TOOL.WORKFLOW],
+} as const;
+
+export const CLAUDE_CODE_SKILL_OVERRIDES = {
+  ALL: {
+    loop: "off",
+    schedule: "off",
+    "update-config": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+  },
+  MANAGER: { "workflow-authoring": "off" },
 } as const;
 
 export const PERMISSION_MODE = {
@@ -432,7 +456,7 @@ export const RunnerTranscriptCallSchema = Schema.Union([
 
 export type RunnerTranscriptCall = typeof RunnerTranscriptCallSchema.Type;
 
-export const RunnerTranscriptLoadSchema = Schema.Struct({
+const RunnerTranscriptLoadSchema = Schema.Struct({
   entries: Schema.NullOr(Schema.Array(TranscriptEntrySchema)),
 });
 
@@ -501,6 +525,7 @@ export const ClaudeCodeConfigSchema = Schema.Struct({
   effort: Schema.optionalKey(EffortSchema),
   fast: Schema.optionalKey(Schema.Boolean),
   promptCacheHour: Schema.optionalKey(Schema.Boolean),
+  autoCompactWindow: Schema.optionalKey(Schema.Number),
   append: Schema.String,
   resume: Schema.optionalKey(Schema.String),
   rewindBefore: Schema.optionalKey(Schema.String),
@@ -554,7 +579,7 @@ export const CodexConfigSchema = Schema.Struct({
 
 export type CodexConfig = typeof CodexConfigSchema.Type;
 
-export const CursorModelSelectionSchema = Schema.Struct({
+const CursorModelSelectionSchema = Schema.Struct({
   id: Schema.String,
   params: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: Schema.String, value: Schema.String })),
@@ -688,7 +713,7 @@ export const ResolvedContentBlockSchema = Schema.Union([TextBlockSchema, Base64I
 
 export type ResolvedContentBlock = typeof ResolvedContentBlockSchema.Type;
 
-export const ContentBlockSchema = Schema.Union([
+const ContentBlockSchema = Schema.Union([
   TextBlockSchema,
   Base64ImageBlockSchema,
   FileImageBlockSchema,
@@ -770,6 +795,18 @@ export const RUNNER_END = {
 
 export type RunnerEnd = (typeof RUNNER_END)[keyof typeof RUNNER_END];
 
+export const RUNNER_FAILURE = {
+  REFUSED: "refused",
+  CRASHED: "crashed",
+} as const;
+
+export type RunnerFailure = (typeof RUNNER_FAILURE)[keyof typeof RUNNER_FAILURE];
+
+export interface LaunchFailure {
+  readonly failure: RunnerFailure;
+  readonly detail: string;
+}
+
 export const RUNNER_EXIT = {
   ENDED: 0,
   FAILED: 1,
@@ -784,15 +821,8 @@ export const RUNNER_WARM = {
   IDLE_CAP_MS: 60 * 60 * 1_000,
 } as const;
 
-export interface TurnFilesSummary {
-  readonly total: number;
-  readonly additions: number;
-  readonly deletions: number;
-}
-
-export interface RunnerIdle {
+interface RunnerIdle {
   readonly type: typeof RUNNER_EVENT.IDLE;
-  readonly files?: TurnFilesSummary | undefined;
 }
 
 export const CHECKOUT_SNAPSHOT = {
@@ -806,7 +836,7 @@ export interface CheckoutSnapshot {
   readonly branch?: string | undefined;
 }
 
-export interface RunnerAccepted {
+interface RunnerAccepted {
   readonly type: typeof RUNNER_EVENT.ACCEPTED;
   readonly uuid: string;
   readonly snapshot?: CheckoutSnapshot | undefined;
@@ -828,12 +858,12 @@ export interface RunnerOutOfMemory {
   readonly memoryGb: number;
 }
 
-export interface RunnerConnectionLost {
+interface RunnerConnectionLost {
   readonly type: typeof RUNNER_EVENT.CONNECTION_LOST;
   readonly host: string;
 }
 
-export interface RunnerConnectionRestored {
+interface RunnerConnectionRestored {
   readonly type: typeof RUNNER_EVENT.CONNECTION_RESTORED;
   readonly host: string;
   readonly carryOn: boolean;
@@ -851,7 +881,7 @@ export const CONNECTION_LOST_DETAIL = {
   LOST_AGAIN: " could not be reached again before the model answered",
 } as const;
 
-export const CURSOR_LOGIN_COMMAND = "cursor-login";
+const CURSOR_LOGIN_COMMAND = "cursor-login";
 
 export const CURSOR_SIGNED_OUT_DETAIL = `Grok Build isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
 
@@ -873,6 +903,17 @@ const CURSOR_KEY_REFUSED_CODES: ReadonlySet<string> = new Set([
 
 const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";
 
+const CURSOR_KEY_EXCHANGE_DENIED =
+  /^API key exchange failed with status 403: \{"code":"permission_denied"/;
+
+export const CURSOR_PLAN_REQUIRED = "plan_required";
+
+const CURSOR_REFUSED_ERRORS: ReadonlySet<string> = new Set([
+  "ConfigurationError",
+  "IntegrationNotConnectedError",
+  "FeatureUnavailableError",
+]);
+
 function cursorKeyRefused(cause: unknown): boolean {
   if (!Predicate.isObject(cause)) return false;
 
@@ -881,12 +922,36 @@ function cursorKeyRefused(cause: unknown): boolean {
     Predicate.isString(cause.code) &&
     CURSOR_KEY_REFUSED_CODES.has(cause.code);
 
+  const exchangeDenied =
+    Predicate.hasProperty(cause, "message") &&
+    Predicate.isString(cause.message) &&
+    CURSOR_KEY_EXCHANGE_DENIED.test(cause.message);
+
   return (
-    coded || (Predicate.hasProperty(cause, "name") && cause.name === CURSOR_AUTHENTICATION_ERROR)
+    coded ||
+    exchangeDenied ||
+    (Predicate.hasProperty(cause, "name") && cause.name === CURSOR_AUTHENTICATION_ERROR)
   );
 }
 
-export function cursorFailureDetail(cause: unknown): string {
+function cursorPlanRequired(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "code") &&
+    cause.code === CURSOR_PLAN_REQUIRED
+  );
+}
+
+function cursorLaunchRefused(cause: unknown): boolean {
+  return (
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "name") &&
+    Predicate.isString(cause.name) &&
+    CURSOR_REFUSED_ERRORS.has(cause.name)
+  );
+}
+
+export function cursorFailureOf(cause: unknown): LaunchFailure {
   const said =
     Predicate.isObject(cause) &&
     Predicate.hasProperty(cause, "message") &&
@@ -894,7 +959,23 @@ export function cursorFailureDetail(cause: unknown): string {
       ? cause.message
       : String(cause);
 
-  return cursorKeyRefused(cause) ? `${CURSOR_KEY_REFUSED} ${said}` : said;
+  if (cursorKeyRefused(cause)) {
+    return { failure: RUNNER_FAILURE.REFUSED, detail: `${CURSOR_KEY_REFUSED} ${said}` };
+  }
+
+  if (cursorPlanRequired(cause)) {
+    const lead = `[${CURSOR_PLAN_REQUIRED}] `;
+
+    return {
+      failure: RUNNER_FAILURE.REFUSED,
+      detail: said.startsWith(lead) ? said : `${lead}${said}`,
+    };
+  }
+
+  return {
+    failure: cursorLaunchRefused(cause) ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
+    detail: said,
+  };
 }
 
 export function connectionLostFailure(
@@ -910,6 +991,10 @@ export const RUNNER_CONTROL = {
 
 export const RUNNER_UNANSWERED = {
   SILENCE_MS: 5 * 60 * 1_000,
+} as const;
+
+export const RUNNER_BACKGROUND_WAIT = {
+  QUIET_MS: 60 * 60 * 1_000,
 } as const;
 
 export const CURSOR_SILENT_DETAIL = `Grok Build stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
@@ -931,8 +1016,8 @@ export const GEMINI_SESSION_LOST_DETAIL = "agy no longer holds the agent's sessi
 export interface RunnerEndEvent {
   readonly type: typeof RUNNER_EVENT.END;
   readonly reason: RunnerEnd;
+  readonly failure?: RunnerFailure;
   readonly detail?: string;
-  readonly files?: TurnFilesSummary | undefined;
 }
 
 export const RunnerApprovalRequestedSchema = Schema.Struct({
@@ -956,7 +1041,7 @@ export const RunnerApprovalResolvedSchema = Schema.Struct({
   by: ApprovalBySchema,
 });
 
-export type RunnerApprovalResolved = typeof RunnerApprovalResolvedSchema.Type;
+type RunnerApprovalResolved = typeof RunnerApprovalResolvedSchema.Type;
 
 export type CodexNotification = ServerNotification;
 
@@ -1012,7 +1097,7 @@ export interface CursorModelCall {
   readonly usage: ModelCallCompletedUpdate["usage"];
 }
 
-export type CursorMessage = CursorSdkMessage | CursorModelCall;
+type CursorMessage = CursorSdkMessage | CursorModelCall;
 
 export const GEMINI_EVENT = {
   SESSION: "gemini_session",
@@ -1021,14 +1106,14 @@ export const GEMINI_EVENT = {
   MODELS: "gemini_models",
 } as const;
 
-export interface GeminiSessionOpened {
+interface GeminiSessionOpened {
   readonly type: typeof GEMINI_EVENT.SESSION;
   readonly sessionId: string;
   readonly made: boolean;
   readonly modelId: string;
 }
 
-export interface GeminiPromptEnded {
+interface GeminiPromptEnded {
   readonly type: typeof GEMINI_EVENT.PROMPT_ENDED;
   readonly sessionId: string;
   readonly stopReason: string;
@@ -1043,13 +1128,13 @@ export interface GeminiQuotaWindow {
   readonly resetsAt?: number;
 }
 
-export interface GeminiQuotaRead {
+interface GeminiQuotaRead {
   readonly type: typeof GEMINI_EVENT.QUOTA;
   readonly windows: readonly GeminiQuotaWindow[];
   readonly failed?: true;
 }
 
-export interface GeminiModelsRead {
+interface GeminiModelsRead {
   readonly type: typeof GEMINI_EVENT.MODELS;
   readonly models: readonly string[];
 }
@@ -1078,7 +1163,7 @@ export const GEMINI_UPDATE = ACP_UPDATE;
 
 export type GeminiNotification = AcpNotification;
 
-export type GeminiMessage =
+type GeminiMessage =
   | GeminiNotification
   | GeminiSessionOpened
   | GeminiPromptEnded
@@ -1104,10 +1189,6 @@ export type RunnerMessage =
 export interface RunnerEvent {
   readonly sequence: number;
   readonly message: RunnerMessage;
-}
-
-export interface RunnerEventBatch {
-  readonly events: readonly RunnerEvent[];
 }
 
 export const RUNNER_EVENTS_MAX_BYTES = 4 * 1024 * 1024;

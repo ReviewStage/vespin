@@ -19,10 +19,10 @@ test("manager chat submits a message and navigates between managers", async ({ p
   await composer.press("Enter");
   await expect(composer).toHaveText("");
 
-  await page.getByRole("button", { name: "Docs manager Private", exact: true }).click();
+  await page.getByRole("button", { name: "Docs manager Limited access", exact: true }).click();
   await expect(main.getByRole("heading", { name: "Docs manager" }).first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Chief of Staff", exact: true }).click();
+  await page.getByRole("button", { name: "Chief of Staff Only you", exact: true }).click();
   await expect(main.getByRole("heading", { name: "Chief of Staff", level: 1 })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -68,7 +68,10 @@ test("a Manager's setup card starts its title where an automation's card does", 
   await expect(manager).toBeVisible();
   await expect(automation).toBeVisible();
 
-  const [managerBox, automationBox] = [await manager.boundingBox(), await automation.boundingBox()];
+  const [managerBox, automationBox] = [
+    await manager.locator("..").boundingBox(),
+    await automation.locator("..").boundingBox(),
+  ];
 
   if (managerBox === null || automationBox === null) throw new Error("a setup card did not draw");
   expect(managerBox.x).toBe(automationBox.x);

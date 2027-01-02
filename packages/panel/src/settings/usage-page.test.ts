@@ -4,6 +4,7 @@ import {
   BILLING_TOKEN_SOURCE,
   type BillingActivityAnswer,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
@@ -15,9 +16,10 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { RoutedExitsProvider, useSettingsUsageStore } from "../places/routed-exits.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -62,6 +64,8 @@ const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 function wordsRead(container: HTMLElement): string {
@@ -280,28 +284,56 @@ function activityAnswer(
   };
 }
 
-function mountUsage(workspace: Workspace) {
+function mountUsage(
+  workspace: Workspace,
+  shown: (
+    answer: BillingTokensAnswer,
+    includeAgents: boolean,
+    managerAgentId: string | undefined,
+  ) => BillingTokensAnswer = (answer) => answer,
+  page: ReactElement = createElement(UsagePage, { workspace }),
+) {
   const asked: {
     kind: string;
     userId: string | undefined;
+    managerAgentId?: string | undefined;
+    includeAgents?: boolean | undefined;
     provider?: ModelProvider | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    timeZone?: string | undefined;
   }[] = [];
 
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
         const { from = "2026-11-01", to = "2026-11-30", userId, provider } = request.payload;
-        asked.push({ kind: request.kind, userId, provider });
+        const { timeZone, managerAgentId, includeAgents } = request.payload;
+        asked.push({
+          kind: request.kind,
+          userId,
+          managerAgentId,
+          includeAgents,
+          provider,
+          from,
+          to,
+          timeZone,
+        });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
-          value: tokensAnswer(from, to, userId, provider),
+          value: shown(
+            tokensAnswer(from, to, userId, provider),
+            includeAgents ?? true,
+            managerAgentId,
+          ),
         });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
-        asked.push({ kind: request.kind, userId });
+        const { timeZone, managerAgentId } = request.payload;
+        asked.push({ kind: request.kind, userId, managerAgentId, timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -319,7 +351,7 @@ function mountUsage(workspace: Workspace) {
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace }))));
+  act(() => root.render(withQueryClient(page)));
 
   return { container, asked };
 }
@@ -388,6 +420,23 @@ test("a manager filters Overview, Breakdown, and Activity by person and hides th
         request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY && request.userId === "user-theo",
     ),
   ).toBe(true);
+});
+
+test("asks for the last 30 days as the reader's own time zone counts them", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-01T02:00:00.000Z"), toFake: ["Date"] });
+  vi.stubEnv("TZ", "America/New_York");
+  const { container, asked } = mountUsage(ACME);
+
+  await vi.waitFor(() => expect(container.textContent).toContain("60K"));
+
+  expect(asked).toContainEqual(
+    expect.objectContaining({
+      kind: ACT_KIND.WORKSPACE_BILLING_TOKENS,
+      from: "2026-11-01",
+      to: "2026-11-30",
+    }),
+  );
+  expect(new Set(asked.map((request) => request.timeZone))).toEqual(new Set(["America/New_York"]));
 });
 
 test("a non-manager member sees the provider filter but no person filter", async () => {
@@ -540,6 +589,299 @@ test("shows the Source breakdown tab and updates it when filtered by person", as
   });
 });
 
+test("private work reads as plain text under its payer in Agent and Repository, with no link, mark, or name of its own", async () => {
+  const counts = { inputTokens: 8_000, outputTokens: 2_000, cachedInputTokens: 4_000 };
+
+  const { container } = mountUsage(ACME, (answer) => ({
+    ...answer,
+    repositories: [
+      ...answer.repositories,
+      { repository: "acme/secret", privateWork: true, ...counts },
+    ],
+    agents: [
+      ...answer.agents,
+      {
+        agentId: "private-work:user-theo",
+        title: "Secret launch",
+        repository: null,
+        privateWork: true,
+        userId: "user-theo",
+        ...counts,
+      },
+    ],
+  }));
+
+  const pressTab = async (name: string) => {
+    const tab = await vi.waitFor(() => {
+      const found = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === name,
+      );
+
+      expect(found).toBeDefined();
+
+      return found;
+    });
+
+    act(() => tab?.click());
+  };
+
+  const privateRow = () =>
+    vi.waitFor(() => {
+      const label = [...container.querySelectorAll<HTMLElement>(".ph-mask")].find(
+        (each) => each.textContent === PRIVATE_WORK,
+      );
+
+      const row = label?.closest<HTMLElement>(".ui-settings-row");
+      expect(row).toBeTruthy();
+
+      return row;
+    });
+
+  await pressTab("Agent");
+  const agent = await privateRow();
+  expect(agent?.textContent).toContain("Theo Lindqvist · 50% cached");
+  expect(agent?.textContent).not.toContain("No repository");
+  expect(agent?.querySelector("a, button")).toBeNull();
+  expect(container.innerHTML).not.toMatch(/private-work:|Secret launch/);
+
+  await pressTab("Repository");
+  const repository = await privateRow();
+  expect(repository?.querySelector("a, button, img")).toBeNull();
+  expect(repository?.querySelector(".lucide-lock")).not.toBeNull();
+  expect(container.innerHTML).not.toContain("acme/secret");
+});
+
+const RELEASES = "11111111-2222-4333-8444-555555555555";
+
+function withManagers(answer: BillingTokensAnswer): BillingTokensAnswer {
+  const counts = { inputTokens: 24_000, outputTokens: 6_000, cachedInputTokens: 12_000 };
+
+  return {
+    ...answer,
+    managers: [
+      {
+        agentId: RELEASES,
+        title: "Release manager",
+        userId: "user-maya",
+        agents: 4,
+        ...counts,
+        unpricedTokens: 5_000,
+        listPriceMicroUsd: 600_000,
+      },
+      {
+        agentId: "private-work:user-theo",
+        title: "Secret launch",
+        privateWork: true,
+        userId: "user-theo",
+        agents: 2,
+        ...counts,
+        unpricedTokens: 30_000,
+        listPriceMicroUsd: null,
+      },
+    ],
+  };
+}
+
+function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll("button")].find((each) => each.textContent === name);
+}
+
+test("lists usage per manager, keeping private work unnamed, and filters every section by one", async () => {
+  const { container, asked } = mountUsage(ACME, withManagers);
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Manager")).toBeDefined());
+  act(() => buttonNamed(container, "Manager")?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("4 agents · 50% cached · 5K unpriced");
+    expect(container.textContent).toContain("~$0.60");
+    expect(container.textContent).toContain(PRIVATE_WORK);
+    expect(container.textContent).toContain(
+      "2 agents · Theo Lindqvist · 50% cached · 30K unpriced",
+    );
+  });
+  expect(container.innerHTML).not.toMatch(/private-work:|Secret launch/);
+
+  act(() =>
+    container.querySelector<HTMLElement>('button[aria-label="Manager: All managers"]')?.click(),
+  );
+
+  const option = await vi.waitFor(() => {
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((each) => each.textContent)).toEqual(["All managers", "Release manager"]);
+
+    return options[1];
+  });
+
+  act(() => option?.click());
+
+  await vi.waitFor(() => {
+    expect(container.querySelector('button[aria-label="Manager: Release manager"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("Cloud sandbox hours");
+    expect(buttonNamed(container, "Manager")).toBeUndefined();
+  });
+
+  for (const kind of [ACT_KIND.WORKSPACE_BILLING_TOKENS, ACT_KIND.WORKSPACE_BILLING_ACTIVITY]) {
+    expect(asked).toContainEqual(expect.objectContaining({ kind, managerAgentId: RELEASES }));
+  }
+});
+
+function includeAgentsSwitch(container: HTMLElement): HTMLElement | null {
+  return container.querySelector<HTMLElement>('[role="switch"][aria-label="Include agents"]');
+}
+
+function withChatsOnly(
+  answer: BillingTokensAnswer,
+  includeAgents: boolean,
+  managerAgentId?: string,
+): BillingTokensAnswer {
+  const managed = withManagers(answer);
+
+  if (includeAgents) return managed;
+
+  const chat = { inputTokens: 6_000, outputTokens: 0, cachedInputTokens: 3_000 };
+
+  return {
+    ...managed,
+    ...(managerAgentId === undefined
+      ? undefined
+      : {
+          rows: answer.rows
+            .slice(0, 1)
+            .map((row) => ({ ...row, ...chat, listPriceMicroUsd: 60_000 })),
+          days: answer.days.slice(0, 1).map((row) => ({ ...row, tokens: 6_000 })),
+        }),
+    managers: (managed.managers ?? []).map((row) => ({
+      ...row,
+      agents: 1,
+      ...chat,
+    })),
+  };
+}
+
+test("Include agents shows on the Manager tab, starts on, and off counts each manager's chat only there", async () => {
+  const { container, asked } = mountUsage(ACME, withChatsOnly);
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Manager")).toBeDefined());
+  expect(includeAgentsSwitch(container)).toBeNull();
+  act(() => buttonNamed(container, "Manager")?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("30K · 50%"));
+  expect(includeAgentsSwitch(container)?.getAttribute("aria-checked")).toBe("true");
+  expect(container.textContent).toContain("Counts each manager's chat and the agents it started.");
+  expect(asked.some((each) => each.includeAgents !== undefined)).toBe(false);
+
+  act(() => includeAgentsSwitch(container)?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("6K · 10%"));
+  expect(includeAgentsSwitch(container)?.getAttribute("aria-checked")).toBe("false");
+  expect(container.textContent).toContain("Counts each manager's chat only.");
+  expect(container.textContent).not.toContain("1 agent ·");
+  expect(container.textContent).toContain("60K");
+  expect(container.textContent).toContain("Coding agents started");
+});
+
+test("manager rows read for other days than the page's total are not drawn against it", async () => {
+  const { container, asked } = mountUsage(ACME, (answer, includeAgents) => ({
+    ...withChatsOnly(answer, includeAgents),
+    ...(includeAgents ? undefined : { from: "2026-01-01" }),
+  }));
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Manager")).toBeDefined());
+  act(() => buttonNamed(container, "Manager")?.click());
+  await vi.waitFor(() => expect(container.textContent).toContain("30K · 50%"));
+
+  act(() => includeAgentsSwitch(container)?.click());
+  await vi.waitFor(() => expect(asked.some((each) => each.includeAgents === false)).toBe(true));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+  expect(container.textContent).toContain("Counts each manager's chat only.");
+  expect(container.textContent).not.toContain("6K · 10%");
+});
+
+test("Include agents off under one manager counts its chat alone and drops what only agents do", async () => {
+  const linked = createElement(
+    RoutedExitsProvider,
+    null,
+    createElement(LinkedUsage, { workspaceId: ACME.id }),
+  );
+
+  const { container, asked } = mountUsage(ACME, withChatsOnly, linked);
+
+  await vi.waitFor(() => {
+    expect(includeAgentsSwitch(container)?.getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("Coding agents started");
+    expect(container.textContent).toContain("Activity");
+  });
+  expect(container.textContent).toContain("Counts this manager's chat and the agents it started.");
+  expect(container.textContent).toContain("~$1.20");
+  expect(container.textContent).toContain("GPT 6 Astra");
+
+  const before = asked.length;
+  act(() => includeAgentsSwitch(container)?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Counts this manager's chat only.");
+    expect(container.textContent).toContain("3K of 6K input tokens");
+    expect(container.textContent).toContain("~$0.06");
+    expect(container.textContent).not.toMatch(/~\$1\.20|GPT 6 Astra/);
+    expect(container.textContent).not.toMatch(
+      /Coding agents started|Pull requests merged|Activity/,
+    );
+  });
+
+  expect(asked).toContainEqual(
+    expect.objectContaining({
+      kind: ACT_KIND.WORKSPACE_BILLING_TOKENS,
+      managerAgentId: RELEASES,
+      includeAgents: false,
+    }),
+  );
+  expect(asked.slice(before).map((each) => each.kind)).not.toContain(
+    ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
+  );
+});
+
+function LinkedUsage({ workspaceId }: { workspaceId: string }): ReactElement {
+  const store = useSettingsUsageStore();
+
+  useEffect(() => {
+    const manager = { agentId: RELEASES, title: "Release manager" };
+    store.setState(() => ({ asks: 1, at: { workspaceId, manager, ask: 1 } }));
+  }, [store, workspaceId]);
+
+  return createElement(UsagePage, { workspace: ACME });
+}
+
+test("offers no Manager tab when no manager used tokens", async () => {
+  const { container } = mountUsage(ACME, (input) => ({ ...withManagers(input), managers: [] }));
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Agent")).toBeDefined());
+  expect(buttonNamed(container, "Manager")).toBeUndefined();
+});
+
+test("a link to a manager's usage opens filtered to it, only in that manager's workspace", async () => {
+  const linkedTo = (workspaceId: string) =>
+    createElement(RoutedExitsProvider, null, createElement(LinkedUsage, { workspaceId }));
+
+  const here = mountUsage(ACME, withManagers, linkedTo(ACME.id));
+
+  await vi.waitFor(() =>
+    expect(
+      here.container.querySelector('button[aria-label="Manager: Release manager"]'),
+    ).not.toBeNull(),
+  );
+
+  const elsewhere = mountUsage(ACME, withManagers, linkedTo("workspace-other"));
+
+  await vi.waitFor(() =>
+    expect(
+      elsewhere.container.querySelector('button[aria-label="Manager: All managers"]'),
+    ).not.toBeNull(),
+  );
+  expect(elsewhere.asked.some((each) => each.managerAgentId !== undefined)).toBe(false);
+});
+
 test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows", async () => {
   const { container } = mountUsage(ACME);
 
@@ -618,6 +960,8 @@ test("shows filtered empty state with one-click reset when a person has no usage
 });
 
 test("formats zero-baseline Est. API value trends in dollars, not microdollars", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-30T12:00:00.000Z"), toFake: ["Date"] });
+
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
@@ -737,6 +1081,7 @@ test("switching between members holds the last figures, busy, and flashes no fal
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("50K");
+    expect(container.textContent).toContain("3.5 h");
   });
 
   const mayaPicker = container.querySelector<HTMLButtonElement>(

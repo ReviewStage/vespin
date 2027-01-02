@@ -1,16 +1,16 @@
 import type { UnparsedWireValue } from "@repo/wire";
 import { wireResult as result, type WireGuard } from "@repo/wire/wire-guard";
 import { Array as Arr, Predicate, Schema } from "effect";
+import { type AppStateRead, isAppStateSnapshot } from "./app-state.js";
 import {
-  type AppStateRead,
-  isAppStateSnapshot,
-  type TaskListRowsWanted,
-  taskListRowsWantedSchema,
-} from "./app-state.js";
+  BRIDGE_CHANNEL,
+  type BridgeMethod,
+  type InvokeChannel,
+  type PRELOAD_OWN_METHODS,
+  type WindowLineMethod,
+} from "./bridge-channels.js";
 import type { PUSH_METHOD, PushMethod, PushPayload } from "./contract/pushes.js";
-import { isDroppedFileBytes, isDroppedPaths } from "./dropped-files.js";
-
-export { ACT_PORT, actPortForwarder } from "./contract/kinds.js";
+import { DROPPED_FILES_MOST, isDroppedFileBytes } from "./dropped-files.js";
 
 type BridgeArguments = readonly unknown[];
 
@@ -52,61 +52,55 @@ function args<Arguments extends BridgeArguments>(
 
 const noArgs = args<[]>((values) => values.length === 0);
 
+function isDroppedPaths(value: UnparsedWireValue): boolean {
+  return (
+    Arr.isArray(value) &&
+    value.length <= DROPPED_FILES_MOST &&
+    value.every((each) => Predicate.isString(each) && each !== "")
+  );
+}
+
 const droppedFileArgs = args<[file: string]>(
   (values) => values.length === 1 && Predicate.isString(values[0]) && values[0] !== "",
 );
 
-const isRowsWanted = Schema.is(taskListRowsWantedSchema);
+const isDuration = Schema.is(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)));
 
-const isAsk = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
+const readsAppState = result<AppStateRead>(isAppStateSnapshot);
 
 export const BRIDGE = {
   requestAppState: entry({
-    kind: "invoke",
-    channel: "app:state-request",
+    ...BRIDGE_CHANNEL.requestAppState,
     args: noArgs,
-    result: result<AppStateRead>(isAppStateSnapshot),
+    result: readsAppState,
   }),
-  notifyReady: entry({ kind: "send", channel: "app:renderer-ready", args: noArgs }),
-  pageTaskList: entry({
-    kind: "send",
-    channel: "app:task-list-page",
-    args: args<[ask: number]>((v) => v.length === 1 && isAsk(v[0])),
-  }),
-  wantTaskListRows: entry({
-    kind: "send",
-    channel: "app:task-list-rows",
-    args: args<[ask: number, wanted: TaskListRowsWanted]>(
-      (v) => v.length === 2 && isAsk(v[0]) && isRowsWanted(v[1]),
-    ),
-  }),
+  notifyReady: entry({ ...BRIDGE_CHANNEL.notifyReady, args: noArgs }),
   reportOnline: entry({
-    kind: "send",
-    channel: "app:network-online",
+    ...BRIDGE_CHANNEL.reportOnline,
     args: args<[online: boolean]>((v) => v.length === 1 && Predicate.isBoolean(v[0])),
   }),
   grantDroppedFiles: entry({
-    kind: "send",
-    channel: "app:dropped-files-grant",
+    ...BRIDGE_CHANNEL.grantDroppedFiles,
     args: args<[files: readonly string[]]>((v) => v.length === 1 && isDroppedPaths(v[0])),
   }),
   readDroppedFile: entry({
-    kind: "invoke",
-    channel: "app:dropped-file-read",
+    ...BRIDGE_CHANNEL.readDroppedFile,
     args: droppedFileArgs,
     result: result<Uint8Array | undefined>(isDroppedFileBytes),
+  }),
+  reportInvoke: entry({
+    ...BRIDGE_CHANNEL.reportInvoke,
+    args: args<[channel: InvokeChannel, roundTripMs: number, workMs: number]>(
+      (v) =>
+        v.length === 3 &&
+        v[0] === BRIDGE_CHANNEL.readDroppedFile.channel &&
+        isDuration(v[1]) &&
+        isDuration(v[2]),
+    ),
   }),
 } as const;
 
 export type Bridge = typeof BRIDGE;
-
-export type BridgeMethod = keyof Bridge;
-
-export const PRELOAD_OWN_METHODS = [
-  "reportOnline",
-  "grantDroppedFiles",
-  "readDroppedFile",
-] as const satisfies readonly BridgeMethod[];
 
 type PreloadOwnMethod = (typeof PRELOAD_OWN_METHODS)[number];
 
@@ -126,6 +120,32 @@ type DerivedAppBridge = {
 
 export type PreloadBridge = Omit<DerivedAppBridge, PreloadOwnMethod>;
 
+type InvokeMethod = {
+  [Method in keyof PreloadBridge]: Bridge[Method]["kind"] extends "invoke" ? Method : never;
+}[keyof PreloadBridge];
+
+export type UncheckedBridge = Omit<PreloadBridge, InvokeMethod> & {
+  readonly [Method in InvokeMethod]: (
+    ...args: ArgumentsOf<Bridge[Method]>
+  ) => Promise<UnparsedWireValue | ResultOf<Bridge[Method]>>;
+};
+
+export type MainBridge = Omit<UncheckedBridge, WindowLineMethod>;
+
+export function checkedBridge(bridge: UncheckedBridge): PreloadBridge {
+  return {
+    ...bridge,
+    requestAppState: async () => {
+      const value: unknown = await bridge.requestAppState();
+
+      if (!readsAppState(value)) throw new Error("Invalid bridge response");
+
+      // SAFETY: the result guard above read the whole value as an AppStateRead.
+      return value as AppStateRead;
+    },
+  };
+}
+
 export type PushPayloadFor<Method extends PushMethod> = PushPayload<(typeof PUSH_METHOD)[Method]>;
 
 export type PushListeners = {
@@ -135,8 +155,3 @@ export type PushListeners = {
 };
 
 export type AppBridge = PreloadBridge & PushListeners;
-
-export function bridgeEntries(): ReadonlyArray<[BridgeMethod, Bridge[BridgeMethod]]> {
-  // SAFETY: Object.entries only erases the literal keys already declared by BRIDGE.
-  return Object.entries(BRIDGE) as Array<[BridgeMethod, Bridge[BridgeMethod]]>;
-}

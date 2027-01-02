@@ -6,7 +6,9 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
+  TURN_STATUS,
   TURN_UNFINISHED,
+  type TurnStatus,
   unparsedWire,
   type WireBoundaryInput,
   WireValueSchema,
@@ -23,6 +25,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
@@ -32,13 +35,12 @@ import {
   lte,
   max,
   not,
-  notExists,
   or,
   type SQL,
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
-import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -50,6 +52,9 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRows, type RowOf, type SelectedRow } from "../core/rows.js";
+import { agentTable } from "../schemas/agent.js";
+import { member } from "../schemas/auth.js";
+import { slackMember } from "../schemas/slack-installation.js";
 import {
   conversations,
   messages,
@@ -67,9 +72,13 @@ import {
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
+import { holdsPart, partsOf } from "./message-parts.js";
+import { ownedBy } from "./owned-by.js";
 import type { ConversationTarget } from "./writer.js";
 
 const MessageRoleSchema = Schema.Literals(Object.values(MESSAGE_ROLE));
+
+const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 
 const MAXIMUM_READ_PAGE = 200;
 
@@ -189,7 +198,7 @@ const MESSAGE_FIELDS = {
   turnId: messages.turnId,
   clientId: messages.clientId,
   role: messages.role,
-  parts: messages.parts,
+  parts: partsOf(messages),
   metadata: messages.metadata,
   createdAt: messages.createdAt,
   placedAt: messages.placedAt,
@@ -260,7 +269,9 @@ const ownMessages = (
     .select(MESSAGE_FIELDS)
     .from(messages)
     .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-    .where(and(eq(messages.conversationId, conversationId), eq(messages.userId, userId), ...where));
+    .where(
+      and(eq(messages.conversationId, conversationId), ownedBy(messages.userId, userId), ...where),
+    );
 
 const findRecentMessages = findRows({
   Request: Schema.Struct({
@@ -310,7 +321,7 @@ const findTurnOpeners = findRows({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             inArray(messages.turnId, [...options.turnIds]),
             isNotNull(messages.finishedAt),
             eq(messages.role, MESSAGE_ROLE.USER),
@@ -421,7 +432,7 @@ const findMessageSeq = SqlSchema.findOneOption({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             eq(messages.id, options.messageId),
             eq(messages.role, options.role),
           ),
@@ -480,7 +491,7 @@ const findMessagesPast = findRows({
           .where(
             and(
               eq(messages.conversationId, options.conversationId),
-              eq(messages.userId, options.userId),
+              ownedBy(messages.userId, options.userId),
               or(
                 gt(messages.seq, options.seq),
                 and(lte(messages.seq, options.seq), gt(messages.revision, options.revision)),
@@ -514,7 +525,7 @@ const findJournalRevision = SqlSchema.findOneOption({
         .where(
           and(
             eq(conversations.id, options.conversationId),
-            eq(conversations.userId, options.userId),
+            ownedBy(conversations.userId, options.userId),
           ),
         ),
     ),
@@ -580,34 +591,6 @@ export function listMessagesPast(
   });
 }
 
-const findCallLines = findRows({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    userId: Schema.String,
-    callId: Schema.String,
-    limit: Schema.Number,
-  }),
-  decode: MESSAGE_ROW_DECODERS,
-  execute: (options) =>
-    Database.use((db) =>
-      ownMessages(db, options, sql`${messages.metadata} ->> 'voice_session_id' = ${options.callId}`)
-        .orderBy(desc(messages.seq))
-        .limit(options.limit),
-    ),
-});
-
-export function listCallLines(
-  userId: string,
-  conversationId: string,
-  callId: string,
-  tools: ToolSet,
-): Effect.Effect<MessageListRead, StoreFailure, DatabaseServices> {
-  return Effect.flatMap(
-    findCallLines({ conversationId, userId, callId, limit: MAXIMUM_READ_PAGE }),
-    (selected) => readSelected(selected.toReversed(), tools),
-  );
-}
-
 export interface MessageStanding {
   readonly cursor: MessageCursor;
   readonly rewound: Option.Option<number>;
@@ -635,7 +618,7 @@ const findMessageStanding = SqlSchema.findOneOption({
         .where(
           and(
             eq(conversations.id, options.conversationId),
-            eq(conversations.userId, options.userId),
+            ownedBy(conversations.userId, options.userId),
           ),
         ),
     ),
@@ -664,23 +647,31 @@ export function messageCursorNow(
   return Effect.map(messageStandingNow(userId, conversationId), ({ cursor }) => cursor);
 }
 
+const newestMessage = alias(messages, "newest_message");
+
 const findNewestJournalOf = findRows({
   Request: Schema.Struct({ conversationIds: Schema.Array(Schema.String) }),
   decode: MESSAGE_ROW_DECODERS,
   execute: ({ conversationIds }) =>
-    Database.use((db) =>
-      db
-        .selectDistinctOn([messages.conversationId], MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+    Database.use((db) => {
+      const newest = db
+        .selectDistinctOn([newestMessage.conversationId], { id: newestMessage.id })
+        .from(newestMessage)
         .where(
           and(
-            inArray(messages.conversationId, [...conversationIds]),
-            eq(messages.role, MESSAGE_ROLE.ASSISTANT),
+            inArray(newestMessage.conversationId, [...conversationIds]),
+            eq(newestMessage.role, MESSAGE_ROLE.ASSISTANT),
+            standingLine(newestMessage),
           ),
         )
-        .orderBy(messages.conversationId, desc(messages.seq)),
-    ),
+        .orderBy(newestMessage.conversationId, desc(newestMessage.seq));
+
+      return db
+        .select(MESSAGE_FIELDS)
+        .from(messages)
+        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+        .where(inArray(messages.id, newest));
+    }),
 });
 
 export function newestJournalsOfReached(
@@ -718,7 +709,7 @@ const findMessageByClientIdRow = findRows({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             eq(messages.clientId, options.clientId),
           ),
         ),
@@ -753,7 +744,7 @@ const findMessageByIdRow = findRows({
         .where(
           and(
             eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
+            ownedBy(messages.userId, options.userId),
             eq(messages.id, options.messageId),
           ),
         ),
@@ -828,7 +819,7 @@ const findLatestTurns = findRows({
         .from(turns)
         .where(
           and(
-            userId === null ? undefined : eq(turns.userId, userId),
+            userId === null ? undefined : ownedBy(turns.userId, userId),
             inArray(turns.conversationId, [...conversationIds]),
           ),
         )
@@ -870,7 +861,7 @@ const findTurnSenders = SqlSchema.findAll({
         .where(
           and(
             eq(messages.conversationId, conversationId),
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             or(eq(messages.turnId, turnId), eq(messages.awaitsTurnId, turnId)),
             eq(messages.role, MESSAGE_ROLE.USER),
             isNotNull(messages.sender),
@@ -890,12 +881,61 @@ export function turnSendersOf(
   );
 }
 
+const findTurnSlackWriters = SqlSchema.findAll({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    userId: Schema.String,
+    turnId: Schema.String,
+  }),
+  Result: Schema.Struct({ linked: Schema.Boolean }),
+  execute: ({ conversationId, userId, turnId }) =>
+    Database.use((db) => {
+      const linkedMember = db
+        .select({ userId: member.userId })
+        .from(agentTable)
+        .innerJoin(slackMember, eq(slackMember.organizationId, agentTable.organizationId))
+        .innerJoin(
+          member,
+          and(
+            eq(member.organizationId, slackMember.organizationId),
+            eq(member.userId, slackMember.userId),
+          ),
+        )
+        .where(
+          and(
+            eq(agentTable.conversationId, messages.conversationId),
+            eq(slackMember.slackUserId, sql`${messages.metadata} ->> 'by_user'`),
+          ),
+        );
+
+      return db
+        .selectDistinct({ linked: sql<boolean>`${exists(linkedMember)}`.as("linked") })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            ownedBy(messages.userId, userId),
+            or(eq(messages.turnId, turnId), eq(messages.awaitsTurnId, turnId)),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            eq(messages.sender, MESSAGE_SENDER.SLACK),
+          ),
+        );
+    }),
+});
+
+export function turnSlackWritersOf(
+  target: ConversationTarget,
+  turnId: string,
+): Effect.Effect<readonly { readonly linked: boolean }[], StoreFailure, DatabaseServices> {
+  return findTurnSlackWriters({ ...target, turnId });
+}
+
 const findOpenTurns = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) => {
-      const own = and(eq(turns.userId, userId), eq(turns.conversationId, conversationId));
+      const own = and(ownedBy(turns.userId, userId), eq(turns.conversationId, conversationId));
 
       const newestStarted = db
         .select({ id: turns.id })
@@ -920,6 +960,82 @@ export function openTurnIdsOf(
   target: ConversationTarget,
 ): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
   return Effect.map(findOpenTurns(target), (rows) => rows.map((row) => row.id));
+}
+
+const findTurnsFollowed = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    since: Schema.Date,
+    open: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ id: Schema.String, status: TurnStatusSchema }),
+  execute: ({ userId, conversationId, since, open }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id, status: turns.status })
+        .from(turns)
+        .where(
+          and(
+            ownedBy(turns.userId, userId),
+            eq(turns.conversationId, conversationId),
+            or(gte(turns.queuedAt, since), inArray(turns.id, [...open])),
+          ),
+        )
+        .orderBy(asc(turns.queuedAt), asc(turns.id)),
+    ),
+});
+
+export function turnsFollowedFrom(
+  target: ConversationTarget,
+  from: { readonly since: Date; readonly open: readonly string[] },
+): Effect.Effect<
+  readonly { readonly id: string; readonly status: TurnStatus }[],
+  StoreFailure,
+  DatabaseServices
+> {
+  return findTurnsFollowed({ ...target, ...from });
+}
+
+const findTurnDelegation = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    turnId: Schema.String,
+    callId: Schema.String,
+  }),
+  Result: Schema.Struct({ delegationId: Schema.String }),
+  execute: ({ userId, conversationId, turnId, callId }) =>
+    Database.use((db) =>
+      db
+        .select({ delegationId: sql<string>`${messages.metadata} ->> 'delegation_id'` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            ownedBy(messages.userId, userId),
+            or(
+              eq(messages.turnId, turnId),
+              and(isNull(messages.turnId), eq(messages.awaitsTurnId, turnId)),
+            ),
+            sql`${messages.metadata} ->> 'voice_session_id' = ${callId}`,
+            sql`${messages.metadata} ->> 'delegation_id' is not null`,
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(1),
+    ),
+});
+
+export function turnDelegationOf(
+  target: ConversationTarget,
+  turnId: string,
+  callId: string,
+): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findTurnDelegation({ ...target, turnId, callId }),
+    Option.map((row) => row.delegationId),
+  );
 }
 
 export function turnPeopleOf(
@@ -995,9 +1111,9 @@ const findSessionClearedMark = SqlSchema.findAll({
         .from(messages)
         .where(
           and(
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             eq(messages.conversationId, conversationId),
-            sql`${messages.parts} @> ${JSON.stringify([{ type: SESSION_CLEARED_PART }])}::jsonb`,
+            holdsPart(messages, sql`held.part ->> 'type' = ${SESSION_CLEARED_PART}`),
           ),
         )
         .limit(1),
@@ -1015,7 +1131,7 @@ const findSwitched = SqlSchema.findAll({
         .where(
           and(
             eq(conversations.id, conversationId),
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.BEFORE}::text) is not null`,
           ),
         )
@@ -1049,7 +1165,7 @@ const findMessageBeforeSwitch = SqlSchema.findAll({
         .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .where(
           and(
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             eq(messages.conversationId, conversationId),
             eq(messages.id, messageId),
             sql`${messages.seq} < (${conversations.nativeHanded} ->> ${HANDED_SWITCH_KEY.BEFORE}::text)::bigint`,
@@ -1068,27 +1184,11 @@ export function standsBeforeSwitch(
 
 export function lastSettledTurnAt(conversationId: SQLWrapper): SQL<Date | null> {
   return sql<Date | null>`(${queryBuilder
-    .select({ settledAt: sql<Date | null>`max(${turns.settledAt})` })
+    .select({ settledAt: sql<Date | null>`${turns.settledAt}` })
     .from(turns)
-    .where(eq(turns.conversationId, conversationId))})`;
-}
-
-export function lastMessagedByReaderAt(
-  conversationId: SQLWrapper,
-  userId: string,
-): SQL<Date | null> {
-  return sql<Date | null>`(${queryBuilder
-    .select({ messagedAt: sql<Date | null>`max(${messages.createdAt})` })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.conversationId, conversationId),
-        eq(messages.role, MESSAGE_ROLE.USER),
-        eq(messages.sender, MESSAGE_SENDER.MEMBER),
-        eq(messages.senderUserId, userId),
-        isNull(messages.withdrawnAt),
-      ),
-    )})`;
+    .where(and(eq(turns.conversationId, conversationId), isNotNull(turns.settledAt)))
+    .orderBy(desc(turns.queuedAt), desc(turns.id))
+    .limit(1)})`;
 }
 
 const LAST_SETTLED_TURN_ROW_DECODERS = {
@@ -1119,30 +1219,6 @@ export function lastSettledTurnsOfReached(
   );
 }
 
-export const COALESCED_LINE_SEPARATOR = "\n\n";
-
-const receipt = alias(messages, "receipt");
-
-const fencedWords = (parts: AnyPgColumn) =>
-  sql`${COALESCED_LINE_SEPARATOR} || (${parts} -> 0 ->> 'text') || ${COALESCED_LINE_SEPARATOR}`;
-
-export function noReceiptOfLine() {
-  return notExists(
-    queryBuilder
-      .select({ id: receipt.id })
-      .from(receipt)
-      .where(
-        and(
-          eq(receipt.conversationId, messages.conversationId),
-          eq(receipt.role, MESSAGE_ROLE.USER),
-          isNotNull(receipt.turnId),
-          gt(receipt.seq, messages.seq),
-          sql`strpos(${fencedWords(receipt.parts)}, ${fencedWords(messages.parts)}) > 0`,
-        ),
-      ),
-  );
-}
-
 const findSentLine = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -1160,7 +1236,7 @@ const findSentLine = SqlSchema.findOneOption({
         .where(
           and(
             eq(messages.conversationId, key.conversationId),
-            eq(messages.userId, key.userId),
+            ownedBy(messages.userId, key.userId),
             eq(messages.clientId, key.clientId),
             standingLine(messages),
             not(recordedSpokenLine(messages)),
@@ -1217,13 +1293,11 @@ const TURN_FIELDS = {
   failure: turns.failure,
   cancelRequestedAt: turns.cancelRequestedAt,
   fastRefused: turns.fastRefused,
-  files: turns.files,
 };
 
 const TURN_ROW_DECODERS = {
   responseIds: Schema.NullOr(Schema.Array(Schema.String)),
   usage: Schema.NullOr(WireValueSchema),
-  files: Schema.NullOr(WireValueSchema),
 };
 
 export type StoredTurnRecord = RowOf<typeof findTurnsBefore>;
@@ -1237,7 +1311,7 @@ const findTurnsNamed = findRows({
         .select(TURN_FIELDS)
         .from(turns)
         .innerJoin(conversations, TURN_CONVERSATION_STANDS)
-        .where(and(eq(turns.userId, userId), inArray(turns.id, [...turnIds])))
+        .where(and(ownedBy(turns.userId, userId), inArray(turns.id, [...turnIds])))
         .orderBy(asc(TURN_CHANGED_AT), asc(turns.id)),
     ),
 });
@@ -1263,7 +1337,7 @@ const findTurnQueuedAt = SqlSchema.findOneOption({
         .from(turns)
         .where(
           and(
-            eq(turns.userId, userId),
+            ownedBy(turns.userId, userId),
             eq(turns.conversationId, conversationId),
             eq(turns.id, turnId),
           ),
@@ -1287,7 +1361,7 @@ const findTurnsBefore = findRows({
         .innerJoin(conversations, TURN_CONVERSATION_STANDS)
         .where(
           and(
-            eq(turns.userId, userId),
+            ownedBy(turns.userId, userId),
             eq(turns.conversationId, conversationId),
             before === undefined
               ? undefined
@@ -1357,7 +1431,7 @@ const findGitHubPullRequestWakes = findRows({
         .from(messages)
         .where(
           and(
-            eq(messages.userId, key.userId),
+            ownedBy(messages.userId, key.userId),
             eq(messages.conversationId, key.conversationId),
             eq(messages.sender, MESSAGE_SENDER.GITHUB),
             standingLine(messages),

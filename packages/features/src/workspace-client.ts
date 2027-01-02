@@ -1,4 +1,21 @@
 import { HTTP_METHOD, type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import {
+  type WorkspaceEnvironmentAnswer,
+  type WorkspaceVariablesSaveRequest,
+  workspaceVariableDeleteRequestSchema,
+  workspaceVariablePutRequestSchema,
+  workspaceVariablesSaveRequestSchema,
+} from "@repo/wire/workspace-environment";
+import {
+  type WorkspaceLinear,
+  workspaceLinearDisconnectRequestSchema,
+  workspaceLinearRequestSchema,
+} from "@repo/wire/workspace-linear";
+import {
+  type WorkspaceSentry,
+  workspaceSentryDisconnectRequestSchema,
+  workspaceSentryRequestSchema,
+} from "@repo/wire/workspace-sentry";
 import { Effect, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -8,16 +25,18 @@ import {
   callAnswered,
   jsonOf,
 } from "./account-call.js";
-import type {
-  BillingActivityAnswer,
-  BillingActivityRequest,
-  BillingBreakdownAnswer,
-  BillingDailyUsageAnswer,
-  BillingMemberUsageAnswer,
-  BillingMonthRequest,
-  BillingRangeRequest,
-  BillingStatusAnswer,
-  BillingTokensAnswer,
+import {
+  type BillingActivityAnswer,
+  type BillingActivityRequest,
+  type BillingBreakdownAnswer,
+  type BillingDailyUsageAnswer,
+  type BillingMemberUsageAnswer,
+  type BillingMonthRequest,
+  type BillingRangeRequest,
+  type BillingStatusAnswer,
+  type BillingTokensAnswer,
+  billingActivityQuerySchema,
+  billingRangeQuerySchema,
 } from "./billing-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import type {
@@ -28,17 +47,7 @@ import { admittedCall, askLiveRead, type HostedPoll, hostedCall } from "./hosted
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { type ImageBody, imageBodyOf, imageBodyUnread } from "./image-body.js";
-import {
-  type WorkspaceLinear,
-  workspaceLinearDisconnectRequestSchema,
-  workspaceLinearRequestSchema,
-} from "./linear-install-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
-import {
-  type WorkspaceSentry,
-  workspaceSentryDisconnectRequestSchema,
-  workspaceSentryRequestSchema,
-} from "./sentry-install-wire.js";
 import { workspacePhotoPath } from "./service-paths.js";
 import { type HostedApiError, hostedErrorSchema, readServiceAnswer } from "./service-wire.js";
 import {
@@ -53,13 +62,6 @@ import {
   WORKSPACE_RENAMES,
   type WorkspaceCallFailure,
 } from "./workspace-call.js";
-import {
-  type WorkspaceEnvironmentAnswer,
-  type WorkspaceVariablesSaveRequest,
-  workspaceVariableDeleteRequestSchema,
-  workspaceVariablePutRequestSchema,
-  workspaceVariablesSaveRequestSchema,
-} from "./workspace-environment-wire.js";
 import {
   type WorkspaceInvitation,
   type WorkspaceInviteBatchAnswer,
@@ -88,7 +90,6 @@ import {
   workspaceAppRepositoriesRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
-  workspaceExperimentSetRequestSchema,
   workspaceGithubMoveRequestSchema,
   workspaceGithubRequestSchema,
   workspaceLeaveRequestSchema,
@@ -112,6 +113,10 @@ export interface HostedWorkspaceClientOptions {
 }
 
 const UNANSWERED = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
+
+const encodeRangeQuery = Schema.encodeSync(billingRangeQuerySchema);
+
+const encodeActivityQuery = Schema.encodeSync(billingActivityQuerySchema);
 
 const isFailureFacts = Schema.is(failureFactsSchema);
 
@@ -196,21 +201,6 @@ export class HostedWorkspaceClient {
     return resultOf(
       admittedCall(workspaceRenameRequestSchema, { workspaceId, name }, (admitted) =>
         hostedCall(this.#hosted.workspaces.rename, admitted),
-      ),
-      (answer) => answer.workspace,
-    );
-  }
-
-  setExperiment(
-    workspaceId: string,
-    experiment: string,
-    on: boolean,
-  ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    return resultOf(
-      admittedCall(
-        workspaceExperimentSetRequestSchema,
-        { workspaceId, experiment, on },
-        (admitted) => hostedCall(this.#hosted.workspaces.setExperiment, admitted),
       ),
       (answer) => answer.workspace,
     );
@@ -575,13 +565,19 @@ export class HostedWorkspaceClient {
   billingTokens(
     request: BillingRangeRequest,
   ): Effect.Effect<WorkspaceCallResult<BillingTokensAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(hostedCall(this.#hosted.billing.tokens, request), (answer) => answer);
+    return resultOf(
+      hostedCall(this.#hosted.billing.tokens, encodeRangeQuery(request)),
+      (answer) => answer,
+    );
   }
 
   billingActivity(
     request: BillingActivityRequest,
   ): Effect.Effect<WorkspaceCallResult<BillingActivityAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(hostedCall(this.#hosted.billing.activity, request), (answer) => answer);
+    return resultOf(
+      hostedCall(this.#hosted.billing.activity, encodeActivityQuery(request)),
+      (answer) => answer,
+    );
   }
 
   billingSetup(

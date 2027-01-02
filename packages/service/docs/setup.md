@@ -22,10 +22,11 @@ To rotate, put the new version first and keep the old one
 CRON_SECRET=<the deployment's own> scripts/rewrap-provider-keys.sh https://vespin.dev
 ```
 
-**Do not drop the old version afterwards.** The rewrap moves provider keys and
-GitHub personal tokens alone. Environment variables, custom MCP credentials,
-and every Slack token and secret stay sealed under the version they were saved
-with, and removing it makes them unopenable.
+Run it until it answers with nothing moved, changed, or unreadable. A row
+counted unreadable did not open under any listed version and has to be saved
+again. Two days later, drop the old version and redeploy: the rewrap leaves
+out the kinds marked `SHORT_LIVED` in `src/accounts/provider-key-rewrap.ts`,
+which are read for at most 26 hours.
 
 A Preview's database is a copy of production's, so production's keys read as
 unreadable there. Give each `PREVIEW_*_API_KEY` a key of its own with a low
@@ -78,10 +79,31 @@ public integration:
 
 Set `SENTRY_APP_SLUG`, `SENTRY_APP_CLIENT_ID`, and `SENTRY_APP_CLIENT_SECRET`.
 
+## Discord server
+
+Managers can read one Discord server. The bot's token stays in a Vercel Connect
+connector attached to the project, and two variables name what it reads. With
+either unset, no workspace has the tools.
+
+- `DISCORD_CONNECTOR_UID`: the connector's UID
+- `DISCORD_GUILD_ID`: the server's id
+
+The bot needs View Channels and Read Message History, and the Message Content
+intent on, or Discord answers its messages with no text. The tools show
+only channels `@everyone` can view, and their threads.
+
+The PostHog flag `discord-server-tools` opens the tools to a workspace. Make it
+a plain feature flag, never an early access feature, which any member can turn
+on. Match it on the `workspace` group's key and never on a person or a
+property: a member's client can write properties, and a person's flag follows
+them into every workspace they join.
+
 ## Integration connectors
 
-Each integration is a Vercel Connect connector, named to the service by
-`<PROVIDER>_CONNECTOR_UID`. A provider with no variable is not offered.
+Each integration is a Vercel Connect connector, named by its `CONNECTOR_UID` in
+`packages/service/src/integrations/integrations.ts`. A deployment on another
+Vercel team changes those UIDs to its own connectors'.
+
 `<PROVIDER>_ALLOWED_ACCOUNTS` (comma separated `@domain.com` or whole emails)
 offers it to some accounts alone. Keep the list in Vercel, never in code.
 
@@ -94,6 +116,7 @@ vercel connect create mcp.notion.com --name notion
 vercel connect create mcp.sentry.dev --name sentry
 vercel connect create mcp.stripe.com --name stripe
 vercel connect create granola --name granola
+vercel connect create mcp.luma.com --name luma
 vercel connect create mcp.mercury.com --name vespin-mercury   # a name may not begin with "Mercury"
 vercel connect create posthog --name posthog
 vercel connect create mcp.resend.com --name vespin-resend
@@ -103,9 +126,6 @@ vercel connect create api.ycombinator.com/v1/mcp --name ycombinator
 vercel connect create mcp.executor.sh --name executor
 vercel connect attach <connector-uid> --yes                   # each: production, preview, development
 ```
-
-Then set each `<PROVIDER>_CONNECTOR_UID` to its connector's UID in the Vercel
-project, for production, preview, and development.
 
 Keep OIDC enabled on the project, or every integration fails. Connect bills
 and rate-limits each token request.

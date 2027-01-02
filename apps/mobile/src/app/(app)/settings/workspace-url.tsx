@@ -6,7 +6,6 @@ import {
   workspaceSlugProblemOf,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND, WORKSPACE_SLUG_REFUSAL } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BUZZ,
   ConfirmAsk,
@@ -19,13 +18,13 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { heldNote } from "../../../refusal-place.js";
 import { DISCARD_CHANGES_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
@@ -36,7 +35,7 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 const PATH_TEST_ID = "workspace-url-path";
 
 export default function WorkspaceUrlScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -109,7 +108,7 @@ function WorkspaceUrlPage({ workspace }: { readonly workspace: Workspace }) {
         onDismiss={kept.stay}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection footer={said ?? `${LINK_HOME.HOST}/${slug}`} footerTone={footerToneOf(said)}>
             <WordsField
               look={WORDS_LOOK.LINE}

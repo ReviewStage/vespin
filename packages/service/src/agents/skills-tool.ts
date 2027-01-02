@@ -1,10 +1,7 @@
 import { memberDb } from "@repo/database/core/scoped-db";
+import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { INBOX_ASK, INBOX_BOUNDS, SETUP_CARD } from "@repo/features/inbox-wire";
-import {
-  type InstalledSkillSummary,
-  SKILL_PASTE_KIND,
-} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SCOPE,
@@ -14,8 +11,11 @@ import {
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import type { ManagingRole } from "@repo/settings/settings-anchors";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
+import { type InstalledSkillSummary, SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { Effect, Result, Schema } from "effect";
 import { HOSTED_API_ERROR } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
@@ -26,9 +26,15 @@ import {
   readSkill,
 } from "../installed-skills/installed-skills.js";
 import { pinnedSkillCommand } from "../installed-skills/skill-confirms.js";
-import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
+import {
+  type AgentCall,
+  agentToolRejected,
+  callerAgent,
+  FROM_MESSAGE_INPUT,
+} from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { setupCardPosted } from "./settings-tool.js";
+import { setupAddresseeOf } from "./setup-addressee.js";
 
 const SKILLS_ACTION = {
   LIST: "list",
@@ -81,6 +87,7 @@ const SKILLS_INPUT = Schema.Struct({
         "every member's.",
     ),
   ),
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readInput = Schema.decodeUnknownResult(SKILLS_INPUT);
@@ -144,6 +151,11 @@ const INSTALL_KEY = {
   [INSTALLED_SKILL_SCOPE.PERSONAL]: SKILL_SETUP_KEY.INSTALL_PERSONAL,
   [INSTALLED_SKILL_SCOPE.WORKSPACE]: SKILL_SETUP_KEY.INSTALL_WORKSPACE,
 } as const satisfies Record<InstalledSkillScope, string>;
+
+const INSTALL_ROLE = {
+  [INSTALLED_SKILL_SCOPE.PERSONAL]: undefined,
+  [INSTALLED_SKILL_SCOPE.WORKSPACE]: WORKSPACE_ROLE.ADMIN,
+} as const satisfies Record<InstalledSkillScope, ManagingRole | undefined>;
 
 type SkillsInput = typeof SKILLS_INPUT.Type;
 
@@ -269,14 +281,24 @@ function chosenNames(offered: readonly string[], asked: readonly string[] | unde
 
 const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
-  userId: string,
-  workspaceId: string,
+  manager: Agent,
   input: SkillsInput & { readonly source: string },
   sandbox: InboxSandboxDoor,
 ) {
+  const { organizationId: workspaceId } = manager;
   const scope = input.scope ?? INSTALLED_SKILL_SCOPE.PERSONAL;
+  const role = INSTALL_ROLE[scope];
+  const asker = yield* setupAddresseeOf(manager, input.fromMessage);
 
-  const scopeChecked = checkedInstallScope(yield* memberDb(userId), workspaceId, scope);
+  if (Result.isFailure(asker)) return agentToolRejected(asker.failure);
+
+  const addressed =
+    role === undefined ? asker : yield* setupAddresseeOf(manager, input.fromMessage, role);
+
+  if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
+  const addressee = addressed.success;
+  const db = yield* memberDb(addressee.userId);
+  const scopeChecked = checkedInstallScope(db, workspaceId, scope);
 
   const scopeRefused = yield* Effect.match(scopeChecked, {
     onFailure: (refusal) => refusal,
@@ -291,7 +313,11 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const preview = yield* sourcePreview(userId, workspaceId, input.source);
+  if (asker.success.userId !== addressee.userId) {
+    yield* sourcePreview(asker.success.userId, workspaceId, input.source);
+  }
+
+  const preview = yield* sourcePreview(addressee.userId, workspaceId, input.source);
 
   if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_GITHUB);
 
@@ -313,7 +339,7 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const names = chosen.success;
-  const { skills: installed } = yield* listSkills(yield* memberDb(userId), workspaceId);
+  const { skills: installed } = yield* listSkills(db, workspaceId);
 
   const taken = names.filter((name) =>
     installed.some((skill) => skill.scope === scope && skill.name === name),
@@ -360,22 +386,39 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
     change: { from: "", to: command },
   } as const;
 
-  return yield* setupCardPosted(call, ask, `Install ${title} ${SCOPE_WORDS[scope]}?`, sandbox);
+  return yield* setupCardPosted(
+    call,
+    addressee,
+    ask,
+    `Install ${title} ${SCOPE_WORDS[scope]}?`,
+    sandbox,
+  );
 });
 
 const runRemove = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
-  userId: string,
-  workspaceId: string,
-  id: string,
+  manager: Agent,
+  { id, fromMessage }: { readonly id: string; readonly fromMessage?: string },
   sandbox: InboxSandboxDoor,
 ) {
-  const { skills } = yield* listSkills(yield* memberDb(userId), workspaceId);
+  const asker = yield* setupAddresseeOf(manager, fromMessage);
+
+  if (Result.isFailure(asker)) return agentToolRejected(asker.failure);
+
+  const { skills } = yield* listSkills(
+    yield* memberDb(asker.success.userId),
+    manager.organizationId,
+  );
+
   const skill = skills.find((each) => each.id === id);
 
   if (skill === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_FOUND);
 
-  if (!skill.manageable) return agentToolRejected(SKILLS_REFUSAL.NOT_MANAGEABLE);
+  const addressed = skill.manageable
+    ? asker
+    : yield* setupAddresseeOf(manager, fromMessage, WORKSPACE_ROLE.ADMIN);
+
+  if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
 
   const ask = {
     type: INBOX_ASK.SETUP,
@@ -389,16 +432,11 @@ const runRemove = /* @__PURE__ */ Effect.fnUntraced(function* (
     change: { from: skill.id, to: "" },
   } as const;
 
-  return yield* setupCardPosted(call, ask, `Remove ${ask.title}?`, sandbox);
+  return yield* setupCardPosted(call, addressed.success, ask, `Remove ${ask.title}?`, sandbox);
 });
 
-function answered(
-  call: AgentCall,
-  userId: string,
-  workspaceId: string,
-  input: SkillsInput,
-  sandbox: InboxSandboxDoor,
-) {
+function answered(call: AgentCall, manager: Agent, input: SkillsInput, sandbox: InboxSandboxDoor) {
+  const { userId, organizationId: workspaceId } = manager;
   const { action, id, source } = input;
 
   switch (action) {
@@ -415,11 +453,11 @@ function answered(
     case SKILLS_ACTION.INSTALL:
       return source === undefined
         ? Effect.succeed(agentToolRejected(SKILLS_REFUSAL.NO_SOURCE))
-        : runInstall(call, userId, workspaceId, { ...input, source }, sandbox);
+        : runInstall(call, manager, { ...input, source }, sandbox);
     case SKILLS_ACTION.REMOVE:
       return id === undefined
         ? Effect.succeed(agentToolRejected(SKILLS_REFUSAL.NO_ID))
-        : runRemove(call, userId, workspaceId, id, sandbox);
+        : runRemove(call, manager, { ...input, id }, sandbox);
   }
 }
 
@@ -431,8 +469,7 @@ export function runSkills(call: AgentCall, input: UnparsedWireValue, sandbox: In
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SKILLS_REFUSAL.NO_MANAGER));
 
-  return Effect.catch(
-    answered(call, manager.userId, manager.organizationId, read.success, sandbox),
-    (refusal) => Effect.succeed(agentToolRejected(refusalWords(refusal))),
+  return Effect.catch(answered(call, manager, read.success, sandbox), (refusal) =>
+    Effect.succeed(agentToolRejected(refusalWords(refusal))),
   );
 }

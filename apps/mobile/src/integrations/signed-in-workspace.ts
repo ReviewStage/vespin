@@ -1,17 +1,17 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { integrationsQuery, useHeld } from "@repo/host/react";
+import { useAppState } from "../host/use-app-state.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
-function useSignedInWorkspace() {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+export function useSignedInAccountId(): string | undefined {
+  return signedInAccountId(useAppState(selectAccount));
+}
+
+export function useSignedInWorkspace() {
   const workspaceId = useTasksWorkspace()?.id;
-  const accountId = signedInAccountId(account);
+  const accountId = useSignedInAccountId();
 
   return { accountId, workspaceId: accountId === undefined ? undefined : workspaceId };
 }
@@ -21,13 +21,12 @@ export function useSignedInWorkspaceId(): string | undefined {
 }
 
 export function useIntegrationsRead(active = true) {
-  const acts = useHostActs();
   const { accountId, workspaceId } = useSignedInWorkspace();
-  useLiveFollow(active ? workspaceId : undefined, (id) =>
-    acts[ACT_KIND.INTEGRATIONS_FOLLOW]({ workspaceId: id }),
-  );
-  const select = useMemo(() => selectIntegrations(workspaceId), [workspaceId]);
-  const held = useQuery({ ...appStateQuery, select }).data;
+  const read = useHeld(integrationsQuery(workspaceId, active ? undefined : { rests: true }));
 
-  return { accountId, workspaceId, held };
+  return {
+    accountId,
+    workspaceId,
+    held: { rows: heldValue(read), failed: read.standing === HELD_STANDING.NEVER_FAILED },
+  };
 }

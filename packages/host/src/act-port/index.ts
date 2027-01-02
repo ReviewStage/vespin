@@ -1,6 +1,7 @@
 import { type ContractedRouter, onError, type Router } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/message-port";
-import { SentSendTrace, sendTraceOf } from "@repo/features/sentry-tracing";
+import { SENTRY_HOST_SPAN, SendSpans, sendTraceOf } from "@repo/features/sentry-tracing";
+import { SentSendTrace } from "@repo/sync/send-trace";
 import { Context, Predicate } from "effect";
 import {
   ACT_PRESS_HEADER,
@@ -9,6 +10,7 @@ import {
   PLATFORM_PORT_ACT_KIND,
 } from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
+import { workTimedHandling } from "../ipc-timing.js";
 import { ActPress } from "../open-address.js";
 import { type AccountProceduresDependencies, accountProcedures } from "./account-procedures.js";
 import { type AgentProceduresDependencies, agentProcedures } from "./agents-procedures.js";
@@ -47,6 +49,8 @@ export {
 export { browserLiveProcedures } from "./browser-live-procedures.js";
 
 export { feedbackProcedures } from "./feedback-procedures.js";
+
+export { forwardedPlatformProcedures } from "./forwarded-procedures.js";
 
 export {
   ACT_PORT_CROSSING,
@@ -120,21 +124,44 @@ export function actPortHandlerOf<Sender>(
   router: Router<ActPortContext<Sender>>,
   crossing: ActPortCrossing = ACT_PORT_CROSSING.TEXT,
 ): ActPortHandler<Sender> {
-  return new RPCHandler<ActPortContext<Sender>>(router, {
-    ...(crossing === ACT_PORT_CROSSING.SAME_PROCESS
+  const { routingInterceptors, clientInterceptors } = workTimedHandling<ActPortContext<Sender>>();
+
+  const handling =
+    crossing === ACT_PORT_CROSSING.SAME_PROCESS
       ? sameProcessHandling<ActPortContext<Sender>>()
-      : undefined),
+      : undefined;
+
+  return new RPCHandler<ActPortContext<Sender>>(router, {
+    ...handling,
+    routingInterceptors,
+    clientInterceptors: [...(handling?.clientInterceptors ?? []), ...clientInterceptors],
     interceptors: [
-      ({ next, request, context, ...options }) => {
+      async ({ next, request, context, ...options }) => {
         const trace = sendTraceOf(request.headers);
+        const startSpan = Context.get(context["effect/context"], SendSpans);
+        const span = trace === undefined ? undefined : startSpan(trace, SENTRY_HOST_SPAN.ACT);
         const press = request.headers[ACT_PRESS_HEADER];
 
         const services = context["effect/context"].pipe(
-          Context.add(SentSendTrace, trace),
+          Context.add(SentSendTrace, span?.trace ?? trace),
           Context.add(ActPress, Predicate.isString(press) ? press : undefined),
         );
 
-        return next({ ...options, request, context: { ...context, "effect/context": services } });
+        let failed = true;
+
+        try {
+          const answered = await next({
+            ...options,
+            request,
+            context: { ...context, "effect/context": services },
+          });
+
+          failed = false;
+
+          return answered;
+        } finally {
+          span?.end(failed);
+        }
       },
       async ({ next, procedure }) => {
         try {

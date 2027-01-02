@@ -6,6 +6,7 @@ import {
   PRODUCT_PALETTE_KIND,
   PRODUCT_SURFACE_EVENT,
 } from "@repo/features/analytics";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -26,6 +27,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import {
@@ -135,6 +137,93 @@ test("a palette kept closed while tasks are opened lists them as recent, newest 
   await settleWindow();
 
   assert.deepEqual(recentNames(), TASKS.map(({ name }) => name).toReversed());
+});
+
+function paletteDrawn(): Element | null {
+  return document.querySelector('[role="dialog"][aria-label="Command palette"]');
+}
+
+function readsWatched(): number {
+  return testQueryClientNow()
+    .getQueryCache()
+    .getAll()
+    .reduce((count, query) => count + query.getObserversCount(), 0);
+}
+
+function featuresWatched(): number {
+  return (
+    testQueryClientNow()
+      .getQueryCache()
+      .find({ queryKey: [QUERY_ROOT.EARLY_ACCESS_FEATURES] })
+      ?.getObserversCount() ?? 0
+  );
+}
+
+test("a closed palette draws nothing and watches no read, and what it ran still asks after it is gone", async () => {
+  fakeActs({
+    act: (request) => {
+      if (request.kind !== ACT_KIND.TASKS_SELECT) {
+        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      }
+
+      const { taskId } = request.payload;
+      void layAppState((now) => ({ tasks: { ...now.tasks, activeTaskId: taskId } }));
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: true });
+    },
+  });
+
+  const [open] = LISTED.tasks;
+
+  if (open === undefined) throw new Error("a task is listed");
+  const working = { ...open, agents: { total: 1, working: 1, pullRequestTotal: 0 } };
+
+  handState(
+    {},
+    {
+      tasks: { ...LISTED, tasks: [working] },
+      [LIVE_READ.HELD_TASK]: {
+        [open.id]: { rows: { task: { ...working, description: { body: "", assumptions: [] } } } },
+      },
+    },
+  );
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/task/${open.id}`);
+
+  const look = () => ({
+    drawn: paletteDrawn() !== null,
+    reads: readsWatched(),
+    features: featuresWatched(),
+  });
+
+  const closed = look();
+  expect(closed).toMatchObject({ drawn: false, features: 0 });
+
+  const press = async () => {
+    act(() => {
+      runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+    });
+    await settleWindow();
+  };
+
+  await press();
+  expect(look()).toMatchObject({ drawn: true, features: 1 });
+  expect(readsWatched()).toBeGreaterThan(closed.reads);
+
+  act(() => {
+    paletteDrawn()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settleWindow();
+  expect(look()).toEqual(closed);
+
+  await press();
+  chooseFilter("Commands");
+  await searched(typeInPalette, "cancel task");
+  pressNamed("Cancel task");
+  await settleWindow();
+
+  expect(paletteDrawn()).toBeNull();
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("agent");
 });
 
 function filterLabels(): readonly string[] {
@@ -382,7 +471,10 @@ async function searchMessagesInPalette(hits: readonly MessageSearchHit[]): Promi
 test("message hits show three in All and every place in Messages, open their task, and count no words", async () => {
   const { asked, selected, counted } = await searchMessagesInPalette(MESSAGE_HITS);
 
-  expect(asked).toEqual([{ query: "flaky", workspaceId: ACME.id }]);
+  expect(asked).toEqual([
+    { query: "flaky", workspaceId: ACME.id, kept: true },
+    { query: "flaky", workspaceId: ACME.id },
+  ]);
 
   expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
     expect.stringContaining("the flaky deploy check passed on retry"),
@@ -585,4 +677,102 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
       resorted: expect.objectContaining({ sort: "Best match", top: 0 }),
     },
   );
+});
+
+function typeInSearch(text: string): void {
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Search messages"]');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  if (field === null || setter === undefined) throw new Error("the Search page's field is drawn");
+  act(() => {
+    setter.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function drawPhoneSearch(): Promise<Awaited<ReturnType<typeof drawAppWindow>>> {
+  fakeActs({
+    act: (request) =>
+      Promise.resolve(
+        request.kind === ACT_KIND.AGENTS_MESSAGE_SEARCH
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: { hits: request.payload.query === "flaky" ? MESSAGE_HITS : [] },
+            }
+          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
+  });
+
+  handState({}, { tasks: LISTED, settings: appSettingsWire(settingsView({})) });
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}`);
+
+  return visit;
+}
+
+async function searched(type: (text: string) => void, text: string): Promise<void> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  type(text);
+  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
+  vi.useRealTimers();
+  await settleWindow();
+}
+
+test("a phone's Search opens focused under Back and draws its filters only over results or a set filter", async () => {
+  await drawPhoneSearch();
+
+  act(() => {
+    runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+  });
+  await settleWindow();
+
+  expect(document.activeElement?.getAttribute("placeholder")).toBe("Search Vespin");
+  expect(filterLabels()).toEqual([]);
+
+  await searched(typeInPalette, "zzqxv");
+  expect(filterLabels()).toEqual([]);
+
+  await searched(typeInPalette, "flaky");
+  expect(filterLabels()).toContain("Messages");
+
+  chooseFilter("Tasks");
+  await searched(typeInPalette, "zzqxv");
+  expect(filterLabels()).toContain("All");
+
+  await searched(typeInPalette, "");
+  expect(filterLabels()).toEqual([]);
+
+  await searched(typeInPalette, "flaky");
+  expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe("All");
+
+  const opened = () => document.querySelector('[role="dialog"][data-open]');
+  expect(opened()).not.toBeNull();
+  act(() => opened()?.querySelector("button")?.click());
+  await settleWindow();
+  expect(opened()).toBeNull();
+});
+
+test("a phone's message search opens focused under Back and draws its filters only over results or a set filter", async () => {
+  const visit = await drawPhoneSearch();
+  await visit(`/${ACME.slug}/search`);
+  await settleWindow();
+
+  const sorts = () => document.querySelectorAll('[aria-label="Sort"] [role="radio"]').length;
+
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Search messages");
+  expect(sorts()).toBe(0);
+
+  await searched(typeInSearch, "zzqxv");
+  expect(sorts()).toBe(0);
+
+  await searched(typeInSearch, "flaky");
+  expect(sorts()).toBe(2);
+
+  await searched(typeInSearch, "zzqxv from:agents");
+  expect(sorts()).toBe(2);
+
+  const back = document.querySelector<HTMLElement>('section[aria-label="Search"] button');
+  act(() => back?.click());
+  await settleWindow();
+  expect(appWindowAt()).not.toBe(`/${ACME.slug}/search`);
 });

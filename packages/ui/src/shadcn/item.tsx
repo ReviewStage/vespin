@@ -8,14 +8,20 @@ const itemVariants = cva(
   "ui-settings-row-body box-border flex min-w-0 flex-col justify-center gap-ui-4",
   {
     variants: {
+      variant: {
+        default: "",
+        outline: "rounded-card border border-card-edge",
+      },
       size: {
         card: "min-h-settings-row px-settings-row-inline py-settings-row-block",
         compact:
           "min-h-settings-row-compact px-settings-row-compact-inline py-settings-row-compact-block",
         list: "min-h-settings-row-list px-settings-row-inline py-settings-row-list-block",
+        sm: "gap-ui-8 p-ui-12",
       },
     },
     defaultVariants: {
+      variant: "default",
       size: "card",
     },
   },
@@ -23,6 +29,7 @@ const itemVariants = cva(
 
 function Item({
   className,
+  variant = "default",
   size = "card",
   render,
   ...props
@@ -31,7 +38,7 @@ function Item({
     defaultTagName: "div",
     props: mergeProps<"div">(
       {
-        className: cn(itemVariants({ size, className })),
+        className: cn(itemVariants({ variant, size, className })),
       },
       props,
     ),

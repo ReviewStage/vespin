@@ -1,11 +1,13 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { callRefusalWords } from "@repo/features/agent-refusal-words";
-import { AGENT_CALL_FAILURE, TRANSCRIPT_KIND } from "@repo/features/agent-view";
+import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { type CallAgentLine, callAgentLine } from "@repo/features/call-agent-line";
+import { iosAgentRoute } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SYSTEM_CALL, type SystemCalls, systemCalls } from "@repo/features/system-calls";
+import { voiceCallFailureReport, voiceCallRefused } from "@repo/features/voice-call-failure";
 import {
   liveEventType,
   VOICE_CALL_FAILURE,
@@ -19,42 +21,34 @@ import {
   type VoiceCallState,
   voiceCallSession,
 } from "@repo/features/voice-call-session";
-import { callLineWords } from "@repo/features/voice-call-words";
-import type { VoiceCallStage } from "@repo/features/voice-wire";
+import { callLine } from "@repo/features/voice-call-words";
+import { VOICE_CALL_STAGE, type VoiceCallStage } from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
-import {
-  alertFailure,
-  BUZZ,
-  buzz,
-  COMPOSER_CALL,
-  type ComposerCall,
-  type StandingCallCard,
-} from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAppSettingsView } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { transcriptQuery, useHeld } from "@repo/host/react";
+import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
+import { alertFailure, BUZZ, buzz, CallDock, DockGuestHost, useAnnounced } from "@repo/ui-native";
+import { randomUUID } from "expo-crypto";
+import { usePathname, useRouter } from "expo-router";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MediaStream } from "react-native-webrtc";
-import { appStateQuery } from "./host/app-state-query.js";
-import { useHostActs, useHostFollow } from "./host/host-provider.js";
+import { reportShownFailure } from "./failure-reports.js";
+import { fixtureCall } from "./host/fixture-call.js";
+import { useHostActs } from "./host/host-provider.js";
+import { appState, useAppState } from "./host/use-app-state.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
-import { useAgentRow, useTaskRow } from "./tasks/task-windows.js";
+import { lowerKeyboard } from "./native-interactions-module.js";
+import { useOnTab } from "./tab-route.js";
+import { useAgentRow } from "./tasks/task-windows.js";
 import { voiceAudioModule } from "./voice-audio-module.js";
 
 const VOICE_CALL_NOTE = {
   [VOICE_CALL_FAILURE.MICROPHONE_DENIED]: `The microphone is not allowed. Allow it in Settings › ${PRODUCT_NAME} › Microphone.`,
   [VOICE_CALL_FAILURE.MICROPHONE_FAILED]: "The microphone could not be opened.",
-  [VOICE_CALL_FAILURE.OPENAI_KEY_MISSING]:
-    "Add an OpenAI API key in Settings › Agents to talk with an agent.",
+  [VOICE_CALL_FAILURE.OPENAI_KEY_MISSING]: `Add an OpenAI API key in Settings › Agents › ${PLANS_AND_KEYS_TITLE} to talk with an agent.`,
   [VOICE_CALL_FAILURE.NOT_STARTED]: "The call could not be started.",
   [VOICE_CALL_FAILURE.DROPPED]: "The call dropped.",
 } as const satisfies Record<VoiceCallFailure, string>;
@@ -67,13 +61,16 @@ interface StandingVoiceCall extends VoiceCallState {
   readonly agentName: string;
   readonly provider: ModelProvider | undefined;
   readonly face: ManagerFace | undefined;
-  readonly taskName: string | undefined;
   readonly agent: CallAgentLine | undefined;
 }
 
 interface PhoneVoiceCall {
   readonly offered: boolean;
   readonly call: StandingVoiceCall | undefined;
+  readonly typing: boolean;
+  readonly setTyping: (typing: boolean) => void;
+  readonly typeAsk: number;
+  readonly askType: () => void;
   readonly start: (into: VoiceCallInto) => void;
   readonly startWhenStarted: () => (into: VoiceCallInto | undefined) => void;
   readonly end: () => void;
@@ -84,6 +81,10 @@ interface PhoneVoiceCall {
 const NO_CALL: PhoneVoiceCall = {
   offered: false,
   call: undefined,
+  typing: false,
+  setTyping: () => undefined,
+  typeAsk: 0,
+  askType: () => undefined,
   start: () => undefined,
   startWhenStarted: () => () => undefined,
   end: () => undefined,
@@ -112,13 +113,31 @@ async function openMicrophone(
   }
 }
 
-async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected> {
-  voiceAudioModule.preferSpeaker();
+async function connect(
+  events: VoiceCallPeerEvents,
+  calls: SystemCalls,
+): Promise<VoiceCallConnected> {
+  const systemCall = calls.begin();
   const { mediaDevices, RTCPeerConnection } = await import("react-native-webrtc");
   const opened = await openMicrophone(mediaDevices);
 
   if ("refused" in opened) return opened;
   const microphone = opened.stream;
+
+  const releaseMicrophone = () => {
+    for (const track of microphone.getTracks()) track.stop();
+    microphone.release();
+  };
+
+  const answer = await systemCall.start();
+
+  if (answer.system === SYSTEM_CALL.REFUSED) {
+    releaseMicrophone();
+
+    return { refused: VOICE_CALL_FAILURE.NOT_STARTED, cause: answer.cause };
+  }
+
+  if (answer.system === SYSTEM_CALL.NOT_OFFERED) voiceAudioModule.preferSpeaker();
   const peer = new RTCPeerConnection();
   let speakerMuted = false;
   const voices: { enabled: boolean }[] = [];
@@ -132,7 +151,9 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
   });
 
   peer.addEventListener("connectionstatechange", () => {
-    if (peer.connectionState === "failed") events.onFailed();
+    if (peer.connectionState !== "failed") return;
+    systemCall.finish(true);
+    events.onFailed();
   });
 
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
@@ -166,9 +187,7 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
     },
     release: () => {
       peer.close();
-
-      for (const track of microphone.getTracks()) track.stop();
-      microphone.release();
+      releaseMicrophone();
     },
   };
 
@@ -176,45 +195,50 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
 }
 
 function useStandingFacts(call: VoiceCallState | undefined) {
-  const agentId = call?.agentId ?? "";
-  const agent = useAgentRow(call?.agentId);
-  const taskName = useTaskRow(call?.taskId ?? undefined)?.name;
+  const agentId = call?.agentId;
+  const agent = useAgentRow(agentId);
 
-  const selectRows = useMemo(
-    () => selectTranscript({ kind: TRANSCRIPT_KIND.AGENT, agentId }),
-    [agentId],
+  const transcript = useHeld(
+    transcriptQuery(agentId === undefined ? undefined : { kind: TRANSCRIPT_KIND.AGENT, agentId }),
   );
-
-  const messages = useQuery({ ...appStateQuery, select: selectRows, enabled: call !== undefined })
-    .data?.rows?.messages;
 
   return {
     agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
     provider: agent === undefined ? undefined : providerOf(agent.model),
     face: agent?.face,
-    taskName,
-    agent: callAgentLine(agent?.status, messages ?? []),
+    agent: callAgentLine(agent?.status, heldValue(transcript)?.messages ?? []),
   };
 }
 
+const selectCallable = (state: AppStateSnapshot) =>
+  state.account.status === ACCOUNT_STATUS.SIGNED_IN && state.network.updateNeeded !== true;
+
 export function VoiceCallProvider({ children }: { readonly children: ReactNode }) {
   const acts = useHostActs();
-  const follow = useHostFollow();
-  const queryClient = useQueryClient();
-
-  const { data: callable = false } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      state.account.status === ACCOUNT_STATUS.SIGNED_IN && state.network.updateNeeded !== true,
-  });
+  const callable = useAppState(selectCallable) ?? false;
 
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
+  const [typing, setTyping] = useState(false);
+  const [typeAsk, setTypeAsk] = useState(0);
+  const [appOwned, setAppOwned] = useState(fixtureCall !== undefined);
 
-  const [session] = useState<VoiceCallSession>(() =>
-    voiceCallSession({
-      connect,
+  const [{ session, calls, presses }] = useState(() => {
+    let stage: VoiceCallStage | undefined;
+
+    const calls = systemCalls(UNNAMED_AGENT, {
+      native: voiceAudioModule.startCall === undefined ? undefined : voiceAudioModule,
+      newId: randomUUID,
+      microphoneMuted: () => session.current()?.microphoneMuted === true,
+      setMicrophoneMuted: (muted) => session.setMicrophoneMuted(muted),
+      end: () => session.end(),
+      onAppOwned: setAppOwned,
+      onRefused: (what, cause) => console.warn(what, cause),
+    });
+
+    const session: VoiceCallSession = voiceCallSession({
+      connect: (events) => connect(events, calls),
       open: async ({ agentId, sdp, starter }) => {
-        const state = queryClient.getQueryData(appStateQuery.queryKey);
+        const state = appState.now();
 
         const voice =
           (state === undefined ? undefined : selectAppSettingsView(state)?.voice) ??
@@ -224,58 +248,85 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
 
         if (!("failure" in answer)) return answer;
 
-        return {
-          failure:
-            answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
-              ? VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
-              : VOICE_CALL_FAILURE.NOT_STARTED,
-          words: callRefusalWords(answer, starter),
-        };
+        return voiceCallRefused(answer, starter);
       },
+      ...fixtureCall,
       now: () => Date.now(),
-      onChange: setCall,
+      onChange: (next) => {
+        if (next === undefined) calls.finish(stage === VOICE_CALL_STAGE.CONNECTING);
+        stage = next?.stage;
+        setCall(next);
+
+        if (next === undefined) setTyping(false);
+      },
+      onLive: () => {
+        calls.connected();
+        buzz(BUZZ.SUCCESS);
+      },
       onFailure: (failure, cause, words) => {
-        console.warn(`The voice call stopped short: ${failure}`, cause);
+        reportShownFailure(voiceCallFailureReport(failure, cause, appState.now()));
         buzz(BUZZ.ERROR);
         alertFailure({ message: words ?? VOICE_CALL_NOTE[failure] });
       },
-    }),
-  );
+    });
+
+    const presses = {
+      setMicrophoneMuted: calls.setMicrophoneMuted,
+      setSpeakerMuted: session.setSpeakerMuted,
+      end: calls.end,
+      hangUp: () => {
+        calls.leave();
+        session.hangUp();
+      },
+    };
+
+    return { session, calls, presses };
+  });
 
   useEffect(() => {
-    if (!callable) session.hangUp();
-  }, [callable, session]);
-  useEffect(() => () => session.hangUp(), [session]);
+    const subscriptions = [
+      voiceAudioModule.addListener("onCallMuted", ({ callId, muted, actionId }) =>
+        calls.onMuted(callId, muted, actionId),
+      ),
+      voiceAudioModule.addListener("onCallEnded", ({ callId }) => calls.onEnded(callId)),
+    ];
 
-  const followedAgent = call?.agentId;
+    return () => {
+      for (const subscription of subscriptions) subscription.remove();
+    };
+  }, [calls]);
+
   useEffect(() => {
-    if (followedAgent === undefined) return undefined;
-
-    return follow(
-      () =>
-        acts[ACT_KIND.AGENTS_TRANSCRIPT]({ kind: TRANSCRIPT_KIND.AGENT, agentId: followedAgent }),
-      () => undefined,
-    );
-  }, [acts, follow, followedAgent]);
+    if (!callable) presses.hangUp();
+  }, [callable, presses]);
+  useEffect(() => () => presses.hangUp(), [presses]);
 
   const facts = useStandingFacts(call);
 
   const standing = call === undefined ? undefined : { ...call, ...facts };
-  useCallLiveActivity(standing, session);
+  useCallLiveActivity(appOwned ? standing : undefined, presses);
+
+  useEffect(() => calls.setName(facts.agentName), [calls, facts.agentName]);
 
   const value: PhoneVoiceCall = {
     offered: callable,
     call: standing,
+    typing,
+    setTyping,
+    typeAsk,
+    askType: () => setTypeAsk((asks) => asks + 1),
     start: (into) => {
       if (!callable) return;
-      buzz(BUZZ.MEDIUM);
+      buzz(BUZZ.LIGHT);
+      calls.leave();
       session.start(into);
     },
     startWhenStarted: () => {
       let land: (into: VoiceCallInto | undefined) => void = () => undefined;
 
       if (!callable) return land;
-      buzz(BUZZ.MEDIUM);
+      buzz(BUZZ.LIGHT);
+      calls.leave();
       session.startLanding(
         new Promise((resolve) => {
           land = resolve;
@@ -286,11 +337,11 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     },
     end: () => {
       buzz(BUZZ.LIGHT);
-      session.end();
+      presses.end();
     },
     setMicrophoneMuted: (muted) => {
       buzz(BUZZ.SELECTION);
-      session.setMicrophoneMuted(muted);
+      presses.setMicrophoneMuted(muted);
     },
     setSpeakerMuted: (muted) => {
       buzz(BUZZ.SELECTION);
@@ -309,31 +360,89 @@ export function useCallStands(): boolean {
   return useVoiceCall().call !== undefined;
 }
 
-export function useStandingCallCard(
-  shown?: string | undefined,
-): { readonly card: StandingCallCard; readonly open: () => void } | undefined {
-  const voice = useVoiceCall();
+function useOpenCall(agentId: string): () => void {
   const router = useRouter();
-  const { call } = voice;
+  const pathname = usePathname();
+  const onTab = useOnTab();
+  const chat = iosAgentRoute(agentId);
 
-  if (call === undefined || call.agentId === shown) return undefined;
+  return () => {
+    if (pathname === chat) return;
 
-  return {
-    card: {
-      agentName: call.agentName,
-      harness: call.provider,
-      face: call.face,
-      taskName: call.taskName,
-      line: callLineWords(call.stage, call.agent),
-      presses: {
+    if (pathname.startsWith(`${chat}/`)) router.dismissTo(onTab(chat));
+    else router.push(onTab(chat));
+  };
+}
+
+function StandingCallDock({
+  call,
+  seated,
+  leaving,
+}: {
+  readonly call: StandingVoiceCall;
+  readonly seated: boolean;
+  readonly leaving: boolean;
+}) {
+  const voice = useVoiceCall();
+  const open = useOpenCall(call.agentId);
+  useAnnounced(callLine(call, undefined).words, true);
+
+  return (
+    <CallDock
+      seated={seated}
+      leaving={leaving}
+      call={{
+        agentName: call.agentName,
+        harness: call.provider,
+        face: call.face,
+        line: callLine(call, call.agent),
+        startedAt: call.startedAt,
         microphoneMuted: call.microphoneMuted,
         speakerMuted: call.speakerMuted,
         onMicrophone: () => voice.setMicrophoneMuted(!call.microphoneMuted),
         onSpeaker: () => voice.setSpeakerMuted(!call.speakerMuted),
+        onType: voice.askType,
+        onOpen: () => {
+          lowerKeyboard();
+          voice.setTyping(false);
+          open();
+        },
         onEnd: voice.end,
-      },
+      }}
+    />
+  );
+}
+
+export function CallDockOver({ children }: { readonly children: ReactNode }) {
+  return (
+    <DockGuestHost
+      guest={useVoiceCall().call}
+      drawGuest={(call, at) => <StandingCallDock call={call} {...at} />}
+    >
+      {children}
+    </DockGuestHost>
+  );
+}
+
+export interface CallSeat {
+  readonly given: boolean;
+  readonly focusAsk: number;
+  readonly onFocusChange: (focused: boolean) => void;
+}
+
+export function useCallSeat(agentId: string, bare: boolean): CallSeat {
+  const { call, typing, setTyping, typeAsk } = useVoiceCall();
+  const here = call?.agentId === agentId;
+  const [asks, setAsks] = useState({ seen: typeAsk, own: 0 });
+
+  if (typeAsk !== asks.seen) setAsks({ seen: typeAsk, own: here ? asks.own + 1 : asks.own });
+
+  return {
+    given: here && bare && !typing,
+    focusAsk: asks.own,
+    onFocusChange: (focused) => {
+      if (here) setTyping(focused);
     },
-    open: () => router.push({ pathname: "/agents/[id]", params: { id: call.agentId } }),
   };
 }
 
@@ -344,7 +453,7 @@ const SWITCH_QUESTION = {
 } as const;
 
 export interface AgentTalk {
-  readonly call: ComposerCall | undefined;
+  readonly onTalk: (() => void) | undefined;
   readonly stage: VoiceCallStage | undefined;
   readonly switching: {
     readonly title: string;
@@ -387,35 +496,16 @@ export function useAgentTalk(
 
   const stage = call?.agentId === agentId ? call.stage : undefined;
 
-  if (!voice.offered || taskId === undefined) return { call: undefined, stage, switching };
-
-  if (call !== undefined && call.agentId === agentId) {
-    return {
-      stage,
-      call: {
-        kind: COMPOSER_CALL.ON_CALL,
-        presses: {
-          microphoneMuted: call.microphoneMuted,
-          speakerMuted: call.speakerMuted,
-          onMicrophone: () => voice.setMicrophoneMuted(!call.microphoneMuted),
-          onSpeaker: () => voice.setSpeakerMuted(!call.speakerMuted),
-          onEnd: voice.end,
-        },
-      },
-      switching,
-    };
-  }
+  if (!voice.offered || taskId === undefined || call?.agentId === agentId)
+    return { onTalk: undefined, stage, switching };
 
   return {
-    call: {
-      kind: COMPOSER_CALL.TALK,
-      onTalk: () => {
-        const now = standing.current;
+    onTalk: () => {
+      const now = standing.current;
 
-        if (now === undefined) return start();
+      if (now === undefined) return start();
 
-        if (now.agentId !== agentId) setAsking(true);
-      },
+      if (now.agentId !== agentId) setAsking(true);
     },
     stage,
     switching,

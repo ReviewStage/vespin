@@ -4,7 +4,7 @@ import { formatTooltipDay } from "@repo/features/time-format";
 import { countWords } from "@repo/features/words";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import { calendarWeeks, DAYS_PER_WEEK, lastWeeks, monthLabels } from "@repo/ui/activity-calendar";
-import { ChartTooltipFrame } from "@repo/ui/chart";
+import { ChartTooltipFrame } from "@repo/ui/chart-tooltip";
 import { partialDayKey } from "@repo/ui/daily-series";
 import { Fragment, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ChartFrame, ChartFrameSkeleton } from "./chart-frame.js";
@@ -121,12 +121,14 @@ export function ActivityCalendar({
   whose,
   measure,
   generatedAt,
+  today,
   plain = false,
 }: {
   daily: readonly AdminDailyCount[];
   whose: string;
   measure: CalendarMeasure;
   generatedAt: number;
+  today?: string | undefined;
   plain?: boolean;
 }): React.JSX.Element {
   const allWeeks = calendarWeeks(daily);
@@ -145,7 +147,7 @@ export function ActivityCalendar({
   }, []);
   const weeks = fitCount === undefined ? [] : lastWeeks(allWeeks, fitCount);
   const months = monthLabels(allWeeks).slice(allWeeks.length - weeks.length);
-  const partialDay = partialDayKey(daily, generatedAt);
+  const partialDay = partialDayKey(daily, generatedAt, today);
   const shownDays = weeks.flatMap((week) => week.days.filter((day) => day !== undefined));
   const maxTotal = Math.max(...shownDays.map((day) => day.count), 0);
 

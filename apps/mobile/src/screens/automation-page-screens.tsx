@@ -7,6 +7,8 @@ import {
   automationRunStanding,
   automationRunTitle,
   automationTriggerText,
+  NEXT_RUNS_SHOWN,
+  RECENT_RUNS,
   RUNS_SHOWN,
   RUNS_SHOWN_NONE,
   RUNS_SHOWN_WORDS,
@@ -26,7 +28,7 @@ import {
   AUTOMATION_TAKE_OVER_WORDS,
   automationDeleteTitle,
   automationNextText,
-  automationOwnerFor,
+  automationOwnerLine,
   automationOwnerName,
   automationWhereWords,
   READING_AUTOMATIONS,
@@ -38,8 +40,7 @@ import { modelLabel } from "@repo/features/model-label";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { scheduledText, sinceText } from "@repo/features/time-format";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { useFollowHold, workspaceMembersQuery } from "@repo/host/react";
 import {
   ActionRow,
   AUTOMATION_ROW_LOOK,
@@ -47,6 +48,9 @@ import {
   type BarMenu,
   ConfirmAsk,
   EmptyState,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   FailedReadRow,
   firingLook,
   GLYPH,
@@ -67,9 +71,9 @@ import {
   useMinute,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { editAutomationRoute } from "../automations/automation-editor-route.js";
 import { automationRoute, automationRunsRoute } from "../automations/automation-routes.js";
 import {
@@ -87,30 +91,14 @@ import {
   useWorkspaceOlderRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 
 const NO_BAR_TITLE = "";
 
-const RECENT_RUNS = 10;
-
-const NEXT_RUNS_SHOWN = 3;
-
 function switchDetail(automation: AutomationSummary, now: number): string | undefined {
   return automation.enabled ? automationNextText(automation, now) : undefined;
-}
-
-function ownerLine(automation: AutomationSummary, workspace: Workspace): string {
-  const words = automationOwnerFor(
-    automationOwner(automation),
-    workspace.name,
-    automation.mine === true,
-  );
-
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 function repositoryValue(automation: AutomationSummary): string {
@@ -206,7 +194,7 @@ function automationMenu(
 }
 
 function useAutomationWorkspace(named: string | undefined): Workspace | undefined {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   return (named === undefined ? undefined : workspaceOfSlug(workspaces, named)) ?? chosen;
@@ -235,11 +223,9 @@ function AutomationPage({
 }) {
   const read = useWorkspaceAutomations(workspace.id);
   const acts = useAutomationActs();
-  const hostActs = useHostActs();
+  const hold = useFollowHold();
   const automation = read.rows?.find((each) => each.id === automationId);
-  useLiveFollow(workspace.id, (id) =>
-    hostActs[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
-  );
+  useEffect(() => hold(workspaceMembersQuery(workspace.id)), [hold, workspace.id]);
 
   if (automation === undefined) {
     return (
@@ -333,7 +319,7 @@ function AutomationDetail({
             <NoteRow
               {...firingLook(firingMark(automation.trigger))}
               words={automationTriggerText(automation.trigger, automation.repositories ?? [], now)}
-              line={ownerLine(automation, workspace)}
+              line={automationOwnerLine(automation, workspace.name)}
             />
             {webhookUrl === undefined ? null : (
               <ActionRow
@@ -497,44 +483,41 @@ export function AutomationRunsScreen({
     [loadOlder],
   );
 
+  const empty =
+    runs === undefined ? (
+      read.failed ? (
+        <EmptyState
+          title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
+          symbol={GLYPH.FAILED}
+          readFailed
+          retry={read.retry}
+        />
+      ) : (
+        <EmptyState title={AUTOMATION_PHONE_WORDS.READING_RUNS} symbol={GLYPH.HISTORY} loading />
+      )
+    ) : runs.length === 0 ? (
+      <EmptyState title={AUTOMATION_PHONE_WORDS.NO_RUNS} symbol={GLYPH.HISTORY} />
+    ) : undefined;
+
   return (
     <>
       <Stack.Screen options={{ title: AUTOMATION_PHONE_WORDS.ALL_RUNS }} />
-      <Screen ground={SCREEN_GROUND.GROUPED}>
-        {runs === undefined ? (
-          read.failed ? (
-            <EmptyState
-              title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
-              symbol={GLYPH.FAILED}
-              readFailed
-              retry={read.retry}
-            />
-          ) : (
-            <EmptyState
-              title={AUTOMATION_PHONE_WORDS.READING_RUNS}
-              symbol={GLYPH.HISTORY}
-              loading
-            />
-          )
-        ) : runs.length === 0 ? (
-          <EmptyState title={AUTOMATION_PHONE_WORDS.NO_RUNS} symbol={GLYPH.HISTORY} />
-        ) : (
-          <SettingsForm>
-            <ListSection title={name} count={runs.length}>
-              <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
-                {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
-              </RowForEach>
-              {older.failed ? (
-                <FailedReadRow
-                  label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
-                  act={TRY_AGAIN_WORDS}
-                  onPress={older.retry}
-                />
-              ) : null}
-            </ListSection>
-          </SettingsForm>
+      <FabricRowList look={LIST_LOOK.DETAIL} empty={empty}>
+        {runs === undefined || runs.length === 0 ? null : (
+          <FabricListSection title={name} count={runs.length}>
+            <FabricRowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
+              {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
+            </FabricRowForEach>
+            {older.failed ? (
+              <FailedReadRow
+                label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+                act={TRY_AGAIN_WORDS}
+                onPress={older.retry}
+              />
+            ) : null}
+          </FabricListSection>
         )}
-      </Screen>
+      </FabricRowList>
     </>
   );
 }

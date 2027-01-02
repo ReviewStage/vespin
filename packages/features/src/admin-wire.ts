@@ -2,7 +2,7 @@ import { HTTP_STATUS } from "@repo/wire";
 import { ADMIN_ROUTE_PATH } from "@repo/wire/admin";
 import { Schema as EffectSchema } from "effect";
 
-export { ADMIN_ERROR, ADMIN_QUERY, ADMIN_ROUTE_PATH, type AdminError } from "@repo/wire/admin";
+export { ADMIN_ERROR, ADMIN_QUERY, type AdminError } from "@repo/wire/admin";
 
 export const ADMIN_PAGE_PATH = "/admin";
 
@@ -41,10 +41,6 @@ export interface AdminWorkspaceQuery {
 export interface AdminDayQuery {
   readonly date?: string;
   readonly scope?: string;
-}
-
-export interface AdminBillingQuery {
-  readonly month?: string;
 }
 
 export interface AdminWorkspacesQuery {
@@ -128,20 +124,8 @@ export function adminDayKey(value: string | undefined): string | undefined {
   return value !== undefined && isUtcDayKey(value) ? value : undefined;
 }
 
-const UTC_MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-function isUtcMonthKey(value: string): boolean {
-  return UTC_MONTH_KEY_PATTERN.test(value);
-}
-
 export function utcMonthKey(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 7);
-}
-
-export function adminMonthKey(value: string | undefined, now: number): string | undefined {
-  if (value === undefined) return utcMonthKey(now);
-
-  return isUtcMonthKey(value) ? value : undefined;
 }
 
 export function adminId(value: string | undefined): string | undefined {
@@ -218,8 +202,3 @@ export const adminReadAnswerSchema = EffectSchema.Union([
 ]);
 
 export type AdminReadAnswer = typeof adminReadAnswerSchema.Type;
-
-export const adminFavoriteParamsSchema = EffectSchema.Struct({
-  id: EffectSchema.NonEmptyString,
-  favorite: EffectSchema.Boolean,
-});

@@ -1,20 +1,12 @@
-import {
-  INBOX_ASK_STATUS,
-  INBOX_MESSAGE_AUTHOR,
-  type InboxItem,
-  type InboxMessage,
-} from "@repo/features/inbox-wire";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import {
-  MANAGER_CHAT_AUTHOR,
-  type ManagerChatLiveMessage,
-  type ManagerChatPinPress,
-  type ManagerChatReactionPress,
+import type {
+  ManagerChatPinPress,
+  ManagerChatReactionPress,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_CHAT_REACTION_FACES } from "@repo/features/manager-chat-view";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
-import type { AppStateSnapshot } from "./app-state.js";
-import { pinnedRootsOf } from "./message-caps.js";
+import type { StagedAppState } from "./app-state.js";
+import { askOf, faceEmoji } from "./fixture-chats.js";
 import type { PooledMessage } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 
@@ -37,12 +29,6 @@ export interface DeviceMarksStaged {
 let reactionPresses: readonly ManagerChatReactionPress[] = [];
 
 let pinPresses: readonly ManagerChatPinPress[] = [];
-
-function faceEmoji(kind: string): string {
-  const face = Object.entries(MANAGER_CHAT_REACTION_FACES).find(([named]) => named === kind);
-
-  return face?.[1].emoji ?? kind;
-}
 
 function ownPress(messageId: string, kind: string): ManagerChatReactionPress | undefined {
   return reactionPresses.findLast((press) => press.messageId === messageId && press.kind === kind);
@@ -79,51 +65,6 @@ function pinFields(staged: DeviceMarksStaged, messageId: string) {
         pinnedByName: pin.pinnedByName,
         pinnedById: pin.pinnedById ?? null,
       };
-}
-
-function askOf(item: InboxItem, message: InboxMessage): PooledMessage["ask"] {
-  const { ask } = message;
-
-  if (ask === undefined) return null;
-  const answered = (item.thread ?? []).some((each) => each.answers?.ask === message.id);
-
-  return answered ? { ...ask, status: INBOX_ASK_STATUS.ANSWERED } : ask;
-}
-
-interface ChatAsk {
-  readonly item: InboxItem;
-  readonly twin: InboxMessage;
-}
-
-function chatAskOf(
-  items: readonly InboxItem[],
-  agentId: string,
-  chatId: string,
-): ChatAsk | undefined {
-  const item = items.find((each) => each.agentId === agentId && each.key === chatId);
-
-  const twin = (item?.thread ?? []).find(
-    (message) => message.author === INBOX_MESSAGE_AUTHOR.AGENT && message.ask !== undefined,
-  );
-
-  return item === undefined || twin === undefined ? undefined : { item, twin };
-}
-
-function askedItemOf(item: InboxItem): NonNullable<PooledMessage["item"]> {
-  const asked = {
-    id: item.id,
-    agentId: item.agentId,
-    key: item.key,
-    title: item.title,
-    revision: item.revision,
-    status: item.status,
-    closedReason: item.closedReason ?? null,
-    closedBy: item.closedBy ?? null,
-    settledAt: item.settledAt ?? null,
-    updatedAt: item.updatedAt,
-  };
-
-  return item.waitsOn === undefined ? asked : { ...asked, waitsOn: item.waitsOn };
 }
 
 function deviceRow(
@@ -170,105 +111,6 @@ function deviceRow(
   };
 }
 
-function chatThreadOf(message: ManagerChatLiveMessage): PooledMessage["thread"] {
-  const { thread } = message;
-
-  return thread === undefined
-    ? null
-    : {
-        ...thread,
-        repliers: thread.repliers.map((replier) => ({
-          userId: replier.kind === MANAGER_CHAT_AUTHOR.PERSON ? replier.userId : null,
-          ...replier,
-        })),
-      };
-}
-
-function chatReactionFields(message: ManagerChatLiveMessage) {
-  const reactions = message.reactions ?? [];
-
-  return {
-    reactionKinds: reactions.map(({ kind }) => kind),
-    reactionCounts: reactions.map(({ count }) => count),
-    reactionsReacted: reactions.map(({ reacted }) => reacted),
-    reactionEmoji: reactions.map(({ kind, emoji }) => emoji ?? faceEmoji(kind)),
-    reactorKinds: reactions.flatMap(({ kind, by }) => (by ?? []).map(() => kind)),
-    reactorNames: reactions.flatMap(({ by }) => by ?? []),
-    reactorUserIds: reactions.flatMap(({ by, byUserIds }) =>
-      (by ?? []).map((_, at) => byUserIds?.[at] ?? ""),
-    ),
-  };
-}
-
-function chatRow(
-  agentId: string,
-  message: ManagerChatLiveMessage,
-  items: readonly InboxItem[],
-): PooledMessage {
-  const asked = chatAskOf(items, agentId, message.id);
-  const twin = message.inboxMessageId ?? asked?.twin.id;
-
-  const item =
-    asked?.item ?? items.find((each) => (each.thread ?? []).some((said) => said.id === twin));
-
-  const id = twin ?? message.id;
-
-  return {
-    id,
-    itemId: item?.id ?? null,
-    agentId,
-    chatId: message.id,
-    seq: message.seq,
-    clientKey: message.clientKey,
-    author:
-      message.authorKind === MANAGER_CHAT_AUTHOR.PERSON
-        ? INBOX_MESSAGE_AUTHOR.MEMBER
-        : INBOX_MESSAGE_AUTHOR.AGENT,
-    userId: message.authorUserId,
-    name: message.authorName,
-    text: message.text,
-    ...(asked === undefined ? undefined : { itemText: asked.twin.text }),
-    ask: asked === undefined ? null : askOf(asked.item, asked.twin),
-    answers: message.answers ?? null,
-    addresseeId: null,
-    addresseeName: null,
-    attachments: message.attachments,
-    threadRoot: message.threadRoot,
-    broadcast: message.broadcast,
-    turnId: message.turnId,
-    lineId: message.lineId,
-    growing: false,
-    createdAt: message.createdAt,
-    editedAt: message.editedAt,
-    ...chatReactionFields(message),
-    pinnedAt: message.pinnedAt ?? null,
-    pinnedByName: message.pinnedByName ?? null,
-    pinnedById: message.pinnedById ?? null,
-    thread: chatThreadOf(message),
-    slackMirrored: false,
-    item: asked === undefined ? null : askedItemOf(asked.item),
-    files: [],
-    topLevel: message.threadRoot === null,
-  };
-}
-
-function chatThreadsOf(rows: readonly PooledMessage[]) {
-  const roots = rows.filter((row) => rows.some((reply) => reply.threadRoot === row.chatId));
-
-  return Object.fromEntries(
-    roots.map((root) => [
-      root.chatId,
-      { rows: [root, ...rows.filter((row) => row.threadRoot === root.chatId)] },
-    ]),
-  );
-}
-
-function pinnedRowsOf(rows: readonly PooledMessage[]): readonly PooledMessage[] {
-  const roots = pinnedRootsOf(rows);
-
-  return rows.filter((row) => roots.has(row.threadRoot ?? row.chatId ?? ""));
-}
-
 function stagedMessage(items: readonly InboxItem[], agentId: string, messageId: string): boolean {
   return items.some(
     (item) =>
@@ -299,29 +141,22 @@ export function devicePinPressed(
 }
 
 export function deviceMessagesAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   items: readonly InboxItem[],
   staged: DeviceMarksStaged,
-  untwinned: ReadonlySet<string>,
-): AppStateSnapshot {
+): StagedAppState {
   const pooled = state[LIVE_READ.POOL_ROWS];
   const messages = pooled[POOL_KIND.MESSAGE] ?? {};
 
-  const chats = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
-    read.rows === undefined
-      ? []
-      : [
-          {
-            agentId,
-            rows: read.rows.messages
-              .filter((message) => !untwinned.has(message.id))
-              .map((message) => chatRow(agentId, message, items)),
-          },
-        ],
-  );
-
   const asking = new Map(
-    chats.flatMap(({ rows }) => rows.flatMap((row) => (row.ask === null ? [] : [[row.id, row]]))),
+    Object.values(state[LIVE_READ.POOL_THREAD]).flatMap((threads) =>
+      Object.values(threads).flatMap(({ rows }) =>
+        // SAFETY: a thread's place holds message rows alone.
+        ((rows ?? []) as readonly PooledMessage[]).flatMap((row) =>
+          row.ask === null ? [] : [[row.id, row] as const],
+        ),
+      ),
+    ),
   );
 
   const threads = Object.fromEntries(
@@ -340,19 +175,7 @@ export function deviceMessagesAppState(
     syncApplied: [...(state.syncApplied ?? []), SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
       ...pooled,
-      [POOL_KIND.MESSAGE]: {
-        ...messages,
-        [POOL_INDEX.ITEM]: threads,
-        [POOL_INDEX.CHAT]: Object.fromEntries(
-          chats.map(({ agentId, rows }) => [agentId, { rows: rows.filter((row) => row.topLevel) }]),
-        ),
-        [POOL_INDEX.PINNED]: Object.fromEntries(
-          chats.map(({ agentId, rows }) => [agentId, { rows: pinnedRowsOf(rows) }]),
-        ),
-      },
+      [POOL_KIND.MESSAGE]: { ...messages, [POOL_INDEX.ITEM]: threads },
     },
-    [LIVE_READ.POOL_THREAD]: Object.fromEntries(
-      chats.map(({ agentId, rows }) => [agentId, chatThreadsOf(rows)]),
-    ),
   };
 }

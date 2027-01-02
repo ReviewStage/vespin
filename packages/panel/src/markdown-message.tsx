@@ -1,7 +1,7 @@
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import { plainWords } from "@repo/features/plain-words";
 import { matchRanges } from "@repo/features/search-tokens";
-import { keySpansIn } from "@repo/features/workspace-key";
+import { keyWordsIn } from "@repo/features/workspace-key";
 import { InlineCode, SEARCH_MATCH_CLASS } from "@repo/ui";
 import {
   MARKDOWN_LOOK,
@@ -17,8 +17,7 @@ import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import { createContext, memo, type ReactNode, useContext, useMemo } from "react";
 import { DescriptionDiagram } from "./description-diagram.js";
 import { TranscriptCodeBlock } from "./tasks/transcript-markdown.js";
-import { useWordTargets } from "./tasks/use-known-names.js";
-import { useKeysFound } from "./tasks/use-task-outside.js";
+import { useKeyTarget } from "./tasks/use-task-outside.js";
 import { TextLink } from "./text-link.js";
 
 const SAFE_LINK = /^(?:https?:\/\/|mailto:)/i;
@@ -243,11 +242,8 @@ const markFound =
 
 const KEYLESS_TAGS: ReadonlySet<string> = new Set(["a", "code", "pre"]);
 
-function keyedText(
-  text: HastText,
-  targets: ReadonlyMap<string, string>,
-): readonly HastElementChild[] {
-  const spans = keySpansIn(text.value, targets);
+function keyedText(text: HastText): readonly HastElementChild[] {
+  const spans = keyWordsIn(text.value);
 
   if (spans.length === 0) return [text];
   const parts: HastElementChild[] = [];
@@ -258,7 +254,7 @@ function keyedText(
     parts.push({
       type: "element",
       tagName: "a",
-      properties: { href: span.known },
+      properties: { dataTaskKey: span.key },
       children: [{ type: "text", value: span.key }],
     });
     from = span.end;
@@ -269,25 +265,45 @@ function keyedText(
   return parts;
 }
 
-function linkKeysIn(element: HastElement, targets: ReadonlyMap<string, string>): void {
+function markKeysIn(element: HastElement): void {
   element.children = element.children.flatMap((child) => {
-    if (child.type === "text") return keyedText(child, targets);
+    if (child.type === "text") return keyedText(child);
 
-    if (child.type === "element" && !KEYLESS_TAGS.has(child.tagName)) linkKeysIn(child, targets);
+    if (child.type === "element" && !KEYLESS_TAGS.has(child.tagName)) markKeysIn(child);
 
     return [child];
   });
 }
 
-const linkTaskKeys =
-  (targets: ReadonlyMap<string, string>) =>
+const markTaskKeys =
+  () =>
   (tree: HastParent): void => {
     for (const child of tree.children) {
-      if (child.type === "element" && !KEYLESS_TAGS.has(child.tagName)) {
-        linkKeysIn(child, targets);
-      }
+      if (child.type === "element" && !KEYLESS_TAGS.has(child.tagName)) markKeysIn(child);
     }
   };
+
+function TaskKeyWords({
+  taskKey,
+  link,
+  openLink,
+}: {
+  taskKey: string;
+  link: LinkDrawer;
+  openLink: ((href: string) => void) | undefined;
+}): ReactNode {
+  const target = useKeyTarget(taskKey);
+
+  if (target === undefined) return taskKey;
+
+  return (
+    link(target, taskKey) ?? (
+      <TextLink href={target} words={taskKey} onOpen={openLink}>
+        {taskKey}
+      </TextLink>
+    )
+  );
+}
 
 const COMPONENTS: MarkdownComponents = {
   a: ({ href, children, node }) => plainLink(href, children, node, undefined),
@@ -514,22 +530,18 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   inline?: boolean | undefined;
 }): React.JSX.Element {
   const link = drawer ?? undefined;
-  const keyTargets = useWordTargets();
-  useKeysFound(words, drawer !== null);
 
   const rehypePlugins = useMemo(() => {
     const plugins: MarkdownSteps = [];
 
     if (edit !== undefined) plugins.push(markdownStep(drawEdit, edit, words));
 
-    if (link !== undefined && keyTargets.size > 0) {
-      plugins.push(markdownStep(linkTaskKeys, keyTargets));
-    }
+    if (link !== undefined) plugins.push(markdownStep(markTaskKeys));
 
     if (found !== undefined && found.length > 0) plugins.push(markdownStep(markFound, found));
 
     return plugins;
-  }, [edit, words, found, link, keyTargets]);
+  }, [edit, words, found, link]);
 
   const components = useMemo<MarkdownComponents>(() => {
     if (
@@ -546,6 +558,12 @@ export const MarkdownMessage = memo(function MarkdownMessage({
       ...COMPONENTS,
       ...(inline === true && { code: LINE_CODE }),
       a: ({ href, children, node }) => {
+        const key = node?.properties.dataTaskKey;
+
+        if (isWireString(key) && link !== undefined) {
+          return <TaskKeyWords taskKey={key} link={link} openLink={openLink} />;
+        }
+
         const drawn =
           href === undefined || link === undefined
             ? undefined

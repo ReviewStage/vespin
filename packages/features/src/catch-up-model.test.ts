@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import {
+  agentAsksWaiting,
   CATCH_UP_BACK,
   CATCH_UP_LEFT,
   CATCH_UP_SEND,
@@ -13,6 +15,7 @@ import {
   catchUpDraft,
   catchUpFold,
   catchUpLeave,
+  catchUpLines,
   catchUpOpenAsks,
   catchUpPressGate,
   catchUpRun,
@@ -20,7 +23,6 @@ import {
   catchUpSlots,
   catchUpTally,
   catchUpUndo,
-  managerInboxLine,
 } from "./catch-up-model.js";
 import { inboxRowOf } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
@@ -29,6 +31,7 @@ import type { InboxKnownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -36,6 +39,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
+import { CHAT_THREAD_LINE, chatThreadAsk } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 import { UNSENT_SEND_KIND, unsentSendsOf } from "./unsent-sends.js";
@@ -221,12 +225,83 @@ describe("catchUpFold in a Manager's chat thread", () => {
       "read",
       "mine",
       "teammate",
+      "withdrew",
       "reply",
     ]);
 
     expect(
       catchUpChat(item, listed([read, next]), { root, messages: [next, mine, read], before: 2 }),
     ).toMatchObject({ gap: true, missing: 1 });
+  });
+
+  it("lays out how the thread's earlier asks ended as the thread does", () => {
+    const earlier = (
+      key: string,
+      at: number,
+      ended: Partial<InboxItem>,
+      status: InboxKnownAsk["status"],
+    ) => {
+      const thread: InboxMessage[] = [
+        {
+          ...said(`${key}-asked`, at),
+          ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Yes" }], status },
+        },
+      ];
+
+      const row: InboxItem = {
+        id: `${key}-item`,
+        agentId: AGENT_ID,
+        key,
+        revision: 1,
+        version: 1,
+        title: key,
+        needsReply: true,
+        status: INBOX_STATUS.CLOSED,
+        postedAt: at,
+        updatedAt: at,
+        ...ended,
+      };
+
+      return chatThreadAsk(row, thread);
+    };
+
+    const own = { id: "asked", at: 40 };
+
+    const lines = catchUpLines(
+      "aaaaaaa4",
+      [chatRow("aaaaaaa1", 1), chatRow("aaaaaaa2", 2), chatRow("aaaaaaa3", 3)],
+      [own],
+      [
+        earlier(
+          "aaaaaaa2",
+          20,
+          { closedBy: { userId: READER, name: READER }, settledAt: 25 },
+          INBOX_ASK_STATUS.WITHDRAWN,
+        ),
+        earlier(
+          "aaaaaaa3",
+          30,
+          {
+            settledAt: 41,
+            closedReason: "Asked again later in this thread.",
+            replacedBy: { id: "item", key: "aaaaaaa4", title: "ask" },
+          },
+          INBOX_ASK_STATUS.REPLACED,
+        ),
+      ],
+    );
+
+    expect(
+      lines.map((line) => (line.kind === CHAT_THREAD_LINE.CHAT ? line.message.id : line.kind)),
+    ).toEqual([
+      "aaaaaaa1",
+      "aaaaaaa2",
+      CHAT_THREAD_LINE.RESOLVED,
+      "aaaaaaa3",
+      CHAT_THREAD_LINE.QUIET,
+      "aaaaaaa4",
+    ]);
+    expect(lines.at(-1)).toMatchObject({ message: { own } });
   });
 
   it("leaves an ask read before a later message above the New line", () => {
@@ -719,7 +794,7 @@ describe("catchUpSend", () => {
       status: INBOX_ASK_STATUS.OPEN,
     });
 
-    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT).kind).toBe(CATCH_UP_SEND.BLOCKED);
+    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT, false).kind).toBe(CATCH_UP_SEND.BLOCKED);
   });
 
   it("sends a decide with typed words and no pick as an answer in words", () => {
@@ -729,7 +804,9 @@ describe("catchUpSend", () => {
       status: INBOX_ASK_STATUS.OPEN,
     });
 
-    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Wait until Monday" })).toMatchObject({
+    expect(
+      catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Wait until Monday" }, false),
+    ).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
       detail: "Answer in words",
       draft: { note: "Wait until Monday" },
@@ -747,7 +824,7 @@ describe("catchUpSend", () => {
       status: INBOX_ASK_STATUS.OPEN,
     });
 
-    const sending = catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, steps });
+    const sending = catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, steps }, false);
 
     expect(sending).toMatchObject({ kind: CATCH_UP_SEND.SENDS, detail });
     expect(
@@ -760,7 +837,7 @@ describe("catchUpSend", () => {
   it("sends a to-do with only its title unticked as Not done", () => {
     const thread = asked({ type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.OPEN });
 
-    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toMatchObject({
+    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT, false)).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
       detail: "Not done",
     });
@@ -782,14 +859,88 @@ describe("catchUpSend", () => {
       said("replied", 20, READER),
     ];
 
-    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toEqual({
+    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT, false)).toEqual({
       kind: CATCH_UP_SEND.BLOCKED,
       words: CATCH_UP_WORDS.WRITE_REPLY,
     });
-    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Actually wait" })).toMatchObject({
+    expect(
+      catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Actually wait" }, false),
+    ).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
       detail: undefined,
       draft: { note: "Actually wait" },
+    });
+  });
+
+  describe("on a card brought back after it was sent", () => {
+    const decide = (status: (typeof INBOX_ASK_STATUS)["OPEN" | "ANSWERED"]) =>
+      asked({
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Cut it now" }, { label: "Wait" }],
+        status,
+      });
+
+    const answered = [...decide(INBOX_ASK_STATUS.ANSWERED), said("replied", 20, READER)];
+    const none = new Set<string>();
+    const start = catchUpRun(["asked"]);
+    const recalled = catchUpUndo(catchUpLeave(start, "asked", CATCH_UP_LEFT.SENT), none, none);
+
+    const throughAgain = (left: (typeof CATCH_UP_LEFT)["LATER" | "SKIPPED"]) =>
+      catchUpUndo(catchUpLeave(recalled, "asked", left), none, none);
+
+    it.each([
+      { path: "sent", run: recalled },
+      { path: "sent, then Later", run: throughAgain(CATCH_UP_LEFT.LATER) },
+      { path: "sent, then skipped", run: throughAgain(CATCH_UP_LEFT.SKIPPED) },
+    ])("passes with nothing written, or sends a follow-up: $path", ({ run }) => {
+      const sentInRun = run.sent.has("asked");
+
+      expect(catchUpDeck(run, none).front).toBe("asked");
+      expect(catchUpSend(answered, EMPTY_INBOX_DRAFT, sentInRun)).toEqual({
+        kind: CATCH_UP_SEND.ALREADY_SENT,
+      });
+      expect(
+        catchUpSend(answered, { ...EMPTY_INBOX_DRAFT, note: "Actually wait" }, sentInRun),
+      ).toMatchObject({ kind: CATCH_UP_SEND.SENDS, draft: { note: "Actually wait" } });
+      expect(catchUpDeck(catchUpLeave(run, "asked", CATCH_UP_LEFT.SENT), none)).toMatchObject({
+        front: undefined,
+        remaining: 0,
+        sent: 1,
+        skipped: 0,
+        later: 0,
+      });
+    });
+
+    it.each([
+      { undone: "skipped", left: CATCH_UP_LEFT.SKIPPED },
+      { undone: "Later", left: CATCH_UP_LEFT.LATER },
+    ])("sends the answer of a card undone from $undone and never sent", ({ left }) => {
+      const open = new Set(["asked"]);
+      const run = catchUpUndo(catchUpLeave(start, "asked", left), open, open);
+
+      expect(catchUpDeck(run, open).front).toBe("asked");
+      expect(
+        catchUpSend(
+          decide(INBOX_ASK_STATUS.OPEN),
+          { ...EMPTY_INBOX_DRAFT, choices: ["Wait"] },
+          run.sent.has("asked"),
+        ),
+      ).toMatchObject({ kind: CATCH_UP_SEND.SENDS, detail: "Wait" });
+    });
+
+    it("still wants an answer to a new ask", () => {
+      expect(catchUpSend(decide(INBOX_ASK_STATUS.OPEN), EMPTY_INBOX_DRAFT, true)).toEqual({
+        kind: CATCH_UP_SEND.BLOCKED,
+        words: CATCH_UP_WORDS.PICK_FIRST,
+      });
+    });
+
+    it("keeps a follow-up too long to send", () => {
+      const note = "a".repeat(INBOX_BOUNDS.MAX_MESSAGE_CHARS + 1);
+
+      expect(catchUpSend(answered, { ...EMPTY_INBOX_DRAFT, note }, true).kind).toBe(
+        CATCH_UP_SEND.BLOCKED,
+      );
     });
   });
 });
@@ -1047,46 +1198,33 @@ describe("catchUpPressGate", () => {
   });
 });
 
-describe("catchUpDelivery and catchUpTally offline status", () => {
+describe("catchUpDelivery and catchUpTally", () => {
   const ASK_ID = "8b3a2f10-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
 
-  it("counts queued and failed Catch up answers and items sent in this run while ignoring chat sends", () => {
+  it("counts failed Catch up answers and items sent in this run while ignoring chat sends", () => {
     const summary = unsentSendsOf({
-      queued: [
-        {
-          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
-          key: "q-answer",
-          itemId: "item-1",
-          taskId: "task-1",
-          text: "Ship it",
-          answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED, choices: ["Yes"] },
-          at: 100,
-        },
-        {
-          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
-          key: "q-reply-in-run",
-          itemId: "item-2",
-          taskId: "task-2",
-          text: "Wait until Monday",
-          at: 200,
-        },
-        {
-          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
-          key: "q-other-inbox",
-          itemId: "item-other",
-          taskId: null,
-          text: "Unrelated thread reply",
-          at: 300,
-        },
+      refused: [
         {
           kind: UNSENT_SEND_KIND.CHAT_SEND,
-          key: "q-chat",
+          key: "f-chat",
           agentId: "agent-1",
           text: "Unrelated chat",
           at: 400,
+          failure: AGENT_CALL_FAILURE.UNANSWERED,
         },
       ],
       undelivered: [
+        {
+          key: "f-answer",
+          itemId: "item-earlier",
+          taskId: "task-1",
+          text: "Ship it",
+          answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED, choices: ["Yes"] },
+          attachments: [],
+          files: 0,
+          at: 100,
+          why: "No answer came back",
+        },
         {
           key: "f-in-run",
           itemId: "item-3",
@@ -1111,16 +1249,14 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
       refusedWhy: ({ failure }) => failure,
     });
 
-    expect(catchUpDelivery(new Set(["item-1", "item-2", "item-3"]), summary)).toEqual({
-      queued: 2,
-      failed: 1,
-      inRunUnresolved: 3,
+    expect(catchUpDelivery(new Set(["item-3"]), summary)).toEqual({
+      failed: 2,
+      inRunUnresolved: 1,
     });
   });
 
   it("does not deduct an earlier run's failed answer from this run's confirmed sends", () => {
     const summary = unsentSendsOf({
-      queued: [],
       undelivered: [
         {
           key: "f-earlier-run",
@@ -1138,34 +1274,28 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
     });
 
     const delivery = catchUpDelivery(new Set(["item-current"]), summary);
-    expect(delivery).toEqual({ queued: 0, failed: 1, inRunUnresolved: 0 });
+    expect(delivery).toEqual({ failed: 1, inRunUnresolved: 0 });
     expect(catchUpTally({ sent: 1, skipped: 0, later: 0 }, delivery)).toBe(
       "1 answer sent.\n1 answer couldn't be sent. Check Drafts & sent.",
     );
   });
 
-  it("appends quiet queued and failed status lines to catchUpTally without changing online wording", () => {
+  it("appends a quiet failed status line to catchUpTally without changing online wording", () => {
     expect(catchUpTally({ sent: 3, skipped: 7, later: 0 })).toBe("3 answers sent, 7 skipped.");
-    expect(catchUpTally({ sent: 3, skipped: 7, later: 0 }, { queued: 0, failed: 0 })).toBe(
+    expect(catchUpTally({ sent: 3, skipped: 7, later: 0 }, { failed: 0 })).toBe(
       "3 answers sent, 7 skipped.",
     );
-    expect(catchUpDeliveryWords({ queued: 0, failed: 0 })).toBeUndefined();
-    expect(catchUpTally({ sent: 2, skipped: 1, later: 0 }, { queued: 1, failed: 0 })).toBe(
-      "1 answer sent, 1 skipped.\n1 answer will send when you're online.",
-    );
-    expect(catchUpTally({ sent: 3, skipped: 0, later: 0 }, { queued: 3, failed: 0 })).toBe(
-      "3 answers will send when you're online.",
-    );
-    expect(catchUpTally({ sent: 1, skipped: 0, later: 0 }, { queued: 0, failed: 1 })).toBe(
+    expect(catchUpDeliveryWords({ failed: 0 })).toBeUndefined();
+    expect(catchUpTally({ sent: 1, skipped: 0, later: 0 }, { failed: 1 })).toBe(
       "1 answer couldn't be sent. Check Drafts & sent.",
     );
-    expect(catchUpTally({ sent: 4, skipped: 1, later: 0 }, { queued: 2, failed: 1 })).toBe(
-      "1 answer sent, 1 skipped.\n2 answers will send when you're online.\n1 answer couldn't be sent. Check Drafts & sent.",
+    expect(catchUpTally({ sent: 4, skipped: 1, later: 0 }, { failed: 1 })).toBe(
+      "3 answers sent, 1 skipped.\n1 answer couldn't be sent. Check Drafts & sent.",
     );
   });
 });
 
-describe("managerInboxLine", () => {
+describe("agentAsksWaiting", () => {
   const MANAGER = "manager-1";
   const NOW = 100;
 
@@ -1196,8 +1326,8 @@ describe("managerInboxLine", () => {
     ],
   });
 
-  const lineOf = (items: readonly InboxItem[]) =>
-    managerInboxLine(
+  const waitingOf = (items: readonly InboxItem[]) =>
+    agentAsksWaiting(
       inboxFeedEntries({
         groups: [{ holder: undefined, items: items.map(inboxRowOf) }],
         threads: [],
@@ -1218,16 +1348,13 @@ describe("managerInboxLine", () => {
     { ...asking("someone-else"), waitsOn: { userId: "reader-2", name: "Ada" } },
   ];
 
-  it("shows nothing for a Manager whose items none need the reader", () => {
-    expect(lineOf(quiet)).toBeUndefined();
+  it("counts nothing for an agent whose items none need the reader", () => {
+    expect(waitingOf(quiet)).toBe(0);
   });
 
-  it("counts only the Manager's own asks that wait on the reader", () => {
+  it("counts only the agent's own asks that wait on the reader", () => {
     const others = { ...asking("other-manager"), agentId: "manager-2" };
 
-    expect(lineOf([...quiet, asking("ask-1"), asking("ask-2"), others])).toEqual({
-      words: "Inbox",
-      waiting: 2,
-    });
+    expect(waitingOf([...quiet, asking("ask-1"), asking("ask-2"), others])).toBe(2);
   });
 });

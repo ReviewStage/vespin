@@ -1,8 +1,10 @@
-import { EncryptedStorageUnavailable, type TokenVault } from "@repo/host";
+import { EncryptedStorageUnavailable, returnWatch, type TokenVault } from "@repo/host";
 import { Effect } from "effect";
 import * as SecureStore from "expo-secure-store";
-import { AppState } from "react-native";
+import { reportKeychainFailure } from "../crash-reports.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
+import { onAppActiveChanged } from "./app-active.js";
+import { KEYCHAIN_OPERATION, keychainSteps } from "./keychain-step.js";
 import { shareTokenModule } from "./share-token-module.js";
 
 const TOKENS_ITEM = "account-tokens";
@@ -28,21 +30,18 @@ const forgetAppOnlyItem = Effect.ignore(
   Effect.tryPromise(() => SecureStore.deleteItemAsync(TOKENS_ITEM, KEYCHAIN_OPTIONS)),
 );
 
-const sharedRead = Effect.orElseSucceed(
-  Effect.tryPromise(() => shareTokenModule.readTokens()),
-  () => null,
+const keychain = keychainSteps(reportKeychainFailure);
+
+const sharedRead = keychain.read(KEYCHAIN_OPERATION.READ_SHARED, () =>
+  shareTokenModule.readTokens(),
 );
 
 const keptShared = (tokens: string) =>
-  Effect.orElseSucceed(
-    Effect.tryPromise(() => shareTokenModule.keepTokens(tokens)),
-    () => false,
-  );
+  keychain.write(KEYCHAIN_OPERATION.WRITE_SHARED, () => shareTokenModule.keepTokens(tokens));
 
 const movedFromAppOnly = Effect.gen(function* () {
-  const held = yield* Effect.orElseSucceed(
-    Effect.tryPromise(() => SecureStore.getItemAsync(TOKENS_ITEM, KEYCHAIN_OPTIONS)),
-    () => null,
+  const held = yield* keychain.read(KEYCHAIN_OPERATION.READ_APP_ONLY, () =>
+    SecureStore.getItemAsync(TOKENS_ITEM, KEYCHAIN_OPTIONS),
   );
 
   if (held === null) return undefined;
@@ -55,13 +54,15 @@ const movedFromAppOnly = Effect.gen(function* () {
 function changedElsewhere(heard: () => void): () => void {
   const rotated = shareTokenModule.addListener("onTokensChanged", heard);
 
-  const foreground = AppState.addEventListener("change", (state) => {
-    if (state === "active") heard();
+  const returned = returnWatch(false, Date.now);
+
+  const stopHearing = onAppActiveChanged((active) => {
+    if (returned(!active)) heard();
   });
 
   return () => {
     rotated.remove();
-    foreground.remove();
+    stopHearing();
   };
 }
 

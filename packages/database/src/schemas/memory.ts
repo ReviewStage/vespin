@@ -1,8 +1,12 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz, tsvector } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+
+type UtcDay = string;
+
+export type MemoryRecallCounts = Readonly<Record<UtcDay, number>>;
 
 export const memory = pgTable(
   "memory",
@@ -20,32 +24,13 @@ export const memory = pgTable(
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
     pinnedAt: timestamptz("pinned_at"),
+    lastRecalledAt: timestamptz("last_recalled_at"),
+    recallCounts: jsonb("recall_counts").$type<MemoryRecallCounts>(),
   },
   (table) => [
     index("memory_organization_updated").on(table.organizationId, table.updatedAt),
     index("memory_agent").on(table.agentId).where(sql`${table.agentId} is not null`),
     index("memory_manager").on(table.managerId).where(sql`${table.managerId} is not null`),
     index("memory_search").using("gin", table.search),
-  ],
-);
-
-export const memoryRecall = pgTable(
-  "memory_recall",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    memoryId: uuid("memory_id")
-      .notNull()
-      .references(() => memory.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "set null" }),
-    messageId: uuid("message_id"),
-    recalledAt: timestamptz("recalled_at").notNull(),
-  },
-  (table) => [
-    index("memory_recall_memory_recalled").on(table.memoryId, table.recalledAt),
-    index("memory_recall_organization_recalled").on(table.organizationId, table.recalledAt),
-    index("memory_recall_agent").on(table.agentId).where(sql`${table.agentId} is not null`),
   ],
 );

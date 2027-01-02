@@ -5,23 +5,46 @@ import {
   accountPreferencesOfLiveRows,
   accountSoundsOfLiveRows,
 } from "@repo/features/account-preferences-live";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
+  AGENT_MACHINE,
   AGENT_STATUS,
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
-import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
+import {
+  INVITATION_ROLE,
+  type WorkspaceInvitation,
+} from "@repo/features/workspace-invitation-wire";
+import {
+  WORKSPACE_ROLE,
+  type Workspace,
+  type WorkspaceMember,
+} from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import {
+  SETTINGS_PAGE_GROUPS,
+  SETTINGS_PAGE_TITLE,
+  SETTINGS_VIEW,
+  type SettingsView,
+} from "@repo/settings/settings-views";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
+import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
 declare global {
@@ -63,6 +86,21 @@ const RAJ: WorkspaceMember = {
 const PREFERENCES = {
   ...accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
   agent: { model: "anthropic/claude-opus-5.6", effort: "medium" },
+};
+
+const OPUS: CatalogModel = {
+  id: PREFERENCES.agent.model,
+  name: "Claude Opus 5.6",
+  provider: MODEL_PROVIDER.ANTHROPIC,
+  efforts: ["low", "medium", "high"],
+};
+
+const INVITED: WorkspaceInvitation = {
+  id: "invitation-sam",
+  email: "sam@example.com",
+  role: INVITATION_ROLE.MEMBER,
+  expiresAt: "2027-01-01T00:00:00Z",
+  acceptUrl: "https://vespin.dev/accept-invitation?id=invitation-sam",
 };
 
 const RELEASE: ListedAgent = {
@@ -255,6 +293,64 @@ test("View options expands and collapses every Manager, each offered only where 
   expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "false", [FOLD_OF.SUPPORT]: "false" });
 });
 
+test("View options ends with New section, which names a section in place: Escape hands focus back, Enter creates it", async () => {
+  const sent: AnyAct[] = [];
+
+  const managers = await drawSidebar(undefined, undefined, undefined, undefined, (request) => {
+    sent.push(request);
+
+    return Promise.resolve(
+      request.kind === ACT_KIND.TASKS_WRITE_SECTION
+        ? { status: FAKE_ANSWER.DONE, value: true }
+        : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+    );
+  });
+
+  const nameField = () =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Section name"]');
+
+  const askSection = async (): Promise<HTMLInputElement> => {
+    await openViewOptions(managers);
+    expect(menuWords()).toEqual(["Sort by", "Expand all", "Collapse all", "New section"]);
+    await click(menuItem("New section"));
+    const field = nameField();
+
+    if (field === null) throw new Error("No Section name field.");
+    expect(document.activeElement).toBe(field);
+
+    return field;
+  };
+
+  const press = async (field: HTMLInputElement, key: string) => {
+    act(() => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    await settleWindow();
+  };
+
+  expect(buttonsOf(managers)).not.toContain("New section");
+
+  await press(await askSection(), "Escape");
+  expect(nameField()).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("View options");
+
+  const field = await askSection();
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "Launch week",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(field, "Enter");
+
+  expect(sent.filter((each) => each.kind === ACT_KIND.TASKS_WRITE_SECTION)).toMatchObject([
+    {
+      payload: { writes: [{ kind: "create", workspaceId: ACME.id, title: "Launch week" }] },
+    },
+  ]);
+});
+
 test("expanding and collapsing every Manager here leaves a Manager opened in another workspace open", async () => {
   localStorage.setItem(OPENED_MANAGERS, JSON.stringify([ELSEWHERE]));
   const managers = await drawSidebar();
@@ -291,6 +387,59 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   await click(row);
 
   expect(dialogNames()).toContain("New Manager");
+});
+
+function buttonNamed(label: string): HTMLButtonElement {
+  const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (each) => each.textContent?.trim() === label,
+  );
+
+  if (button === undefined) throw new Error(`No ${label} button.`);
+
+  return button;
+}
+
+test("the New Manager form reads nothing until it is opened, and lets go of its reads once it closes", async () => {
+  await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
+
+  const machineReads = () =>
+    testQueryClientNow()
+      .getQueryCache()
+      .find({ queryKey: [QUERY_ROOT.RUNS_ON_PICK] })
+      ?.getObserversCount() ?? 0;
+
+  expect(machineReads()).toBe(0);
+
+  await click(buttonNamed("New Manager"));
+  expect(dialogNames()).toContain("New Manager");
+  expect(machineReads()).toBeGreaterThan(0);
+
+  await click(buttonNamed("Cancel"));
+  await vi.waitFor(() => expect(dialogNames()).not.toContain("New Manager"));
+  await settleWindow();
+  expect(machineReads()).toBe(0);
+});
+
+test("Edit on a refused create opens the New Manager form again with what was sent", async () => {
+  await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`, "Managers", {
+    [LIVE_READ.ACCOUNT_PREFERENCES]: { [READER.id]: { [ACME.id]: { rows: PREFERENCES } } },
+  });
+
+  await click(buttonNamed("New Manager"));
+  const template = document.querySelector<HTMLElement>('button[data-value="backend"]');
+
+  if (template === null) throw new Error("No Backend Engineer template.");
+  await click(template);
+  await click(buttonNamed("Create"));
+  await vi.waitFor(() => expect(dialogNames()).not.toContain("New Manager"));
+
+  await click(buttonNamed("Edit"));
+  expect(dialogNames()).toContain("New Manager");
+  expect(
+    [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].map(
+      (input) => input.value,
+    ),
+  ).toContain("Backend Engineer");
 });
 
 function groupNamed(label: string): HTMLElement {
@@ -336,6 +485,98 @@ test("the Chief of Staff holds only its own agents, and the other Managers stand
   expect(buttonsOf(managers)).toEqual(expect.arrayContaining(["New Manager", "View options"]));
 });
 
+function menuWords(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => item.querySelector(".ui-menu-item-label")?.textContent ?? item.textContent ?? "",
+  );
+}
+
+function topBarTitle(agent: ListedAgent): Element | undefined {
+  return [...document.querySelectorAll(".ui-toolbar h1")].find(
+    (each) => each.textContent === agent.title,
+  );
+}
+
+async function rightClickMenu(target: Element | null | undefined): Promise<readonly string[]> {
+  if (target == null) throw new Error("Nothing to right-click.");
+  act(() => {
+    target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const words = menuWords();
+
+  act(() => {
+    document
+      .querySelector('[role="menu"]')
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+  });
+  await settleWindow();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+
+  return words;
+}
+
+test.each([
+  {
+    agent: CHIEF,
+    group: "Chief of Staff",
+    offered: ["Manager settings…"],
+    refused: ["Rename", "Change face", "Archive", "Pin"],
+  },
+  {
+    agent: RELEASE,
+    group: "Managers",
+    offered: ["Manager settings…", "Pin", "Move to"],
+    refused: ["Rename", "Change face"],
+  },
+])("a right-click on $agent.title in the top bar opens its sidebar row's menu", async (row) => {
+  const { agent, group, offered, refused } = row;
+  const rows = await drawSidebar(WITH_CHIEF, `/${ACME.slug}/agent/${agent.id}`, group);
+
+  const pressed = [...rows.querySelectorAll("li button")].find((each) =>
+    each.textContent?.includes(agent.title ?? ""),
+  );
+
+  const fromRow = await rightClickMenu(pressed);
+  const fromTitle = await rightClickMenu(topBarTitle(agent)?.querySelector("button"));
+
+  expect(fromTitle).toEqual(fromRow);
+  expect(fromTitle).toEqual(expect.arrayContaining(offered));
+
+  for (const label of refused) expect(fromTitle).not.toContain(label);
+});
+
+test("the top bar's actions menu offers Rename and Show terminal for a coding agent on this Mac", async () => {
+  const mac = { deviceId: "mac-studio", name: "Studio" };
+  const [coder] = CODERS;
+
+  if (coder === undefined) throw new Error("No coding agent.");
+  const local: ListedAgent = { ...coder, machine: AGENT_MACHINE.DEVICE, mac };
+
+  await drawSidebar(
+    { ...WITH_CHIEF, taskAgents: [RELEASE, local] },
+    `/${ACME.slug}/agent/${local.id}`,
+    "Managers",
+    {
+      [LIVE_READ.THIS_MAC_HOST]: { [READER.id]: { rows: { deviceId: mac.deviceId }, kept: true } },
+    },
+  );
+
+  const more = topBarTitle(local)
+    ?.closest(".ui-toolbar")
+    ?.querySelector<HTMLElement>('[aria-label="Agent actions"]');
+
+  if (more == null) throw new Error("No actions button in the top bar.");
+  await click(more);
+
+  expect(menuWords()).toEqual(
+    expect.arrayContaining(["Copy transcript", "Rename", "Show terminal"]),
+  );
+});
+
 test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {
   await drawSidebar(
     {
@@ -357,81 +598,122 @@ test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned
   expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff"]);
 });
 
-test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create", async () => {
-  const sent: AnyAct[] = [];
+test.each([
+  { flag: "off", personalNames: false },
+  { flag: "on", personalNames: true },
+])(
+  "a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create, its own name beside its title only with the personal-name flag on (flag $flag)",
+  async ({ personalNames }) => {
+    onTestFinished(
+      installFlagClient(
+        fixtureFlagClient(personalNames ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : []),
+      ),
+    );
+    const sent: AnyAct[] = [];
 
-  const managers = await drawSidebar(
-    { ...LISTED, taskAgents: [] },
-    `/${ACME.slug}`,
-    "Managers",
-    {
-      [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
-      [LIVE_READ.ACCOUNT_PREFERENCES]: {
-        [READER.id]: {
-          [ACME.id]: { rows: PREFERENCES },
+    const managers = await drawSidebar(
+      { ...LISTED, taskAgents: [] },
+      `/${ACME.slug}`,
+      "Managers",
+      {
+        [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
+        [LIVE_READ.ACCOUNT_PREFERENCES]: {
+          [READER.id]: {
+            [ACME.id]: { rows: PREFERENCES },
+          },
         },
       },
-    },
-    (request) => {
-      sent.push(request);
+      (request) => {
+        sent.push(request);
 
-      return request.kind === ACT_KIND.AGENTS_CREATE_MANAGER
-        ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: RELEASE } })
-        : Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-    },
-  );
+        return request.kind === ACT_KIND.AGENTS_CREATE_MANAGER
+          ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: RELEASE } })
+          : Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      },
+    );
 
-  const [row] = managers.querySelectorAll<HTMLElement>("button");
+    const [row] = managers.querySelectorAll<HTMLElement>("button");
 
-  if (row === undefined) throw new Error("No New Manager row.");
-  await click(row);
+    if (row === undefined) throw new Error("No New Manager row.");
+    await click(row);
 
-  const everyone = "Everyone at Acme";
-  const search = () => document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
+    const everyone = "Everyone in Acme";
 
-  const access = () =>
-    [...document.querySelectorAll(".ui-tag__chip")].map((chip) => chip.getAttribute("title"));
+    const search = () =>
+      document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
 
-  const removal = (name: string) => {
-    const button = document.querySelector<HTMLElement>(`button[aria-label="Remove ${name}"]`);
+    const access = () =>
+      [...document.querySelectorAll(".ui-tag__chip")].map((chip) => chip.getAttribute("title"));
 
-    if (button === null) throw new Error(`${name} can't be removed.`);
+    const removal = (name: string) => {
+      const button = document.querySelector<HTMLElement>(`button[aria-label="Remove ${name}"]`);
 
-    return button;
-  };
+      if (button === null) throw new Error(`${name} can't be removed.`);
 
-  expect(access()).toEqual([everyone]);
-  await click(removal(everyone));
-  expect(access()).toEqual(["You"]);
-  expect(document.querySelector('button[aria-label="Remove You"]')).toBeNull();
+      return button;
+    };
 
-  await pickPerson(search(), everyone);
-  expect(access()).toEqual([everyone]);
-  await pickPerson(search(), RAJ.name);
-  expect(access()).toEqual(["You", RAJ.name]);
+    expect(access()).toEqual([everyone]);
+    await click(removal(everyone));
+    expect(access()).toEqual(["You"]);
+    expect(document.querySelector('button[aria-label="Remove You"]')).toBeNull();
 
-  const template = document.querySelector<HTMLElement>(`button[data-value="backend"]`);
+    await pickPerson(search(), everyone);
+    expect(access()).toEqual([everyone]);
+    await pickPerson(search(), RAJ.name);
+    expect(access()).toEqual(["You", RAJ.name]);
 
-  if (template === null) throw new Error("No Backend Engineer template.");
-  await click(template);
+    const template = document.querySelector<HTMLElement>(`button[data-value="backend"]`);
 
-  const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (each) => each.textContent?.trim() === "Create",
-  );
+    if (template === null) throw new Error("No Backend Engineer template.");
+    await click(template);
 
-  if (create === undefined) throw new Error("No Create button.");
-  await click(create);
+    const inputLabeled = (label: string) => {
+      const control = [...document.querySelectorAll("label")].find(
+        (each) => each.textContent === label,
+      )?.control;
 
-  await vi.waitFor(() =>
-    expect(sent).toContainEqual(
-      expect.objectContaining({
-        kind: ACT_KIND.AGENTS_CREATE_MANAGER,
-        payload: expect.objectContaining({ privateTo: [RAJ.userId] }),
-      }),
-    ),
-  );
-  expect(sent.map((each) => each.kind)).not.toContain(ACT_KIND.AGENTS_ADD_MEMBER);
-});
+      return control instanceof HTMLInputElement ? control : undefined;
+    };
+
+    if (personalNames) {
+      const name = inputLabeled("Name");
+      expect(inputLabeled("Title")?.value).toBe("Backend Engineer");
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      await act(async () => {
+        setter?.call(name, " Robin ");
+        name?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    } else {
+      expect(inputLabeled("Name")?.value).toBe("Backend Engineer");
+      expect(inputLabeled("Title")).toBeUndefined();
+    }
+
+    const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (each) => each.textContent?.trim() === "Create",
+    );
+
+    if (create === undefined) throw new Error("No Create button.");
+    await click(create);
+
+    await vi.waitFor(() =>
+      expect(sent).toContainEqual(
+        expect.objectContaining({
+          kind: ACT_KIND.AGENTS_CREATE_MANAGER,
+          payload: expect.objectContaining({
+            name: "Backend Engineer",
+            privateTo: [RAJ.userId],
+          }),
+        }),
+      ),
+    );
+    const created = sent.find((each) => each.kind === ACT_KIND.AGENTS_CREATE_MANAGER);
+
+    if (personalNames) expect(created?.payload).toHaveProperty("personalName", "Robin");
+    else expect(created?.payload).not.toHaveProperty("personalName");
+    expect(sent.map((each) => each.kind)).not.toContain(ACT_KIND.AGENTS_ADD_MEMBER);
+  },
+);
 
 test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {
   const managers = await drawSidebar();
@@ -482,4 +764,545 @@ test("an empty section draws only its header at rest, and its drop hint while an
   press(row, "pointerup", 40);
   await settleWindow();
   expect(sections.textContent).not.toContain(DROP_HINT);
+});
+
+const PHONE_BACK = /^(?:Home|Back)$/u;
+
+function phoneBack(): HTMLElement {
+  const back = [...document.querySelectorAll<HTMLElement>("main:not([inert]) header button")].find(
+    (each) => PHONE_BACK.test(each.getAttribute("aria-label") ?? each.textContent.trim()),
+  );
+
+  if (back === undefined) throw new Error("No Back is drawn.");
+
+  return back;
+}
+
+test("a phone opens on Home with no tab bar, its Tasks tile opens the task list, and Back returns to Home", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const chiefs = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const tile = document.querySelector<HTMLElement>(
+    'ul[aria-label="Home"] button[aria-label^="Tasks"]',
+  );
+
+  if (tile === null) throw new Error("No Tasks tile.");
+  expect(chiefs.closest("[inert]")).toBeNull();
+  expect(document.querySelector('nav[aria-label="Places"]')).toBeNull();
+
+  await click(tile);
+
+  await vi.waitFor(() =>
+    expect(document.querySelector("main:not([inert]) h1")?.textContent).toBe("Tasks"),
+  );
+  expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(true);
+
+  await click(phoneBack());
+
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(false);
+});
+
+test.each(["inbox", "drafts", "automations", "tasks", "search", `agent/${RELEASE.id}`])(
+  "a phone that lands on %s goes Back to Home",
+  async (place) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, 844),
+    );
+    await drawSidebar(LISTED, `/${ACME.slug}/${place}`);
+    await vi.waitFor(() => phoneBack());
+
+    await click(phoneBack());
+
+    await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  },
+);
+
+test("a phone's Home draws a tile for each place with its count, and a tile opens its place", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const task = {
+    id: "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+    workspaceId: ACME.id,
+    name: "Ship it",
+    repository: null,
+    status: TASK_STATUS.IN_PROGRESS,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  await drawSidebar(
+    {
+      ...LISTED,
+      tasks: [
+        task,
+        { ...task, id: "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e", status: TASK_STATUS.DONE },
+      ],
+    },
+    `/${ACME.slug}`,
+  );
+
+  const tiles = [...document.querySelectorAll<HTMLElement>('ul[aria-label="Home"] button')];
+
+  expect(tiles.map((tile) => tile.getAttribute("aria-label")?.split(",")[0])).toEqual([
+    "Catch up",
+    "Drafts & sent",
+    "Automations",
+    "Tasks",
+  ]);
+  expect(tiles[1]?.getAttribute("aria-label")).toBe("Drafts & sent, 0");
+  expect(tiles[3]?.getAttribute("aria-label")).toBe("Tasks, 1");
+
+  if (tiles[1] === undefined) throw new Error("No Drafts & sent tile.");
+  await click(tiles[1]);
+
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/drafts`));
+});
+
+test("a phone's Catch up tile holds its count back until the task list is read", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const INBOX_READ = {
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} } },
+    ...stagedChatReads({ readerThreads: { [READER.id]: { rows: { threads: [] } } } }),
+  };
+
+  const catchUp = () =>
+    document.querySelector('ul[aria-label="Home"] button')?.getAttribute("aria-label");
+
+  await drawSidebar(LISTED, `/${ACME.slug}`, "Managers", INBOX_READ);
+  await vi.waitFor(() => expect(catchUp()).toBe("Catch up, 0"));
+  await letAppWindowGo();
+
+  await drawSidebar(
+    { ...LISTED, listStatus: TASKS_READ.READING },
+    `/${ACME.slug}`,
+    "Managers",
+    INBOX_READ,
+  );
+  expect(catchUp()).toBe("Catch up");
+});
+
+test("a wide window draws no Home tiles", async () => {
+  await drawSidebar();
+
+  expect(document.querySelector('ul[aria-label="Home"]')).toBeNull();
+});
+
+test("a phone's Home bar switches workspaces, searches, and opens Settings, which holds the profile, feedback and help", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const chiefs = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const bar = chiefs.closest(".desktop-sidebar")?.querySelector("header");
+  const buttons = [...(bar?.querySelectorAll<HTMLElement>("button") ?? [])];
+  const [workspace, , face] = buttons;
+
+  expect(buttons.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Workspace: Acme",
+    "Search",
+    "Settings",
+  ]);
+
+  if (workspace === undefined || face === undefined) throw new Error("No Home bar.");
+  await click(workspace);
+
+  const offered = [...document.querySelectorAll('[role="menuitem"]')].map((each) =>
+    each.textContent?.trim(),
+  );
+
+  expect(offered).toEqual(["New workspace"]);
+
+  await click(face);
+
+  await vi.waitFor(() =>
+    expect(settingsHomeRows().slice(-3)).toEqual(["Your profile", "Send feedback", "Help"]),
+  );
+});
+
+function settingsHome(): HTMLElement | null {
+  return document.querySelector('nav[aria-label="Settings pages"]:not([hidden])');
+}
+
+function settingsHomeRows(): (string | undefined)[] {
+  return [...(settingsHome()?.querySelectorAll("section .ui-settings-row-label") ?? [])].map(
+    (each) => each.textContent?.trim(),
+  );
+}
+
+function settingsHomeRow(label: string): HTMLElement {
+  const row = [...(settingsHome()?.querySelectorAll<HTMLElement>(".ui-settings-row") ?? [])].find(
+    (each) => each.querySelector(".ui-settings-row-label")?.textContent === label,
+  );
+
+  return row?.querySelector("button") ?? expect.fail(`No ${label} row.`);
+}
+
+test("a phone's Settings opens as a sheet with a close, the account's row, and a card per group, and its rows open pages that go back to it", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const managers = await drawSidebar(LISTED, `/${ACME.slug}`);
+  const bar = managers.closest(".desktop-sidebar")?.querySelector("header");
+  const face = bar?.querySelector<HTMLElement>('button[aria-label="Settings"]');
+  await click(face ?? expect.fail("No account face."));
+  await vi.waitFor(() => expect(settingsHomeRows()).toContain("Preferences"));
+
+  const head = settingsHome()?.querySelector("header");
+  expect([...(head?.querySelectorAll("button") ?? [])].map((each) => each.ariaLabel)).toEqual([
+    "Close",
+  ]);
+
+  const cards = [...(settingsHome()?.querySelectorAll("section") ?? [])];
+  const [account] = cards;
+  expect(account?.textContent).toContain(READER.email);
+  expect(account?.querySelector(".ui-settings-row-leading")?.childElementCount).toBe(1);
+  expect(
+    cards.flatMap((card) => [...card.querySelectorAll("h2")].map((title) => title.textContent)),
+  ).toEqual([ACME.name, "You", "App"]);
+
+  const pages = SETTINGS_PAGE_GROUPS.flatMap((each) => each.pages).map(
+    (page): string => SETTINGS_PAGE_TITLE[page],
+  );
+
+  const drawn = settingsHomeRows().slice(1, -3);
+  expect(drawn).toEqual(pages.filter((title) => title !== "Account" && drawn.includes(title)));
+  expect(drawn).toContain("Preferences");
+
+  await click(settingsHomeRow("Preferences"));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/settings/preferences`));
+  expect(settingsHome()).toBeNull();
+
+  const back = [
+    ...document.querySelectorAll<HTMLElement>('section[aria-label="Preferences"] header button'),
+  ].find((each) => each.textContent?.trim() === "Settings");
+
+  await click(back ?? expect.fail("No Back."));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}/settings`));
+
+  const close = settingsHome()?.querySelector<HTMLElement>('button[aria-label="Close"]');
+  await click(close ?? expect.fail("No Close."));
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+});
+
+async function drawSettingsPage(
+  page: SettingsView,
+  width: number,
+  workspace: Workspace = ACME,
+): Promise<{ page: HTMLElement; sent: AnyAct[] }> {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, width, 844),
+  );
+  const sent: AnyAct[] = [];
+
+  fakeActs({
+    act: (request) => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+  handState(
+    {},
+    {
+      tasks: { ...LISTED, workspaces: [workspace] },
+      account: READER,
+      [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
+      [LIVE_READ.WORKSPACE_INVITATIONS]: { [ACME.id]: { rows: [INVITED] } },
+      [LIVE_READ.ACCOUNT_PREFERENCES]: { [READER.id]: { [ACME.id]: { rows: PREFERENCES } } },
+      [LIVE_READ.MODELS]: { [READER.id]: { [ACME.id]: { rows: { models: [OPUS] } } } },
+    },
+  );
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/settings/${page}`);
+
+  const drawn = await vi.waitFor(
+    () =>
+      document.querySelector<HTMLElement>("section.settings-page:not([hidden])") ??
+      expect.fail("No Settings page."),
+  );
+
+  return { page: drawn, sent };
+}
+
+function settingsRow(page: HTMLElement, label: string): HTMLElement {
+  const row = [...page.querySelectorAll<HTMLElement>(".ui-settings-row")].find((each) =>
+    each.querySelector(".ui-settings-row-label")?.textContent?.startsWith(label),
+  );
+
+  return row ?? expect.fail(`No ${label} row.`);
+}
+
+test("a phone's Agents settings picks Effort from a list its whole row opens", async () => {
+  const { page, sent } = await drawSettingsPage(SETTINGS_VIEW.AGENTS, 390);
+  const effort = await vi.waitFor(() => settingsRow(page, "Effort"));
+  expect(effort.dataset.reach).toBe("value");
+  expect(effort.querySelector('[role="radiogroup"]')).toBeNull();
+
+  const picker = effort.querySelector<HTMLElement>('button[role="combobox"]');
+  expect(picker?.textContent).toBe("Medium");
+  expect(settingsRow(page, "Model").dataset.reach).toBe("value");
+
+  await click(picker ?? expect.fail("No Effort picker."));
+  const options = [...effort.querySelectorAll<HTMLElement>('[role="option"]')];
+  expect(options.map((each) => each.textContent)).toEqual(["Low", "Medium", "High"]);
+  await click(options[2] ?? expect.fail("No High."));
+  expect(sent.find((each) => each.kind === ACT_KIND.AGENTS_DEFAULT_WRITE)).toMatchObject({
+    payload: { effort: "high" },
+  });
+});
+
+test("a wide window's Agents settings keeps the Effort bar", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.AGENTS, 1280);
+  const effort = await vi.waitFor(() => settingsRow(page, "Effort"));
+  expect(effort.dataset.reach).toBe("none");
+  expect(effort.querySelector('[role="combobox"]')).toBeNull();
+  expect(effort.textContent).toContain("LowMediumHigh");
+});
+
+test("a phone's Workspace settings opens a member's and an invitation's menu from the row, and the URL and deletion from rows of their own", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.WORKSPACE, 390, {
+    ...ACME,
+    role: WORKSPACE_ROLE.OWNER,
+  });
+
+  const member = await vi.waitFor(() => settingsRow(page, RAJ.name));
+  expect(member.dataset.reach).toBe("menu");
+  expect(member.querySelector(".ui-settings-row-value")?.textContent).toBe("Member");
+
+  const invited = await vi.waitFor(() => settingsRow(page, INVITED.email));
+  expect(invited.dataset.reach).toBe("menu");
+  expect(invited.querySelectorAll("button")).toHaveLength(1);
+  await click(invited.querySelector("button") ?? expect.fail("No invitation menu."));
+  expect(menuItem("Copy link")).toBeDefined();
+
+  const url = settingsRow(page, "URL");
+  expect(url.querySelector(".ui-settings-row-value")?.textContent).toMatch(/\/acme$/);
+  await click(url.querySelector("button") ?? expect.fail("The URL row takes no press."));
+  expect(dialogNames()).toContain("Change URL");
+
+  expect(settingsRow(page, "Leave workspace").querySelector("button")?.disabled).toBe(true);
+  expect(settingsRow(page, "Delete workspace").querySelector("button")?.disabled).toBe(false);
+});
+
+test("a phone's Account settings signs out and deletes from rows of their own", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.ACCOUNT, 390);
+  const account = await vi.waitFor(() => settingsRow(page, READER.email));
+  expect(account.querySelector("button")).toBeNull();
+  expect(settingsRow(page, "Sign out").dataset.pressedWhole).toBe("true");
+
+  const removal = settingsRow(page, "Delete account");
+  await click(removal.querySelector("button") ?? expect.fail("Delete account takes no press."));
+
+  const question = await vi.waitFor(
+    () => document.querySelector('[role="alertdialog"]') ?? expect.fail("No question."),
+  );
+
+  expect(question.textContent).toContain(`Delete the account ${READER.email}?`);
+});
+
+test("a wide window's Account settings keeps its buttons", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.ACCOUNT, 1280);
+  const account = await vi.waitFor(() => settingsRow(page, READER.email));
+  expect(account.querySelector("button")?.textContent).toBe("Sign out");
+  expect(settingsRow(page, "Delete account").querySelector("button")?.textContent).toBe("Delete");
+});
+
+test("a phone's Preferences settings plays and adds a sound from the sound's own list", async () => {
+  const { page } = await drawSettingsPage(SETTINGS_VIEW.PREFERENCES, 390);
+  const sound = await vi.waitFor(() => settingsRow(page, "Replies and updates"));
+  expect(sound.dataset.reach).toBe("value");
+  expect(sound.querySelectorAll("button")).toHaveLength(1);
+
+  await click(sound.querySelector("button") ?? expect.fail("No sound picker."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Add a sound…"));
+  const rows = [...document.querySelectorAll('button, [role="option"]')];
+  expect(rows.map((each) => each.textContent)).toContain("Play");
+});
+
+const TASK_PLACE = `/${ACME.slug}/tasks`;
+
+const PLAIN_TASK = {
+  id: "10000000-0000-4000-8000-000000000001",
+  workspaceId: ACME.id,
+  name: "Loose end",
+  repository: null,
+  status: TASK_STATUS.IN_PROGRESS,
+  createdAt: 1,
+  updatedAt: 1,
+  assignee: { userId: READER.id, name: READER.name },
+};
+
+const SECTIONED_TASK = {
+  ...PLAIN_TASK,
+  id: "10000000-0000-4000-8000-000000000002",
+  name: "Try a sketch",
+};
+
+const GROUPED_TASKS: ListedTasksView = {
+  ...LISTED,
+  workspaces: [{ ...ACME, memberCount: 2 }],
+  taskSections: {
+    sections: [IDEAS],
+    entries: [{ taskId: SECTIONED_TASK.id, sectionId: IDEAS.id, addedAt: 1 }],
+    agentEntries: [],
+  },
+  tasks: [
+    PLAIN_TASK,
+    SECTIONED_TASK,
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000003",
+      name: "Fresh reply",
+      markedUnread: true,
+    },
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000004",
+      name: "Kept close",
+      pinnedAt: 1,
+    },
+    {
+      ...PLAIN_TASK,
+      id: "10000000-0000-4000-8000-000000000005",
+      name: "Raj's fix",
+      assignee: { userId: RAJ.userId, name: RAJ.name },
+      followers: [{ userId: READER.id, assignee: false, machines: false }],
+    },
+  ],
+};
+
+function tasksPage(): HTMLElement {
+  const page = document.querySelector<HTMLElement>("main:not([inert])");
+
+  if (page === null) throw new Error("No Tasks page.");
+
+  return page;
+}
+
+function taskSections(): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    [...tasksPage().querySelectorAll<HTMLElement>("section section[aria-label]")].map((section) => [
+      section.getAttribute("aria-label") ?? "",
+      GROUPED_TASKS.tasks
+        .map(({ name }) => name)
+        .filter((name) => section.textContent?.includes(name)),
+    ]),
+  );
+}
+
+function pageButton(label: string): HTMLElement {
+  const button = tasksPage().querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+
+  if (button === null) throw new Error(`No ${label} button.`);
+
+  return button;
+}
+
+async function drawPhoneTasks(listed: ListedTasksView = GROUPED_TASKS): Promise<void> {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+  await drawSidebar(listed, TASK_PLACE);
+  await vi.waitFor(() => pageButton("Search tasks"));
+}
+
+test("a phone's task list stands in Unread, Pinned, Following and My tasks, each task in one of them", async () => {
+  await drawPhoneTasks();
+
+  expect(Object.entries(taskSections())).toEqual([
+    ["Unread", ["Fresh reply"]],
+    ["Pinned", ["Kept close"]],
+    ["Following", ["Raj's fix"]],
+    ["My tasks", ["Loose end", "Try a sketch"]],
+    ["Ideas", ["Try a sketch"]],
+  ]);
+});
+
+test("a phone's task list with no tasks still draws its unread and pinned Managers", async () => {
+  await drawPhoneTasks({
+    ...LISTED,
+    taskAgents: [{ ...RELEASE, markedUnread: true }, SUPPORT],
+    taskAgentPins: [{ agentId: SUPPORT.id, taskId: null, pinnedAt: 1 }],
+  });
+
+  const section = (label: string) =>
+    tasksPage().querySelector(`section[aria-label="${label}"]`)?.textContent;
+
+  expect(section("Unread")).toContain(RELEASE.title);
+  expect(section("Pinned")).toContain(SUPPORT.title);
+});
+
+test("a phone's task list searches every task from its bar, and closing the search brings the sections back", async () => {
+  await drawPhoneTasks();
+  await click(pageButton("Search tasks"));
+
+  const type = async (text: string) => {
+    const field = tasksPage().querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+
+    if (field === null) throw new Error("No search field.");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settleWindow();
+  };
+
+  await type("raj");
+  expect(Object.keys(taskSections())).toEqual([]);
+  expect(tasksPage().textContent).toContain("Raj's fix");
+  expect(tasksPage().textContent).not.toContain("Loose end");
+
+  await type("nowhere");
+  expect(tasksPage().querySelector(".ph-mask .ui-empty-state")?.textContent).toContain(
+    "No results for",
+  );
+
+  await click(pageButton("Close search"));
+  expect(Object.keys(taskSections())).toContain("My tasks");
+});
+
+test("a phone's task list keeps its view, Columns and Filter in the bar's menu, and Columns leaves the sections", async () => {
+  await drawPhoneTasks();
+  await click(pageButton("Task list actions"));
+
+  const offered = [...document.querySelectorAll('[role^="menuitem"]')].map((each) =>
+    each.textContent?.trim(),
+  );
+
+  expect(offered).toEqual(["Show completed sub-tasks", "Assigned to", "List", "Columns", "Filter"]);
+
+  const columns = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
+    (each) => each.textContent?.trim() === "Columns",
+  );
+
+  if (columns === undefined) throw new Error("No Columns.");
+  await click(columns);
+  await vi.waitFor(() => expect(Object.keys(taskSections())).not.toContain("My tasks"));
+});
+
+test("a wide window's task list keeps its own toolbar and groups", async () => {
+  await drawSidebar(GROUPED_TASKS, TASK_PLACE);
+  await vi.waitFor(() => pageButton("View options"));
+
+  expect(tasksPage().querySelector('button[aria-label="Search tasks"]')).toBeNull();
+  expect(Object.keys(taskSections())).not.toContain("My tasks");
 });

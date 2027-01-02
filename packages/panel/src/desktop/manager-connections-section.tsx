@@ -1,3 +1,4 @@
+import { CUSTOM_MCP_WORDS } from "@repo/features/custom-mcp-form";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
   INTEGRATION_PROVIDER_LIST,
@@ -41,7 +42,6 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { useCustomServers } from "../tasks/custom-servers.js";

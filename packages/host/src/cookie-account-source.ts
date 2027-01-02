@@ -13,6 +13,7 @@ import {
   NO_CREDENTIAL,
 } from "@repo/features";
 import { pinnedPictureUrl } from "@repo/features/account-picture";
+import { AUTH_EVENT, FORCED_SIGN_OUT_REASON } from "@repo/features/auth-watch";
 import { HTTP_METHOD, HTTP_STATUS } from "@repo/wire";
 import {
   Data,
@@ -87,7 +88,7 @@ type CallAnswer = Effect.Success<ReturnType<AccountCallEffects["send"]>>;
 const SIGNED_OUT: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
 
 export interface CookieSessionDoor {
-  readonly currentAddress: () => string;
+  readonly currentAddress: Effect.Effect<string>;
   readonly navigate: (url: string, signingIn: boolean) => Effect.Effect<void>;
   readonly returnedFromSignIn: Effect.Effect<boolean>;
   readonly revisits: Stream.Stream<void>;
@@ -316,6 +317,10 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
         if (!read.signedIn) {
           if (standing === undefined) return yield* Effect.as(settleNobody, undefined);
+          host.watchAuth?.({
+            kind: AUTH_EVENT.FORCED_SIGN_OUT,
+            reason: FORCED_SIGN_OUT_REASON.SESSION_ENDED,
+          });
           const closing = yield* depart;
           const steps = yield* Effect.exit(Effect.andThen(settleOn(SIGNED_OUT), forgetDeparted));
           const moved = yield* Effect.forkIn(close(closing), sessionScope);
@@ -415,10 +420,12 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const asked = generation;
 
+      const callbackURL = yield* door.currentAddress;
+
       const answer = yield* send(authCall, {
         method: HTTP_METHOD.POST,
         path,
-        body: JSON.stringify({ provider, callbackURL: door.currentAddress() }),
+        body: JSON.stringify({ provider, callbackURL }),
       });
 
       const body =

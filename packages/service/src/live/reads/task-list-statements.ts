@@ -1,71 +1,74 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { joinedAgentScope } from "@repo/database/core/scope";
 import { memberQueries, type ScopedQueries } from "@repo/database/core/scoped-db";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
 import { REPOSITORIES_OF_AGENT } from "@repo/database/models/agent-repositories";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
-import {
-  AGENT_BRIEF_OF_ROW,
-  AGENT_RUN_AUTOMATION,
-  PULL_REQUEST_ARRAY_OF_AGENT,
-  PULL_REQUEST_OF_AGENT_BRANCH,
-} from "@repo/database/models/agent-store";
+import { AGENT_BRIEF_OF_ROW, AGENT_RUN_AUTOMATION } from "@repo/database/models/agent-store";
+import { followerOf } from "@repo/database/models/follower-rows";
 import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
-import { AGENT_HOME_REPOSITORY, TASK_HOME_REPOSITORY } from "@repo/database/models/home-repository";
-import { lastMessagedByReaderAt, lastSettledTurnAt } from "@repo/database/models/message-reads";
-import { agentWorksForSeenBy } from "@repo/database/models/origins";
+import {
+  AGENT_HOME_BRANCH,
+  AGENT_HOME_REPOSITORY,
+  TASK_HOME_REPOSITORY,
+} from "@repo/database/models/home-repository";
+import { lastSettledTurnAt } from "@repo/database/models/message-reads";
+import { agentWorksForSeenBy, originRunReachedBy } from "@repo/database/models/origins";
+import { readersMarkOn } from "@repo/database/models/read-state";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
+import { pinIsOn } from "@repo/database/models/user-pin-store";
+import { CHOSEN_SANDBOX_VCPUS } from "@repo/database/models/workspace-sandbox-size-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import {
-  agentPin,
-  agentRead,
+  agentPullRequest,
   conversations,
   device,
-  taskFollower,
-  taskPin,
-  taskRead,
+  follower,
+  readState,
+  userPin,
 } from "@repo/database/schemas";
-import { agentTable } from "@repo/database/schemas/agent";
+import { agentTable, type StoredPullRequest } from "@repo/database/schemas/agent";
 import { agentApproval } from "@repo/database/schemas/agent-approval";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
-import { member, user } from "@repo/database/schemas/auth";
+import { member, organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { originLink } from "@repo/database/schemas/origin";
 import { task } from "@repo/database/schemas/task";
-import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
+import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import {
   agentApprovalSync,
-  agentBootSync,
   agentMilestoneSync,
-  agentPinSync,
   agentPullRequestSync,
-  agentReadSync,
   agentSandboxSync,
   agentSync,
   automationRunSync,
   automationSync,
   conversationsSync,
   deviceSync,
+  followerSync,
   messagesSync,
+  organizationSync,
   originLinkSync,
+  readStateSync,
   taskBlockSync,
-  taskFollowerSync,
-  taskPinSync,
-  taskReadSync,
   taskSync,
   turnsSync,
+  userPinSync,
   userSync,
-  workspaceSandboxSizeSync,
 } from "@repo/database/sync/tables";
+import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
-import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
 import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
-import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
+import { NO_OWNER } from "@repo/features/owner-wire";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
-import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
+import { SANDBOX_STOP_AFTER } from "@repo/sandbox";
 import { Viewer } from "@repo/wire";
+import { SANDBOX_STATE, type SandboxState } from "@repo/wire/agents";
 import {
   and,
   asc,
@@ -85,6 +88,7 @@ import { Duration } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
 import { latestTurnOf, sessionEndedOf } from "../agent-standing.js";
+import { RETIRED_PART } from "../live-parts.js";
 import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
 import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
@@ -117,30 +121,28 @@ function subTaskCountOf(db: ScopedQueries, finished: boolean): SQL<number> {
   return sql<number>`(${children})`;
 }
 
-function followersColumnOf<Value>(
-  column: typeof taskFollower.userId | typeof taskFollower.machines,
-) {
+function followersColumnOf<Value>(column: typeof follower.userId | typeof follower.machines) {
   const followers = queryBuilder
     .select({ value: column })
-    .from(taskFollower)
+    .from(follower)
     .where(
       and(
-        eq(taskFollower.taskId, task.id),
-        taskReadableBy(taskFollower.userId),
+        followerOf(FOLLOWER_TARGET.TASK, task.id),
+        taskReadableBy(follower.userId),
         exists(
           queryBuilder
             .select({ one: sql`1` })
             .from(member)
             .where(
               and(
-                eq(member.userId, taskFollower.userId),
+                eq(member.userId, follower.userId),
                 eq(member.organizationId, task.organizationId),
               ),
             ),
         ),
       ),
     )
-    .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId));
+    .orderBy(asc(follower.createdAt), asc(follower.userId));
 
   return sql<Value[] | null>`array(${followers})`;
 }
@@ -156,20 +158,25 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         workspaceId: task.organizationId,
         name: task.name,
         repository: TASK_HOME_REPOSITORY,
-        ownerId: sql<string>`coalesce(${task.userId}, ${NO_TASK_OWNER})`,
+        ownerId: sql<string>`coalesce(${task.userId}, ${NO_OWNER})`,
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
         assigneeName: outerJoined(assignee.name),
         managerAgentId: outerJoined(manager.id),
         managerName: sql<string | null>`coalesce(${manager.title}, ${manager.model})`,
         managerFace: outerJoined(manager.face),
-        pinPosition: taskPin.position,
+        pinPosition: userPin.position,
         status: task.status,
         priority: task.priority,
         number: task.number,
         creatorActor: task.creatorActor,
         creatorAgentId: task.creatorAgentId,
         fromMessage: fromMessageReachedBy(userId, task.fromMessage),
+        originRun: originRunReachedBy(
+          Viewer.cases.Member.make({ userId }),
+          originLink.taskId,
+          task.id,
+        ),
         parentTaskId: task.parentTaskId,
         subTaskCount: subTaskCountOf(db, false),
         finishedSubTaskCount: subTaskCountOf(db, true),
@@ -178,13 +185,13 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         blockedBy: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKED_BY),
         blocks: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKS),
         madeByRun: sql<boolean>`${taskMadeByRun(task.id)}`,
-        markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
-        followerIds: followersColumnOf<string>(taskFollower.userId),
-        followerMachines: followersColumnOf<boolean>(taskFollower.machines),
+        markedUnread: sql<boolean>`coalesce(${readState.markedUnread}, false)`,
+        followerIds: followersColumnOf<string>(follower.userId),
+        followerMachines: followersColumnOf<boolean>(follower.machines),
       },
       instants: {
-        pinnedAt: outerJoined(taskPin.pinnedAt),
-        readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
+        pinnedAt: outerJoined(userPin.pinnedAt),
+        readThrough: sql<Date>`coalesce(${readState.readThrough}, ${task.readThrough}, ${task.createdAt})`,
         completedAt: task.completedAt,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
@@ -193,8 +200,8 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
     (selection) =>
       db
         .selectTasks(selection, narrowed)
-        .leftJoin(taskPin, and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId)))
-        .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
+        .leftJoin(userPin, and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, task.id)))
+        .leftJoin(readState, readersMarkOn({ userId }, READ_STATE_TARGET.TASK, task.id))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
         .leftJoin(
@@ -210,17 +217,17 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
 function pinnedTaskOf(userId: string): SQL {
   const pinnedAgentTasks = queryBuilder
     .select({ taskId: agentTable.taskId })
-    .from(agentPin)
-    .innerJoin(agentTable, eq(agentTable.id, agentPin.agentId))
-    .where(eq(agentPin.userId, userId));
+    .from(userPin)
+    .innerJoin(agentTable, eq(agentTable.id, userPin.targetId))
+    .where(and(eq(userPin.userId, userId), eq(userPin.targetKind, USER_PIN_TARGET.AGENT)));
 
   return (
     or(
       exists(
         queryBuilder
           .select({ one: sql`1` })
-          .from(taskPin)
-          .where(and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId))),
+          .from(userPin)
+          .where(and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, task.id))),
       ),
       sql`${task.id} in (${pinnedAgentTasks})`,
     ) ?? sql`false`
@@ -237,25 +244,32 @@ export function liveTaskOf(userId: string, since: Date): SQL {
   );
 }
 
-function liveAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
-  return inArray(agentTable.taskId, db.selectTasks({ id: task.id }, liveTaskOf(userId, since)));
-}
-
-export function listedAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
+function listedAgentWhere(onLiveTask: SQL, since: Date): SQL {
   const onNoTask = and(
     isNull(agentTable.taskId),
     or(isNull(agentTable.archivedAt), gte(agentTable.archivedAt, since)),
   );
 
-  return or(liveAgentOf(db, userId, since), onNoTask) ?? sql`false`;
+  return or(onLiveTask, onNoTask) ?? sql`false`;
+}
+
+export function listedAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
+  const liveTasks = db.selectTasks({ id: task.id }, liveTaskOf(userId, since));
+
+  return listedAgentWhere(inArray(agentTable.taskId, liveTasks), since);
+}
+
+export function movedAgentListedOf(db: ScopedQueries, userId: string, since: Date): SQL {
+  const itsLiveTask = db.selectTasks(
+    { id: task.id },
+    and(eq(task.id, agentTable.taskId), liveTaskOf(userId, since)),
+  );
+
+  return listedAgentWhere(exists(itsLiveTask), since);
 }
 
 export function issuesStatement() {
-  return liveRowsStatement(
-    TASK_LIST_READ.parts.issues,
-    { ordered: false, columns: { id: task.id } },
-    (selection) => queryBuilder.select(selection).from(task).where(sql`false`),
-  );
+  return RETIRED_PART;
 }
 
 const PENDING_CHOICE = sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text -> 'choice')`;
@@ -272,6 +286,28 @@ export const HELD_COLUMNS = {
   milestones: sql<AgentRow["milestones"]>`'{}'::jsonb[]`,
 };
 
+function pullRequestsOf() {
+  const newestFirst = sql`order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc`;
+
+  const onHomeBranch = sql`lower(${agentPullRequest.repository}) = lower(${AGENT_HOME_REPOSITORY}) and ${agentPullRequest.headBranch} = ${AGENT_HOME_BRANCH}`;
+
+  return queryBuilder
+    .select({
+      listed: sql<
+        AgentRow["pullRequests"]
+      >`coalesce(array_agg(${agentPullRequest.pullRequest} || jsonb_build_object('repository', ${agentPullRequest.repository}) ${newestFirst}), '{}')`.as(
+        "listed",
+      ),
+      published:
+        sql<StoredPullRequest | null>`(array_agg(${agentPullRequest.pullRequest} ${newestFirst}) filter (where ${onHomeBranch}))[1]`.as(
+          "published",
+        ),
+    })
+    .from(agentPullRequest)
+    .where(eq(agentPullRequest.agentId, agentTable.id))
+    .as("pull_requests");
+}
+
 export function agentsStatement(
   db: ScopedQueries,
   userId: string,
@@ -279,6 +315,7 @@ export function agentsStatement(
   { model, effort, milestones }: typeof LIVE_COLUMNS = LIVE_COLUMNS,
 ) {
   const latest = latestTurnOf(agentTable.conversationId, "latest_turn");
+  const pullRequests = pullRequestsOf();
 
   return liveRowsStatement(
     TASK_LIST_READ.parts.agents,
@@ -295,7 +332,10 @@ export function agentsStatement(
         >`case when ${PENDING_CHOICE} is null then ${agentTable.contextWindow} else coalesce(${PENDING_CHOICE} ->> 'contextWindow', ${CONTEXT_WINDOW.LONG}) end`,
         title: agentTable.title,
         kind: agentTable.kind,
+        messagedAt: sql<null>`null::bigint`,
+        personalName: agentTable.personalName,
         face: agentTable.face,
+        background: agentTable.background,
         managerRole: agentTable.managerRole,
         isPrivate: MANAGER_IS_PRIVATE,
         brief: AGENT_BRIEF_OF_ROW,
@@ -303,7 +343,7 @@ export function agentsStatement(
         repositories: REPOSITORIES_OF_AGENT,
         cwd: agentTable.cwd,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
-        starterId: agentTable.userId,
+        starterId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
         starterName: outerJoined(starter.name),
         worksFor: agentWorksForSeenBy(userId),
         startedByAgentId: agentTable.startedByAgentId,
@@ -314,19 +354,24 @@ export function agentsStatement(
         archivedBy: agentTable.archivedBy,
         archiverName: outerJoined(archiver.name),
         disabledServers: agentTable.disabledServers,
-        published: PULL_REQUEST_OF_AGENT_BRANCH,
-        pullRequests: PULL_REQUEST_ARRAY_OF_AGENT,
+        published: pullRequests.published,
+        pullRequests: pullRequests.listed,
         milestones,
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
         fromMessage: fromMessageReachedBy(userId, agentTable.fromMessage),
+        originRun: originRunReachedBy(
+          Viewer.cases.Member.make({ userId }),
+          originLink.agentId,
+          agentTable.id,
+        ),
         runtime: sql<
           typeof conversations.runtime._.data | null
         >`coalesce(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text ->> 'to', ${conversations.runtime})`,
         machine: sql<string | null>`${agentTable.machine}`,
         deviceId: agentTable.deviceId,
         deviceName: outerJoined(device.name),
-        pinPosition: agentPin.position,
+        pinPosition: userPin.position,
         turnId: outerJoined(latest.id),
         turnStatus: outerJoined(latest.status),
         cancelRequested: sql<boolean | null>`${isNotNull(latest.cancelRequestedAt)}`,
@@ -339,19 +384,18 @@ export function agentsStatement(
         credentialSource: agentTable.credentialSource,
         pendingApprovals: PENDING_APPROVALS_OF_AGENT,
         sandboxState: SANDBOX_STATE_OF_AGENT,
-        bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,
+        bootPhase: sql<WireBootPhase | null>`case when ${AGENT_BOOT.PHASE} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${AGENT_BOOT.PHASE} end`,
         sandboxRunsUntil: SANDBOX_RUNS_UNTIL_OF_AGENT,
-        markedUnread: sql<boolean>`coalesce(${agentRead.markedUnread}, false)`,
+        markedUnread: sql<boolean>`coalesce(${readState.markedUnread}, false)`,
         notice: sql<
           AgentRow["notice"]
         >`case when ${agentTable.notice} ->> 'to' = ${userId} then ${agentTable.notice} end`,
       },
       instants: {
         archivedAt: agentTable.archivedAt,
-        pinnedAt: outerJoined(agentPin.pinnedAt),
-        readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
+        pinnedAt: outerJoined(userPin.pinnedAt),
+        readThrough: sql<Date>`coalesce(${readState.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
-        messagedAt: lastMessagedByReaderAt(agentTable.conversationId, userId),
         createdAt: agentTable.createdAt,
         cancelRequestedAt: latest.cancelRequestedAt,
         queuedAt: outerJoined(latest.queuedAt),
@@ -367,11 +411,11 @@ export function agentsStatement(
     (selection) =>
       db
         .selectAgents(selection, narrowed)
-        .leftJoin(agentPin, and(eq(agentPin.agentId, agentTable.id), eq(agentPin.userId, userId)))
         .leftJoin(
-          agentRead,
-          and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
+          userPin,
+          and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.AGENT, agentTable.id)),
         )
+        .leftJoin(readState, readersMarkOn({ userId }, READ_STATE_TARGET.AGENT, agentTable.id))
         .leftJoin(starter, eq(starter.id, agentTable.userId))
         .leftJoin(archiver, eq(archiver.id, sql`${agentTable.archivedBy} ->> 'userId'`))
         .leftJoin(conversations, eq(conversations.id, agentTable.conversationId))
@@ -382,9 +426,10 @@ export function agentsStatement(
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )
+        .leftJoin(organization, eq(organization.id, agentTable.organizationId))
         .leftJoin(device, eq(device.id, agentTable.deviceId))
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
-        .leftJoinLateral(latest, sql`true`),
+        .leftJoinLateral(latest, sql`true`)
+        .crossJoinLateral(pullRequests),
   );
 }
 
@@ -423,7 +468,7 @@ export function inboxOutsideStatements(userId: string, named: SQL, since: Date, 
   };
 }
 
-const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${UNCHOSEN_SANDBOX_VCPUS})`;
+const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce(${CHOSEN_SANDBOX_VCPUS}, ${UNCHOSEN_SANDBOX_VCPUS})`;
 
 const SANDBOX_STATE_OF_AGENT = sql<SandboxState | null>`case
   when ${agentSandboxTable.sandboxName} is null then null
@@ -435,7 +480,7 @@ const SANDBOX_STATE_AT_OF_AGENT = sql<Date | null>`coalesce(${agentSandboxTable.
 
 const SANDBOX_RUNS_UNTIL_OF_AGENT = sql<number | null>`case
   when ${agentSandboxTable.state} = ${AGENT_SANDBOX_STATE.LIVE} and ${agentSandboxTable.bootingSince} is null
-  then floor(extract(epoch from (${agentSandboxTable.usedAt} at time zone 'UTC')) * 1000)::float8 + ${Duration.toMillis(SANDBOX_LEASE_TTL)} end`;
+  then floor(extract(epoch from (${agentSandboxTable.usedAt} at time zone 'UTC')) * 1000)::float8 + ${Duration.toMillis(SANDBOX_STOP_AFTER)} end`;
 
 const PENDING_APPROVALS_OF_AGENT = sql<
   AgentRow["pendingApprovals"]
@@ -443,17 +488,15 @@ const PENDING_APPROVALS_OF_AGENT = sql<
 
 export const TASK_LIST_READS = [
   taskBlockSync,
-  taskFollowerSync,
-  taskPinSync,
-  taskReadSync,
-  agentPinSync,
-  agentReadSync,
+  followerSync,
+  readStateSync,
+  userPinSync,
   agentPullRequestSync,
   agentMilestoneSync,
   agentApprovalSync,
   originLinkSync,
+  readStateSync,
   agentSandboxSync,
-  agentBootSync,
   automationSync,
   automationRunSync,
   userSync,
@@ -461,7 +504,7 @@ export const TASK_LIST_READS = [
   messagesSync,
   conversationsSync,
   deviceSync,
-  workspaceSandboxSizeSync,
+  organizationSync,
 ];
 
 export const TASK_LIST_TABLES = [taskSync, agentSync, ...TASK_LIST_READS, ...TASK_ADMISSION_TABLES];

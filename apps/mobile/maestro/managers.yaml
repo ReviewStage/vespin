@@ -18,47 +18,33 @@ env:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      - assertNotVisible: "Pinned(, [0-9]+)?"
       - assertVisible:
-          text: "Docs manager"
-          below:
-            text: "Pinned(, 2)?"
-      - assertVisible:
-          text: "Alerts manager"
-          below:
-            text: "Docs manager"
-      - assertVisible:
-          text: "Chief of Staff"
-          below:
-            text: "Alerts manager"
-      - assertVisible:
-          text: "Triage manager"
+          text: "Managers(, [0-9]+)?"
           below:
             text: "Chief of Staff"
-      - assertVisible: "Experiments(, 1)?"
-      - assertVisible: "Ideas"
+      - assertVisible:
+          text: "Release manager"
+          below:
+            text: "Managers(, [0-9]+)?"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list
       - runFlow:
           file: subflows/tree-row.yaml
           env:
-            ROW: "Release manager"
-      - assertNotVisible: "Managers(, 1)?"
-      - assertNotVisible: "Send the weekly digest"
-      - waitForAnimationToEnd
-      - takeScreenshot: agents-list-managers-collapsed
-      - tapOn: "Agents of Release manager"
-      - runFlow:
-          file: subflows/tree-row.yaml
-          env:
             ROW: "Send the weekly digest"
-      - assertVisible: "Send the weekly digest"
       - runFlow:
           file: subflows/tree-row.yaml
           env:
             ROW: "Build teammate invitations"
-      - assertVisible: "Build teammate invitations"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "New manager"
+            ROW_ID: "none"
+      - assertNotVisible: "(Launch|Experiments|Ideas|Other agents)(, [0-9]+)?"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -66,27 +52,7 @@ env:
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible:
-          text: "Docs manager"
-          below:
-            text: "Pinned, 3"
-          above:
-            text: "Following(, 1)?"
-      - assertVisible:
-          text: "Alerts manager"
-          below:
-            text: "Weekly digest email"
-          above:
-            text: "Following(, 1)?"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertNotVisible: "Docs manager"
+- assertNotVisible: "Docs manager"
 - assertNotVisible: "Managers"
 - runFlow:
     file: subflows/tab.yaml
@@ -99,6 +65,7 @@ env:
     file: subflows/tree-row.yaml
     env:
       ROW: "Release manager"
+      DIRECTION: UP
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
@@ -131,19 +98,21 @@ env:
 - runFlow:
     file: subflows/tree-row.yaml
     env:
-      ROW: "New Manager"
+      ROW: "New manager"
       ROW_ID: "none"
 - waitForAnimationToEnd
 - takeScreenshot: managers-new-row
-- tapOn: "New Manager"
+- tapOn: "New manager"
 - extendedWaitUntil:
     visible: "Access"
     timeout: 10000
 - inputText: "Launch captain"
+- assertNotVisible:
+    id: "manager-personal-name"
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
-    visible: "Speech bubble"
+    visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -156,7 +125,11 @@ env:
     timeout: 5000
 - takeScreenshot: managers-new
 - tapOn: "Cancel"
-- assertVisible: "Release manager"
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+      DIRECTION: UP
 - tapOn: "Release manager"
 - extendedWaitUntil:
     visible: "Clear the release backlog.*"
@@ -183,7 +156,7 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
 - runFlow:
-    file: subflows/hold-line.yaml
+    file: subflows/message-more.yaml
     env:
       LINE: "On it. The invitations agent has its pull request open.*"
       MENU_ITEM: "Thumbs down"
@@ -194,7 +167,7 @@ env:
     visible: "Charles Pan and Release manager reacted with thumbs up"
     timeout: 10000
 - runFlow:
-    file: subflows/hold-line.yaml
+    file: subflows/message-more.yaml
     env:
       LINE: "On it. The invitations agent has its pull request open.*"
       MENU_ITEM: "Thumbs up"
@@ -205,7 +178,7 @@ env:
     visible: "You, Charles Pan, and Release manager reacted with thumbs up"
     timeout: 10000
 - runFlow:
-    file: subflows/hold-line.yaml
+    file: subflows/message-more.yaml
     env:
       LINE: "On it. The invitations agent has its pull request open.*"
       MENU_ITEM: "More emoji…"
@@ -249,19 +222,32 @@ env:
 - assertNotVisible: "MCP servers"
 - assertNotVisible: "Copy transcript"
 - assertNotVisible: "Change face…"
-- assertVisible: "Usage, 86% of 5-hour limit"
+- assertVisible: "Usage & Cost"
 - takeScreenshot: managers-title-menu
-- tapOn: "Usage, 86% of 5-hour limit"
+- tapOn: "Usage & Cost"
 - extendedWaitUntil:
-    visible: "Your Claude plan \\(Team\\)"
+    visible: "Context 42% full.*"
     timeout: 10000
-- assertVisible: "5-hour"
-- assertVisible: "Weekly"
-- assertVisible: "This Manager's cost.*"
-- assertVisible: "Context 42% full.*"
+- assertVisible: "Estimated API cost.*"
+- assertVisible: "Opus 5\\.6.*"
+- assertVisible: "GPT 6\\.1 Sol.*"
+- tapOn: "Context 42% full.*"
+- assertVisible: "System prompt.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-usage
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/full-sheet.yaml
+- scrollUntilVisible:
+    element: "Weekly"
+    direction: DOWN
+- assertVisible: "Your Claude plan \\(Team\\)"
+- assertVisible: "5-hour"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-usage-plan
 - tapOn: "Cancel"
 - extendedWaitUntil:
     visible:
@@ -275,13 +261,32 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Settings…"
 - extendedWaitUntil:
-    visible:
-      id: "manager-instructions"
+    visible: "Your Claude plan \\(Team\\)"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
-- assertVisible: "Counts against your plans and keys\\."
+- scrollUntilVisible:
+    element: "Permissions"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Full access"
+- extendedWaitUntil:
+    visible: "Approve for me"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: managers-settings-permissions-menu
+- tapOn: "Ask for approval"
+- extendedWaitUntil:
+    notVisible: "Full access"
+    timeout: 10000
+- assertVisible: "Ask for approval"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-permissions-picked
+- scrollUntilVisible:
+    element: "Counts against your plans and keys\\."
+    direction: DOWN
 - tapOn: "(Usage, )?You"
 - tapOn: "Workspace"
 - extendedWaitUntil:
@@ -290,52 +295,32 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-usage-workspace
+- scrollUntilVisible:
+    element:
+      id: "manager-face"
+    direction: UP
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
-    visible: "Speech bubble"
+    visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker
-- tapOn: "Cat"
+- assertNotVisible: "Characters"
 - tapOn: "Teal"
-- assertVisible: "Teal cat"
-- tapOn: "Done"
+- assertVisible: "Teal planet"
+- tapOn: "😀"
+- extendedWaitUntil:
+    notVisible: "Smileys & People"
+    timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
 - scrollUntilVisible:
-    element:
-      id: "manager-repositories"
-    direction: DOWN
-    centerElement: true
-    timeout: 15000
-- tapOn:
-    id: "manager-repositories"
-- extendedWaitUntil:
-    visible: "ReviewStage/ledger"
-    timeout: 10000
-- assertVisible: "ReviewStage/vespin"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-repositories
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn:
-          id: "BackButton"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          id: "BackButton"
-          index: -1
-- scrollUntilVisible:
     element: "Rename"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - assertVisible: "Installed as.*"
 - waitForAnimationToEnd:
@@ -371,7 +356,7 @@ env:
     timeout: 5000
 - takeScreenshot: managers-slack-app-renamed
 - scrollUntilVisible:
-    element: "Name"
+    element: "Title"
     direction: UP
     timeout: 15000
 - waitForAnimationToEnd:
@@ -381,14 +366,13 @@ env:
 - extendedWaitUntil:
     visible: "Recent"
     timeout: 10000
-- tapOn: "Emoji"
 - extendedWaitUntil:
     visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-emoji
-- tapOn: "Orange"
+- assertNotVisible: "Orange"
 - tapOn:
     id: "manager-face-search"
 - inputText: "cat"
@@ -398,12 +382,20 @@ env:
 - extendedWaitUntil:
     visible: "😺"
     timeout: 10000
-- assertVisible: "Characters"
-- assertVisible: "Icons"
 - assertVisible: "Emoji"
+- assertNotVisible: "Characters"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-search-unified
+- scrollUntilVisible:
+    element: "Icons"
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "manager-face-search-clear"
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: "manager-face-search-clear"
 - tapOn:
@@ -419,7 +411,6 @@ env:
     timeout: 10000
 - takeScreenshot: managers-face-search
 - tapOn: "🦊"
-- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji
@@ -472,15 +463,9 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - assertVisible: "Messages"
-      - tapOn:
+      - assertNotVisible:
           text: "Inbox.*"
           rightOf: "Messages"
-      - extendedWaitUntil:
-          visible: "Needs you.*"
-          timeout: 10000
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - takeScreenshot: managers-ipad-inbox
       - tapOn: "Messages"
       - extendedWaitUntil:
           visible: "Clear the release backlog.*"
@@ -517,9 +502,10 @@ env:
 - extendedWaitUntil:
     visible: "Chief of Staff"
     timeout: 30000
-- scrollUntilVisible:
-    element: "Triage manager"
-    direction: DOWN
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Triage manager"
 - tapOn: "Triage manager"
 - extendedWaitUntil:
     visible: "(Send a follow-up|Reply|Ask Triage manager to .*)"

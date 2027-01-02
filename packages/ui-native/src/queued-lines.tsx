@@ -10,6 +10,7 @@ import {
   padding,
 } from "@expo/ui/swift-ui/modifiers";
 import { QUEUE_WORDS } from "@repo/features/agent-queue-words";
+import { MOVE_WORDS } from "@repo/features/words";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
@@ -20,11 +21,6 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-
-const MOVE_WORDS = {
-  UP: "Move up",
-  DOWN: "Move down",
-} as const;
 
 const QUEUED_LINES_LARGE = 3;
 

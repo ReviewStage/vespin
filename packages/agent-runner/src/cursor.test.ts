@@ -15,11 +15,13 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_HARNESS,
   RUNNER_PLACE,
   RUNNER_TRANSCRIPTS,
   type RunnerEnd,
   type RunnerEvent,
+  type RunnerFailure,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
 import { fakeAppServer } from "./testing/fake-app-server.js";
@@ -326,6 +328,10 @@ it.effect.each([
     place: "on a host signed out of Cursor",
     env: { ...ENV, [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST },
   },
+  {
+    place: "with GROK_BUILD_API_KEY also set",
+    env: { ...ENV, [RUNNER_ENV.GROK_BUILD_API_KEY]: "grok-workspace-key" },
+  },
 ])(
   "makes the agent under the service's id on the launch's key, in its checkout on its model, and never posts the key: $place",
   ({ env }) =>
@@ -354,7 +360,11 @@ it.effect(
   "takes the bearer and every key out of the environment the agent's shell inherits, and hands it the image's tools",
   () =>
     Effect.gen(function* () {
-      const env = { ...ENV, [RUNNER_ENV.OPENAI_API_KEY]: "openai-key-for-tests" };
+      const env = {
+        ...ENV,
+        [RUNNER_ENV.OPENAI_API_KEY]: "openai-key-for-tests",
+        [RUNNER_ENV.GROK_BUILD_API_KEY]: "grok-key-for-tests",
+      };
 
       const { cursor, write, run } = yield* launch(
         [{ messages: RECORDED_TURN }],
@@ -373,10 +383,29 @@ it.effect(
     }),
 );
 
+const KEY_EXCHANGE_DENIED = `API key exchange failed with status 403: ${JSON.stringify({
+  code: "permission_denied",
+  message: "[permission_denied] Error",
+  details: [
+    {
+      type: "aiserver.v1.ErrorDetails",
+      debug: {
+        error: "ERROR_NOT_HIGH_ENOUGH_PERMISSIONS",
+        details: {
+          title: "Access Denied",
+          detail: "Only personal API keys can sign in to the Cursor CLI and SDK",
+          isRetryable: false,
+        },
+      },
+    },
+  ],
+})}`;
+
 it.effect.each([
   {
     said: "marks a run Cursor refused the key for",
     run: { messages: [], status: "error", error: "Invalid API key", errorCode: "BAD_USER_API_KEY" },
+    failure: RUNNER_FAILURE.REFUSED,
     detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
   },
   {
@@ -385,6 +414,7 @@ it.effect.each([
       messages: [],
       waitRejects: { name: "AuthenticationError", code: "KEY_REVOKED", message: "Invalid API key" },
     },
+    failure: RUNNER_FAILURE.REFUSED,
     detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
   },
   {
@@ -397,16 +427,77 @@ it.effect.each([
         message: "[permission_denied] [permission_denied] Error",
       },
     },
+    failure: RUNNER_FAILURE.REFUSED,
     detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+  },
+  {
+    said: "marks a run whose key exchange is denied permission, which the SDK codes unknown",
+    run: {
+      messages: [],
+      waitRejects: {
+        name: "UnknownAgentError",
+        code: "unknown",
+        message: KEY_EXCHANGE_DENIED,
+      },
+    },
+    failure: RUNNER_FAILURE.REFUSED,
+    detail: `${CURSOR_KEY_REFUSED} ${KEY_EXCHANGE_DENIED}`,
+  },
+  {
+    said: "leaves a run whose key exchange a proxy forbids unmarked",
+    run: {
+      messages: [],
+      waitRejects: {
+        name: "UnknownAgentError",
+        code: "unknown",
+        message: "API key exchange failed with status 403: Forbidden",
+      },
+    },
+    failure: RUNNER_FAILURE.CRASHED,
+    detail: "API key exchange failed with status 403: Forbidden",
   },
   {
     said: "leaves any other failed run unmarked",
     run: { messages: [], status: "error", error: "Invalid API key", errorCode: "BAD_MODEL_NAME" },
+    failure: RUNNER_FAILURE.CRASHED,
     detail: "Invalid API key",
   },
-] satisfies readonly { said: string; run: FakeRun; detail: string }[])(
+  {
+    said: "refuses, unmarked, a run Cursor's free plan excludes",
+    run: {
+      messages: [],
+      waitRejects: {
+        name: "UnknownAgentError",
+        code: "plan_required",
+        message: "[plan_required] Please upgrade to Pro.",
+      },
+    },
+    failure: RUNNER_FAILURE.REFUSED,
+    detail: "[plan_required] Please upgrade to Pro.",
+  },
+  {
+    said: "names the plan code of a run whose message leaves it out",
+    run: {
+      messages: [],
+      status: "error",
+      error: "Please upgrade to Pro.",
+      errorCode: "plan_required",
+    },
+    failure: RUNNER_FAILURE.REFUSED,
+    detail: "[plan_required] Please upgrade to Pro.",
+  },
+  {
+    said: "refuses, unmarked, a run Cursor cannot be configured for",
+    run: {
+      messages: [],
+      waitRejects: { name: "ConfigurationError", code: "bad_request", message: "No such model" },
+    },
+    failure: RUNNER_FAILURE.REFUSED,
+    detail: "No such model",
+  },
+] satisfies readonly { said: string; run: FakeRun; failure: RunnerFailure; detail: string }[])(
   "$said in the failed launch's end",
-  ({ run: script, detail }) =>
+  ({ run: script, failure, detail }) =>
     Effect.gen(function* () {
       const service = fakeService();
 
@@ -419,6 +510,7 @@ it.effect.each([
       assert.deepEqual(messagesOf(service.applied).at(-1), {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
+        failure,
         detail,
       });
     }),
@@ -438,6 +530,7 @@ it.effect(
       assert.deepEqual(messagesOf(service.applied).at(-1), {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
+        failure: RUNNER_FAILURE.CRASHED,
         detail: "the agent's Grok Build store could not be kept at the service",
       });
     }),

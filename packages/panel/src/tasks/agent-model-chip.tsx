@@ -12,15 +12,14 @@ import {
   POPOVER_ALIGN,
   Tooltip,
 } from "@repo/ui";
-import { useDisclosure } from "@repo/ui/use-disclosure";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { Actor } from "../actor-model.js";
 import { HarnessMark } from "../harness-mark.js";
 import { type AgentModeControl, MODE_GLYPH, modeShown } from "./agent-approvals.js";
 import { choiceLabel, providerOf } from "./agent-model.js";
 import { payerLastLine, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 import { ModelLabel } from "./model-label.js";
-import { ModelMenu, settledChoice } from "./model-menu.js";
+import { ModelMenu, settledChoice, useModelMenu } from "./model-menu.js";
 import type { AgentModelControl } from "./use-agent-model.js";
 
 export function AgentModelChip({
@@ -54,17 +53,8 @@ export function AgentModelChip({
   permissions?: AgentModeControl | undefined;
   asked?: number | undefined;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
-  const menuId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-
+  const menu = useModelMenu<HTMLDivElement>();
+  const { setOpen } = menu;
   const provider = providerOf(model.choice.model);
   const shown = modeShown(permissions);
   const ModeGlyph = shown === undefined ? undefined : MODE_GLYPH[shown];
@@ -95,26 +85,23 @@ export function AgentModelChip({
         : runtimeModels(models, model.runtime, paidBy);
 
   const plan = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
-  usePlanUsageReread(open);
+  usePlanUsageReread(menu.open);
 
   useEffect(() => {
     if (asked !== undefined && asked > 0) setOpen(true);
-  }, [asked]);
+  }, [asked, setOpen]);
 
   return (
-    <div className="agent-model-chip relative flex min-w-0" ref={root}>
+    <div className="agent-model-chip relative flex min-w-0" ref={menu.root}>
       <Tooltip label={label}>
         <Chip
-          ref={trigger}
+          ref={menu.focusOnClose}
           look={look}
           width={width}
           iconOnly={narrow && (provider !== undefined || ModeGlyph !== undefined)}
           chevron
           aria-label={label}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          onClick={() => setOpen(!open)}
+          {...menu.trigger}
         >
           {ModeGlyph !== undefined ? (
             <ModeGlyph />
@@ -126,11 +113,9 @@ export function AgentModelChip({
           </ChipName>
         </Chip>
       </Tooltip>
-      {drawn.mounted ? (
+      {menu.drawn === undefined ? null : (
         <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
+          {...menu.drawn}
           align={POPOVER_ALIGN.END}
           models={offered}
           failed={modelsFailed}
@@ -141,13 +126,9 @@ export function AgentModelChip({
           permissions={permissions}
           grouped={reach !== undefined}
           onChoose={model.choose}
-          lastLine={payerLastLine(paying.payer, provider, usage, owner, plan)}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
+          lastLine={payerLastLine(paying.payer, provider, owner, plan)}
         />
-      ) : null}
+      )}
     </div>
   );
 }

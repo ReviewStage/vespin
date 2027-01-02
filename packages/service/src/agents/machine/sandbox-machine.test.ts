@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import {
   chmod,
   mkdir,
@@ -25,13 +33,15 @@ import {
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
+import { sandboxPoolTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
-import { type CommandRun, SandboxRegistry } from "@repo/sandbox";
+import { type CommandRun, SANDBOX_IDS, SandboxRegistry } from "@repo/sandbox";
 import {
   MEMORY_CALL,
   MEMORY_PROVIDER,
@@ -40,9 +50,23 @@ import {
   memorySandbox,
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
-import { Brand, Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
-import { expect, vi } from "vitest";
+import {
+  Brand,
+  ConfigProvider,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Result,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { HostedEnvironment } from "../../environment.js";
 import {
   BLOB_STORE_FAILURE,
@@ -50,7 +74,8 @@ import {
   BlobStore,
   BlobStoreFailure,
 } from "../../storage/blob-store.js";
-import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { agentUserAsk } from "../../testing/agent-user-command.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { pastCredentialFolder, readiesCredentialFolder } from "../../testing/credential-folder.js";
 import {
@@ -622,7 +647,7 @@ it.effect("starts no runner for a launch whose readying failed", () =>
   ),
 );
 
-const BOX_DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "box-secret-fixture" } as const;
+const BOX_DEPLOYMENT = { ORIGIN: "https://app.test" } as const;
 
 const BOX_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
   ...noHostedEnvironment,
@@ -633,8 +658,6 @@ it.effect(
   "a ComputeSDK launch writes and runs nothing for GitHub, and its runner starts with git pushes sent through the service's proxy and reads asking the service for a read-only token, both under tokens naming its box",
   () =>
     Effect.gen(function* () {
-      vi.stubEnv("BETTER_AUTH_SECRET", BOX_DEPLOYMENT.SECRET);
-
       const { sandboxes, userId, agentId, session, standing, context } =
         yield* forkStanding(undefined);
 
@@ -704,7 +727,6 @@ it.effect(
         inArgs: false,
       });
     }).pipe(
-      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
       Effect.provide(
         Layer.mergeAll(
           getTestDB(),
@@ -861,6 +883,52 @@ it.effect(
 
       expect(yield* machine.checkoutPath).toBe("/workspace/acme/relay");
     }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a file under the agent's own home is read as the agent, and no copy is left", (t) =>
+  Effect.gen(function* () {
+    const folder = yield* Effect.promise(() => temporaryDirectory(t, "agent-read-"));
+    const page = join(folder, "proposal.html");
+    yield* Effect.promise(() => writeFile(page, "<h1>Proposal</h1>", { mode: 0o600 }));
+    const copies = new Set<string>();
+
+    const { sandboxes, session, context } = yield* forkStanding(undefined, {
+      run: (command) => {
+        const ask = agentUserAsk(command.ask);
+
+        if (ask === undefined) return undefined;
+        const ran = spawnSync(ask.command, [...ask.args], { encoding: "utf8" });
+        const copy = ask.args.at(-1) ?? "";
+        copies.add(copy);
+
+        if (existsSync(copy)) {
+          const file = { path: copy, contents: readFileSync(copy), mode: statSync(copy).mode };
+          sandboxes.state.files.push({ name: command.name, running: command.running, file });
+        }
+
+        return { exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr };
+      },
+    });
+
+    const machine = yield* sandboxLifecycle(context).onSession(session);
+    const whole = yield* machine.readFile(page, 1024);
+    const bounded = yield* machine.readFile(page, 3);
+    const missing = yield* machine.readFile(join(folder, "none.html"), 1024);
+
+    expect({
+      whole: Buffer.from(whole ?? []).toString(),
+      bounded: Buffer.from(bounded ?? []).toString(),
+      missing,
+      modes: sandboxes.state.files.map(({ file }) => file.mode & 0o777),
+      left: [...copies].filter((copy) => existsSync(copy)),
+    }).toEqual({
+      whole: "<h1>Proposal</h1>",
+      bounded: "<h1>",
+      missing: undefined,
+      modes: [0o644, 0o644],
+      left: [],
+    });
+  }).pipe(Effect.provide(getTestDB())),
 );
 
 it.effect(
@@ -1379,7 +1447,7 @@ const BOOTED: CommandRun = {
   stderr: "",
 };
 
-const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS) =>
+const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS, seed?: string) =>
   Effect.gen(function* () {
     const id = randomInt(100_000, 1_000_000_000);
 
@@ -1392,15 +1460,28 @@ const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS) =>
 
     const calls = { writes: 0 };
 
-    const sandboxes = memorySandbox({
-      refuse: (call) => {
-        if (call === MEMORY_CALL.WRITE) calls.writes += 1;
+    const provider = seed === undefined ? MEMORY_PROVIDER : SANDBOX_PROVIDER.INSTABOX;
 
-        return undefined;
+    const sandboxes = memorySandbox(
+      {
+        ...(seed === undefined
+          ? undefined
+          : { pauses: true, fixedLifetime: true, idOf: (label) => `m_${label}` }),
+        refuse: (call) => {
+          if (call === MEMORY_CALL.WRITE) calls.writes += 1;
+
+          return undefined;
+        },
+        run: ({ ask }) =>
+          ask.args.some((arg) => arg.endsWith("/bootstrap.sh")) ? bootstrap : undefined,
       },
-      run: ({ ask }) =>
-        ask.args.some((arg) => arg.endsWith("/bootstrap.sh")) ? bootstrap : undefined,
-    });
+      {
+        name: provider,
+        ...(seed === undefined
+          ? undefined
+          : { ids: SANDBOX_IDS.OPAQUE, pausedSavedAfter: Duration.minutes(30) }),
+      },
+    );
 
     const userId = yield* openGithubUser();
     const workspaceId = yield* openWorkspace(userId);
@@ -1409,17 +1490,23 @@ const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS) =>
     const session = `wrun_${randomUUID()}`;
 
     yield* Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({ sandboxProvider: MEMORY_PROVIDER })
-        .where(eq(agentTable.id, agentId)),
+      db.update(agentTable).set({ sandboxProvider: provider }).where(eq(agentTable.id, agentId)),
     );
 
-    const context = Context.add(
-      yield* Effect.context<DatabaseServices>(),
-      SandboxRegistry,
-      sandboxes.registry,
-    );
+    if (seed !== undefined) {
+      yield* recordWorkspaceSeed(workspaceId, {
+        provider,
+        namespace: sandboxes.service.namespace,
+        baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
+        snapshotId: seed,
+        builtAt: yield* DateTime.nowAsDate,
+      });
+    }
+
+    const context = Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, {
+      ...sandboxes.registry,
+      open: () => Effect.succeed(sandboxes.service),
+    });
 
     const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
     const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
@@ -1597,6 +1684,26 @@ it.effect(
         log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Gone\nthe repository was not copied:\nfatal: not found\n--- exit 1\n",
       });
     }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
+);
+
+it.effect("a launch from a workspace's seed refills that seed's pool", () =>
+  Effect.gen(function* () {
+    const seed = `seed_${randomUUID()}`;
+    yield* TestClock.adjust(Duration.hours(1));
+    const { opened } = yield* freshBoot(BOOTED, SETUP_SCRIPTS, seed);
+
+    const pooled = yield* Database.use((db) =>
+      db.select().from(sandboxPoolTable).where(eq(sandboxPoolTable.snapshotId, seed)),
+    );
+
+    expect(Result.isSuccess(opened)).toBe(true);
+    expect(pooled).toHaveLength(1);
+  }).pipe(
+    Effect.provide(Layer.merge(getTestDB(), NO_HOSTED)),
+    Effect.provide(
+      ConfigProvider.layer(ConfigProvider.fromUnknown({ SANDBOX_SEEDED_POOL_SIZE: "1" })),
+    ),
+  ),
 );
 
 it.effect.each([

@@ -4,3 +4,5 @@ export const POSTHOG_PROXY = {
   ASSETS_ORIGIN: "https://us-assets.i.posthog.com",
   UI_ORIGIN: "https://us.posthog.com",
 } as const;
+
+export const POSTHOG_PUBLIC_PROJECT_TOKEN = "phc_CwyGEp9JswLpso5L9SmDfjNa9Ki9bJpGZ6LxSJe8TWXH";

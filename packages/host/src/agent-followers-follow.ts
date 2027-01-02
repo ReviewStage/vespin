@@ -6,9 +6,8 @@ import {
   AGENT_FOLLOWER_FAILURE,
   type AgentFollowersAnswerView,
 } from "@repo/features/agent-followers-view";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -20,17 +19,18 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import { Data, Deferred, Effect, Schema, type Scope } from "effect";
 import { type AppAgentFollowers, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
-  confirmWrite,
   firstRead,
   followTakingRows,
   LIVE_GONE,
   restarting,
   type TxWait,
+  writeArrived,
 } from "./live-follow.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -156,9 +156,11 @@ function followFollowers(
           Effect.suspend(() => {
             const handed = wait;
 
-            if (handed !== undefined) return confirmWrite(handed, txid);
+            if (handed !== undefined) return writeArrived(handed, txid);
 
-            return Effect.flatMap(Deferred.await(handing), (next) => confirmWrite(next, txid));
+            return Effect.flatMap(Deferred.await(handing), (next) =>
+              next === undefined ? Effect.succeed(false) : writeArrived(next, txid),
+            );
           }),
       });
 
@@ -253,6 +255,7 @@ export function heldAgentFollowers(
     const following = new Map<string, string>();
 
     const slice = yield* heldSlice<typeof LIVE_READ.AGENT_FOLLOWERS, AgentFollowersKey>({
+      slice: LIVE_READ.AGENT_FOLLOWERS,
       empty: NO_KEYS_HELD,
       path: (key) => [key.workspaceId, key.agentId],
       gate: dependencies.gate,

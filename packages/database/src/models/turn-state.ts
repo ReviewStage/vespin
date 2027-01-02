@@ -1,9 +1,9 @@
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER, agentPayerSchema } from "@repo/features/agent-wire";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
-import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
   SANDBOX_PROVIDER,
+  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_UNFINISHED,
@@ -39,7 +39,6 @@ import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
-import { noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { startedTurn, unstartedTurn } from "./turn-standing.js";
 
@@ -260,11 +259,11 @@ const endOpen = SqlSchema.findAll({
     failureDetail: Schema.NullOr(Schema.String),
     usage: Schema.NullOr(TurnUsageColumnSchema),
     responseIds: Schema.Array(Schema.String),
-    files: Schema.NullOr(TurnFilesSummarySchema),
   }),
   Result: Schema.Struct({
     id: Schema.String,
     model: Schema.NullOr(Schema.String),
+    payer: Schema.NullOr(agentPayerSchema),
     fastRefused: Schema.Boolean,
   }),
   execute: (row) =>
@@ -278,7 +277,6 @@ const endOpen = SqlSchema.findAll({
           failureDetail: row.failureDetail,
           usage: row.usage,
           responseIds: [...row.responseIds],
-          files: row.files,
           payer: sql`(select ${agentTable.payer} from ${agentTable} where ${agentTable.conversationId} = coalesce((select ${conversations.parentConversationId} from ${conversations} where ${conversations.id} = ${turns.conversationId}), ${turns.conversationId}))`,
         })
         .where(
@@ -290,7 +288,12 @@ const endOpen = SqlSchema.findAll({
             row.lapsedAt === null ? undefined : lapsedAt(row.lapsedAt),
           ),
         )
-        .returning({ id: turns.id, model: turns.model, fastRefused: turns.fastRefused }),
+        .returning({
+          id: turns.id,
+          model: turns.model,
+          payer: turns.payer,
+          fastRefused: turns.fastRefused,
+        }),
     ),
 });
 
@@ -435,20 +438,18 @@ const findJoinable = SqlSchema.findOneOption({
     ),
 });
 
-const findOpen = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String }),
+const findStanding = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    statuses: Schema.Array(Schema.Literals(TURN_UNFINISHED)),
+  }),
   Result: IdSchema,
-  execute: ({ conversationId }) =>
+  execute: ({ conversationId, statuses }) =>
     Database.use((db) =>
       db
         .select({ id: turns.id })
         .from(turns)
-        .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            inArray(turns.status, [...TURN_UNFINISHED]),
-          ),
-        )
+        .where(and(eq(turns.conversationId, conversationId), inArray(turns.status, [...statuses])))
         .limit(1),
     ),
 });
@@ -547,6 +548,7 @@ const findAwaitingRunner = SqlSchema.findAll({
         .where(
           and(
             eq(turns.status, TURN_STATUS.QUEUED),
+            isNotNull(turns.userId),
             lt(turns.queuedAt, before),
             gte(turns.leaseUntil, at),
             isNull(turns.waitsUntil),
@@ -590,7 +592,6 @@ const findUntaken = SqlSchema.findAll({
             eq(messages.awaitsTurnId, turnId),
             isNull(messages.turnId),
             isNull(messages.withdrawnAt),
-            noReceiptOfLine(),
           ),
         ),
     ),
@@ -843,6 +844,7 @@ const releaseWaitedOne = SqlSchema.findOneOption({
           and(
             eq(turns.id, turnId),
             waitingTurn(),
+            isNotNull(turns.userId),
             relaunches ? undefined : isNull(turns.startedAt),
             lte(turns.waitsUntil, at),
           ),
@@ -1033,6 +1035,7 @@ const findOpenTurnDeadline = SqlSchema.findOneOption({
         .where(
           and(
             eq(turns.id, turnId),
+            isNotNull(agentTable.userId),
             inArray(turns.status, [...TURN_UNFINISHED]),
             isNotNull(turns.leaseUntil),
           ),
@@ -1299,7 +1302,6 @@ export interface TurnEnd {
   readonly failureDetail: string | null;
   readonly usage: typeof TurnUsageColumnSchema.Type | null;
   readonly responseIds: readonly string[];
-  readonly files: TurnFilesSummaryView | null;
 }
 
 export function endTurn(target: TurnTarget, end: TurnEnd): TurnStateEffect<boolean> {
@@ -1404,7 +1406,11 @@ export function progressTurns(
 }
 
 export function hasOpenTurn(conversationId: string): TurnStateEffect<boolean> {
-  return Effect.map(findOpen({ conversationId }), Option.isSome);
+  return Effect.map(findStanding({ conversationId, statuses: TURN_UNFINISHED }), Option.isSome);
+}
+
+export function hasTurnAtWork(conversationId: string): TurnStateEffect<boolean> {
+  return Effect.map(findStanding({ conversationId, statuses: TURN_OPEN }), Option.isSome);
 }
 
 export function workspaceTurnQueued(organizationId: string, at: Date): TurnStateEffect<boolean> {

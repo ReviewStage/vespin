@@ -57,8 +57,8 @@ import {
 import { askPlanTokens, type CodexTokenFailed } from "../codex-token.js";
 import type { EventSink } from "../events.js";
 import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "../json-rpc.js";
-import { installedSkillsPath, type LaunchOutcome, runsOnHost, toolEnvOf } from "../launch.js";
-import { controlLoop, ended, resolveContentBlocks } from "../launch-loop.js";
+import { installedSkillsPath, type LaunchEnd, runsOnHost, toolEnvOf } from "../launch.js";
+import { controlLoop, crashed, ended, failed, resolveContentBlocks } from "../launch-loop.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "../mcp-servers.js";
 import { codexMemoryWatch } from "../out-of-memory.js";
 import {
@@ -80,14 +80,15 @@ import {
   GATEWAY_ENV,
   type INPUT_LINE,
   INSTALLED_SKILLS,
+  type LaunchFailure,
   PERMISSION_MODE,
   type PermissionMode,
   type ResolvedContentBlock,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   type RunnerMessage,
-  type TurnFilesSummary,
 } from "../protocol.js";
 import {
   awaitProvider,
@@ -207,7 +208,7 @@ type Signal =
     }
   | { readonly kind: typeof SIGNAL.PROBED; readonly answered: boolean }
   | { readonly kind: typeof SIGNAL.EXITED; readonly stderrTail: string }
-  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: string }
+  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: LaunchFailure }
   | { readonly kind: typeof SIGNAL.GOAL_UPDATED; readonly goal: ThreadGoal }
   | { readonly kind: typeof SIGNAL.GOAL_CLEARED }
   | { readonly kind: typeof SIGNAL.GOAL_STALLED; readonly wait: number };
@@ -541,6 +542,10 @@ function steerWaits(error: JsonRpcError): boolean {
   );
 }
 
+function requestFailed({ method, failure, detail }: JsonRpcError): LaunchEnd {
+  return failed({ failure, detail: `${method}: ${detail}` });
+}
+
 function providerMismatch(error: JsonRpcError): boolean {
   return PROVIDER_MISMATCH.test(`${error.detail} ${JSON.stringify(error.data ?? null)}`);
 }
@@ -584,15 +589,6 @@ interface CodexLaunch {
   carriedOnAt: number | undefined;
   readonly heard: { count: number };
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
-  opening: string | undefined;
-  readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
-}
-
-function turnFilesOf(launch: CodexLaunch): Effect.Effect<TurnFilesSummary | undefined> {
-  const from = launch.opening;
-  launch.opening = undefined;
-
-  return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
 }
 
 function turnTierOf(launch: Pick<CodexLaunch, "auth" | "tier">): ServiceTier | null {
@@ -922,7 +918,11 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       const signedIn = yield* tokens.pipe(
         Effect.mapError(
           (failure) =>
-            new JsonRpcError({ method: METHOD.ACCOUNT_LOGIN_START, detail: failure.detail }),
+            new JsonRpcError({
+              method: METHOD.ACCOUNT_LOGIN_START,
+              failure: failure.failure,
+              detail: failure.detail,
+            }),
         ),
       );
 
@@ -980,6 +980,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
     if (Option.isNone(opened)) {
       return yield* new JsonRpcError({
         method: METHOD.THREAD_START,
+        failure: RUNNER_FAILURE.CRASHED,
         detail: "no thread in the answer",
       });
     }
@@ -1061,7 +1062,6 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   const first = merged.lines[0];
   const snapshot = launch.open || first === undefined ? undefined : yield* launch.snapshot(first);
 
-  if (!launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
   launch.open = true;
   const outgoing: Outgoing = { ...merged, snapshot };
 
@@ -1097,6 +1097,7 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   if (Option.isNone(answer)) {
     return yield* new JsonRpcError({
       method: METHOD.TURN_START,
+      failure: RUNNER_FAILURE.CRASHED,
       detail: "no turn in the answer",
     });
   }
@@ -1217,7 +1218,7 @@ function isWarm({ state }: CodexLaunch): boolean {
 }
 
 function takeLine(launch: CodexLaunch, text: string) {
-  return takeInputLine<LaunchOutcome, JsonRpcError, Scope.Scope>(text, {
+  return takeInputLine<LaunchEnd, JsonRpcError, Scope.Scope>(text, {
     firstSequence: launch.context.config.firstSequence,
     message: (line) => takeMessage(launch, line),
     stop: takeStop(launch),
@@ -1291,11 +1292,11 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
       yield* sayPlanLimits(launch);
     }
 
-    return ended(RUNNER_END.FAILED, signal.error ?? "the turn failed");
+    return crashed(signal.error ?? "the turn failed");
   }
 
   if (signal.status === "interrupted") {
-    return ended(RUNNER_END.FAILED, signal.error ?? "the turn was interrupted");
+    return crashed(signal.error ?? "the turn was interrupted");
   }
 
   const unanswered = [...launch.sent.values(), ...launch.queue.takeAll()];
@@ -1351,11 +1352,7 @@ const turnOver = Effect.fn("agent-runner/codex/turnOver")(function* (launch: Cod
 
   if (launch.context.config.warm !== true) return ended(RUNNER_END.TURN_ENDED);
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
-  const files = yield* turnFilesOf(launch);
-  yield* launch.context.sink.emit({
-    type: RUNNER_EVENT.IDLE,
-    ...(files === undefined ? undefined : { files }),
-  });
+  yield* launch.context.sink.emit({ type: RUNNER_EVENT.IDLE });
 
   return undefined;
 });
@@ -1439,12 +1436,10 @@ const askGoal = Effect.fn("agent-runner/codex/askGoal")(function* (
     (ask.kind === GOAL_ASK.SET || ask.kind === GOAL_ASK.RESUME) &&
     launch.state.kind === LAUNCH_STATE.IDLE &&
     !launch.open &&
-    launch.opening === undefined &&
+    !waited &&
     first !== undefined;
 
   const snapshot = opens ? yield* launch.snapshot(first) : undefined;
-
-  if (snapshot !== undefined) launch.opening = snapshot.commit;
 
   const answer = yield* goalAsked(launch, ask).pipe(
     Effect.catch((error) =>
@@ -1516,10 +1511,7 @@ const connectionLost = Effect.fn("agent-runner/codex/connectionLost")(function* 
       "agent-runner: the connection was lost again before the model answered",
     );
 
-    return ended(
-      RUNNER_END.FAILED,
-      connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.LOST_AGAIN),
-    );
+    return crashed(connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.LOST_AGAIN));
   }
 
   yield* Effect.logWarning(`agent-runner: lost the connection to ${launch.providerHost}`);
@@ -1546,10 +1538,7 @@ const connectionProbed = Effect.fn("agent-runner/codex/connectionProbed")(functi
   if (!answered) {
     yield* Effect.logWarning(`agent-runner: ${launch.providerHost} did not answer within the wait`);
 
-    return ended(
-      RUNNER_END.FAILED,
-      connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.GAVE_UP),
-    );
+    return crashed(connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.GAVE_UP));
   }
 
   launch.carriedOnAt = launch.heard.count;
@@ -1569,7 +1558,7 @@ function takeSignal(
   launch: CodexLaunch,
   signal: Signal,
 ): Effect.Effect<
-  LaunchOutcome | undefined,
+  LaunchEnd | undefined,
   JsonRpcError,
   ChildProcessSpawner.ChildProcessSpawner | ProviderProbe | Scope.Scope
 > {
@@ -1615,11 +1604,9 @@ function takeSignal(
     case SIGNAL.PROBED:
       return connectionProbed(launch, signal.answered);
     case SIGNAL.EXITED:
-      return Effect.succeed(
-        ended(RUNNER_END.FAILED, `app-server exited: ${signal.stderrTail.trim()}`.trim()),
-      );
+      return Effect.succeed(crashed(`app-server exited: ${signal.stderrTail.trim()}`.trim()));
     case SIGNAL.CUT_OFF:
-      return Effect.succeed(ended(RUNNER_END.FAILED, signal.why));
+      return Effect.succeed(failed(signal.why));
   }
 }
 
@@ -1712,12 +1699,9 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
   if (Result.isFailure(opened)) {
     const failure = opened.failure;
 
-    return ended(
-      RUNNER_END.FAILED,
-      Predicate.isTagged(failure, "RolloutUnread")
-        ? ROLLOUT_UNREAD
-        : `${failure.method}: ${failure.detail}`,
-    );
+    return Predicate.isTagged(failure, "RolloutUnread")
+      ? crashed(ROLLOUT_UNREAD)
+      : requestFailed(failure);
   }
 
   const { path, forked, ...server } = opened.success;
@@ -1796,8 +1780,6 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
       config.agentId === undefined
         ? Effect.succeed(undefined)
         : snapshots.take(checkoutOf(config), config.agentId, lineId),
-    opening: undefined,
-    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
   };
 
   yield* forwardLines(context.lines, signals);
@@ -1807,18 +1789,13 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     config,
     warm: () => isWarm(launch),
     take: (signal: Signal) => takeSignal(launch, signal),
-  }).pipe(
-    Effect.catch((error: JsonRpcError) =>
-      Effect.succeed(ended(RUNNER_END.FAILED, `${error.method}: ${error.detail}`)),
-    ),
-  );
+  }).pipe(Effect.catch((error: JsonRpcError) => Effect.succeed(requestFailed(error))));
 
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
   yield* Scope.close(launch.serverScope, Exit.void);
   yield* mirrored(launch);
-  const files = yield* turnFilesOf(launch);
 
-  return files === undefined ? outcome : { ...outcome, files };
+  return outcome;
 });
 
 const launchCodex = Effect.fn("agent-runner/launchCodex")(function* (

@@ -15,7 +15,7 @@ import {
 } from "@repo/features/task-move-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
   BUZZ,
@@ -28,12 +28,12 @@ import {
   useColors,
   WorkspacePickRows,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { chooseOver, useChosenWorkspace } from "../chosen-workspace.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskLive } from "../tasks/task-live.js";
@@ -51,9 +51,9 @@ const MOVE_ROUTE = "/move-task";
 export function useMoveTaskDoor(): (task: TaskSummary) => (() => void) | undefined {
   const router = useRouter();
   const handTask = useHandTask();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
 
-  const { data: me } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const me = useAppState(selectAccountId);
 
   return useCallback(
     (task) =>
@@ -75,8 +75,8 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
   const write = useWrite();
   const overview = useTaskOverview(taskId);
   const handed = useHandedTask(taskId);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+  const workspaces = useWorkspaces();
+  const photos = useAppState(selectPhotos);
   const [picked, setPicked] = useState<string | undefined>(undefined);
 
   const task = overview?.task ?? handed;

@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { mount } from "../../testing/mount.js";
-import { IconButton } from "../button/button.js";
+import { Button, IconButton } from "../button/button.js";
 import { Tooltip } from "./hint.js";
 
 afterEach(() => {
@@ -149,7 +149,7 @@ test("moving the pointer onto a tooltip pill keeps it open and sets dir=auto on 
   expect(pills()).toEqual([]);
 });
 
-test("Escape closes an open tooltip without reaching an outer dialog listener", () => {
+test("Escape closes an open tooltip marked handled for the page, and still reaches the dialog around it", () => {
   mount(
     createElement(Tooltip, {
       label: "New task",
@@ -176,6 +176,41 @@ test("Escape closes an open tooltip without reaching an outer dialog listener", 
   document.removeEventListener("keydown", onOuter);
 
   expect(escapeKey.defaultPrevented).toBe(true);
-  expect(outerEscapes).toEqual([]);
+  expect(outerEscapes).toEqual([escapeKey]);
   expect(pills()).toEqual([]);
 });
+
+test.each([false, true])(
+  "holding a button shows its hint and letting go does not press it, disabled: %s",
+  (disabled) => {
+    vi.useFakeTimers();
+    mount(
+      createElement(Tooltip, {
+        label: "Every Monday",
+        children: createElement(Button, {
+          children: "Memory digest",
+          disabled,
+          focusableWhenDisabled: true,
+          onClick: () => undefined,
+        }),
+      }),
+    );
+    const control = onlyButton();
+
+    act(() => {
+      control.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
+      );
+    });
+    act(() => vi.advanceTimersByTime(500));
+
+    expect(pills()).toHaveLength(1);
+
+    const release = new Event("touchend", { bubbles: true, cancelable: true });
+    act(() => {
+      control.dispatchEvent(release);
+    });
+
+    expect(release.defaultPrevented).toBe(true);
+  },
+);

@@ -1,12 +1,13 @@
 import { requireNativeView } from "expo";
-import type { ComponentType, ReactElement, ReactNode } from "react";
+import { type ComponentType, type ReactElement, type ReactNode, useMemo } from "react";
 import {
   type NativeSyntheticEvent,
   type StyleProp,
   useColorScheme,
   type ViewStyle,
 } from "react-native";
-import { longPressTree } from "./list-row.js";
+import { keptDrawing, useKept } from "./kept.js";
+import { longPressTree } from "./long-press-menu.js";
 import { filledGroups, type LongPressGroup, menuPressAt } from "./row-menu-model.js";
 import type { PreviewTree } from "./row-preview-model.js";
 import { useColors } from "./tokens/colors.js";
@@ -18,6 +19,7 @@ interface PressedPlace {
 interface NativeContextMenuProps {
   readonly menu: string;
   readonly corner: number;
+  readonly liftGround: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPressPlace: (event: NativeSyntheticEvent<PressedPlace>) => void;
   readonly onPressPreview: () => void;
@@ -43,6 +45,7 @@ export function ContextMenu({
   title,
   preview,
   corner = 0,
+  liftGround,
   style,
   onPress,
   children,
@@ -51,6 +54,7 @@ export function ContextMenu({
   readonly title?: string | undefined;
   readonly preview?: { readonly tree: PreviewTree; readonly onPress: () => void } | undefined;
   readonly corner?: number | undefined;
+  readonly liftGround?: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPress?: (() => void) | undefined;
   readonly children: ReactElement;
@@ -58,15 +62,22 @@ export function ContextMenu({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
 
-  const menu =
-    filledGroups(groups).length === 0 && preview === undefined
-      ? NO_MENU
-      : longPressTree(groups, title, colors, dark, preview?.tree);
+  const drawing = useKept(groups, keptDrawing);
+  const peek = preview?.tree;
+
+  const menu = useMemo(
+    () =>
+      filledGroups(drawing).length === 0 && peek === undefined
+        ? NO_MENU
+        : longPressTree(drawing, title, colors, dark, peek),
+    [drawing, title, colors, dark, peek],
+  );
 
   return (
     <NativeContextMenu
       menu={menu}
       corner={corner}
+      liftGround={liftGround}
       style={style}
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
       onPressPreview={() => preview?.onPress()}

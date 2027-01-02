@@ -29,19 +29,22 @@ import {
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
 import { formatCount } from "@repo/features/number-format";
 import { pendingThreadsOf } from "@repo/features/pending-review";
-import { chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
-import { CHAPTERS_SHOWN, chaptersShown } from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_WORDS,
   checksCountOf,
   checksSummaryOf,
   conversationCount,
+  isLivePullRequest,
+  mergeActionFor,
+  mergeSentence,
   moreRepliesWords,
   PULL_REQUEST_READ_WORDS,
   reviewersOf,
   THREAD_STATE_WORDS,
   threadLineSpan,
   threadStateWords,
+  unresolvedThreadCount,
+  unresolvedWords,
 } from "@repo/features/pull-request-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import {
@@ -49,8 +52,17 @@ import {
   FAILURE_SURFACE,
   type FailureSurface,
 } from "@repo/features/shown-failure";
+import { SURFACE_KIND, type SurfaceKind } from "@repo/features/surface-open";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import type { LiveReadHeld } from "@repo/host/react";
+import {
+  pullRequestChecksQuery,
+  pullRequestConversationQuery,
+  pullRequestPublishedQuery,
+  pullRequestQuery,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -93,7 +105,6 @@ import {
   MENU_ITEM_MARK,
   MoreButton,
   moreLabel,
-  OneLine,
   OutsideLink,
   PAGE_FRAME,
   PaneBar,
@@ -102,10 +113,7 @@ import {
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
-  SPINNER_SIZE,
   SPLIT_BUTTON_WIDTH,
-  SpinnerRegion,
-  SpinnerRing,
   STATUS_TONE,
   Stack,
   TEXT_ELEMENT,
@@ -125,11 +133,8 @@ import {
   RotateCwIcon,
   ScanSearchIcon,
   SlidersHorizontalIcon,
-  TriangleAlertIcon,
-  XIcon,
 } from "@repo/ui/icons";
 import { landedMark } from "@repo/ui/landed";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import {
   VIRTUAL_ROWS_ANCHOR,
@@ -137,10 +142,10 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
+import { Predicate } from "effect";
 import {
   type ComponentProps,
   createContext,
-  lazy,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -169,17 +174,9 @@ import {
 import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { renderedAddresses, renderingText } from "../github-rendering.js";
-import {
-  type LiveReadHeld,
-  repositoryPullRequestChecksQuery,
-  repositoryPullRequestConversationQuery,
-  repositoryPullRequestPublishedQuery,
-  repositoryPullRequestQuery,
-  useLiveRead,
-} from "../live-reads.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
-import { SHELL_ROOM } from "../shell-room.js";
 import {
   placedSubject,
   SHORTCUT_PLACE,
@@ -188,9 +185,11 @@ import {
   shortcutSubject,
   useShortcutTarget,
 } from "../shortcut-target.js";
-import { ShellRoomContext, usePhoneRoom } from "../stage-room.js";
+import { usePhoneRoom } from "../stage-room.js";
+import { FIRST_DRAW, type FirstDraw } from "../surface-open-span.js";
 import { Time } from "../time.js";
 import { useToast } from "../toast.js";
+import { firstDrawOf, useSurfaceOpenSpan } from "../use-surface-open-span.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   AgentChangesTab,
@@ -209,7 +208,6 @@ import {
   type AnnotationReply,
 } from "./annotation-card.js";
 import { threadPreview } from "./changes-model.js";
-import { type ChaptersRead, useChaptersRead } from "./chapters-read.js";
 import { CommentTools } from "./comment-menu.js";
 import {
   type ConversationFiltersControl,
@@ -218,7 +216,6 @@ import {
   filteredConversation,
   useConversationFilters,
 } from "./conversation-filters.js";
-import { DiffListTopRoomContext } from "./diff-list.js";
 import { EditedMark } from "./edit-history.js";
 import { PierreDiff, useDiffLook } from "./file-diff.js";
 import type { TreeShown } from "./file-view.js";
@@ -237,6 +234,7 @@ import {
   usePendingComment,
   usePendingThread,
 } from "./pending-comments.js";
+import { PhoneChangedFiles } from "./phone-changed-files.js";
 import { ANCHOR_KIND, anchorIn } from "./pull-request-anchors.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
 import { CheckLead, CheckList, CheckRow } from "./pull-request-check-rows.js";
@@ -269,6 +267,7 @@ import {
   type PullRequestSource,
   PullRequestSourceProvider,
   usePullRequestSourceOf,
+  writeScopeOf,
 } from "./pull-request-source.js";
 import { PullRequestStack } from "./pull-request-stack.js";
 import { useTaskTicks } from "./pull-request-task-ticks.js";
@@ -290,7 +289,11 @@ import {
   WritePlaceProvider,
 } from "./pull-request-writes.js";
 import { repeatKeys } from "./repeat-keys.js";
-import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
+import {
+  PULL_REQUEST_VIEW,
+  PULL_REQUEST_VIEW_WORDS,
+  type PullRequestView,
+} from "./task-tab-model.js";
 import {
   THREAD_REVEAL_WORDS,
   type ThreadLanding,
@@ -305,18 +308,6 @@ import { type ConversationOlder, useConversationOlder } from "./use-conversation
 import { usePlaceStanding } from "./use-link-standing.js";
 import { linkPressOf, type OpenHere, OpenHereFirst, useOpenLink } from "./use-open-link.js";
 
-let chaptersTabLanded = false;
-
-const CHAPTERS_TAB = lazy(() =>
-  import("./agent-chapters-tab.js").then((loaded) => {
-    chaptersTabLanded = true;
-
-    return { default: loaded.AgentChaptersTab };
-  }),
-);
-
-const chaptersTabLoaded = (): boolean => chaptersTabLanded;
-
 const VIEW_CLASS =
   "pull-request-view [--ui-scroll-band:var(--pull-request-band)] [&[hidden]]:hidden";
 
@@ -325,7 +316,6 @@ const PULL_REQUEST_WORDS = {
   READING_CHECKS: PULL_REQUEST_READ_WORDS.READING_CHECKS,
   READING_DESCRIPTION: "Loading description",
   READING_CONVERSATION: PULL_REQUEST_READ_WORDS.READING_CONVERSATION,
-  READING_CHAPTERS: "Loading chapters",
   FAILED: PULL_REQUEST_READ_WORDS.FAILED,
   CHECKS_FAILED: PULL_REQUEST_READ_WORDS.CHECKS_FAILED,
   CONVERSATION_FAILED: PULL_REQUEST_READ_WORDS.CONVERSATION_FAILED,
@@ -342,6 +332,7 @@ const PULL_REQUEST_WORDS = {
   HIDE_BOTS: "Hide bots",
   HIDE_RESOLVED: "Hide resolved",
   VIEW_OPTIONS: "View options",
+  PAGES: "Checks and files",
   FILTERED: "Filtered",
   earlier: PULL_REQUEST_READ_WORDS.earlierCount,
   moreReplies: moreRepliesWords,
@@ -387,6 +378,7 @@ interface PartRead<A> {
     | { readonly failure: AgentCallFailure }
     | undefined;
   readonly out: boolean;
+  readonly first: FirstDraw | undefined;
   readonly ask: () => Promise<void>;
 }
 
@@ -394,7 +386,24 @@ function partRead<Answer>({ held, retry, retrying }: LiveReadHeld<Answer>) {
   const answer =
     heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, out: retrying || held.standing === HELD_STANDING.NEVER, ask: retry };
+  return {
+    answer,
+    out: retrying || held.standing === HELD_STANDING.NEVER,
+    first: firstDrawOf(held.standing),
+    ask: retry,
+  };
+}
+
+function useLastAnswered<Answer>(read: PartRead<Answer>): PartRead<Answer> {
+  const [last, setLast] = useState(read.answer);
+
+  if (read.answer === undefined) {
+    return { ...read, answer: last, first: last === undefined ? undefined : FIRST_DRAW.KEPT };
+  }
+
+  if (read.answer !== last) setLast(read.answer);
+
+  return read;
 }
 
 function partOf<A>(read: PartRead<A>): Part<A> {
@@ -1416,6 +1425,7 @@ function PullRequestHead({
     readonly refreshing: boolean;
   };
 }): React.JSX.Element {
+  const phone = usePhoneRoom();
   const { pullRequest: part, conversation } = parts;
 
   if (part.kind === PART.FAILED || part.kind === PART.NONE) {
@@ -1448,15 +1458,19 @@ function PullRequestHead({
   if (facts === undefined) return <HeadSkeleton />;
   const { author, opened, merged } = facts;
 
+  const branches = (
+    <span className="pull-request-branch-row flex min-w-0 max-w-full flex-wrap items-center gap-control-gap">
+      <PullRequestBranches base={facts.base} head={facts.head} headOwner={facts.headOwner} />
+      {pullRequest === undefined ? null : (
+        <PullRequestStack stack={pullRequest.stack ?? []} number={pullRequest.number} />
+      )}
+      {lines === undefined ? null : <HeaderLines lines={lines} />}
+    </span>
+  );
+
   return (
     <PeopleLine>
-      <span className="pull-request-branch-row flex min-w-0 max-w-full flex-wrap items-center gap-control-gap">
-        <PullRequestBranches base={facts.base} head={facts.head} headOwner={facts.headOwner} />
-        {pullRequest === undefined ? null : (
-          <PullRequestStack stack={pullRequest.stack ?? []} number={pullRequest.number} />
-        )}
-        {lines === undefined ? null : <HeaderLines lines={lines} />}
-      </span>
+      {phone ? null : branches}
       {author === undefined && opened === undefined && merged === undefined ? null : (
         <OpenedLine
           person={author}
@@ -1480,6 +1494,7 @@ function PullRequestHead({
           {pullRequest === undefined ? null : <LabelPicker writes={writes} {...editing} />}
         </span>
       )}
+      {phone ? branches : null}
     </PeopleLine>
   );
 }
@@ -1981,85 +1996,13 @@ function HeaderTitle({
   );
 }
 
-const CHAPTERS_TAB_WORDS = {
-  GENERATING: "generating",
-  FAILED: "failed",
-  STALE: "out of date",
-  VIEWED: "viewed",
-} as const;
+const VIEWED_WORD = "viewed";
 
 function viewedCount(viewed: number, total: number): readonly CountPart[] {
   return [
     { text: `${formatCount(viewed)}/${formatCount(total)}` },
-    { text: CHAPTERS_TAB_WORDS.VIEWED, folds: true },
+    { text: VIEWED_WORD, folds: true },
   ];
-}
-
-const CHAPTERS_TAB_GLYPHS = {
-  GENERATING: <SpinnerRing size={SPINNER_SIZE.SMALL} />,
-  FAILED: <XIcon />,
-  STALE: <TriangleAlertIcon aria-hidden="true" />,
-} as const;
-
-function chaptersTabCount(
-  chapters: ChaptersRead,
-  changes: ChangesReads,
-): readonly CountPart[] | undefined {
-  const files = changes.pullRequest ?? undefined;
-  const filesHead = files === undefined ? chapters.head : files.headSha;
-
-  const state = chaptersShown(chapters.answer, chapters.generating, {
-    pullRequest: chapters.head,
-    files: filesHead,
-  });
-
-  if (state.kind === CHAPTERS_SHOWN.GENERATING) {
-    return [
-      {
-        text: "",
-        glyph: CHAPTERS_TAB_GLYPHS.GENERATING,
-        glyphLabel: CHAPTERS_TAB_WORDS.GENERATING,
-      },
-    ];
-  }
-
-  if (state.kind === CHAPTERS_SHOWN.GENERATION_FAILED) {
-    return [
-      {
-        text: "",
-        tone: STATUS_TONE.DANGER,
-        glyph: CHAPTERS_TAB_GLYPHS.FAILED,
-        glyphLabel: CHAPTERS_TAB_WORDS.FAILED,
-      },
-    ];
-  }
-
-  if (state.kind !== CHAPTERS_SHOWN.READY) return undefined;
-  const total = state.chapters.length;
-
-  if (state.stale && (files !== undefined || chapters.head !== undefined)) {
-    return [
-      {
-        text: formatCount(total),
-        tone: STATUS_TONE.ATTENTION,
-        glyph: CHAPTERS_TAB_GLYPHS.STALE,
-        glyphLabel: CHAPTERS_TAB_WORDS.STALE,
-      },
-    ];
-  }
-
-  const marks = changes.viewedFiles.marks;
-
-  const viewed =
-    files === undefined || marks === undefined
-      ? 0
-      : state.chapters.filter((chapter) =>
-          chapterViewed(chapterPaths(chapter, files.files), marks.viewed),
-        ).length;
-
-  if (viewed === 0) return [{ text: formatCount(total) }];
-
-  return viewedCount(viewed, total);
 }
 
 interface LinesShown {
@@ -2146,7 +2089,6 @@ function tabsOf(
   published: AgentPullRequest | undefined,
   held: HeaderPullRequest | undefined,
   changes: ChangesReads,
-  chapters: ChaptersRead,
 ): readonly ChoiceItem<PullRequestView>[] {
   const conversation = landed(parts.conversation);
   const checks = landed(parts.checks);
@@ -2155,13 +2097,13 @@ function tabsOf(
     {
       value: PULL_REQUEST_VIEW.CONVERSATION,
       icon: <MessagesSquareIcon />,
-      label: "Conversation",
+      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.CONVERSATION],
       count: conversation === undefined ? undefined : formatCount(conversationCount(conversation)),
     },
     {
       value: PULL_REQUEST_VIEW.CHECKS,
       icon: <GLYPH.CHECKS />,
-      label: "Checks",
+      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.CHECKS],
       count:
         held === undefined
           ? undefined
@@ -2171,18 +2113,65 @@ function tabsOf(
             ),
     },
     {
-      value: PULL_REQUEST_VIEW.CHAPTERS,
-      icon: <GLYPH.PULL_REQUEST_CHAPTERS />,
-      label: "Chapters",
-      count: chaptersTabCount(chapters, changes),
-    },
-    {
       value: PULL_REQUEST_VIEW.FILES,
       icon: <GLYPH.PULL_REQUEST_CHANGES />,
-      label: "Files changed",
+      label: PULL_REQUEST_VIEW_WORDS[PULL_REQUEST_VIEW.FILES],
       count: filesTabCount(published, changes),
     },
   ];
+}
+
+function pushes({ value }: ChoiceItem<PullRequestView>): boolean {
+  return value !== PULL_REQUEST_VIEW.CONVERSATION;
+}
+
+function PushRows({
+  items,
+  onView,
+}: {
+  items: readonly ChoiceItem<PullRequestView>[];
+  onView: (view: PullRequestView) => void;
+}): React.JSX.Element {
+  return (
+    <section className="pull-request-section" aria-label={PULL_REQUEST_WORDS.PAGES}>
+      <List label={PULL_REQUEST_WORDS.PAGES} variant={LIST_VARIANT.CARD}>
+        {items.map(({ value, icon, label, count }) => (
+          <ListRow
+            key={value}
+            leading={icon}
+            title={label}
+            meta={
+              count === undefined ? undefined : Predicate.isString(count) ? (
+                count
+              ) : (
+                <CountParts parts={count} />
+              )
+            }
+            chevron
+            onPress={() => onView(value)}
+          />
+        ))}
+      </List>
+    </section>
+  );
+}
+
+function MergeSentence({
+  pullRequest,
+  conversation,
+}: {
+  pullRequest: AgentOverviewPullRequest;
+  conversation: AgentOverviewConversation | undefined;
+}): React.JSX.Element | null {
+  if (!isLivePullRequest(pullRequest)) return null;
+  const unresolved = conversation === undefined ? 0 : unresolvedThreadCount(conversation);
+
+  return (
+    <p className="pull-request-merge-sentence mx-0 mt-control-gap mb-0 text-caption text-muted-foreground">
+      {mergeSentence(pullRequest, mergeActionFor(pullRequest), { queueShown: true })}
+      {unresolved === 0 ? null : ` · ${unresolvedWords(unresolved)}`}
+    </p>
+  );
 }
 
 function ConversationViewOptions({
@@ -2251,7 +2240,11 @@ function ConversationView({
   landing,
   shown: viewShown,
   origin,
+  header,
+  rows,
 }: {
+  header: ReactNode;
+  rows: ReactNode;
   origin: {
     readonly pullRequest: RepositoryPullRequestParams;
     readonly openerId: string | undefined;
@@ -2322,6 +2315,7 @@ function ConversationView({
       tabIndex={0}
       gutter={SCROLL_GUTTER.STABLE}
     >
+      {header}
       <div className="pull-request-page px-pull-request-page pt-section-gap text-body text-foreground wrap-anywhere [--pull-request-page-measure:var(--ui-page-measure)]">
         <PullRequestOrigin
           pullRequest={origin.pullRequest}
@@ -2340,6 +2334,7 @@ function ConversationView({
             onOpenChange: (descriptionOpen) => change({ descriptionOpen }),
           }}
         />
+        {rows}
         <ThreadLandingProvider value={landing}>
           <ConversationPart
             parts={parts}
@@ -2561,6 +2556,16 @@ function useConversationAnchors(input: {
   return { open, landing, kept };
 }
 
+const NO_SURFACES: readonly SurfaceKind[] = [];
+
+const PULL_REQUEST_SURFACES = [SURFACE_KIND.PULL_REQUEST] as const;
+
+const PULL_REQUEST_VIEW_SURFACES = {
+  [PULL_REQUEST_VIEW.CONVERSATION]: PULL_REQUEST_SURFACES,
+  [PULL_REQUEST_VIEW.CHECKS]: PULL_REQUEST_SURFACES,
+  [PULL_REQUEST_VIEW.FILES]: [SURFACE_KIND.CHANGES],
+} as const satisfies Record<PullRequestView, readonly SurfaceKind[]>;
+
 export function PullRequestTab({
   control,
   pullRequest,
@@ -2584,7 +2589,12 @@ export function PullRequestTab({
   return (
     <PullRequestSourceProvider value={source}>
       <WritePlaceProvider value={source.place}>
-        <PullRequestTabBody {...props} source={source} openerId={opened?.[0]} />
+        <PullRequestTabBody
+          key={`${pullRequest.workspaceId}/${pullRequest.repository.toLowerCase()}#${pullRequest.number}`}
+          {...props}
+          source={source}
+          openerId={opened?.[0]}
+        />
       </WritePlaceProvider>
     </PullRequestSourceProvider>
   );
@@ -2598,162 +2608,68 @@ interface PullRequestTabProps {
   repository: string | null;
   tree: TreeShown;
   view: PullRequestView;
-  onView: (view: PullRequestView) => void;
+  file?: string | undefined;
+  onView: (view: PullRequestView, file?: string) => void;
   onActions?: HandTabActions | undefined;
 }
 
-const VIEW_SCROLLER =
-  ".ui-detail-page-body, .ui-detail-page-main, .pull-request-view > .ui-scroll-area, .diff-list > .ui-scroll-area";
-
-function viewScroller(box: Element, root: Element): boolean {
-  const view = box.closest(".pull-request-view");
-
-  return (
-    box.matches(VIEW_SCROLLER) &&
-    box.parentElement?.closest(VIEW_SCROLLER) === null &&
-    root.contains(box) &&
-    view instanceof HTMLElement &&
-    !view.hidden
-  );
-}
-
-function shownScroller(root: Element): Element | undefined {
-  return [...root.querySelectorAll(VIEW_SCROLLER)].find((box) => viewScroller(box, root));
-}
-
-function leadsView(box: Element): boolean {
-  const view = box.closest(".pull-request-view");
-
-  if (view === null) return false;
-  const inset = Number.parseFloat(getComputedStyle(view).paddingTop) || 0;
-
-  return box.getBoundingClientRect().top - view.getBoundingClientRect().top - inset < 1;
-}
-
-function glideOf(box: Element): ScrollBehavior {
-  return getComputedStyle(box).getPropertyValue("--ui-scroll-glide").trim() === "auto"
-    ? "instant"
-    : "smooth";
-}
-
-const FOLD_PROPERTY = {
-  ROOM: "--pull-request-fold-room",
-  SLID: "--pull-request-fold",
-  TITLE: "--pull-request-fold-title",
-} as const;
-
-interface FoldExtent {
-  readonly room: number;
-  readonly lead: boolean;
-}
-
-const NO_FOLD: FoldExtent = { room: 0, lead: false };
-
-interface HeaderFold {
-  readonly extent: FoldExtent;
-  readonly root: React.RefObject<HTMLElement | null>;
-  readonly header: React.RefObject<HTMLElement | null>;
-  readonly compact: React.RefObject<HTMLDivElement | null>;
-  readonly onScrollCapture: (event: React.UIEvent<HTMLElement>) => void;
-  readonly onScrollEndCapture: (event: React.UIEvent<HTMLElement>) => void;
-}
-
-function useHeaderFold(phone: boolean): HeaderFold {
-  const [extent, setExtent] = useState<FoldExtent>(NO_FOLD);
-  const root = useRef<HTMLElement>(null);
-  const header = useRef<HTMLElement>(null);
-  const compact = useRef<HTMLDivElement>(null);
-  const measured = useRef<Element | undefined>(undefined);
-  const room = useRef(0);
-
-  const follow = (top: number) => {
-    const whole = room.current;
-    const slid = Math.min(Math.max(top, 0), whole);
-    const line = compact.current?.offsetHeight ?? 0;
-    const title = line === 0 ? 1 : Math.min(Math.max((slid - (whole - line)) / line, 0), 1);
-    root.current?.style.setProperty(FOLD_PROPERTY.SLID, `${slid}px`);
-    root.current?.style.setProperty(FOLD_PROPERTY.TITLE, String(title));
-    header.current?.toggleAttribute("data-folded", whole > 0 && slid >= whole);
-  };
-
-  const measure = () => {
-    const tab = root.current;
-    const head = header.current;
-    const line = compact.current;
-
-    if (!phone || tab === null || head === null || line === null) return;
-    const box = shownScroller(tab);
-    const whole = Math.max(0, head.offsetHeight - line.offsetHeight);
-    const lead = box !== undefined && leadsView(box);
-    measured.current = box;
-    room.current = whole;
-    tab.style.setProperty(FOLD_PROPERTY.ROOM, `${whole}px`);
-    setExtent((held) => (held.room === whole && held.lead === lead ? held : { room: whole, lead }));
-    follow(box?.scrollTop ?? 0);
-  };
-
-  const measureNow = useRef(measure);
-  measureNow.current = measure;
-  useLayoutEffect(() => measureNow.current());
-  useEffect(() => {
-    const tab = root.current;
-    const head = header.current;
-
-    if (!phone || tab === null || head === null) return undefined;
-    const sizes = new ResizeObserver(() => measureNow.current());
-    sizes.observe(tab);
-    sizes.observe(head);
-
-    return () => sizes.disconnect();
-  }, [phone]);
-
-  return {
-    extent,
-    root,
-    header,
-    compact,
-    onScrollCapture: (event) => {
-      const box = event.target;
-
-      if (!phone || !(box instanceof Element) || !viewScroller(box, event.currentTarget)) return;
-
-      if (box === measured.current) follow(box.scrollTop);
-      else measure();
-    },
-    onScrollEndCapture: (event) => {
-      const box = event.target;
-
-      if (!phone || !(box instanceof Element) || box !== measured.current) return;
-      const top = box.scrollTop;
-      const whole = room.current;
-      const end = box.scrollHeight - box.clientHeight;
-
-      if (top <= 0 || top >= whole || top >= end - 1) return;
-      box.scrollTo({ top: top < whole / 2 ? 0 : whole, behavior: glideOf(box) });
-    },
-  };
-}
-
-function CompactTitle({
-  title,
-  ref,
+function usePullRequestOpenSpan({
+  view,
+  shown,
+  subject,
+  parts,
+  reads,
+  changes,
+  kept: keptEntries,
 }: {
-  title: Pick<AgentPullRequest, "title" | "number"> | undefined;
-  ref: React.Ref<HTMLDivElement>;
-}): React.JSX.Element {
-  const number = title === undefined ? "" : pullRequestNumberLabel(title);
+  view: PullRequestView;
+  shown: boolean;
+  subject: string;
+  parts: Pick<OverviewParts, "pullRequest" | "checks" | "conversation">;
+  reads: Record<"pullRequest" | "checks" | "conversation", Pick<PartRead<unknown>, "first">>;
+  changes: ChangesReads;
+  kept: ReadonlySet<string>;
+}): void {
+  const { filters } = useConversationFilters();
+  const onFiles = view === PULL_REQUEST_VIEW.FILES;
+  const onChecks = view === PULL_REQUEST_VIEW.CHECKS;
+  const checks = landed(parts.checks);
+  const conversation = landed(parts.conversation);
 
-  return (
-    <div ref={ref} className="pull-request-compact px-column-inset" aria-hidden="true">
-      <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.DIALOG}>
-        {title === undefined ? null : (
-          <OneLine words={`${title.title} ${number}`} hint={(line) => line}>
-            {title.title} <span className="pull-request-number">{number}</span>
-          </OneLine>
-        )}
-      </Text>
-    </div>
-  );
+  const drawn = onChecks
+    ? checks !== undefined
+    : landed(parts.pullRequest) !== undefined && conversation !== undefined;
+
+  const kept = onChecks
+    ? reads.checks.first !== FIRST_DRAW.LIVE
+    : [reads.pullRequest, reads.conversation].some(({ first }) => first !== FIRST_DRAW.LIVE);
+
+  const failed = onChecks
+    ? unread(parts.checks)
+    : unread(parts.pullRequest) || unread(parts.conversation);
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.PULL_REQUEST,
+    subject: `${subject} ${view}`,
+    shown: shown && !onFiles,
+    first: drawn ? (kept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE) : undefined,
+    failed,
+    rows: onChecks
+      ? (checks?.checks.length ?? 0)
+      : filteredConversation(conversation?.conversation ?? [], filters, keptEntries).length,
+  });
+
+  const { answer } = changes;
+  const changesFailed = answer !== undefined && "failure" in answer;
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.CHANGES,
+    subject,
+    shown: shown && onFiles,
+    first: answer === undefined || changesFailed ? undefined : changes.first,
+    failed: changesFailed,
+    rows: changes.pullRequest?.files.length ?? 0,
+  });
 }
 
 function PullRequestTabBody({
@@ -2762,6 +2678,7 @@ function PullRequestTabBody({
   repository: taskRepository,
   tree,
   view,
+  file,
   onView,
   onActions,
   openerId,
@@ -2770,11 +2687,6 @@ function PullRequestTabBody({
   openerId: string | undefined;
 }): React.JSX.Element {
   const id = useId();
-
-  const tabsFold =
-    useContext(ShellRoomContext) === SHELL_ROOM.NARROW
-      ? CHOICE_BAR_FOLD.OWN
-      : CHOICE_BAR_FOLD.CHOSEN_LAST;
 
   const ids = (each: PullRequestView) => ({
     tab: `${id}-${each}-tab`,
@@ -2795,13 +2707,17 @@ function PullRequestTabBody({
 
   const asked = shown ? pullRequest : undefined;
 
-  const pullRequestRead = partRead(useLiveRead(repositoryPullRequestQuery(asked)));
+  const pullRequestRead = useLastAnswered(partRead(useTransportLiveRead(pullRequestQuery(asked))));
 
-  const conversationRead = partRead(useLiveRead(repositoryPullRequestConversationQuery(asked)));
+  const conversationRead = useLastAnswered(
+    partRead(useTransportLiveRead(pullRequestConversationQuery(asked))),
+  );
 
-  const checksRead = partRead(useLiveRead(repositoryPullRequestChecksQuery(asked)));
+  const checksRead = useLastAnswered(partRead(useTransportLiveRead(pullRequestChecksQuery(asked))));
 
-  const publishedRead = partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked)));
+  const publishedRead = useLastAnswered(
+    partRead(useTransportLiveRead(pullRequestPublishedQuery(asked))),
+  );
 
   const ask = {
     pullRequest: pullRequestRead.ask,
@@ -2893,10 +2809,7 @@ function PullRequestTabBody({
         ].filter((group) => group.length > 0),
   );
 
-  const changes = useChangesReads(
-    source,
-    shown && !none && (view === PULL_REQUEST_VIEW.FILES || view === PULL_REQUEST_VIEW.CHAPTERS),
-  );
+  const changes = useChangesReads(source, shown && !none && view === PULL_REQUEST_VIEW.FILES);
 
   refreshAllNow.current = () => {
     refresh();
@@ -2904,22 +2817,9 @@ function PullRequestTabBody({
     if (askedYet(changes)) changes.ask();
   };
 
-  const [chaptersSeen, setChaptersSeen] = useState(false);
-
-  if (!chaptersSeen && view === PULL_REQUEST_VIEW.CHAPTERS) setChaptersSeen(true);
   const overview = landed(parts.pullRequest);
 
-  const chapters = useChaptersRead(
-    source,
-    shown && overview !== undefined,
-    overview === undefined
-      ? undefined
-      : { number: overview.number, head: overview.merging?.headSha },
-    () => refreshAllNow.current(),
-  );
-
   const title = overview ?? published;
-  const reviewable = held !== undefined;
   const now = useMinute();
   const written = refresh;
   const writes = usePullRequestWrites(written);
@@ -2972,23 +2872,123 @@ function PullRequestTabBody({
     [threadJumps.kept, anchors.kept].filter((each): each is string => each !== undefined),
   );
 
-  const fold = useHeaderFold(phone);
+  usePullRequestOpenSpan({
+    view,
+    shown,
+    subject: writeScopeOf(pullRequest),
+    parts,
+    reads: { pullRequest: pullRequestRead, checks: checksRead, conversation: conversationRead },
+    changes,
+    kept,
+  });
+
   const claimHeadRoom = useContext(PanelHeadRoomContext);
   const headRoom = phone ? undefined : claimHeadRoom;
-  const listRoom = phone && fold.extent.lead ? fold.extent.room : 0;
+
+  const panelProps = (each: PullRequestView) =>
+    phone
+      ? {}
+      : {
+          role: "tabpanel" as const,
+          id: ids(each).panel,
+          "aria-labelledby": ids(each).tab,
+        };
+
+  const tabs = tabsOf(parts, published, held, changes);
+
+  const reviewPress =
+    held === undefined ? null : (
+      <PullRequestReview
+        writes={review}
+        pending={pendingReview}
+        pendingItems={drafts?.map((draft) => ({
+          key: draft.id,
+          comment: <PendingDraft draft={draft} now={now} picture={picture} />,
+        }))}
+      />
+    );
+
+  const mergeControl =
+    overview === undefined ? null : (
+      <MergeControl
+        pullRequest={overview}
+        repository={repository}
+        shown={shown}
+        writes={writes}
+        width={phone ? SPLIT_BUTTON_WIDTH.FULL : SPLIT_BUTTON_WIDTH.HUG}
+      />
+    );
+
+  const header = (
+    <header className="pull-request-header relative z-1 flex-none px-column-inset py-row-inset">
+      <div className="pull-request-title-row" data-docked={headRoom === undefined ? undefined : ""}>
+        {headRoom === undefined ? (
+          <HeaderTitle title={title} writes={writes} />
+        ) : (
+          <div className="pull-request-title-line">
+            <HeaderTitle title={title} writes={writes} />
+            <div ref={headRoom} className="pull-request-head-room" />
+          </div>
+        )}
+        {held === undefined ? null : (
+          <div className="pull-request-state">
+            <PullRequestStateMenu
+              pullRequest={held}
+              queued={headerQueuedOf(overview, published, held.number)}
+              shown={shown}
+              writes={writes}
+            />
+          </div>
+        )}
+        <div className="pull-request-title-actions">
+          {phone ? (
+            reviewPress
+          ) : (
+            <>
+              {overview === undefined ? null : <MergeStatus pullRequest={overview} />}
+              {held === undefined ? null : <OpenOnGitHubButton url={held.url} />}
+              <PreviewControl checks={landed(parts.checks)} shown={shown} />
+              {mergeControl}
+            </>
+          )}
+        </div>
+      </div>
+      <PullRequestHead
+        parts={parts}
+        standing={standing}
+        now={now}
+        writes={writes}
+        editing={{ options, picks, refreshing: pullRequestRead.out }}
+        lines={linesOf(published, changes)}
+      />
+      {phone && overview !== undefined ? (
+        <>
+          <MergeSentence pullRequest={overview} conversation={conversation} />
+          <div className="pull-request-merge-row">{mergeControl}</div>
+        </>
+      ) : null}
+    </header>
+  );
+
+  const filesTab = {
+    source,
+    shown: shown && !none && view === PULL_REQUEST_VIEW.FILES,
+    tree,
+    threads: changesThreads,
+    lineComments: { pending: pendingReview, onWritten: written },
+    reads: changes,
+    reveal: threadJumps.filesReveal,
+    fileCount: published?.changedFiles,
+  };
+
+  const viewSurfaces = (each: PullRequestView) =>
+    each === view ? PULL_REQUEST_VIEW_SURFACES[each] : NO_SURFACES;
 
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
       <ThreadJumpContext value={threadJumps.jumps}>
         <AnchorsContext value={anchors.open}>
-          <Fill
-            ref={fold.root}
-            className="file-view pull-request-tab"
-            data-header-fold={phone ? "" : undefined}
-            data-fold-lead={phone && fold.extent.lead ? "" : undefined}
-            onScrollCapture={fold.onScrollCapture}
-            onScrollEndCapture={fold.onScrollEndCapture}
-          >
+          <Fill className="file-view pull-request-tab">
             <PullRequestWriteNote writes={writes} />
             {unreachable !== undefined ? (
               <PullRequestUnreachable
@@ -3004,122 +3004,53 @@ function PullRequestTabBody({
               </EmptyState>
             ) : (
               <>
-                <header
-                  ref={fold.header}
-                  className="pull-request-header relative z-1 flex-none px-column-inset py-row-inset"
-                >
-                  <div
-                    className="pull-request-title-row"
-                    data-docked={headRoom === undefined ? undefined : ""}
-                  >
-                    {headRoom === undefined ? (
-                      <HeaderTitle title={title} writes={writes} />
-                    ) : (
-                      <div className="pull-request-title-line">
-                        <HeaderTitle title={title} writes={writes} />
-                        <div ref={headRoom} className="pull-request-head-room" />
-                      </div>
-                    )}
-                    {held === undefined ? null : (
-                      <div className="pull-request-state">
-                        <PullRequestStateMenu
-                          pullRequest={held}
-                          queued={headerQueuedOf(overview, published, held.number)}
-                          shown={shown}
-                          writes={writes}
+                {phone ? null : (
+                  <>
+                    {header}
+                    <PaneBar
+                      middle={
+                        <ChoiceBar<PullRequestView>
+                          label="Pull request"
+                          items={tabs}
+                          value={view}
+                          onChange={onView}
+                          look={CHOICE_BAR_LOOK.UNDERLINE}
+                          fold={CHOICE_BAR_FOLD.CHOSEN_LAST}
+                          panels={ids}
                         />
-                      </div>
-                    )}
-                    <div className="pull-request-title-actions">
-                      {overview === undefined ? null : <MergeStatus pullRequest={overview} />}
-                      {held === undefined ? null : <OpenOnGitHubButton url={held.url} />}
-                      {phone ? null : (
-                        <PreviewControl checks={landed(parts.checks)} shown={shown} />
-                      )}
-                      {phone || overview === undefined ? null : (
-                        <MergeControl
-                          pullRequest={overview}
-                          repository={repository}
-                          shown={shown}
-                          writes={writes}
-                        />
-                      )}
-                    </div>
-                  </div>
-                  {phone && overview !== undefined ? (
-                    <div className="pull-request-merge-row">
-                      <MergeControl
-                        pullRequest={overview}
-                        repository={repository}
-                        shown={shown}
-                        writes={writes}
-                        width={SPLIT_BUTTON_WIDTH.FULL}
-                      />
-                    </div>
-                  ) : null}
-                  <PullRequestHead
-                    parts={parts}
-                    standing={standing}
-                    now={now}
-                    writes={writes}
-                    editing={{ options, picks, refreshing: pullRequestRead.out }}
-                    lines={linesOf(published, changes)}
-                  />
-                  {phone ? <CompactTitle ref={fold.compact} title={title} /> : null}
-                </header>
-                <PaneBar
-                  middle={
-                    <ChoiceBar<PullRequestView>
-                      label="Pull request"
-                      items={tabsOf(parts, published, held, changes, chapters)}
-                      value={view}
-                      onChange={onView}
-                      look={CHOICE_BAR_LOOK.UNDERLINE}
-                      fold={tabsFold}
-                      panels={ids}
+                      }
+                      menu={
+                        view !== PULL_REQUEST_VIEW.FILES || viewActions.held?.view !== view
+                          ? undefined
+                          : handedBarMenu(FILES_MENU_THING, viewActions.held.actions)
+                      }
+                      actions={reviewPress}
                     />
-                  }
-                  menu={
-                    phone || view !== PULL_REQUEST_VIEW.FILES || viewActions.held?.view !== view
-                      ? undefined
-                      : handedBarMenu(FILES_MENU_THING, viewActions.held.actions)
-                  }
-                  actions={
-                    reviewable ? (
-                      <PullRequestReview
-                        writes={review}
-                        pending={pendingReview}
-                        pendingItems={drafts?.map((draft) => ({
-                          key: draft.id,
-                          comment: <PendingDraft draft={draft} now={now} picture={picture} />,
-                        }))}
-                      />
-                    ) : null
-                  }
-                />
+                  </>
+                )}
                 <Fill
                   className={VIEW_CLASS}
-                  role="tabpanel"
-                  id={ids(PULL_REQUEST_VIEW.CONVERSATION).panel}
-                  aria-labelledby={ids(PULL_REQUEST_VIEW.CONVERSATION).tab}
+                  {...panelProps(PULL_REQUEST_VIEW.CONVERSATION)}
                   hidden={view !== PULL_REQUEST_VIEW.CONVERSATION}
                 >
-                  <ConversationView
-                    pictures={pictures}
-                    parts={parts}
-                    url={title?.url}
-                    comment={comment}
-                    kept={kept}
-                    landing={threadJumps.conversationLanding ?? anchors.landing}
-                    shown={view === PULL_REQUEST_VIEW.CONVERSATION}
-                    origin={{ pullRequest, openerId }}
-                  />
+                  <PlaceholderScope surfaces={viewSurfaces(PULL_REQUEST_VIEW.CONVERSATION)}>
+                    <ConversationView
+                      pictures={pictures}
+                      parts={parts}
+                      url={title?.url}
+                      comment={comment}
+                      kept={kept}
+                      landing={threadJumps.conversationLanding ?? anchors.landing}
+                      shown={view === PULL_REQUEST_VIEW.CONVERSATION}
+                      origin={{ pullRequest, openerId }}
+                      header={phone ? header : null}
+                      rows={phone ? <PushRows items={tabs.filter(pushes)} onView={onView} /> : null}
+                    />
+                  </PlaceholderScope>
                 </Fill>
                 <Fill
                   className={VIEW_CLASS}
-                  role="tabpanel"
-                  id={ids(PULL_REQUEST_VIEW.CHECKS).panel}
-                  aria-labelledby={ids(PULL_REQUEST_VIEW.CHECKS).tab}
+                  {...panelProps(PULL_REQUEST_VIEW.CHECKS)}
                   hidden={view !== PULL_REQUEST_VIEW.CHECKS}
                 >
                   <DetailPage
@@ -3128,66 +3059,37 @@ function PullRequestTabBody({
                     subject={url}
                     inset={DETAIL_PAGE_INSET.READING}
                   >
-                    <ChecksPart
-                      pictures={pictures}
-                      parts={parts}
-                      live={shown && view === PULL_REQUEST_VIEW.CHECKS}
-                    />
+                    <PlaceholderScope surfaces={viewSurfaces(PULL_REQUEST_VIEW.CHECKS)}>
+                      <ChecksPart
+                        pictures={pictures}
+                        parts={parts}
+                        live={shown && view === PULL_REQUEST_VIEW.CHECKS}
+                      />
+                    </PlaceholderScope>
                   </DetailPage>
-                </Fill>
-                <Fill
-                  className={VIEW_CLASS}
-                  role="tabpanel"
-                  id={ids(PULL_REQUEST_VIEW.CHAPTERS).panel}
-                  aria-labelledby={ids(PULL_REQUEST_VIEW.CHAPTERS).tab}
-                  hidden={view !== PULL_REQUEST_VIEW.CHAPTERS}
-                >
-                  {chaptersSeen ? (
-                    <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.CHAPTERS)}>
-                      <LazyBoundary
-                        fallback={
-                          <SpinnerRegion delay label={PULL_REQUEST_WORDS.READING_CHAPTERS} />
-                        }
-                        loaded={chaptersTabLoaded}
-                      >
-                        <CHAPTERS_TAB
-                          source={source}
-                          shown={shown && view === PULL_REQUEST_VIEW.CHAPTERS}
-                          tree={tree}
-                          chapters={chapters}
-                          changes={changes}
-                          threads={changesThreads}
-                          lineComments={{ pending: pendingReview, onWritten: written }}
-                        />
-                      </LazyBoundary>
-                    </HandTabActionsContext>
-                  ) : null}
                 </Fill>
               </>
             )}
             <Fill
               className={VIEW_CLASS}
-              role="tabpanel"
-              id={ids(PULL_REQUEST_VIEW.FILES).panel}
-              aria-labelledby={ids(PULL_REQUEST_VIEW.FILES).tab}
+              {...panelProps(PULL_REQUEST_VIEW.FILES)}
               hidden={none || view !== PULL_REQUEST_VIEW.FILES}
             >
-              <DiffListTopRoomContext value={listRoom}>
-                <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
-                  <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
-                    <AgentChangesTab
-                      source={source}
-                      shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-                      tree={tree}
-                      threads={changesThreads}
-                      lineComments={{ pending: pendingReview, onWritten: written }}
-                      reads={changes}
-                      reveal={threadJumps.filesReveal}
-                      fileCount={published?.changedFiles}
-                    />
-                  </HandTabActionsContext>
-                </PendingSurfaceProvider>
-              </DiffListTopRoomContext>
+              <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
+                <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
+                  <PlaceholderScope surfaces={viewSurfaces(PULL_REQUEST_VIEW.FILES)}>
+                    {phone ? (
+                      <PhoneChangedFiles
+                        {...filesTab}
+                        file={file}
+                        onFile={(path) => onView(PULL_REQUEST_VIEW.FILES, path)}
+                      />
+                    ) : (
+                      <AgentChangesTab {...filesTab} />
+                    )}
+                  </PlaceholderScope>
+                </HandTabActionsContext>
+              </PendingSurfaceProvider>
             </Fill>
           </Fill>
         </AnchorsContext>

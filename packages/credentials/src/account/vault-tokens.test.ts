@@ -9,6 +9,7 @@ const ACCOUNT_EMAIL = "developer@example.com";
 
 const KEPT_VAULT = JSON.stringify({
   accessToken: "expired-access",
+  accessTokenExpiresAt: 1,
   refreshToken: "kept-refresh",
   accountEmail: ACCOUNT_EMAIL,
 });
@@ -37,7 +38,11 @@ it.effect(
         asked.push(new URLSearchParams(await request.text()));
 
         return streamlessAnswer(
-          JSON.stringify({ access_token: "renewed-access", refresh_token: "rotated-refresh" }),
+          JSON.stringify({
+            access_token: "renewed-access",
+            refresh_token: "rotated-refresh",
+            expires_in: 3600,
+          }),
         );
       };
 
@@ -65,7 +70,11 @@ it.effect(
         })),
       ).toEqual([
         {
-          tokens: { accessToken: "renewed-access", refreshToken: "rotated-refresh" },
+          tokens: {
+            accessToken: "renewed-access",
+            accessTokenExpiresAt: 60 * 60 * 1000,
+            refreshToken: "rotated-refresh",
+          },
           accessToken: "renewed-access",
           expiresAt: 50 * 60 * 1000,
         },

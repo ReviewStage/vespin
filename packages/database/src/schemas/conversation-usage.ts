@@ -1,8 +1,18 @@
-import { doublePrecision, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import type { AgentPayer } from "@repo/features/agent-wire";
+import { doublePrecision, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth.js";
 import { conversations } from "./storage.js";
 
 const tokens = (name: string) => doublePrecision(name).notNull();
+
+export interface StoredUsageShare {
+  readonly model: string | null;
+  readonly payer: AgentPayer | null;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly cacheWriteTokens: number;
+}
 
 export const conversationUsage = pgTable(
   "conversation_usage",
@@ -17,26 +27,7 @@ export const conversationUsage = pgTable(
     inputTokens: tokens("input_tokens"),
     outputTokens: tokens("output_tokens"),
     cachedInputTokens: tokens("cached_input_tokens"),
+    shares: jsonb("shares").$type<readonly StoredUsageShare[]>(),
   },
   (table) => [index("conversation_usage_user").on(table.userId)],
-);
-
-export const conversationUsageModels = pgTable(
-  "conversation_usage_models",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => conversationUsage.conversationId, { onDelete: "cascade" }),
-    model: text("model"),
-    inputTokens: tokens("input_tokens"),
-    outputTokens: tokens("output_tokens"),
-    cachedInputTokens: tokens("cached_input_tokens"),
-    cacheWriteTokens: tokens("cache_write_tokens"),
-  },
-  (table) => [
-    unique("conversation_usage_models_conversation_model")
-      .on(table.conversationId, table.model)
-      .nullsNotDistinct(),
-  ],
 );

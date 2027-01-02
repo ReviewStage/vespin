@@ -31,7 +31,6 @@ export {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
-  claudeLoginFinishRequestSchema,
   GATEWAY_BASE_URL_MAX_CHARS,
   GEMINI_PLAN_LOGIN,
   type GeminiPlanLoginOutcome,
@@ -81,7 +80,6 @@ export {
 export {
   MODEL_API_PROVIDERS,
   type ModelApiProvider,
-  modelApiProviderSchema,
 } from "@repo/wire/agents";
 
 const PLAN_USAGE_READ_KINDS = [
@@ -114,12 +112,14 @@ export const SUBSCRIPTION_KIND_PROVIDER = {
 
 interface PlanWindowReading {
   readonly usedPercent: number;
+  readonly windowMins?: number | undefined;
   readonly model?: string | undefined;
   readonly resetsAt?: number | undefined;
 }
 
 export interface WrittenPlanStatus {
   readonly status: ProviderKeyStatus;
+  readonly statusAt?: Date | number | undefined;
   readonly limitResetsAt?: Date | number | null | undefined;
   readonly usageWindows?: readonly PlanWindowReading[] | null | undefined;
 }
@@ -140,11 +140,32 @@ function millisOf(at: Date | number | null | undefined): number | undefined {
   return Predicate.isNumber(at) ? at : at.getTime();
 }
 
+const MINUTE_MILLIS = 60_000;
+
+function everyWindowOpenedSinceLimit(plan: WrittenPlanStatus, named: number): boolean {
+  const limitedAt = millisOf(plan.statusAt);
+  const windows = plan.usageWindows ?? [];
+
+  if (limitedAt === undefined) return false;
+
+  return (
+    windows.some(({ resetsAt }) => resetsAt !== undefined && resetsAt > named) &&
+    windows.every(
+      ({ resetsAt, windowMins }) =>
+        resetsAt !== undefined &&
+        windowMins !== undefined &&
+        resetsAt - windowMins * MINUTE_MILLIS > limitedAt,
+    )
+  );
+}
+
 export function namedLimitResetsAt(plan: WrittenPlanStatus, now: number): number | undefined {
   if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
   const named = millisOf(plan.limitResetsAt);
 
-  return named !== undefined && named > now ? named : undefined;
+  return named !== undefined && named > now && !everyWindowOpenedSinceLimit(plan, named)
+    ? named
+    : undefined;
 }
 
 function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined {
@@ -229,12 +250,6 @@ export function takesGatewayBaseUrl(provider: ProviderKeyProvider, kind: Provide
     kind === PROVIDER_KEY_KIND.API_KEY &&
     MODEL_API_PROVIDERS.some((gatewayProvider) => gatewayProvider === provider)
   );
-}
-
-export function savesOpenAiKey(keys: readonly ProviderKeySummary[]): boolean {
-  const key = keys.find((one) => one.provider === PROVIDER_KEY_PROVIDER.OPENAI);
-
-  return key !== undefined && key.status !== PROVIDER_KEY_STATUS.UNREADABLE;
 }
 
 export function hasConnectedProvider(
@@ -440,8 +455,7 @@ export function geminiPlanLoginPending(
 
 export const GEMINI_PLAN_LOGIN_FAILURE_MESSAGE = {
   [GEMINI_PLAN_LOGIN.EXPIRED]: "The sign-in took too long and lapsed. Start again.",
-  [GEMINI_PLAN_LOGIN.REFUSED]:
-    "Gemini did not sign in with that code. Start again to try once more.",
+  [GEMINI_PLAN_LOGIN.REFUSED]: "Gemini couldn't sign in.",
   [GEMINI_PLAN_LOGIN.CANCELED]: "This sign-in was canceled. Start again.",
 } as const satisfies Record<
   Exclude<
@@ -453,6 +467,33 @@ export const GEMINI_PLAN_LOGIN_FAILURE_MESSAGE = {
   >,
   string
 >;
+
+export const GEMINI_PLAN_REFUSAL = {
+  CODE_REJECTED: "code_rejected",
+  CODE_MISSING: "code_missing",
+  CODE_UNSENT: "code_unsent",
+  EXCHANGE_FAILED: "exchange_failed",
+  GOOGLE_UNREACHABLE: "google_unreachable",
+  CREDENTIALS_UNSAVED: "credentials_unsaved",
+  LOGIN_FILE_MISSING: "login_file_missing",
+  TIMED_OUT: "timed_out",
+  SANDBOX_FAILED: "sandbox_failed",
+  OUTPUT_UNREAD: "output_unread",
+  UNRECOGNIZED: "unrecognized",
+} as const;
+
+export type GeminiPlanRefusal = (typeof GEMINI_PLAN_REFUSAL)[keyof typeof GEMINI_PLAN_REFUSAL];
+
+const GEMINI_PLAN_REFUSAL_MESSAGE: Partial<Record<GeminiPlanRefusal, string>> = {
+  [GEMINI_PLAN_REFUSAL.CODE_REJECTED]: "Invalid or expired code.",
+  [GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE]: "Couldn't reach Google.",
+};
+
+export function geminiPlanRefusalMessage(reason: GeminiPlanRefusal | undefined): string {
+  const named = reason === undefined ? undefined : GEMINI_PLAN_REFUSAL_MESSAGE[reason];
+
+  return named ?? GEMINI_PLAN_LOGIN_FAILURE_MESSAGE[GEMINI_PLAN_LOGIN.REFUSED];
+}
 
 export const PLAN_NAME = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "Claude plan",

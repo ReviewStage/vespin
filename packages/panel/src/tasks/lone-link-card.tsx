@@ -17,7 +17,7 @@ import { LinesChanged, PUBLISHED_META_CLASS } from "./lines-changed.js";
 import { LONE_LINK, type LoneLink, loneLinkOf } from "./lone-link.js";
 import { githubName, MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useKnownNames } from "./use-known-names.js";
 import { chipWhere, useLinkStanding, useNumberedTaskId } from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";

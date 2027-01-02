@@ -34,7 +34,7 @@ import {
   type PlacedInboxRow,
 } from "@repo/host/inbox-rows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import {
   createContext,
   type ReactNode,
@@ -47,7 +47,7 @@ import {
   useState,
 } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { useAgentRowsOf, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useInboxRow, useInboxRows, useInboxRowsPlace } from "./inbox-rows.js";
@@ -113,7 +113,7 @@ function useGroupsOf(
   reach: InboxReach | undefined,
   place?: InboxSearchPlace | undefined,
 ): InboxGroupsRead {
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
   const rows = useInboxRows(told?.stored === true ? reach : undefined);
 
   return useGroupsOfRows(workspaceId, reach, rows, place);
@@ -125,7 +125,7 @@ function useGroupsOfRows(
   rows: readonly PlacedInboxRow[] | undefined,
   place?: InboxSearchPlace | undefined,
 ): InboxGroupsRead {
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
   const stored = told?.stored === true;
 
   const beyond = useCallback(
@@ -133,7 +133,7 @@ function useGroupsOfRows(
     [reach, place],
   );
 
-  const { data: older } = useQuery({ ...appStateQuery, select: beyond });
+  const older = useAppState(beyond);
 
   const kept = useMemo(
     () =>
@@ -271,7 +271,7 @@ function InboxSharedReads({ shared }: { readonly shared: InboxShared }) {
 function InboxAttentionRead({ store }: { readonly store: HeldValue<AttentionHeld> }) {
   const all = useGroupsOf(undefined, INBOX_ATTENTION);
   const drawn = useSendsDrawnOnRows(all.groups);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const [dueTurns, dueCame] = useReducer((turns: number) => turns + 1, 0);
 
   useLayoutEffect(() => {
@@ -342,7 +342,7 @@ function holdsRow(holder: InboxAnyHolder, row: PlacedInboxRow): boolean {
 }
 
 export function useInboxThreadRowRead(id: string | undefined, reach: InboxReach): InboxGroupsRead {
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
   const row = useInboxRow(told?.stored === true ? id : undefined);
   const rows = useMemo(() => (row === undefined ? undefined : [row]), [row]);
   const own = useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
@@ -383,14 +383,14 @@ export function useWholeGroupsOf(
   workspaceId: string | undefined,
   reach: InboxReach | undefined,
 ): readonly InboxGroup<InboxAnyHolder, InboxItem>[] {
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
 
   const beyond = useCallback(
     (state: AppStateSnapshot) => beyondFeedAt(state, reach, undefined),
     [reach],
   );
 
-  const { data: older } = useQuery({ ...appStateQuery, select: beyond });
+  const older = useAppState(beyond);
 
   const holdings = useMemo(
     () =>
@@ -432,10 +432,7 @@ function useChosenInboxOf(
   reach: InboxReach | undefined,
   place: InboxSearchPlace | undefined,
 ): ChosenInbox {
-  const { data: workspaces = NO_WORKSPACES } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspaces,
-  });
+  const workspaces = useAppState(selectWorkspaces) ?? NO_WORKSPACES;
 
   const { chosen } = useChosenWorkspace(workspaces);
 
@@ -468,7 +465,7 @@ export function useChosenInbox(
   return held ?? own;
 }
 
-function itemThreadIn(
+function _itemThreadIn(
   whole: readonly InboxGroup<InboxAnyHolder, InboxItem>[],
   itemId: string,
 ): readonly InboxMessage[] | undefined {
@@ -479,20 +476,4 @@ function itemThreadIn(
   }
 
   return undefined;
-}
-
-export function useChosenInboxItemThread(
-  itemId: string | undefined,
-): readonly InboxMessage[] | undefined {
-  const store = useContext(InboxGroupsShared).chosen;
-  const shared = itemId !== undefined && store !== UNSHARED.chosen;
-  const own = useChosenInboxOf(itemId === undefined || shared ? undefined : INBOX_WHOLE, undefined);
-
-  const held = useHeldValue(store, (inbox) =>
-    shared ? itemThreadIn(inbox.whole, itemId) : undefined,
-  );
-
-  if (itemId === undefined) return undefined;
-
-  return shared ? held : itemThreadIn(own.whole, itemId);
 }

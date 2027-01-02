@@ -17,6 +17,7 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
+import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { apiKeyLaunch } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
@@ -61,7 +62,12 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     Effect.gen(function* () {
       const model = yield* selectionOf(agent);
 
-      if (layout.cursorSdk === undefined) return yield* new LaunchRefused({ reason: "no cursor" });
+      if (layout.cursorSdk === undefined) {
+        return yield* new LaunchRefused({
+          reason: "no cursor",
+          runtimeRefusal: RUNTIME_REFUSAL.HARNESS_MISSING,
+        });
+      }
 
       const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CURSOR);
 

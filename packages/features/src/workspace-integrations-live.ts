@@ -1,6 +1,7 @@
+import type { WorkspaceLinear } from "@repo/wire/workspace-linear";
+import type { WorkspaceSentry } from "@repo/wire/workspace-sentry";
 import { Schema } from "effect";
 import { refuses } from "./contract/base.js";
-import type { WorkspaceLinear } from "./linear-install-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -12,7 +13,6 @@ import {
   orderedLiveRows,
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
-import type { WorkspaceSentry } from "./sentry-install-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import type { WorkspaceSlackBot } from "./slack-bot-wire.js";
@@ -68,6 +68,7 @@ export const WORKSPACE_INTEGRATIONS_READ = liveRead({
     linearConfigured: Schema.Boolean,
     sentryConfigured: Schema.Boolean,
     slackConfigured: Schema.Boolean,
+    discordConnected: Schema.optionalKey(Schema.Boolean),
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
@@ -97,6 +98,7 @@ export interface WorkspaceIntegrations {
   readonly linear: WorkspaceLinear;
   readonly sentry: WorkspaceSentry;
   readonly slack: WorkspaceSlack;
+  readonly discordConnected?: boolean;
 }
 
 export function linearReachable(linear: WorkspaceLinear): boolean {
@@ -107,6 +109,7 @@ export interface IntegrationsConfigured {
   readonly linearConfigured: boolean;
   readonly sentryConfigured: boolean;
   readonly slackConfigured: boolean;
+  readonly discordConnected?: boolean;
 }
 
 function linearOfLiveRows(
@@ -159,5 +162,6 @@ export function workspaceIntegrationsOfLive(
     linear: linearOfLiveRows(configured.linearConfigured, rows.linearOrganizations),
     sentry: sentryOfLiveRows(configured.sentryConfigured, rows.sentryInstallations),
     slack: slackOfLiveRows(configured.slackConfigured, rows.slackInstallation[0]),
+    ...(configured.discordConnected === true ? { discordConnected: true } : undefined),
   };
 }

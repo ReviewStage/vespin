@@ -44,15 +44,12 @@ import {
   managerThreadsRead,
 } from "./reads/manager-threads.js";
 import { mediaCommentsRead } from "./reads/media-comments.js";
+import { messageQuotesRead } from "./reads/message-quotes.js";
 import { messageSearchRead } from "./reads/message-search.js";
 import { messagesRead } from "./reads/messages.js";
 import { pageCommentsRead } from "./reads/page-comments.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import { personPageRead } from "./reads/person-page.js";
-import {
-  pullRequestChaptersRead,
-  repositoryPullRequestChaptersRead,
-} from "./reads/pull-request-chapters.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
 import { taskInboxRead } from "./reads/scope-inbox.js";
 import { sidebarRead } from "./reads/sidebar.js";
@@ -71,6 +68,7 @@ import { workspaceMembersRead } from "./reads/workspace-members.js";
 import { workspaceMemoriesRead } from "./reads/workspace-memories.js";
 import { workspaceSandboxMovedRead } from "./reads/workspace-sandbox-moved.js";
 import { workspacesRead } from "./reads/workspaces.js";
+import { answerNoChapters } from "./retired-chapters-read.js";
 
 export interface LiveProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -117,6 +115,7 @@ export function liveProcedures(
     messages: signedIn.messages.effect(answerBoundRead(messagesRead)),
     managerThreadRows: signedIn.managerThreadRows.effect(answerBoundRead(managerThreadRowsRead)),
     managerChatPinRows: signedIn.managerChatPinRows.effect(answerBoundRead(managerChatPinRowsRead)),
+    messageQuotes: signedIn.messageQuotes.effect(answerBoundRead(messageQuotesRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),
     agentBrowserTabs: signedIn.agentBrowserTabs.effect(answerBoundRead(agentBrowserTabsRead)),
@@ -164,12 +163,8 @@ export function liveProcedures(
       answerBoundRead(workspaceEnvironmentRead),
     ),
 
-    pullRequestChapters: signedIn.pullRequestChapters.effect(
-      answerBoundRead(pullRequestChaptersRead),
-    ),
-    repositoryPullRequestChapters: signedIn.repositoryPullRequestChapters.effect(
-      answerBoundRead(repositoryPullRequestChaptersRead),
-    ),
+    pullRequestChapters: signedIn.pullRequestChapters.effect(answerNoChapters),
+    repositoryPullRequestChapters: signedIn.repositoryPullRequestChapters.effect(answerNoChapters),
     repositoryPullRequestMoved: signedIn.repositoryPullRequestMoved.effect(
       answerBoundRead(repositoryPullRequestMovedRead),
     ),

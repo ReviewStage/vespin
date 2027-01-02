@@ -179,7 +179,7 @@ export const NODE_MAC_PIN: AgentToolPin = {
   BINARY: "bin/node",
 };
 
-export const SMOLVM_VERSION = "1.41.3";
+export const SMOLVM_VERSION = "1.46.5";
 
 const SMOLVM_RELEASE = `https://github.com/smol-machines/smolvm/releases/download/v${SMOLVM_VERSION}`;
 
@@ -196,8 +196,8 @@ export const SMOLVM_LINUX_PINS: LinuxToolPins = {
     NAME: "smolvm",
     VERSION: SMOLVM_VERSION,
     ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-linux-x86_64.tar.gz`,
-    SHA256: "a53803f076b7b434661fcb21fce01c73f57b45a6a66b0a90da163ab705ec2a48",
-    BYTES: 59_661_678,
+    SHA256: "809d95cf62c92e845305c5e56014f30b933f8ffb47e624c7738bcb9580e094ba",
+    BYTES: 60_300_331,
     ROOT: `smolvm-${SMOLVM_VERSION}-linux-x86_64`,
     MEMBERS: SMOLVM_MEMBERS,
     BINARY: "smolvm-bin",
@@ -206,8 +206,8 @@ export const SMOLVM_LINUX_PINS: LinuxToolPins = {
     NAME: "smolvm",
     VERSION: SMOLVM_VERSION,
     ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-linux-arm64.tar.gz`,
-    SHA256: "fb0cae7ece5a4824a918eaf6b777df7b8899e46fa4414e47b2aa71cb46e1b6b7",
-    BYTES: 56_986_632,
+    SHA256: "ab0a96b1b439412e23a901e31d49863f372e74501c2677067ce022b2adad4daa",
+    BYTES: 57_669_292,
     ROOT: `smolvm-${SMOLVM_VERSION}-linux-arm64`,
     MEMBERS: SMOLVM_MEMBERS,
     BINARY: "smolvm-bin",
@@ -218,8 +218,8 @@ export const SMOLVM_MAC_PIN: AgentToolPin = {
   NAME: "smolvm",
   VERSION: SMOLVM_VERSION,
   ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-darwin-arm64.tar.gz`,
-  SHA256: "04221cb14632c9f7685d2ee3ed3ec31029a4a4684b86e0444bd11d7edb535226",
-  BYTES: 48_238_097,
+  SHA256: "59d8b5514c14c6e8c946f320631152aa0c117348904aee4479292e20ca0a1cd7",
+  BYTES: 48_860_396,
   ROOT: `smolvm-${SMOLVM_VERSION}-darwin-arm64`,
   MEMBERS: [...SMOLVM_MEMBERS, "overlay-default.ext4.zst"],
   BINARY: "smolvm-bin",

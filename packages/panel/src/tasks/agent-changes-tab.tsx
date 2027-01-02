@@ -16,6 +16,12 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  pullRequestChangesQuery,
+  repositoryFileQuery,
+  useLiveReadSource,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { shortcutKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -75,13 +81,10 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
-import {
-  readHeld,
-  repositoryFileQuery,
-  repositoryPullRequestChangesQuery,
-  useLiveRead,
-} from "../live-reads.js";
+import { readServed } from "../source-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
+import type { FirstDraw } from "../surface-open-span.js";
+import { firstDrawOf } from "../use-surface-open-span.js";
 import { pullRequestChangesQueryOptions } from "./agent-reads.js";
 import {
   type ChangesList,
@@ -170,7 +173,7 @@ const CHANGES_MENU_WORDS = {
   NO_PATCH: "No file has lines to copy",
 } as const;
 
-function useChangesMenu({
+export function useChangesMenu({
   pullRequest,
   reading,
 }: {
@@ -556,6 +559,7 @@ function entryOf(
     header: (
       <FileHead
         file={file}
+        alone={list.alone}
         controls={
           <>
             {image === undefined || fileNotice(file) !== undefined ? null : (
@@ -1211,7 +1215,7 @@ function useFileTexts(
   } | null,
   files: readonly AgentChangedFile[],
 ): FileTexts {
-  const queryClient = useQueryClient();
+  const sourceOf = useLiveReadSource();
 
   const [refusals, setRefusals] = useState<{
     readonly of: unknown;
@@ -1245,7 +1249,7 @@ function useFileTexts(
       }));
 
     const rawAt = (ref: string, path: string): Promise<RawRead> =>
-      readHeld(queryClient, repositoryFileQuery({ workspaceId, repository }, path, ref)).then(
+      readServed(sourceOf(repositoryFileQuery({ workspaceId, repository }, path, ref))).then(
         (answer) =>
           "text" in answer
             ? { text: answer.text.text }
@@ -1304,7 +1308,7 @@ function useFileTexts(
 
       return reading;
     };
-  }, [queryClient, workspaceId, pullRequest, files, baseSha, drawable]);
+  }, [sourceOf, workspaceId, pullRequest, files, baseSha, drawable]);
 
   const own = useMemo(() => new Set(pullRequest?.files), [pullRequest]);
   const whole = useCallback((file: AgentChangedFile) => own.has(file), [own]);
@@ -1462,13 +1466,14 @@ export interface ChangesReads {
   readonly answer: RepositoryChangesAnswerView | undefined;
   readonly refreshFailed: boolean;
   readonly out: boolean;
+  readonly first: FirstDraw | undefined;
   readonly ask: () => void;
   readonly count: number;
   readonly pullRequest: ChangesPullRequest;
   readonly viewedFiles: ViewedFiles;
 }
 
-type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "ask">;
+type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "first" | "ask">;
 
 function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead {
   const [asked, setAsked] = useState(false);
@@ -1479,7 +1484,7 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
     held,
     retry: ask,
     retrying: out,
-  } = useLiveRead(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
+  } = useTransportLiveRead(pullRequestChangesQuery(asked ? source.pullRequest : undefined));
 
   const value = heldValue(held);
   const client = useQueryClient();
@@ -1495,11 +1500,11 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
 
   const answer = value ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, refreshFailed: false, out, ask };
+  return { answer, refreshFailed: false, out, first: firstDrawOf(held.standing), ask };
 }
 
 export function useChangesReads(source: PullRequestSource, shown: boolean): ChangesReads {
-  const { answer, refreshFailed, out, ask } = useHeldChanges(source, shown);
+  const { answer, refreshFailed, out, first, ask } = useHeldChanges(source, shown);
 
   const reads = useRef<{ readonly of: unknown; readonly count: number }>({
     of: undefined,
@@ -1518,6 +1523,7 @@ export function useChangesReads(source: PullRequestSource, shown: boolean): Chan
     answer,
     refreshFailed,
     out,
+    first,
     ask,
     count: reads.current.count,
     pullRequest,
@@ -1537,6 +1543,8 @@ export interface ChangesBarHost {
   readonly view: HTMLElement | null;
 }
 
+const FILE_GONE = "This file isn't in the pull request's changes.";
+
 const CHANGES_SKELETON = { UNKNOWN: 2, MOST: 8 } as const;
 
 const CHANGES_SKELETON_FILES = [
@@ -1553,22 +1561,6 @@ function cycled<Item>(items: readonly Item[], count: number): readonly Item[] {
 
 function changesSkeletonCount(known: number | undefined): number {
   return Math.min(Math.max(known ?? CHANGES_SKELETON.UNKNOWN, 1), CHANGES_SKELETON.MOST);
-}
-
-export function ChangesSkeleton({ label }: { label?: string | undefined }): React.JSX.Element {
-  const files = <ChangedFilesSkeleton count={CHANGES_SKELETON.UNKNOWN} />;
-
-  return (
-    <Fill className="file-view">
-      {label === undefined ? (
-        files
-      ) : (
-        <SkeletonRegion label={label} delay>
-          {files}
-        </SkeletonRegion>
-      )}
-    </Fill>
-  );
 }
 
 function ChangedFilesSkeleton({
@@ -1623,6 +1615,7 @@ export function AgentChangesTab({
   reveal,
   reads,
   files,
+  onlyFile,
   fileReveal,
   overscroll,
   host,
@@ -1636,6 +1629,7 @@ export function AgentChangesTab({
   reveal?: ChangesReveal | undefined;
   reads: ChangesReads;
   files?: readonly AgentChangedFile[] | undefined;
+  onlyFile?: string | undefined;
   fileReveal?: FileReveal | undefined;
   overscroll?: ScrollOverscroll | undefined;
   host?: ChangesBarHost | undefined;
@@ -1648,18 +1642,27 @@ export function AgentChangesTab({
   const roomy = useSplitRoom(diffBox);
 
   const changed = useMemo(() => {
-    const drawn = files ?? pullRequest?.files ?? [];
+    const whole = files ?? pullRequest?.files ?? [];
+    const drawn = onlyFile === undefined ? whole : whole.filter((file) => file.path === onlyFile);
     const paths = drawn.map((file) => file.path);
 
     return { files: drawn, paths, ordered: treeOrder(drawn), folders: changedFolders(paths) };
-  }, [pullRequest, files]);
+  }, [pullRequest, files, onlyFile]);
 
   const viewSettings = useFileViewSettings();
 
   const minimize = () =>
     viewSettings.change("diffMinimizeComments", !viewSettings.settings.diffMinimizeComments);
 
-  const list = useChangesList(changed.files, viewedFiles.marks, minimize, room.toggle);
+  const alone = onlyFile !== undefined;
+
+  const list = useChangesList(
+    changed.files,
+    viewedFiles.marks,
+    minimize,
+    alone ? undefined : room.toggle,
+    alone,
+  );
 
   const marks = useMemo(
     () => changeMarks(changed.files, { threads: threads?.list, viewed: list.viewed }),
@@ -1732,12 +1735,14 @@ export function AgentChangesTab({
       shown &&
       (reading ||
         (pullRequest?.url !== undefined && shownFileOf(changed.files, list.current) !== undefined))
-      ? host === undefined
-        ? [
-            [paneToggleAction(room), settings.action, foldAllAction(list)],
-            ...barMenuItems(changesMenu),
-          ]
-        : [[paneToggleAction(room), settings.action, foldAllAction(list)]]
+      ? alone
+        ? [[settings.action]]
+        : host === undefined
+          ? [
+              [paneToggleAction(room), settings.action, foldAllAction(list)],
+              ...barMenuItems(changesMenu),
+            ]
+          : [[paneToggleAction(room), settings.action, foldAllAction(list)]]
       : undefined,
   );
   const texts = useFileTexts(source.pullRequest.workspaceId, pullRequest, changed.files);
@@ -1798,7 +1803,7 @@ export function AgentChangesTab({
       {notices}
       <Fill flow={FILL_FLOW.ROW} clip className="file-view-body relative" {...room.body}>
         {body}
-        {tree.open || host !== undefined ? null : (
+        {alone || tree.open || host !== undefined ? null : (
           <ChangesStrip
             files={changed.ordered}
             current={current}
@@ -1812,21 +1817,23 @@ export function AgentChangesTab({
   );
 
   if (reading) {
-    const count = changesSkeletonCount(files?.length ?? fileCount);
+    const count = alone ? 1 : changesSkeletonCount(files?.length ?? fileCount);
 
     return frame(
       null,
       <>
         <ChangedFilesSkeleton label={CHANGES_WORDS.READING} count={count} boxRef={setDiffBox} />
-        <FileTreePane
-          {...treeFrame}
-          file={shownFile?.path ?? ""}
-          only={changed.paths}
-          listFolder={changed.folders}
-          search={search}
-          onOpen={choose}
-          reading={count}
-        />
+        {alone ? null : (
+          <FileTreePane
+            {...treeFrame}
+            file={shownFile?.path ?? ""}
+            only={changed.paths}
+            listFolder={changed.folders}
+            search={search}
+            onOpen={choose}
+            reading={count}
+          />
+        )}
       </>,
       undefined,
     );
@@ -1856,7 +1863,11 @@ export function AgentChangesTab({
   }
 
   if (shownFile === undefined) {
-    return <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHANGES_WORDS.EMPTY}</EmptyState>;
+    return (
+      <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>
+        {alone ? FILE_GONE : CHANGES_WORDS.EMPTY}
+      </EmptyState>
+    );
   }
 
   return frame(
@@ -1867,7 +1878,7 @@ export function AgentChangesTab({
           {REFRESH_FAILED_WORDS}
         </ErrorState>
       ) : null}
-      {pullRequest.truncated ? (
+      {pullRequest.truncated && !alone ? (
         <TabNotice>
           <p>{CHANGES_WORDS.TRUNCATED}</p>
         </TabNotice>
@@ -1875,6 +1886,7 @@ export function AgentChangesTab({
     </>,
     <>
       <FilesList
+        key={onlyFile}
         list={list}
         threads={threads}
         images={images}
@@ -1891,16 +1903,18 @@ export function AgentChangesTab({
         flash={flash}
         overscroll={overscroll}
       />
-      <FileTreePane
-        {...treeFrame}
-        file={shownFile.path}
-        only={changed.paths}
-        marks={marks}
-        listFolder={changed.folders}
-        search={search}
-        onOpen={choose}
-        onViewed={list.markViewed}
-      />
+      {alone ? null : (
+        <FileTreePane
+          {...treeFrame}
+          file={shownFile.path}
+          only={changed.paths}
+          marks={marks}
+          listFolder={changed.folders}
+          search={search}
+          onOpen={choose}
+          onViewed={list.markViewed}
+        />
+      )}
     </>,
     shownFile.path,
   );

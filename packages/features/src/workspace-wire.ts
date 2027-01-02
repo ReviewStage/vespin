@@ -1,3 +1,4 @@
+import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/wire/task-files";
 import {
   WORKSPACE_BOUNDS,
   WORKSPACE_ROLE,
@@ -5,7 +6,6 @@ import {
   type WorkspaceRole,
 } from "@repo/wire/workspaces";
 import { RESERVED_WORKSPACE_SLUGS } from "./link-home.js";
-import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "./picture-wire.js";
 
 export {
   TOKEN_REPOSITORIES_MAX,
@@ -31,7 +31,6 @@ export {
   WORKSPACE_PHOTO_BOUNDS,
   WORKSPACE_ROLE,
   type Workspace,
-  type WorkspaceExperimentChoice,
   type WorkspaceGithubInstallation,
   type WorkspaceMachine,
   type WorkspaceMachinesAnswer,
@@ -42,7 +41,6 @@ export {
   workspaceAnswerSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
-  workspaceExperimentSetRequestSchema,
   workspaceLeaveRequestSchema,
   workspaceMachinesAnswerSchema,
   workspaceMachinesRequestSchema,

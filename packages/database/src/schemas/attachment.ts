@@ -3,7 +3,6 @@ import {
   AGENT_BOUNDS,
   type AgentAttachmentType,
 } from "@repo/features/agent-wire";
-import { AUDIO_TYPE } from "@repo/features/audio-signature";
 import {
   CONVERSATION_MEDIA_TYPE,
   CONVERSATION_PICTURE_BOUNDS,
@@ -17,7 +16,6 @@ import type {
   MediaRegion,
 } from "@repo/features/description-comment-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import {
   MAX_MEDIA_FILE_BYTES,
@@ -25,6 +23,8 @@ import {
   PLAYABLE_VIDEO_TYPE,
   type PlayableVideoType,
 } from "@repo/features/video-signature";
+import { AUDIO_TYPE } from "@repo/wire/media";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -74,12 +74,14 @@ interface OwnerColumns {
   readonly inboxItemId: AnyPgColumn;
   readonly conversationId: AnyPgColumn;
   readonly descriptionCommentId: AnyPgColumn;
+  readonly backgroundManagerId: AnyPgColumn;
 }
 
 const ownerColumns = (table: OwnerColumns) => [
   table.inboxItemId,
   table.conversationId,
   table.descriptionCommentId,
+  table.backgroundManagerId,
 ];
 
 export const ownedByTaskAlone = (table: OwnerColumns & { readonly taskId: AnyPgColumn }) =>
@@ -105,6 +107,9 @@ export const attachment = pgTable(
       (): AnyPgColumn => descriptionComment.id,
       { onDelete: "cascade" },
     ),
+    backgroundManagerId: uuid("background_manager_id").references(() => agentTable.id, {
+      onDelete: "cascade",
+    }),
     kind: text("kind").$type<InboxAttachmentKind>(),
     name: text("name"),
     position: integer("position"),
@@ -132,6 +137,9 @@ export const attachment = pgTable(
     index("attachment_description_comment")
       .on(table.descriptionCommentId)
       .where(sql`${table.descriptionCommentId} is not null`),
+    index("attachment_background_manager")
+      .on(table.backgroundManagerId)
+      .where(sql`${table.backgroundManagerId} is not null`),
     uniqueIndex("attachment_conversation_sha256").on(table.conversationId, table.sha256),
     index("attachment_task").on(table.taskId).where(sql`${table.taskId} is not null`),
     check(

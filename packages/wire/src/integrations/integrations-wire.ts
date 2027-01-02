@@ -9,6 +9,7 @@ export const INTEGRATION_PROVIDER = {
   GOOGLE_DRIVE: "google-drive",
   GRANOLA: "granola",
   LINEAR: "linear",
+  LUMA: "luma",
   MERCURY: "mercury",
   NEON: "neon",
   NOTION: "notion",
@@ -133,6 +134,13 @@ export const integrationStatusAnswerSchema = EffectSchema.Struct({
   status: integrationStatusSchema,
   txid: writtenTxid,
 });
+
+export const githubSignInAnswerSchema = EffectSchema.Struct({
+  status: integrationStatusSchema,
+  login: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type GitHubSignInStanding = typeof githubSignInAnswerSchema.Type;
 
 export const INTEGRATION_TOOLS_PROBLEM = {
   REFUSED: "refused",

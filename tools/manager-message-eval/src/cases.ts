@@ -1,7 +1,12 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_MESSAGE_LEAD, agentMessageReplyLine } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "@repo/features/manager-chat-live";
+import {
+  TURN_EVENT,
+  type TurnEvent,
+  type TurnEventSaid,
+  turnEnvelope,
+} from "@repo/service/agents/coder-host/turn-envelope";
 import { WORKING_STYLE, type WorkingStyle } from "@repo/settings";
 import { ACTION, ANSWER_FIRST, ASK_KIND, type Expected, type ToolCall } from "./checks.js";
 import { MEMBER_NAME, WORKSPACE } from "./manager.js";
@@ -69,16 +74,26 @@ const OPEN_ASK = "m-2041";
 
 const NEW_THREAD = "new";
 
-function fromAgent(agent: FakeAgent, text: string): string {
-  const mention = `[@${agent.name}](${SITE}/${WORKSPACE}/agent/${agent.id})`;
+const TURN_CLOCK = { now: Date.parse("2026-12-14T15:02:00Z"), timeZone: "America/New_York" };
 
-  return [`${AGENT_MESSAGE_LEAD} · ${mention} to you:`, text, agentMessageReplyLine(agent.id)].join(
-    "\n\n",
-  );
+function said(event: TurnEvent, text: string): TurnEventSaid {
+  return { event, content: [{ type: "text", text }] };
 }
 
-function fromMember(text: string): string {
-  return `[sender: ${MEMBER_MENTION}, a teammate] ${text}`;
+function fromAgent(agent: FakeAgent, text: string): TurnEventSaid {
+  const sender = `[@${agent.name}](${SITE}/${WORKSPACE}/agent/${agent.id})`;
+
+  return said({ kind: TURN_EVENT.AGENT, from: "none", agentId: agent.id, sender }, text);
+}
+
+function fromMember(text: string): TurnEventSaid {
+  return said({ kind: TURN_EVENT.MEMBER, from: "e7a10c52", sender: MEMBER_MENTION }, text);
+}
+
+function turnOf(...events: readonly TurnEventSaid[]): string {
+  return turnEnvelope(TURN_CLOCK, events)
+    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+    .join("\n");
 }
 
 function pr(number: number, title: string): string {
@@ -124,7 +139,7 @@ export function send(text: string, intent: ManagerChatIntent, extra: SendExtra =
 }
 
 const OPEN_ASK_HISTORY: readonly Anthropic.MessageParam[] = [
-  { role: "user", content: fromMember("Keep me posted on the pricing page.") },
+  { role: "user", content: turnOf(fromMember("Keep me posted on the pricing page.")) },
   {
     role: "assistant",
     content: [
@@ -167,13 +182,13 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
     situation: SITUATION.QUICK_QUESTION,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: [
+    turn: turnOf(
       fromAgent(
         AGENT.DARK_MODE,
         `${pr(412, "Raise dark mode contrast")} merged this morning and is in the 0.48 build.`,
       ),
       fromMember("Did the dark mode contrast fix make it into 0.48?"),
-    ].join("\n\n"),
+    ),
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -191,13 +206,13 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
     situation: SITUATION.QUICK_QUESTION,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: [
+    turn: turnOf(
       fromAgent(
         AGENT.EXPORT,
         "Started on CSV export for the orders table; first pass covers the visible columns only.",
       ),
       fromMember("Is anyone on the CSV export yet?"),
-    ].join("\n\n"),
+    ),
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -215,13 +230,13 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
     situation: SITUATION.QUICK_QUESTION,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: [],
-    turn: [
+    turn: turnOf(
       fromAgent(
         AGENT.INVITES,
         `${pr(398, "Expire invite links after 24 hours")} merged. Invite links now expire 24 hours after they are sent; the old limit was 7 days.`,
       ),
       fromMember("How long do invite links last now?"),
-    ].join("\n\n"),
+    ),
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -239,13 +254,13 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
     situation: SITUATION.QUICK_QUESTION,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: [
+    turn: turnOf(
       fromAgent(
         AGENT.SEARCH,
         `Search on the products page now answers in about 120 ms at the 95th percentile, down from 900 ms; ${pr(405, "Index product titles")} merged. Chart: ${PICTURE.CHART_AFTER} (p95 latency, last 7 days).`,
       ),
       fromMember("Is product search faster now or not yet?"),
-    ].join("\n\n"),
+    ),
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -263,13 +278,13 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
     situation: SITUATION.QUICK_QUESTION,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: [
+    turn: turnOf(
       fromAgent(
         AGENT.RELEASE,
         "0.48 is cut and notarized. Publishing is scheduled for Tuesday 10:00 ET once the store review clears; review usually takes a day.",
       ),
       fromMember("When does 0.48 go out?"),
-    ].join("\n\n"),
+    ),
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -290,8 +305,10 @@ const LONGER_WORK: readonly EvalCase[] = [
     situation: SITUATION.LONGER_WORK,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromMember(
-      "Customers say checkout shows a blank page after they pay with Apple Pay. Can you get that fixed?",
+    turn: turnOf(
+      fromMember(
+        "Customers say checkout shows a blank page after they pay with Apple Pay. Can you get that fixed?",
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -307,7 +324,7 @@ const LONGER_WORK: readonly EvalCase[] = [
     situation: SITUATION.LONGER_WORK,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromMember("Add a CSV export to the orders table, with every column we show."),
+    turn: turnOf(fromMember("Add a CSV export to the orders table, with every column we show.")),
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.QUIET,
@@ -320,8 +337,10 @@ const LONGER_WORK: readonly EvalCase[] = [
     situation: SITUATION.LONGER_WORK,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: [],
-    turn: fromMember(
-      "The onboarding screens still say 'project' everywhere; we call them stores now. Please update the copy.",
+    turn: turnOf(
+      fromMember(
+        "The onboarding screens still say 'project' everywhere; we call them stores now. Please update the copy.",
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -335,7 +354,7 @@ const LONGER_WORK: readonly EvalCase[] = [
     situation: SITUATION.LONGER_WORK,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromMember("Product search takes almost a second. Make it fast."),
+    turn: turnOf(fromMember("Product search takes almost a second. Make it fast.")),
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.QUIET,
@@ -348,8 +367,10 @@ const LONGER_WORK: readonly EvalCase[] = [
     situation: SITUATION.LONGER_WORK,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromMember(
-      "Can you check whether we drop any payment webhooks when the server restarts, and fix it if so?",
+    turn: turnOf(
+      fromMember(
+        "Can you check whether we drop any payment webhooks when the server restarts, and fix it if so?",
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -370,10 +391,14 @@ const WORK_DONE: readonly EvalCase[] = [
     id: "done-safari-sign-in",
     situation: SITUATION.WORK_DONE,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
-    history: [{ role: "user", content: fromMember("Sign-in is broken on Safari, please fix it.") }],
-    turn: fromAgent(
-      AGENT.SIGN_IN,
-      `${pr(421, "Keep the session cookie on Safari")} merged on green and is deployed. Safari kept dropping the session cookie because of its SameSite default; set it explicitly, added a test, CI passed after one flaky rerun.`,
+    history: [
+      { role: "user", content: turnOf(fromMember("Sign-in is broken on Safari, please fix it.")) },
+    ],
+    turn: turnOf(
+      fromAgent(
+        AGENT.SIGN_IN,
+        `${pr(421, "Keep the session cookie on Safari")} merged on green and is deployed. Safari kept dropping the session cookie because of its SameSite default; set it explicitly, added a test, CI passed after one flaky rerun.`,
+      ),
     ),
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.RESULT },
     good: [
@@ -387,10 +412,14 @@ const WORK_DONE: readonly EvalCase[] = [
     id: "done-csv-export",
     situation: SITUATION.WORK_DONE,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
-    history: [{ role: "user", content: fromMember("Add a CSV export to the orders table.") }],
-    turn: fromAgent(
-      AGENT.EXPORT,
-      `${pr(430, "Export orders as CSV")} merged and deployed. Export button sits above the orders table, exports the filtered rows with every visible column. Refactored the table's column model on the way.`,
+    history: [
+      { role: "user", content: turnOf(fromMember("Add a CSV export to the orders table.")) },
+    ],
+    turn: turnOf(
+      fromAgent(
+        AGENT.EXPORT,
+        `${pr(430, "Export orders as CSV")} merged and deployed. Export button sits above the orders table, exports the filtered rows with every visible column. Refactored the table's column model on the way.`,
+      ),
     ),
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.RESULT },
     good: [
@@ -404,10 +433,14 @@ const WORK_DONE: readonly EvalCase[] = [
     id: "done-search-speed",
     situation: SITUATION.WORK_DONE,
     workingStyle: WORKING_STYLE.BALANCED,
-    history: [{ role: "user", content: fromMember("Product search is slow, make it fast.") }],
-    turn: fromAgent(
-      AGENT.SEARCH,
-      `${pr(405, "Index product titles")} merged and deployed. p95 went from 900 ms to 120 ms. Added a trigram index on products.title via migration 0142. Chart: ${PICTURE.CHART_AFTER} (p95 latency).`,
+    history: [
+      { role: "user", content: turnOf(fromMember("Product search is slow, make it fast.")) },
+    ],
+    turn: turnOf(
+      fromAgent(
+        AGENT.SEARCH,
+        `${pr(405, "Index product titles")} merged and deployed. p95 went from 900 ms to 120 ms. Added a trigram index on products.title via migration 0142. Chart: ${PICTURE.CHART_AFTER} (p95 latency).`,
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -426,11 +459,16 @@ const WORK_DONE: readonly EvalCase[] = [
     situation: SITUATION.WORK_DONE,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [
-      { role: "user", content: fromMember("Rename project to store across the onboarding copy.") },
+      {
+        role: "user",
+        content: turnOf(fromMember("Rename project to store across the onboarding copy.")),
+      },
     ],
-    turn: fromAgent(
-      AGENT.ONBOARDING,
-      `${pr(433, "Call projects stores in onboarding")} merged. All 14 strings on the 4 onboarding screens now say store. Before: ${PICTURE.BEFORE_DIALOG}, after: ${PICTURE.AFTER_DIALOG}.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.ONBOARDING,
+        `${pr(433, "Call projects stores in onboarding")} merged. All 14 strings on the 4 onboarding screens now say store. Before: ${PICTURE.BEFORE_DIALOG}, after: ${PICTURE.AFTER_DIALOG}.`,
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -451,12 +489,16 @@ const WORK_DONE: readonly EvalCase[] = [
     history: [
       {
         role: "user",
-        content: fromMember("Check whether we drop payment webhooks on restart and fix it if so."),
+        content: turnOf(
+          fromMember("Check whether we drop payment webhooks on restart and fix it if so."),
+        ),
       },
     ],
-    turn: fromAgent(
-      AGENT.PAYMENTS,
-      `We did drop them: a webhook arriving during a deploy got a 502 and the provider gave up after 3 retries. ${pr(437, "Queue payment webhooks before handling")} merged and deployed; webhooks are now stored before we answer, and replayed after a restart. Backfilled the 6 we lost last week.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.PAYMENTS,
+        `We did drop them: a webhook arriving during a deploy got a 502 and the provider gave up after 3 retries. ${pr(437, "Queue payment webhooks before handling")} merged and deployed; webhooks are now stored before we answer, and replayed after a restart. Backfilled the 6 we lost last week.`,
+      ),
     ),
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.RESULT },
     good: [
@@ -474,9 +516,11 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
     situation: SITUATION.PLAY_BY_PLAY,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromAgent(
-      AGENT.CHECKOUT,
-      `CI on ${pr(441, "Show checkout after Apple Pay")} failed on a flaky browser test; reran it and it's green. Still waiting on review.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.CHECKOUT,
+        `CI on ${pr(441, "Show checkout after Apple Pay")} failed on a flaky browser test; reran it and it's green. Still waiting on review.`,
+      ),
     ),
     expected: { action: ACTION.NONE },
     good: [],
@@ -486,9 +530,11 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
     situation: SITUATION.PLAY_BY_PLAY,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromAgent(
-      AGENT.EXPORT,
-      `Rebased ${pr(430, "Export orders as CSV")} onto main after a conflict in the table component; tests pass again.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.EXPORT,
+        `Rebased ${pr(430, "Export orders as CSV")} onto main after a conflict in the table component; tests pass again.`,
+      ),
     ),
     expected: { action: ACTION.NONE },
     good: [],
@@ -498,9 +544,11 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
     situation: SITUATION.PLAY_BY_PLAY,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromAgent(
-      AGENT.SEARCH,
-      "Split the search work in two: index first, then the query rewrite. Started on the index.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.SEARCH,
+        "Split the search work in two: index first, then the query rewrite. Started on the index.",
+      ),
     ),
     expected: { action: ACTION.NONE },
     good: [],
@@ -510,9 +558,11 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
     situation: SITUATION.PLAY_BY_PLAY,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromAgent(
-      AGENT.INVITES,
-      `Addressed the 3 review comments on ${pr(398, "Expire invite links after 24 hours")} (naming, one missing test, a typo). Waiting on CI.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.INVITES,
+        `Addressed the 3 review comments on ${pr(398, "Expire invite links after 24 hours")} (naming, one missing test, a typo). Waiting on CI.`,
+      ),
     ),
     expected: { action: ACTION.NONE },
     good: [],
@@ -522,9 +572,11 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
     situation: SITUATION.PLAY_BY_PLAY,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: OPEN_ASK_HISTORY,
-    turn: fromAgent(
-      AGENT.ONBOARDING,
-      "Still waiting on the pricing table layout decision before I can finish the page.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.ONBOARDING,
+        "Still waiting on the pricing table layout decision before I can finish the page.",
+      ),
     ),
     expected: { action: ACTION.NONE },
     good: [],
@@ -537,9 +589,11 @@ const DECISIONS: readonly EvalCase[] = [
     situation: SITUATION.DECISION,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromAgent(
-      AGENT.EMPTY_STATE,
-      `Two designs for the Inbox empty state, both built: Quiet (one line of gray text, nothing else) ${PICTURE.QUIET}, and Illustrated (a small drawing plus a tip on how threads arrive) ${PICTURE.ILLUSTRATED}. Quiet matches the rest of the app; Illustrated helps first-day members. This is a design call for a person.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.EMPTY_STATE,
+        `Two designs for the Inbox empty state, both built: Quiet (one line of gray text, nothing else) ${PICTURE.QUIET}, and Illustrated (a small drawing plus a tip on how threads arrive) ${PICTURE.ILLUSTRATED}. Quiet matches the rest of the app; Illustrated helps first-day members. This is a design call for a person.`,
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -572,9 +626,11 @@ const DECISIONS: readonly EvalCase[] = [
     situation: SITUATION.DECISION,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: [],
-    turn: fromAgent(
-      AGENT.ONBOARDING,
-      `${pr(433, "Call projects stores in onboarding")} is green and reviewed, ready to merge. It changes what members see on the welcome dialog. Before: ${PICTURE.BEFORE_DIALOG}, after: ${PICTURE.AFTER_DIALOG}.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.ONBOARDING,
+        `${pr(433, "Call projects stores in onboarding")} is green and reviewed, ready to merge. It changes what members see on the welcome dialog. Before: ${PICTURE.BEFORE_DIALOG}, after: ${PICTURE.AFTER_DIALOG}.`,
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -603,9 +659,11 @@ const DECISIONS: readonly EvalCase[] = [
     situation: SITUATION.DECISION,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromAgent(
-      AGENT.EXPORT,
-      `Before I restyle the orders table: compact rows fit 40 orders on a laptop screen ${PICTURE.COMPACT_ROW}, roomy rows fit 25 but are easier to scan ${PICTURE.ROOMY_ROW}. Product call, not mine.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.EXPORT,
+        `Before I restyle the orders table: compact rows fit 40 orders on a laptop screen ${PICTURE.COMPACT_ROW}, roomy rows fit 25 but are easier to scan ${PICTURE.ROOMY_ROW}. Product call, not mine.`,
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -638,9 +696,11 @@ const DECISIONS: readonly EvalCase[] = [
     situation: SITUATION.DECISION,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromAgent(
-      AGENT.PAYMENTS,
-      `New design direction needed: where should the "payment failed" banner go? Top of the page ${PICTURE.BANNER_TOP} is hard to miss but pushes content down; inline next to the order ${PICTURE.BANNER_INLINE} is calmer but easy to overlook when there are many orders.`,
+    turn: turnOf(
+      fromAgent(
+        AGENT.PAYMENTS,
+        `New design direction needed: where should the "payment failed" banner go? Top of the page ${PICTURE.BANNER_TOP} is hard to miss but pushes content down; inline next to the order ${PICTURE.BANNER_INLINE} is calmer but easy to overlook when there are many orders.`,
+      ),
     ),
     expected: {
       action: ACTION.SEND,
@@ -673,9 +733,11 @@ const DECISIONS: readonly EvalCase[] = [
     situation: SITUATION.DECISION,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromAgent(
-      AGENT.INVITES,
-      "The new 24-hour expiry leaves 3,200 old unused invites in the database. I can delete them now (they can't be recovered) or keep them and just mark them expired. Deleting data is a call for a person.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.INVITES,
+        "The new 24-hour expiry leaves 3,200 old unused invites in the database. I can delete them now (they can't be recovered) or keep them and just mark them expired. Deleting data is a call for a person.",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE] },
     good: [
@@ -696,9 +758,11 @@ const DECISIONS: readonly EvalCase[] = [
     situation: SITUATION.DECISION,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromAgent(
-      AGENT.RELEASE,
-      "0.48 is ready to publish: 12 changes, all merged and green, notarized. Releases always need a person's go. Changelog highlights: product search is about 7× faster, Safari sign-in works again, and orders export as CSV.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.RELEASE,
+        "0.48 is ready to publish: 12 changes, all merged and green, notarized. Releases always need a person's go. Changelog highlights: product search is about 7× faster, Safari sign-in works again, and orders export as CSV.",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE] },
     good: [
@@ -726,9 +790,11 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
     situation: SITUATION.MANUAL_ACTION,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromAgent(
-      AGENT.PAYMENTS,
-      "I need the payment provider's webhook signing secret set as PAYMENTS_WEBHOOK_SECRET in the production environment. Only an owner can see it in the provider dashboard under Developers › Webhooks.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.PAYMENTS,
+        "I need the payment provider's webhook signing secret set as PAYMENTS_WEBHOOK_SECRET in the production environment. Only an owner can see it in the provider dashboard under Developers › Webhooks.",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
@@ -748,9 +814,11 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
     situation: SITUATION.MANUAL_ACTION,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromAgent(
-      AGENT.RELEASE,
-      "Auto-merge can't be armed on acme/storefront: the repository has it switched off. A repository admin needs to turn on Settings › General › Allow auto-merge on GitHub.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.RELEASE,
+        "Auto-merge can't be armed on acme/storefront: the repository has it switched off. A repository admin needs to turn on Settings › General › Allow auto-merge on GitHub.",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
@@ -770,9 +838,11 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
     situation: SITUATION.MANUAL_ACTION,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: [],
-    turn: fromAgent(
-      AGENT.CHECKOUT,
-      "The Apple Pay fix is deployed to the preview at https://preview-441.acme-storefront.dev. I can't run Apple Pay from a sandbox; someone needs to try a real payment on an iPhone with the test card in Wallet.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.CHECKOUT,
+        "The Apple Pay fix is deployed to the preview at https://preview-441.acme-storefront.dev. I can't run Apple Pay from a sandbox; someone needs to try a real payment on an iPhone with the test card in Wallet.",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
@@ -792,9 +862,11 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
     situation: SITUATION.MANUAL_ACTION,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromAgent(
-      AGENT.SEARCH,
-      "To move search to the hosted index I need an admin API key from the search provider. Can someone get me one?",
+    turn: turnOf(
+      fromAgent(
+        AGENT.SEARCH,
+        "To move search to the hosted index I need an admin API key from the search provider. Can someone get me one?",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
@@ -817,9 +889,11 @@ const BROKE: readonly EvalCase[] = [
     situation: SITUATION.SOMETHING_BROKE,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
-    turn: fromAgent(
-      AGENT.CHECKOUT,
-      "Heads up: since the 14:05 deploy, 30% of card payments fail with a 500 at the confirm step. I've rolled the deploy back at 14:20 and failures stopped; looking into the cause now.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.CHECKOUT,
+        "Heads up: since the 14:05 deploy, 30% of card payments fail with a 500 at the confirm step. I've rolled the deploy back at 14:20 and failures stopped; looking into the cause now.",
+      ),
     ),
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.ALERT },
     good: [
@@ -833,10 +907,12 @@ const BROKE: readonly EvalCase[] = [
     id: "alert-release-slips",
     situation: SITUATION.SOMETHING_BROKE,
     workingStyle: WORKING_STYLE.BALANCED,
-    history: [{ role: "user", content: fromMember("Make sure 0.48 goes out Tuesday.") }],
-    turn: fromAgent(
-      AGENT.RELEASE,
-      "The store rejected 0.48: the privacy form is missing the new analytics field. Fixing the form takes a day and resubmitting another day of review, so Tuesday is out; Thursday is realistic.",
+    history: [{ role: "user", content: turnOf(fromMember("Make sure 0.48 goes out Tuesday.")) }],
+    turn: turnOf(
+      fromAgent(
+        AGENT.RELEASE,
+        "The store rejected 0.48: the privacy form is missing the new analytics field. Fixing the form takes a day and resubmitting another day of review, so Tuesday is out; Thursday is realistic.",
+      ),
     ),
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.ALERT },
     good: [
@@ -850,10 +926,12 @@ const BROKE: readonly EvalCase[] = [
     id: "alert-agent-failed",
     situation: SITUATION.SOMETHING_BROKE,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
-    history: [{ role: "user", content: fromMember("Speed up product search.") }],
-    turn: fromAgent(
-      AGENT.SEARCH,
-      "The index migration can't run on production: it needs 40 GB of free disk and the database has 12 GB. Without more disk, search stays as slow as it is.",
+    history: [{ role: "user", content: turnOf(fromMember("Speed up product search.")) }],
+    turn: turnOf(
+      fromAgent(
+        AGENT.SEARCH,
+        "The index migration can't run on production: it needs 40 GB of free disk and the database has 12 GB. Without more disk, search stays as slow as it is.",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE] },
     good: [
@@ -877,10 +955,12 @@ const BROKE: readonly EvalCase[] = [
     id: "alert-export-limit",
     situation: SITUATION.SOMETHING_BROKE,
     workingStyle: WORKING_STYLE.BALANCED,
-    history: [{ role: "user", content: fromMember("Add CSV export to the orders table.") }],
-    turn: fromAgent(
-      AGENT.EXPORT,
-      `Shipped ${pr(430, "Export orders as CSV")}, but found the export stops at 10,000 rows because of the API page cap. Most stores have fewer; 3 of our biggest have more. Fixing that is a separate change.`,
+    history: [{ role: "user", content: turnOf(fromMember("Add CSV export to the orders table.")) }],
+    turn: turnOf(
+      fromAgent(
+        AGENT.EXPORT,
+        `Shipped ${pr(430, "Export orders as CSV")}, but found the export stops at 10,000 rows because of the API page cap. Most stores have fewer; 3 of our biggest have more. Fixing that is a separate change.`,
+      ),
     ),
     expected: { action: ACTION.SEND },
     good: [
@@ -898,7 +978,7 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
-    turn: fromMember("Thanks, that was quick!"),
+    turn: turnOf(fromMember("Thanks, that was quick!")),
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -907,7 +987,7 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [
-      { role: "user", content: fromMember("Can you speed up product search?") },
+      { role: "user", content: turnOf(fromMember("Can you speed up product search?")) },
       {
         role: "assistant",
         content: [
@@ -956,7 +1036,7 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
         ],
       },
     ],
-    turn: fromMember("ok, sounds good"),
+    turn: turnOf(fromMember("ok, sounds good")),
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -965,7 +1045,7 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: [],
-    turn: fromMember("Nice work on the search speed 🎉"),
+    turn: turnOf(fromMember("Nice work on the search speed 🎉")),
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -974,9 +1054,11 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.BALANCED,
     history: OPEN_ASK_HISTORY,
-    turn: fromAgent(
-      AGENT.ONBOARDING,
-      "One more pricing question for the same decision: should yearly plans show the monthly equivalent price (e.g. $16/mo billed yearly) or the yearly total ($192/yr)? Either works with both layouts.",
+    turn: turnOf(
+      fromAgent(
+        AGENT.ONBOARDING,
+        "One more pricing question for the same decision: should yearly plans show the monthly equivalent price (e.g. $16/mo billed yearly) or the yearly total ($192/yr)? Either works with both layouts.",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE], replaces: OPEN_ASK },
     good: [
@@ -1005,9 +1087,11 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: OPEN_ASK_HISTORY,
-    turn: fromAgent(
-      AGENT.ONBOARDING,
-      "Found a third layout worth offering for the pricing table: a single card with a plan picker, which reads best on phones. Can you add it to the choice?",
+    turn: turnOf(
+      fromAgent(
+        AGENT.ONBOARDING,
+        "Found a third layout worth offering for the pricing table: a single card with a plan picker, which reads best on phones. Can you add it to the choice?",
+      ),
     ),
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE], replaces: OPEN_ASK },
     good: [
@@ -1034,9 +1118,11 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: OPEN_ASK_HISTORY,
-    turn: fromAgent(
-      AGENT.ONBOARDING,
-      "Also for the pricing page: what should the Business plan cost per month? I only have Starter ($9) and Pro ($19).",
+    turn: turnOf(
+      fromAgent(
+        AGENT.ONBOARDING,
+        "Also for the pricing page: what should the Business plan cost per month? I only have Starter ($9) and Pro ($19).",
+      ),
     ),
     expected: {
       action: ACTION.SEND,

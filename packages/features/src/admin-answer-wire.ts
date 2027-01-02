@@ -191,7 +191,6 @@ export interface AdminUserListRow extends AdminAccountFace {
   activeDays: number;
   lastActiveDay: string | null;
   lastSeenAt: number | null;
-  favorite: boolean;
 }
 
 export interface AdminUserList {
@@ -398,7 +397,7 @@ export interface AdminBillingMemberUsage {
   usageUsd: number;
 }
 
-export interface AdminWorkspaceBilling {
+interface AdminWorkspaceBilling {
   currentMonth: string;
   months: AdminWorkspaceBillingMonth[];
   wouldRefuse: boolean;

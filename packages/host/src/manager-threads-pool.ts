@@ -4,6 +4,7 @@ import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import {
   type EntityPool,
   type HeldRows,
+  type ROW_GONE,
   ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
@@ -12,20 +13,23 @@ import {
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Cause, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
+import { CHAT_KEPT_READ, DEVICE_STORED } from "./device-stored.js";
 import {
+  brokenBy,
   firstRead,
   followTakingRows,
   LIVE_GONE,
   type LiveFailure,
+  liveFailureFacts,
+  ROW_UNDECODED,
   restarting,
   type SealedRead,
   type SyncStanding,
   syncIdOf,
 } from "./live-follow.js";
 import type { LaidMessages } from "./messages-pool.js";
-import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
+import { OLDER_PAGE, type OlderPage, PAGE_UNKEPT } from "./pool-rows.js";
 import { preloadedRows } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 import { type DrawnThread, type ThreadsAnswered, threadsDrawn } from "./threads-drawn.js";
 
 const THREADS_KEPT = 200;
@@ -49,8 +53,8 @@ const decodeMarks = Schema.decodeUnknownOption(threadMarksSchema);
 const decodePage = Schema.decodeUnknownOption(MANAGER_THREAD_ROWS_READ.rows);
 
 const KEPT_THREADS = {
-  name: "managerThreads",
-  kind: SWITCHED_STORED.MANAGER_THREAD.name,
+  name: CHAT_KEPT_READ.MANAGER_THREADS,
+  kind: DEVICE_STORED.MANAGER_THREAD.name,
   row: ROWS_IN_COLLECTION,
 } as const;
 
@@ -113,12 +117,15 @@ function lowestOf(threads: readonly ThreadRow[]): number | undefined {
 function confirmed(
   threads: readonly PooledManagerThread[],
   marks: ThreadMarks,
+  claimed: Set<string>,
 ): readonly PooledManagerThread[] {
   const { floor } = marks;
 
+  for (const thread of threads) if (threadClaimsReader(thread)) claimed.add(thread.id);
+
   return marks.done === true || floor === undefined
     ? threads
-    : threads.filter((thread) => thread.latestSeq >= floor || threadClaimsReader(thread));
+    : threads.filter((thread) => thread.latestSeq >= floor || claimed.has(thread.id));
 }
 
 function fullPage(answered: readonly ThreadRow[]): boolean {
@@ -243,14 +250,28 @@ export type PooledManagerThread = ThreadRow & { readonly id: string };
 
 export type DrawnManagerThread = DrawnThread<PooledManagerThread>;
 
-export const MANAGER_THREAD: RowKind<PooledManagerThread, never> = {
+export type ManagerThreadChange = (
+  thread: PooledManagerThread,
+) => PooledManagerThread | typeof ROW_GONE;
+
+export const MANAGER_THREAD: RowKind<PooledManagerThread, ManagerThreadChange> = {
   key: (thread) => thread.id,
-  stored: SWITCHED_STORED.MANAGER_THREAD,
+  stored: DEVICE_STORED.MANAGER_THREAD,
   byKeys: readByField<PooledManagerThread>("id"),
   indexed: [{ field: (thread) => thread.agentId, after: ["latestSeq"] }],
   first: (rows) => drawnQuery(rows, THREADS_FIRST_DRAWN),
-  drawn: () => undefined,
+  drawn: (change, thread) => (thread === undefined ? undefined : change(thread)),
 };
+
+export function pooledThread(
+  pool: EntityPool,
+  agentId: string,
+  rootId: string,
+): PooledManagerThread | undefined {
+  return pool
+    .standing(MANAGER_THREAD)
+    ?.collection.toArray.find((thread) => thread.agentId === agentId && thread.rootId === rootId);
+}
 
 export type ManagerThreadsAnswer = SealedRead<ThreadRowsPart>;
 
@@ -263,7 +284,6 @@ export interface ManagerThreadsSeal {
 
 export interface ManagerThreadsPoolDependencies {
   readonly pool: EntityPool;
-  readonly on: () => boolean;
   readonly seal: (asked: ManagerThreadsSeal) => Effect.Effect<ManagerThreadsAnswer | LiveFailure>;
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
   readonly messagesStood: Effect.Effect<void>;
@@ -438,7 +458,7 @@ export function managerThreadsPool(
             const held = yield* standing;
             const decoded = decodedPage(answer);
 
-            if (Option.isNone(decoded)) return OLDER_PAGE.FAILED;
+            if (Option.isNone(decoded)) return { unread: brokenBy(ROW_UNDECODED) };
 
             if (generation !== asked.generation || held.marks.floor !== asked.before)
               return OLDER_PAGE.MORE;
@@ -452,17 +472,16 @@ export function managerThreadsPool(
             return landing.marks.done === true ? OLDER_PAGE.DONE : OLDER_PAGE.MORE;
           }),
         ),
-        OLDER_PAGE.FAILED,
+        PAGE_UNKEPT,
       );
 
     const older: ManagerThreadsPool["older"] = Effect.gen(function* () {
-      if (!dependencies.on()) return OLDER_PAGE.DONE;
       const unread = yield* standing;
 
       if (unread.marks.cursor === undefined && unread.marks.done !== true) {
         const whole = yield* Deferred.await(firstWhole);
 
-        if (!whole) return OLDER_PAGE.FAILED;
+        if (!whole) return { unread: brokenBy(LIVE_GONE) };
       }
 
       const held = yield* standing;
@@ -478,7 +497,7 @@ export function managerThreadsPool(
         before: String(before),
       });
 
-      if ("failure" in answer) return OLDER_PAGE.FAILED;
+      if ("failure" in answer) return { unread: liveFailureFacts(answer) };
       const page = yield* pageLanded(asked, answer);
 
       yield* capped;
@@ -501,6 +520,7 @@ export function managerThreadsPool(
       Effect.scoped(
         Effect.gen(function* () {
           const held = yield* standing;
+          const claimed = new Set<string>();
 
           if (holds === 0) yield* Effect.forkScoped(trimmed);
 
@@ -516,14 +536,12 @@ export function managerThreadsPool(
               }),
           );
 
-          if (dependencies.on()) {
-            yield* Effect.forkScoped(
-              Effect.ensuring(
-                restarting(attempt),
-                Effect.sync(() => Deferred.doneUnsafe(firstWhole, Effect.succeed(false))),
-              ),
-            );
-          }
+          yield* Effect.forkScoped(
+            Effect.ensuring(
+              restarting(attempt),
+              Effect.sync(() => Deferred.doneUnsafe(firstWhole, Effect.succeed(false))),
+            ),
+          );
 
           yield* dependencies.messagesStood;
           yield* threadsDrawn({
@@ -536,7 +554,7 @@ export function managerThreadsPool(
               ),
               (made) => Effect.promise(() => made.cleanup()),
             ),
-            confirmed: (threads) => confirmed(threads, held.marks),
+            confirmed: (threads) => confirmed(threads, held.marks, claimed),
             answer,
           });
         }),

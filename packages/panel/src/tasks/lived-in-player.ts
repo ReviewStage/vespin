@@ -629,7 +629,6 @@ function startedAgent({ finishedAt, rows }: StartedRows): ListedAgent {
   return {
     ...rows.agent,
     saidAt: finishedAt,
-    messagedAt: finishedAt,
     readThrough: finishedAt,
     settledAt: finishedAt,
   };
@@ -686,7 +685,6 @@ function playedAgent(agent: ListedAgent): ListedAgent {
     turnId: turn.id,
     turn: { id: turn.id, queuedAt: turn.queuedAt, status: TURN_STATUS.SETTLED },
     saidAt: turn.settledAt,
-    messagedAt: turn.settledAt,
     readThrough: turn.settledAt,
     settledAt: turn.settledAt,
   };

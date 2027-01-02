@@ -1,7 +1,7 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import type { ComponentPropsWithRef, MouseEvent, ReactNode } from "react";
 import { ChevronDownIcon, RemoveIcon } from "../../icons/lucide-glyphs.js";
 import { middlePressOf } from "../../middle-press.js";
-import type { StatusTone } from "../../status-tone.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import type { VisuallyHiddenUnder } from "../visually-hidden/visually-hidden.js";
@@ -26,6 +26,7 @@ export type ChipSize = (typeof CHIP_SIZE)[keyof typeof CHIP_SIZE];
 export const CHIP_WIDTH = {
   AUTO: "auto",
   FIELD: "field",
+  WIDE_FIELD: "wide-field",
   MIN_FIELD: "min-field",
   FIXED: "fixed",
   FILL: "fill",
@@ -143,6 +144,7 @@ const REMOVABLE_INSET = {
 const WIDTH_BOX = {
   [CHIP_WIDTH.AUTO]: "",
   [CHIP_WIDTH.FIELD]: "w-chip-field",
+  [CHIP_WIDTH.WIDE_FIELD]: "w-chip-field-wide",
   [CHIP_WIDTH.MIN_FIELD]: "min-w-chip-min-field",
   [CHIP_WIDTH.FIXED]: "w-chip-field-half",
   [CHIP_WIDTH.FILL]: "w-full",

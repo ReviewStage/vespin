@@ -13,9 +13,11 @@ import {
   type ToolbarPickUp,
   type ToolbarProps,
   type ToolbarTitleEdit,
+  type ToolbarTitleTrigger,
   Tooltip,
   useMenu,
 } from "@repo/ui";
+import { raiseKeyboard } from "@repo/ui/command";
 import { useEffect, useRef, useState } from "react";
 import { appCommandOffered, runAppCommand } from "../app-commands.js";
 import { ActionMenu, type MenuAction, type MenuEnds, type MenuEntry } from "./action-menu.js";
@@ -65,6 +67,7 @@ export interface PhoneHeadSlots {
   titleStart?: React.ReactNode;
   titleEnd?: React.ReactNode;
   titleEdit?: ToolbarTitleEdit | undefined;
+  titleTrigger?: ToolbarTitleTrigger | undefined;
   titleReplayMasked?: boolean | undefined;
   pickUp?: ToolbarPickUp | undefined;
   tag?: React.ReactNode;
@@ -94,7 +97,13 @@ export function PhoneHead(slots: PhoneHeadSlots): React.JSX.Element {
 
 export function PhoneBack({ back }: { back: TaskHeadBack }): React.JSX.Element {
   return (
-    <BackButton label={back.label} place={back.label} keys={undefined} onBack={back.onPress} />
+    <BackButton
+      label={back.label}
+      place={back.label}
+      name={back.name}
+      keys={undefined}
+      onBack={back.onPress}
+    />
   );
 }
 
@@ -111,6 +120,17 @@ export function phoneFindGroups(): MenuAction[][] {
       },
     ],
   ];
+}
+
+const SEARCH_WORDS = "Search";
+
+function openPhoneSearch(): void {
+  raiseKeyboard();
+  runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+}
+
+export function PhoneSearchButton(): React.JSX.Element {
+  return <IconButton icon={<SearchIcon />} label={SEARCH_WORDS} onClick={openPhoneSearch} />;
 }
 
 export function PhoneFindButton(): React.JSX.Element {

@@ -15,6 +15,7 @@ import { isAgentGone } from "@repo/features/shown-agent-read";
 import type { TasksRead } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { heldTaskQuery, shownAgentQuery, useRead } from "@repo/host/react";
 import {
   HoverCard,
   HoverCardHead,
@@ -26,7 +27,6 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import type { ReactNode } from "react";
-import { shownAgentQuery, useHeld } from "../live-reads.js";
 import {
   useAgentPending,
   useTaskListCollections,
@@ -53,7 +53,7 @@ function useAgentRead(agentId: string | undefined) {
     listing !== AGENTS_LISTED.READING &&
     !pending;
 
-  const held = useHeld(shownAgentQuery(unlisted ? agentId : undefined));
+  const held = useRead(shownAgentQuery(unlisted ? agentId : undefined));
   const found = heldValue(held);
 
   return {
@@ -80,11 +80,21 @@ export const AGENT_ABSENCE = {
 
 export type AgentAbsence = (typeof AGENT_ABSENCE)[keyof typeof AGENT_ABSENCE];
 
+export function useTaskManagerId(taskId: string | undefined): string | undefined {
+  const listed = useTaskListRow(useTaskListCollections().tasks, taskId);
+  const held = heldValue(useRead(heldTaskQuery(listed === undefined ? taskId : undefined)));
+
+  if (listed !== undefined) return listed.manager?.agentId;
+
+  return held !== undefined && "task" in held ? held.task.manager?.agentId : undefined;
+}
+
 export function useAgentAbsence(
-  agentId: string,
+  agentId: string | undefined,
   taskId: string | undefined,
 ): AgentAbsence | undefined {
   const { agent, reach } = useAgentRead(agentId);
+  const managerId = useTaskManagerId(taskId);
 
   if (reach === CHIP_REACH.CLOSED) return AGENT_ABSENCE.UNREACHABLE;
 
@@ -92,7 +102,9 @@ export function useAgentAbsence(
 
   if (agent.archivedAt !== undefined) return AGENT_ABSENCE.ARCHIVED;
 
-  return taskId === undefined || agent.taskId === taskId ? undefined : AGENT_ABSENCE.OTHER_TASK;
+  return taskId === undefined || agent.taskId === taskId || agentId === managerId
+    ? undefined
+    : AGENT_ABSENCE.OTHER_TASK;
 }
 
 const QUOTE_OF_PREVIEW = {

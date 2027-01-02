@@ -109,8 +109,6 @@ export interface MenuPlacement {
   button?: ButtonBox;
 }
 
-export const MENU_KEEPS_CLEAR = { "data-menu-keeps-clear": "" } as const;
-
 export type MenuKeyMatch = (event: React.KeyboardEvent) => boolean;
 
 export interface MenuAction {
@@ -259,6 +257,12 @@ type MenuLayer = (typeof MENU_LAYER)[keyof typeof MENU_LAYER];
 
 function layerOf(opener: HTMLElement): MenuLayer {
   return opener.closest('[aria-modal="true"]') === null ? MENU_LAYER.WINDOW : MENU_LAYER.DIALOG;
+}
+
+function homeOf(opener: HTMLElement): HTMLElement {
+  const full = document.fullscreenElement;
+
+  return full instanceof HTMLElement && full.contains(opener) ? full : document.body;
 }
 
 interface ButtonBox {
@@ -450,17 +454,13 @@ interface SeenRect {
 
 function seenRect(): SeenRect {
   const seen = visibleViewport();
-  let bottom = seen.bottom;
 
-  for (const bar of document.querySelectorAll("[data-menu-keeps-clear]")) {
-    const box = bar.getBoundingClientRect();
-
-    if (box.height === 0 || bar.closest("[inert]") !== null) continue;
-
-    if (box.top > (seen.top + seen.bottom) / 2 && box.top < bottom) bottom = box.top;
-  }
-
-  return { x: seen.left, y: seen.top, width: seen.right - seen.left, height: bottom - seen.top };
+  return {
+    x: seen.left,
+    y: seen.top,
+    width: seen.right - seen.left,
+    height: seen.bottom - seen.top,
+  };
 }
 
 function itemsOf(menu: HTMLElement): HTMLElement[] {
@@ -1531,11 +1531,13 @@ function FloatingMenu({
     document.addEventListener("pointerdown", pressed, true);
     window.addEventListener("blur", away);
     window.addEventListener("resize", leave);
+    document.addEventListener("fullscreenchange", leave);
 
     return () => {
       document.removeEventListener("pointerdown", pressed, true);
       window.removeEventListener("blur", away);
       window.removeEventListener("resize", leave);
+      document.removeEventListener("fullscreenchange", leave);
     };
   }, [onClose, opener, leaving]);
 
@@ -1657,6 +1659,7 @@ function FloatingMenu({
         className="ui-menu"
         aria-label={label}
         layer={layer}
+        container={homeOf(opener)}
         anchor={anchor}
         side={hung.grow === MENU_GROW.UP ? "top" : "bottom"}
         align={placement.align === MENU_ALIGN.END ? "end" : "start"}
@@ -2114,8 +2117,10 @@ function MenuSheet({
 }
 
 export function Menu(props: MenuProps): React.ReactPortal {
-  const { placement } = props.menu;
-  const sheet = useMemo(() => inNarrowRoom(), [placement]);
+  const { placement, opener } = props.menu;
+  const home = homeOf(opener);
+  const narrow = useMemo(() => inNarrowRoom(), [placement]);
+  const sheet = narrow && home === document.body;
 
   return createPortal(
     sheet ? (
@@ -2123,6 +2128,6 @@ export function Menu(props: MenuProps): React.ReactPortal {
     ) : (
       <FloatingMenu {...props} groups={inlinePages(props.groups)} />
     ),
-    document.body,
+    home,
   );
 }

@@ -1,12 +1,7 @@
-import {
-  LINK_DESTINATION,
-  type LinkDestination,
-  linkOf,
-  readLink,
-} from "@repo/features/link-grammar";
+import { linkOf, readLink } from "@repo/features/link-grammar";
+import { messageCardLink, messageCardSource } from "@repo/features/message-card-model";
 import {
   type LinkedMessageKey,
-  MESSAGE_PREVIEW_SOURCE,
   type MessagePreview,
   previewPictureFiles,
 } from "@repo/features/message-preview-wire";
@@ -20,12 +15,7 @@ import { LinkDirectory, useElsewhere } from "./link-workspace.js";
 import { LINKED_PREVIEW, useLinkedPreview } from "./message-preview-read.js";
 import { useOpenLink } from "./use-open-link.js";
 
-const MESSAGE_SOURCE_WORDS = {
-  CHAT: (manager: string) => `Chat with ${manager}`,
-  THREAD: (thread: string) => `Thread: ${thread}`,
-  CHAT_WITH: "Chat with",
-  WITHIN: "›",
-} as const;
+const WITHIN = "›";
 
 export interface QuoteAuthor {
   readonly face: ReactNode;
@@ -40,12 +30,6 @@ export interface MessageCardDrawing {
   readonly inside: (words: ReactNode) => ReactNode;
 }
 
-function sourceWords(preview: MessagePreview): string {
-  return preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD
-    ? MESSAGE_SOURCE_WORDS.THREAD(preview.sourceName)
-    : MESSAGE_SOURCE_WORDS.CHAT(preview.sourceName);
-}
-
 function placeLine(
   target: string,
   linked: LinkedMessageKey,
@@ -53,26 +37,16 @@ function placeLine(
   chip: MessageCardDrawing["chip"],
 ): ReactNode {
   const workspace = readLink(target)?.workspace;
-  const { agentName } = preview;
+  const source = messageCardSource(linked, preview);
 
-  if (workspace === undefined || agentName === undefined) return sourceWords(preview);
-  const chipOf = (place: LinkDestination, label: string) => chip(linkOf(place, workspace), label);
+  if (workspace === undefined || source.chip === undefined) return source.words;
 
-  if (preview.sourceKind !== MESSAGE_PREVIEW_SOURCE.THREAD) {
-    return (
-      <>
-        {MESSAGE_SOURCE_WORDS.CHAT_WITH}
-        {chipOf({ kind: LINK_DESTINATION.AGENT, agentId: linked.agentId }, agentName)}
-      </>
-    );
-  }
-
-  return preview.itemId === undefined
-    ? sourceWords(preview)
-    : chipOf(
-        { kind: LINK_DESTINATION.INBOX_ITEM, agentId: linked.agentId, itemId: preview.itemId },
-        preview.sourceName,
-      );
+  return (
+    <>
+      {source.words}
+      {chip(linkOf(source.chip.place, workspace), source.chip.label)}
+    </>
+  );
 }
 
 type Elsewhere = ReturnType<typeof useElsewhere>;
@@ -91,7 +65,7 @@ function sourceLine(
   return (
     <>
       <WorkspaceRef workspace={elsewhere} />
-      <span aria-hidden="true">{MESSAGE_SOURCE_WORDS.WITHIN}</span>
+      <span aria-hidden="true">{WITHIN}</span>
       {place}
     </>
   );
@@ -100,10 +74,12 @@ function sourceLine(
 function LinkedQuote({
   target,
   drawing,
+  fallback,
   elsewhere,
 }: {
   target: string;
   drawing: MessageCardDrawing;
+  fallback: ReactNode;
   elsewhere: Elsewhere;
 }): ReactNode {
   const openLink = useOpenLink();
@@ -113,7 +89,7 @@ function LinkedQuote({
 
   if (read.state === LINKED_PREVIEW.READING) return <MessageQuoteCardSkeleton />;
 
-  if (read.state === LINKED_PREVIEW.REFUSED) return null;
+  if (read.state === LINKED_PREVIEW.REFUSED) return fallback;
   const { linked, preview } = read;
   const files = previewPictureFiles(preview);
 
@@ -124,7 +100,7 @@ function LinkedQuote({
       time={<Time at={preview.at} look={TIME_LOOK.DAY} />}
       source={sourceLine(target, linked, preview, drawing.chip, elsewhere)}
       words={preview.text}
-      onOpen={() => openLink(target)}
+      onOpen={() => openLink(messageCardLink(target, linked, preview))}
       onAuthor={author.open}
     >
       {files.length === 0 || drawPictured === undefined
@@ -132,6 +108,7 @@ function LinkedQuote({
         : drawing.inside(
             drawPictured({
               agentId: linked.agentId,
+              messageId: linked.messageId,
               itemId: preview.itemId,
               text: preview.text,
               typed: true,
@@ -145,16 +122,18 @@ function LinkedQuote({
 export function MessageLinkCard({
   target,
   drawing,
+  fallback,
 }: {
   target: string;
   drawing: MessageCardDrawing;
+  fallback: ReactNode;
 }): ReactNode {
   const workspace = readLink(target)?.workspace;
   const elsewhere = useElsewhere(workspace);
 
   return (
     <LinkDirectory workspace={workspace}>
-      <LinkedQuote target={target} drawing={drawing} elsewhere={elsewhere} />
+      <LinkedQuote target={target} drawing={drawing} fallback={fallback} elsewhere={elsewhere} />
     </LinkDirectory>
   );
 }

@@ -6,6 +6,7 @@ import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { FAST_ACCESS } from "@repo/features/provider-key-wire";
+import { USAGE_DISPLAY_MODE } from "@repo/features/usage-display";
 import { LIVE_VOICE } from "@repo/features/voices";
 import {
   AGENT_ENTER,
@@ -137,9 +138,29 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true } }));
-      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {});
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.INBOX_VIEWS]: true } }));
+      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {
+        "suggested-replies": true,
+      });
     }),
+  );
+
+  it.effect(
+    "answers suggested replies on to a released build that still sends its switch off",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts;
+
+        const kept = yield* ask(
+          request(owner, {
+            experiments: { [EXPERIMENT.INBOX_VIEWS]: true, "suggested-replies": false },
+          }),
+        );
+
+        const on = { [EXPERIMENT.INBOX_VIEWS]: true, "suggested-replies": true };
+        assert.deepEqual(partOf(kept, "experiments"), on);
+        assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), on);
+      }),
   );
 });
 
@@ -219,6 +240,36 @@ it.layer(getTestDB())("the workspace order a member places", (it) => {
   );
 });
 
+it.layer(getTestDB())("how a member has their plan usage drawn", (it) => {
+  it.effect("is kept apart for each account, which neither reads nor changes the other's", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+
+      const owned = {
+        usageInSidebar: false,
+        usageDisplayMode: USAGE_DISPLAY_MODE.REMAINING,
+        pinnedUsageWindows: JSON.stringify([]),
+        usageProviderOrder: JSON.stringify(["openai", "anthropic"]),
+      };
+
+      yield* ask(request(owner, owned));
+      const unset = yield* ask(request(other));
+
+      for (const field of Object.keys(owned)) assert.equal(partOf(unset, field), undefined, field);
+
+      yield* ask(
+        request(other, {
+          usageInSidebar: true,
+          usageDisplayMode: USAGE_DISPLAY_MODE.USED,
+          pinnedUsageWindows: JSON.stringify(["anthropic:300"]),
+          usageProviderOrder: JSON.stringify(["google"]),
+        }),
+      );
+      expect((yield* ask(request(owner))).body).toMatchObject(owned);
+    }),
+  );
+});
+
 it.layer(getTestDB())("the tips a member dismissed", (it) => {
   it.effect("keeps two devices' full lists readable to the member and to no other account", () =>
     Effect.gen(function* () {
@@ -261,6 +312,21 @@ it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
   );
 });
 
+it.layer(getTestDB())("a member who turns Developer mode on", (it) => {
+  it.effect("finds it on from every client until they turn it off, and no other account does", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+
+      yield* ask(request(owner, { developerMode: true }));
+      assert.equal(partOf(yield* ask(request(owner)), "developerMode"), true);
+      assert.equal(partOf(yield* ask(request(other)), "developerMode"), undefined);
+
+      yield* ask(request(owner, { developerMode: false }));
+      assert.equal(partOf(yield* ask(request(owner)), "developerMode"), false);
+    }),
+  );
+});
+
 it.layer(getTestDB())("a member who finishes setup", (it) => {
   it.effect("is counted once, however many clients send the finish", () =>
     Effect.gen(function* () {
@@ -296,7 +362,12 @@ it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
     githubWakesOff: JSON.stringify(["review"]),
     newAgentServersOff: JSON.stringify(["linear"]),
     workspaceOrder: JSON.stringify(["workspace-a"]),
+    usageInSidebar: false,
+    usageDisplayMode: USAGE_DISPLAY_MODE.REMAINING,
+    pinnedUsageWindows: JSON.stringify([]),
+    usageProviderOrder: JSON.stringify(["openai", "anthropic"]),
     inbox: true,
+    developerMode: true,
     lineNumbers: false,
   };
 

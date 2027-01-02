@@ -11,12 +11,14 @@ import {
   lineLimit,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { FACE_KIND_LOST } from "@repo/features/picture-failure";
 import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { replayPrivate } from "./interactions.js";
 import {
   Avatar,
   AvatarPhoto,
@@ -47,6 +49,7 @@ export type AttachedPicture = {
   readonly id: string;
   readonly name: string;
   readonly address?: string | undefined;
+  readonly video?: string | undefined;
   readonly detail?: string | undefined;
 };
 
@@ -138,6 +141,7 @@ export function AttachedPictures({
                 address={picture.address}
                 size={THUMBNAIL.SIZE}
                 corner={THUMBNAIL.CORNER}
+                kind={FACE_KIND_LOST.ATTACHMENT}
                 onFail={ignore}
               />
             )}
@@ -272,7 +276,7 @@ function SuggestionRow({
         ]}
       >
         <SuggestionMark glyph={glyph} mark={mark} />
-        <VStack alignment="leading" spacing={0}>
+        <VStack alignment="leading" spacing={0} modifiers={[replayPrivate()]}>
           <HStack spacing={SPACE.S1}>
             {owner === undefined ? null : <SuggestionMark glyph={GLYPH.PERSON} mark={owner} />}
             <Text

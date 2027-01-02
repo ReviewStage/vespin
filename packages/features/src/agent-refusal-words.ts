@@ -1,3 +1,4 @@
+import { BILLING_REFUSAL, type BillingRefusal } from "@repo/wire/agents";
 import { Equal } from "effect";
 import { LIMIT_REACHED_WORDS } from "./agent-failure-words.js";
 import { harnessNameOf } from "./agent-runtime-models.js";
@@ -11,7 +12,6 @@ import {
   type LocalAgentRefusal,
   type RefusedDevice,
 } from "./agent-wire.js";
-import { BILLING_REFUSAL, type BillingRefusal } from "./billing-refusal-wire.js";
 import {
   DEVICE_PLATFORM,
   DEVICE_VMS_UNAVAILABLE_WHY,
@@ -221,6 +221,7 @@ export function startFailureWords(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.ID_TAKEN:
     case AGENT_CALL_FAILURE.SANDBOX_UNSUPPORTED:
       return "The agent could not be started.";
+    case AGENT_CALL_FAILURE.PHOTO_REFUSED:
     case AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT:
       return UPLOAD_NOT_KEPT;
     case AGENT_CALL_FAILURE.AGENT_RETIRED:
@@ -281,6 +282,7 @@ export function chooseFailureNote(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.BILLING_REQUIRED:
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
     case AGENT_CALL_FAILURE.ID_TAKEN:
+    case AGENT_CALL_FAILURE.PHOTO_REFUSED:
     case AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT:
     case AGENT_CALL_FAILURE.SANDBOX_UNSUPPORTED:
       return MODEL_CHANGE_FAILED;
@@ -315,6 +317,7 @@ export function messageFailureWords(failure: AgentCallFailure): string {
       return FILES_NOT_RESTORED;
     case AGENT_CALL_FAILURE.ID_TAKEN:
       return MESSAGE_NOT_SENT;
+    case AGENT_CALL_FAILURE.PHOTO_REFUSED:
     case AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT:
       return UPLOAD_NOT_KEPT;
     case AGENT_CALL_FAILURE.GITHUB_UNANSWERED:
@@ -613,12 +616,19 @@ export function callRefusalWords(
   refused: RefusedCall,
   starter: string | undefined,
 ): string | undefined {
-  if (refused.failure !== AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING) return undefined;
-
-  return (
-    (starter === undefined ? undefined : starterKeyWords(refused.failure, starter)) ??
-    credentialMissingWords(refused.provider, ACTION.CALL)
-  );
+  switch (refused.failure) {
+    case AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING:
+      return (
+        (starter === undefined ? undefined : starterKeyWords(refused.failure, starter)) ??
+        credentialMissingWords(refused.provider, ACTION.CALL)
+      );
+    case AGENT_CALL_FAILURE.NOT_FOUND:
+    case AGENT_CALL_FAILURE.NOT_PERMITTED:
+    case AGENT_CALL_FAILURE.AGENT_RETIRED:
+      return messageFailureWords(refused.failure);
+    default:
+      return undefined;
+  }
 }
 
 export function messageRefusalNote(

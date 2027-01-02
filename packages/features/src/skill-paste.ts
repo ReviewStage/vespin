@@ -1,5 +1,5 @@
 import { isGithubHost, isGithubRepositoryName } from "@repo/wire";
-import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
+import { SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { INSTALLED_SKILL_MAIN_FILE } from "./installed-skill-wire.js";
 
 export interface SkillPasteSource {

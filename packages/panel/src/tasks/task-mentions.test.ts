@@ -4,20 +4,18 @@ import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent
 import type { PagePlace } from "@repo/features/page-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
+import { PagePlaceMentions, SharedMentionsProvider, TaskMentions } from "./task-mentions.js";
 import {
-  PagePlaceMentions,
-  SharedMentionsProvider,
-  TaskMentions,
   type TaskMentionsValue,
   useMentionDoors,
   useTaskMentions,
-} from "./task-mentions.js";
+} from "./task-mentions-context.js";
 
 const WORKSPACE = { id: "workspace-personal", slug: "ada" } as const;
 
@@ -82,16 +80,13 @@ function mentionsOnPage(place: PagePlace, around: (page: ReactNode) => ReactNode
 
   act(() =>
     root.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
-          children: around(
-            createElement(PagePlaceMentions, { place, children: createElement(Composer) }),
-          ),
-        }),
-      ),
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
+        children: around(
+          createElement(PagePlaceMentions, { place, children: createElement(Composer) }),
+        ),
+      }),
     ),
   );
 
@@ -144,17 +139,14 @@ test("words drawn outside any task, as on a person's page, look their links up i
 
   act(() =>
     root.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
-          children: createElement(LinkWorkspaceProvider, {
-            value: WORKSPACE.slug,
-            children: createElement(Words),
-          }),
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
+        children: createElement(LinkWorkspaceProvider, {
+          value: WORKSPACE.slug,
+          children: createElement(Words),
         }),
-      ),
+      }),
     ),
   );
 

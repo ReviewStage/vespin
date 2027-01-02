@@ -44,20 +44,24 @@ function ExpandToggle({ expand }: { expand: ThreadPaneExpand }): React.JSX.Eleme
 
 export function ThreadPane({
   tab,
+  head,
   alone,
   findable,
   doneKey,
   detail,
+  resolve,
   back,
   expand,
   onClose,
   children,
 }: {
   tab: ThreadStripTab | InboxThreadStripTab;
+  head?: ReactNode;
   alone: boolean;
   findable: boolean;
   doneKey: ReactNode;
   detail?: ReactNode;
+  resolve?: ReactNode;
   back: { readonly label: string; readonly place: string };
   expand: ThreadPaneExpand | undefined;
   onClose: () => void;
@@ -70,38 +74,41 @@ export function ThreadPane({
       active={findable}
       subject={{ task: "", tab }}
     >
-      <PaneBar
-        size={PANE_BAR_SIZE.HEAD}
-        start={
-          alone ? (
-            <BackButton
-              look={BACK_BUTTON_LOOK.GLYPH}
-              label={back.label}
-              place={back.place}
-              keys={undefined}
-              onBack={onClose}
-            />
-          ) : undefined
-        }
-        title={TAB_WORDS.THREAD}
-        detail={detail}
-        end={
-          <>
-            {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
-            <Tooltip
-              label={THREAD_PANE_WORDS.CLOSE}
-              keys={commandKeys(APP_COMMAND.CLOSE_THREAD)}
-              fixedCopy
-            >
-              <IconButton
-                icon={<GLYPH.CLOSE />}
-                label={THREAD_PANE_WORDS.CLOSE}
-                onClick={onClose}
+      {head ?? (
+        <PaneBar
+          size={PANE_BAR_SIZE.HEAD}
+          start={
+            alone ? (
+              <BackButton
+                look={BACK_BUTTON_LOOK.GLYPH}
+                label={back.label}
+                place={back.place}
+                keys={undefined}
+                onBack={onClose}
               />
-            </Tooltip>
-          </>
-        }
-      />
+            ) : undefined
+          }
+          title={TAB_WORDS.THREAD}
+          detail={detail}
+          end={
+            <>
+              {resolve}
+              {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
+              <Tooltip
+                label={THREAD_PANE_WORDS.CLOSE}
+                keys={commandKeys(APP_COMMAND.CLOSE_THREAD)}
+                fixedCopy
+              >
+                <IconButton
+                  icon={<GLYPH.CLOSE />}
+                  label={THREAD_PANE_WORDS.CLOSE}
+                  onClick={onClose}
+                />
+              </Tooltip>
+            </>
+          }
+        />
+      )}
       {children}
       {doneKey}
     </FindScope>

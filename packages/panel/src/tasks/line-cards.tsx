@@ -20,6 +20,7 @@ import {
   THREAD_LINE_DID,
 } from "@repo/features/transcript-lines";
 import { heldValue } from "@repo/host/held-read";
+import { descriptionCommentsQuery, useRead } from "@repo/host/react";
 import {
   AttachmentThumb,
   DISCLOSURE_FILL,
@@ -44,7 +45,6 @@ import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { PULL_REQUEST_GLYPH } from "../entities/pull-request-glyph.js";
 import { pictureUnread } from "../failure-report.js";
-import { descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
 import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
 import { pictureQuery } from "../picture-query.js";
 import { useAgentPictureDoor } from "./agent-pictures.js";
@@ -53,7 +53,7 @@ import { ChipOrLink, glyphLinkChip, linkChip, type MentionDoors } from "./mentio
 import { CheckList, CheckRow } from "./pull-request-check-rows.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
 
@@ -172,13 +172,31 @@ function commentLink(
     : undefined;
 }
 
+function CommentChip({
+  line,
+  agentId,
+  subject = commentLineSubject(line),
+  glyph,
+}: {
+  line: CommentLineMetadata;
+  agentId?: string | undefined;
+  subject?: string | undefined;
+  glyph?: ReactNode;
+}): React.JSX.Element {
+  const doors = useMentionDoors();
+  const href = commentLink(line, agentId, doors);
+  const chip = href === undefined ? undefined : glyphLinkChip(href, subject, glyph, doors);
+
+  return chip ?? <ReplayPrivate>{subject}</ReplayPrivate>;
+}
+
 export function CommentLineHead({
   line,
   received,
   fit,
   lead = COMMENT_LINE_LEAD,
   agentId,
-  subject = commentLineSubject(line),
+  subject,
   glyph,
 }: {
   line: CommentLineMetadata;
@@ -189,32 +207,16 @@ export function CommentLineHead({
   subject?: string | undefined;
   glyph?: ReactNode;
 }): React.JSX.Element {
-  const doors = useMentionDoors();
-  const href = commentLink(line, agentId, doors);
-
-  const chip =
-    href === undefined ? (
-      <ReplayPrivate>{subject}</ReplayPrivate>
-    ) : (
-      glyphLinkChip(href, subject, glyph, doors)
-    );
-
   return (
     <SubjectLine lead={leadOf(lead, received)} fit={fit} data-comment-line="">
-      {chip}
+      <CommentChip line={line} agentId={agentId} subject={subject} glyph={glyph} />
     </SubjectLine>
   );
 }
 
-export function MediaCommentReplyHead({
-  line,
-  agentId,
-}: {
-  line: MediaCommentReplyLine["line"];
-  agentId: string;
-}): React.JSX.Element {
+function useCommentedMedia({ line, name }: MediaCommentReplyLine, agentId: string, near: boolean) {
   const mediaId = line.media_id;
-  const { held } = useLiveRead(descriptionCommentsQuery({ mediaId }));
+  const held = useRead(descriptionCommentsQuery(near ? { mediaId } : undefined));
   const thread = heldValue(held)?.find((each) => each.id === line.thread_id);
   const pictured = thread !== undefined && thread.media?.timestampMs === undefined;
   const door = useAgentPictureDoor(line.agent_id ?? agentId);
@@ -230,19 +232,48 @@ export function MediaCommentReplyHead({
     !isVideoDataUrl(picture.url) &&
     !isAudioDataUrl(picture.url);
 
+  return {
+    subject: (thread === undefined ? undefined : commentedMediaName(thread)) ?? name,
+    glyph: drawn ? (
+      <AttachmentThumb image={picture.url} region={thread.media?.region} />
+    ) : undefined,
+  };
+}
+
+export function MediaCommentReplyHead({
+  reply,
+  agentId,
+}: {
+  reply: MediaCommentReplyLine;
+  agentId: string;
+}): React.JSX.Element {
+  const { subject, glyph } = useCommentedMedia(reply, agentId, true);
+
   return (
     <CommentLineHead
-      line={line}
+      line={reply.line}
       received={false}
       fit={SUBJECT_FIT.OWN}
       lead={COMMENT_LINE_REPLY_LEAD}
       agentId={agentId}
-      subject={thread === undefined ? undefined : commentedMediaName(thread)}
-      glyph={
-        drawn ? <AttachmentThumb image={picture.url} region={thread.media?.region} /> : undefined
-      }
+      subject={subject}
+      glyph={glyph}
     />
   );
+}
+
+export function MediaCommentChip({
+  reply,
+  agentId,
+  near,
+}: {
+  reply: MediaCommentReplyLine;
+  agentId: string;
+  near: boolean;
+}): React.JSX.Element {
+  const { subject, glyph } = useCommentedMedia(reply, agentId, near);
+
+  return <CommentChip line={reply.line} agentId={agentId} subject={subject} glyph={glyph} />;
 }
 
 export function SlackLineHead({

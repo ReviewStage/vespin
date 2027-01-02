@@ -1,4 +1,9 @@
-import type { FileChip } from "@repo/features/attachment-model";
+import {
+  dataUrlMediaType,
+  type FileChip,
+  pictureFileName,
+  sanitizeFileName,
+} from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import type { InboxMessage } from "@repo/features/inbox-wire";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
@@ -30,11 +35,8 @@ import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { recordingComparisonOf } from "../recording-comparison.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
-
-const UNNAMED_PICTURE = "Picture";
-
-const UNSAVEABLE = /[/\\:]/gu;
 
 interface DrawnPicture {
   readonly attachmentId: string;
@@ -60,15 +62,16 @@ type SizedFile = NonNullable<InboxMessage["files"]>[number];
 export const InboxPictureFiles = createContext<readonly SizedFile[]>([]);
 
 function viewerFile(picture: WalkedPicture, url: string, beforeUrl?: string | undefined): FileChip {
-  const mediaType = url.slice("data:".length, url.indexOf(";"));
-  const words = picture.caption || UNNAMED_PICTURE;
-  const saved = picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
+  const mediaType = dataUrlMediaType(url);
   const alt = picture.alt === "" ? undefined : picture.alt;
 
   const comparison = recordingComparisonOf(picture.comparison, beforeUrl);
 
   return {
-    name: saved.replace(UNSAVEABLE, "-"),
+    name:
+      picture.name === undefined
+        ? pictureFileName(picture.caption ?? "", mediaType)
+        : sanitizeFileName(picture.name),
     mediaType,
     url,
     mediaId: picture.attachmentId,
@@ -90,6 +93,7 @@ export function InboxPicture({
   name?: string | undefined;
 }): React.JSX.Element | null {
   const door = useContext(InboxPicturesContext);
+  const openInThread = useOpenInThread();
   const file = useContext(InboxPictureFiles).find((each) => each.attachmentId === attachmentId);
   const size = knownPictureSize(file?.width, file?.height);
   const marks = file?.marks;
@@ -130,6 +134,10 @@ export function InboxPicture({
 
   if (door === undefined) return null;
 
+  const open = (withComments: boolean) => {
+    if (!openInThread(attachmentId, withComments)) door.open(key, withComments);
+  };
+
   if (!near && height !== undefined) {
     return (
       <span
@@ -156,8 +164,8 @@ export function InboxPicture({
         size={size}
         marks={marks}
         comparison={comparison}
-        onOpen={() => door.open(key)}
-        onOpenComments={() => door.open(key, true)}
+        onOpen={() => open(false)}
+        onOpenComments={() => open(true)}
         openComments={comments?.open}
         unreadComments={comments?.unread}
         fit={PICTURE_FIT.CHAT}
@@ -187,6 +195,7 @@ export function InboxPictureTile({
   size: PictureSize | undefined;
 }): React.JSX.Element | null {
   const door = useContext(InboxPicturesContext);
+  const openInThread = useOpenInThread();
   const key = useId();
   const anchor = useRef<HTMLElement | null>(null);
   const [place, { near }] = useNearView();
@@ -205,6 +214,10 @@ export function InboxPictureTile({
   );
 
   if (door === undefined) return null;
+
+  const open = (withComments: boolean) => {
+    if (!openInThread(attachmentId, withComments)) door.open(key, withComments);
+  };
 
   if (!near) {
     const away = state.kind === PICTURE_STATE.MISSING ? state : { kind: PICTURE_STATE.READING };
@@ -226,8 +239,8 @@ export function InboxPictureTile({
       width={size?.width}
       height={size?.height}
       words={name}
-      onOpen={() => door.open(key)}
-      onOpenComments={() => door.open(key, true)}
+      onOpen={() => open(false)}
+      onOpenComments={() => open(true)}
       openComments={comments?.open}
       unreadComments={comments?.unread}
       tileRef={placed}
@@ -247,6 +260,7 @@ export function useInboxPictureThumb(
   marks?: readonly RecordingMark[] | undefined,
 ): InboxPictureThumb | undefined {
   const door = useContext(InboxPicturesContext);
+  const openInThread = useOpenInThread();
   const key = useId();
   const anchor = useRef<HTMLElement | null>(null);
   const register = door?.register;
@@ -267,7 +281,13 @@ export function useInboxPictureThumb(
 
   if (door === undefined) return undefined;
 
-  return { state, anchor: place, open: () => door.open(key) };
+  return {
+    state,
+    anchor: place,
+    open: () => {
+      if (!openInThread(attachmentId, false)) door.open(key);
+    },
+  };
 }
 
 interface ViewedPicture {

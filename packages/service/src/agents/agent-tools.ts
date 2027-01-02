@@ -11,8 +11,6 @@ import {
   continuationsOf,
   type LineSent,
   lineSendersOf,
-  type NativeRoute,
-  nativeRouteOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   readAgentByKey,
@@ -29,6 +27,7 @@ import {
   turnStoppedUnderReached,
 } from "@repo/database/models/message-reads";
 import { lockTasksForBlocks } from "@repo/database/models/task-block-store";
+import { NO_TASK_COUNTS, readTaskCounts } from "@repo/database/models/task-counts";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
@@ -62,7 +61,7 @@ import {
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, isChatSendTool } from "@repo/features/agent-tools";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -74,16 +73,17 @@ import {
   type AgentPullRequestAnswer,
   type AgentRunsOnRequest,
   type AgentStartFrom,
-  type AgentStatus,
   agentRunsOnRequestSchema,
   CONTEXT_WINDOW,
   contextWindowSchema,
   disabledServersSchema,
+  type ListedAgentStatus,
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   MAC_PRESENCE,
   MANAGER_ROLE,
   managerInstructionsSchema,
+  managerPersonalNameSchema,
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
@@ -143,8 +143,12 @@ import {
   HOSTED_API_ERROR,
   isRecord,
   isStoredToolPart,
+  isWireString,
   MESSAGE_ROLE,
+  type StoredToolPart,
   type StoredUIMessage,
+  storedToolName,
+  TOOL_PART_STATE,
   type UnparsedWireValue,
   type WireRecord,
   wireUuidSchema,
@@ -190,7 +194,7 @@ import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
   macOffers,
   modelPayerKinds,
-  teammateMacOffers,
+  workspaceMacOffers,
 } from "./coder-host/agent-runtime-choice.js";
 import {
   forwardedImageRefusalWords,
@@ -213,6 +217,7 @@ import {
 import { startedByNote } from "./coder-host/starter-note.js";
 import {
   agentFailureOf,
+  listedStatusOf,
   startedBlank,
   statusClockEdge,
   statusOfStanding,
@@ -222,8 +227,10 @@ import {
   stoppedAgent,
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
+import { movableModels } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runsOnHostVm } from "./machine/in-sandbox.js";
+import { shownReactions, transcriptReactions } from "./reactions-shown.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -247,14 +254,24 @@ import {
   managerMentionOf,
   TASK_MANAGER_INPUT,
 } from "./task-manager.js";
-import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
+import {
+  TASK_REF_INPUT,
+  TASK_REF_MISS,
+  TASK_REF_WORDS,
+  taskIdOfInput,
+  taskRefRefusal,
+} from "./task-ref.js";
 import {
   AGENT_LIST_FILTER_REFUSAL,
+  AGENT_LIST_INCLUDE,
+  AGENT_LIST_INCLUDE_WORDS,
   AGENT_LIST_INPUT,
+  type AgentListFilter,
   type AgentTask,
   type AgentTaskReading,
   agentTaskOf,
   listedFilter,
+  PAUSED_STATUS_WORDS,
   WORKSPACE_AGENTS_LIST_LIMIT,
   workspaceAgent,
   workspaceAgentsOf,
@@ -285,8 +302,9 @@ export const AGENT_TOOL_REFUSAL = {
   UNREADABLE_TASKS:
     "Not run: narrow the tasks by words of their name, by a repository as owner/name, by a " +
     "manager as a Manager's id or mention link or null, by a status " +
-    `(${Object.values(TASK_STATUS).join(", ")}), and by an assignee as a member's mention link ` +
-    "or null, and page them by an offset of 0 or more.",
+    `(${Object.values(TASK_STATUS).join(", ")}), by an assignee as a member's mention link ` +
+    'or null, and by a parentTaskId as a task\'s id or key or "none", page them by an offset ' +
+    "of 0 or more, and add to them by an include list of followers or sections.",
   STORE_TASKS: "Not listed: the tasks could not be read just now. The call may be made again.",
   NO_AGENT: `Not run: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
   NO_WORKSPACE:
@@ -329,7 +347,7 @@ export const UPDATE_TASK_REFUSAL = {
     "none.",
   NO_SECTION:
     "Not run: the developer you work for keeps no section of this workspace under that id; " +
-    `${AGENT_TOOL.LIST_TASKS} names the sections.`,
+    `${AGENT_TOOL.LIST_TASKS} with include sections names them.`,
   NO_PARENT:
     "Not run: no task of your workspace has that id to be its parent; " +
     `${AGENT_TOOL.LIST_TASKS} names them, or null takes it out from under its parent.`,
@@ -344,7 +362,7 @@ export const UPDATE_TASK_REFUSAL = {
 } as const;
 
 const UPDATE_TASK_ID = { opening: "Not run", field: "taskId" } as const;
-const UPDATE_TASK_PARENT = { opening: "Not run", field: "parentTaskId" } as const;
+const TASK_PARENT_FIELD = { opening: "Not run", field: "parentTaskId" } as const;
 
 export const STOP_AGENT_REFUSAL = {
   UNREADABLE: `Not run: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered.`,
@@ -634,8 +652,9 @@ const LIST_MODELS_INPUT = Schema.Struct({
   agentId: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
-      `An agent of your workspace, by the id ${AGENT_TOOL.LIST_AGENTS} answered, to list what it ` +
-        `may move to with ${AGENT_TOOL.UPDATE_AGENT}; leave it out for what a start takes.`,
+      `An agent of your workspace, by the id ${AGENT_TOOL.LIST_AGENTS} answered, or your own ` +
+        `agentId, to list what it may move to with ${AGENT_TOOL.UPDATE_AGENT}; leave it out for ` +
+        "what a start takes.",
     ),
   ),
 });
@@ -708,7 +727,7 @@ export const AUTOMATION_RUNS_ON = Schema.Union([
   DEVICE_BY_NAME,
 ]);
 
-const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_BY_NAME]);
+export const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_BY_NAME]);
 
 const START_FROM_AGENT_ID = describeWire(
   wireUuidSchema,
@@ -888,7 +907,7 @@ const UPDATE_TASK_INPUT = Schema.Struct({
     describeWire(
       Schema.NullOr(wireUuidSchema),
       "The section of the developer's sidebar it goes to the top of, by its id from " +
-        `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION}; null for none.`,
+        `${AGENT_TOOL.LIST_TASKS} with include sections or ${AGENT_TOOL.CREATE_SECTION}; null for none.`,
     ),
   ),
   parentTaskId: Schema.optionalKey(
@@ -933,13 +952,15 @@ export const LIST_AGENTS_TOOL = {
   name: AGENT_TOOL.LIST_AGENTS,
   description:
     "List your workspace's agents, whoever started them, but you: each with its id, title, model, " +
-    "effort, status and why where it failed, branch, what it last did, its task, and whether it is " +
-    "archived or private (seen only by its private Manager's members). The agent that started you " +
-    "and those you started come first, then those on your task, then the rest, newest first, " +
+    "effort, status and why where it failed, branch, when it was last active, its task, and whether it is " +
+    "archived or has limited access (isPrivate: not everyone in the workspace can open it). The " +
+    "agent that started you and those you started come first, then those on your task, then the rest, newest first, " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page. ` +
+    `${PAUSED_STATUS_WORDS}. ` +
     "failed covers a session that ended for good, which no message reaches: start a new agent from it, " +
     "or tell the developer. One still running long after its last activity may have lost its session; " +
-    "a message refused as ended for good settles it as failed.",
+    "a message refused as ended for good settles it as failed. " +
+    AGENT_LIST_INCLUDE_WORDS,
   inputSchema: AGENT_LIST_INPUT,
 } as const;
 
@@ -981,8 +1002,8 @@ export const START_AGENT_TOOL = {
     "name another task only for work unrelated to it, or where the developer asked for that, and make " +
     `one with ${AGENT_TOOL.CREATE_TASK} first for work that should stand on its own. ` +
     `${REUSE_FIRST_WORDS} ` +
-    "The agent sets to work at once on what this call carries, so message it after only with something " +
-    "new, and it messages you when it finishes or needs you. " +
+    "The agent starts at once on what this call carries, so message it after only with something new; " +
+    "it messages you when it finishes or needs you. " +
     "It carries the connected apps of the developer you work for, or on a teammate's Mac that " +
     "teammate's. Use from to continue an agent that failed, ended, or ran out of context, or to fork " +
     "one; that start may take a minute to answer.",
@@ -1002,17 +1023,16 @@ export const LIST_MODELS_TOOL = {
     "and the member's default, with the window it runs on, which the app's own Starts and " +
     `${AGENT_TOOL.START_AGENT} without model run on. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
-    `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
-    `${AGENT_TOOL.UPDATE_AGENT}: its own provider's models alone, and only the speeds and ` +
-    "context windows its harness takes.",
+    `developer asked for one or their instructions or memory name it. Name an agentId, your own included, to list instead what that agent may move to with ` +
+    `${AGENT_TOOL.UPDATE_AGENT}: any provider's its machine, permission mode, and payer allow, ` +
+    "with only the speeds and context windows each one's harness takes.",
   inputSchema: LIST_MODELS_INPUT,
 } as const;
 
 export const UPDATE_TASK_TOOL = {
   name: AGENT_TOOL.UPDATE_TASK,
   description:
-    "Change a task of your workspace on behalf of the developer you work for; several changes go in one " +
-    "call. Set status done when the developer asks, or once the work is done and you are confident they " +
+    "Change a task of your workspace for the developer you work for, several changes in one call. Set status done when the developer asks, or once the work is done and you are confident they " +
     "won't follow up, never just because you answered a question or ended a turn. done and canceled " +
     "withdraw every ask still open on the task's threads and archive its agents, one at work, you " +
     "included, as its turn ends; a later change of status brings the agents back, not the asks. " +
@@ -1071,18 +1091,24 @@ export const READ_PAGE_TOOL = {
   inputSchema: READ_PAGE_INPUT,
 } as const;
 
+const UPDATE_CHANGES_WORDS =
+  `a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears it), a model with ` +
+  "its effort, both or neither, a contextWindow only with them, pinned, disabledServers as " +
+  "connection names, or a Manager's personalName, face, or instructions";
+
 export const UPDATE_AGENT_REFUSAL = {
   UNREADABLE:
+    `Not changed: name at least one change: ${UPDATE_CHANGES_WORDS}. Leave agentId out to change ` +
+    `yourself, or name another agent by the id ${AGENT_TOOL.LIST_AGENTS} answered; archive one ` +
+    `with ${AGENT_TOOL.ARCHIVE_AGENT}.`,
+  UNREADABLE_BY_MEMBER:
     `Not changed: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered and at least one ` +
-    `change: a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears ` +
-    "it), a model with its effort, both or neither, a contextWindow only with them, pinned, " +
-    "disabledServers as connection names, or a Manager's face or instructions; archive it with " +
-    `${AGENT_TOOL.ARCHIVE_AGENT}.`,
+    `change: ${UPDATE_CHANGES_WORDS}.`,
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
-    "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
+    "Not changed: only a Manager has a personal name, a face, or instructions, and that agent is a coding agent; leave personalName, face, and instructions out.",
   SWITCH_BUSY:
-    "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
+    "Not changed: a goal is running, so the agent cannot move to another provider's model; try again once the goal ends.",
   SWITCH_MODE:
     "Not changed: that model's harness does not take the agent's permission mode; change its mode first.",
   SWITCH_MAC:
@@ -1145,13 +1171,14 @@ function updateNamesAChange(update: {
   readonly contextWindow?: string;
   readonly pinned?: boolean;
   readonly disabledServers?: readonly string[];
+  readonly personalName?: string | null;
   readonly face?: ManagerFace;
   readonly instructions?: string;
 }): boolean {
-  const { title, model, effort, contextWindow, pinned, disabledServers, face, instructions } =
-    update;
+  const { title, model, effort, contextWindow, pinned, disabledServers } = update;
+  const { personalName, face, instructions } = update;
 
-  const changes = [title, model, pinned, disabledServers, face, instructions];
+  const changes = [title, model, pinned, disabledServers, personalName, face, instructions];
 
   if ((model === undefined) !== (effort === undefined)) return false;
 
@@ -1160,8 +1187,17 @@ function updateNamesAChange(update: {
   return changes.some((field) => field !== undefined);
 }
 
+const SWITCH_NOTE =
+  "The switch to another provider's model takes effect on the agent's next turn; a turn under way finishes on the old model.";
+
 const UPDATE_AGENT_INPUT = Schema.Struct({
-  agentId: AGENT_ID,
+  agentId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      `The agent's id, from ${AGENT_TOOL.LIST_AGENTS} or a message from it; leave it out to ` +
+        "change yourself.",
+    ),
+  ),
   title: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
@@ -1172,8 +1208,9 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
   model: Schema.optionalKey(
     describeWire(
       modelChoiceSchema.fields.model,
-      `The model it runs on from its next step, by its catalog id as ${AGENT_TOOL.LIST_MODELS} ` +
-        "answers it; given with the effort or not at all.",
+      "The model it runs on from its next step, or from its next turn if it is another provider's, " +
+        `by its catalog id as ${AGENT_TOOL.LIST_MODELS} answers it; given with the effort or not ` +
+        "at all.",
     ),
   ),
   effort: Schema.optionalKey(
@@ -1203,6 +1240,13 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
         "replaces the one standing; empty switches every server back on. Its next turn reads it.",
     ),
   ),
+  personalName: Schema.optionalKey(
+    describeWire(
+      managerPersonalNameSchema,
+      "A Manager's personal name, such as Ada, beside its title, which says its role; null or " +
+        "empty clears it. Refused for a coding agent.",
+    ),
+  ),
   face: Schema.optionalKey(
     describeWire(
       managerFacePickSchema,
@@ -1227,11 +1271,12 @@ const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AGENT_INPUT);
 export const UPDATE_AGENT_TOOL = {
   name: AGENT_TOOL.UPDATE_AGENT,
   description:
-    "Change an agent of your workspace by its id, as the developer's own menu, model chip, and " +
-    "composer would, for the developer you work for: rename it, move it to another model, effort, " +
-    "and context window from its next step, the window named wherever the model's " +
+    "Change yourself, with agentId left out, or another agent of your workspace by its id, as the " +
+    "developer's own menu, model chip, and composer would, for the developer you work for: rename " +
+    "it, move it to another model, effort, and context window from its next step (another " +
+    "provider's model from its next turn), the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
-    "switched off for it, or change a Manager's face or instructions as its Settings would " +
+    "switched off for it, or change a Manager's personal name, face, or instructions as its Settings would " +
     `(read another Manager's standing instructions first with ${AGENT_TOOL.READ_AGENT} and ` +
     "includeInstructions: true); the changes land together or not at all. Change a teammate's agent " +
     "still in use only where the developer asked for it. A rejected model or effort lists the " +
@@ -1281,7 +1326,26 @@ export const UNARCHIVE_AGENT_TOOL = {
 
 const TASK_OPEN_STATUSES = [TASK_STATUS.BACKLOG, TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
 
+const TASK_LIST_INCLUDE = {
+  FOLLOWERS: "followers",
+  SECTIONS: "sections",
+} as const;
+
+const TASK_LIST_INCLUDES = Object.values(TASK_LIST_INCLUDE);
+
+export const NO_PARENT_TASK = "none";
+
 const LIST_TASKS_INPUT = Schema.Struct({
+  include: Schema.optionalKey(
+    describeWire(
+      Schema.Array(Schema.Literals(TASK_LIST_INCLUDES)).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(TASK_LIST_INCLUDES.length),
+      ),
+      "What to add to the answer: followers for each task's followers, sections for the sidebar " +
+        "sections and each task's sectionId; leave it out for neither.",
+    ),
+  ),
   nameContains: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
@@ -1316,6 +1380,13 @@ const LIST_TASKS_INPUT = Schema.Struct({
         "one is assigned to; leave it out for all.",
     ),
   ),
+  parentTaskId: Schema.optionalKey(
+    describeWire(
+      TASK_REF_INPUT,
+      `Only the direct sub-tasks of this task, by ${TASK_REF_WORDS}, or "${NO_PARENT_TASK}" for ` +
+        "the top-level tasks alone; leave it out for all.",
+    ),
+  ),
   offset: Schema.optionalKey(
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -1334,11 +1405,13 @@ export const LIST_TASKS_TOOL = {
     "among them: each with its id, its key (such as ACME-42), its name, status, priority, " +
     "assignee's mention link, the mention link of the Manager it is under (null for none), " +
     "repository, who started it, whether it is the task you work on, " +
-    "its followers (each with their name and id, and whether its agents may use their machines), " +
-    "and the sectionId of the sidebar section the developer you work for keeps it in, the newest " +
+    "how many of its agents' pull requests are open, drafts among them (openPrCount), and how many " +
+    "of its agents are at work now (activeAgentCount), the newest " +
     `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, ` +
-    "how many match in all; and beside " +
-    "them every section that developer keeps in this workspace's sidebar, by its id and title.",
+    "how many match in all. include adds what is left out by default: followers, each task's " +
+    "followers (each with their name and id, and whether its agents may use their machines); " +
+    "sections, every section the developer you work for keeps in this workspace's sidebar, by " +
+    "its id and title, and the sectionId of the one each task is in.",
   inputSchema: LIST_TASKS_INPUT,
 } as const;
 
@@ -1394,6 +1467,25 @@ function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | un
 interface EntryWords {
   readonly text: string;
   readonly callId?: string;
+  readonly sentId?: string | undefined;
+}
+
+function sentIdOf(part: StoredToolPart): string | undefined {
+  if (part.state !== TOOL_PART_STATE.OUTPUT_AVAILABLE) return undefined;
+  const tool = storedToolName(part);
+  // SAFETY: a stored part's output is the JSON the row carried, and each field read from it is checked.
+  const output = part.output as UnparsedWireValue;
+
+  if (!isRecord(output)) return undefined;
+
+  const id =
+    tool === AGENT_TOOL.MESSAGE_AGENT
+      ? output.messageId
+      : isChatSendTool(tool)
+        ? output.message_id
+        : undefined;
+
+  return isWireString(id) ? id : undefined;
 }
 
 function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
@@ -1402,7 +1494,9 @@ function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
       return [{ text: `${ENTRY_WORDS.SAID}: ${part.text.trim()}` }];
     }
 
-    if (isStoredToolPart(part)) return [{ text: callEntry(part), callId: part.toolCallId }];
+    if (isStoredToolPart(part)) {
+      return [{ text: callEntry(part), callId: part.toolCallId, sentId: sentIdOf(part) }];
+    }
 
     if (part.type === USAGE_LIMIT_PART) {
       return Option.match(decodeUsageLimit(part.data), {
@@ -1440,7 +1534,7 @@ interface AgentReading {
   readonly model: string;
   readonly modelName: string;
   readonly effort: string;
-  readonly status: AgentStatus;
+  readonly status: ListedAgentStatus;
   readonly failureReason?: AgentFailure;
   readonly waiting?: string;
   readonly repository: string | null;
@@ -1448,6 +1542,7 @@ interface AgentReading {
   readonly activity: string | null;
   readonly lastActivityAt: string | null;
   readonly owns?: string;
+  readonly personalName?: string;
   readonly face?: ManagerFace;
 }
 
@@ -1466,6 +1561,7 @@ export const standingsOf = (agents: readonly Agent[]) =>
 
       return {
         status,
+        listedStatus: listedStatusOf(status, standing.turn),
         failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
         waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
       };
@@ -1492,7 +1588,7 @@ const readAgentReading = (
   agent: Agent,
   task: AgentTaskReading,
   standing: {
-    readonly status: AgentStatus;
+    readonly listedStatus: ListedAgentStatus;
     readonly failureReason: AgentFailure | undefined;
     readonly waiting: string | undefined;
   },
@@ -1519,7 +1615,7 @@ const readAgentReading = (
     model: agent.model,
     modelName: modelLabel(agent.model, offered),
     effort: agent.effort,
-    status: standing.status,
+    status: standing.listedStatus,
     ...(standing.failureReason === undefined
       ? undefined
       : { failureReason: standing.failureReason }),
@@ -1529,6 +1625,9 @@ const readAgentReading = (
     activity: activity ?? null,
     lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
     ...(owns === null ? undefined : { owns }),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.personalName !== null
+      ? { personalName: agent.personalName }
+      : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
@@ -1621,9 +1720,6 @@ export const callerWorkspace = (
 
     return Option.fromUndefinedOr(joined?.id);
   });
-
-const agentRouteOf = (agent: Agent) =>
-  Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
 
 const agentReachedAs = (caller: AgentCaller, agentId: string, selfId: string | undefined) =>
   Effect.gen(function* () {
@@ -1841,7 +1937,7 @@ const startedBefore = (call: AgentCall, userId: string) =>
     });
   });
 
-function readingRecord(reading: AgentReading): WireRecord {
+function readingRecord(reading: Omit<AgentReading, "activity">): WireRecord {
   const { face, ...rest } = reading;
 
   return {
@@ -1855,6 +1951,7 @@ const listedReadings = (
   caller: AgentCaller,
   listed: readonly Agent[],
   taskOf: (agent: Agent) => AgentTask | null,
+  include: AgentListFilter["include"] = [],
 ) =>
   Effect.gen(function* () {
     const viewer = viewerOf(callerAgent(caller));
@@ -1863,17 +1960,23 @@ const listedReadings = (
     const newest = yield* newestJournalsOf(agents);
     const offered = yield* offeredModels;
 
-    return agents.map((agent) =>
-      readingRecord(
-        readAgentReading(
-          agent,
-          taskReadingOf(caller, taskOf(agent)),
-          standing(agent),
-          newest.get(agent.conversationId),
-          offered,
-        ),
-      ),
-    );
+    return agents.map((agent) => {
+      const { activity, face, ...reading } = readAgentReading(
+        agent,
+        taskReadingOf(caller, taskOf(agent)),
+        standing(agent),
+        newest.get(agent.conversationId),
+        offered,
+      );
+
+      return {
+        ...readingRecord(reading),
+        ...(include.includes(AGENT_LIST_INCLUDE.ACTIVITY) ? { activity } : undefined),
+        ...(include.includes(AGENT_LIST_INCLUDE.FACE) && face !== undefined
+          ? { face: { ...face } }
+          : undefined),
+      };
+    });
   });
 
 export function runListAgents(
@@ -1922,7 +2025,7 @@ export function runListAgents(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agents: yield* listedReadings(caller, listed.agents, taskOf),
+        agents: yield* listedReadings(caller, listed.agents, taskOf, narrowed.success.include),
         nextOffset,
       };
     }),
@@ -1948,6 +2051,7 @@ export interface PageEntry {
   readonly lineId: string | undefined;
   readonly text: string;
   readonly callId: string | undefined;
+  readonly reactedAs: readonly string[];
 }
 
 export interface PageRead {
@@ -1970,12 +2074,18 @@ function pageEntriesOf(
   sent: LineSent | undefined,
   way: PageWay,
 ): PageEntry[] {
-  const entries = rowEntriesOf(record, sent).map(({ text, callId }, entry) => ({
+  const entries = rowEntriesOf(record, sent).map(({ text, callId, sentId }, entry) => ({
     place: { seq: record.seq, entry },
     messageId: record.message.role === MESSAGE_ROLE.ASSISTANT ? record.id : undefined,
     lineId: record.message.role === MESSAGE_ROLE.USER ? record.id : undefined,
     text: cutText(text, AGENT_TOOL_BOUNDS.AGENT_ENTRY_CHARS),
     callId,
+    reactedAs:
+      record.message.role === MESSAGE_ROLE.USER
+        ? [record.id, record.clientId]
+        : sentId === undefined
+          ? []
+          : [sentId],
   }));
 
   return way === PAGE_WAY.BACK ? entries.reverse() : entries;
@@ -2081,11 +2191,25 @@ export function pageAnswer(
   };
 }
 
-function readAgentEntry({ messageId, lineId, text }: PageEntry): WireRecord {
+const callerDb = (caller: AgentCaller) => {
+  const agent = callerAgent(caller);
+
+  return viewerDb(
+    agent === undefined
+      ? Viewer.cases.Member.make({ userId: callerUserId(caller) })
+      : agentViewer(agent),
+  );
+};
+
+function readAgentEntry(
+  { messageId, lineId, text, reactedAs }: PageEntry,
+  reactions: Effect.Success<ReturnType<typeof transcriptReactions>>,
+): WireRecord {
   return {
     ...(messageId === undefined ? undefined : { messageId }),
     ...(lineId === undefined ? undefined : { lineId }),
     text,
+    ...shownReactions(reactedAs.flatMap((id) => reactions.get(id) ?? [])),
   };
 }
 
@@ -2179,6 +2303,13 @@ export function runReadAgent(
 
       if (read === undefined) return agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TRANSCRIPT);
 
+      const reactions = yield* transcriptReactions(
+        yield* callerDb(call.caller),
+        callerUserId(call.caller),
+        agent,
+        read.entries.flatMap((entry) => entry.reactedAs),
+      );
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         agent: reading,
@@ -2194,7 +2325,7 @@ export function runReadAgent(
               },
             }),
         ...(queue === undefined ? undefined : { queue }),
-        ...pageAnswer(page, read, readAgentEntry),
+        ...pageAnswer(page, read, (entry) => readAgentEntry(entry, reactions)),
       };
     }),
   );
@@ -2249,11 +2380,12 @@ export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
       turnId: standing.turn?.id ?? null,
       newestMessageId: newest?.id ?? null,
       edge,
+      atWork: agentAtWork(status),
       reading: readAgentReading(
         agent,
         task,
         {
-          status,
+          listedStatus: listedStatusOf(status, standing.turn),
           failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
           waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
         },
@@ -2502,8 +2634,9 @@ function startValuesOf(
   });
 }
 
-const runsOnOfStart = Effect.fnUntraced(function* (
+export const runsOnOfStart = Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   runsOn: typeof START_RUNS_ON.Type | undefined,
 ): Effect.fn.Return<
   Result.Result<AgentRunsOnRequest | undefined, string>,
@@ -2521,7 +2654,7 @@ const runsOnOfStart = Effect.fnUntraced(function* (
       return Result.succeed({ machine: AGENT_MACHINE.DEVICE, deviceId: only.id });
     }
 
-    const teammates = matched.length === 0 ? yield* teammateMacOffers(userId) : [];
+    const teammates = matched.length === 0 ? yield* workspaceMacOffers(userId, workspaceId) : [];
     const theirs = namedTeammateMacs(teammates, runsOn.device);
     const [their] = theirs;
 
@@ -2654,7 +2787,7 @@ export function runStartAgent(
         return agentToolRejected(`Not started: ${forwardedImageRefusalWords(images.failure)}`);
       }
 
-      const runsOn = yield* runsOnOfStart(userId, runsOnAsked);
+      const runsOn = yield* runsOnOfStart(userId, callerWorkspaceId(caller), runsOnAsked);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const place: StartWhere = landing?.success.place ?? { taskId };
@@ -2982,7 +3115,7 @@ export function runUpdateTask(
       const taskId = taskNamed.success;
 
       const parentNamed = Predicate.isString(parentRef)
-        ? yield* taskIdOfInput(userId, workspace.value, UPDATE_TASK_PARENT, parentRef)
+        ? yield* taskIdOfInput(userId, workspace.value, TASK_PARENT_FIELD, parentRef)
         : Result.succeed(parentRef);
 
       if (Result.isFailure(parentNamed)) return agentToolRejected(parentNamed.failure);
@@ -3310,17 +3443,24 @@ export function runUpdateAgent(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment | SlackBot> {
+  const { caller } = call;
+  const self = callerAgent(caller);
+
+  const unreadable =
+    self === undefined
+      ? UPDATE_AGENT_REFUSAL.UNREADABLE_BY_MEMBER
+      : UPDATE_AGENT_REFUSAL.UNREADABLE;
+
   const asked = readUpdateAsked(input);
 
   if (Result.isFailure(asked)) {
-    return Effect.succeed(agentToolRejected(UPDATE_AGENT_REFUSAL.UNREADABLE));
+    return Effect.succeed(agentToolRejected(unreadable));
   }
 
-  const { agentId, title, model, effort, contextWindow, pinned, disabledServers, face } =
-    asked.success;
+  const { title, model, effort, contextWindow, pinned, disabledServers, face } = asked.success;
+  const { agentId = self?.id, personalName, instructions } = asked.success;
 
-  const { instructions } = asked.success;
-  const { caller } = call;
+  if (agentId === undefined) return Effect.succeed(agentToolRejected(unreadable));
 
   return orStoreRefusal(
     Effect.gen(function* () {
@@ -3330,7 +3470,7 @@ export function runUpdateAgent(
       const { task } = found.success;
 
       if (
-        (face !== undefined || instructions !== undefined) &&
+        (personalName !== undefined || face !== undefined || instructions !== undefined) &&
         found.success.agent.kind !== AGENT_KIND.MANAGER
       ) {
         return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
@@ -3390,7 +3530,7 @@ export function runUpdateAgent(
       const member = callerUserId(caller);
 
       const db = yield* memberDb(member);
-      const changes = { title, pinned, disabledServers, face, instructions };
+      const changes = { title, pinned, disabledServers, personalName, face, instructions };
 
       const chosen = yield* Effect.result(
         choice === undefined
@@ -3405,7 +3545,9 @@ export function runUpdateAgent(
       const { agent } = written.value;
       const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
-      if (title !== undefined && agent.kind === AGENT_KIND.MANAGER && origin !== undefined) {
+      const shown = title !== undefined || face !== undefined;
+
+      if (shown && agent.kind === AGENT_KIND.MANAGER && origin !== undefined) {
         const previousTitle = found.success.agent.title;
 
         yield* afterResponse(
@@ -3427,15 +3569,35 @@ export function runUpdateAgent(
           ...taskAnswer(task),
           archived: agent.archivedAt !== null,
           ...(pinned === undefined ? undefined : { pinned }),
+          ...(personalName === undefined ? undefined : { personalName: agent.personalName }),
           ...(face === undefined
             ? undefined
             : { face: agent.face == null ? null : { ...agent.face } }),
           ...(instructions === undefined ? undefined : { instructions: agent.instructions ?? "" }),
         },
+        ...(route?.kind === CHOICE_ROUTE.SWITCH ? { note: SWITCH_NOTE } : undefined),
       };
     }),
   );
 }
+
+const sidebarShelvingOf = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const kept = yield* listTaskSections(yield* memberDb(userId));
+    const sections = kept.sections.filter((section) => section.workspaceId === workspaceId);
+    const shelved = new Set(sections.map((section) => section.id));
+
+    const sectionOf = new Map(
+      kept.entries
+        .filter((entry) => shelved.has(entry.sectionId))
+        .map((entry) => [entry.taskId, entry.sectionId]),
+    );
+
+    return {
+      sections: sections.map((section) => ({ id: section.id, title: section.title })),
+      sectionOf,
+    };
+  });
 
 export function runListTasks(
   call: AgentReadCall,
@@ -3462,6 +3624,7 @@ export function runListTasks(
   }
 
   const offset = asked.success.offset ?? 0;
+  const include = new Set(asked.success.include);
   const assigned = asked.success.assignee;
   const statusAsked = asked.success.status;
   const statuses = statusAsked === undefined ? undefined : new Set([statusAsked].flat());
@@ -3491,6 +3654,27 @@ export function runListTasks(
           listed.map((task) => task.id),
         );
 
+        const parentRef = asked.success.parentTaskId;
+
+        const parentNamed =
+          parentRef === undefined || parentRef === NO_PARENT_TASK
+            ? Result.succeed(undefined)
+            : yield* taskIdOfInput(userId, workspace.value, TASK_PARENT_FIELD, parentRef);
+
+        if (Result.isFailure(parentNamed)) return agentToolRejected(parentNamed.failure);
+        const parentTaskId = parentNamed.success;
+
+        if (parentTaskId !== undefined && !answerable.has(parentTaskId)) {
+          const { opening, field } = TASK_PARENT_FIELD;
+
+          return agentToolRejected(taskRefRefusal(opening, field, { kind: TASK_REF_MISS.NO_TASK }));
+        }
+
+        const standsUnderAskedParent = (parentId: string | null) =>
+          parentTaskId === undefined
+            ? parentId === null || !answerable.has(parentId)
+            : parentId === parentTaskId;
+
         const matching = listed.filter(
           (task) =>
             answerable.has(task.id) &&
@@ -3498,26 +3682,25 @@ export function runListTasks(
             (repository === undefined || task.repository?.toLowerCase() === repository) &&
             (managerId === undefined || task.seenManagerId === managerId) &&
             (statuses === undefined || statuses.has(task.status)) &&
-            (assigned === undefined || task.assigneeId === assigneeId),
+            (assigned === undefined || task.assigneeId === assigneeId) &&
+            (parentRef === undefined || standsUnderAskedParent(task.parentTaskId)),
         );
 
-        const kept = yield* listTaskSections(yield* memberDb(userId));
-        const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
-        const shelved = new Set(sections.map((section) => section.id));
-
-        const sectionOf = new Map(
-          kept.entries
-            .filter((entry) => shelved.has(entry.sectionId))
-            .map((entry) => [entry.taskId, entry.sectionId]),
-        );
+        const shelving = include.has(TASK_LIST_INCLUDE.SECTIONS)
+          ? yield* sidebarShelvingOf(userId, workspace.value)
+          : undefined;
 
         const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
 
         const pageIds = matching.slice(offset, offset + TASKS_LIST_LIMIT).map((task) => task.id);
         const page = yield* listTasks(yield* memberDb(userId), workspace.value, pageIds);
-        const followers = yield* followerReadingsOf(userId, pageIds);
+
+        const followers = include.has(TASK_LIST_INCLUDE.FOLLOWERS)
+          ? yield* followerReadingsOf(userId, pageIds)
+          : undefined;
 
         const managers = yield* answerableManagersOf(caller, page);
+        const counts = yield* readTaskCounts(yield* callerDb(caller), pageIds);
 
         const tasks = page.map((task) => ({
           id: task.id,
@@ -3526,8 +3709,15 @@ export function runListTasks(
           repository: task.repository ?? null,
           startedBy: task.createdBy?.name ?? null,
           ...isYourTaskOf(caller, task.id),
-          sectionId: sectionOf.get(task.id) ?? null,
-          followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
+          ...(shelving === undefined
+            ? undefined
+            : { sectionId: shelving.sectionOf.get(task.id) ?? null }),
+          ...(followers === undefined
+            ? undefined
+            : {
+                followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
+              }),
+          ...(counts.get(task.id) ?? NO_TASK_COUNTS),
         }));
 
         const next = offset + TASKS_LIST_LIMIT;
@@ -3537,7 +3727,7 @@ export function runListTasks(
           tasks,
           nextOffset: next < matching.length ? next : null,
           total: matching.length,
-          sections: sections.map((section) => ({ id: section.id, title: section.title })),
+          ...(shelving === undefined ? undefined : { sections: shelving.sections }),
         };
       }),
     ),
@@ -3562,10 +3752,25 @@ const contextWindowsListed = (windows: ContextWindows | undefined) =>
         },
       ];
 
+const startableModels = (userId: string, offered: readonly OfferedModel[]) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+
+    const macs = pickableMacs(yield* macOffers(userId)).filter(
+      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
+    );
+
+    return offered.filter(
+      (model) =>
+        model.credentialMissing !== true ||
+        macs.some((mac) => mac.providers.includes(model.provider)),
+    );
+  });
+
 const modelsListed = (
   userId: string,
   workspaceId: string,
-  route: NativeRoute | undefined,
+  agent: Agent | undefined,
   persistent = false,
 ) =>
   Effect.gen(function* () {
@@ -3574,19 +3779,10 @@ const modelsListed = (
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
     const { offered, defaultChoice } = choices;
-    const now = yield* Clock.currentTimeMillis;
 
-    const macs = pickableMacs(yield* macOffers(userId)).filter(
-      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
-    );
-
-    const runnable = offered.filter(
-      (model) =>
-        model.credentialMissing !== true ||
-        macs.some((mac) => mac.providers.includes(model.provider)),
-    );
-
-    const listed = runtimeModels(runnable, route?.runtime, route?.payer);
+    const listed = yield* agent === undefined
+      ? startableModels(userId, offered)
+      : movableModels(agent, offered);
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3625,16 +3821,16 @@ export function runListModels(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      let route: NativeRoute | undefined;
+      let agent: Agent | undefined;
 
       if (agentId !== undefined) {
         const found = yield* workspaceAgentOf(caller, agentId);
 
         if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-        route = yield* agentRouteOf(found.value.agent);
+        agent = found.value.agent;
       }
 
-      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), route, true);
+      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), agent, true);
     }),
   );
 }

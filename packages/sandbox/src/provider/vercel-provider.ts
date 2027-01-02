@@ -16,7 +16,7 @@ import {
   refused,
   sandboxRefusal,
 } from "../refusal.js";
-import { BeforeSandboxDelete, SANDBOX_STOP_AFTER } from "../sandbox.js";
+import { SANDBOX_STOP_AFTER } from "../sandbox.js";
 import { causeDetail, neutralOf, Refused, SANDBOX_CALL_SPAN } from "../sandbox-call.js";
 import {
   type CommandAsk,
@@ -380,8 +380,6 @@ export function vercelProvider(config: VercelProviderConfig = {}): SandboxProvid
 
   const destroyed = (name: string) =>
     Effect.gen(function* () {
-      const before = yield* BeforeSandboxDelete;
-      yield* before({ name, provider: SANDBOX_PROVIDER.VERCEL });
       const box = yield* found(SANDBOX_CALL.DELETE, name);
 
       if (box === undefined) return;

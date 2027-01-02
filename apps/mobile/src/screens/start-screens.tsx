@@ -35,7 +35,9 @@ import {
 } from "@repo/ui-native";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
+import { useSheetPlan } from "../agents/model-plan.js";
 import { useShownAgent } from "../agents/use-agent.js";
+import { useStartPaying } from "../agents/use-agent-usage.js";
 import { attachMenu } from "../attach-menu.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask } from "../tasks/handed-task.js";
@@ -52,6 +54,7 @@ import {
 import { useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
+import { useFieldLetGo } from "../use-field-let-go.js";
 import { DISCARD_WORDS, type KeptWords, useKeptWords } from "../use-kept-words.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
@@ -147,8 +150,14 @@ function useModelPopover(pick: ModelPick): boolean {
   return useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR && pick.models.length > 0;
 }
 
-function startModelChoices(pick: ModelPick): ModelChoices {
+type SheetPlan = ReturnType<typeof useSheetPlan>;
+
+function startModelChoices(
+  pick: ModelPick,
+  { standingOf }: Omit<SheetPlan, "onDismissed">,
+): ModelChoices {
   return {
+    standingOf,
     models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
@@ -156,22 +165,30 @@ function startModelChoices(pick: ModelPick): ModelChoices {
     effort: pick.shown?.effort,
     onEffort: pick.pickEffort,
     speed: pick.speed,
+    context: pick.context,
   };
 }
 
 function StartModelSheet({
   pick,
+  plan,
   presented,
   onDismiss,
 }: {
   readonly pick: ModelPick;
+  readonly plan: SheetPlan;
   readonly presented: boolean;
   readonly onDismiss: () => void;
 }) {
   if (useModelPopover(pick)) return null;
 
   return (
-    <ModelChoiceSheet presented={presented} onDismiss={onDismiss} {...startModelChoices(pick)} />
+    <ModelChoiceSheet
+      presented={presented}
+      onDismiss={onDismiss}
+      onDismissed={plan.onDismissed}
+      {...startModelChoices(pick, plan)}
+    />
   );
 }
 
@@ -203,10 +220,12 @@ function useStartCommands(
 
 function StartModelChip({
   pick,
+  plan,
   shown,
   onShown,
 }: {
   readonly pick: ModelPick;
+  readonly plan: SheetPlan;
   readonly shown: boolean;
   readonly onShown: (shown: boolean) => void;
 }) {
@@ -219,7 +238,7 @@ function StartModelChip({
       chip={chip}
       presented={shown}
       onDismiss={() => onShown(false)}
-      {...startModelChoices(pick)}
+      {...startModelChoices(pick, plan)}
     />
   );
 }
@@ -414,9 +433,26 @@ export function NewAgentScreen({
   const handedTask = useHandedTask(taskId);
   const taskWorkspace = (useTaskRow(taskId) ?? handedTask)?.workspaceId;
 
-  const pick = useModelPick(taskWorkspace, source === undefined ? undefined : forkChoice(source));
+  const startsAt = fork === undefined ? runsOn : (source?.mac?.deviceId ?? CLOUD);
+
+  const pick = useModelPick(
+    taskWorkspace,
+    startsAt,
+    source === undefined ? undefined : forkChoice(source),
+  );
 
   const [modelsShown, setModelsShown] = useState(false);
+  const provider = pick.shown === undefined ? undefined : providerOf(pick.shown.model);
+
+  const plan = useSheetPlan({
+    workspaceId: taskWorkspace,
+    paying: useStartPaying(taskWorkspace, provider, pick.device),
+    models: pick.models,
+    shown: modelsShown,
+    pops: useModelPopover(pick),
+    dismiss: () => setModelsShown(false),
+  });
+
   const startAgent = useStartAgent(taskId);
   const startFork = useStartFork(taskId, fork ?? NO_FORK);
   const startsOnRow = useTaskRow(taskId);
@@ -436,6 +472,8 @@ export function NewAgentScreen({
     PRODUCT_KEY_SURFACE.NEW_AGENT,
     commands,
   );
+
+  useFieldLetGo(pills.field, modelsShown);
 
   const talk = useNewAgentTalk(
     () =>
@@ -484,6 +522,7 @@ export function NewAgentScreen({
       <NewAgentBar task={startsOn} kept={kept} talk={fork === undefined ? talk : undefined} />
       <StartModelSheet
         pick={pick}
+        plan={plan}
         presented={modelsShown}
         onDismiss={() => setModelsShown(false)}
       />
@@ -515,7 +554,7 @@ export function NewAgentScreen({
             {fork === undefined ? (
               <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
             ) : null}
-            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
+            <StartModelChip pick={pick} plan={plan} shown={modelsShown} onShown={setModelsShown} />
           </>
         }
       />

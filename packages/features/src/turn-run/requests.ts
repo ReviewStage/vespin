@@ -1,4 +1,5 @@
 import type { ModelUsage } from "@repo/runtime/vocabulary";
+import type { AgentPayer } from "../agent-wire.js";
 
 export const RUN_STATUS = {
   QUEUED: "queued",
@@ -23,6 +24,7 @@ export const TURN_FAILURE = {
   PLAN_LIMIT: "plan_limit",
   REFUSAL: "refusal",
   SANDBOX: "sandbox",
+  MACHINE_AWAY: "machine_away",
 } as const;
 
 export type TurnFailure = (typeof TURN_FAILURE)[keyof typeof TURN_FAILURE];
@@ -37,6 +39,7 @@ export interface RunUsage {
 
 export interface RunModelUsage extends RunUsage {
   readonly model: string;
+  readonly payer?: AgentPayer;
 }
 
 export function addModelUsage(total: RunUsage | undefined, usage: ModelUsage): RunUsage {

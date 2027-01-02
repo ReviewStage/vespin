@@ -1,0 +1,73 @@
+appId: dev.vespin.ios
+tags: [managers]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow: subflows/docs-manager-settings.yaml
+- scrollUntilVisible:
+    element: "Sharing"
+    direction: DOWN
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-settings
+- tapOn: "Sharing"
+- extendedWaitUntil:
+    visible: "Charles Pan"
+    timeout: 10000
+- assertNotVisible: "Everyone in .*"
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing
+- tapOn: "Charles Pan"
+- tapOn: "Remove access"
+- extendedWaitUntil:
+    notVisible: "Charles Pan"
+    timeout: 10000
+- tapOn: "Add people"
+- extendedWaitUntil:
+    visible: "Charles Pan"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-add
+- tapOn: "Search people"
+- inputText: "charles"
+- extendedWaitUntil:
+    notVisible: "Everyone in .*"
+    timeout: 10000
+- assertVisible: "Charles Pan"
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-search
+- tapOn: "Charles Pan"
+- extendedWaitUntil:
+    notVisible: "Everyone in .*"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Charles Pan"
+    timeout: 10000
+- tapOn: "Charles Pan"
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-menu
+- tapOn: "Hand over"
+- extendedWaitUntil:
+    visible: "Hand over Docs manager to Charles Pan\\?"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-hand-over
+- tapOn: "Hand over"
+- extendedWaitUntil:
+    notVisible: "Hand over Docs manager to Charles Pan\\?"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Charles Pan"
+- assertNotVisible: "Remove access"
+- assertVisible:
+    id: "manager-machines"
+    enabled: true
+- takeScreenshot: manager-sharing-handed-over
+- tapOn: "Dean Stratakos"
+- tapOn: "Remove access"
+- extendedWaitUntil:
+    visible: "Leave Docs manager\\?"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-sharing-leave
+- tapOn: "Cancel"

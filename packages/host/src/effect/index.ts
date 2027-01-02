@@ -22,7 +22,8 @@ export {
 
 export {
   KEEPS_INBOX,
-  type LocalQueues,
+  type LocalDrafts,
+  LocalStoreBackend,
   type LocalStoreBackendSeam,
 } from "../local-copy.js";
 
@@ -31,6 +32,8 @@ export {
   oauthAccountSourceLayer,
   oauthVaultAccountSourceLayerFor,
 } from "../oauth-account-source.js";
+
+export { sentryTelemetryLayer } from "../sentry-telemetry.js";
 
 export { openTerminalSocketOver } from "../web-socket-terminal.js";
 
@@ -58,22 +61,24 @@ export {
   LoopbackListener,
   type LoopStallsSeam,
   MirrorPlatform,
+  PlatformAuthWatch,
   PlatformEventCapture,
   PlatformLoopStalls,
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
+  PlatformSuspends,
   PlatformTokenVault,
   type ReportAttributes,
   RunMode,
   reporterLayer,
   SecretCipher,
   ServiceOrigin,
-  SettingsChangedElsewhere,
   SignInConsent,
   StateRoot,
   TerminalSocket,
   THIS_MAC_AGENT_STATUS,
+  type ThisMacAgentStatus,
   ThisMacHost,
   type ThisMacHostSeam,
 } from "./seams.js";

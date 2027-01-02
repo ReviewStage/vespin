@@ -22,7 +22,7 @@ export interface StallWatchData {
   readonly tickMs: number;
 }
 
-// SAFETY: main starts this worker only through `watchMainStalls`, which hands it exactly this shape.
+// SAFETY: the watched process starts this worker only through `watchStalls`, which hands it exactly this shape.
 const { ticks: tickMemory, tickMs } = workerData as StallWatchData;
 
 const STALLED_AFTER_MS = tickMs + MAIN_STALL.STALL_MS;

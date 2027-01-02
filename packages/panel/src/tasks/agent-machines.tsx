@@ -1,8 +1,9 @@
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DefaultMachine, WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { agentWorkspaceToolsQuery, useRead } from "@repo/host/react";
 import {
   Badge,
   GAP,
@@ -18,19 +19,19 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
+import type { DefaultMachine } from "@repo/wire/task-followers";
 import {
   type Mutation,
   mutationOptions,
   useMutation,
   useMutationState,
-  useQuery,
 } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { type ActResult, type ActVariables, toastActFailure } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
@@ -51,7 +52,7 @@ const MACHINE_LIST_WORDS = {
 } as const;
 
 function useAgentTools(agentId: string | undefined): WorkspaceToolsAnswer | undefined {
-  return useQuery(workspaceToolsQuery(agentId)).data;
+  return heldValue(useRead(agentWorkspaceToolsQuery(agentId)));
 }
 
 interface CallRouteMachine {
@@ -192,7 +193,7 @@ export interface ReachableMachines {
   readonly lastLine: MenuLastLine;
 }
 
-export function useReachableMachines(agentId: string): ReachableMachines | undefined {
+export function useReachableMachines(agentId: string, folds = true): ReachableMachines | undefined {
   const tools = useAgentTools(agentId);
   const { mutate: setDefault } = useMutation(defaultMachineMutation(agentId));
   const pickedId = usePickedMachine(agentId);
@@ -239,7 +240,8 @@ export function useReachableMachines(agentId: string): ReachableMachines | undef
   };
 
   const ordered = machinesFirst(machines, chosenId);
-  const listing = ordered.length <= MACHINES_LISTED + 1 ? ordered.length : MACHINES_LISTED;
+  const whole = !folds || ordered.length <= MACHINES_LISTED + 1;
+  const listing = whole ? ordered.length : MACHINES_LISTED;
   const shown = ordered.slice(0, listing).map(rowOf);
   const folded = ordered.length - listing;
 

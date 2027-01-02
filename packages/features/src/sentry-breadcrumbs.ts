@@ -12,6 +12,17 @@ interface BreadcrumbText {
   readonly data?: { readonly url?: unknown };
 }
 
+interface RequestBreadcrumb {
+  readonly type?: string;
+  readonly category?: string;
+  readonly message?: string;
+  readonly data?: {
+    readonly url?: unknown;
+    readonly method?: unknown;
+    readonly status_code?: unknown;
+  };
+}
+
 interface EventText {
   readonly message?: string;
   readonly request?: { readonly url?: string };
@@ -27,6 +38,16 @@ interface MinidumpHint {
   readonly attachments?: readonly Pick<Attachment, "attachmentType">[];
 }
 
+interface TransactionSpanText {
+  readonly description?: string;
+  readonly data?: object;
+}
+
+interface TransactionText {
+  readonly contexts?: { readonly trace?: { readonly data?: object } };
+  readonly spans?: readonly TransactionSpanText[];
+}
+
 interface SpanText {
   readonly name: string;
   readonly attributes: object;
@@ -39,6 +60,12 @@ const BEARER_PARAMETERS = [
   "vercel-blob-delegation",
   "vercel-blob-signature",
 ] as const;
+
+const REQUEST_TYPE = "http";
+
+const REQUEST_CATEGORIES: ReadonlySet<string | undefined> = new Set(["http", "fetch", "xhr"]);
+
+const REQUEST_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 
 const MINIDUMP = {
   ATTACHMENT_TYPE: "event.minidump",
@@ -127,6 +154,43 @@ export function withoutAccessTokens<Crumb extends BreadcrumbText>(breadcrumb: Cr
     : { ...breadcrumb, message: elementWithoutWords(breadcrumb.message) };
 }
 
+function requestAddress(address: string): string | null {
+  if (!URL.canParse(address)) return null;
+  const { protocol, origin, pathname } = new URL(address);
+
+  if (!REQUEST_PROTOCOLS.has(protocol)) return null;
+
+  const path = pathname
+    .split("/")
+    .map((segment) => (segment.includes("%") ? REDACTED : segment))
+    .join("/");
+
+  return scrubbedUrl(`${origin}${path}`);
+}
+
+export function requestWithoutSecrets<Crumb extends RequestBreadcrumb>(
+  breadcrumb: Crumb,
+): Crumb | null {
+  if (breadcrumb.type !== REQUEST_TYPE && !REQUEST_CATEGORIES.has(breadcrumb.category)) {
+    return breadcrumb;
+  }
+
+  const { url, method, status_code: status } = breadcrumb.data ?? {};
+  const address = Predicate.isString(url) ? requestAddress(url) : null;
+
+  if (address === null) return null;
+
+  return {
+    ...breadcrumb,
+    message: undefined,
+    data: {
+      url: address,
+      ...(Predicate.isString(method) && { method }),
+      ...(Predicate.isNumber(status) && { status_code: status }),
+    },
+  };
+}
+
 export function eventWithoutAccessTokens<Event extends EventText>(event: Event): Event | null {
   const exceptions = event.exception?.values ?? [];
   const texts = [event.message, event.request?.url, ...exceptions.map((caught) => caught.value)];
@@ -165,13 +229,45 @@ export const SPANS_NAMING_ACCESS_TOKENS: IgnoredSpan[] = BEARER_PARAMETERS.flatM
   ...STARTING_ADDRESS_ATTRIBUTES.map((name) => ({ attributes: { [name]: parameter } })),
 ]);
 
-export function spanWithoutAccessTokens<Span extends SpanText>(span: Span): Span {
-  const scrubbed = Object.entries(scrubbedAttributes(span.attributes));
+function attributesWithoutAccessTokens<Attributes extends object>(
+  attributes: Attributes,
+): Attributes {
+  const scrubbed = Object.entries(scrubbedAttributes(attributes));
 
   // SAFETY: each attribute keeps its name, and a value is replaced only by a string, as Sentry's own attributes allow.
+  return Object.fromEntries(scrubbed.map(attributeWithoutAccessToken)) as Attributes;
+}
+
+export function spanWithoutAccessTokens<Span extends SpanText>(span: Span): Span {
   return {
     ...span,
     name: nameWithoutAccessToken(span.name),
-    attributes: Object.fromEntries(scrubbed.map(attributeWithoutAccessToken)),
-  } as Span;
+    attributes: attributesWithoutAccessTokens(span.attributes),
+  };
+}
+
+export function transactionWithoutAccessTokens<Transaction extends TransactionText>(
+  transaction: Transaction,
+): Transaction {
+  const { contexts, spans } = transaction;
+  const trace = contexts?.trace;
+
+  return {
+    ...transaction,
+    ...(trace?.data && {
+      contexts: {
+        ...contexts,
+        trace: { ...trace, data: attributesWithoutAccessTokens(trace.data) },
+      },
+    }),
+    ...(spans && {
+      spans: spans.map((span) => ({
+        ...span,
+        ...(span.description !== undefined && {
+          description: nameWithoutAccessToken(span.description),
+        }),
+        ...(span.data && { data: attributesWithoutAccessTokens(span.data) }),
+      })),
+    }),
+  };
 }

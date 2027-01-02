@@ -7,7 +7,7 @@ import {
   fenceTitle,
   suggests,
 } from "@repo/features/code-fence";
-import { dateChipText } from "@repo/features/date-mention";
+import { dateChipText, readerZone } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
   ENTITY_KIND,
@@ -36,7 +36,7 @@ import {
   readLink,
 } from "@repo/features/link-grammar";
 import { githubPageAsked } from "@repo/features/link-standing-model";
-import { keptMarkdownTree } from "@repo/features/markdown-tree";
+import { growingMarkdownTree } from "@repo/features/markdown-tree";
 import {
   isBareLink,
   LINK_CHIP,
@@ -107,6 +107,7 @@ export const MARKDOWN_BLOCK = {
   PICTURE: "picture",
   ALERT: "alert",
   DETAILS: "details",
+  MESSAGE: "message",
 } as const;
 
 export const MARKDOWN_RUN = {
@@ -204,6 +205,12 @@ export type MarkdownBlock =
     }
   | { readonly kind: typeof MARKDOWN_BLOCK.PARAGRAPH; readonly runs: readonly MarkdownRun[] }
   | {
+      readonly kind: typeof MARKDOWN_BLOCK.MESSAGE;
+      readonly target: string;
+      readonly alone: MarkdownChip | undefined;
+      readonly wholeParagraph: boolean;
+    }
+  | {
       readonly kind: typeof MARKDOWN_BLOCK.LIST;
       readonly start: number | undefined;
       readonly items: readonly MarkdownListItem[];
@@ -235,6 +242,12 @@ export type MarkdownBlock =
       readonly summary: readonly MarkdownRun[];
       readonly blocks: readonly MarkdownBlock[];
     };
+
+export function onlyWords(blocks: readonly MarkdownBlock[]): boolean {
+  return blocks.every(
+    ({ kind }) => kind === MARKDOWN_BLOCK.PARAGRAPH || kind === MARKDOWN_BLOCK.HEADING,
+  );
+}
 
 export interface MarkdownReading {
   readonly repository: string | null;
@@ -1333,6 +1346,100 @@ export function markdownShows(
   return markdownBlocks(words, { repository: null, now: 0, zone: "UTC", githubWords }).length > 0;
 }
 
+const KEPT_MOST = { READINGS: 200, CHARACTERS: 500_000 } as const;
+
+const MINUTE_MS = 60_000;
+
+const DAY_MS = 86_400_000;
+
+type KeptReading = {
+  readonly words: string;
+  readonly way: string;
+  readonly pictures: MarkdownReading["pictures"];
+  readonly marked: MarkdownReading["marked"];
+  readonly blocks: readonly MarkdownBlock[];
+};
+
+const KEPT = {
+  byWords: new Map<string, Map<string, KeptReading>>(),
+  leastRecent: new Set<KeptReading>(),
+  characters: 0,
+};
+
+function letGoReading(reading: KeptReading): void {
+  const ways = KEPT.byWords.get(reading.words);
+
+  ways?.delete(reading.way);
+
+  if (ways?.size === 0) KEPT.byWords.delete(reading.words);
+  KEPT.leastRecent.delete(reading);
+  KEPT.characters -= reading.words.length;
+}
+
+function keepReading(reading: KeptReading): void {
+  const ways = KEPT.byWords.get(reading.words) ?? new Map<string, KeptReading>();
+
+  KEPT.byWords.set(reading.words, ways.set(reading.way, reading));
+  KEPT.leastRecent.add(reading);
+  KEPT.characters += reading.words.length;
+
+  for (const oldest of KEPT.leastRecent) {
+    const fits =
+      KEPT.leastRecent.size <= KEPT_MOST.READINGS && KEPT.characters <= KEPT_MOST.CHARACTERS;
+
+    if (fits || oldest === reading) return;
+    letGoReading(oldest);
+  }
+}
+
+function wayRead(
+  { repository, typed, quoteLines, githubWords, diagrams }: Omit<MarkdownReading, "now" | "zone">,
+  now: Date,
+): string {
+  const offset = now.getTimezoneOffset();
+  const day = Math.floor((now.getTime() - offset * MINUTE_MS) / DAY_MS);
+
+  return `${typed === true}|${quoteLines === true}|${githubWords === true}|${diagrams === true}|${day}|${offset}|${repository}`;
+}
+
+export function keptMarkdownBlocks(
+  words: string,
+  reading: Omit<MarkdownReading, "now" | "zone">,
+): readonly MarkdownBlock[] {
+  const now = new Date();
+  const { pictures, marked } = reading;
+  const way = wayRead(reading, now);
+  const held = KEPT.byWords.get(words)?.get(way);
+
+  if (held !== undefined && held.pictures === pictures && held.marked === marked) {
+    KEPT.leastRecent.delete(held);
+    KEPT.leastRecent.add(held);
+
+    return held.blocks;
+  }
+
+  const blocks = markdownBlocks(words, {
+    ...reading,
+    now: now.getTime(),
+    get zone() {
+      return readerZone();
+    },
+  });
+
+  if (held !== undefined) letGoReading(held);
+  keepReading({ words, way, pictures, marked, blocks });
+
+  return blocks;
+}
+
+export function columnWidths(rows: readonly (readonly number[])[]): readonly number[] {
+  const columns = Math.max(0, ...rows.map((row) => row.length));
+
+  return Array.from({ length: columns }, (_, column) =>
+    Math.max(0, ...rows.map((row) => row[column] ?? 0)),
+  );
+}
+
 export function markdownPlain(words: string, repository: string | null): boolean {
   const blocks = markdownBlocks(words, { repository, now: 0, zone: "UTC" });
   const [only] = blocks;
@@ -1362,7 +1469,7 @@ export function markdownBlocks(
   const kept = reading.pictures === undefined ? undefined : picturesKept(written, reading.pictures);
 
   const words = kept?.words ?? written;
-  const tree = keptMarkdownTree(words);
+  const tree = growingMarkdownTree(words);
   const spelled = kept === undefined ? undefined : spelledMarkers(words);
 
   const blocks = blocksOf(tree.children, {

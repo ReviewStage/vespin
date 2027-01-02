@@ -10,7 +10,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { sameManagerFace } from "@repo/features/manager-face";
-import { agentName } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { inboxWithOlder } from "@repo/host/app-state-reads";
@@ -19,14 +18,18 @@ import { useQueries } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { agentPageQueryOptions } from "./agent-reads.js";
+import { type ManagerNameOf, useManagerNameOf } from "./manager-name.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NO_GROUPS: readonly InboxGroup<InboxAgentHolder>[] = [];
 
 const NO_AGENTS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
-type NamedSource = Pick<ListedAgent, "id" | "workspaceId" | "repository" | "face" | "isPrivate"> &
-  Parameters<typeof agentName>[0];
+type NamedSource = Pick<
+  ListedAgent,
+  "id" | "workspaceId" | "repository" | "face" | "isPrivate" | "managerRole"
+> &
+  Parameters<ManagerNameOf>[0];
 
 const NO_LISTED: readonly NamedSource[] = [];
 
@@ -37,9 +40,11 @@ function sameSource(a: NamedSource, b: NamedSource | undefined): boolean {
     a.workspaceId === b.workspaceId &&
     a.repository === b.repository &&
     a.title === b.title &&
+    a.personalName === b.personalName &&
     a.model === b.model &&
     a.automationName === b.automationName &&
     a.isPrivate === b.isPrivate &&
+    a.managerRole === b.managerRole &&
     sameManagerFace(a.face, b.face)
   );
 }
@@ -67,16 +72,29 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
           const agent = agents.get(id);
 
           if (agent === undefined) return [];
-          const { workspaceId, repository, title, model, face, isPrivate, automationName } = agent;
+
+          const {
+            workspaceId,
+            repository,
+            title,
+            personalName,
+            model,
+            face,
+            isPrivate,
+            managerRole,
+            automationName,
+          } = agent;
 
           const source: NamedSource = {
             id,
             workspaceId,
             repository,
             title,
+            personalName,
             model,
             ...(face === undefined ? undefined : { face }),
             ...(isPrivate === true ? { isPrivate } : undefined),
+            ...(managerRole === undefined ? undefined : { managerRole }),
             ...(automationName === undefined ? undefined : { automationName }),
           };
 
@@ -112,6 +130,7 @@ function sameAgent(a: InboxHolderAgent, b: InboxHolderAgent): boolean {
     a.workspaceId === b.workspaceId &&
     a.repository === b.repository &&
     a.isPrivate === b.isPrivate &&
+    a.managerRole === b.managerRole &&
     sameManagerFace(a.face, b.face)
   );
 }
@@ -173,6 +192,8 @@ export function useTasklessInboxGroups(
     return named;
   }, [byId, pages]);
 
+  const nameOf = useManagerNameOf();
+
   const groupsOf = useCallback(
     (held: Readonly<Record<string, readonly InboxItem[]>> | undefined) => {
       if (held === undefined) return NO_GROUPS;
@@ -186,12 +207,13 @@ export function useTasklessInboxGroups(
 
         const named: InboxHolderAgent = {
           id: agentId,
-          name: agentName(source, models),
+          name: nameOf(source, models),
           model: source.model,
           workspaceId: source.workspaceId,
           repository: source.repository,
           ...(source.face === undefined ? undefined : { face: source.face }),
           ...(source.isPrivate === true ? { isPrivate: true } : undefined),
+          ...(source.managerRole === undefined ? undefined : { managerRole: source.managerRole }),
         };
 
         const was = kept.current.get(agentId);
@@ -201,7 +223,7 @@ export function useTasklessInboxGroups(
         return [inboxGroup(agentHolder(agent), inboxRowsOf(items))];
       });
     },
-    [workspaceId, sources, models],
+    [workspaceId, sources, models, nameOf],
   );
 
   const groups = useMemo(() => groupsOf(fed), [groupsOf, fed]);

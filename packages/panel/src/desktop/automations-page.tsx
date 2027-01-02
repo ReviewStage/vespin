@@ -10,6 +10,7 @@ import {
   type AutomationsOrder,
   automationFoldsWith,
   automationGroups,
+  automationsFound,
   DEFAULT_AUTOMATIONS_ORDER,
   finishedAutomations,
   RUNS_SHOWN,
@@ -37,9 +38,10 @@ import {
 } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
+import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { loadingWords } from "@repo/features/words";
@@ -47,6 +49,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useRead, useTransportLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
@@ -62,10 +65,13 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  IconButton,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
   ProviderMark,
+  SearchField,
+  SearchIcon,
   STATUS_TONE,
   SuggestionCard,
   SuggestionCards,
@@ -85,7 +91,8 @@ import {
   HistoryIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import type { WorkspaceLinear } from "@repo/wire/workspace-linear";
+import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
@@ -97,24 +104,26 @@ import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import { useProposedAutomation } from "../proposal-edit.js";
 import { useSlackConnect } from "../settings/workspace-integrations.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { FIRST_DRAW } from "../surface-open-span.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
+import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff, useManagerChoices } from "../tasks/workspace-managers.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
+import { firstDrawOf, useSurfaceOpenSpan } from "../use-surface-open-span.js";
 import { useAccountChoice, useDeviceFold } from "../view-choices.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import type { MenuEntry } from "./action-menu.js";
 import { openRunAgent } from "./automation-agent-run.js";
+import { AutomationDetail, AutomationDetailSkeleton } from "./automation-detail.js";
 import {
   AutomationEditor,
   AutomationPageSkeleton,
@@ -229,6 +238,7 @@ function AutomationGroupRows({
           workspace={shown.workspace}
           managers={shown.managers}
           now={shown.now}
+          headed
           narrow={shown.narrow}
           onOpen={() => shown.onOpen(automation)}
           onDeleted={shown.onDeleted}
@@ -373,39 +383,43 @@ function AutomationsHead({
         start={phoneStart}
         title={AUTOMATIONS}
         end={
-          <PlaceMore
-            thing="Automation list"
-            shown={tasks.shown}
-            groups={(opener) => [
-              [
-                {
-                  label: NEW_AUTOMATION,
-                  icon: <PlusIcon />,
-                  disabled: workspace === undefined,
-                  onSelect: openNew,
-                },
-                {
-                  label: CREATE_WITH_AGENT,
-                  icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-                  disabled: askChief === undefined,
-                  onSelect: () => askChief?.(),
-                },
-              ],
-              ...(ordering === undefined
-                ? []
-                : [
-                    [
-                      {
-                        label: VIEW_OPTIONS,
-                        icon: <SlidersHorizontalIcon />,
-                        opens: true,
-                        onSelect: () => optionsAsk.onAsk(opener),
-                      },
-                    ],
-                  ]),
-              ...phoneFindGroups(),
-            ]}
-          />
+          <>
+            <Tooltip label={NEW_AUTOMATION} fixedCopy>
+              <IconButton
+                icon={<PlusIcon />}
+                label={NEW_AUTOMATION}
+                disabled={workspace === undefined}
+                onClick={openNew}
+              />
+            </Tooltip>
+            <PlaceMore
+              thing="Automation list"
+              shown={tasks.shown}
+              groups={(opener) => [
+                [
+                  {
+                    label: CREATE_WITH_AGENT,
+                    icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
+                    disabled: askChief === undefined,
+                    onSelect: () => askChief?.(),
+                  },
+                ],
+                ...(ordering === undefined
+                  ? []
+                  : [
+                      [
+                        {
+                          label: VIEW_OPTIONS,
+                          icon: <SlidersHorizontalIcon />,
+                          opens: true,
+                          onSelect: () => optionsAsk.onAsk(opener),
+                        },
+                      ],
+                    ]),
+                ...phoneFindGroups(),
+              ]}
+            />
+          </>
         }
       />
       {options}
@@ -584,6 +598,12 @@ function ListPage({
   const workspacesRead = useWorkspacesRead();
   const { read, reload } = automations;
   const listed = read !== undefined && "automations" in read ? read.automations : [];
+  const narrow = room === SHELL_ROOM.NARROW;
+  const now = useMinute();
+  const [typed, setTyped] = useState("");
+  const search = narrow ? typed : "";
+  const searching = searchTokens(search).length > 0;
+  const found = automationsFound(listed, search, now);
 
   const { value: order, choose: onOrder } = useAccountChoice(
     VIEW_CHOICE_KEY.AUTOMATIONS_ORDER,
@@ -610,11 +630,26 @@ function ListPage({
           ordering={{ order, onOrder }}
         />
       }
-      filters={<AutomationsTabs tasks={tasks} />}
+      filters={
+        <AutomationsTabs tasks={tasks}>
+          {narrow ? (
+            <div className="automations-search basis-full">
+              <SearchField
+                label={AUTOMATION_PHONE_WORDS.SEARCH}
+                placeholder={AUTOMATION_PHONE_WORDS.SEARCH}
+                value={typed}
+                onChange={setTyped}
+                onClear={() => setTyped("")}
+                onEscape={() => setTyped("")}
+              />
+            </div>
+          ) : null}
+        </AutomationsTabs>
+      }
       intro={<PageIntro intro={INTRO.AUTOMATIONS} />}
       state={listState(workspacesUnread, read)}
       loadingLabel={READING_AUTOMATIONS}
-      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
+      skeleton={<AutomationListSkeleton narrow={narrow} />}
       error={
         workspacesUnread ? (
           <ErrorState
@@ -635,7 +670,9 @@ function ListPage({
         )
       }
     >
-      {listed.length === 0 ? (
+      {searching && found.length === 0 ? (
+        <EmptyState icon={<SearchIcon />}>{AUTOMATION_PHONE_WORDS.NO_MATCH}</EmptyState>
+      ) : listed.length === 0 ? (
         <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
           <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
             {AUTOMATION_PHONE_WORDS.EMPTY}
@@ -644,11 +681,11 @@ function ListPage({
         </div>
       ) : null}
       <AutomationRows
-        listed={listed}
+        listed={found}
         order={order}
         workspace={workspace}
         managers={managers}
-        narrow={room === SHELL_ROOM.NARROW}
+        narrow={narrow}
         onOpen={(automation) =>
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
         }
@@ -656,7 +693,9 @@ function ListPage({
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
       />
-      {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
+      {listed.length === 0 || searching ? null : (
+        <SuggestedAutomations tasks={tasks} listed={listed} />
+      )}
     </CollectionPage>
   );
 }
@@ -726,7 +765,7 @@ function RunsPage({
   const route = useAutomationsOpen();
   const now = useMinute();
   const workspace = tasks.workspace;
-  const { read, reload } = useWorkspaceRuns(workspace?.id);
+  const { read, standing, reload } = useWorkspaceRuns(workspace?.id);
   const older = useWorkspaceOlderRuns(workspace?.id, read);
   const workspacesRead = useWorkspacesRead();
 
@@ -741,9 +780,20 @@ function RunsPage({
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
   const runs = read !== undefined && "runs" in read ? read.runs : NO_RUNS;
 
+  const drawnRuns = useMemo(() => shownRuns(runs, shown), [runs, shown]);
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.AUTOMATIONS,
+    subject: AUTOMATIONS_PAGE.RUNS,
+    shown: tasks.shown,
+    first: firstDrawOf(standing),
+    failed: standing === HELD_STANDING.NEVER_FAILED || workspacesUnread,
+    rows: drawnRuns.length,
+  });
+
   const newAbove = useMemo(
-    () => ({ keys: shownRuns(runs, shown).map((run) => run.id), narrowing: shown }),
-    [runs, shown],
+    () => ({ keys: drawnRuns.map((run) => run.id), narrowing: shown }),
+    [drawnRuns, shown],
   );
 
   return (
@@ -904,7 +954,7 @@ const SENTRY_UNREAD: SentryOffer = {
 
 function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
   const installSentry = useMutation(actMutation(ACT_KIND.WORKSPACE_SENTRY_INSTALL));
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(workspaceIntegrationsQuery(workspaceId));
   const read = heldValue(held)?.sentry;
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const installing = installSentry.isPending;
@@ -919,14 +969,14 @@ function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
 }
 
 function useWorkspaceSlack(workspaceId: string): SlackOffer {
-  const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+  const slack = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)))?.slack;
   const connecting = useSlackConnect(workspaceId);
 
   return { connected: slack === undefined ? undefined : slack.team !== undefined, connecting };
 }
 
 function useWorkspaceLinear(workspaceId: string): WorkspaceLinear | undefined {
-  return useQuery(workspaceIntegrationsQuery(workspaceId)).data?.linear;
+  return heldValue(useRead(workspaceIntegrationsQuery(workspaceId)))?.linear;
 }
 
 function WorkspaceEditor({
@@ -945,6 +995,27 @@ function WorkspaceEditor({
     useWorkspaceSlack(workspaceId),
     useWorkspaceLinear(workspaceId),
   );
+}
+
+function useAutomationsOpenSpan(
+  place: AutomationsPlace,
+  shown: boolean,
+  { read, standing }: ReturnType<typeof useAutomations>,
+  workspacesFailed: boolean,
+): void {
+  const listed = read !== undefined && "automations" in read ? read.automations : undefined;
+  const editing = place.kind === AUTOMATIONS_PAGE.EDIT ? place.automationId : undefined;
+  const gone = editing !== undefined && listed?.some(({ id }) => id === editing) === false;
+  const first = listed === undefined || gone ? undefined : firstDrawOf(standing);
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.AUTOMATIONS,
+    subject: place.kind === AUTOMATIONS_PAGE.RUNS ? undefined : (editing ?? place.kind),
+    shown,
+    first: place.kind === AUTOMATIONS_PAGE.NEW ? FIRST_DRAW.STORED : first,
+    failed: gone || standing === HELD_STANDING.NEVER_FAILED || (workspacesFailed && !listed),
+    rows: place.kind === AUTOMATIONS_PAGE.LIST ? (listed?.length ?? 0) : 1,
+  });
 }
 
 function AutomationsPages({
@@ -972,9 +1043,43 @@ function AutomationsPages({
     standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.target : undefined,
   );
 
-  const back = door.back;
-  const crumbBack = room === SHELL_ROOM.NARROW ? door.back : () => door.open();
   const { place } = standing;
+  useAutomationsOpenSpan(place, tasks.shown, automations, workspacesRead.failed);
+  const narrow = room === SHELL_ROOM.NARROW;
+  const back = () => door.back();
+  const standingId = place.kind === AUTOMATIONS_PAGE.EDIT ? place.automationId : undefined;
+  const asksEditor = place.kind === AUTOMATIONS_PAGE.EDIT && place.editor === true;
+
+  const [editorHeld, setEditorHeld] = useState<string | undefined>(undefined);
+
+  const editorKept = asksEditor
+    ? undefined
+    : !narrow || editorHeld === standingId
+      ? standingId
+      : place.kind === AUTOMATIONS_PAGE.NEW
+        ? editorHeld
+        : undefined;
+
+  if (editorKept !== editorHeld) setEditorHeld(editorKept);
+
+  const drawsDetail =
+    narrow &&
+    standingId !== undefined &&
+    !asksEditor &&
+    !standing.runs &&
+    editorKept !== standingId;
+
+  const crumbBack = !narrow
+    ? () => door.open()
+    : asksEditor
+      ? () => door.back({ kind: AUTOMATIONS_PAGE.EDIT, automationId: place.automationId })
+      : back;
+
+  const finishEditing = () => {
+    setEditorHeld(undefined);
+
+    if (asksEditor) crumbBack();
+  };
 
   if (place.kind === AUTOMATIONS_PAGE.LIST) {
     return <ListPage tasks={tasks} automations={automations} room={room} phoneStart={phoneStart} />;
@@ -1026,10 +1131,32 @@ function AutomationsPages({
   const offersOwner = workspace !== undefined && tasks.workspaces[0]?.id !== workspace.id;
 
   if (place.kind === AUTOMATIONS_PAGE.EDIT && opened === undefined) {
-    return read === undefined ? (
+    return read === undefined && drawsDetail ? (
+      <AutomationDetailSkeleton onBack={back} />
+    ) : read === undefined ? (
       <AutomationPageSkeleton room={room} offersOwner={offersOwner} onBack={crumbBack} />
     ) : (
       <GonePage onBack={back} phone={room === SHELL_ROOM.NARROW} />
+    );
+  }
+
+  if (drawsDetail && opened !== undefined) {
+    return (
+      <AutomationDetail
+        key={opened.id}
+        automation={opened}
+        workspace={workspace}
+        shown={tasks.shown}
+        onBack={back}
+        onEdit={() =>
+          door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: opened.id, editor: true })
+        }
+        onAllRuns={() => tasks.onAutomationRuns(true)}
+        onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
+        onDeleted={(automationId) =>
+          door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
+        }
+      />
     );
   }
 
@@ -1065,6 +1192,7 @@ function AutomationsPages({
         offersOwner={offersOwner}
         repositories={tasks.newTask.repositoriesIn(workspace?.id)}
         writes={automations}
+        backName={asksEditor ? opened?.name : undefined}
         onBack={crumbBack}
         onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
         linked={place.kind === AUTOMATIONS_PAGE.EDIT ? place : undefined}
@@ -1080,8 +1208,10 @@ function AutomationsPages({
         }
         onCreated={(automationId) => {
           setMade({ automationId, editor: editorKey });
+          setEditorHeld(automationId);
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId, created: true });
         }}
+        onFinished={narrow ? finishEditing : undefined}
       />
     </Fragment>
   );

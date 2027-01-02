@@ -39,6 +39,8 @@ import {
   type RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
+  FILE_VIEWED_STATE,
+  type FileViewedState,
   PULL_REQUEST_WRITE_OUTCOME,
   pullRequestViewedAnswerSchema,
 } from "@repo/features/pull-request-write-wire";
@@ -66,13 +68,17 @@ import {
   keptWhile,
   NOT_STORED,
 } from "./held-kept.js";
+import type { KeptNow } from "./host-acts.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
+import type { HeldKeyRead } from "./live-collection.js";
 import { accountSeal, pushLive } from "./live-push.js";
 import {
   conversationJoined,
   conversationJoins,
   conversationOlderLaid,
 } from "./pull-request-conversation.js";
+import { type PressWrite, pullRequestPresses } from "./pull-request-pressing.js";
+import { type Reacting, reactedAlready, reactingLaid } from "./pull-request-reacting.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export class RepositoryPullRequestKey extends Data.Class<{
@@ -112,7 +118,7 @@ export function pullRequestListing(
 
 export interface AgentPullRequestsDependencies {
   readonly gate: () => boolean;
-  readonly focus: WindowFocus;
+  readonly focus: Pick<WindowFocus, "heard">;
   readonly ask: (agentId: string) => Effect.Effect<AgentPullRequestAnswerView>;
   readonly listings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   readonly tell: (held: AppHeldById<AgentPullRequestAnswerView>) => void;
@@ -122,6 +128,7 @@ export interface AgentPullRequestsDependencies {
 
 export interface PullRequestParts<Params> {
   readonly hold: (params: Params) => Effect.Effect<void, never, Scope.Scope>;
+  readonly live: (params: Params) => HeldKeyRead;
   readonly retry: (params: Params) => Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
   readonly end: Effect.Effect<void>;
@@ -129,15 +136,25 @@ export interface PullRequestParts<Params> {
 
 export interface RepositoryPullRequestParts
   extends PullRequestParts<RepositoryPullRequestPartParams> {
+  readonly now: (params: RepositoryPullRequestPartParams) => KeptNow;
   readonly conversationOlder: (
     params: RepositoryConversationOlderParams,
   ) => Effect.Effect<RepositoryConversationOlderAnswer>;
-  readonly viewedWritten: (params: RepositoryPullRequestParams) => Effect.Effect<void>;
+  readonly viewedMarked: <Answer>(
+    params: RepositoryPullRequestParams,
+    press: ViewedMark,
+    write: PressWrite<ViewedMark, Answer>,
+  ) => Effect.Effect<Answer>;
+  readonly reacted: <Answer>(
+    params: RepositoryPullRequestParams,
+    press: Reacting,
+    write: PressWrite<Reacting, Answer>,
+  ) => Effect.Effect<Answer>;
 }
 
 export interface RepositoryPullRequestPartsDependencies {
   readonly gate: () => boolean;
-  readonly focus: WindowFocus;
+  readonly focus: Pick<WindowFocus, "heard">;
   readonly ask: {
     readonly pullRequest: (
       key: RepositoryPullRequestKey,
@@ -178,13 +195,23 @@ export interface RepositoryPullRequestPartsDependencies {
   };
 }
 
+const PART_SLICE = {
+  [PULL_REQUEST_PART.PULL_REQUEST]: LIVE_READ.REPOSITORY_PULL_REQUEST,
+  [PULL_REQUEST_PART.CHECKS]: LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
+  [PULL_REQUEST_PART.CONVERSATION]: LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
+  [PULL_REQUEST_PART.PUBLISHED]: LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
+  [PULL_REQUEST_PART.REVIEW_OPTIONS]: LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
+  [PULL_REQUEST_PART.VIEWED]: LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+  [PULL_REQUEST_PART.CHANGES]: LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
+} as const satisfies Record<PullRequestPart, keyof AppRepositoryPullRequestParts>;
+
 type PartFetchOf<Key> = Omit<HeldFetch<Key, unknown>, "answered" | "paged">;
 
 function repositoryPathOf(key: RepositoryPullRequestKey): readonly [string, string, string] {
   return [key.workspaceId, key.repository, String(key.number)];
 }
 
-export function repositoryKeyOf(params: RepositoryPullRequestParams): RepositoryPullRequestKey {
+function repositoryKeyOf(params: RepositoryPullRequestParams): RepositoryPullRequestKey {
   const { workspaceId, repository, number } = params;
 
   return new RepositoryPullRequestKey({ workspaceId, repository, number });
@@ -230,7 +257,7 @@ const DENIED = [
 
 const REFUSED = { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND } as const;
 
-export function deniedFailure<Answer extends object>(answer: Answer): string | undefined {
+function deniedFailure<Answer extends object>(answer: Answer): string | undefined {
   if (!("failure" in answer)) return undefined;
 
   return DENIED.find((failure) => failure === answer.failure);
@@ -314,11 +341,10 @@ const KEPT_ENTRIES_CHARACTERS = HELD_KEPT_CHARACTERS_EACH - 16 * 1024;
 
 type Answered<View> = Exclude<View, { readonly failure: unknown }>;
 
-export const KEPT_PULL_REQUEST_READ = {
+const KEPT_PULL_REQUEST_READ = {
   PULL_REQUEST: "pullRequest",
   CHECKS: "pullRequestChecks",
   CONVERSATION: "pullRequestConversation",
-  CHAPTERS: "pullRequestChapters",
   CHANGES: "pullRequestChanges",
   PUBLISHED: "pullRequestPublished",
   REVIEW_OPTIONS: "pullRequestReviewOptions",
@@ -329,7 +355,7 @@ const KEPT_AGENT_PUBLISHED_READ = "agentPullRequestPublished";
 
 const KEPT_AGENT_PUBLISHED = 50;
 
-export function keptKeyOf(key: RepositoryPullRequestKey): string {
+function keptKeyOf(key: RepositoryPullRequestKey): string {
   return JSON.stringify([key.workspaceId, key.repository, key.number]);
 }
 
@@ -510,6 +536,42 @@ function viewedDenied(answer: RepositoryPullRequestViewedAnswerView): boolean {
   );
 }
 
+export interface ViewedMark {
+  readonly path: string;
+  readonly viewed: boolean;
+}
+
+function viewedStateIn(
+  answer: RepositoryPullRequestViewedAnswerView | undefined,
+  { path }: ViewedMark,
+): FileViewedState | undefined {
+  if (answer === undefined || "failure" in answer) return undefined;
+
+  if (answer.outcome !== PULL_REQUEST_WRITE_OUTCOME.DONE) return undefined;
+
+  return answer.files.find((file) => file.path === path)?.state;
+}
+
+function viewedMarkLaid(
+  answer: RepositoryPullRequestViewedAnswerView,
+  { path }: ViewedMark,
+  state: FileViewedState | undefined,
+): RepositoryPullRequestViewedAnswerView {
+  if ("failure" in answer || answer.outcome !== PULL_REQUEST_WRITE_OUTCOME.DONE) return answer;
+  const at = answer.files.findIndex((file) => file.path === path);
+
+  if (state === undefined)
+    return { ...answer, files: answer.files.filter((_, each) => each !== at) };
+
+  return {
+    ...answer,
+    files:
+      at < 0
+        ? [...answer.files, { path, state }]
+        : answer.files.map((file, each) => (each === at ? { ...file, state } : file)),
+  };
+}
+
 function viewedMergedOver(
   answer: RepositoryPullRequestViewedAnswerView,
   held: RepositoryPullRequestViewedAnswerView | undefined,
@@ -543,8 +605,7 @@ function overviewHeadOf(answer: RepositoryOverviewPullRequestAnswerView): string
   return "failure" in answer ? undefined : answer.pullRequest?.merging?.headSha;
 }
 
-const UNHEARD_FOCUS: WindowFocus = {
-  raise: Effect.void,
+const UNHEARD_FOCUS: Pick<WindowFocus, "heard"> = {
   heard: Effect.succeed(Stream.never),
 };
 
@@ -619,6 +680,7 @@ export function agentPullRequests(
     const urls = new Map<string, string>();
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
+      slice: LIVE_READ.PULL_REQUEST_PUBLISHED,
       kept:
         dependencies.kept === undefined
           ? NOT_STORED
@@ -668,6 +730,7 @@ export function agentPullRequests(
 
     return {
       hold: ({ agentId }) => published.hold(agentId),
+      live: ({ agentId }) => published.live(agentId),
       retry: ({ agentId }) => published.retry(agentId),
       open: published.open,
       end: published.end,
@@ -727,6 +790,38 @@ export function repositoryPullRequestParts(
     const forced = MutableHashSet.empty<RepositoryPullRequestKey>();
     const conversationOwed = MutableHashMap.empty<RepositoryPullRequestKey, number>();
     const conversationRuns = MutableHashMap.empty<RepositoryPullRequestKey, string>();
+
+    const reactions = yield* pullRequestPresses<
+      RepositoryOverviewConversationAnswerView,
+      Reacting,
+      boolean
+    >(() => ({
+      paged: conversation.paged,
+      rowsOf: conversation.rowsOf,
+      same: (one, other) => one.subject === other.subject && one.content === other.content,
+      stoodIn: (rows, press) => reactedAlready(rows, press, dependencies.moved.accountId()),
+      standsAs: ({ mine }) => mine,
+      laid: (rows, press, mine) =>
+        reactingLaid(rows, { ...press, mine }, dependencies.moved.accountId()),
+      repeated: (press, latest) =>
+        latest.mine === press.mine ? { ...press, mine: !press.mine } : press,
+    }));
+
+    const viewedMarks = yield* pullRequestPresses<
+      RepositoryPullRequestViewedAnswerView,
+      ViewedMark,
+      FileViewedState | undefined
+    >(() => ({
+      paged: viewed.paged,
+      rowsOf: viewed.rowsOf,
+      same: (one, other) => one.path === other.path,
+      stoodIn: viewedStateIn,
+      standsAs: (mark) => (mark.viewed ? FILE_VIEWED_STATE.VIEWED : FILE_VIEWED_STATE.UNVIEWED),
+      laid: viewedMarkLaid,
+      repeated: (mark, latest) =>
+        latest.viewed === mark.viewed ? { ...mark, viewed: !mark.viewed } : mark,
+    }));
+
     let moves = 0;
 
     const askConversation = (
@@ -735,6 +830,8 @@ export function repositoryPullRequestParts(
     ) =>
       Effect.suspend(() => {
         const due = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+
+        reactions.reading(key);
 
         const cursor =
           held === undefined || "failure" in held ? undefined : held.pullRequest?.cursor;
@@ -776,6 +873,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -811,6 +909,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -830,6 +929,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -840,10 +940,14 @@ export function repositoryPullRequestParts(
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
     });
 
-    const conversation = yield* heldFetch<
+    const conversation: HeldFetch<
+      RepositoryPullRequestKey,
+      RepositoryOverviewConversationAnswerView
+    > = yield* heldFetch<
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -858,7 +962,9 @@ export function repositoryPullRequestParts(
           MutableHashMap.remove(conversationRuns, key);
         }
 
-        return joined;
+        if (joined === undefined) return undefined;
+
+        return reactions.landed(key, joined);
       },
       denied: isDenied,
       kept: kept?.conversation ?? NOT_STORED,
@@ -869,6 +975,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -883,6 +990,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -893,33 +1001,36 @@ export function repositoryPullRequestParts(
       tell: tell[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
     });
 
-    const viewed = yield* heldFetch<
-      typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
-      RepositoryPullRequestKey
-    >({
-      empty: NO_KEYS_HELD,
-      path: repositoryPathOf,
-      gate,
-      focus,
-      fetch: (key, held) =>
-        Effect.suspend(() => {
-          const rewritten = MutableHashSet.has(viewedRewritten, key);
-          MutableHashSet.remove(viewedRewritten, key);
+    const viewed: HeldFetch<RepositoryPullRequestKey, RepositoryPullRequestViewedAnswerView> =
+      yield* heldFetch<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, RepositoryPullRequestKey>({
+        slice: LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+        empty: NO_KEYS_HELD,
+        path: repositoryPathOf,
+        gate,
+        focus,
+        fetch: (key, held) =>
+          Effect.suspend(() => {
+            const rewritten = MutableHashSet.has(viewedRewritten, key);
+            MutableHashSet.remove(viewedRewritten, key);
+            viewedMarks.reading(key);
 
-          const over = rewritten
-            ? (
-                answer: RepositoryPullRequestViewedAnswerView,
-                was: RepositoryPullRequestViewedAnswerView | undefined,
-              ) =>
-                "failure" in answer ? deniedOrKeptOver(answer, was) : viewedMergedOver(answer, was)
-            : viewedMergedOver;
+            const over = rewritten
+              ? (
+                  answer: RepositoryPullRequestViewedAnswerView,
+                  was: RepositoryPullRequestViewedAnswerView | undefined,
+                ) =>
+                  "failure" in answer
+                    ? deniedOrKeptOver(answer, was)
+                    : viewedMergedOver(answer, was)
+              : viewedMergedOver;
 
-          return askedOver(ask.viewed, over)(key, held);
-        }),
-      denied: viewedDenied,
-      kept: keptReached(kept?.viewed),
-      tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
-    });
+            return askedOver(ask.viewed, over)(key, held);
+          }),
+        landing: (key, answer) => viewedMarks.landed(key, answer),
+        denied: viewedDenied,
+        kept: keptReached(kept?.viewed),
+        tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
+      });
 
     const fetches: Readonly<Record<PullRequestPart, PartFetchOf<RepositoryPullRequestKey>>> = {
       [PULL_REQUEST_PART.PULL_REQUEST]: pullRequest,
@@ -1085,19 +1196,29 @@ export function repositoryPullRequestParts(
       });
 
     return {
+      reacted: (params, press, write) => reactions.press(repositoryKeyOf(params), press, write),
       conversationOlder,
-      viewedWritten: (params) =>
+      viewedMarked: (params, press, write) =>
         Effect.suspend(() => {
           const key = repositoryKeyOf(params);
-          MutableHashSet.add(viewedRewritten, key);
 
-          return viewed.retry(key);
+          return Effect.tap(viewedMarks.press(key, press, write), (answer) => {
+            if (!write.took(answer)) return Effect.void;
+            MutableHashSet.add(viewedRewritten, key);
+
+            return viewed.retry(key);
+          });
         }),
       hold: (params) =>
         Effect.andThen(
           holdMoved(repositoryKeyOf(params)),
           fetches[params.part].hold(repositoryKeyOf(params)),
         ),
+      live: (params) => fetches[params.part].live(repositoryKeyOf(params)),
+      now: (params) => ({
+        ...fetches[params.part].now(repositoryKeyOf(params)),
+        slice: PART_SLICE[params.part],
+      }),
       retry: (params) =>
         Effect.suspend(() => {
           const key = repositoryKeyOf(params);
@@ -1119,6 +1240,8 @@ export function repositoryPullRequestParts(
           MutableHashSet.clear(viewedRewritten);
           MutableHashMap.clear(conversationOwed);
           MutableHashMap.clear(conversationRuns);
+          reactions.clear();
+          viewedMarks.clear();
         }),
         Effect.andThen(
           FiberMap.clear(follows),

@@ -1,3 +1,6 @@
+import { PRODUCT_DICTATION_OUTCOME, type ProductDictationOutcome } from "@repo/features/analytics";
+import { DICTATION_PHASE, type DictationPhase } from "@repo/ui-native/dictation-model";
+import { BUZZ, type Buzz } from "@repo/ui-native/haptics-model";
 import type { AudioMode } from "expo-audio";
 import { expect, it, vi } from "vitest";
 import {
@@ -6,14 +9,11 @@ import {
   createDictationPermissionCache,
   createDictationSession,
   DICTATION_AUDIO_MODE,
-  DICTATION_BUZZ,
-  DICTATION_SESSION_PHASE,
   type DictationAudioSeam,
-  type DictationBuzz,
   type DictationRecorderSeam,
-  type DictationSessionPhase,
   releaseDictationAudio,
 } from "./dictation-audio.js";
+import { DICTATION_STEP, type DictationStep } from "./dictation-failure.js";
 
 function recordedSeam(overrides?: {
   readonly setAudioActive?: (active: boolean) => Promise<void>;
@@ -21,7 +21,7 @@ function recordedSeam(overrides?: {
   const steps: Array<
     | { readonly kind: "mode"; readonly mode: Partial<AudioMode> }
     | { readonly kind: "active"; readonly active: boolean }
-    | { readonly kind: "error"; readonly what: string; readonly cause: unknown }
+    | { readonly kind: "error"; readonly step: DictationStep; readonly cause: unknown }
   > = [];
 
   const seam: DictationAudioSeam = {
@@ -33,8 +33,8 @@ function recordedSeam(overrides?: {
 
       if (overrides?.setAudioActive !== undefined) await overrides.setAudioActive(active);
     },
-    onError: (what, cause) => {
-      steps.push({ kind: "error", what, cause });
+    onError: (step, cause) => {
+      steps.push({ kind: "error", step, cause });
     },
   };
 
@@ -70,7 +70,7 @@ it("still resets the audio mode to idle if deactivating the session fails", asyn
 
   expect(steps).toEqual([
     { kind: "active", active: false },
-    { kind: "error", what: "Failed to deactivate the audio session", cause: busy },
+    { kind: "error", step: DICTATION_STEP.DEACTIVATE_AUDIO, cause: busy },
     { kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE },
   ]);
 });
@@ -179,6 +179,7 @@ function deferred<Value = void>() {
 function sessionFixture(overrides?: {
   readonly setAudioActive?: (active: boolean) => Promise<void>;
   readonly microphoneGranted?: boolean;
+  readonly recordsFile?: boolean;
   readonly createRecorder?: () => void;
   readonly prepare?: () => Promise<void>;
   readonly transcribe?: (
@@ -203,11 +204,14 @@ function sessionFixture(overrides?: {
   let clipIndex = 0;
   let currentUri: string | null = null;
   const dropped: Array<string | null> = [];
-  const phases: DictationSessionPhase[] = [];
-  const buzzes: DictationBuzz[] = [];
+  const phases: DictationPhase[] = [];
+  const buzzes: Buzz[] = [];
   const words: string[] = [];
   const notes: Array<string | undefined> = [];
   const recorderEvents: string[] = [];
+  const ends: Array<readonly [ProductDictationOutcome, number | undefined]> = [];
+  const errors: Array<readonly [DictationStep, unknown]> = [];
+  let clock = 1_000;
 
   const recorder: DictationRecorderSeam & { readonly isRecording: boolean } = {
     get isRecording() {
@@ -219,7 +223,8 @@ function sessionFixture(overrides?: {
     prepareToRecordAsync: async () => {
       if (overrides?.prepare !== undefined) await overrides.prepare();
       clipIndex += 1;
-      currentUri = `file:///clip-${clipIndex}.m4a`;
+
+      if (overrides?.recordsFile !== false) currentUri = `file:///clip-${clipIndex}.m4a`;
     },
     record: () => {
       isRecording = true;
@@ -248,14 +253,15 @@ function sessionFixture(overrides?: {
       noWords: "no-words",
       failed: "failed",
     },
-    now: () => 1_000,
+    now: () => clock,
     dropClip: (uri) => dropped.push(uri),
     transcribe: overrides?.transcribe ?? (async () => ({ text: "Hello world" })),
     onPhase: (phase) => phases.push(phase),
     onWords: (heard) => words.push(heard),
     onNote: (note) => notes.push(note),
     onBuzz: (kind) => buzzes.push(kind),
-    onError: () => undefined,
+    onEnd: (outcome, transcribeMs) => ends.push([outcome, transcribeMs]),
+    onError: (step, cause) => errors.push([step, cause]),
   });
 
   return {
@@ -269,8 +275,69 @@ function sessionFixture(overrides?: {
     dropped,
     recorder,
     recorderEvents,
+    ends,
+    errors,
+    pass: (ms: number) => {
+      clock += ms;
+    },
   };
 }
+
+it("tells how each dictation ended and how long its transcription took", async () => {
+  const offline = new Error("offline");
+
+  const answers = [
+    () => ({ text: "Hello world" }),
+    () => ({ text: " " }),
+    () => ({ failure: "unavailable" }),
+    () => {
+      throw offline;
+    },
+  ];
+
+  const fixture = sessionFixture({
+    transcribe: async () => {
+      fixture.pass(700);
+
+      return answers.shift()?.() ?? { text: "" };
+    },
+  });
+
+  while (answers.length > 0) {
+    await fixture.session.start();
+    await fixture.session.finish();
+  }
+
+  expect(fixture.ends).toEqual([
+    [PRODUCT_DICTATION_OUTCOME.WORDS, 700],
+    [PRODUCT_DICTATION_OUTCOME.NO_WORDS, 700],
+    [PRODUCT_DICTATION_OUTCOME.FAILED, 700],
+    [PRODUCT_DICTATION_OUTCOME.FAILED, 700],
+  ]);
+  expect(fixture.errors).toEqual([
+    [DICTATION_STEP.TRANSCRIBE, { failure: "unavailable" }],
+    [DICTATION_STEP.TRANSCRIBE, offline],
+  ]);
+
+  const denied = sessionFixture({ microphoneGranted: false });
+  await denied.session.start();
+  expect(denied.ends).toEqual([[PRODUCT_DICTATION_OUTCOME.MICROPHONE_DENIED, undefined]]);
+
+  const broken = sessionFixture({ prepare: () => Promise.reject(new Error("no input device")) });
+  await broken.session.start();
+  expect(broken.ends).toEqual([[PRODUCT_DICTATION_OUTCOME.MICROPHONE_FAILED, undefined]]);
+
+  const fileless = sessionFixture({ recordsFile: false });
+  await fileless.session.start();
+  await fileless.session.finish();
+  expect(fileless.ends).toEqual([[PRODUCT_DICTATION_OUTCOME.FAILED, undefined]]);
+  expect(fileless.errors).toMatchObject([[DICTATION_STEP.STOP_RECORDING, expect.any(Error)]]);
+
+  const canceled = sessionFixture();
+  await canceled.session.start();
+  canceled.session.cancel();
+  expect(canceled.ends).toEqual([]);
+});
 
 it("does not create a recorder while idle or when microphone access is denied", async () => {
   const idle = sessionFixture();
@@ -339,7 +406,7 @@ it("shows the microphone error and releases audio if recorder creation fails", a
 
   await fixture.session.start();
   expect(fixture.notes.at(-1)).toBe("mic-failed");
-  expect(fixture.phases.at(-1)).toBe(DICTATION_SESSION_PHASE.IDLE);
+  expect(fixture.phases.at(-1)).toBe(DICTATION_PHASE.IDLE);
   expect(fixture.steps.at(-1)).toEqual({ kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE });
   await fixture.session.dispose();
   expect(fixture.recorderEvents).toEqual([]);
@@ -352,8 +419,8 @@ it("enters recording and fires haptic before prepareToRecordAsync resolves when 
 
   const starting = fixture.session.start();
 
-  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING]);
-  expect(fixture.buzzes).toEqual([DICTATION_BUZZ.MEDIUM]);
+  expect(fixture.phases).toEqual([DICTATION_PHASE.RECORDING]);
+  expect(fixture.buzzes).toEqual([BUZZ.MEDIUM]);
   expect(fixture.recorder.isRecording).toBe(false);
 
   prepareGate.resolve();
@@ -388,7 +455,7 @@ it("does not let a canceled startup release a restarted recording's audio sessio
   await Promise.all([firstStart, secondStart]);
 
   expect(fixture.recorder.isRecording).toBe(true);
-  expect(fixture.phases.at(-1)).toBe(DICTATION_SESSION_PHASE.RECORDING);
+  expect(fixture.phases.at(-1)).toBe(DICTATION_PHASE.RECORDING);
 
   await fixture.session.finish();
   expect(fixture.words).toEqual(["Hello world"]);
@@ -414,12 +481,12 @@ it("keeps an in-flight transcription alive on blur while still canceling active 
   await finishing;
 
   expect(fixture.words).toEqual(["Ship it"]);
-  expect(fixture.phases.at(-1)).toBe(DICTATION_SESSION_PHASE.IDLE);
+  expect(fixture.phases.at(-1)).toBe(DICTATION_PHASE.IDLE);
 
   await fixture.session.start();
   expect(fixture.recorder.isRecording).toBe(true);
   fixture.session.blur();
-  expect(fixture.phases.at(-1)).toBe(DICTATION_SESSION_PHASE.IDLE);
+  expect(fixture.phases.at(-1)).toBe(DICTATION_PHASE.IDLE);
 });
 
 it("completes finish cleanly when tapped before microphone startup finishes", async () => {
@@ -430,16 +497,13 @@ it("completes finish cleanly when tapped before microphone startup finishes", as
   const starting = fixture.session.start();
   const finishing = fixture.session.finish();
 
-  expect(fixture.phases).toEqual([
-    DICTATION_SESSION_PHASE.RECORDING,
-    DICTATION_SESSION_PHASE.TRANSCRIBING,
-  ]);
+  expect(fixture.phases).toEqual([DICTATION_PHASE.RECORDING, DICTATION_PHASE.TRANSCRIBING]);
 
   prepareGate.resolve();
   await Promise.all([starting, finishing]);
 
   expect(fixture.words).toEqual(["Hello world"]);
-  expect(fixture.phases.at(-1)).toBe(DICTATION_SESSION_PHASE.IDLE);
+  expect(fixture.phases.at(-1)).toBe(DICTATION_PHASE.IDLE);
 });
 
 it("returns to idle synchronously on cancel even when audio activation is still pending or later rejects", async () => {
@@ -452,17 +516,17 @@ it("returns to idle synchronously on cancel even when audio activation is still 
   await fixture.permission.warm();
 
   const starting = fixture.session.start();
-  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING]);
+  expect(fixture.phases).toEqual([DICTATION_PHASE.RECORDING]);
   await Promise.resolve();
   await Promise.resolve();
 
   fixture.session.cancel();
-  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+  expect(fixture.phases).toEqual([DICTATION_PHASE.RECORDING, DICTATION_PHASE.IDLE]);
 
   activeGate.reject(new Error("no input device"));
   await starting;
 
-  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+  expect(fixture.phases).toEqual([DICTATION_PHASE.RECORDING, DICTATION_PHASE.IDLE]);
   expect(fixture.permission.isKnownGranted()).toBe(true);
   expect(fixture.recorder.isRecording).toBe(false);
 });
@@ -475,7 +539,7 @@ it("stops recording, drops the clip, and releases audio when canceled during act
   expect(fixture.recorder.isRecording).toBe(true);
 
   fixture.session.cancel();
-  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+  expect(fixture.phases).toEqual([DICTATION_PHASE.RECORDING, DICTATION_PHASE.IDLE]);
 
   await vi.waitFor(() => {
     expect(fixture.recorder.isRecording).toBe(false);
@@ -495,7 +559,7 @@ it("tracks active recording in JS so cancel, blur, and dispose never block on na
 
   expect(fixture.session.isRecorderActive()).toBe(false);
   fixture.session.cancel();
-  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+  expect(fixture.phases).toEqual([DICTATION_PHASE.RECORDING, DICTATION_PHASE.IDLE]);
 
   prepareGate.resolve();
   await starting;

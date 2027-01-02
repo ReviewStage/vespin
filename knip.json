@@ -19,12 +19,12 @@
         "src/main/index.ts",
         "src/preload/index.ts",
         "src/preload/introduction.ts",
+        "src/utility/desktop-host.ts",
         "src/utility/task-code.ts",
         "src/utility/mirror-match.ts",
         "src/utility/kept-collections.ts",
         "src/utility/stall-watch.ts",
         "src/renderer/index.tsx",
-        "src/renderer/renderer-client/worker.ts",
         "src/renderer/call/index.tsx",
         "src/renderer/introduction/index.tsx",
         "src/renderer/permission-guide/index.tsx",
@@ -87,14 +87,7 @@
       "project": ["src/**"]
     },
     "packages/panel": {
-      "entry": [
-        "src/ui-messages/index.ts",
-        "src/testing/index.ts",
-        "src/effect/index.ts",
-        "src/analytics/index.ts",
-        "src/tasks/tasks-lived-in-left-out.ts",
-        "scripts/*.ts"
-      ],
+      "entry": ["src/tasks/tasks-lived-in-left-out.ts", "scripts/*.ts"],
       "project": ["src/**", "scripts/*.ts"]
     },
     "packages/service": {
@@ -103,7 +96,7 @@
       "project": ["src/**", "scripts/**"]
     },
     "packages/host": {
-      "entry": ["src/effect/index.ts"],
+      "entry": ["src/effect/index.ts", "src/react/index.ts"],
       "project": ["src/**"]
     },
     "packages/device": {

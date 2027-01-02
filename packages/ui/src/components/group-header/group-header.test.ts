@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { DisclosureFind } from "../disclosure/disclosure.js";
+import { DisclosureFind } from "../disclosure/disclosure-state.js";
 import { GROUP_LOOK, GroupHeader } from "./group-header.js";
 
 const FOLDED_WORDS = "Ship the handled release notes";

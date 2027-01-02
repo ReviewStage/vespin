@@ -1,160 +1,108 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { DatabaseServices, StoreFailure } from "../core/query.js";
+import { Redis } from "../core/redis.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentDesktopDriver } from "../schemas/agent-desktop-driver.js";
-import { InstantColumnSchema } from "./columns.js";
 
 type DesktopEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const DriverSchema = Schema.Struct({
   userId: Schema.String,
-  heldUntil: InstantColumnSchema,
+  heldUntil: Schema.DateFromMillis,
 });
 
 export type DesktopDriver = typeof DriverSchema.Type;
 
-type VisibleDesktopRow = RowOf<typeof findVisibleDesktop>;
-
 export interface VisibleDesktop {
-  readonly agent: Omit<VisibleDesktopRow, "driverUserId" | "heldUntil">;
+  readonly agent: RowOf<typeof findVisibleDesktop>;
   readonly driver: DesktopDriver | null;
 }
 
-const HoldSchema = Schema.Struct({
-  conversationId: Schema.String,
-  userId: Schema.String,
-  heldUntil: Schema.Date,
-  now: Schema.Date,
-});
-
-const HeldSchema = Schema.Struct({ conversationId: Schema.String });
-
 const findVisibleDesktop = findRowOption({
   Request: Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String }),
+  decode: { userId: Schema.String },
   execute: ({ db, agentId }) =>
-    db
-      .selectAgents(
-        {
-          id: agentTable.id,
-          userId: agentTable.userId,
-          conversationId: agentTable.conversationId,
-          taskId: agentTable.taskId,
-          githubAccess: agentTable.githubAccess,
-          createdAt: agentTable.createdAt,
-          driverUserId: agentDesktopDriver.driverUserId,
-          heldUntil: agentDesktopDriver.heldUntil,
-        },
-        eq(agentTable.id, agentId),
-      )
-      .leftJoin(
-        agentDesktopDriver,
-        eq(agentDesktopDriver.conversationId, agentTable.conversationId),
-      ),
-});
-
-const findDriver = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String, now: Schema.Date }),
-  Result: DriverSchema,
-  execute: ({ conversationId, now }) =>
-    Database.use((db) =>
-      db
-        .select({
-          userId: agentDesktopDriver.driverUserId,
-          heldUntil: agentDesktopDriver.heldUntil,
-        })
-        .from(agentDesktopDriver)
-        .where(
-          and(
-            eq(agentDesktopDriver.conversationId, conversationId),
-            gt(agentDesktopDriver.heldUntil, now),
-          ),
-        ),
+    db.selectAgents(
+      {
+        id: agentTable.id,
+        userId: agentTable.userId,
+        conversationId: agentTable.conversationId,
+        taskId: agentTable.taskId,
+        githubAccess: agentTable.githubAccess,
+        createdAt: agentTable.createdAt,
+      },
+      and(eq(agentTable.id, agentId), isNotNull(agentTable.userId)),
     ),
 });
 
-const takeDesktop = SqlSchema.findAll({
-  Request: HoldSchema,
-  Result: HeldSchema,
-  execute: ({ conversationId, userId, heldUntil, now }) =>
-    Database.use((db) =>
-      db
-        .insert(agentDesktopDriver)
-        .values({ conversationId, driverUserId: userId, heldUntil })
-        .onConflictDoUpdate({
-          target: agentDesktopDriver.conversationId,
-          set: {
-            driverUserId: userId,
-            heldUntil: sql`case when ${agentDesktopDriver.driverUserId} = ${userId} and ${agentDesktopDriver.heldUntil} > ${now} then greatest(${agentDesktopDriver.heldUntil}, ${heldUntil}) else ${heldUntil}::timestamptz end`,
-          },
-          setWhere: sql`(${agentDesktopDriver.heldUntil} <= ${now} or ${agentDesktopDriver.driverUserId} = ${userId})`,
-        })
-        .returning({ conversationId: agentDesktopDriver.conversationId }),
+const keyOf = (conversationId: string) => `desktop-driver:${conversationId}`;
+
+const holdScript = (refused: string) => `
+local held = redis.call("HMGET", KEYS[1], "userId", "heldUntil")
+local standing = held[1] and tonumber(held[2]) > tonumber(ARGV[3])
+local own = held[1] == ARGV[1]
+if ${refused} then return 0 end
+if standing and tonumber(held[2]) >= tonumber(ARGV[2]) then return 1 end
+redis.call("HSET", KEYS[1], "userId", ARGV[1], "heldUntil", ARGV[2])
+redis.call("PEXPIRE", KEYS[1], tonumber(ARGV[2]) - tonumber(ARGV[3]))
+return 1
+`;
+
+const TAKE_SCRIPT = holdScript("standing and not own");
+
+const RENEW_SCRIPT = holdScript("not (standing and own)");
+
+const RELEASE_SCRIPT = `
+if redis.call("HGET", KEYS[1], "userId") ~= ARGV[1] then return 0 end
+return redis.call("DEL", KEYS[1])
+`;
+
+const holdArguments = (userId: string, heldUntil: Date, now: Date) => [
+  userId,
+  String(heldUntil.getTime()),
+  String(now.getTime()),
+];
+
+const ran = (script: string, conversationId: string, args: string[]): DesktopEffect<boolean> =>
+  Effect.flatMap(Redis, ({ use }) =>
+    Effect.map(
+      use((client) => client.createScript<number>(script).exec([keyOf(conversationId)], args)),
+      (answer) => answer === 1,
     ),
-});
+  );
 
-const renewDesktop = SqlSchema.findAll({
-  Request: HoldSchema,
-  Result: HeldSchema,
-  execute: ({ conversationId, userId, heldUntil, now }) =>
-    Database.use((db) =>
-      db
-        .update(agentDesktopDriver)
-        .set({ heldUntil: sql`greatest(${agentDesktopDriver.heldUntil}, ${heldUntil})` })
-        .where(
-          and(
-            eq(agentDesktopDriver.conversationId, conversationId),
-            eq(agentDesktopDriver.driverUserId, userId),
-            gt(agentDesktopDriver.heldUntil, now),
-          ),
-        )
-        .returning({ conversationId: agentDesktopDriver.conversationId }),
+const readDriver = (conversationId: string): DesktopEffect<DesktopDriver | null> =>
+  Effect.flatMap(Redis, ({ use }) =>
+    Effect.flatMap(
+      use((client) => client.hgetall(keyOf(conversationId))),
+      Schema.decodeUnknownEffect(Schema.NullOr(DriverSchema)),
     ),
-});
-
-const releaseDesktop = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, userId: Schema.String }),
-  Result: HeldSchema,
-  execute: ({ conversationId, userId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentDesktopDriver)
-        .where(
-          and(
-            eq(agentDesktopDriver.conversationId, conversationId),
-            eq(agentDesktopDriver.driverUserId, userId),
-          ),
-        )
-        .returning({ conversationId: agentDesktopDriver.conversationId }),
-    ),
-});
-
-function visibleOf(row: VisibleDesktopRow): VisibleDesktop {
-  const { driverUserId, heldUntil, ...agent } = row;
-
-  return {
-    agent,
-    driver:
-      driverUserId === null || heldUntil === null ? null : { userId: driverUserId, heldUntil },
-  };
-}
+  );
 
 export function readVisibleDesktop(
   db: MemberDatabase,
   agentId: string,
 ): DesktopEffect<Option.Option<VisibleDesktop>> {
-  return Effect.map(findVisibleDesktop({ db, agentId }), Option.map(visibleOf));
+  return Effect.gen(function* () {
+    const agent = yield* findVisibleDesktop({ db, agentId });
+
+    if (Option.isNone(agent)) return Option.none();
+    const driver = yield* readDriver(agent.value.conversationId);
+
+    return Option.some({ agent: agent.value, driver });
+  });
 }
 
 export function desktopDriverOf(
   conversationId: string,
   now: Date,
 ): DesktopEffect<Option.Option<DesktopDriver>> {
-  return findDriver({ conversationId, now });
+  return Effect.map(readDriver(conversationId), (driver) =>
+    Option.filter(Option.fromNullOr(driver), ({ heldUntil }) => heldUntil > now),
+  );
 }
 
 export function takeOverDesktop(
@@ -163,10 +111,7 @@ export function takeOverDesktop(
   heldUntil: Date,
   now: Date,
 ): DesktopEffect<boolean> {
-  return Effect.map(
-    takeDesktop({ conversationId, userId, heldUntil, now }),
-    (rows) => rows.length > 0,
-  );
+  return ran(TAKE_SCRIPT, conversationId, holdArguments(userId, heldUntil, now));
 }
 
 export function renewDesktopTakeover(
@@ -175,12 +120,9 @@ export function renewDesktopTakeover(
   heldUntil: Date,
   now: Date,
 ): DesktopEffect<boolean> {
-  return Effect.map(
-    renewDesktop({ conversationId, userId, heldUntil, now }),
-    (rows) => rows.length > 0,
-  );
+  return ran(RENEW_SCRIPT, conversationId, holdArguments(userId, heldUntil, now));
 }
 
 export function handBackDesktop(conversationId: string, userId: string): DesktopEffect<boolean> {
-  return Effect.map(releaseDesktop({ conversationId, userId }), (rows) => rows.length > 0);
+  return ran(RELEASE_SCRIPT, conversationId, [userId]);
 }

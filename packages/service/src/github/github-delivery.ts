@@ -86,12 +86,9 @@ const PullRequestThreadSchema = Schema.Struct({
 const IssueCommentSchema = Schema.Struct({
   action: Schema.String,
   repository: RepositorySchema,
-  installation: Schema.optionalKey(Schema.Struct({ id: Schema.Number })),
   sender: Schema.optionalKey(SenderSchema),
   issue: Schema.Struct({
     number: Schema.Int,
-    title: Schema.optionalKey(Schema.String),
-    html_url: Schema.optionalKey(Schema.String),
     pull_request: Schema.optionalKey(Schema.Unknown),
   }),
   comment: Schema.optionalKey(
@@ -100,16 +97,11 @@ const IssueCommentSchema = Schema.Struct({
       body: Schema.String,
       id: Schema.optionalKey(Schema.Number),
       created_at: Schema.optionalKey(Schema.String),
-      author_association: Schema.optionalKey(Schema.String),
-      user: Schema.optionalKey(
-        Schema.NullOr(
-          Schema.Struct({
-            login: Schema.String,
-            id: Schema.Number,
-            type: Schema.optionalKey(Schema.String),
-          }),
-        ),
-      ),
+    }),
+  ),
+  changes: Schema.optionalKey(
+    Schema.Struct({
+      body: Schema.optionalKey(Schema.Struct({ from: Schema.String })),
     }),
   ),
 });
@@ -193,6 +185,11 @@ const InstallationSchema = Schema.Struct({
   installation: Schema.Struct({ id: Schema.Number }),
 });
 
+const InstallationRepositoriesSchema = Schema.Struct({
+  ...InstallationSchema.fields,
+  repositories_added: Schema.Array(Schema.Struct({ id: Schema.Number, full_name: Schema.String })),
+});
+
 const AuthorizationSchema = Schema.Struct({
   action: Schema.String,
   sender: Schema.Struct({ id: Schema.Number }),
@@ -202,6 +199,7 @@ const OwnerLoginSchema = Schema.Struct({ login: Schema.String });
 
 const RepositoryChangeSchema = Schema.Struct({
   action: Schema.String,
+  installation: Schema.optionalKey(Schema.Struct({ id: Schema.Number })),
   repository: Schema.Struct({ name: Schema.String, owner: OwnerLoginSchema }),
   changes: Schema.optionalKey(
     Schema.Struct({
@@ -222,7 +220,7 @@ const RepositoryChangeSchema = Schema.Struct({
 
 const DELIVERY_SCHEMA = {
   [GITHUB_WEBHOOK_EVENT.INSTALLATION]: InstallationSchema,
-  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES]: InstallationSchema,
+  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES]: InstallationRepositoriesSchema,
   [GITHUB_WEBHOOK_EVENT.APP_AUTHORIZATION]: AuthorizationSchema,
   [GITHUB_WEBHOOK_EVENT.REPOSITORY]: RepositoryChangeSchema,
   [GITHUB_WEBHOOK_EVENT.PULL_REQUEST]: PullRequestSchema,

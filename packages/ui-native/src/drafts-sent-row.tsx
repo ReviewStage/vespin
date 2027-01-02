@@ -1,39 +1,27 @@
-import { HStack, Spacer, VStack } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  foregroundStyle,
-  frame,
-  lineLimit,
-} from "@expo/ui/swift-ui/modifiers";
 import { DRAFTS_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { plainWords } from "@repo/features/plain-words";
 import { sinceHeard } from "@repo/features/time-format";
-import { UNSENT_SEND_STATE, type UnsentSendState } from "@repo/features/unsent-sends";
 import { countWords, VERB } from "@repo/features/words";
 import type { ReactElement } from "react";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { font } from "./font.js";
+import { FacedRow } from "./faced-row.js";
 import { GLYPH } from "./glyph.js";
-import { GlyphImage } from "./glyph-label.js";
-import {
-  type LongPressGroup,
-  ROW_ACTION_TONE,
-  ROW_TEST_ID,
-  type RowAction,
-  RowFrame,
-  type RowHeard,
-  RowTime,
-} from "./list-row.js";
-import { AgentTile } from "./marks.js";
 import { useMinute } from "./minute.js";
-import { Text } from "./text.js";
+import { NativeGlyph } from "./native-glyph.js";
+import { NativeRowFrame } from "./native-row-frame.js";
+import { NativeRowTime } from "./native-row-marks.js";
+import { NativeAgentTile, RowWords } from "./native-row-parts.js";
+import { NativeText } from "./native-text.js";
+import { ROW_TEST_ID, type RowHeard } from "./row-look.js";
+import { type LongPressGroup, ROW_ACTION_TONE, type RowAction } from "./row-menu-model.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
-import { UndeliveredStatusLabel } from "./undelivered-mark.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET } from "./tokens/space.js";
+import { ROLE_SIZE } from "./tokens/type.js";
+import { NativeUndeliveredStatus } from "./undelivered-mark.js";
 
 const PREVIEW_LINES = { COMPACT: 1, STANDARD: 2, ACCESSIBILITY: 5 } as const;
 
@@ -75,7 +63,6 @@ export type SentMessageRowProps = {
 
 export type UnsentMessageRowProps = {
   readonly id: string;
-  readonly state: UnsentSendState;
   readonly place: string;
   readonly context?: string | undefined;
   readonly body: string;
@@ -90,6 +77,11 @@ export type UnsentMessageRowProps = {
   readonly onDiscard?: (() => void) | undefined;
   readonly onOpenAgent?: (() => void) | undefined;
 };
+
+const styles = StyleSheet.create({
+  writer: { fontSize: ROLE_SIZE.WRITER, fontWeight: "700" },
+  files: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
+});
 
 function MessageListRowBody({
   place,
@@ -119,6 +111,7 @@ function MessageListRowBody({
   const colors = useColors();
   const large = useAccessibilitySize();
   const faceSize = useScaledSize(MARK_SIZE.MESSAGE_FACE);
+  const fileGlyph = useScaledSize(ROLE_SIZE.TIME);
   const plain = plainWords(body).trim();
   const pickLine = picks !== undefined && picks.length > 0 ? picks.join(PLACE_PART) : undefined;
   const fileWords = attachmentCount > 0 ? countWords(attachmentCount, FILE_NOUN) : undefined;
@@ -131,78 +124,41 @@ function MessageListRowBody({
       ? PREVIEW_LINES.COMPACT
       : PREVIEW_LINES.STANDARD;
 
-  const heading = (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-        foregroundStyle(titleInk),
-        ...(large ? [] : [lineLimit(1)]),
-      ]}
-    >
-      <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" })]}>{place}</Text>
-      {context === undefined ? null : (
-        <Text
-          modifiers={[foregroundStyle(colors.TEXT_MUTED)]}
-        >{`${contextSeparator}${context}`}</Text>
-      )}
-    </Text>
-  );
-
   return (
-    <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
-      <HStack modifiers={[frame({ width: faceSize, height: faceSize }), accessibilityHidden()]}>
-        <AgentTile harness={agent?.harness} face={agent?.face} size={faceSize} />
-      </HStack>
-      <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-        {large ? (
-          <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-            {heading}
-            {end}
-          </VStack>
-        ) : (
-          <HStack alignment="firstTextBaseline" spacing={SPACE_OFF_GRID.S2_5}>
-            {heading}
-            <Spacer />
-            {end}
-          </HStack>
-        )}
-        {pickLine === undefined ? null : (
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.TAG }),
-              foregroundStyle(colors.TEXT_MUTED),
-              ...(large ? [] : [lineLimit(1)]),
-              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            ]}
-          >
-            {pickLine}
-          </Text>
-        )}
-        {plain === "" ? null : (
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(bodyInk),
-              lineLimit(previewLimit),
-              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            ]}
-          >
-            {plain}
-          </Text>
-        )}
-        {fileWords === undefined ? null : (
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            <GlyphImage glyph={GLYPH.ATTACH} textStyle={TYPE_ROLE.TIME} color={colors.TEXT_MUTED} />
-            <Text
-              modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-            >
-              {fileWords}
-            </Text>
-          </HStack>
-        )}
-        {foot ?? null}
-      </VStack>
-    </HStack>
+    <FacedRow
+      face={<NativeAgentTile harness={agent?.harness} face={agent?.face} size={faceSize} />}
+      title={
+        <RowWords size={ROLE_SIZE.ROW_TITLE} ink={titleInk} lines={large ? undefined : 1}>
+          <NativeText style={styles.writer}>{place}</NativeText>
+          {context === undefined ? null : (
+            <NativeText
+              style={{ color: colors.TEXT_MUTED }}
+            >{`${contextSeparator}${context}`}</NativeText>
+          )}
+        </RowWords>
+      }
+      end={end}
+    >
+      {pickLine === undefined ? null : (
+        <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED} lines={large ? undefined : 1}>
+          {pickLine}
+        </RowWords>
+      )}
+      {plain === "" ? null : (
+        <RowWords ink={bodyInk} lines={previewLimit}>
+          {plain}
+        </RowWords>
+      )}
+      {fileWords === undefined ? null : (
+        <View style={styles.files}>
+          <NativeGlyph glyph={GLYPH.ATTACH} size={fileGlyph} color={colors.TEXT_MUTED} />
+          <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED}>
+            {fileWords}
+          </RowWords>
+        </View>
+      )}
+      {foot}
+    </FacedRow>
   );
 }
 
@@ -210,14 +166,9 @@ function DraftEnd() {
   const colors = useColors();
 
   return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-        foregroundStyle(colors.ATTENTION),
-      ]}
-    >
+    <RowWords size={ROLE_SIZE.TIME} weight="600" ink={colors.ATTENTION}>
       {DRAFTS_SENT_WORDS.DRAFT}
-    </Text>
+    </RowWords>
   );
 }
 
@@ -264,7 +215,7 @@ export function DraftRow(props: DraftRowProps) {
   };
 
   return (
-    <RowFrame
+    <NativeRowFrame
       id={props.id}
       testId={ROW_TEST_ID.DRAFT}
       menu={[primary, [remove]]}
@@ -329,7 +280,7 @@ export function SentMessageRow(props: SentMessageRowProps) {
   const now = useMinute();
 
   return (
-    <RowFrame
+    <NativeRowFrame
       id={props.id}
       testId={ROW_TEST_ID.SENT}
       menu={sentMenu(props)}
@@ -339,7 +290,7 @@ export function SentMessageRow(props: SentMessageRowProps) {
           context={props.context}
           body={props.body}
           agent={props.agent}
-          end={<RowTime at={props.sentAt} />}
+          end={<NativeRowTime at={props.sentAt} />}
         />
       }
       heard={sentHeard(props, now)}
@@ -391,7 +342,6 @@ function unsentPrimary(props: UnsentMessageRowProps): LongPressGroup {
 
 export function UnsentMessageRow(props: UnsentMessageRowProps) {
   const now = useMinute();
-  const failed = props.state === UNSENT_SEND_STATE.FAILED;
 
   const removes: readonly RowAction[] =
     props.onDiscard === undefined || props.retrying === true
@@ -406,7 +356,7 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
         ];
 
   return (
-    <RowFrame
+    <NativeRowFrame
       id={props.id}
       testId={ROW_TEST_ID.UNSENT}
       menu={removes.length === 0 ? [unsentPrimary(props)] : [unsentPrimary(props), removes]}
@@ -419,11 +369,10 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
           body={props.body}
           attachmentCount={props.attachmentCount}
           agent={props.agent}
-          dimmed={!failed}
           compact
-          end={<RowTime at={props.at} />}
+          end={<NativeRowTime at={props.at} />}
           foot={
-            failed ? <UndeliveredStatusLabel newThread={props.newThread === true} /> : undefined
+            <NativeUndeliveredStatus newThread={props.newThread === true} status={props.status} />
           }
         />
       }

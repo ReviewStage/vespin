@@ -17,3 +17,7 @@ export function askActsLayout(fit: AskActsFit): AskActsLayout {
 
   return fit.line <= fit.room + ROUNDING ? ASK_ACTS_LAYOUT.LINE : ASK_ACTS_LAYOUT.ROWS;
 }
+
+export function roomMoved(measured: number, room: number): boolean {
+  return Math.abs(measured - room) > ROUNDING;
+}

@@ -16,11 +16,11 @@ import {
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import {
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
+  makePersonal,
   WORKSPACE_ROLE,
   workspaceDb,
 } from "@repo/database/testing";
@@ -29,24 +29,10 @@ import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
-import { Cause, DateTime, Effect, Option, Schema } from "effect";
+import { Cause, DateTime, Effect, Exit, Latch, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { listWorkspaces, workspacesRead } from "../live/reads/workspaces.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
-
-const GRADUATED_SERVED = [
-  { experiment: "custom-mcp-servers", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
-  { experiment: "gemini", on: true, changedBy: null, changedAt: 1_796_428_800_000 },
-  { experiment: "harness-switch", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
-];
-
-const insertPersonalRow = (userId: string, organizationId: string) =>
-  Effect.gen(function* () {
-    const createdAt = yield* DateTime.nowAsDate;
-    yield* Database.use((db) =>
-      db.insert(personalWorkspace).values({ userId, organizationId, createdAt }),
-    );
-  });
 
 const openUser = (name: string) =>
   Effect.gen(function* () {
@@ -195,16 +181,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             on,
             changedBy: changedBy?.name,
           })),
-          [
-            { experiment: "custom-mcp-servers", on: true, changedBy: undefined },
-            { experiment: "gemini", on: true, changedBy: undefined },
-            {
-              experiment: "harness-switch",
-              on: true,
-              changedBy: undefined,
-            },
-            { experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: false, changedBy: "Teammate" },
-          ],
+          [{ experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: false, changedBy: "Teammate" }],
         );
         yield* connectInstallation(beta.id, 903, GITHUB_INSTALLATION_STATUS.ACTIVE, now);
         yield* connectInstallation(beta.id, 904, GITHUB_INSTALLATION_STATUS.DELETED, later);
@@ -238,7 +215,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         createOrganization: (creation) =>
           Effect.gen(function* () {
             const { id } = yield* plugin.createOrganization(creation);
-            yield* insertPersonalRow(userId, id).pipe(
+            yield* makePersonal(id, userId).pipe(
               Effect.orDie,
               Effect.provideService(Database, database),
             );
@@ -261,11 +238,102 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           githubInstallations: [],
           memberCount: 1,
           personal: true,
-          experiments: GRADUATED_SERVED,
           pullRequestFooter: true,
         },
       ]);
     }),
+  );
+
+  it.effect("two ensures that each make a workspace at once link one, and both answer it", () =>
+    Effect.gen(function* () {
+      const plugin = yield* fakeWorkspaceSeams;
+      const userId = yield* openUser("Annie Easley");
+      const bothMade = yield* Latch.make();
+      const made: string[] = [];
+
+      const racing: WorkspaceSeams = {
+        createOrganization: (creation) =>
+          Effect.gen(function* () {
+            const slug = `${creation.slug}-${randomUUID()}`;
+            const created = yield* plugin.createOrganization({ ...creation, slug });
+            made.push(created.id);
+
+            if (made.length === 2) yield* bothMade.open;
+            yield* bothMade.await;
+
+            return created;
+          }),
+      };
+
+      const ensure = ensurePersonalWorkspace(userId, racing);
+      const [first, second] = yield* Effect.all([ensure, ensure], { concurrency: 2 });
+      const linked = Option.getOrThrow(first);
+
+      assert.ok(made.includes(linked));
+      assert.deepEqual(second, first);
+      assert.deepEqual(yield* personalWorkspaceOf(userId), first);
+    }),
+  );
+
+  it.effect(
+    "a first workspace the release before made, which names no account, is linked, not doubled",
+    () =>
+      Effect.gen(function* () {
+        const seams = yield* fakeWorkspaceSeams;
+        const userId = yield* openUser("Mary Jackson");
+
+        const { id } = yield* seams.createOrganization({
+          name: "Mary Jackson",
+          slug: "mary-jackson",
+          userId,
+          metadata: { personal: true },
+        });
+
+        assert.deepEqual(yield* personalWorkspaceOf(userId), Option.none());
+        assert.deepEqual(yield* ensurePersonalWorkspace(userId, seams), Option.some(id));
+      }),
+  );
+
+  it.effect(
+    "a first workspace the release before links in its own table is linked here at once",
+    () =>
+      Effect.gen(function* () {
+        const seams = yield* fakeWorkspaceSeams;
+        const sql = yield* SqlClient.SqlClient;
+        const userId = yield* openUser("Dorothy Vaughan");
+        const slug = `workspace-${randomUUID()}`;
+        const { id } = yield* seams.createOrganization({ name: slug, slug, userId, metadata: {} });
+        yield* sql`insert into personal_workspace (user_id, organization_id, created_at) values (${userId}, ${id}, now())`;
+
+        assert.deepEqual(yield* personalWorkspaceOf(userId), Option.some(id));
+      }),
+  );
+
+  it.effect(
+    "a workspace is one account's personal one alone: no one else finds or claims it, and deleting that account leaves it to its other members",
+    () =>
+      Effect.gen(function* () {
+        const seams = yield* fakeWorkspaceSeams;
+        const owner = yield* openUser("Katherine Johnson");
+        const teammate = yield* openUser("Katherine Johnson");
+        const personal = Option.getOrThrow(yield* ensurePersonalWorkspace(owner, seams));
+        yield* joinWorkspace(personal, teammate, WORKSPACE_ROLE.OWNER);
+
+        assert.deepEqual(yield* personalWorkspaceOf(teammate), Option.none());
+        const teammates = Option.getOrThrow(yield* ensurePersonalWorkspace(teammate, seams));
+        assert.notEqual(teammates, personal);
+        assert.deepEqual(yield* personalWorkspaceOf(owner), Option.some(personal));
+        assert.deepEqual(yield* ensurePersonalWorkspace(owner, seams), Option.some(personal));
+
+        const doubled = yield* Effect.exit(makePersonal(teammates, owner));
+        assert.ok(Exit.isFailure(doubled));
+
+        yield* Database.use((db) => db.delete(user).where(eq(user.id, owner)));
+
+        const left = (yield* listWorkspaces(teammate)).find((one) => one.id === personal);
+        assert.equal(left?.personal, undefined);
+        assert.equal(left?.memberCount, 1);
+      }),
   );
 });
 
@@ -336,7 +404,6 @@ it.effect(
             githubInstallations: [],
             memberCount: 1,
             personal: true,
-            experiments: GRADUATED_SERVED,
             pullRequestFooter: true,
           },
         ]);

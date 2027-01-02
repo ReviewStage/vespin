@@ -11,8 +11,8 @@ import {
 import { Clock, type Context, Duration, Effect, type Fiber, Schedule, Scope } from "effect";
 
 export const UPDATE_ENDPOINT = {
-  UPDATE_FEED_URL: "https://github.com/ReviewStage/vespin/releases/latest/download/",
-  LATEST_RELEASE_PAGE_URL: "https://github.com/ReviewStage/vespin/releases/latest",
+  UPDATE_FEED_URL: "https://github.com/stageinc/vespin/releases/latest/download/",
+  LATEST_RELEASE_PAGE_URL: "https://github.com/stageinc/vespin/releases/latest",
   CHANGELOG_PAGE_URL: LINK_PAGE.CHANGELOG,
 } as const;
 
@@ -38,10 +38,12 @@ export interface IdleRestartReading {
   readonly screenLocked: boolean;
   readonly idleMs: number;
   readonly atStake: boolean;
+  readonly vmsRunning: boolean;
 }
 
 function idleRestartDue(reading: IdleRestartReading, idleAfterMs: number): boolean {
-  if (!reading.enabled || reading.windowFocused || reading.atStake) return false;
+  if (!reading.enabled || reading.windowFocused || reading.atStake || reading.vmsRunning)
+    return false;
 
   return reading.screenLocked || reading.idleMs >= idleAfterMs;
 }
@@ -59,7 +61,7 @@ const SILENT_NETWORK_ERROR_PATTERNS = [
   "ECONNRESET",
 ] as const;
 
-function isNetworkErrorMessage(message: string): boolean {
+export function isNetworkErrorMessage(message: string): boolean {
   return SILENT_NETWORK_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
 }
 
@@ -584,9 +586,7 @@ export class UpdateService {
     if (QUIET_EVENTS.has(event.kind) || readyUnchanged(previous, next)) return true;
     this.#snapshot = snapshotOf(next);
 
-    try {
-      this.#onChange(this.#snapshot);
-    } catch {}
+    this.#onChange(this.#snapshot);
 
     return true;
   }

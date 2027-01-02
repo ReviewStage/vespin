@@ -1,22 +1,16 @@
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
-import { and, asc, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, type Option, Schema } from "effect";
+import { Duration, Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import {
-  Database,
-  type DatabaseServices,
-  inTransaction,
-  type StoreFailure,
-} from "../core/query.js";
+import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Redis } from "../core/redis.js";
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
-import {
-  hostWorkspaceSeedFailureTable,
-  hostWorkspaceSeedTable,
-} from "../schemas/host-workspace-seed.js";
+import { hostWorkspaceSeedTable } from "../schemas/host-workspace-seed.js";
+import { seenSince } from "./device-presence.js";
 
 type HostWorkspaceSeedEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -48,23 +42,19 @@ const SEED_COLUMNS = {
   publishedAt: hostWorkspaceSeedTable.publishedAt,
 };
 
-const FailureSchema = Schema.Struct({ repository: Schema.String, failure: Schema.String });
+export interface HostWorkspaceSeedFailure {
+  readonly repository: string;
+  readonly failure: string;
+}
 
-export type HostWorkspaceSeedFailure = typeof FailureSchema.Type;
+const failuresKey = ({ organizationId, deviceId, userId }: HostWorkspaceSeedKey) =>
+  `host-workspace-seed-failure:${organizationId}:${deviceId}:${userId}`;
 
 function ownedSeed(key: HostWorkspaceSeedKey) {
   return and(
     eq(hostWorkspaceSeedTable.organizationId, key.organizationId),
     eq(hostWorkspaceSeedTable.deviceId, key.deviceId),
     eq(hostWorkspaceSeedTable.userId, key.userId),
-  );
-}
-
-function ownedFailure(key: HostWorkspaceSeedKey) {
-  return and(
-    eq(hostWorkspaceSeedFailureTable.organizationId, key.organizationId),
-    eq(hostWorkspaceSeedFailureTable.deviceId, key.deviceId),
-    eq(hostWorkspaceSeedFailureTable.userId, key.userId),
   );
 }
 
@@ -98,52 +88,6 @@ const upsertSeed = SqlSchema.findAll({
           setWhere: sql`${eq(hostWorkspaceSeedTable.userId, row.userId)} and ${lt(hostWorkspaceSeedTable.generation, sql`excluded.generation`)}`,
         })
         .returning({ base: hostWorkspaceSeedTable.base }),
-    ),
-});
-
-const findFailures = SqlSchema.findAll({
-  Request: Schema.Struct({ ...SeedKeySchema.fields, since: Schema.Date }),
-  Result: FailureSchema,
-  execute: ({ since, ...key }) =>
-    Database.use((db) =>
-      db
-        .select({
-          repository: hostWorkspaceSeedFailureTable.repository,
-          failure: hostWorkspaceSeedFailureTable.failure,
-        })
-        .from(hostWorkspaceSeedFailureTable)
-        .where(and(ownedFailure(key), gte(hostWorkspaceSeedFailureTable.failedAt, since)))
-        .orderBy(asc(hostWorkspaceSeedFailureTable.repository)),
-    ),
-});
-
-const upsertFailures = SqlSchema.void({
-  Request: Schema.Struct({
-    ...SeedKeySchema.fields,
-    failures: Schema.Array(FailureSchema),
-    at: Schema.Date,
-  }),
-  execute: ({ failures, at, ...key }) =>
-    Database.use((db) =>
-      db
-        .insert(hostWorkspaceSeedFailureTable)
-        .values(
-          failures.map(({ repository, failure }) => ({
-            ...key,
-            repository,
-            failure,
-            failedAt: at,
-          })),
-        )
-        .onConflictDoUpdate({
-          target: [
-            hostWorkspaceSeedFailureTable.organizationId,
-            hostWorkspaceSeedFailureTable.deviceId,
-            hostWorkspaceSeedFailureTable.repository,
-          ],
-          set: { failure: sql`excluded.failure`, failedAt: sql`excluded.failed_at` },
-          setWhere: eq(hostWorkspaceSeedFailureTable.userId, key.userId),
-        }),
     ),
 });
 
@@ -200,21 +144,6 @@ const updateSeedImage = SqlSchema.void({
     ),
 });
 
-const deleteLandedFailures = SqlSchema.void({
-  Request: Schema.Struct({ ...SeedKeySchema.fields, repositories: Schema.Array(Schema.String) }),
-  execute: ({ repositories, ...key }) =>
-    Database.use((db) =>
-      db
-        .delete(hostWorkspaceSeedFailureTable)
-        .where(
-          and(
-            ownedFailure(key),
-            inArray(hostWorkspaceSeedFailureTable.repository, [...repositories]),
-          ),
-        ),
-    ),
-});
-
 const lastUsedMembership = alias(member, "last_used_membership");
 
 const lastUsedMembershipOfOwner = sql`(
@@ -241,6 +170,7 @@ const seedKeysWhere = (where: SQL | undefined) =>
         userId: device.userId,
         deviceId: device.id,
         organizationId: member.organizationId,
+        lastSeenAt: device.lastSeenAt,
       })
       .from(device)
       .innerJoin(
@@ -260,12 +190,10 @@ const findSeedKeyOfMac = SqlSchema.findOneOption({
 });
 
 const findSeedKeysOfWorkspace = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, seenSince: Schema.Date }),
-  Result: SeedKeySchema,
-  execute: ({ organizationId, seenSince }) =>
-    seedKeysWhere(
-      and(eq(member.organizationId, organizationId), gte(device.lastSeenAt, seenSince)),
-    ),
+  Request: Schema.Struct({ organizationId: Schema.String }),
+  Result: Schema.Struct({ ...SeedKeySchema.fields, lastSeenAt: Schema.Date }),
+  execute: ({ organizationId }) =>
+    seedKeysWhere(and(eq(member.organizationId, organizationId), isNull(device.awayAt))),
 });
 
 function seedNames(repositories: readonly string[]): readonly string[] {
@@ -287,9 +215,18 @@ export function hostWorkspaceSeedKeyOfMac(
 
 export function hostWorkspaceSeedKeysOfWorkspace(
   organizationId: string,
-  seenSince: Date,
+  since: Date,
 ): HostWorkspaceSeedEffect<readonly HostWorkspaceSeedKey[]> {
-  return findSeedKeysOfWorkspace({ organizationId, seenSince });
+  return Effect.gen(function* () {
+    const macs = yield* findSeedKeysOfWorkspace({ organizationId });
+
+    const online = yield* seenSince(
+      macs.map((mac) => ({ ...mac, id: mac.deviceId })),
+      since,
+    );
+
+    return online.map(({ userId, deviceId }) => ({ userId, deviceId, organizationId }));
+  });
 }
 
 export interface HostWorkspaceSeedPublished extends HostWorkspaceSeedKey {
@@ -307,17 +244,16 @@ export function recordHostWorkspaceSeedPublished({
 }: HostWorkspaceSeedPublished): HostWorkspaceSeedEffect<boolean> {
   const repositories = seedNames(published.repositories);
 
-  return inTransaction(
-    Effect.gen(function* () {
-      const kept = yield* upsertSeed({ ...published, repositories, publishedAt: at });
+  return Effect.gen(function* () {
+    if (repositories.length > 0) {
+      const { use } = yield* Redis;
+      yield* use((client) => client.hdel(failuresKey(published), ...repositories));
+    }
 
-      if (kept.length === 0) return false;
+    const kept = yield* upsertSeed({ ...published, repositories, publishedAt: at });
 
-      if (repositories.length > 0) yield* deleteLandedFailures({ ...published, repositories });
-
-      return true;
-    }),
-  );
+    return kept.length > 0;
+  });
 }
 
 export function recordHostWorkspaceSeedImage(
@@ -338,24 +274,34 @@ export function recordHostWorkspaceSeedLost(
 export function recordHostWorkspaceSeedFailures(
   key: HostWorkspaceSeedKey,
   failures: readonly HostWorkspaceSeedFailure[],
-  at: Date,
+  keptFor: Duration.Duration,
 ): HostWorkspaceSeedEffect<void> {
-  const byName = new Map(
-    failures.map(({ repository, failure }) => [repository.toLowerCase(), failure]),
-  );
+  return Effect.gen(function* () {
+    if (failures.length === 0) return;
+    const { use } = yield* Redis;
 
-  if (byName.size === 0) return Effect.void;
+    const byName = Object.fromEntries(
+      failures.map(({ repository, failure }) => [repository.toLowerCase(), { failure }]),
+    );
 
-  return upsertFailures({
-    ...key,
-    failures: [...byName].map(([repository, failure]) => ({ repository, failure })),
-    at,
+    yield* use((client) =>
+      client.hsetex(failuresKey(key), { expiration: { px: Duration.toMillis(keptFor) } }, byName),
+    );
   });
 }
 
 export function hostWorkspaceSeedFailures(
   key: HostWorkspaceSeedKey,
-  since: Date,
 ): HostWorkspaceSeedEffect<readonly HostWorkspaceSeedFailure[]> {
-  return findFailures({ ...key, since });
+  return Effect.gen(function* () {
+    const { use } = yield* Redis;
+
+    const kept = yield* use((client) =>
+      client.hgetall<Record<string, { failure: string }>>(failuresKey(key)),
+    );
+
+    return Object.entries(kept ?? {})
+      .map(([repository, { failure }]) => ({ repository, failure }))
+      .toSorted((one, other) => (one.repository < other.repository ? -1 : 1));
+  });
 }

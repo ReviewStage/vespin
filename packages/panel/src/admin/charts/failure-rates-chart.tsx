@@ -72,6 +72,7 @@ export function FailureRatesChart({
           <CartesianGrid vertical={false} />
           <XAxis
             dataKey="day"
+            tick={{ fill: "var(--ui-color-text-muted)" }}
             tickLine={false}
             axisLine={false}
             tickMargin={8}
@@ -80,6 +81,7 @@ export function FailureRatesChart({
           />
           <YAxis
             width={44}
+            tick={{ fill: "var(--ui-color-text-muted)" }}
             tickLine={false}
             axisLine={false}
             tickFormatter={(value: number) => formatPercent(value, RATE_PLACES)}

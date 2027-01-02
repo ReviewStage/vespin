@@ -1,4 +1,4 @@
-import { DESKTOP_DOWNLOAD_URL, REPOSITORY_URL } from "@repo/features/desktop-download";
+import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { PANEL_PATH } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
@@ -17,28 +17,36 @@ import {
   type TextLinkCurrent,
 } from "@repo/ui";
 import { captureSiteEvent, SITE_EVENT } from "./analytics";
+import { GUIDES_PATH } from "./guides";
 import { SiteBarPages } from "./landing/landing-page";
 import { SiteFootLinks } from "./landing/site-foot";
 
-const DOCS_URL = "/docs";
+export const DOCS_URL = "/docs";
 
 const DEMO_URL = "/demo";
 
+export const DISCORD_URL = "/discord";
+
+export const MAC_REQUIREMENT = "macOS 14+";
+
+const DOWNLOAD_THANKS_PATH = "/download/thanks";
+
 export const WEB_APP_URL = PANEL_PATH;
 
-export const WORDMARK =
+const WORDMARK =
   "font-brand text-(length:--ui-display-wordmark-size) font-(--ui-display-wordmark-weight) tracking-(--ui-display-wordmark-tracking)";
 
 export const SITE_PAGE = {
   HOME: "/",
   ABOUT: "/about",
   CHANGELOG: "/changelog",
+  LLM_INFO: "/llm-info",
   PRIVACY: "/privacy",
 } as const;
 
-export type SitePage = (typeof SITE_PAGE)[keyof typeof SITE_PAGE];
+type SitePage = (typeof SITE_PAGE)[keyof typeof SITE_PAGE];
 
-export type SitePlace = { readonly page: SitePage; readonly beneath?: boolean };
+type SitePlace = { readonly page: SitePage; readonly beneath?: boolean };
 
 type ChromeProps = { readonly current?: SitePlace };
 
@@ -94,6 +102,11 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
             icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
             label={`${PRODUCT_NAME} on GitHub`}
           />
+          <IconButtonLink
+            href={DISCORD_URL}
+            icon={<ProviderMark provider={MARK_PROVIDER.DISCORD} />}
+            label={`${PRODUCT_NAME} on Discord`}
+          />
         </span>
         <TextLink href={WEB_APP_URL} variant={TEXT_VARIANT.LABEL} height={TEXT_LINK_HEIGHT.CONTROL}>
           Sign in
@@ -105,13 +118,15 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
 
 export function SiteDownload({
   variant = BUTTON_VARIANT.PRIMARY,
+  href = DOWNLOAD_THANKS_PATH,
 }: {
   readonly variant?: ButtonVariant;
+  readonly href?: string;
 }): React.JSX.Element {
   return (
     <ButtonLink
       variant={variant}
-      href={DESKTOP_DOWNLOAD_URL}
+      href={href}
       icon={<ProviderMark provider={MARK_PROVIDER.APPLE} />}
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
@@ -125,7 +140,7 @@ export function SiteBarDownload(): React.JSX.Element {
     <ButtonLink
       variant={BUTTON_VARIANT.PRIMARY}
       corners={BUTTON_CORNERS.ROUND}
-      href={DESKTOP_DOWNLOAD_URL}
+      href={DOWNLOAD_THANKS_PATH}
       label="Download for Mac"
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
@@ -137,10 +152,11 @@ export function SiteBarDownload(): React.JSX.Element {
 export function SiteFooterLinks({ current }: ChromeProps): React.JSX.Element {
   return (
     <SiteFootLinks
-      facts={["Apache-2.0", "macOS 14+"]}
+      facts={["Apache-2.0", MAC_REQUIREMENT]}
       links={[
         { label: "About", href: SITE_PAGE.ABOUT, current: currentOf(SITE_PAGE.ABOUT, current) },
         { label: "Docs", href: DOCS_URL },
+        { label: "Guides", href: GUIDES_PATH },
         {
           label: "Changelog",
           href: SITE_PAGE.CHANGELOG,

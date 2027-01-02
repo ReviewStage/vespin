@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { CALL_FAULT } from "@repo/features";
 import {
   AGENT_KIND,
   AGENT_STATUS,
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -17,9 +19,12 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { HTTP_STATUS } from "@repo/wire";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -32,25 +37,29 @@ import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { useOfferedModels } from "../account-choices.js";
 import { AgentRoutePage } from "../desktop/desktop-agent-page.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
+import { installShownFailureReporter } from "../failure-report.js";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, signedInAs, writeExperiments } from "../testing/app-state.js";
 import {
   editorBundleLanded,
   installEditorLayout,
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settle, withQueryClient } from "../testing/copy-feedback.js";
+import { settle, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import {
   agentsControl,
   pushedTranscripts,
   taskAgentsOf,
   tasksControl,
 } from "../testing/tasks-control.js";
+import { ChiefModelsUnread, useChiefBox } from "./chief-setup.js";
 
 const ACME: Workspace = {
   id: "workspace-acme",
@@ -125,7 +134,12 @@ const ASKED: InboxItem = {
 
 const roots: Root[] = [];
 
-async function openChief(asks: readonly InboxItem[] = []) {
+const PAST_REPORT_LAPSE_MS = 60 * 60 * 1000;
+
+async function openChief(
+  asks: readonly InboxItem[] = [],
+  patch: Parameters<typeof handState>[1] = {},
+) {
   const sent: string[] = [];
 
   fakeActs({
@@ -144,7 +158,10 @@ async function openChief(asks: readonly InboxItem[] = []) {
     {},
     {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF] },
-      [LIVE_READ.MANAGER_CHAT]: { [CHIEF.id]: { rows: { messages: [SAID], before: 1, asks } } },
+      ...patch,
+      ...stagedChatReads({
+        chats: { [CHIEF.id]: { rows: { messages: [SAID], before: 1, asks } } },
+      }),
     },
   );
 
@@ -221,6 +238,102 @@ test("the reader's Chief of Staff, where the models' read failed with none liste
   await settle();
 
   assert.deepEqual(sent, []);
+});
+
+function reportedFailures() {
+  const warned: string[] = [];
+  const issues: string[] = [];
+
+  const sentry: ShownFailureSentry = {
+    captureException: (error) => {
+      issues.push(error.name);
+
+      return "";
+    },
+    getActiveSpan: () => undefined,
+    getCurrentScope: () => ({ getPropagationContext: () => ({ traceId: "" }) }),
+    logger: { warn: (line) => warned.push(line), error: () => undefined },
+  };
+
+  const uninstall = installShownFailureReporter(
+    (report) => sendShownFailure(sentry, report),
+    testQueryClientNow(),
+  );
+
+  return { warned, issues, uninstall };
+}
+
+const SIGNED_IN = {
+  account: signedInAs({ id: READER.userId, email: "dana@example.com", name: READER.name }).account,
+  tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF], workspaces: [ACME] },
+};
+
+test("a models read the service refused as too old an app is reported by its cause, not raised as an issue", async () => {
+  const cause = {
+    _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+    status: HTTP_STATUS.UPGRADE_REQUIRED,
+    code: "host-upgrade-needed",
+  } as const;
+
+  const { warned, issues, uninstall } = reportedFailures();
+
+  const { container } = await openChief([], {
+    ...SIGNED_IN,
+    [LIVE_READ.MODELS]: { [READER.userId]: { [ACME.id]: { failed: true, cause } } },
+  });
+
+  uninstall();
+  assert.match(container.textContent ?? "", /Couldn't load the models/u);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(warned, ["A failure was shown on models.read: host-upgrade-needed"]);
+});
+
+test("a models read that lost the network keeps its cause while it is read again, and a later failure with no cause raises an issue", async () => {
+  const cause = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK } as const;
+
+  const later = Date.now() + PAST_REPORT_LAPSE_MS;
+  vi.spyOn(Date, "now").mockReturnValue(later);
+
+  function ChiefNote() {
+    const { held } = useOfferedModels();
+    const failed = held.standing === HELD_STANDING.NEVER_FAILED;
+    const box = useChiefBox(CHIEF, heldValue(held)?.models, failed);
+
+    return createElement(ChiefModelsUnread, { box, read: () => undefined });
+  }
+
+  const { warned, issues, uninstall } = reportedFailures();
+
+  handState(
+    {},
+    {
+      ...SIGNED_IN,
+      [LIVE_READ.MODELS]: { [READER.userId]: { [ACME.id]: { failed: true, cause } } },
+    },
+  );
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const drawn = createRoot(container);
+  roots.push(drawn);
+  act(() => drawn.render(withQueryClient(createElement(ChiefNote))));
+  await settle();
+  act(() => writeExperiments({}, { ...SIGNED_IN, [LIVE_READ.MODELS]: {} }));
+  await settle();
+
+  assert.match(container.textContent ?? "", /Couldn't load the models/u);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(warned, ["A failure was shown on models.read: network"]);
+
+  act(() =>
+    writeExperiments(
+      {},
+      { ...SIGNED_IN, [LIVE_READ.MODELS]: { [READER.userId]: { [ACME.id]: { failed: true } } } },
+    ),
+  );
+  await settle();
+
+  uninstall();
+  assert.deepEqual(issues, ["models.read"]);
 });
 
 test("a Chief of Staff's message asking the reader, with no reply yet, says Needs you under it", async () => {

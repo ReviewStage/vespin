@@ -5,16 +5,17 @@ import {
   optionalReadingUnknown,
   readingUnknownAs,
 } from "@repo/wire";
+import { agentSandboxSchema, managerBackgroundSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
 import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
-import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
   agentAtWork,
   agentStatusOf,
   type StatusStart,
   type StatusTurn,
   startingGraceEnd,
+  turnHeld,
   turnStoppable,
 } from "./agent-status.js";
 import { agentTurnView, archivedByView } from "./agent-turn-view.js";
@@ -44,6 +45,7 @@ import {
   MANAGER_ROLE,
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
+  originRunSchema,
 } from "./agent-wire.js";
 import { agentServerNamed } from "./integration-wire.js";
 import {
@@ -56,6 +58,7 @@ import {
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY, SEARCH_LIVE_READ } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
+import { NO_OWNER } from "./owner-wire.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -90,8 +93,6 @@ import {
 
 const plan = taskSummarySchema.fields;
 
-export const NO_TASK_OWNER = "";
-
 const taskLiveRowSchema = EffectSchema.Struct({
   id: plan.id,
   archivedAt: EffectSchema.optionalKey(EffectSchema.Null),
@@ -123,6 +124,7 @@ const taskLiveRowSchema = EffectSchema.Struct({
   ),
   creatorAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
+  originRun: optionalReadingUnknown(EffectSchema.NullOr(originRunSchema)),
   parentTaskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   subTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
   finishedSubTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
@@ -182,6 +184,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
   source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
   fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
+  originRun: optionalReadingUnknown(EffectSchema.NullOr(originRunSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   readThrough: EffectSchema.optionalKey(countedNumber),
@@ -189,7 +192,9 @@ const agentLiveRowSchema = EffectSchema.Struct({
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
+  background: optionalReadingUnknown(EffectSchema.NullOr(managerBackgroundSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   createdAt: countedNumber,
@@ -224,7 +229,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   ),
 });
 
-export const TASK_LIVE_WINDOW_MILLIS = 30 * 24 * 60 * 60 * 1000;
+export const TASK_LIVE_WINDOW_MILLIS = 7 * 24 * 60 * 60 * 1000;
 
 export function standsLive(
   plan: Pick<TaskLiveRow, "status" | "updatedAt" | "pinnedAt">,
@@ -399,7 +404,9 @@ export type TaskListLiveRows = typeof TASK_LIST_READ.rows.Type;
 
 type TaskLiveRow = typeof taskLiveRowSchema.Type;
 
-type AgentLiveRow = typeof agentLiveRowSchema.Type;
+export type AgentLiveRow = typeof agentLiveRowSchema.Type & {
+  readonly pending?: true;
+};
 
 export interface GracedAgent {
   readonly row: AgentLiveRow;
@@ -471,7 +478,7 @@ export function pullRequestLinesOf(rows: readonly AgentLiveRow[]): readonly Task
   );
 }
 
-type StandingAgent = Parameters<typeof standingFailures>[0][number];
+type StandingAgent = Parameters<typeof standingFailures>[0][number] & { readonly held: boolean };
 
 export interface AgentsTally {
   readonly standing: readonly StandingAgent[];
@@ -497,6 +504,7 @@ export function agentsTallyOf(
           {
             createdAt: row.createdAt,
             status: statusOf(row, pastGrace),
+            held: turnHeld(agentTurnOf(row)),
             at: turnOf(row) === undefined ? undefined : (row.settledAt ?? undefined),
             failure: row.turnFailure ?? undefined,
           },
@@ -540,7 +548,7 @@ export function summaryOfTally(
 
   return {
     total: standing.length,
-    working: standing.filter(({ status }) => agentAtWork(status)).length,
+    working: standing.filter(({ status, held }) => agentAtWork(status) && !held).length,
     failed: standingFailures(standing, latest("latestStart")),
     activityAt: latest("activityAt"),
     pullRequestTotal: tally?.pullRequestTotal ?? 0,
@@ -610,12 +618,13 @@ export function taskSummaryOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     repository: row.repository,
-    ...(row.ownerId === NO_TASK_OWNER ? undefined : { ownerId: row.ownerId }),
-    ...(row.ownerId === NO_TASK_OWNER || row.ownerName === null
+    ...(row.ownerId === NO_OWNER ? undefined : { ownerId: row.ownerId }),
+    ...(row.ownerId === NO_OWNER || row.ownerName === null
       ? undefined
       : { createdBy: { userId: row.ownerId, name: row.ownerName } }),
     ...originOf(row),
     ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
+    ...(row.originRun == null ? undefined : { originRun: row.originRun }),
     ...(row.pinnedAt === null ? undefined : { pinnedAt: row.pinnedAt }),
     ...(row.pinnedAt === null || row.pinPosition === null
       ? undefined
@@ -731,8 +740,14 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.markedUnread === true
       ? { markedUnread: true as const }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.personalName != null
+      ? { personalName: row.personalName }
+      : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }
+      : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.background != null
+      ? { background: row.background }
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
@@ -761,11 +776,13 @@ function agentSummaryOf(
     ...(row.automationName === null ? undefined : { automationName: row.automationName }),
     ...(row.source == null ? undefined : { source: row.source }),
     ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
+    ...(row.originRun == null ? undefined : { originRun: row.originRun }),
     ...(owner === undefined ? undefined : { owner }),
     ...(row.startedFrom === null ? undefined : { from: row.startedFrom }),
     ...(continuedBy === undefined ? undefined : { continuedBy }),
     ...(started === undefined ? undefined : { runStartedAt: started }),
     ...(stoppable ? undefined : { stoppable: false }),
+    ...(row.pending === undefined ? undefined : { pending: row.pending }),
     ...(row.sandboxOpen === undefined ? undefined : { sandboxOpen: row.sandboxOpen }),
     ...sandboxOf(row),
     ...(permissionMode === undefined || permissionMode === AGENT_PERMISSION_MODE.FULL_ACCESS
@@ -785,7 +802,8 @@ export function listedAgentOf(
   pastGrace: boolean,
   continuedBy: ContinuedBy | undefined,
 ): ListedAgent {
-  const settledAt = turnOf(row) === undefined ? null : row.settledAt;
+  const { startedAt, settledAt } =
+    turnOf(row) === undefined ? { startedAt: null, settledAt: null } : row;
 
   return {
     ...agentSummaryOf(row, pastGrace, continuedBy),
@@ -795,10 +813,8 @@ export function listedAgentOf(
     repository: row.repository,
     ...(row.repositories === undefined ? undefined : { repositories: row.repositories }),
     ...(row.cwd == null ? undefined : { cwd: row.cwd }),
+    ...(startedAt === null ? undefined : { turnStartedAt: startedAt }),
     ...(settledAt === null ? undefined : { settledAt }),
-    ...(row.messagedAt === undefined || row.messagedAt === null
-      ? undefined
-      : { messagedAt: row.messagedAt }),
     ...(row.milestones === undefined || row.milestones.length === 0
       ? undefined
       : { milestones: row.milestones }),
@@ -978,7 +994,14 @@ export function heldTaskListOf(
 
   return {
     tasks: taskListOf(rows, now).tasks.map(
-      ({ agents, subTasks: _subTasks, followers: _followers, fromMessage: _from, ...task }) => {
+      ({
+        agents,
+        subTasks: _subTasks,
+        followers: _followers,
+        fromMessage: _from,
+        originRun: _run,
+        ...task
+      }) => {
         const place = runsOn.get(task.id);
 
         return {

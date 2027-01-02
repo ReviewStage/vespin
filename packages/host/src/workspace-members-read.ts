@@ -1,5 +1,5 @@
 import { orderedLiveParts } from "@repo/features/live-read";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   WORKSPACE_MEMBERS_READ,
   type WorkspaceMembersLiveAnswer,
@@ -11,7 +11,6 @@ import {
   type WorkspaceRole,
 } from "@repo/features/workspace-wire";
 import {
-  type Answered,
   type EntityPool,
   ephemeral,
   type FieldChange,
@@ -36,12 +35,11 @@ import {
   standings,
 } from "./live-collection.js";
 import {
+  answeredAs,
   firstRead,
   followTakingRows,
   type LiveFailure,
   restarting,
-  type SyncStanding,
-  syncIdOf,
 } from "./live-follow.js";
 
 type PeopleRows = typeof WORKSPACE_MEMBERS_READ.rows.Type;
@@ -130,20 +128,6 @@ function keptStanding(members: HeldRows<MemberRow>, former: HeldRows<FormerRow>)
   const formerAt = Option.getOrUndefined(decodeKept(former.stored))?.at;
 
   return { drawn, at: drawn && membersAt === formerAt ? membersAt : undefined };
-}
-
-function answeredAs(
-  standing: SyncStanding | undefined,
-  gone: readonly string[] | undefined,
-): Answered {
-  const at = syncIdOf(standing);
-
-  const sinceAt = {
-    ...(at === undefined ? undefined : { at }),
-    cursor: standing === undefined ? undefined : { at: standing.next },
-  };
-
-  return standing?.past === undefined ? sinceAt : { gone: gone ?? [], ...sinceAt };
 }
 
 function followPeople(
@@ -277,6 +261,7 @@ export function workspaceMembersReads(
       });
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_MEMBERS, string>({
+      slice: LIVE_READ.WORKSPACE_MEMBERS,
       kept: ephemeral(NOT_KEPT.POOL),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],

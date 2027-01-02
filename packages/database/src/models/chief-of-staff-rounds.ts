@@ -1,7 +1,7 @@
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { isRoundsMode, ROUNDS_MODE, type RoundsMode } from "@repo/features/chief-of-staff-rounds";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
-import { and, asc, eq, exists, gt, gte, isNotNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -13,10 +13,10 @@ import { chiefOfStaffRound } from "../schemas/chief-of-staff-round.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { inboxItem } from "../schemas/inbox.js";
-import { memberPresence } from "../schemas/presence.js";
 import { turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { readPresences } from "./presence-store.js";
 
 type RoundsEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -185,6 +185,7 @@ const ChangeProbeSchema = Schema.Struct({
   userId: Schema.String,
   agentId: Schema.String,
   since: Schema.Date,
+  messaged: Schema.Boolean,
 });
 
 const turnEndedSince = (since: Date) =>
@@ -252,19 +253,6 @@ const inboxMovedSince = (since: Date) =>
       ),
   );
 
-const memberMessagedSince = (since: Date) =>
-  exists(
-    queryBuilder
-      .select({ one: sql`1` })
-      .from(memberPresence)
-      .where(
-        and(
-          eq(memberPresence.userId, agentTable.servesUserId),
-          gt(memberPresence.lastMessagedAt, since),
-        ),
-      ),
-  );
-
 const taskMovedSince = (since: Date) =>
   exists(
     queryBuilder
@@ -282,7 +270,7 @@ const taskMovedSince = (since: Date) =>
 const findChangeSince = SqlSchema.findOneOption({
   Request: ChangeProbeSchema,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId, since }) =>
+  execute: ({ userId, agentId, since, messaged }) =>
     Database.use((db) =>
       db
         .select({ id: agentTable.id })
@@ -295,27 +283,9 @@ const findChangeSince = SqlSchema.findOneOption({
               turnEndedSince(since),
               pullRequestMovedSince(since),
               inboxMovedSince(since),
-              memberMessagedSince(since),
+              messaged ? sql`true` : undefined,
               taskMovedSince(since),
             ),
-          ),
-        )
-        .limit(1),
-    ),
-});
-
-const findActiveSince = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
-  Result: Schema.Struct({ userId: Schema.String }),
-  execute: ({ userId, since }) =>
-    Database.use((db) =>
-      db
-        .select({ userId: memberPresence.userId })
-        .from(memberPresence)
-        .where(
-          and(
-            eq(memberPresence.userId, userId),
-            or(gte(memberPresence.lastActiveAt, since), gte(memberPresence.lastMessagedAt, since)),
           ),
         )
         .limit(1),
@@ -388,9 +358,10 @@ export function roundChangedSince(
   agentId: string,
   since: Date,
 ): RoundsEffect<boolean> {
-  return Effect.map(findChangeSince({ userId, agentId, since }), Option.isSome);
-}
+  return Effect.gen(function* () {
+    const presence = (yield* readPresences([userId])).get(userId);
+    const messaged = Option.exists(presence?.messagedAt ?? Option.none(), (at) => at > since);
 
-export function memberActiveSince(userId: string, since: Date): RoundsEffect<boolean> {
-  return Effect.map(findActiveSince({ userId, since }), Option.isSome);
+    return Option.isSome(yield* findChangeSince({ userId, agentId, since, messaged }));
+  });
 }

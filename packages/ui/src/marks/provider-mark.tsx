@@ -5,6 +5,7 @@ import { GeminiSpark } from "./gemini-spark.js";
 void React;
 
 export const MARK_PROVIDER = {
+  DISCORD: "discord",
   EXECUTOR: "executor",
   GITHUB: "github",
   GMAIL: "gmail",
@@ -12,6 +13,7 @@ export const MARK_PROVIDER = {
   GOOGLE_DRIVE: "google-drive",
   GRANOLA: "granola",
   LINEAR: "linear",
+  LUMA: "luma",
   MERCURY: "mercury",
   NEON: "neon",
   NOTION: "notion",
@@ -337,6 +339,20 @@ function AppleMark({ className }: MarkProps): React.JSX.Element {
   );
 }
 
+function DiscordMark({ className }: MarkProps): React.JSX.Element {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z" />
+    </svg>
+  );
+}
+
 function GitHubMark({ className }: MarkProps): React.JSX.Element {
   return (
     <svg
@@ -378,6 +394,20 @@ function LinearMark({ className }: MarkProps): React.JSX.Element {
       focusable="false"
     >
       <path d="M1.225 61.523c-.222-.949.908-1.546 1.597-.857l36.512 36.512c.69.69.092 1.82-.857 1.597-18.425-4.323-32.93-18.827-37.252-37.252M.002 46.889a.99.99 0 0 0 .29.76L52.35 99.71c.201.2.478.307.76.29 2.37-.149 4.695-.46 6.963-.927.765-.157 1.03-1.096.478-1.648L2.576 39.448c-.552-.551-1.491-.286-1.648.479a50.067 50.067 0 0 0-.926 6.962M4.21 29.705a.988.988 0 0 0 .208 1.1l64.776 64.776c.289.29.726.375 1.1.208a49.908 49.908 0 0 0 5.185-2.684.981.981 0 0 0 .183-1.54L8.436 24.336a.981.981 0 0 0-1.541.183 49.896 49.896 0 0 0-2.684 5.185m8.448-11.631a.986.986 0 0 1-.045-1.354C21.78 6.46 35.111 0 49.952 0 77.592 0 100 22.407 100 50.048c0 14.84-6.46 28.172-16.72 37.338a.986.986 0 0 1-1.354-.045L12.659 18.074" />
+    </svg>
+  );
+}
+
+function LumaMark({ className }: MarkProps): React.JSX.Element {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 133 134"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M133 67C96.282 67 66.5 36.994 66.5 0c0 36.994-29.782 67-66.5 67 36.718 0 66.5 30.006 66.5 67 0-36.994 29.782-67 66.5-67" />
     </svg>
   );
 }
@@ -829,12 +859,16 @@ export function ProviderMark({
       return <ExecutorMark className={className} />;
     case MARK_PROVIDER.APPLE:
       return <AppleMark className={className} />;
+    case MARK_PROVIDER.DISCORD:
+      return <DiscordMark className={className} />;
     case MARK_PROVIDER.GITHUB:
       return <GitHubMark className={className} />;
     case MARK_PROVIDER.GRANOLA:
       return <GranolaMark className={className} />;
     case MARK_PROVIDER.LINEAR:
       return <LinearMark className={className} />;
+    case MARK_PROVIDER.LUMA:
+      return <LumaMark className={className} />;
     case MARK_PROVIDER.MERCURY:
       return <MercuryMark className={className} />;
     case MARK_PROVIDER.NEON:

@@ -22,19 +22,7 @@ import {
 } from "@repo/features/automation-wire";
 import { send } from "@vercel/queue";
 import { type Schedule, Schedules, SchedulesApiError } from "@vercel/schedules";
-import {
-  Clock,
-  Config,
-  ConfigProvider,
-  Context,
-  Data,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
-import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
+import { Clock, Context, Data, Duration, Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { AUTOMATION_RUNS } from "./automation-run-bounds.js";
@@ -94,6 +82,7 @@ export interface AutomationCadenceService {
     firing: AutomationFiringMessage,
     delay?: Duration.Duration,
   ) => Effect.Effect<void, AutomationCadenceUnavailable | TaskStoreFailure, DatabaseServices>;
+  readonly fireDue: Effect.Effect<number, TaskStoreFailure, DatabaseServices>;
 }
 
 export const recordFiring = Effect.fnUntraced(function* (firing: AutomationFiringMessage) {
@@ -111,10 +100,11 @@ export const recordFiring = Effect.fnUntraced(function* (firing: AutomationFirin
   return automation;
 });
 
-const RECORDED_ONLY: AutomationCadenceService = {
+export const RECORDED_ONLY: AutomationCadenceService = {
   keep: () => Effect.void,
   forget: () => Effect.void,
   publish: (firing) => Effect.asVoid(recordFiring(firing)),
+  fireDue: Effect.succeed(0),
 };
 
 function codeOf(cause: unknown): string | undefined {
@@ -208,7 +198,7 @@ const keepSchedule = Effect.fnUntraced(function* (automation: CadencedAutomation
   }
 });
 
-const VERCEL_CADENCE: AutomationCadenceService = {
+export const VERCEL_CADENCE: AutomationCadenceService = {
   keep: keepSchedule,
   forget: forgetSchedule,
   publish: (firing, delay) =>
@@ -232,6 +222,7 @@ const VERCEL_CADENCE: AutomationCadenceService = {
         }),
       ),
     ),
+  fireDue: Effect.succeed(0),
 };
 
 export const AutomationCadence = Context.Reference<AutomationCadenceService>(
@@ -292,7 +283,7 @@ export const managerAutomationsPaused = (managerId: string) =>
 
 export const leaverAutomationsPaused = Effect.fnUntraced(function* (
   organizationId: string,
-  userId: string,
+  userId: string | null,
   fired?: string,
 ) {
   const paused = yield* pauseAutomationsOfLeaver(organizationId, userId);
@@ -306,15 +297,3 @@ export const leaverAutomationsPaused = Effect.fnUntraced(function* (
     { discard: true },
   );
 });
-
-export const automationCadenceFromEnvironment = Layer.effect(
-  AutomationCadence,
-  Effect.map(Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)), (deployment) =>
-    Option.contains(deployment, DEPLOYMENT_ENVIRONMENT.PRODUCTION) ? VERCEL_CADENCE : RECORDED_ONLY,
-  ).pipe(
-    Effect.provideServiceEffect(
-      ConfigProvider.ConfigProvider,
-      Effect.sync(() => ConfigProvider.fromEnv()),
-    ),
-  ),
-);

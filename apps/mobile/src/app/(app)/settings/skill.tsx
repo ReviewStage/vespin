@@ -1,11 +1,12 @@
-import type { InstalledSkillContent } from "@repo/features/installed-skill-route-wire";
 import { formatBytes } from "@repo/features/number-format";
 import { readSkillFile, SKILL_KEY } from "@repo/features/skill-file";
 import { fencedSkillFile, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { EmptyState, GLYPH, MarkdownPage, SCREEN_GROUND, Screen, useColors } from "@repo/ui-native";
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import type { InstalledSkillContent } from "@repo/wire/installed-skills";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useState } from "react";
 import { useHostActs } from "../../../host/host-provider.js";
 import { LINK_OPENS, useOpenLink } from "../../../open-link.js";

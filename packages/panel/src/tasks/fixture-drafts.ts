@@ -1,10 +1,10 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { StagedAppState } from "@repo/host/app-state";
 import { inboxFixtureDrafts } from "@repo/host/fixture-inbox";
 import { stagedThreadDraft } from "@repo/host/fixture-stage";
 import { EMPTY_DRAFT, keepFirstDrafts } from "../composer-drafts.js";
 
-export function keepFixtureDrafts(state: AppStateSnapshot): void {
+export function keepFixtureDrafts(state: StagedAppState): void {
   const accountId =
     state.account.status === ACCOUNT_STATUS.SIGNED_IN ? state.account.id : undefined;
 

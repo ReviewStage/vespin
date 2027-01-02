@@ -1,16 +1,13 @@
-import type {
-  ManagerThreadsPageView,
-  ManagerThreadView,
-} from "@repo/features/manager-threads-live";
-import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectManagerThreads } from "@repo/host/app-state-reads";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useHeld } from "../host/use-held.js";
+import type { POOL_KIND, PoolKindRows } from "@repo/host/pool-rows";
+import { readerThreadsQuery, useAppState, useLiveRead } from "@repo/host/react";
+import { threadViewOf } from "@repo/host/thread-view";
+
+import { useMemo } from "react";
+
+type ThreadRows = readonly PoolKindRows[typeof POOL_KIND.MANAGER_THREAD][];
 
 export interface ManagerThreadsHeld {
   readonly page: ManagerThreadsPageView | undefined;
@@ -19,83 +16,18 @@ export interface ManagerThreadsHeld {
 }
 
 export function useManagerThreads(on = true): ManagerThreadsHeld {
-  const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  useLiveFollow(on ? accountId : undefined, () => acts[ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]());
+  const accountId = useAppState(selectAccountId);
 
-  const select = useMemo(
-    () => (accountId === undefined ? () => undefined : selectManagerThreads(accountId)),
-    [accountId],
+  const { held, retry } = useLiveRead(
+    readerThreadsQuery(accountId, on ? undefined : { rests: true }),
   );
 
-  const held = useHeld(select);
+  const page = useMemo(() => {
+    // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice, which the query names.
+    const rows = heldValue(held) as ThreadRows | undefined;
 
-  const retry = useCallback(() => {
-    acts[ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]().catch((cause: unknown) =>
-      console.error("The Manager threads were not read again.", cause),
-    );
-  }, [acts]);
+    return rows && { threads: rows.map((row) => threadViewOf(row)) };
+  }, [held]);
 
-  return { page: heldValue(held), standing: held.standing, retry };
-}
-
-const NO_THREADS: readonly ManagerThreadView[] = [];
-
-export interface ManagerThreadsPaged {
-  readonly threads: readonly ManagerThreadView[];
-  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
-  readonly retryOlder: (() => void) | undefined;
-}
-
-export function useManagerThreadsPaged(
-  page: ManagerThreadsPageView | undefined,
-): ManagerThreadsPaged {
-  const acts = useHostActs();
-  const before = page?.before;
-  const asked = useRef<number | undefined>(undefined);
-  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
-
-  const threads = page?.threads ?? NO_THREADS;
-
-  const ask = useCallback(
-    (at: number) => {
-      asked.current = at;
-      setFailedAt(undefined);
-      acts[ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]({ before: at }).then(
-        (answer) => {
-          if ("failure" in answer && asked.current === at) setFailedAt(at);
-        },
-        (cause: unknown) => {
-          console.error("An older page of the Manager threads was not read.", cause);
-
-          if (asked.current === at) setFailedAt(at);
-        },
-      );
-    },
-    [acts],
-  );
-
-  const onAtEnd = useCallback(
-    (atEnd: boolean) => {
-      if (!atEnd) {
-        asked.current = undefined;
-
-        return;
-      }
-
-      if (before === undefined || asked.current === before) return;
-      ask(before);
-    },
-    [ask, before],
-  );
-
-  const retryOlder = useCallback(() => {
-    if (before !== undefined) ask(before);
-  }, [ask, before]);
-
-  return {
-    threads,
-    onAtEnd: before === undefined ? undefined : onAtEnd,
-    retryOlder: before !== undefined && failedAt === before ? retryOlder : undefined,
-  };
+  return { page, standing: held.standing, retry };
 }

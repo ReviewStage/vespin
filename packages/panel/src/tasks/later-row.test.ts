@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { List } from "@repo/ui";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -21,6 +21,7 @@ afterEach(() => {
 function laterRow(id: string, remindAt: number | null): LaterKnownRow {
   return {
     id,
+    workspaceId: "workspace",
     savedAt: NOW - 2 * HOUR,
     remindAt,
     completedAt: null,

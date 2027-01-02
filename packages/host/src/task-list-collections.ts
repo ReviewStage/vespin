@@ -29,12 +29,12 @@ import {
   localOnlyCollectionOptions,
 } from "@tanstack/db";
 import { Clock, Deferred, Effect, FiberSet, Option, Schema, type Scope, Semaphore } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
 import { drawnAtEdges, drawnPerTick } from "./live-collection.js";
 import { confirmationOf, type SyncStanding, syncIdOf, type TxWait } from "./live-follow.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
 import { firstPlans, leadingAgent, newestAgents, newestPlans } from "./task-list-first.js";
@@ -50,7 +50,7 @@ const KEPT_COLD_TASKS = 200;
 
 export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
   ...fieldKind((row: PlanRow) => row.id),
-  stored: SWITCHED_STORED.PLAN,
+  stored: DEVICE_STORED.PLAN,
   byKeys: readByField<PlanRow>("id"),
   keptOffDisk: true,
   indexed: [{ field: (row) => row.id }, { field: (row) => row.updatedAt }],
@@ -59,7 +59,7 @@ export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
 
 export const AGENT: RowKind<AgentRow, FieldChange<AgentRow>> = {
   ...fieldKind((row: AgentRow) => row.id),
-  stored: SWITCHED_STORED.AGENT,
+  stored: DEVICE_STORED.AGENT,
   byKeys: readByField<AgentRow>("id"),
   keptOffDisk: true,
   indexed: [
@@ -109,6 +109,7 @@ export interface TaskListCollections {
     holdOf: (taskId: string) => ColdHold,
   ) => Effect.Effect<void>;
   readonly restore: (id: string) => Effect.Effect<string | undefined>;
+  readonly restoreTasks: (taskIds: readonly string[]) => Effect.Effect<void>;
 }
 
 const taskListKeptSchema = Schema.Struct({
@@ -360,6 +361,7 @@ export function taskListCollections(
     const agents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
       redraw: agentsRedraw,
       confirmation,
+      adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_AGENTS,
       owns: true,
       ranks: (row) => (row.taskId === null ? Number.NEGATIVE_INFINITY : -row.createdAt),
@@ -443,6 +445,19 @@ export function taskListCollections(
 
       return row?.taskId != null && undrawn.has(row.taskId) ? undefined : row;
     };
+
+    const keptColdDrawn = (taskIds: readonly string[]): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        const tasksDrawn = new Set(taskIds);
+
+        for (const id of tasksDrawn) undrawn.delete(id);
+        plansDrawn([...tasksDrawn]);
+        agentsDrawn(
+          coldAgentKeys.filter((key) => tasksDrawn.has(coldAgents.row(key)?.taskId ?? "")),
+        );
+
+        return redraw();
+      });
 
     const verified = (ids: Iterable<string>): void => {
       for (const id of ids) {
@@ -1023,6 +1038,15 @@ export function taskListCollections(
       cold: (rows, at) => drawnCold(rows, at, 0),
       coldHold,
       coldHeldBy,
+      restoreTasks: (taskIds) =>
+        Effect.andThen(
+          Deferred.await(coldReady),
+          Effect.suspend(() => {
+            const restored = taskIds.filter((id) => undrawn.has(id) && !plans.holds(id));
+
+            return restored.length === 0 ? Effect.void : keptColdDrawn(restored);
+          }),
+        ),
       restore: (id) =>
         Effect.andThen(
           Deferred.await(coldReady),
@@ -1034,11 +1058,8 @@ export function taskListCollections(
             }
 
             if (!undrawn.has(taskId)) return Effect.succeed(taskId);
-            undrawn.delete(taskId);
-            plansDrawn([taskId]);
-            agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
 
-            return Effect.as(redraw(), taskId);
+            return Effect.as(keptColdDrawn([taskId]), taskId);
           }),
         ),
     };

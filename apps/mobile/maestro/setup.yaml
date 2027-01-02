@@ -22,6 +22,18 @@ tags: [account]
 - takeScreenshot: setup-survey
 - tapOn: "Skip"
 - waitForAnimationToEnd
-- assertVisible: "Connect a provider"
-- assertVisible: "Sign in with Claude"
+- assertVisible: "Connect agents"
+- assertVisible: "Claude"
+- assertVisible: "Codex"
+- assertVisible: "Gemini"
+- assertVisible: "Grok Build"
+- assertNotVisible: "Not connected"
 - takeScreenshot: setup-agent
+- tapOn: "Gemini"
+- waitForAnimationToEnd
+- assertVisible: "Add plan or key"
+- takeScreenshot: setup-provider-gemini
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- assertVisible: "Connect agents"

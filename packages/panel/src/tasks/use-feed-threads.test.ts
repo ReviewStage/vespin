@@ -4,13 +4,11 @@ import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolRowsOlder, UNSEQUENCED } from "@repo/host/pool-rows";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -24,6 +22,7 @@ import {
   messageRow as message,
   threadRow as thread,
 } from "../testing/manager-threads.js";
+import { useReaderThreadsPage } from "./reader-threads.js";
 import { type FeedThreads, useFeedThreads } from "./use-feed-threads.js";
 
 type Thread = DrawnThreadRow;
@@ -73,7 +72,6 @@ async function drawn(rows: readonly Thread[], painted = false): Promise<FeedThre
 
   writeAppState({
     ...document,
-    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.MANAGER_THREAD]: {
         [POOL_INDEX.WHOLE]: { [READER]: painted ? { rows, kept: true } : { rows } },
@@ -82,18 +80,14 @@ async function drawn(rows: readonly Thread[], painted = false): Promise<FeedThre
   });
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing)));
   });
   await settleQueries();
 
   return draws;
 }
 
-test("under device messages the threads list draws the device's thread rows with their latest replies, a pending reply lifts its thread's activity while a refused one does not, and older pages stop once the device says it holds the end", async () => {
+test("the threads list draws the device's thread rows with their latest replies, a pending reply lifts its thread's activity while a refused one does not, and older pages stop once the device says it holds the end", async () => {
   const asked: PoolRowsOlder[] = [];
 
   fakeActPort({
@@ -140,7 +134,7 @@ test("under device messages the threads list draws the device's thread rows with
   assert.equal(draws.at(-1)?.older, undefined);
 });
 
-test("under device messages a threads list the device has only painted its first screen of draws those threads, reads as pending, and asks no older page", async () => {
+test("a threads list the device has only painted its first screen of draws those threads, reads as pending, and asks no older page", async () => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
 
   const last = (await drawn([thread("one", replies)], true)).at(-1);
@@ -152,5 +146,44 @@ test("under device messages a threads list the device has only painted its first
       older: last?.older,
     },
     { threads: ["chat-one"], pending: true, older: undefined },
+  );
+});
+
+test("the reader's threads come from the device's rows alone, and only those rows are followed", async () => {
+  const followed = new Set<string>();
+
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: ({ kind }) => {
+      followed.add(kind);
+
+      return heldUntilClosed(() => undefined);
+    },
+  });
+  writeAppState({
+    ...document,
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MANAGER_THREAD]: {
+        [POOL_INDEX.WHOLE]: { [READER]: { rows: [thread("one", replies)] } },
+      },
+    },
+  });
+
+  let roots: readonly string[] | undefined;
+
+  function Drawing(): null {
+    roots = useReaderThreadsPage(READER)?.threads.map((shown) => shown.root.id);
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(withQueryClient(createElement(Drawing)));
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    { roots, followed: [...followed] },
+    { roots: ["chat-one"], followed: [POOL_KIND.MANAGER_THREAD] },
   );
 });

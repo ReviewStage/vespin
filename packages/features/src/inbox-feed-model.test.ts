@@ -9,7 +9,6 @@ import {
   FEED_HANDLING,
   FEED_NEED,
   FEED_NOTHING_LAID,
-  FEED_SETTLE,
   type FeedAgent,
   type FeedManagerThread,
   type FeedNeed,
@@ -298,7 +297,6 @@ test("an open ask the reader set aside stands out of Needs you until they take i
 
 function managerThread(
   asks: readonly FeedTaskThread<undefined, InboxRow>[],
-  doneThrough: number | null = null,
 ): FeedManagerThread<undefined, InboxRow> {
   return {
     kind: FEED_ENTRY.MANAGER_THREAD,
@@ -306,7 +304,7 @@ function managerThread(
     activityAt: 20,
     unread: false,
     due: false,
-    thread: managerThreadView({ doneThrough }),
+    thread: managerThreadView(),
     asks,
     dueAsks: [],
   };
@@ -392,7 +390,7 @@ test("lists a Manager's pinned threads in the order they were pinned, a quiet on
 });
 
 test.each([
-  { said: "an ask", root: undefined, replies: [{ intent: ASK }], lane: "needs you" },
+  { said: "an ask with no open item", root: undefined, replies: [{ intent: ASK }], lane: "new" },
   {
     said: "an answer",
     root: undefined,
@@ -410,13 +408,13 @@ test.each([
     said: "a result that mentions the reader",
     root: undefined,
     replies: [{ intent: RESULT, text: `${MENTION} it shipped.` }],
-    lane: "new",
+    lane: "needs you",
   },
   {
-    said: "a result, then an ask",
+    said: "a result, then an ask with no open item",
     root: undefined,
     replies: [{ intent: RESULT }, { intent: ASK }],
-    lane: "needs you",
+    lane: "new",
   },
   { said: "a quiet note", root: undefined, replies: [{ intent: QUIET }], lane: "earlier" },
   {
@@ -470,7 +468,7 @@ test("a quiet reply the reader has not seen adds nothing to the count of new rep
   });
 });
 
-test("a Manager thread's unread ask stands in Needs you while open, and once it is answered, resolved, or its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
+test("a Manager thread's unread ask stands in Needs you while open on the reader, never while it waits on someone else, and once it is answered, resolved, or its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
   const asking = intentThread(undefined, [{ intent: ASK }]);
   const [reply] = asking.replies;
 
@@ -479,8 +477,19 @@ test("a Manager thread's unread ask stands in Needs you while open, and once it 
   const thread = { ...asking, unread: false, replies: [{ ...reply, id: key }] };
   const { item } = taskThread([ASK_MESSAGE]);
 
-  const laneWith = (settled: Pick<InboxItem, "status" | "closedBy" | "closedReason">) => {
-    const asked = { ...item, ...settled, key, agentId: thread.agentId, unread: false };
+  const reader = { userId: READER, name: "Reader" };
+
+  const laneWith = (
+    standing: Pick<InboxItem, "status" | "closedBy" | "closedReason" | "waitsOn">,
+  ) => {
+    const asked = {
+      ...item,
+      waitsOn: reader,
+      ...standing,
+      key,
+      agentId: thread.agentId,
+      unread: false,
+    };
 
     const entries = inboxFeedEntries({
       groups: [{ holder: undefined, items: [asked] }],
@@ -498,10 +507,11 @@ test("a Manager thread's unread ask stands in Needs you while open, and once it 
   };
 
   expect(laneWith({ status: INBOX_STATUS.OPEN })).toBe("needs you");
-  expect(laneWith({ status: INBOX_STATUS.ANSWERED })).toBe("earlier");
   expect(
-    laneWith({ status: INBOX_STATUS.CLOSED, closedBy: { userId: READER, name: "Reader" } }),
+    laneWith({ status: INBOX_STATUS.OPEN, waitsOn: { userId: "someone-else", name: "Else" } }),
   ).toBe("earlier");
+  expect(laneWith({ status: INBOX_STATUS.ANSWERED })).toBe("earlier");
+  expect(laneWith({ status: INBOX_STATUS.CLOSED, closedBy: reader })).toBe("earlier");
   expect(
     laneWith({ status: INBOX_STATUS.CLOSED, closedReason: "Replaced by the updated ask." }),
   ).toBe("earlier");
@@ -543,19 +553,33 @@ test("a Manager's card whose asks were answered and resolved reads as answered, 
   );
 });
 
-test("a Manager's card with no ask reads as done while no message is newer than the reader's mark", () => {
-  assert.deepEqual(feedEntryHandling(managerThread([]), READER, 100), {
-    handling: FEED_HANDLING.OPEN,
-    asked: false,
-  });
-  assert.deepEqual(feedEntryHandling(managerThread([], 20), READER, 100), {
-    handling: FEED_HANDLING.HANDLED,
-    settled: "Done",
-  });
-  assert.deepEqual(feedEntryHandling(managerThread([], 10), READER, 100), {
-    handling: FEED_HANDLING.OPEN,
-    asked: false,
-  });
+test("a Manager thread's due reminder stays once the reader opens the thread, which reads as read", () => {
+  const thread = intentThread(undefined, [{ intent: RESULT }]);
+
+  const entryAt = (now: number) =>
+    inboxFeedEntries({
+      groups: [],
+      threads: [{ ...thread, unread: false, readThrough: 60, remindAt: 50 }],
+      agents: [],
+      readerId: READER,
+      now,
+    })[0];
+
+  expect(entryAt(49)).toMatchObject({ unread: false, due: false, remindAt: 50 });
+  expect(entryAt(49)?.need).toBe(undefined);
+  expect(entryAt(100)).toMatchObject({ unread: false, due: true, need: FEED_NEED.REMINDER });
+});
+
+test("a held mention the service has not counted reads as unread only after the reader's own last reply", () => {
+  const thread = intentThread(undefined, [{ text: `${MENTION} look.` }, {}]);
+  const [mention, reply] = thread.replies;
+
+  if (mention === undefined || reply === undefined) throw new Error("The thread holds no reply.");
+  const own = { ...reply, authorUserId: READER };
+
+  expect(laneOf(thread)).toBe("needs you");
+  expect(laneOf({ ...thread, replies: [mention, own] })).toBe("earlier");
+  expect(laneOf({ ...thread, replies: [own, { ...mention, createdAt: 9 }] })).toBe("needs you");
 });
 
 test("a Manager's card is titled by its latest open ask, else its latest ask, else its first message's first line", () => {
@@ -608,7 +632,7 @@ test.each([
   );
 });
 
-test("a card's ring marks a no-ask thread done, resolves an ask, and offers nothing once settled", () => {
+test("a card's ring marks a no-ask task thread done, resolves an ask, and offers nothing on a Manager thread with no ask or once settled", () => {
   const unasked = taskThread([message("1", 10, false)]);
   const asked = taskThread([ASK_MESSAGE, message("1", 10, false)]);
   const settled = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });
@@ -616,26 +640,15 @@ test("a card's ring marks a no-ask thread done, resolves an ask, and offers noth
   const press = (entry: Parameters<typeof feedEntryMark>[0]) => {
     const mark = feedEntryMark(entry, READER, 100);
 
-    return [
-      mark?.label,
-      mark?.settle?.kind,
-      mark?.settle?.kind === FEED_SETTLE.RESOLVE ? mark.settle.words : undefined,
-    ];
+    return [mark?.label, mark?.settle?.items.length, mark?.settle?.words];
   };
 
   assert.deepEqual(
+    [press(managerThread([])), press(unasked), press(asked), press(settled)],
     [
-      press(managerThread([])),
-      press(unasked),
-      press(asked),
-      press(managerThread([], 20)),
-      press(settled),
-    ],
-    [
-      ["Mark done", FEED_SETTLE.MARK_DONE, undefined],
-      ["Mark done", FEED_SETTLE.RESOLVE, "Marked done"],
-      ["Resolve", FEED_SETTLE.RESOLVE, undefined],
-      ["Done", undefined, undefined],
+      [undefined, undefined, undefined],
+      ["Mark done", 1, "Marked done"],
+      ["Resolve", 1, undefined],
       ["Done", undefined, undefined],
     ],
   );

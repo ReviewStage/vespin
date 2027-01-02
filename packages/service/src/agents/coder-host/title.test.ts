@@ -119,6 +119,7 @@ function fakeSessionsFor() {
 interface CapturedCall {
   readonly system: string;
   readonly prompt: string;
+  readonly providerOptions: unknown;
 }
 
 function scriptedTitleModel(reply: string | Error) {
@@ -138,7 +139,7 @@ function scriptedTitleModel(reply: string | Error) {
         )
         .join("\n");
 
-      calls.push({ system, prompt });
+      calls.push({ system, prompt, providerOptions: options.providerOptions });
 
       if (reply instanceof Error) throw reply;
 
@@ -242,6 +243,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         expect(sent.prompt).toContain("Trigger payload:");
         expect(sent.prompt).toContain("Automation instructions:");
         expect(sent.system).toContain("Trigger payload");
+        expect(sent.providerOptions).toEqual({ openai: { reasoningEffort: "none" } });
 
         const titledAgent = Option.getOrThrow(yield* readAgent(owner, agentId));
         const titledTask = Option.getOrThrow(yield* readTaskHeader(yield* memberDb(owner), taskId));

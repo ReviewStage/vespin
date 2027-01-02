@@ -6,6 +6,14 @@ public final class DiffViewModule: Module {
   public func definition() -> ModuleDefinition {
     Name("DiffView")
 
+    AsyncFunction("colorRuns") { (code: String, language: String) -> [[Int]] in
+      guard let language = DiffLanguage(rawValue: language) else { return [] }
+
+      return DiffView.highlighter.runs(for: code, in: language).map { run in
+        [run.start, run.length, Int(run.style.rawValue)]
+      }
+    }.runOnQueue(DiffView.coloring)
+
     View(DiffView.self) {
       Events("onThreadPress", "onLineComment")
 
@@ -568,8 +576,8 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
 
   private let layout = DiffLayout()
   private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: layout)
-  private static let highlighter = DiffHighlighter(queryText: DiffView.queryText)
-  private static let coloring = DispatchQueue(label: "dev.vespin.ios.diff-coloring", qos: .userInitiated)
+  fileprivate static let highlighter = DiffHighlighter(queryText: DiffView.queryText)
+  fileprivate static let coloring = DispatchQueue(label: "dev.vespin.ios.diff-coloring", qos: .userInitiated)
 
   private static func queryText(_ name: String) -> String? {
     let bundle = Bundle(for: DiffView.self)

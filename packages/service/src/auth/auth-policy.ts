@@ -4,6 +4,7 @@ import { DESKTOP_SESSION_CLIENT_ID } from "@repo/features/desktop-session-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { EXCESS_KEYS } from "@repo/wire";
 import type { AdminOptions } from "better-auth/plugins";
+import type { GithubOptions } from "better-auth/social-providers";
 import { Option, Schema } from "effect";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { MEMBER_MCP_SCOPE } from "../member-mcp/resource.js";
@@ -45,17 +46,18 @@ export function memberMcpClientDiscovery(
   return { fetchClientMetadataResource, metadataProfile: MCP_METADATA_PROFILE };
 }
 
-export const AUTH_RATE_LIMIT = { enabled: true, storage: "database" } as const;
-
 export const CLIENT_ADDRESS_HEADERS = ["x-real-ip", "x-forwarded-for"] as const;
 
 export const GITHUB_SIGN_IN = {
   disableDefaultScope: true,
-} as const;
+  mapProfileToUser: ({ login }) => ({ login }),
+  getAccountFields: (_tokens, userInfo) => ("login" in userInfo ? { login: userInfo.login } : null),
+} as const satisfies Partial<GithubOptions>;
 
 export const ACCOUNT_TOKEN_STORAGE = {
   encryptOAuthTokens: true,
   updateAccountOnSignIn: true,
+  additionalFields: { login: { type: "string", required: false } },
   accountLinking: { enabled: true, allowDifferentEmails: true },
 } as const;
 
@@ -84,6 +86,8 @@ export const DISABLED_AUTH_PATHS = [
   "/organization/set-active",
   "/organization/add-member",
   "/organization/remove-member",
+  "/organization/list-members",
+  "/organization/get-active-member",
   "/organization/update-member-role",
   "/organization/leave",
   "/organization/invite-member",
@@ -132,9 +136,24 @@ export const ADMIN_OPTIONS = {
 
 export const DESKTOP_SESSION = { clientID: DESKTOP_SESSION_CLIENT_ID } as const;
 
+const SERVER_ONLY_JSON = { type: "json", required: false, input: false, returned: false } as const;
+
+export const USER_FIELDS = { preferences: SERVER_ONLY_JSON } as const;
+
 export const ORGANIZATION_OPTIONS = {
   allowUserToCreateOrganization: false,
   requireEmailVerificationOnInvitation: true,
+  schema: {
+    member: { additionalFields: { preferences: SERVER_ONLY_JSON } },
+    organization: {
+      additionalFields: {
+        settings: SERVER_ONLY_JSON,
+        personalUserId: { type: "string", required: false, input: false, returned: false },
+        lastTaskNumber: { type: "number", required: false, input: false, returned: false },
+        githubApprovalRequest: { type: "json", required: false, input: false, returned: false },
+      },
+    },
+  },
 } as const;
 
 export interface OrganizationDeletionApi {
@@ -167,7 +186,8 @@ export interface OrganizationDeletionApi {
 export interface AccountDeletionSteps<Pending> {
   readonly before: (userId: string) => Promise<Pending>;
   readonly claim: (userId: string, organizationId: string) => Promise<void>;
-  readonly handOnManagers: (userId: string, organizationId: string) => Promise<void>;
+  readonly leaveShared: (userId: string, organizationId: string) => Promise<void>;
+  readonly leaveAgents: (userId: string) => Promise<void>;
   readonly after: (userId: string, pending: Pending) => Promise<void>;
 }
 
@@ -248,9 +268,11 @@ export function accountDeletion<Pending>(
         if (total === 1) await deleteAlone(leaving, steps);
         else {
           await handOver(leaving);
-          await steps.handOnManagers(user.id, organizationId);
+          await steps.leaveShared(user.id, organizationId);
         }
       }
+
+      await steps.leaveAgents(user.id);
     },
     afterDelete: async (user: { id: string }, request?: Request) => {
       const read = request === undefined ? undefined : pending.get(request);
@@ -261,7 +283,7 @@ export function accountDeletion<Pending>(
 }
 
 export interface WorkspaceDeletionSteps<Pending> {
-  readonly before: (organizationId: string) => Promise<Pending>;
+  readonly before: (organizationId: string, userId: string) => Promise<Pending>;
   readonly after: (pending: Pending) => Promise<void>;
 }
 
@@ -269,8 +291,14 @@ export function workspaceDeletion<Pending>(steps: WorkspaceDeletionSteps<Pending
   const pending = new Map<string, Pending>();
 
   return {
-    beforeDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
-      pending.set(organization.id, await steps.before(organization.id));
+    beforeDeleteOrganization: async ({
+      organization,
+      user,
+    }: {
+      organization: { id: string };
+      user: { id: string };
+    }) => {
+      pending.set(organization.id, await steps.before(organization.id, user.id));
     },
     afterDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
       const read = pending.get(organization.id);

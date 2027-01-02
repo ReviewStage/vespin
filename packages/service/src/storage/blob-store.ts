@@ -11,6 +11,7 @@ import {
 } from "@vercel/blob";
 import { Clock, Config, Context, Data, Effect, Layer, Option, Redacted } from "effect";
 import { present, presentSecret } from "../environment.js";
+import { BLOB_OP, type BlobOp, blobMeasured } from "./blob-metrics.js";
 
 const BLOB_STORE_ENVIRONMENT = {
   STORE_ID: "BLOB_STORE_ID",
@@ -148,10 +149,32 @@ export function assertPresignLifetime(validForSeconds: number): void {
   }
 }
 
+const MEASURED_OP: Partial<Record<BlobStoreOperation, BlobOp>> = {
+  [BLOB_STORE_OPERATION.PUT]: BLOB_OP.PUT,
+  [BLOB_STORE_OPERATION.GET]: BLOB_OP.GET,
+  [BLOB_STORE_OPERATION.DELETE]: BLOB_OP.DEL,
+};
+
+const observed = <A>(
+  operation: BlobStoreOperation,
+  request: Effect.Effect<A, BlobStoreFailure>,
+  bytesOf?: (answer: A) => number | undefined,
+): Effect.Effect<A, BlobStoreFailure> => {
+  const op = MEASURED_OP[operation];
+  const span = `BlobStore.${operation}`;
+
+  return op === undefined
+    ? Effect.withSpan(request, span)
+    : blobMeasured(op, span, request, bytesOf);
+};
+
 function unconfiguredStore(): BlobStoreValues {
   const refuse = (operation: BlobStoreOperation, pathnames: ReadonlyArray<string>) =>
-    Effect.fail(
-      new BlobStoreFailure({ operation, reason: BLOB_STORE_FAILURE.UNCONFIGURED, pathnames }),
+    observed(
+      operation,
+      Effect.fail(
+        new BlobStoreFailure({ operation, reason: BLOB_STORE_FAILURE.UNCONFIGURED, pathnames }),
+      ),
     );
 
   return {
@@ -167,17 +190,27 @@ function unconfiguredStore(): BlobStoreValues {
   };
 }
 
+const sizeOfFound =
+  <A>(sizeOf: (found: A) => number) =>
+  (answer: Option.Option<A>): number | undefined =>
+    Option.getOrUndefined(Option.map(answer, sizeOf));
+
 function vercelBlobStore(storeId: string): BlobStoreValues {
   const call = <A>(
     operation: BlobStoreOperation,
     pathnames: ReadonlyArray<string>,
     run: (signal: AbortSignal) => Promise<A>,
+    bytesOf?: (answer: A) => number | undefined,
   ) =>
-    Effect.tryPromise({
-      try: run,
-      catch: (cause) =>
-        new BlobStoreFailure({ operation, reason: BLOB_STORE_FAILURE.REQUEST, pathnames, cause }),
-    }).pipe(Effect.withSpan(`BlobStore.${operation}`, { attributes: { pathnames } }));
+    observed(
+      operation,
+      Effect.tryPromise({
+        try: run,
+        catch: (cause) =>
+          new BlobStoreFailure({ operation, reason: BLOB_STORE_FAILURE.REQUEST, pathnames, cause }),
+      }),
+      bytesOf,
+    );
 
   const validUntil = (validForSeconds: number) =>
     Effect.map(Clock.currentTimeMillis, (now) => {
@@ -188,14 +221,18 @@ function vercelBlobStore(storeId: string): BlobStoreValues {
 
   return {
     put: (pathname, bytes, contentType) =>
-      call(BLOB_STORE_OPERATION.PUT, [pathname], (abortSignal) =>
-        put(pathname, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), {
-          access: ACCESS,
-          contentType,
-          allowOverwrite: true,
-          storeId,
-          abortSignal,
-        }),
+      call(
+        BLOB_STORE_OPERATION.PUT,
+        [pathname],
+        (abortSignal) =>
+          put(pathname, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), {
+            access: ACCESS,
+            contentType,
+            allowOverwrite: true,
+            storeId,
+            abortSignal,
+          }),
+        () => bytes.byteLength,
       ).pipe(Effect.asVoid),
 
     putStream: (pathname, stream, contentType) =>
@@ -227,26 +264,36 @@ function vercelBlobStore(storeId: string): BlobStoreValues {
       }),
 
     get: (pathname) =>
-      call(BLOB_STORE_OPERATION.GET, [pathname], async (abortSignal) => {
-        const found = await get(pathname, { access: ACCESS, storeId, abortSignal });
+      call(
+        BLOB_STORE_OPERATION.GET,
+        [pathname],
+        async (abortSignal) => {
+          const found = await get(pathname, { access: ACCESS, storeId, abortSignal });
 
-        if (found === null || found.statusCode !== 200) return Option.none();
+          if (found === null || found.statusCode !== 200) return Option.none();
 
-        return Option.some(new Uint8Array(await new Response(found.stream).arrayBuffer()));
-      }),
+          return Option.some(new Uint8Array(await new Response(found.stream).arrayBuffer()));
+        },
+        sizeOfFound((bytes: Uint8Array) => bytes.byteLength),
+      ),
 
     stream: (pathname) =>
-      call(BLOB_STORE_OPERATION.GET, [pathname], async (abortSignal) => {
-        const found = await get(pathname, { access: ACCESS, storeId, abortSignal });
+      call(
+        BLOB_STORE_OPERATION.GET,
+        [pathname],
+        async (abortSignal) => {
+          const found = await get(pathname, { access: ACCESS, storeId, abortSignal });
 
-        if (found === null || found.statusCode !== 200) return Option.none();
+          if (found === null || found.statusCode !== 200) return Option.none();
 
-        return Option.some({
-          stream: found.stream,
-          size: found.blob.size,
-          contentType: found.blob.contentType,
-        });
-      }),
+          return Option.some({
+            stream: found.stream,
+            size: found.blob.size,
+            contentType: found.blob.contentType,
+          });
+        },
+        sizeOfFound((object: BlobObjectStream) => object.size),
+      ),
 
     presignGet: (pathname, options) =>
       Effect.flatMap(validUntil(options.validForSeconds), (until) =>
@@ -365,12 +412,16 @@ function unconfiguredPublicStore(): PublicBlobStoreValues {
   return {
     configured: false,
     put: (pathname) =>
-      Effect.fail(
-        new BlobStoreFailure({
-          operation: BLOB_STORE_OPERATION.PUT,
-          reason: BLOB_STORE_FAILURE.UNCONFIGURED,
-          pathnames: [pathname],
-        }),
+      blobMeasured(
+        BLOB_OP.PUT,
+        "PublicBlobStore.put",
+        Effect.fail(
+          new BlobStoreFailure({
+            operation: BLOB_STORE_OPERATION.PUT,
+            reason: BLOB_STORE_FAILURE.UNCONFIGURED,
+            pathnames: [pathname],
+          }),
+        ),
       ),
   };
 }
@@ -379,28 +430,30 @@ function vercelPublicBlobStore(token: Redacted.Redacted): PublicBlobStoreValues 
   return {
     configured: true,
     put: (pathname, bytes, contentType) =>
-      Effect.tryPromise({
-        try: (abortSignal) =>
-          put(pathname, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), {
-            access: PUBLIC_ACCESS,
-            token: Redacted.value(token),
-            contentType,
-            addRandomSuffix: false,
-            allowOverwrite: true,
-            cacheControlMaxAge: PUBLIC_CACHE_MAX_AGE_SECONDS,
-            abortSignal,
-          }),
-        catch: (cause) =>
-          new BlobStoreFailure({
-            operation: BLOB_STORE_OPERATION.PUT,
-            reason: BLOB_STORE_FAILURE.REQUEST,
-            pathnames: [pathname],
-            cause,
-          }),
-      }).pipe(
-        Effect.map((result) => result.url),
-        Effect.withSpan("PublicBlobStore.put", { attributes: { pathnames: [pathname] } }),
-      ),
+      blobMeasured(
+        BLOB_OP.PUT,
+        "PublicBlobStore.put",
+        Effect.tryPromise({
+          try: (abortSignal) =>
+            put(pathname, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), {
+              access: PUBLIC_ACCESS,
+              token: Redacted.value(token),
+              contentType,
+              addRandomSuffix: false,
+              allowOverwrite: true,
+              cacheControlMaxAge: PUBLIC_CACHE_MAX_AGE_SECONDS,
+              abortSignal,
+            }),
+          catch: (cause) =>
+            new BlobStoreFailure({
+              operation: BLOB_STORE_OPERATION.PUT,
+              reason: BLOB_STORE_FAILURE.REQUEST,
+              pathnames: [pathname],
+              cause,
+            }),
+        }),
+        () => bytes.byteLength,
+      ).pipe(Effect.map((result) => result.url)),
   };
 }
 

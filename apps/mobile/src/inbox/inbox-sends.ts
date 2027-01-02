@@ -9,14 +9,13 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppRefusedMessageSend,
   type AppStateSnapshot,
-  QUEUED_MESSAGE_SEND_KIND,
+  MESSAGE_SEND_KIND,
 } from "@repo/host/app-state";
-import { selectQueuedMessageSends, selectRefusedMessageSends } from "@repo/host/app-state-reads";
+import { selectRefusedMessageSends } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { BUZZ } from "@repo/ui-native";
-import type { QueryClient } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
 import type { Write } from "../use-write.js";
+import { refusedWords } from "./refused-words.js";
 import {
   dropUndelivered,
   keepUndelivered,
@@ -24,23 +23,16 @@ import {
   undeliveredOnItem,
 } from "./undelivered.js";
 
-export function refusedWords(failure: AgentCallFailure): string {
-  if (failure === AGENT_CALL_FAILURE.NOT_FOUND) return "This agent no longer exists.";
-
-  if (failure === AGENT_CALL_FAILURE.UNANSWERED) return "No answer came back. Try again.";
-
-  return "The message could not be sent. Try again.";
-}
-
 type RefusedInboxSend = Extract<
   AppRefusedMessageSend,
-  { readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE }
+  { readonly kind: typeof MESSAGE_SEND_KIND.INBOX_MESSAGE }
 >;
 
 export function undeliveredOfRefused(send: RefusedInboxSend): UndeliveredReply {
   return {
     key: send.key,
     taskId: send.taskId,
+    ...(send.workspaceId === undefined ? undefined : { workspaceId: send.workspaceId }),
     itemId: send.itemId,
     text: send.text,
     attachments: send.attachments ?? [],
@@ -65,7 +57,7 @@ export function retryLineOf(
   if (kept !== undefined || state === undefined) return kept;
 
   for (const send of selectRefusedMessageSends(state)) {
-    if (send.kind === QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE && send.key === key)
+    if (send.kind === MESSAGE_SEND_KIND.INBOX_MESSAGE && send.key === key)
       return undeliveredOfRefused(send);
   }
 
@@ -95,22 +87,11 @@ function dropAnswersTo(itemId: string, askId: string | undefined): void {
 }
 
 export function sendInboxReply(
-  {
-    acts,
-    write,
-    readerId,
-    queryClient,
-  }: InboxSendWith & { readonly queryClient: Pick<QueryClient, "getQueryData"> },
+  { acts, write, readerId }: InboxSendWith,
   line: SentLine,
   on: { readonly refused?: Refused; readonly done?: () => void } = {},
 ): Promise<boolean> {
   const { key, itemId, text, attachments, answers, revision } = line;
-
-  const isQueued = () => {
-    const state = queryClient.getQueryData(appStateQuery.queryKey);
-
-    return state !== undefined && selectQueuedMessageSends(state).some((each) => each.key === key);
-  };
 
   return write(
     () =>
@@ -129,12 +110,6 @@ export function sendInboxReply(
         const refused = answer !== undefined && "failure" in answer ? answer : undefined;
         const heard = wasHeard(kind, refused?.failure);
         on.refused?.(words, heard);
-
-        if (!heard && isQueued()) {
-          dropUndelivered(key);
-
-          return;
-        }
 
         if (readerId === undefined) return;
         keepUndelivered(readerId, {
@@ -209,6 +184,7 @@ export async function sendInboxStart(
         if (readerId === undefined) return;
         keepUndelivered(readerId, {
           ...line,
+          workspaceId: line.workspaceId ?? workspaceId,
           why: heard ? words : UNHEARD_UNDELIVERED,
           startsThread: true,
         });

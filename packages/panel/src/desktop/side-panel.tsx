@@ -34,7 +34,8 @@ import {
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
 import { loadingWords } from "@repo/features/words";
-import { HELD_STANDING } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pagesQuery, pullRequestPublishedQuery, useRead, useReads } from "@repo/host/react";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
@@ -43,6 +44,7 @@ import {
   ExpandIcon,
   Fill,
   IconButton,
+  KeptPaneWithin,
   LIST_DENSITY,
   List,
   ListRow,
@@ -101,8 +103,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { runHolding } from "@repo/ui/virtual-rows";
-import { useQueries } from "@tanstack/react-query";
-import { createStore, useSelector } from "@tanstack/react-store";
+import { createStore, useCreateStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
   Activity,
@@ -113,6 +114,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -124,10 +126,9 @@ import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useLinkItems } from "../copy-link-item.js";
-import { FindScope } from "../find-in-tab.js";
+import { type FindHeld, FindScope, NO_FIND } from "../find-in-tab.js";
 import { drawnVisibly, focusSeek } from "../focus-seek.js";
 import { panelTabPlace } from "../links-at-hand.js";
-import { pagesQuery, repositoryPullRequestPublishedQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import { LINK_ROUTED_PLACE } from "../places/link-places.js";
@@ -150,11 +151,7 @@ import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useAgentsElsewhere } from "../tasks/agents-elsewhere.js";
 import { ofPullRequest } from "../tasks/by-pull-request.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
-import {
-  CloudBrowserDraftPane,
-  type CloudBrowserOwner,
-  CloudBrowserPane,
-} from "../tasks/cloud-browser-pane.js";
+import type { CloudBrowserOwner } from "../tasks/cloud-browser-pane.js";
 import {
   type CloudBrowserDraft,
   type CloudDesktop,
@@ -172,8 +169,14 @@ import { FileView, SkillFileView, type TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
 import { OpenPullRequestProvider } from "../tasks/open-pull-request.js";
 import { PageAskDock } from "../tasks/page-ask-dock.js";
-import { PagePane } from "../tasks/page-pane.js";
+import type { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
+import {
+  type PhonePullRequestHead,
+  phonePullRequestHead,
+  pushedBack,
+  pushedPullRequest,
+} from "../tasks/pushed-pull-request.js";
 import { type RunTabLook, useRunTabLooks } from "../tasks/run-action-shells.js";
 import { DRAWN_KINDS, drawsSubagent } from "../tasks/side-panel-tab-kinds.js";
 import { stripTabTakesFind, stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
@@ -229,12 +232,17 @@ import { type ShellTab, useOpenLocalTab } from "../tasks/use-terminal-session.js
 import { useWindowAccount } from "../tasks/window-account.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useFileTreeWidth } from "./folded-groups.js";
-import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
+import { type KeptTab, keptTabsAfter } from "./kept-tabs.js";
 import { AgentMenuTab } from "./main-tabs.js";
 import {
   AGENT_SUBAGENT_TAB,
   agentTabLoaded,
+  CLOUD_BROWSER_DRAFT_PANE,
+  CLOUD_BROWSER_PANE,
+  cloudBrowserLoaded,
+  PAGE_PANE,
   PULL_REQUEST_TAB,
+  pagePaneLoaded,
   pullRequestTabLoaded,
 } from "./pages-on-demand.js";
 import { PanelHeadRoomContext } from "./panel-head-room.js";
@@ -261,7 +269,10 @@ import {
 import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
+import { TaskHeadPath } from "./task-pane-switcher.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
+
+const PULL_REQUEST_TAB_SURFACES = [SURFACE_KIND.PULL_REQUEST, SURFACE_KIND.CHANGES] as const;
 
 const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
 
@@ -318,7 +329,7 @@ interface AgentPanelHost {
   readonly agentId: string;
   readonly repository: string | null;
   readonly phone: PanelPhoneBack | undefined;
-  readonly thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  readonly thread: ((tab: ThreadStripTab, shown: boolean) => React.ReactNode) | undefined;
 }
 
 interface InboxPanelHost {
@@ -649,20 +660,15 @@ function usePullRequestNames(
         ),
   );
 
-  const read = useQueries({
-    queries: unnamed.map((key) => repositoryPullRequestPublishedQuery(key)),
-    combine: (reads) =>
-      reads.flatMap((each, at) => {
-        const key = unnamed[at];
-        const answer = each.data;
+  const helds = useReads(unnamed.map((key) => pullRequestPublishedQuery(key)));
 
-        return key === undefined ||
-          answer === undefined ||
-          "failure" in answer ||
-          answer.pullRequest === null
-          ? []
-          : [{ address: key, pullRequest: answer.pullRequest }];
-      }),
+  const read = unnamed.flatMap((address, at) => {
+    const held = helds[at];
+    const answer = held === undefined ? undefined : heldValue(held);
+
+    return answer === undefined || "failure" in answer || answer.pullRequest === null
+      ? []
+      : [{ address, pullRequest: answer.pullRequest }];
   });
 
   return (address) =>
@@ -1901,8 +1907,8 @@ function TaskPagePane({
   doors,
   agents,
   ...pane
-}: Omit<Parameters<typeof PagePane>[0], "comments" | "dock"> & {
-  doors: NonNullable<Parameters<typeof PagePane>[0]["comments"]>["doors"];
+}: Omit<ComponentProps<typeof PagePane>, "comments" | "dock"> & {
+  doors: NonNullable<ComponentProps<typeof PagePane>["comments"]>["doors"];
   agents: AgentsControl;
 }): React.JSX.Element {
   const taskId = "taskId" in pane.place ? pane.place.taskId : undefined;
@@ -1920,31 +1926,48 @@ function TaskPagePane({
 
   return (
     <PagePlaceMentions place={pane.place}>
-      <PagePane
-        {...pane}
-        comments={control === undefined ? undefined : { control, doors }}
-        dock={<PageAskDock pageId={pageId} agents={agents} />}
-      />
+      <LazyBoundary
+        fallback={<SpinnerRegion delay label={loadingWords("the page")} />}
+        loaded={pagePaneLoaded}
+        landedFailure={LANDED_FAILURE.PASSED_UP}
+      >
+        <PAGE_PANE
+          {...pane}
+          comments={control === undefined ? undefined : { control, doors }}
+          dock={<PageAskDock pageId={pageId} agents={agents} />}
+        />
+      </LazyBoundary>
     </PagePlaceMentions>
   );
+}
+
+function useKeptTabs<Tab extends SidePanelTab>(
+  tab: SidePanelTab | undefined,
+  open: readonly Tab[],
+): readonly Tab[] {
+  const [kept, setKept] = useState<readonly KeptTab<Tab>[]>([]);
+
+  const next = keptTabsAfter(
+    kept,
+    open,
+    open.find((each) => sameTab(each, tab)),
+  );
+
+  if (next !== kept) setKept(next);
+
+  return next.map((each) => each.tab);
 }
 
 function useKeptPages(
   tab: SidePanelTab | undefined,
   pages: readonly DrawnPage[],
 ): readonly DrawnPage[] {
-  const [kept, setKept] = useState<readonly KeptPage[]>([]);
-  const shown = pages.find((each) => sameTab(each.tab, tab))?.tab;
-
-  const next = keptPagesAfter(
-    kept,
+  const kept = useKeptTabs(
+    tab,
     pages.map((each) => each.tab),
-    shown,
   );
 
-  if (next !== kept) setKept(next);
-
-  return next.flatMap((each) => pages.filter((page) => sameTab(page.tab, each.tab)));
+  return kept.flatMap((each) => pages.filter((page) => sameTab(page.tab, each)));
 }
 
 function KeptPageTabs({
@@ -1995,6 +2018,85 @@ function KeptPageTabs({
   );
 }
 
+type WarmTab = ChangesStripTab | TranscriptStripTab | ThreadStripTab | InboxThreadStripTab;
+
+function isWarmTab(tab: SidePanelTab): tab is WarmTab {
+  return (
+    isThreadTab(tab) ||
+    (!Predicate.isString(tab) &&
+      (tab.kind === STRIP_TAB_KIND.CHANGES || tab.kind === STRIP_TAB_KIND.TRANSCRIPT))
+  );
+}
+
+const WarmTabPane = memo(
+  function WarmTabPane({
+    tab,
+    taskId,
+    shown,
+    findActive,
+    children,
+  }: {
+    tab: WarmTab;
+    taskId: string | undefined;
+    shown: boolean;
+    findActive: boolean;
+    children: React.ReactNode;
+  }): React.JSX.Element {
+    const settled = useDeferredValue(children);
+    const find = useCreateStore<FindHeld>(NO_FIND);
+    useEffect(() => {
+      if (!shown) find.setState((was) => ({ ...was, bar: undefined }));
+    }, [find, shown]);
+
+    return (
+      <KeptPaneWithin shown={shown}>
+        <FindScope active={shown && findActive} subject={{ task: taskId, tab }} held={find}>
+          {shown ? children : settled}
+        </FindScope>
+      </KeptPaneWithin>
+    );
+  },
+  (was, now) => !was.shown && !now.shown,
+);
+
+function WarmTabs({
+  tab,
+  open,
+  taskId,
+  findActive,
+  draw,
+}: {
+  tab: SidePanelTab;
+  open: readonly SidePanelTab[];
+  taskId: string | undefined;
+  findActive: boolean;
+  draw: (tab: SidePanelTab, shown: boolean) => React.ReactNode;
+}): React.JSX.Element {
+  const warm = open.filter(isWarmTab);
+  const listed = !isWarmTab(tab) || warm.some((each) => sameTab(each, tab));
+  const kept = useKeptTabs(tab, listed ? warm : [...warm, tab]);
+
+  return (
+    <>
+      {kept.map((each) => {
+        const shown = sameTab(each, tab);
+
+        return (
+          <WarmTabPane
+            key={tabKey(each)}
+            tab={each}
+            taskId={taskId}
+            shown={shown}
+            findActive={findActive}
+          >
+            {draw(each, shown)}
+          </WarmTabPane>
+        );
+      })}
+    </>
+  );
+}
+
 function UnlistedPageTab({
   tab,
   place,
@@ -2004,7 +2106,7 @@ function UnlistedPageTab({
   place: PagePlace;
   onFailed: () => void;
 }): React.JSX.Element {
-  const read = useHeld(pagesQuery(place));
+  const read = useRead(pagesQuery(place));
 
   const failed = read.standing === HELD_STANDING.NEVER_FAILED;
 
@@ -2084,9 +2186,9 @@ function TabContent({
     readonly onOpened: (place: BrowserTabsPlace, draftId: string, tab: AgentBrowserTab) => void;
     readonly onDiscard: (place: BrowserTabsPlace, draftId: string) => void;
   };
-  transcript: ((agentId: string) => React.ReactNode) | undefined;
-  thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
-  inboxThread: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
+  transcript: ((agentId: string, shown: boolean) => React.ReactNode) | undefined;
+  thread: AgentPanelHost["thread"];
+  inboxThread: ((tab: InboxThreadStripTab, shown: boolean) => React.ReactNode) | undefined;
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element | null {
   const directory = useMemberDirectory();
@@ -2095,11 +2197,11 @@ function TabContent({
 
   switch (tab.kind) {
     case STRIP_TAB_KIND.TRANSCRIPT:
-      return <>{transcript?.(tab.transcript)}</>;
+      return <>{transcript?.(tab.transcript, shown)}</>;
     case STRIP_TAB_KIND.THREAD:
-      return <>{thread?.(tab)}</>;
+      return <>{thread?.(tab, shown)}</>;
     case STRIP_TAB_KIND.INBOX_THREAD:
-      return <>{inboxThread?.(tab)}</>;
+      return <>{inboxThread?.(tab, shown)}</>;
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
@@ -2121,27 +2223,39 @@ function TabContent({
 
       if ("draft" in drawn) {
         return (
-          <CloudBrowserDraftPane
+          <LazyBoundary
             key={drawn.id}
-            place={drawn.place}
-            draft={drawn.draft}
-            owner={drawn.owner}
-            onOpened={(opened) => cloudDrafts.onOpened(drawn.place, drawn.id, opened)}
-            onDiscard={() => cloudDrafts.onDiscard(drawn.place, drawn.id)}
-          />
+            fallback={<SpinnerRegion delay label={loadingWords("the browser")} />}
+            loaded={cloudBrowserLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <CLOUD_BROWSER_DRAFT_PANE
+              place={drawn.place}
+              draft={drawn.draft}
+              owner={drawn.owner}
+              onOpened={(opened) => cloudDrafts.onOpened(drawn.place, drawn.id, opened)}
+              onDiscard={() => cloudDrafts.onDiscard(drawn.place, drawn.id)}
+            />
+          </LazyBoundary>
         );
       }
 
       return (
-        <CloudBrowserPane
+        <LazyBoundary
           key={tab.cloudBrowser}
-          tab={drawn.tab}
-          owner={drawn.owner}
-          shown={shown}
-          memberName={(userId) =>
-            directory.members?.find((member) => member.userId === userId)?.name
-          }
-        />
+          fallback={<SpinnerRegion delay label={loadingWords("the browser")} />}
+          loaded={cloudBrowserLoaded}
+          landedFailure={LANDED_FAILURE.PASSED_UP}
+        >
+          <CLOUD_BROWSER_PANE
+            tab={drawn.tab}
+            owner={drawn.owner}
+            shown={shown}
+            memberName={(userId) =>
+              directory.members?.find((member) => member.userId === userId)?.name
+            }
+          />
+        </LazyBoundary>
       );
     }
 
@@ -2190,7 +2304,11 @@ function TabContent({
               }
             >
               <LazyBoundary
-                fallback={<SpinnerRegion delay label={loadingWords("the pull request")} />}
+                fallback={
+                  <PlaceholderScope surfaces={PULL_REQUEST_TAB_SURFACES}>
+                    <SpinnerRegion delay label={loadingWords("the pull request")} />
+                  </PlaceholderScope>
+                }
                 loaded={pullRequestTabLoaded}
               >
                 <PULL_REQUEST_TAB
@@ -2201,9 +2319,11 @@ function TabContent({
                   repository={repository}
                   tree={fileTree}
                   view={
-                    ofPullRequest(pullRequestViews, tab.changes) ?? PULL_REQUEST_VIEW.CONVERSATION
+                    ofPullRequest(pullRequestViews, tab.changes)?.view ??
+                    PULL_REQUEST_VIEW.CONVERSATION
                   }
-                  onView={(view) => onPullRequestView(tab, view)}
+                  file={ofPullRequest(pullRequestViews, tab.changes)?.file}
+                  onView={(view, file) => onPullRequestView(tab, view, file)}
                   onActions={(actions) => onTabActions(tab, actions)}
                 />
               </LazyBoundary>
@@ -2411,9 +2531,9 @@ function SidePanelBody({
   shown: boolean;
   focused: boolean;
   onOpenTarget: (target: ToolTarget) => void;
-  transcript?: ((agentId: string) => React.ReactNode) | undefined;
+  transcript?: ((agentId: string, shown: boolean) => React.ReactNode) | undefined;
   transcriptDoors?: TranscriptDoors | undefined;
-  inboxThread?: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
+  inboxThread?: ((tab: InboxThreadStripTab, shown: boolean) => React.ReactNode) | undefined;
 }): React.JSX.Element | null {
   const {
     taskId,
@@ -2448,16 +2568,16 @@ function SidePanelBody({
   const [headRoom, setHeadRoom] = useState<HTMLElement | null>(null);
   const switched = activity !== undefined && panel.fullScreenOnly;
   const listing = switched && activity.listed === true;
-  const [handed, setHanded] = useState<HandedTabActions | undefined>(undefined);
+  const [handed, setHanded] = useState<readonly HandedTabActions[]>([]);
 
   const handTabActions = useCallback((tab: SidePanelTab, actions: TabActionGroups | undefined) => {
-    setHanded((was) =>
-      actions !== undefined
-        ? { tab, actions }
-        : was !== undefined && sameTab(was.tab, tab)
-          ? undefined
-          : was,
-    );
+    setHanded((was) => {
+      const others = was.filter((each) => !sameTab(each.tab, tab));
+
+      if (actions !== undefined) return [...others, { tab, actions }];
+
+      return others.length === was.length ? was : others;
+    });
   }, []);
 
   const { tab, strip: openTabs, onClose: closeTab } = panel;
@@ -2645,11 +2765,19 @@ function SidePanelBody({
     [pagesElsewhere, pagePlace],
   );
 
-  const besidePages = useQueries({
-    queries: besidePlaces.map((place) => pagesQuery(place)),
-    combine: (reads) =>
-      new Map(besidePlaces.map((place, at) => [pagePlaceId(place), reads[at]?.data])),
-  });
+  const besideReads = useReads(besidePlaces.map((place) => pagesQuery(place)));
+
+  const besidePages = useMemo(
+    () =>
+      new Map(
+        besideReads.flatMap((read, at) => {
+          const place = besidePlaces[at];
+
+          return place === undefined ? [] : [[pagePlaceId(place), heldValue(read)] as const];
+        }),
+      ),
+    [besidePlaces, besideReads],
+  );
 
   const pageTabs = panel.pages.flatMap((tab): DrawnPage[] => {
     const place = tab.place ?? pagePlace;
@@ -2746,6 +2874,48 @@ function SidePanelBody({
     ) : null;
   }
 
+  const drawTab = (drawn: SidePanelTab, onTop: boolean) => (
+    <PanelHeadRoomContext value={single && onTop ? setHeadRoom : undefined}>
+      <HandTabActionsContext value={(actions) => handTabActions(drawn, actions)}>
+        <TabContent
+          tab={drawn}
+          taskId={taskId}
+          workspaceId={workspaceId}
+          pagePlace={pagePlace}
+          repository={repository}
+          files={files}
+          pages={pageTabs}
+          openPages={panel.pages}
+          agents={agents}
+          agentsOf={agentsOf}
+          standings={standings}
+          shown={keys && onTop}
+          onOpenTarget={onOpenTarget}
+          cards={cards}
+          onWorkerStatus={views.onWorkerStatus}
+          onWorkerHeld={views.onWorkerHeld}
+          fileTree={fileTree}
+          onBrowseFile={panel.onBrowseFile}
+          onFileHistory={panel.onFileHistory}
+          onCloseTab={panel.onClose}
+          pullRequestViews={panel.pullRequestViews}
+          onPullRequestView={panel.onPullRequestView}
+          onOpenPullRequest={(pullRequest) =>
+            showPullRequest(panel, pullRequest, PULL_REQUEST_VIEW.CONVERSATION)
+          }
+          cloudBrowsers={cloudBrowsers}
+          cloudDrafts={cloudDrafts}
+          transcript={transcript}
+          thread={thread}
+          inboxThread={inboxThread}
+          onTabActions={handTabActions}
+        />
+      </HandTabActionsContext>
+    </PanelHeadRoomContext>
+  );
+
+  const pushed = pushedPullRequest(panel);
+
   return (
     <PanelFrame
       panel={panel}
@@ -2774,7 +2944,12 @@ function SidePanelBody({
       head={
         switched && ownActivity !== undefined && phone !== undefined ? (
           <PanelPhoneHead
-            back={phone}
+            back={
+              listing || pushed === undefined
+                ? phone
+                : { back: pushedBack(pushed), onBack: panel.onPullRequestUp }
+            }
+            head={listing ? undefined : phonePullRequestHead(panel)}
             title={listing ? TABS : (label ?? PANEL_LABEL)}
             titleReplayMasked={!listing && label !== undefined}
             listing={listing}
@@ -2805,7 +2980,7 @@ function SidePanelBody({
           offers={offers}
           held={drawnTranscripts}
           wiring={wiring}
-          handed={handed}
+          handed={handed.find((each) => sameTab(each.tab, tab))}
           onOpenAgent={(agent) => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent })}
           shownAgent={shownAgent}
           shown={shown}
@@ -2833,7 +3008,7 @@ function SidePanelBody({
           id={panelId}
           aria-label={label}
           aria-labelledby={single ? undefined : tabId}
-          active={keys && focused && stripTabTakesFind(tab)}
+          active={keys && focused && stripTabTakesFind(tab) && !isWarmTab(tab)}
           subject={{ task: taskId, tab }}
         >
           <KeptPageTabs
@@ -2845,43 +3020,14 @@ function SidePanelBody({
             onOpenTarget={onOpenTarget}
             onTabActions={handTabActions}
           />
-          <PanelHeadRoomContext value={single ? setHeadRoom : undefined}>
-            <HandTabActionsContext value={(actions) => handTabActions(tab, actions)}>
-              <TabContent
-                tab={tab}
-                taskId={taskId}
-                workspaceId={workspaceId}
-                pagePlace={pagePlace}
-                repository={repository}
-                files={files}
-                pages={pageTabs}
-                openPages={panel.pages}
-                agents={agents}
-                agentsOf={agentsOf}
-                standings={standings}
-                shown={keys}
-                onOpenTarget={onOpenTarget}
-                cards={cards}
-                onWorkerStatus={views.onWorkerStatus}
-                onWorkerHeld={views.onWorkerHeld}
-                fileTree={fileTree}
-                onBrowseFile={panel.onBrowseFile}
-                onFileHistory={panel.onFileHistory}
-                onCloseTab={panel.onClose}
-                pullRequestViews={panel.pullRequestViews}
-                onPullRequestView={panel.onPullRequestView}
-                onOpenPullRequest={(pullRequest) =>
-                  showPullRequest(panel, pullRequest, PULL_REQUEST_VIEW.CONVERSATION)
-                }
-                cloudBrowsers={cloudBrowsers}
-                cloudDrafts={cloudDrafts}
-                transcript={transcript}
-                thread={thread}
-                inboxThread={inboxThread}
-                onTabActions={handTabActions}
-              />
-            </HandTabActionsContext>
-          </PanelHeadRoomContext>
+          <WarmTabs
+            tab={tab}
+            open={single ? openTabs.filter(isThreadTab) : openTabs}
+            taskId={taskId}
+            findActive={keys && focused}
+            draw={drawTab}
+          />
+          {isWarmTab(tab) ? null : drawTab(tab, true)}
         </FindScope>
       )}
     </PanelFrame>
@@ -2918,6 +3064,7 @@ const PANEL_LABEL = "Panel";
 
 function PanelPhoneHead({
   back,
+  head,
   title,
   titleReplayMasked,
   listing,
@@ -2925,7 +3072,8 @@ function PanelPhoneHead({
   onList,
   onCloseShown,
 }: {
-  back: { readonly back: string; readonly onBack: () => void };
+  back: PanelPhoneBack;
+  head: PhonePullRequestHead | undefined;
   title: string;
   titleReplayMasked: boolean;
   listing: boolean;
@@ -2937,8 +3085,12 @@ function PanelPhoneHead({
     <PhoneHead
       place="panel"
       start={<PhoneBack back={{ label: back.back, onPress: back.onBack }} />}
-      title={title}
-      titleReplayMasked={titleReplayMasked}
+      title={
+        head === undefined ? title : "path" in head ? <TaskHeadPath path={head.path} /> : head.title
+      }
+      titleReplayMasked={
+        head === undefined ? titleReplayMasked : "title" in head && head.titleReplayMasked
+      }
       end={
         <PlaceMore
           thing={PANEL_THING}

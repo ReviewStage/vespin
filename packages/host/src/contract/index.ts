@@ -4,14 +4,13 @@ import type {
   InferContractRouterInputs,
   InferContractRouterOutputs,
 } from "@orpc/contract";
-import type { SendTrace } from "@repo/features/sentry-tracing";
+import type { SendTrace } from "@repo/sync/send-trace";
 import { ACCOUNT_ACTS, accountActsContract } from "./account.js";
 import { ACCOUNT_ASK_ACTS, ACCOUNT_ASK_FOLLOWS, accountAskActsContract } from "./account-asks.js";
 import { AGENT_INBOX_ACTS, AGENT_INBOX_FOLLOWS, agentInboxActsContract } from "./agent-inbox.js";
 import { AGENT_ACTS, AGENT_FOLLOWS, agentActsContract } from "./agents.js";
 import { AUTOMATION_ACTS, AUTOMATION_FOLLOWS, automationActsContract } from "./automations.js";
 import { browserLiveActsContract } from "./browser-live.js";
-import { CHAPTERS_ACTS, CHAPTERS_FOLLOWS, chaptersActsContract } from "./chapters.js";
 import { cliActsContract } from "./cli.js";
 import {
   INSTALLED_SKILL_ACTS,
@@ -43,6 +42,7 @@ import { SETTINGS_ACTS, settingsActsContract } from "./settings.js";
 import { TASKS_ACTS, TASKS_FOLLOWS, tasksActsContract } from "./tasks.js";
 import { terminalActsContract } from "./terminals.js";
 import { updateActsContract } from "./updates.js";
+import { VIEW_ACTS, viewActsContract } from "./view-warm.js";
 import { windowSurfaceActsContract } from "./window-surface.js";
 import { WORKSPACE_ACTS, WORKSPACE_FOLLOWS, workspaceActsContract } from "./workspaces.js";
 
@@ -64,8 +64,6 @@ export { AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./automations.js";
 
 export { ACT_ERROR, actRefusalFacts, actRefusalSentence } from "./base.js";
 
-export { CHAPTERS_ACTS, CHAPTERS_FOLLOWS } from "./chapters.js";
-
 export { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "./cli.js";
 
 export {
@@ -73,7 +71,7 @@ export {
   CLIENT_GAP,
   type ClientGap,
   type ClientGapCell,
-  iosExperimentGap,
+  iosFeatureGap,
   notYet,
 } from "./client-parity.js";
 
@@ -97,7 +95,6 @@ export {
   AGENT_INBOX_ACT_KIND,
   AUTOMATION_ACT_KIND,
   BROWSER_LIVE_ACT_KIND,
-  CHAPTERS_ACT_KIND,
   CLI_ACT_KIND,
   INSTALLED_SKILL_ACT_KIND,
   INTEGRATION_ACT_KIND,
@@ -118,6 +115,7 @@ export {
   TERMINAL_ACT_KIND,
   type TerminalActKind,
   UPDATE_ACT_KIND,
+  VIEW_ACT_KIND,
   WINDOW_SURFACE_ACT_KIND,
   WORKSPACE_ACT_KIND,
 } from "./kinds.js";
@@ -127,6 +125,7 @@ export {
   type AnyLiveFollowDeclaration,
   type FollowKey,
   isLiveFollow,
+  type LiveReadEvent,
 } from "./live-follow.js";
 
 export {
@@ -166,6 +165,8 @@ export { SETTINGS_ACTS, type SettingUpdatePayload } from "./settings.js";
 
 export { TASKS_ACTS, TASKS_FOLLOWS } from "./tasks.js";
 
+export type { VIEW_ACTS } from "./view-warm.js";
+
 export { type CapturedScreen, CONTACT_MAILTO, type ScreenRect } from "./window-surface.js";
 
 export { WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./workspaces.js";
@@ -179,8 +180,6 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof AGENT_FOLLOWS &
   typeof AUTOMATION_ACTS &
   typeof AUTOMATION_FOLLOWS &
-  typeof CHAPTERS_ACTS &
-  typeof CHAPTERS_FOLLOWS &
   typeof INSTALLED_SKILL_ACTS &
   typeof INSTALLED_SKILL_FOLLOWS &
   typeof INTEGRATION_ACTS &
@@ -195,10 +194,11 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof SETTINGS_ACTS &
   typeof TASKS_ACTS &
   typeof TASKS_FOLLOWS &
+  typeof VIEW_ACTS &
   typeof WORKSPACE_ACTS &
   typeof WORKSPACE_FOLLOWS;
 
-type HostFollow = Extract<HostActs[keyof HostActs], AnyLiveFollow>;
+export type HostFollow = Extract<HostActs[keyof HostActs], AnyLiveFollow>;
 
 export type LiveFollowKind = HostFollow["kind"];
 
@@ -216,8 +216,6 @@ export const HOST_ACTS: HostActs = {
   ...AGENT_FOLLOWS,
   ...AUTOMATION_ACTS,
   ...AUTOMATION_FOLLOWS,
-  ...CHAPTERS_ACTS,
-  ...CHAPTERS_FOLLOWS,
   ...INSTALLED_SKILL_ACTS,
   ...INSTALLED_SKILL_FOLLOWS,
   ...INTEGRATION_ACTS,
@@ -232,6 +230,7 @@ export const HOST_ACTS: HostActs = {
   ...SETTINGS_ACTS,
   ...TASKS_ACTS,
   ...TASKS_FOLLOWS,
+  ...VIEW_ACTS,
   ...WORKSPACE_ACTS,
   ...WORKSPACE_FOLLOWS,
 };
@@ -242,7 +241,6 @@ type ActContract = typeof accountActsContract &
   typeof agentInboxActsContract &
   typeof automationActsContract &
   typeof browserLiveActsContract &
-  typeof chaptersActsContract &
   typeof cliActsContract &
   typeof installedSkillActsContract &
   typeof integrationActsContract &
@@ -259,6 +257,7 @@ type ActContract = typeof accountActsContract &
   typeof tasksActsContract &
   typeof terminalActsContract &
   typeof updateActsContract &
+  typeof viewActsContract &
   typeof windowSurfaceActsContract &
   typeof workspaceActsContract;
 
@@ -269,7 +268,6 @@ export const actContract: ActContract = {
   ...agentInboxActsContract,
   ...automationActsContract,
   ...browserLiveActsContract,
-  ...chaptersActsContract,
   ...cliActsContract,
   ...installedSkillActsContract,
   ...integrationActsContract,
@@ -286,6 +284,7 @@ export const actContract: ActContract = {
   ...tasksActsContract,
   ...terminalActsContract,
   ...updateActsContract,
+  ...viewActsContract,
   ...windowSurfaceActsContract,
   ...workspaceActsContract,
 } satisfies Record<PortActKind, AnyContractProcedure>;

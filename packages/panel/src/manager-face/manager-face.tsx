@@ -16,6 +16,7 @@ export const MANAGER_FACE_SIZE = {
   ROW: "row",
   MESSAGE: "message",
   HEADER: "header",
+  PROFILE: "profile",
   WORDS: "words",
 } as const;
 
@@ -26,7 +27,7 @@ const MOOD = {
   WORKING: "excited",
 } as const satisfies Record<string, NonNullable<KawaiiProps["mood"]>>;
 
-const FILL_CLASS = {
+export const MANAGER_FACE_TEXT_CLASS = {
   [MANAGER_FACE_COLOR.YELLOW]: "text-manager-face-yellow",
   [MANAGER_FACE_COLOR.GREEN]: "text-manager-face-green",
   [MANAGER_FACE_COLOR.BLUE]: "text-manager-face-blue",
@@ -43,6 +44,7 @@ const SEAT_CLASS = {
   [MANAGER_FACE_SIZE.ROW]: "size-manager-face-row",
   [MANAGER_FACE_SIZE.MESSAGE]: "size-manager-face-message",
   [MANAGER_FACE_SIZE.HEADER]: "size-manager-face-header",
+  [MANAGER_FACE_SIZE.PROFILE]: "size-manager-face-profile",
   [MANAGER_FACE_SIZE.WORDS]: "size-words-glyph",
 } as const satisfies Record<ManagerFaceSize, string>;
 
@@ -52,13 +54,9 @@ const WORKING_SEATS: ReadonlySet<ManagerFaceSize> = new Set([
 ]);
 
 function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): ReactNode {
-  const fill = FILL_CLASS[face.color];
-
   if (face.emoji !== undefined) {
     return (
-      <span
-        className={`ui-manager-face-disc flex size-full items-center justify-center overflow-hidden rounded-disc bg-current ${fill}`}
-      >
+      <span className="ui-manager-face-glyph flex size-full items-center justify-center">
         <span className="ui-manager-face-emoji font-emoji text-foreground">{face.emoji}</span>
       </span>
     );
@@ -76,7 +74,7 @@ function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): 
 
   return (
     <Drawing
-      className={`ui-manager-face-body block size-full ${fill}`}
+      className={`ui-manager-face-body block size-full ${MANAGER_FACE_TEXT_CLASS[face.color]}`}
       mood={working ? MOOD.WORKING : MOOD.RESTING}
       color="currentColor"
       size="100%"

@@ -23,6 +23,14 @@ export const SURFACE_KIND = {
   HISTORY: "history",
   SIDEBAR: "sidebar",
   PERSON: "person",
+  SETTINGS: "settings",
+  ADMIN: "admin",
+  AUTOMATIONS: "automations",
+  CHANGES: "changes",
+  PULL_REQUEST: "pr",
+  TERMINAL: "terminal",
+  COMMAND_PALETTE: "command-palette",
+  INBOX_ITEM: "inbox-item",
 } as const;
 
 export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];
@@ -33,7 +41,7 @@ export const SURFACE_SOURCE = {
   MIXED: "mixed",
 } as const;
 
-type SurfaceSource = (typeof SURFACE_SOURCE)[keyof typeof SURFACE_SOURCE];
+export type SurfaceSource = (typeof SURFACE_SOURCE)[keyof typeof SURFACE_SOURCE];
 
 export const SURFACE_PLACEHOLDER = {
   NONE: "none",
@@ -63,6 +71,8 @@ export const SURFACE_OPEN_ATTRIBUTE = {
   PLATFORM: "surface.platform",
   PLACEHOLDER: "surface.placeholder",
   VISITED: "surface.visited",
+  PUSH_MS: "surface.push_ms",
+  CONTENT_MS: "surface.content_ms",
 } as const;
 
 export interface SurfaceOpenStart {
@@ -84,6 +94,8 @@ export interface SurfaceOpenAttributes {
   readonly [SURFACE_OPEN_ATTRIBUTE.PLATFORM]: SurfacePlatform;
   readonly [SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER]: SurfacePlaceholder;
   readonly [SURFACE_OPEN_ATTRIBUTE.VISITED]: boolean;
+  readonly [SURFACE_OPEN_ATTRIBUTE.PUSH_MS]?: number;
+  readonly [SURFACE_OPEN_ATTRIBUTE.CONTENT_MS]?: number;
 }
 
 export interface SurfaceOpenDrawn {
@@ -91,6 +103,8 @@ export interface SurfaceOpenDrawn {
   readonly cold: boolean;
   readonly platform: SurfacePlatform;
   readonly placeholder: SurfacePlaceholder;
+  readonly pushMs?: number | undefined;
+  readonly contentMs?: number | undefined;
 }
 
 interface PlaceholderRun {
@@ -103,7 +117,7 @@ type PlaceholderRuns = Record<DrawnPlaceholder, PlaceholderRun>;
 
 const runsByKind = new Map<SurfaceKind, PlaceholderRuns>();
 
-function surfaceSource(start: Pick<SurfaceOpenStart, "heldSome" | "heldNewest">) {
+export function surfaceSource(start: Pick<SurfaceOpenStart, "heldSome" | "heldNewest">) {
   if (start.heldNewest) return SURFACE_SOURCE.LOCAL;
 
   return start.heldSome ? SURFACE_SOURCE.MIXED : SURFACE_SOURCE.NETWORK;
@@ -123,6 +137,12 @@ export function surfaceOpenAttributes(
     [SURFACE_OPEN_ATTRIBUTE.PLATFORM]: drawn.platform,
     [SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER]: drawn.placeholder,
     [SURFACE_OPEN_ATTRIBUTE.VISITED]: start.visited,
+    ...(drawn.pushMs === undefined
+      ? undefined
+      : { [SURFACE_OPEN_ATTRIBUTE.PUSH_MS]: drawn.pushMs }),
+    ...(drawn.contentMs === undefined
+      ? undefined
+      : { [SURFACE_OPEN_ATTRIBUTE.CONTENT_MS]: drawn.contentMs }),
   };
 }
 

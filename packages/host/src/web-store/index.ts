@@ -1,6 +1,5 @@
 export {
   FILES_KEY,
-  localStorageFileSystem,
   memoryStorage,
   tabStorage,
 } from "./local-storage-file-system.js";
@@ -8,6 +7,7 @@ export {
 export {
   type AccountMemory,
   type CollectionsDisk,
+  chooseAccountDatabase,
   type EarlyTerms,
   earlyDisk,
   OPEN_TIMEOUT,

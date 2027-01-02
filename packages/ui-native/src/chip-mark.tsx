@@ -1,11 +1,14 @@
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import { FACE_KIND_LOST, pictureFailureOf } from "@repo/features/picture-failure";
+import { Image as Photo } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
-import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";
+import { PixelRatio, Text, useColorScheme, View } from "react-native";
 import { BRAND_MARK_ASSET } from "./brand-mark.js";
-import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
+import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
+import { useFaceLost } from "./face-lost.js";
 import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
@@ -15,36 +18,19 @@ import {
   LINK_SITE_MARK_ASSET,
 } from "./integration-marks.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
-  MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
 import { TILE_ROUNDING } from "./mark-look.js";
 import { useFacesShowWork } from "./marks.js";
+import { NativeManagerFace } from "./message-row.js";
 import { NativeMachineMark, NativeWorkingMark } from "./native-marks.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { tileHue } from "./workspace-tile-model.js";
-
-const NO_MARKS: ChipMarkOf = () => undefined;
-
-const ChipMarkContext = createContext<ChipMarkOf>(NO_MARKS);
-
-export function ChipMarkProvider({
-  markOf,
-  children,
-}: {
-  readonly markOf: ChipMarkOf;
-  readonly children: ReactNode;
-}) {
-  return <ChipMarkContext value={markOf}>{children}</ChipMarkContext>;
-}
 
 export type UseAskedAppIcon = (app: string | undefined) => string | undefined;
 
@@ -60,10 +46,6 @@ export function AppIconAskProvider({
   readonly children: ReactNode;
 }) {
   return <AppIconAskContext value={useAsked}>{children}</AppIconAskContext>;
-}
-
-export function useChipMarkOf(): ChipMarkOf {
-  return useContext(ChipMarkContext);
 }
 
 export function ChipSymbol({
@@ -93,7 +75,6 @@ function PictureOverLetters({
   ink,
   letters,
   letterScale,
-  edge,
 }: {
   readonly address: string | undefined;
   readonly size: number;
@@ -102,9 +83,9 @@ function PictureOverLetters({
   readonly ink: string;
   readonly letters: string;
   readonly letterScale: number;
-  readonly edge?: string | undefined;
 }) {
   const [failed, setFailed] = useState<string | undefined>(undefined);
+  const lost = useFaceLost();
   const shown = address !== undefined && address !== failed;
   const box = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
@@ -116,15 +97,7 @@ function PictureOverLetters({
     >
       {shown ? null : (
         <>
-          <View
-            style={[
-              box,
-              { position: "absolute", backgroundColor: ground },
-              edge === undefined
-                ? undefined
-                : { borderWidth: MANAGER_FACE_EDGE_WIDTH, borderColor: edge },
-            ]}
-          />
+          <View style={[box, { position: "absolute", backgroundColor: ground }]} />
           <Text
             allowFontScaling={false}
             style={{ fontSize: size * letterScale, fontWeight: "600", color: ink }}
@@ -136,7 +109,14 @@ function PictureOverLetters({
       {shown ? (
         <Photo
           source={{ uri: address }}
-          onError={() => setFailed(address)}
+          cachePolicy="memory-disk"
+          recyclingKey={address}
+          contentFit="cover"
+          accessible={false}
+          onError={({ error }) => {
+            lost(address, pictureFailureOf(error), FACE_KIND_LOST.AVATAR);
+            setFailed(address);
+          }}
           style={[box, { position: "absolute" }]}
         />
       ) : null}
@@ -160,8 +140,11 @@ export function MarkImage({
   return (
     <Photo
       source={{ uri: asset }}
-      style={{ width: size, height: size, tintColor: template ? colors.TEXT_MUTED : undefined }}
-      resizeMode="contain"
+      recyclingKey={asset}
+      style={{ width: size, height: size }}
+      {...(template ? { tintColor: colors.TEXT_MUTED } : {})}
+      contentFit="contain"
+      accessible={false}
       accessibilityElementsHidden
     />
   );
@@ -236,19 +219,7 @@ export function ChipMarkView({
           />
         );
 
-      if (mark.face.emoji !== undefined)
-        return (
-          <PictureOverLetters
-            address={undefined}
-            size={size}
-            corner={size / 2}
-            ground={managerFaceFill(mark.face, dark)}
-            ink={colors.TEXT}
-            letters={mark.face.emoji}
-            letterScale={MANAGER_FACE_EMOJI_SCALE}
-            edge={managerFaceEdge(dark)}
-          />
-        );
+      if (mark.face.emoji !== undefined) return <NativeManagerFace face={mark.face} size={size} />;
 
       return (
         <MarkImage

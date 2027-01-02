@@ -7,6 +7,7 @@ import { ACT_UNREACHED_WORDS, IRREVERSIBLE_WORDS, VERB } from "@repo/features/wo
 import { ACT_KIND, accountDeleteRefusalWords, accountDeleteWorkspacesWords } from "@repo/host/acts";
 import {
   selectAccount,
+  selectSupportAccessInputs,
   selectTaskListStatus,
   selectWorkspaces,
   supportAccessStanding,
@@ -25,10 +26,10 @@ import {
   useAsyncAction,
   WORDS_KIND,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { clearAccountNotifications } from "../../../notifications.js";
 import { useSignOut } from "../../../sign-out.js";
 import { useUsageDataSwitch } from "../../../usage-data-switch.js";
@@ -45,20 +46,18 @@ type Said = { words?: string };
 export default function AccountScreen() {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTaskListStatus });
+  const account = useAppState(selectAccount);
+  const workspaces = useAppState(selectWorkspaces);
+  const listStatus = useAppState(selectTaskListStatus);
 
-  const { data: support } = useQuery({
-    ...appStateQuery,
-    select: (state) => supportAccessStanding(state, Date.now()),
-  });
+  const access = useAppState(selectSupportAccessInputs);
+  const support = access === undefined ? undefined : supportAccessStanding(access, Date.now());
 
   const signOutAccount = useSignOut();
   const signOut = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const deletion = useAsyncAction(accountDeleteRefusalWords);
   const supportPress = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const usage = useUsageDataSwitch();
+  const usage = useUsageDataSwitch(support !== undefined);
   const [asking, setAsking] = useState(false);
   const [supportRound, setSupportRound] = useState(0);
 

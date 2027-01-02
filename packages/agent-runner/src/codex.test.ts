@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
+import { HOSTED_API_ERROR } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Logger, Match, Queue, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -20,6 +21,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
   RUNNER_PLACE,
@@ -206,7 +208,6 @@ function launch(
   extra: {
     readonly http?: Layer.Layer<HttpClient.HttpClient>;
     readonly probe?: ReturnType<typeof fakeProbe>;
-    readonly changed?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -230,7 +231,7 @@ function launch(
           extra.http ?? service.layer,
           claude.layer,
           probe.layer,
-          fakeCheckoutSnapshots(false, extra.changed === true).layer,
+          fakeCheckoutSnapshots().layer,
           Logger.layer([recorder]),
         ),
       ),
@@ -431,6 +432,7 @@ it.effect.each([
       expect(service.applied.at(-1)?.message).toEqual({
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
+        failure: RUNNER_FAILURE.REFUSED,
         detail: `turn/start: ${forbids(refusals.at(-1) ?? "")}`,
       });
     }),
@@ -654,6 +656,7 @@ it.effect("ends the launch as failed when app-server exits, its secrets taken ou
     assert.deepEqual(service.applied.at(-1)?.message, {
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
       detail: "app-server exited: panic: bad token [redacted]",
     });
   }),
@@ -716,6 +719,7 @@ it.effect.each([
     expect(service.applied.at(-1)?.message).toEqual({
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
       detail,
     });
   }),
@@ -779,9 +783,51 @@ it.effect("a plan token app-server writes to stderr is taken out of why its laun
     expect(service.applied.at(-1)?.message).toEqual({
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
       detail: "account/login/start: app-server did not answer in time: signing in with [redacted]",
     });
   }),
+);
+
+it.effect.each([
+  { status: 409, tries: 1, failure: RUNNER_FAILURE.REFUSED },
+  { status: 503, tries: 5, failure: RUNNER_FAILURE.CRASHED },
+])(
+  "a launch whose plan sign-in the service answers $status after $tries tries ends $failure, naming the service's code",
+  ({ status, tries, failure }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      let asked = 0;
+
+      const http = fakeHttpClientLayer((url, init) => {
+        if (url !== TOKEN_URL) return service.respond(url, init);
+        asked += 1;
+
+        return Promise.resolve(
+          Response.json({ error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT }, { status }),
+        );
+      });
+
+      const { write, run } = yield* launch(
+        [{ exchanges: OPEN.slice(0, 2) }],
+        service,
+        SANDBOX_ENV,
+        { http },
+      );
+
+      yield* write(CONFIG);
+      yield* passed(60, run);
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(asked).toBe(tries);
+      expect(service.applied.at(-1)?.message).toEqual({
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        failure,
+        detail:
+          "account/login/start: The service refused the plan's sign-in: agent-plan-signed-out",
+      });
+    }),
 );
 
 it.effect(

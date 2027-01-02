@@ -3,20 +3,22 @@
 import assert from "node:assert/strict";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
-import type { TaskListParts } from "@repo/features/tasks-view";
-import { pagedTaskListDelivery, type TaskListRowsWanted } from "@repo/host/app-state";
-import { taskListFollowing } from "@repo/host/task-list-following";
+import { CODE_UNIT_INDEX, taskListFollowing } from "@repo/host/task-list-following";
+import { QueryClient } from "@tanstack/react-query";
 import { Activity, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { PanelHostData } from "./host-data.js";
 import {
   NAMED_ORDER,
   TASKS_BELOW,
-  TaskListCollectionsProvider,
   useAgentPending,
+  useFailedAgents,
+  useFirstAgentStartedAt,
   useManagerWorkspaces,
   useNamedTasks,
   useNamedTasksAtRest,
+  useSidebarAgentsOf,
   useTaskAgentsPending,
   useTaskListRows,
   useTasksAbout,
@@ -84,8 +86,9 @@ test("a task moved under another joins its sub-tasks, and one moved away or to a
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
@@ -119,8 +122,9 @@ test("an agent a reader named is drawn under its new title once renamed", () => 
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
@@ -161,8 +165,9 @@ test("a Manager that moved workspace while its reader was hidden reads in its ne
 
   const draw = (mode: "visible" | "hidden") =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Activity, { mode, children: createElement(Probe) }),
       }),
     );
@@ -181,27 +186,25 @@ test("a Manager that moved workspace while its reader was hidden reads in its ne
   assert.equal(drawn.get("chief"), "second");
 });
 
-test("an archived agent and a settled task's agents opened during paging stay pending until main answers, then draw whole", () => {
-  const wants: TaskListRowsWanted[] = [];
-
-  const following = taskListFollowing({
-    page: () => undefined,
-    want: (_ask, wanted) => wants.push(wanted),
-    afterPaint: () => () => undefined,
-  });
-
-  const done: TaskSummary = { ...task("parent"), status: TASK_STATUS.DONE };
+test("an agent not listed yet and a settled task's agents stay pending until the list has loaded", () => {
+  const following = taskListFollowing();
   const archived: ListedAgent = { ...agent("archived", "archived"), archivedAt: 2 };
-  const first: TaskListParts = { tasks: [done], taskAgents: [] };
-  following.write(1, first, { more: true, answered: 0 });
+  const done: TaskSummary = { ...task("done"), status: TASK_STATUS.DONE };
+  following.write(1, { tasks: [done], taskAgents: [] }, false);
 
   let drawn:
-    | { readonly agent: boolean; readonly agents: boolean; readonly row: boolean }
+    | {
+        readonly agent: boolean;
+        readonly gone: boolean;
+        readonly agents: boolean;
+        readonly row: boolean;
+      }
     | undefined;
 
   function Probe() {
     drawn = {
       agent: useAgentPending(archived.id),
+      gone: useAgentPending("gone"),
       agents: useTaskAgentsPending(done.id),
       row: useTaskListRows().agent(archived.id) !== undefined,
     };
@@ -213,37 +216,24 @@ test("an archived agent and a settled task's agents opened during paging stay pe
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
   );
 
-  assert.deepEqual(drawn, { agent: true, agents: true, row: false });
-  assert.deepEqual(
-    wants.flatMap((wanted) => wanted.agentIds),
-    [archived.id],
-  );
-  assert.deepEqual(
-    wants.flatMap((wanted) => wanted.agentsOfTasks),
-    [done.id],
+  assert.deepEqual(drawn, { agent: true, gone: true, agents: true, row: false });
+  act(() =>
+    following.deliver({ version: 2, moved: [{ key: ["taskAgents"], rows: [{ ...archived }] }] }),
   );
 
-  const answered = { tasks: [done], taskAgents: [archived] };
+  assert.deepEqual(drawn, { agent: false, gone: true, agents: true, row: true });
 
-  act(() => {
-    const delivery = pagedTaskListDelivery(
-      { parts: first, more: true, answered: 0 },
-      { parts: answered, more: true, answered: wants.length },
-      2,
-    );
+  act(() => following.loaded(true));
 
-    if (delivery !== undefined) following.deliver(delivery);
-  });
-
-  assert.deepEqual(drawn, { agent: false, agents: false, row: true });
-  assert.equal(following.collections.paging.complete(), false);
+  assert.deepEqual(drawn, { agent: false, gone: false, agents: false, row: true });
 });
 
 test("the tasks page, the palette, a person's page and the open menu list a workspace's tasks in one order", () => {
@@ -286,8 +276,9 @@ test("the tasks page, the palette, a person's page and the open menu list a work
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
@@ -298,4 +289,100 @@ test("the tasks page, the palette, a person's page and the open menu list a work
   expect(
     Object.fromEntries([...drawn].map(([list, tasks]) => [list, tasks.map(({ name }) => name)])),
   ).toEqual({ page: names, palette: names, person: names, menu: names });
+});
+
+test("what is read across every agent follows agents added, changed, archived, and removed, and a switched account", () => {
+  const following = taskListFollowing();
+  following.collections.agents.createIndex((row) => row.createdAt, CODE_UNIT_INDEX);
+  let version = 0;
+
+  const lay = (taskAgents: readonly ListedAgent[]) =>
+    act(() => {
+      version += 1;
+      following.write(version, { tasks: [], taskAgents });
+    });
+
+  let sidebar: readonly ListedAgent[] | undefined;
+
+  let drawn:
+    | {
+        readonly sidebar: readonly string[] | undefined;
+        readonly failed: readonly string[];
+        readonly managers: readonly (readonly [string, string])[];
+        readonly first: number | undefined;
+      }
+    | undefined;
+
+  function Probe({ userId }: { userId: string }) {
+    sidebar = useSidebarAgentsOf("workspace");
+    drawn = {
+      sidebar: sidebar?.map(({ id }) => id),
+      failed: useFailedAgents().map(({ id }) => id),
+      managers: [...useManagerWorkspaces()],
+      first: useFirstAgentStartedAt(userId),
+    };
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  roots.push(root);
+
+  const draw = (userId: string) =>
+    act(() =>
+      root.render(
+        createElement(PanelHostData, {
+          client: new QueryClient(),
+          taskList: following.collections,
+          children: createElement(Probe, { userId }),
+        }),
+      ),
+    );
+
+  const early = { ...agent("early", "early"), createdAt: 3, settledAt: 4 };
+  const late = { ...agent("late", "late"), createdAt: 5, settledAt: 6 };
+
+  draw("user");
+
+  expect(drawn).toEqual({ sidebar: [], failed: [], managers: [], first: undefined });
+
+  lay([late, manager("chief", "workspace")]);
+
+  expect(drawn).toEqual({
+    sidebar: ["chief", "late"],
+    failed: [],
+    managers: [["chief", "workspace"]],
+    first: 5,
+  });
+
+  lay([early, late, { ...early, id: "elsewhere", workspaceId: "elsewhere" }]);
+
+  expect(drawn).toEqual({ sidebar: ["early", "late"], failed: [], managers: [], first: 3 });
+
+  const standing = sidebar;
+  lay([early, { ...late, title: "renamed" }]);
+
+  expect(sidebar).toBe(standing);
+
+  lay([
+    { ...early, archivedAt: 7 },
+    { ...late, status: AGENT_STATUS.FAILED },
+  ]);
+
+  expect(drawn).toEqual({ sidebar: ["late"], failed: ["late"], managers: [], first: 3 });
+
+  lay([early, late]);
+
+  expect(drawn).toEqual({ sidebar: ["early", "late"], failed: [], managers: [], first: 3 });
+
+  lay([late]);
+
+  expect(drawn).toEqual({ sidebar: ["late"], failed: [], managers: [], first: 5 });
+
+  draw("them");
+  lay([
+    { ...agent("theirs", "theirs"), createdAt: 9, startedBy: { userId: "them", name: "Them" } },
+  ]);
+
+  expect(drawn).toEqual({ sidebar: ["theirs"], failed: [], managers: [], first: 9 });
 });

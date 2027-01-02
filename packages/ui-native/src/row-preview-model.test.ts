@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { AGENT_STATUS, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
@@ -35,7 +36,6 @@ import {
 } from "./row-preview-model.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { RADIUS } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 
 const PAGE = "https://github.com/ada/relay/pull/131";
 
@@ -397,6 +397,38 @@ describe("suggestion faces", () => {
 });
 
 describe("previewTree hover card layout", () => {
+  it("says when a held agent's or Manager's limit resets, in place of Working", () => {
+    const held = "At usage limit. Resets 5:00 PM";
+
+    const agent = previewTree(
+      agentPreview({
+        name: "Build invites",
+        status: AGENT_STATUS.RUNNING,
+        held,
+        runsOn: "",
+        waiting: 0,
+      }),
+      PREVIEW_LOOK,
+    );
+
+    const manager = previewTree(
+      managerPreview({
+        name: "Billing manager",
+        face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE },
+        status: AGENT_STATUS.RUNNING,
+        held,
+        archived: false,
+        runStartedAt: 1_000,
+        movedAt: 1_000,
+        counts: [],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(wordsOf(agent.root)).toEqual(["Build invites", held]);
+    expect(wordsOf(manager.root)).toEqual(["Billing manager", held]);
+  });
+
   it("matches desktop hover cards across task, agent, manager, thread, and pull request previews", () => {
     const task = previewTree(
       taskPreview({
@@ -505,6 +537,30 @@ describe("previewTree hover card layout", () => {
       "Need sign-off on preview cards",
       "Teammate invitations",
     ]);
+
+    const managerThread = previewTree(
+      threadPreview({
+        title: "Who reviews #128?",
+        messages: [
+          {
+            id: "message-1",
+            writer: "iOS engineer",
+            agent: true,
+            harness: MODEL_PROVIDER.ANTHROPIC,
+            face: {
+              character: MANAGER_FACE_CHARACTER.CAT,
+              color: MANAGER_FACE_COLOR.BLUE,
+              emoji: "📱",
+            },
+            at: 1_000,
+            words: "Merge it now?",
+          },
+        ],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(facesIn(managerThread.root).map(({ letter }) => letter)).toEqual(["📱"]);
 
     const pr = pullRequestChipPreview({ page: PAGE, standing: STANDING, synced: SYNCED });
 

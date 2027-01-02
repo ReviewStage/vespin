@@ -61,13 +61,15 @@ export const DECK_DONE = {
   READ: "read",
 } as const;
 
+interface DeckRead<Item extends InboxRow> {
+  readonly kind: typeof DECK_DONE.READ;
+  readonly items: readonly Item[];
+  readonly thread: ManagerThreadView | undefined;
+}
+
 export type DeckDone<Item extends InboxRow> =
   | { readonly kind: typeof DECK_DONE.RESOLVE; readonly items: readonly Item[] }
-  | {
-      readonly kind: typeof DECK_DONE.READ;
-      readonly items: readonly Item[];
-      readonly thread: ManagerThreadView | undefined;
-    };
+  | DeckRead<Item>;
 
 export interface DeckView<Holder, Item extends InboxRow> {
   readonly deck: InboxDeck;
@@ -97,7 +99,7 @@ function openItems<Item extends InboxRow>(items: readonly Item[]): readonly Item
   return items.filter((item) => item.status === INBOX_STATUS.OPEN);
 }
 
-function deckCardAsk<Holder, Item extends InboxRow>(
+export function deckCardAsk<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
 ): string | undefined {
   const asks = openItems(deckCardItems(card)).flatMap((item) => item.digest.openAsks);
@@ -109,25 +111,17 @@ function cardOpen<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): 
   return openItems(deckCardItems(card)).length > 0;
 }
 
-function threadReminderAhead(thread: ManagerThreadView, now: number): boolean {
-  const { remindAt, remindThrough, lastActivityAt } = thread;
-
-  return (
-    remindAt !== null &&
-    remindAt > now &&
-    (remindThrough === null || lastActivityAt <= remindThrough)
-  );
-}
-
 export function cardPutOff<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
   now: number,
 ): boolean {
   if (card.kind === FEED_ENTRY.TASK_THREAD) return inboxItemPutOff(card.item, now);
 
-  if (threadReminderAhead(card.thread, now)) return true;
+  const { remindAt, setAside } = card.thread;
 
-  return card.thread.setAside === true && card.need !== FEED_NEED.ASK;
+  if (remindAt !== null && remindAt > now) return true;
+
+  return setAside === true && card.need !== FEED_NEED.ASK;
 }
 
 function standingOf<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): DeckStanding {
@@ -167,7 +161,9 @@ function unskippedFrom<Holder, Item extends InboxRow>(
 }
 
 function wanted<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): boolean {
-  return card.unread || card.need !== undefined || deckCardAsk(card) !== undefined;
+  if (card.unread || card.need !== undefined) return true;
+
+  return card.kind === FEED_ENTRY.TASK_THREAD && deckCardAsk(card) !== undefined;
 }
 
 function actionable<Holder, Item extends InboxRow>(
@@ -380,8 +376,12 @@ export function deckDone<Holder, Item extends InboxRow>(
 ): DeckDone<Item> {
   const open = openItems(deckCardItems(card));
 
-  if (open.length > 0) return { kind: DECK_DONE.RESOLVE, items: open };
+  return open.length > 0 ? { kind: DECK_DONE.RESOLVE, items: open } : deckRead(card);
+}
 
+export function deckRead<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+): DeckRead<Item> {
   return {
     kind: DECK_DONE.READ,
     items: deckCardItems(card).filter(isUnread),

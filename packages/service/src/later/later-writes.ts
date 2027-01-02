@@ -5,21 +5,24 @@ import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
   completeLaterItem,
   putLaterItem,
+  readLaterItemHolder,
   remindLaterItem,
   removeLaterItem,
   type LaterSubject as StoredSubject,
   uncompleteLaterItem,
 } from "@repo/database/models/later-items";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { isUuid } from "@repo/wire";
 import {
   LATER_SUBJECT,
   type LaterChangeRequest,
+  type LaterPutRequest,
   type LaterSubject,
   type LaterSubjectKind,
   type LaterWritten,
-} from "@repo/features/later-wire";
-import { isUuid } from "@repo/wire";
+} from "@repo/wire/later";
 import { Effect, Option } from "effect";
+import { ownRowOfClientId } from "../http/client-id.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -91,11 +94,18 @@ function instantOf(at: number | null): Date | null {
 
 export const putLater = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
-  subject: LaterSubject,
-  remindAt: number | null,
+  { id, subject, remindAt }: LaterPutRequest,
 ) {
   const stored = yield* storedSubject(db, subject);
-  const put = yield* writtenWithReceipt(db, putLaterItem(db, stored, instantOf(remindAt)));
+
+  if (id !== undefined) {
+    yield* ownRowOfClientId(
+      hostedStoreOrUnavailable(readLaterItemHolder(id)),
+      (holder) => holder.userId === db.userId && holder.messageId === stored.messageId,
+    );
+  }
+
+  const put = yield* writtenWithReceipt(db, putLaterItem(db, stored, instantOf(remindAt), id));
 
   return yield* reachedRow(db, put.id, put.txid);
 });

@@ -174,6 +174,15 @@ const TASK_ORPHANED = "worker_restart";
 
 const SESSION_NOT_FOUND = "No conversation found with session ID";
 
+const SESSION_OF_ANOTHER_ORGANIZATION = "This conversation can't be continued in this organization";
+
+function saysSessionLost(words: string | undefined): boolean {
+  return (
+    words !== undefined &&
+    (words.includes(SESSION_NOT_FOUND) || words.includes(SESSION_OF_ANOTHER_ORGANIZATION))
+  );
+}
+
 const readStreamEvent = Schema.decodeUnknownOption(
   Schema.Struct({
     event: Schema.Struct({
@@ -376,6 +385,8 @@ function assistantMoments(message: WireValue): readonly NativeMoment[] {
   if (read.value.error === RATE_LIMITED) return [];
   const { id, content, usage } = read.value.message;
 
+  if (read.value.error === CREDENTIAL_REFUSED && saysSessionLost(answerText(content))) return [];
+
   const moments: NativeMoment[] = [
     id === undefined ? { kind: NATIVE_MOMENT.STEP } : { kind: NATIVE_MOMENT.STEP, key: id },
   ];
@@ -531,8 +542,8 @@ function failureOf(result: typeof ResultSchema.Type): string {
 function withSessionLost(moments: readonly NativeMoment[]): readonly NativeMoment[] {
   const lost = moments.some(
     (moment) =>
-      (moment.kind === NATIVE_MOMENT.RESULT && moment.failure?.includes(SESSION_NOT_FOUND)) ||
-      (moment.kind === NATIVE_MOMENT.ENDED && moment.detail?.includes(SESSION_NOT_FOUND)),
+      (moment.kind === NATIVE_MOMENT.RESULT && saysSessionLost(moment.failure)) ||
+      (moment.kind === NATIVE_MOMENT.ENDED && saysSessionLost(moment.detail)),
   );
 
   if (!lost) return moments;
@@ -565,12 +576,16 @@ function resultMoments(message: WireValue): readonly NativeMoment[] {
   }
 
   const failed = is_error === true;
+  const failure = failureOf(read.value);
+
+  const credentialForbidden = api_error_status === HTTP_FORBIDDEN && !saysSessionLost(failure);
+
   moments.push(
     failed
       ? {
           kind: NATIVE_MOMENT.RESULT,
-          failure: failureOf(read.value),
-          ...(api_error_status === HTTP_FORBIDDEN ? { forbidden: true } : undefined),
+          failure,
+          ...(credentialForbidden ? { forbidden: true } : undefined),
           ...(api_error_status === HTTP_NOT_FOUND ? { planExcludesModel: true } : undefined),
         }
       : { kind: NATIVE_MOMENT.RESULT },

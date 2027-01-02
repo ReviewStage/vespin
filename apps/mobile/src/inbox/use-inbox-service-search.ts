@@ -1,16 +1,10 @@
-import {
-  type InboxSearchPlace,
-  inboxServiceSearch,
-  serviceInboxSearchQuery,
-} from "@repo/features/inbox-service-search";
+import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { ACT_KIND } from "@repo/host/acts";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type InboxServiceSearchRead,
+  useInboxServiceSearch as useServiceSearch,
+} from "@repo/host/react";
 import { useHostActs } from "../host/host-provider.js";
-
-export interface InboxServiceSearchRead {
-  readonly asks: boolean;
-  readonly searching: boolean;
-}
 
 export function useInboxServiceSearch(
   place: InboxSearchPlace,
@@ -19,21 +13,9 @@ export function useInboxServiceSearch(
 ): InboxServiceSearchRead {
   const acts = useHostActs();
 
-  const [search] = useState(() =>
-    inboxServiceSearch({ place, ask: (params) => acts[ACT_KIND.AGENTS_INBOX_SEARCH](params) }),
+  return useServiceSearch(
+    { place, ask: (params) => acts[ACT_KIND.AGENTS_INBOX_SEARCH](params) },
+    typed,
+    asked,
   );
-
-  const words = asked ? typed : "";
-  const asks = serviceInboxSearchQuery(words) !== undefined;
-
-  useEffect(() => {
-    if (asks) search.type(words);
-    else search.leave();
-  }, [search, words, asks]);
-
-  useEffect(() => () => search.leave(), [search]);
-
-  const searching = useSyncExternalStore(search.subscribe, search.searching);
-
-  return { asks, searching };
 }

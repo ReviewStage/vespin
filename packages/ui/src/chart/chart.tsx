@@ -1,11 +1,11 @@
-import { Predicate } from "effect";
+import { Record as EffectRecord, Predicate } from "effect";
 import * as React from "react";
 import type { TooltipValueType } from "recharts";
 import * as RechartsPrimitive from "recharts";
 import { cn } from "../cn.js";
-import { MenuCardFrame } from "../components/card/card.js";
 import { countText } from "../number-text.js";
 import { isSafeChartCssColor, isSafeChartCssKey } from "./chart-css.js";
+import { ChartTooltipCard, ChartTooltipRow, ChartTooltipSwatch } from "./chart-tooltip.js";
 
 const THEMES = { light: "", dark: '[data-ui-theme="dark"]' } as const;
 
@@ -104,14 +104,13 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
   return (
     <style
       dangerouslySetInnerHTML={{
-        __html: Object.entries(THEMES)
+        __html: EffectRecord.toEntries(THEMES)
           .map(
             ([theme, prefix]) => `
 ${prefix} [data-chart=${id}] {
 ${colorConfig
   .map(([key, itemConfig]) => {
-    // SAFETY: theme iterates Object.entries(THEMES), so it is a THEMES key.
-    const color = itemConfig.theme?.[theme as keyof typeof itemConfig.theme];
+    const color = itemConfig.theme?.[theme];
 
     return color ? `  --color-${key}: ${color};` : null;
   })
@@ -126,61 +125,6 @@ ${colorConfig
 };
 
 const ChartTooltip = RechartsPrimitive.Tooltip;
-
-function ChartTooltipRow({
-  indicator,
-  name,
-  value,
-}: {
-  indicator: React.ReactNode;
-  name: React.ReactNode;
-  value: React.ReactNode;
-}) {
-  return (
-    <div className="ui-chart-tooltip-row">
-      {indicator}
-      <div className="ui-chart-tooltip-entry">
-        <span className="ui-chart-tooltip-name">{name}</span>
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function ChartTooltipSwatch({ color }: { color: string | undefined }) {
-  return <div className="ui-chart-tooltip-swatch" style={{ backgroundColor: color }} />;
-}
-
-function ChartTooltipCard({ children }: { children: React.ReactNode }) {
-  return <MenuCardFrame className="ui-chart-tooltip grid px-2 py-1.5">{children}</MenuCardFrame>;
-}
-
-function ChartTooltipFrame({
-  label,
-  rows,
-}: {
-  label: React.ReactNode;
-  rows: readonly {
-    readonly key: string;
-    readonly color: string;
-    readonly name: React.ReactNode;
-    readonly value: React.ReactNode;
-  }[];
-}) {
-  return (
-    <ChartTooltipCard>
-      <div className="ui-chart-tooltip-label">{label}</div>
-      {rows.map((row) => (
-        <ChartTooltipRow
-          key={row.key}
-          indicator={<ChartTooltipSwatch color={row.color} />}
-          name={row.name}
-          value={<span className="ui-chart-tooltip-value">{row.value}</span>}
-        />
-      ))}
-    </ChartTooltipCard>
-  );
-}
 
 function ChartTooltipContent({
   active,
@@ -289,22 +233,11 @@ function getPayloadConfigFromPayload<Payload>(config: ChartConfig, payload: Payl
   const payloadPayload =
     "payload" in payload && Predicate.isObject(payload.payload) ? payload.payload : undefined;
 
-  let configLabelKey: string = key;
-
-  // SAFETY: each `key in` check below admits the key as one its object holds.
-  if (key in payload && Predicate.isString(payload[key as keyof typeof payload])) {
-    // SAFETY: the condition above checked the key holds a string.
-    configLabelKey = payload[key as keyof typeof payload] as string;
-  } else if (
-    payloadPayload &&
-    key in payloadPayload &&
-    Predicate.isString(payloadPayload[key as keyof typeof payloadPayload])
-  ) {
-    // SAFETY: the condition above checked the key holds a string.
-    configLabelKey = payloadPayload[key as keyof typeof payloadPayload] as string;
-  }
+  const own = payload[key];
+  const nested = payloadPayload?.[key];
+  const configLabelKey = Predicate.isString(own) ? own : Predicate.isString(nested) ? nested : key;
 
   return configLabelKey in config ? config[configLabelKey] : config[key];
 }
 
-export { ChartContainer, ChartTooltip, ChartTooltipContent, ChartTooltipFrame };
+export { ChartContainer, ChartTooltip, ChartTooltipContent };

@@ -63,15 +63,12 @@ import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
-  type AnswerFieldKind,
   AnswerFields,
   ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
   AskActs,
   archivedChip,
-  type BarAction,
   type BarMenu,
-  Card,
   CHOICE_LIST_LOOK,
   ChoiceList,
   type ChoiceListLook,
@@ -91,17 +88,19 @@ import {
   HeldAsk,
   HostedCard,
   type MessageParts,
+  NativeCard,
+  NativeUndeliveredReply,
   OpenAskCard,
   type OptionMediaDoors,
+  optionMedia,
   SettledAskCard,
   StepList,
   SteppedBack,
   type ThreadAsking,
   type ThreadMessage,
-  UndeliveredReply as UndeliveredAnswer,
+  typedValue,
   type UndeliveredLine,
 } from "@repo/ui-native";
-import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -129,20 +128,6 @@ import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
-
-function typedValue(
-  kind: AnswerFieldKind,
-  typed: string | boolean,
-): string | number | boolean | undefined {
-  if (Predicate.isBoolean(typed)) return typed;
-
-  if (typed.trim() === "") return undefined;
-
-  if (kind !== ANSWER_FIELD.NUMBER) return typed;
-  const number = Number(typed.trim().replace(",", "."));
-
-  return Number.isFinite(number) ? number : typed;
-}
 
 function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
@@ -269,6 +254,7 @@ export function threadAsking(
     messageId: asking.message.id,
     head,
     card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
+    media: knownAsk(asking.ask) ? optionMedia(asking.ask, doors) : undefined,
   };
 }
 
@@ -286,9 +272,9 @@ export function ThreadAskInChat({
   if (!controlsStand(listed.item)) return null;
 
   return (
-    <Card>
+    <NativeCard>
       <ThreadAskCard item={listed.item} answer={answer} doors={doors} seen={undefined} />
-    </Card>
+    </NativeCard>
   );
 }
 
@@ -326,48 +312,44 @@ function AskControls({
     const picks = sends ? [] : draft.choices;
 
     return (
-      <HostedCard>
-        <ChoiceList
-          choices={ask.options.map((option) =>
-            "source" in doors
-              ? cardChoice(option, doors)
-              : { label: option.label, detail: option.detail },
-          )}
-          recommended={recommended}
-          picked={picks}
-          multiple={ask.multiple === true}
-          title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
-          look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
-          onChange={pick}
-          repository={doors.repository}
-          onOpenLink={doors.openLink}
-          none={
-            cards
-              ? {
-                  label: NONE_OF_THESE,
-                  picked: picksNone(draft),
-                  onPress: () => onDraft(withNoneOfThese(draft)),
-                }
-              : undefined
-          }
-        />
-      </HostedCard>
+      <ChoiceList
+        choices={ask.options.map((option) =>
+          "source" in doors
+            ? cardChoice(option, doors)
+            : { label: option.label, detail: option.detail },
+        )}
+        recommended={recommended}
+        picked={picks}
+        multiple={ask.multiple === true}
+        title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
+        look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
+        onChange={pick}
+        repository={doors.repository}
+        onOpenLink={doors.openLink}
+        none={
+          cards
+            ? {
+                label: NONE_OF_THESE,
+                picked: picksNone(draft),
+                onPress: () => onDraft(withNoneOfThese(draft)),
+              }
+            : undefined
+        }
+      />
     );
   }
 
   if (ask.type === INBOX_ASK.DO) {
     return (
-      <HostedCard>
-        <StepList
-          steps={doSteps(ask, title)}
-          ticked={shownTicks(ask, draft)}
-          all={allStepsTicked(ask, draft)}
-          onToggle={(at) => onDraft(withTick(ask, draft, at))}
-          onAll={() => onDraft(withAllSteps(ask, draft))}
-          repository={doors.repository}
-          onOpenLink={doors.openLink}
-        />
-      </HostedCard>
+      <StepList
+        steps={doSteps(ask, title)}
+        ticked={shownTicks(ask, draft)}
+        all={allStepsTicked(ask, draft)}
+        onToggle={(at) => onDraft(withTick(ask, draft, at))}
+        onAll={() => onDraft(withAllSteps(ask, draft))}
+        repository={doors.repository}
+        onOpenLink={doors.openLink}
+      />
     );
   }
 
@@ -411,11 +393,16 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
 }
 
 export function answerEditHead(answering: AnswerEditing | undefined): ReactNode | undefined {
-  return answering === undefined ? undefined : <AnswerEditControls answering={answering} />;
+  return answering === undefined ? undefined : (
+    <HostedCard>
+      <AnswerEditControls answering={answering} />
+    </HostedCard>
+  );
 }
 
 interface AnsweredParts {
   readonly answered: ThreadMessage["answered"];
+  readonly answeredMedia: ThreadMessage["answeredMedia"];
   readonly stamp: ThreadMessage["stamp"];
   readonly values: ThreadMessage["values"];
 }
@@ -443,6 +430,10 @@ export function answeredParts(
           folded={answered.folded}
         />
       ),
+    answeredMedia:
+      answered === undefined || answered.folded || card.doors === undefined
+        ? undefined
+        : optionMedia(answered.ask, card.doors),
     values: answered === undefined ? message.values : undefined,
     stamp:
       stamp === undefined || answered !== undefined
@@ -512,10 +503,22 @@ export function rowMessageParts(
         typed: true,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
+        quoteHolder: { agentId: item.agentId, messageId: message.id },
         ...answeredParts({ stamp, values: message.values }, shownAnswer, card),
       },
     };
   });
+}
+
+export function heldAskShown(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+  readerId: string | undefined,
+  surface: ChatAskSurface,
+): InboxKnownAsk | undefined {
+  const ask = chatAskOf(rowItem(row), readerId);
+
+  return ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatSetAsideAsk(row, kept, surface);
 }
 
 export function heldChatAsk(
@@ -529,7 +532,7 @@ export function heldChatAsk(
   if (row === undefined) return undefined;
   const ask = chatAskOf(rowItem(row), readerId);
   const forOther = ask?.kind === CHAT_ASK.OTHER;
-  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept, surface);
+  const shown = heldAskShown(row, kept, readerId, surface);
 
   if (shown === undefined) return undefined;
   const held = media?.(row.id);
@@ -569,11 +572,7 @@ export function heldChatAsk(
 
   const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
 
-  return (
-    <HostedCard>
-      {forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped}
-    </HostedCard>
-  );
+  return forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped;
 }
 
 function undeliveredWords(
@@ -599,7 +598,7 @@ export function undeliveredItemWords(line: UndeliveredReply, item: InboxItem): s
   });
 }
 
-export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
 
 export function InPlaceAsk({
   listed,
@@ -638,7 +637,7 @@ export function InPlaceAsk({
         const { onEdit } = acts;
 
         return (
-          <UndeliveredAnswer
+          <NativeUndeliveredReply
             key={line.key}
             words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
             line={{
@@ -713,21 +712,6 @@ const CARD_TEST_IDS = {
 
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
-export function afterSent(
-  send: (typed: string) => boolean | Promise<boolean>,
-  onSent: (() => void) | undefined,
-): (typed: string) => boolean | Promise<boolean> {
-  if (onSent === undefined) return send;
-
-  return async (typed) => {
-    const sent = await send(typed);
-
-    if (sent) onSent();
-
-    return sent;
-  };
-}
-
 export function ThreadComposer({
   item,
   answer,
@@ -741,7 +725,6 @@ export function ThreadComposer({
   replies,
   sendable,
   onSend,
-  onSent,
   focusAsk,
   onFocusChange,
   onDictatingChange,
@@ -763,7 +746,6 @@ export function ThreadComposer({
   readonly replies?: ReactNode | undefined;
   readonly sendable?: boolean | undefined;
   readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
-  readonly onSent?: (() => void) | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onDictatingChange?: ((dictating: boolean) => void) | undefined;
@@ -825,7 +807,7 @@ export function ThreadComposer({
   }
 
   const dictated = useDictation(note, onNote);
-  const dictating = dictated.dictation.phase !== DICTATION_PHASE.IDLE;
+  const dictating = (dictated.dictation?.phase ?? DICTATION_PHASE.IDLE) !== DICTATION_PHASE.IDLE;
 
   useEffect(() => {
     onDictatingChange?.(dictating);
@@ -853,7 +835,9 @@ export function ThreadComposer({
   const head = composerHead({
     lead: replies,
     controls: asks ? (
-      <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      <HostedCard>
+        <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      </HostedCard>
     ) : undefined,
     note: said,
   });
@@ -872,7 +856,7 @@ export function ThreadComposer({
     },
   };
 
-  const sendWith = afterSent(onSend ?? sendTyped, onSent);
+  const sendWith = onSend ?? sendTyped;
 
   const props = {
     placeholder,
@@ -946,12 +930,6 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
     ],
     submenus: [doors.later],
   };
-}
-
-export function threadActs(item: InboxItem, answer: ThreadAnswer): readonly BarAction[] {
-  return item.status === INBOX_STATUS.OPEN
-    ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
-    : [];
 }
 
 export function undeliveredLineOf(

@@ -1,5 +1,12 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { isUuid, TURN_UNFINISHED, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  isUuid,
+  TURN_OPEN,
+  TURN_STATUS,
+  TURN_UNFINISHED,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   and,
   asc,
@@ -21,17 +28,23 @@ import { Cause, DateTime, Duration, Effect, Option, Predicate, Schema } from "ef
 import { SqlClient, SqlSchema } from "effect/sql";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
-import { NATIVE_RUNTIMES } from "../storage-vocabulary.js";
-import { startedTurn } from "./turn-standing.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { agentAtWork, startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const RUNNER_LINE_EXPIRY = Duration.days(1);
+
+const RUNNER_LINE_PRUNE = {
+  DONE_FOR: Duration.hours(1),
+  ROWS_PER_BATCH: 5_000,
+} as const;
 
 export const ANY_LAUNCH = 0;
 
@@ -141,9 +154,43 @@ function awaitsTurnIn(standing: SQL | undefined) {
   );
 }
 
-function launchOnAgentMode(launch: number) {
-  const full = AGENT_PERMISSION_MODE.FULL_ACCESS;
+const deletePrunable = SqlSchema.findAll({
+  Request: Schema.Struct({
+    createdBefore: Schema.Date,
+    doneBefore: Schema.Date,
+    rows: Schema.Int,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ createdBefore, doneBefore, rows }) =>
+    Database.use((db) => {
+      const prunable = db
+        .select({ id: runnerLine.id })
+        .from(runnerLine)
+        .where(
+          or(
+            and(lt(runnerLine.createdAt, createdBefore), not(awaitsOpenTurn())),
+            and(
+              isNotNull(runnerLine.acceptedAt),
+              awaitsTurnIn(
+                and(
+                  inArray(turns.status, [TURN_STATUS.SETTLED, TURN_STATUS.CANCELED]),
+                  lt(turns.settledAt, doneBefore),
+                ),
+              ),
+            ),
+          ),
+        )
+        .limit(rows)
+        .for("update", { skipLocked: true });
 
+      return db
+        .delete(runnerLine)
+        .where(sql`${runnerLine.id} = any(array(${prunable}))`)
+        .returning({ id: runnerLine.id });
+    }),
+});
+
+function standingRecordOf(launch: number, standing: SQL) {
   return exists(
     queryBuilder
       .select({ id: agentRunnerRecord.agentId })
@@ -161,10 +208,23 @@ function launchOnAgentMode(launch: number) {
           eq(agentRunnerRecord.userId, runnerLine.userId),
           eq(agentRunnerRecord.agentId, runnerLine.agentId),
           eq(agentRunnerRecord.firstSequence, launch),
-          sql`coalesce(${agentRunnerRecord.permissionMode}, ${full}) = coalesce(${agentTable.permissionMode}, ${full})`,
+          standing,
         ),
       ),
   );
+}
+
+function launchOnAgentMode(launch: number) {
+  const full = AGENT_PERMISSION_MODE.FULL_ACCESS;
+
+  return standingRecordOf(
+    launch,
+    sql`coalesce(${agentRunnerRecord.permissionMode}, ${full}) = coalesce(${agentTable.permissionMode}, ${full})`,
+  );
+}
+
+function runnerNotYetRunning(launch: number) {
+  return standingRecordOf(launch, isNull(agentRunnerRecord.sandboxSessionId));
 }
 
 function reachesInStandingMode(launch: number) {
@@ -202,6 +262,7 @@ const findLinesPast = SqlSchema.findAll({
             eq(runnerLine.userId, userId),
             eq(runnerLine.agentId, agentId),
             runnerTokenHash === undefined ? undefined : bearerStands(runnerTokenHash),
+            not(runnerNotYetRunning(launch)),
             gt(runnerLine.seq, after),
             or(isNull(runnerLine.lineId), isNull(runnerLine.acceptedAt)),
             or(isNull(runnerLine.lineId), reachesInStandingMode(launch)),
@@ -247,6 +308,30 @@ const findWaiting = SqlSchema.findOneOption({
         .limit(1),
     ),
 });
+
+const findLaunchOffered = (db: ScopedDatabase) =>
+  SqlSchema.findOneOption({
+    Request: Schema.Struct({ agentId: Schema.String, launch: Schema.Number }),
+    Result: Schema.Struct({ at: Schema.Date }),
+    execute: ({ agentId, launch }) =>
+      Database.use((raw) =>
+        raw
+          .select({ at: runnerLine.createdAt })
+          .from(runnerLine)
+          .where(
+            and(
+              inArray(
+                runnerLine.agentId,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(runnerLine.launch, launch),
+              isNull(runnerLine.lineId),
+            ),
+          )
+          .orderBy(asc(runnerLine.seq))
+          .limit(1),
+      ),
+  });
 
 const findFirstWaiting = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
@@ -331,6 +416,25 @@ const deleteLine = SqlSchema.void({
         ),
     ),
 });
+
+const deleteLineOutright = (db: ScopedDatabase) =>
+  SqlSchema.void({
+    Request: Schema.Struct({ agentId: Schema.String, lineId: Schema.String }),
+    execute: ({ agentId, lineId }) =>
+      Database.use((raw) =>
+        raw
+          .delete(runnerLine)
+          .where(
+            and(
+              inArray(
+                runnerLine.agentId,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(runnerLine.lineId, lineId),
+            ),
+          ),
+      ),
+  });
 
 const writeAccepted = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -470,31 +574,6 @@ export type RunnerRetirement =
   | { readonly retired: true; readonly bearer: string | null }
   | { readonly retired: false; readonly heldBy: RunnerRetireHold };
 
-function agentTurnAtWork(): SQL {
-  const turnOf = eq(turns.conversationId, conversations.id);
-
-  return exists(
-    queryBuilder
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.id, agentTable.conversationId),
-          inArray(conversations.runtime, [...NATIVE_RUNTIMES]),
-          or(
-            not(exists(queryBuilder.select({ id: turns.id }).from(turns).where(turnOf))),
-            exists(
-              queryBuilder
-                .select({ id: turns.id })
-                .from(turns)
-                .where(and(turnOf, inArray(turns.status, [...TURN_UNFINISHED]))),
-            ),
-          ),
-        ),
-      ),
-  );
-}
-
 function agentLineWaiting(userId: string, agentId: string): SQL {
   return exists(
     queryBuilder
@@ -506,7 +585,7 @@ function agentLineWaiting(userId: string, agentId: string): SQL {
           eq(runnerLine.agentId, agentId),
           isNotNull(runnerLine.lineId),
           isNull(runnerLine.acceptedAt),
-          awaitsOpenTurn(),
+          awaitsTurnIn(inArray(turns.status, [...TURN_OPEN])),
         ),
       ),
   );
@@ -548,7 +627,7 @@ const findRetireHolds = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          turnAtWork: sql<boolean>`${agentTurnAtWork()}`,
+          turnAtWork: sql<boolean>`${agentAtWork()}`,
           lineWaiting: sql<boolean>`${agentLineWaiting(userId, agentId)}`,
         })
         .from(agentTable)
@@ -572,7 +651,7 @@ const clearIdleRunnerToken = SqlSchema.findOneOption({
             eq(agentBefore.id, agentTable.id),
             eq(agentTable.id, agentId),
             agentReachableBy(userId),
-            not(agentTurnAtWork()),
+            not(agentAtWork()),
             not(agentLineWaiting(userId, agentId)),
           ),
         )
@@ -675,6 +754,19 @@ export function queueRunnerLine(
   );
 }
 
+export function pruneRunnerLines(now: Date): RunnerLineEffect<number> {
+  return Effect.map(
+    deletingAttachments(
+      deletePrunable({
+        createdBefore: new Date(now.getTime() - Duration.toMillis(RUNNER_LINE_EXPIRY)),
+        doneBefore: new Date(now.getTime() - Duration.toMillis(RUNNER_LINE_PRUNE.DONE_FOR)),
+        rows: RUNNER_LINE_PRUNE.ROWS_PER_BATCH,
+      }),
+    ),
+    (deleted) => deleted.length,
+  );
+}
+
 export function runnerLinesPast(
   userId: string,
   agentId: string,
@@ -695,6 +787,17 @@ export function runnerLineWaitingSince(
   return Effect.map(
     findWaiting({ userId, agentId }),
     Option.map((row) => row.since),
+  );
+}
+
+export function runnerLaunchOfferedAt(
+  db: ScopedDatabase,
+  id: string,
+  launch: number,
+): RunnerLineEffect<Option.Option<Date>> {
+  return Effect.map(
+    findLaunchOffered(db)({ agentId: id, launch }),
+    Option.map((row) => row.at),
   );
 }
 
@@ -726,6 +829,16 @@ export function withdrawRunnerLine(
   lineId: string,
 ): RunnerLineEffect<void> {
   return deleteLine({ userId, agentId, lineId });
+}
+
+export function discardRunnerLine(
+  db: ScopedDatabase,
+  id: string,
+  lineId: string,
+): RunnerLineEffect<void> {
+  if (!isUuid(lineId)) return Effect.void;
+
+  return deleteLineOutright(db)({ agentId: id, lineId });
 }
 
 export function acceptRunnerLine(

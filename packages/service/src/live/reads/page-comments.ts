@@ -4,9 +4,10 @@ import { descriptionCommentThread } from "@repo/database/schemas/attachment";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
-  commentThreadReadSync,
+  descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
+  readStateSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { PAGE_COMMENTS_READ } from "@repo/features/description-comment-live";
@@ -39,6 +40,7 @@ function pageCommentsTopics({ userId, id }: PageCommentsParams) {
     (page): readonly SyncTopic[] => [
       [TOPIC.PAGE, id],
       [TOPIC.ACCOUNT, userId],
+      [TOPIC.ACCOUNT_COMMENT_READ, userId],
       ...Option.match(page, {
         onNone: (): readonly SyncTopic[] => [],
         onSome: ({ home }): readonly SyncTopic[] => {
@@ -57,8 +59,9 @@ export const pageCommentsRead = bindLiveRead(PAGE_COMMENTS_READ, {
   scope: { of: LIVE_SCOPE.PAGE, id: "id" },
   reads: [
     descriptionCommentThreadSync,
-    commentThreadReadSync,
+    readStateSync,
     descriptionCommentSync,
+    descriptionCommentReactionSync,
     attachmentSync,
     userSync,
   ],

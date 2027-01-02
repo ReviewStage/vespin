@@ -1,10 +1,6 @@
-import {
-  type AgentSandbox,
-  SANDBOX_STATE,
-  type SandboxState,
-} from "@repo/features/agent-sandbox-wire";
 import { Badge, STATUS_TONE, StatusGlyph, type StatusTone, useMinute } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { type AgentSandbox, SANDBOX_STATE, type SandboxState } from "@repo/wire/agents";
 import { Clock, Duration, Effect } from "effect";
 import { useEffect, useState } from "react";
 import { rendererFork } from "../renderer-runtime.js";

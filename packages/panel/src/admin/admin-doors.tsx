@@ -7,12 +7,10 @@ import type {
   AdminWorkspaceDetail,
   AdminWorkspaceList,
 } from "@repo/features/admin-answer-wire";
-import type { AdminBilling } from "@repo/features/admin-billing-wire";
 import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import type { AdminCost } from "@repo/features/admin-cost-wire";
 import {
   ADMIN_UNANSWERED,
-  type AdminBillingQuery,
   type AdminDayQuery,
   type AdminReadAnswer,
   type AdminReadParams,
@@ -36,7 +34,6 @@ export interface AdminReads {
   readonly catalog: (signal: AbortSignal) => Promise<AdminCatalog>;
   readonly metrics: (query: AdminWindowedQuery, signal: AbortSignal) => Promise<AdminMetrics>;
   readonly cost: (query: AdminWindowedQuery, signal: AbortSignal) => Promise<AdminCost>;
-  readonly billing: (query: AdminBillingQuery, signal: AbortSignal) => Promise<AdminBilling>;
   readonly reliability: (
     query: AdminWindowedQuery,
     signal: AbortSignal,
@@ -52,7 +49,6 @@ export interface AdminReads {
     query: AdminWorkspaceQuery,
     signal: AbortSignal,
   ) => Promise<AdminWorkspaceDetail>;
-  readonly favorite: (id: string, favorite: boolean) => Promise<boolean>;
 }
 
 async function readAnswered<T, Query extends object>(
@@ -74,20 +70,17 @@ async function readAnswered<T, Query extends object>(
 
 export function adminReadsAnswering(
   ask: (params: AdminReadParams) => Promise<AdminReadAnswer>,
-  favorite: AdminReads["favorite"],
 ): AdminReads {
   return {
     catalog: () => readAnswered(ask, "catalog", {}),
     metrics: (query) => readAnswered(ask, "metrics", query),
     cost: (query) => readAnswered(ask, "cost", query),
-    billing: (query) => readAnswered(ask, "billing", query),
     reliability: (query) => readAnswered(ask, "reliability", query),
     users: (query) => readAnswered(ask, "users", query),
     user: (query) => readAnswered(ask, "user", query),
     day: (query) => readAnswered(ask, "day", query),
     workspaces: (query) => readAnswered(ask, "workspaces", query),
     workspace: (query) => readAnswered(ask, "workspace", query),
-    favorite,
   };
 }
 

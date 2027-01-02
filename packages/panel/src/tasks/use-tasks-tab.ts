@@ -31,14 +31,16 @@ import {
   type TasksPage,
   tasksPage,
 } from "@repo/features/tasks-model";
-import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
+import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type HeldStanding, taskListStanding } from "@repo/host/held-read";
+import { heldTaskQuery, useReadHold } from "@repo/host/react";
 import type { SettingsLink } from "@repo/settings/settings-views";
-import { STATUS_TONE, useRest } from "@repo/ui";
+import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import {
+  agentOfTab,
   agentTab,
   changesTab,
   draftTab,
@@ -49,13 +51,7 @@ import {
   subagentTab,
 } from "@repo/ui/tab-strip-model";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
-import {
-  mutationOptions,
-  type QueryClient,
-  QueryObserver,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { mutationOptions, type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { absurd, Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -71,7 +67,6 @@ import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { listedInboxChoice } from "../inbox-choice.js";
 import { keptItemHome, useInboxRoute } from "../inbox-route.js";
-import { heldTaskQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -101,6 +96,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
+import { selectUnseenAmong, type TasksStanding, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -128,6 +124,7 @@ import type { RevisionSource } from "./description-history-model.js";
 import { dictationKeywords } from "./dictation-keywords.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
 import { askPageComment, askPageSection, askPictureComment } from "./page-section-ask.js";
+import { pushedPullRequest } from "./pushed-pull-request.js";
 import { DRAWN_KINDS } from "./side-panel-tab-kinds.js";
 import {
   stripTabClosesIdle,
@@ -277,7 +274,6 @@ export interface TasksControl {
   signedIn: boolean;
   me: string | undefined;
   typedNames: TaskNames;
-  pendingTasks?: ReadonlySet<string>;
   taskWorkspaces?: readonly string[];
   workspaces: readonly Workspace[];
   workspace: Workspace | undefined;
@@ -288,7 +284,6 @@ export interface TasksControl {
   hostTaskId: string | undefined;
   taskOnScreen: boolean;
   boundFor: string | undefined;
-  onPointTask: (taskId: string | undefined) => void;
   listFailed: boolean;
   listFailure?: FailureFacts;
   listRead: boolean;
@@ -298,7 +293,6 @@ export interface TasksControl {
   copy: { onPress: () => void };
   mainTabs: MainTabsControl;
   sidePanel: SidePanelControl;
-  unreadTabs: readonly StripTab[];
   pages: readonly PageLine[] | undefined;
   agents: TaskAgentsControl;
   history: VersionHistoryControl;
@@ -384,11 +378,7 @@ interface HistorySeek {
 
 const NO_TAKE_BACK = (): void => undefined;
 
-const POINT_RESTS = "120 millis";
-
 const NOTHING = (): void => undefined;
-
-const NO_PENDING_TASKS: readonly string[] = [];
 
 const NO_PAGES: readonly PageLine[] = [];
 
@@ -418,7 +408,7 @@ export function taskMoveMutation(run: (asked: TaskMoveAsk) => Promise<boolean>) 
 
 type TaskMoveMutation = ReturnType<typeof taskMoveMutation>;
 
-function drawnTasksView(hosted: TasksView, drawn: string | undefined): TasksView {
+function drawnTasksView(hosted: TasksStanding, drawn: string | undefined): TasksStanding {
   if (hosted.activeTaskId === drawn) return hosted;
   const { activeTaskId: _hosted, ...rest } = hosted;
 
@@ -457,13 +447,12 @@ export interface TasksTab {
 }
 
 export function useTasksTab(input: {
-  tasks: TasksView;
+  tasks: TasksStanding;
   run: { readonly fixtureMode: boolean; readonly profile: string };
   signedIn: boolean;
   account: string | undefined;
   accountId?: string | undefined;
   shown: boolean;
-  unseenAgents: readonly string[];
   onOpenIntegrations: () => void;
   onOpenApiKeys: TaskAgentsControl["onOpenApiKeys"];
   onOpenSettings: (link: SettingsLink) => void;
@@ -636,11 +625,6 @@ export function useTasksTab(input: {
     if (!accountSignedIn) setClosedTabs(NO_CLOSED_TABS);
   }, [accountSignedIn, setClosedTabs]);
 
-  const pendingTasks = useMemo(
-    () => new Set(viewed.pendingTasks ?? NO_PENDING_TASKS),
-    [viewed.pendingTasks],
-  );
-
   const listedRows = useTaskListRows(drafts);
   const listCollections = useTaskListCollections();
   const workspace = useChosenWorkspace(viewed.workspaces, fixture !== undefined);
@@ -738,6 +722,13 @@ export function useTasksTab(input: {
   );
 
   mainRef.current = mainTabs;
+
+  const selectUnseenTabs = useMemo(
+    () => selectUnseenAmong(new Set(mainTabs.tabs.flatMap((tab) => agentOfTab(tab) ?? []))),
+    [mainTabs.tabs],
+  );
+
+  const unseenTabs = useAppStateSlice(selectUnseenTabs) ?? NO_IDS;
 
   const columnEmpty =
     viewed.activeTaskId !== undefined &&
@@ -1048,27 +1039,7 @@ export function useTasksTab(input: {
   const warmListedSandbox = useTaskListRowAs(listCollections.agents, warmAgent, warmSandbox);
   useWarmAgent(warmAgent, warmListed || warmHeld, warmListedSandbox ?? warmHeldAgent?.sandbox);
 
-  useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
-
-  const pointedHold = useRef<{ readonly taskId: string; readonly release: () => void } | undefined>(
-    undefined,
-  );
-
-  const pointRest = useRest<string>(POINT_RESTS, (taskId) => {
-    if (pointedHold.current?.taskId === taskId) return;
-    pointedHold.current?.release();
-    const observer = new QueryObserver(queryClient, heldTaskQuery(taskId));
-    pointedHold.current = { taskId, release: observer.subscribe(() => {}) };
-  });
-
-  const pointTask = useCallback(
-    (taskId: string | undefined) => {
-      if (!boundForGood) pointRest.aim(taskId);
-    },
-    [boundForGood, pointRest],
-  );
-
-  useEffect(() => () => pointedHold.current?.release(), []);
+  useReadHold(heldTaskQuery(boundForGood ? undefined : boundFor));
 
   const homeElsewhere =
     input.homeView.open &&
@@ -1550,8 +1521,6 @@ export function useTasksTab(input: {
     copyWithToast(descriptionMarkdown(region.task), TASK_COPIED_NOTE);
   };
 
-  const unreadTabs: readonly StripTab[] = input.unseenAgents.map((agent) => agentTab(agent));
-
   const runTaskMove = useSteadyDoor(({ taskId, workspaceId, quiet }: TaskMoveAsk) => {
     if (fixture !== undefined) return Promise.resolve(false);
     const choicesThen = workspaceChoices.current;
@@ -1899,9 +1868,9 @@ export function useTasksTab(input: {
     agentId: string,
     then: (pullRequest: NumberedAddress | undefined) => void,
   ) => {
-    const { agents, agentPullRequests, paging } = listCollections;
+    const { agents, agentPullRequests, standing } = listCollections;
     const answer = () => then(agentPullRequestOf(agentId));
-    const shown = () => paging.complete() || agents.get(agentId) !== undefined;
+    const shown = () => standing.loaded() || agents.get(agentId) !== undefined;
 
     if (agentPullRequests.isReady() && shown()) {
       answer();
@@ -1918,7 +1887,7 @@ export function useTasksTab(input: {
 
     agentPullRequests.onFirstReady(() => {
       if (shown()) landed();
-      else paging.landed({ agentIds: [agentId], agentsOfTasks: [] }, landed);
+      else standing.whenLoaded(landed);
     });
   };
 
@@ -2605,7 +2574,7 @@ export function useTasksTab(input: {
               pinnedHere(tab) ||
               (!isOverviewTab(tab) &&
                 tab.kind === STRIP_TAB_KIND.AGENT &&
-                (awakeAgents.includes(tab.agent) || input.unseenAgents.includes(tab.agent))),
+                (awakeAgents.includes(tab.agent) || unseenTabs.includes(tab.agent))),
           },
     panel:
       inboxView !== undefined
@@ -2725,6 +2694,12 @@ export function useTasksTab(input: {
   const paneOver = { routed: routedInbox.open, taskId: boundFor };
   const paneBack = () => backs.pane(paneOver, () => sidePanel.onSetOpen(false));
 
+  const pushed = pushedPullRequest(sidePanel);
+
+  const pullRequestUp = () => {
+    if (pushed !== undefined) backs.pushed(paneOver, pushed, () => sidePanel.onPullRequestUp());
+  };
+
   const closePane = (tab: SidePanelTab) => {
     const last = sidePanel.strip.length === 1 && sidePanel.strip.some((one) => sameTab(one, tab));
     closeSidePanelTab(tab);
@@ -2733,7 +2708,12 @@ export function useTasksTab(input: {
   };
 
   const panelWays = shutsWhole
-    ? { onToggle: paneBack, onToggleFullScreen: paneBack, onClose: closePane }
+    ? {
+        onToggle: paneBack,
+        onToggleFullScreen: paneBack,
+        onPullRequestUp: pullRequestUp,
+        onClose: closePane,
+      }
     : { onToggle: toggleSidePanel, onClose: closeSidePanelTab };
 
   const steady = useSteadyDoors<TasksControl>({
@@ -2742,7 +2722,6 @@ export function useTasksTab(input: {
     signedIn,
     me: fixture === undefined ? input.accountId : tasksFixture?.fixtureReader(input.run),
     typedNames: drafts,
-    pendingTasks,
     ...(viewed.taskWorkspaces === undefined
       ? undefined
       : { taskWorkspaces: viewed.taskWorkspaces }),
@@ -2762,7 +2741,6 @@ export function useTasksTab(input: {
     hostTaskId: openTaskId,
     taskOnScreen,
     boundFor,
-    onPointTask: pointTask,
     listFailed: viewed.listStatus === TASKS_READ.FAILED,
     ...(viewed.listStatus === TASKS_READ.FAILED && viewed.listFailure !== undefined
       ? { listFailure: viewed.listFailure }
@@ -2774,7 +2752,6 @@ export function useTasksTab(input: {
     copy: { onPress: pressCopy },
     mainTabs: { ...mainTabs, onClose: closeColumnTab },
     sidePanel: { ...sidePanel, ...panelWays },
-    unreadTabs,
     pages: taskPages,
     agents,
     history: {

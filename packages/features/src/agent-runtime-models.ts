@@ -1,10 +1,27 @@
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { ConnectionLostProvider, UsageLimitAgent } from "@repo/wire/ui-messages";
 import { AGENT_PERMISSION_MODE, type AgentPermissionMode } from "./agent-approval-wire.js";
-import { AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
-import { HARNESS_SPEC, type HarnessSpec, harnessOfProvider } from "./harness-spec.js";
+import {
+  AGENT_PAYER,
+  AGENT_RUNTIME,
+  type AgentPayer,
+  type AgentRuntime,
+  type AgentSummary,
+} from "./agent-wire.js";
+import {
+  HARNESS_SPEC,
+  type HarnessSpec,
+  harnessOfProvider,
+  planPayerOfHarness,
+} from "./harness-spec.js";
 import { providerOf } from "./model-label.js";
-import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider, modelSpeedOf } from "./models-wire.js";
+import {
+  type CatalogModel,
+  MODEL_PROVIDER,
+  MODEL_SPEED,
+  type ModelProvider,
+  modelSpeedOf,
+} from "./models-wire.js";
 
 export interface RuntimeModelRule {
   readonly provider: ModelProvider | undefined;
@@ -41,6 +58,18 @@ export function noticeHarnessOf(
   const provider = providerOf(model);
 
   return provider === undefined ? undefined : harnessOfProvider(provider);
+}
+
+export function usagePayingHarness(
+  payer: AgentPayer | undefined,
+  agent: Pick<AgentSummary, "runtime" | "model">,
+): Harness | undefined {
+  const paying =
+    payer === undefined || payer === AGENT_PAYER.API_KEY
+      ? undefined
+      : Object.values(RUNNER_HARNESS).find((harness) => planPayerOfHarness(harness) === payer);
+
+  return paying ?? noticeHarnessOf(agent.runtime, agent.model);
 }
 
 export function connectionLostProviderOf(harness: Harness): ConnectionLostProvider {
@@ -127,6 +156,15 @@ export function runtimeModels<
       // SAFETY: only the two optional keys are left out, which `M` holds as optional.
       return [kept as M];
     });
+}
+
+export function withRunnableWindows(models: readonly CatalogModel[]): readonly CatalogModel[] {
+  return models.map((model) => {
+    if (HARNESS_SPEC[harnessOfProvider(model.provider)].runs.contextWindow) return model;
+    const { contextWindows: _windows, ...rest } = model;
+
+    return rest;
+  });
 }
 
 export interface SwitchReach {

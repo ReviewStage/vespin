@@ -1,15 +1,16 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { FEEDBACK_LIMITS } from "@repo/features/feedback";
-import { agentFeedbackRequestSchema } from "@repo/features/feedback-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { WireRecord } from "@repo/wire";
+import { agentFeedbackRequestSchema } from "@repo/wire/account";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   AGENT_FEEDBACK,
   AGENT_FEEDBACK_DOOR,
+  FEEDBACK_UNREPLYABLE_NOTE,
   sendAgentFeedback,
 } from "../accounts/agent-feedback.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
@@ -27,12 +28,19 @@ const SEND_FEEDBACK_INPUT = Schema.Struct({
       "developer were doing, which tool or screen it was about, what went wrong or was missing, " +
       "and what would have worked better.",
   ),
+  replyTo: Schema.optionalKey(
+    describeWire(
+      agentFeedbackRequestSchema.fields.replyTo.schema,
+      "An address the developer gave for replies, when their account's email cannot receive " +
+        "them, such as a self-hosted `.local` one. Never guess it.",
+    ),
+  ),
 });
 
 const readSendFeedbackInput = Schema.decodeUnknownResult(SEND_FEEDBACK_INPUT);
 
 const SEND_FEEDBACK_REFUSAL = {
-  UNREADABLE: `Not sent: give the \`feedback\` in words, at most ${FEEDBACK_LIMITS.MESSAGE_MAX_LENGTH} characters.`,
+  UNREADABLE: `Not sent: give the \`feedback\` in words, at most ${FEEDBACK_LIMITS.MESSAGE_MAX_LENGTH} characters, and any \`replyTo\` as an email address that can receive mail.`,
   NO_ACCOUNT: "Not sent: the developer's account is gone.",
   UNDELIVERED: (reason: string) => `Not sent: ${reason}`.trim(),
 } as const;
@@ -61,11 +69,7 @@ export function runSendFeedback(
 
   return orStoreRefusal(
     Effect.map(
-      sendAgentFeedback(
-        callerUserId(call.caller),
-        read.success.feedback,
-        AGENT_FEEDBACK_DOOR.AGENT,
-      ),
+      sendAgentFeedback(callerUserId(call.caller), read.success, AGENT_FEEDBACK_DOOR.AGENT),
       (answer) => {
         switch (answer.kind) {
           case AGENT_FEEDBACK.NO_ACCOUNT:
@@ -73,7 +77,10 @@ export function runSendFeedback(
           case AGENT_FEEDBACK.UNDELIVERED:
             return agentToolRejected(SEND_FEEDBACK_REFUSAL.UNDELIVERED(answer.reason));
           case AGENT_FEEDBACK.SENT:
-            return { status: ACTION_RESULT_STATUS.ACCEPTED };
+            return {
+              status: ACTION_RESULT_STATUS.ACCEPTED,
+              ...(answer.replyable ? undefined : { note: FEEDBACK_UNREPLYABLE_NOTE }),
+            };
         }
       },
     ),

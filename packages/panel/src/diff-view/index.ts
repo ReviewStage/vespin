@@ -603,7 +603,7 @@ function listOptions(
       hunkSeparatorHeight: LIST_GAP_HEIGHT,
     },
     layout: {
-      paddingTop: DIFF_LIST.FILE_GAP + (latest().topRoom ?? 0),
+      paddingTop: DIFF_LIST.FILE_GAP,
       paddingBottom: DIFF_LIST.FILE_GAP,
       gap: DIFF_LIST.FILE_GAP,
     },
@@ -940,8 +940,7 @@ function mountList(host: HTMLElement, props: DiffListProps): DiffListHandle {
       if (
         !sameLook(next.look, was.look) ||
         (next.onComment === undefined) !== (was.onComment === undefined) ||
-        (next.readTexts === undefined) !== (was.readTexts === undefined) ||
-        next.topRoom !== was.topRoom
+        (next.readTexts === undefined) !== (was.readTexts === undefined)
       )
         view.setOptions(optionsFor(next));
       view.setItems(itemsOf(next.files));

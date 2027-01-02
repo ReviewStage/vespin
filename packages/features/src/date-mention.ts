@@ -470,8 +470,18 @@ function offsetZone(moment: string): string {
   return timedOf(moment)?.zone ?? "UTC";
 }
 
+const madeFormats = new Map<string, Intl.DateTimeFormat>();
+
+function formatOf(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options);
+  const made = madeFormats.get(key) ?? new Intl.DateTimeFormat(LOCALE, options);
+  madeFormats.set(key, made);
+
+  return made;
+}
+
 function dayWords(day: Day, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(LOCALE, { ...options, timeZone: "UTC" }).format(utcOf(day));
+  return formatOf({ ...options, timeZone: "UTC" }).format(utcOf(day));
 }
 
 function timeWords(moment: string, zone: string, named: boolean): string {
@@ -494,7 +504,7 @@ function timeWords(moment: string, zone: string, named: boolean): string {
 
   if (named) options.timeZoneName = "short";
 
-  return new Intl.DateTimeFormat(LOCALE, options).format(timed.instant);
+  return formatOf(options).format(timed.instant);
 }
 
 function sameDay(start: string, end: string, zone: string): boolean {

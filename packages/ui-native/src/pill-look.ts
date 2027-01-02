@@ -1,4 +1,5 @@
 import { identityLetter } from "@repo/brand/identity";
+import type { StatusTone } from "@repo/brand/status-tone";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { ENTITY_KIND, type EntityOf } from "@repo/features/entity-kind";
@@ -12,13 +13,7 @@ import { firingLook } from "./firing-look.js";
 import { GLYPH } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET, LINK_SITE_MARK_ASSET } from "./integration-marks.js";
 import type { LinkStandingOf } from "./link-standings.js";
-import {
-  managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
-  managerFaceGlyph,
-  managerFaceInk,
-} from "./manager-face-look.js";
+import { managerFaceAsset, managerFaceGlyph, managerFaceInk } from "./manager-face-look.js";
 import { BRAND_MARK_ASSET, HARNESS_MARK_ASSET } from "./mark-look.js";
 import {
   MARKDOWN_BLOCK,
@@ -29,7 +24,6 @@ import {
 } from "./markdown-model.js";
 import type { NativePill } from "./pill-field-native.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FACE_PICTURE_PX = 64;
@@ -113,13 +107,7 @@ function chipLead(
 
       if (mark.face.emoji === undefined) return { glyph };
 
-      return {
-        glyph,
-        emoji: mark.face.emoji,
-        emojiFill: managerFaceFill(mark.face, false),
-        emojiFillDark: managerFaceFill(mark.face, true),
-        emojiEdge: managerFaceEdge(false),
-      };
+      return { glyph, emoji: mark.face.emoji };
     }
 
     default:
@@ -203,6 +191,11 @@ function pillLook(
   };
 }
 
+export interface PillStill {
+  readonly thumbnail?: string | undefined;
+  readonly video?: string | undefined;
+}
+
 export function nativePillLook(
   pill: Pill,
   reading: MarkdownReading,
@@ -210,7 +203,7 @@ export function nativePillLook(
   dark: boolean,
   markOf: ChipMarkOf | undefined,
   linkStanding: LinkStandingOf,
-  thumbnail?: string | undefined,
+  still?: PillStill | undefined,
 ): NativePill {
   const {
     tone: markTone,
@@ -232,7 +225,7 @@ export function nativePillLook(
   return {
     markdown: pill.markdown,
     ...look,
-    ...(thumbnail === undefined ? undefined : { thumbnail }),
+    ...still,
     ...(tint === undefined ? undefined : { tint }),
     ...(dotTone === undefined ? undefined : { dot: tone(dotTone) }),
   };

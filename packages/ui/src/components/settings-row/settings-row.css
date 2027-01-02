@@ -3,10 +3,15 @@
     --ui-settings-row-mark-size: 20px;
     --ui-settings-row-words-inset: calc(var(--ui-settings-row-mark-size) + var(--ui-space-12));
     --ui-settings-row-drop-inset: 0px;
+    --ui-settings-row-waiting-outdent: 0px;
   }
 
   .ui-settings-row[data-led="true"] {
     --ui-settings-row-drop-inset: var(--ui-settings-row-words-inset);
+  }
+
+  .ui-settings-row[data-led="true"]:not([data-heads-gutter="true"]) {
+    --ui-settings-row-waiting-outdent: var(--ui-settings-row-words-inset);
   }
 
   .ui-settings-row-below {
@@ -60,6 +65,10 @@
 
   .ui-settings-row-controls {
     justify-content: flex-end;
+  }
+
+  .ui-settings-row-value {
+    text-align: end;
   }
 
   .ui-settings-row-subject {
@@ -137,6 +146,30 @@
       justify-content: flex-start;
     }
 
+    .ui-settings-row[data-controls="beside-until-narrow"][data-align="first-line"]:not(
+        [data-density="compact"],
+        [data-labels-control="true"]
+      )
+      .ui-settings-row-subject {
+      flex-basis: 100%;
+    }
+
+    .ui-settings-row[data-controls="beside-until-narrow"][data-align="first-line"]:not(
+        [data-density="compact"],
+        [data-labels-control="true"]
+      )
+      .ui-settings-row-leading {
+      min-inline-size: var(--ui-settings-row-mark-size);
+    }
+
+    .ui-settings-row[data-controls="beside-until-narrow"][data-align="first-line"]:not(
+        [data-density="compact"],
+        [data-labels-control="true"]
+      )
+      .ui-settings-row-value {
+      text-align: start;
+    }
+
     .ui-settings-row:not([data-density="compact"], [data-labels-control="true"])
       .ui-settings-row-title {
       flex-wrap: nowrap;
@@ -149,7 +182,11 @@
       flex: none;
     }
 
-    .ui-settings-row:not([data-density="compact"], [data-labels-control="true"])
+    .ui-settings-row:not(
+        [data-density="compact"],
+        [data-labels-control="true"],
+        [data-align="first-line"]
+      )
       .ui-settings-row-label:not(:has(input, textarea)) {
       display: block;
       min-width: 0;
@@ -194,6 +231,83 @@
     }
   }
 
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"]) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-main {
+    flex-wrap: nowrap;
+    padding-inline-start: 0;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-subject {
+    flex: 1 1 0;
+    margin-inline-start: 0;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-controls {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    max-width: 60%;
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-settings-row-controls .ui-select__trigger {
+    height: auto;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--ui-type-label-size);
+    color: var(--ui-color-text-muted);
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-select__trigger::after,
+  .ui-settings-row[data-reach="menu"] .ui-settings-row-end > .ui-button::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    transform: none;
+    content: "";
+  }
+
+  .ui-settings-row[data-reach="value"] .ui-select__trigger:active:not(:disabled)::after,
+  .ui-settings-row[data-reach="menu"]
+    .ui-settings-row-end
+    > .ui-button:active:not(:disabled)::before {
+    background: var(--ui-color-fill-pressed);
+  }
+
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"])
+    :is(
+      .ui-settings-row-leading :is(button, label),
+      .ui-settings-row-title :is(button, input),
+      .ui-settings-row-description :is(a, button),
+      .ui-settings-row-below,
+      .ui-error-line-copy
+    ),
+  .ui-settings-row[data-reach="value"]
+    .ui-settings-row-controls
+    > :not(.ui-select, .settings-picker),
+  .ui-settings-row[data-reach="menu"] .ui-settings-row-controls :is(a, button) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"]) .ui-settings-row-label {
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .ui-settings-row:is([data-reach="value"], [data-reach="menu"])
+    .ui-settings-row-label
+    :is(a, button, input) {
+    pointer-events: auto;
+  }
+
   .ui-settings-row[data-pressed-whole="true"] {
     position: relative;
     isolation: isolate;
@@ -211,6 +325,16 @@
     ) {
     position: relative;
     z-index: 2;
+  }
+
+  .ui-settings-row[data-pressed-whole="true"] .ui-settings-row-controls {
+    pointer-events: none;
+  }
+
+  .ui-settings-row[data-pressed-whole="true"]
+    .ui-settings-row-controls
+    > :not(.ui-settings-row-value) {
+    pointer-events: auto;
   }
 
   @media (hover: hover) {

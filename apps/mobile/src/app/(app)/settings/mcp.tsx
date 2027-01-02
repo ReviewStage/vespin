@@ -9,81 +9,81 @@ import {
 } from "@repo/features/mcp-clients-words";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { loadingWords } from "@repo/features/words";
+import { CONNECT_AGENT, CONNECT_APP_NAME, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { mcpClientsQuery, useLiveRead } from "@repo/host/react";
 import {
   ActionRow,
-  BUZZ,
-  buzz,
+  CHOICE_MARK,
   ConfirmAsk,
   ConnectionRow,
+  CopyRow,
   GLYPH,
   ListSection,
   LoadingRow,
+  MenuRow,
   ReadFailedSection,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { setStringAsync } from "expo-clipboard";
+
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
+import { useEffect, useState } from "react";
+import { copyWords } from "../../../copy-words.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
+import { heldSectionRead } from "../../../workspace-variables.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const READING = loadingWords("the connected apps");
 
-const COPY_COMMAND = {
-  INSTALL: "Copy install command",
-  SIGN_IN: "Copy sign-in command",
-} as const;
+const INSTALL_ROW_ID = "cli-install";
 
-function cliFooter(signedIn: boolean): string {
-  const install = `${CLI_WORDS.INSTALL_LABEL} with ${CLI_COMMAND.NPM_INSTALL}. ${CLI_WORDS.INSTALL_NPM}`;
+const READING_CLI = loadingWords("the command's sign-in");
 
-  return signedIn
-    ? install
-    : `${CLI_WORDS.NOT_SIGNED_IN} ${install} Then run ${CLI_COMMAND.LOGIN}. ${CLI_WORDS.SIGN_IN_WORDS}`;
-}
+const COMMAND_NOT_COPIED = "The command was not copied.";
 
-function copyCommand(command: string) {
-  setStringAsync(command).then(
-    () => buzz(BUZZ.LIGHT),
-    (cause: unknown) => console.error("The command was not copied.", cause),
-  );
-}
+const copyCommand = (command: string) => copyWords(command, COMMAND_NOT_COPIED);
 
 function cliGrant(clients: readonly McpClient[]): McpClient | undefined {
   return clients.find((client) => client.clientId === FIRST_PARTY_OAUTH_CLIENT_ID.CLI);
 }
 
-function CliSteps({ signedIn }: { readonly signedIn: boolean }) {
+function InstallRow({ step }: { readonly step?: number }) {
+  return (
+    <CopyRow
+      step={step}
+      label={CLI_WORDS.INSTALL_LABEL}
+      code={CLI_COMMAND.NPM_INSTALL}
+      line={CLI_WORDS.INSTALL_NPM}
+      onCopy={() => copyCommand(CLI_COMMAND.NPM_INSTALL)}
+      testId={INSTALL_ROW_ID}
+    />
+  );
+}
+
+function SetUpSteps() {
   return (
     <>
-      <ActionRow
-        label={COPY_COMMAND.INSTALL}
-        symbol={GLYPH.COPY}
-        onPress={() => copyCommand(CLI_COMMAND.NPM_INSTALL)}
+      <InstallRow step={1} />
+      <CopyRow
+        step={2}
+        label={CLI_WORDS.SIGN_IN_LABEL}
+        code={CLI_COMMAND.LOGIN}
+        line={CLI_WORDS.SIGN_IN_WORDS}
+        onCopy={() => copyCommand(CLI_COMMAND.LOGIN)}
       />
-      {signedIn ? null : (
-        <ActionRow
-          label={COPY_COMMAND.SIGN_IN}
-          symbol={GLYPH.COPY}
-          onPress={() => copyCommand(CLI_COMMAND.LOGIN)}
-        />
-      )}
     </>
   );
 }
 
 export default function McpScreen() {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;
@@ -94,20 +94,16 @@ export default function McpScreen() {
 function McpPage({ accountId }: { readonly accountId: string }) {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const [asked, setAsked] = useState<McpClient | undefined>(undefined);
   const router = useRouter();
   const { revoked: revokedId } = useLocalSearchParams<{ revoked?: string }>();
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
-  useLiveFollow(accountId, () => acts[ACT_KIND.MCP_CLIENTS_FOLLOW]());
+  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const read = heldSectionRead(held, () => void retry());
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(selectMcpClients(accountId), [accountId]),
-  });
-
-  const clients = held?.rows?.clients;
+  const clients = read.data?.clients;
   const live = clients === undefined ? [] : listedMcpClients(clients);
 
   const cameBack =
@@ -158,18 +154,13 @@ function McpPage({ accountId }: { readonly accountId: string }) {
       },
     );
 
-  const retryRead = () =>
-    void acts[ACT_KIND.MCP_CLIENTS_RETRY]().catch((cause: unknown) =>
-      console.error("Failed to refetch connected apps.", cause),
-    );
-
   const mcpSection =
     clients === undefined ? (
-      held?.failed === true ? (
+      read.failed ? (
         <ReadFailedSection
           title={MCP_CLIENTS_WORDS.TITLE}
           words={MCP_CLIENTS_WORDS.READ_FAILED}
-          onRetry={retryRead}
+          onRetry={read.retry}
         />
       ) : (
         <ListSection title={MCP_CLIENTS_WORDS.TITLE}>
@@ -186,12 +177,14 @@ function McpPage({ accountId }: { readonly accountId: string }) {
             <ConnectionRow
               key={client.clientId}
               name={mcpClientName(client)}
+              app={connectAgentOf(client.name) ?? CONNECT_AGENT.OTHER}
               lines={[{ text: MCP_CLIENTS_WORDS.DISCONNECTED }]}
             />
           ) : (
             <ConnectionRow
               key={client.clientId}
               name={mcpClientName(client)}
+              app={connectAgentOf(client.name) ?? CONNECT_AGENT.OTHER}
               lines={[]}
               onOpen={() =>
                 router.push({
@@ -205,30 +198,50 @@ function McpPage({ accountId }: { readonly accountId: string }) {
       </ListSection>
     );
 
-  const cliSection = (
-    <ListSection
-      title={CLI_WORDS.TITLE}
-      footer={
-        clients === undefined && held?.failed === true
-          ? CLI_WORDS.READ_FAILED
-          : cliFooter(grant !== undefined && email !== undefined)
-      }
-    >
-      {grant === undefined || email === undefined ? null : (
-        <>
-          <ConnectionRow name={email} lines={[]} />
-          <ActionRow label={CLI_WORDS.SIGN_OUT} destructive onPress={() => setAsked(grant)} />
-        </>
-      )}
-      <CliSteps signedIn={grant !== undefined && email !== undefined} />
-    </ListSection>
-  );
+  const connectSection =
+    clients === undefined ? null : (
+      <ListSection>
+        <MenuRow
+          label={MCP_CLIENTS_WORDS.CONNECT_APP}
+          symbol={GLYPH.ADD}
+          acts={Object.values(CONNECT_AGENT).map((agent) => ({
+            label: CONNECT_APP_NAME[agent],
+            mark: { kind: CHOICE_MARK.APP, agent },
+            onPress: () => router.push({ pathname: SETTINGS_ROUTE.MCP_CONNECT, params: { agent } }),
+          }))}
+        />
+      </ListSection>
+    );
+
+  const cliSection =
+    clients === undefined ? (
+      read.failed ? (
+        <ListSection title={CLI_WORDS.TITLE} footer={CLI_WORDS.READ_FAILED}>
+          <InstallRow />
+        </ListSection>
+      ) : (
+        <ListSection title={CLI_WORDS.TITLE}>
+          <LoadingRow words={READING_CLI} />
+        </ListSection>
+      )
+    ) : grant === undefined || email === undefined ? (
+      <ListSection title={CLI_WORDS.TITLE} footer={CLI_WORDS.NOT_SIGNED_IN}>
+        <SetUpSteps />
+      </ListSection>
+    ) : (
+      <ListSection title={CLI_WORDS.TITLE}>
+        <ConnectionRow name={email} lines={[]} />
+        <ActionRow label={CLI_WORDS.SIGN_OUT} destructive onPress={() => setAsked(grant)} />
+        <InstallRow />
+      </ListSection>
+    );
 
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           {mcpSection}
+          {connectSection}
           {cliSection}
         </SettingsForm>
       </Screen>

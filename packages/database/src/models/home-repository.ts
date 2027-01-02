@@ -12,7 +12,6 @@ import { githubRepository } from "../schemas/github-repository.js";
 import { task } from "../schemas/task.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
-import { PRIMARY_HEAD_BRANCH, PRIMARY_REPOSITORY } from "./primary-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
@@ -32,11 +31,11 @@ const IS_MANAGER = sql`${agentTable.kind} = ${sql.raw(`'${AGENT_KIND.MANAGER}'`)
 
 export const AGENT_HOME_REPOSITORY = /* @__PURE__ */ sql<
   string | null
->`(case when ${IS_MANAGER} then ${PRIMARY_REPOSITORY} else coalesce(${ofFirst(agentRepository.repository)}, ${onlyRepositoryOf(agentTable.organizationId)}) end)`;
+>`(case when ${IS_MANAGER} then null else coalesce(${ofFirst(agentRepository.repository)}, ${onlyRepositoryOf(agentTable.organizationId)}) end)`;
 
 export const AGENT_HOME_BRANCH = /* @__PURE__ */ sql<
   string | null
->`(case when ${IS_MANAGER} then ${PRIMARY_HEAD_BRANCH} else ${ofFirst(agentRepository.headBranch)} end)`;
+>`(case when ${IS_MANAGER} then null else ${ofFirst(agentRepository.headBranch)} end)`;
 
 export const TASK_HOME_REPOSITORY = /* @__PURE__ */ sql<
   string | null

@@ -759,10 +759,11 @@ const findTaking = SqlSchema.findAll({
     provider: Schema.String,
     namespace: Schema.String,
     since: Schema.Date,
+    only: Schema.UndefinedOr(Schema.String),
     limit: Schema.Int,
   }),
   Result: TakingSessionSandboxSchema,
-  execute: ({ provider, namespace, since, limit }) =>
+  execute: ({ provider, namespace, since, only, limit }) =>
     Database.use((db) =>
       db
         .select({
@@ -776,6 +777,7 @@ const findTaking = SqlSchema.findAll({
             eq(agentSessionSandboxTable.provider, provider),
             eq(agentSessionSandboxTable.namespace, namespace),
             isNotNull(agentSessionSandboxTable.takingSource),
+            only === undefined ? undefined : eq(agentSessionSandboxTable.sessionId, only),
             lte(agentSessionSandboxTable.takingSince, since),
           ),
         )
@@ -1385,8 +1387,9 @@ export function takingSessionSandboxes(
   home: SandboxHome,
   since: Date,
   limit: number,
+  only?: string,
 ): SessionSandboxEffect<readonly TakingSessionSandbox[]> {
-  return findTaking({ ...home, since, limit });
+  return findTaking({ ...home, since, limit, only });
 }
 
 export function recordSessionInstanceDeleted(

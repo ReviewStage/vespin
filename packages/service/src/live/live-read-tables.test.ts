@@ -10,7 +10,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import type { LiveReadName, SyncMoved } from "../sync/live-query.js";
-import { boundLiveReads } from "../testing/bound-live-reads.js";
+import { boundLiveReads, RETIRED_LIVE_READS } from "../testing/bound-live-reads.js";
 import type { BoundLiveRead } from "./live-read-binding.js";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -28,6 +28,10 @@ interface Unwatched {
 }
 
 const UNWATCHED: readonly Unwatched[] = [
+  {
+    tables: ["message_part"],
+    because: "a part is written in the transaction that moves its message's revision",
+  },
   {
     tables: ["origin"],
     because: "an origin is written once, before the origin_link that brings it into a read",
@@ -98,12 +102,8 @@ const UNWATCHED: readonly Unwatched[] = [
   {
     tables: ["agent"],
     reads: ["taskPages", "taskRecord"],
-    because: "an agent decides a page's reach only where the page is on no task",
-  },
-  {
-    tables: ["agent", "inbox_message", "task", "user"],
-    reads: ["later"],
-    because: "an item's words are read as the list moves, not on every write in the workspace",
+    because:
+      "an agent decides a page's reach only where the page is on no task, and the name on an edit waits for the task's next change",
   },
 ];
 
@@ -159,7 +159,9 @@ function tablesIn(statement: LiveStatement): readonly string[] {
 const READS = await boundLiveReads();
 
 it("finds every live read the contract serves", () => {
-  expect(READS.map((read) => read.name).sort()).toEqual(Object.keys(hostedContract.live).sort());
+  expect([...READS.map((read) => read.name), ...RETIRED_LIVE_READS].sort()).toEqual(
+    Object.keys(hostedContract.live).sort(),
+  );
 });
 
 it.each(READS.map((read) => [read.name, read] as const))(

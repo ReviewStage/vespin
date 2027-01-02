@@ -2,23 +2,39 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { managerOfAgent } from "@repo/features/manager-of-agent";
 import { pushEnvironmentSchema, pushNotifySchema } from "@repo/features/push-device-wire";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, min, or, sql } from "drizzle-orm";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, min, or, sql } from "drizzle-orm";
+import { Array as Arr, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { laterItem } from "../schemas/later-item.js";
-import { liveActivity } from "../schemas/live-activity.js";
 import { pushDevice } from "../schemas/push-device.js";
 import { turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
+import {
+  type ActivityStanding,
+  bookRefresh,
+  claimStart,
+  clearStart,
+  clearStartAsRead,
+  forgetPhones,
+  forgetWidgetPushed,
+  joinStart,
+  keepPushed,
+  keepWidgetPushed,
+  type LiveActivityState,
+  listDuePhones,
+  type OwnedPhone,
+  pullRefresh,
+  readLiveActivityState,
+} from "./live-activity-state.js";
 import { agentRowWorksFor } from "./origins.js";
 import type { PushDeviceToken } from "./push-device-store.js";
-import { startedTurn } from "./turn-standing.js";
+import { hasStartedTurn, startedTurn } from "./turn-standing.js";
 import { agentReachableBy, agentVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -30,7 +46,7 @@ export const LIVE_ACTIVITY_TOKEN = {
 
 export type LiveActivityTokenKind = (typeof LIVE_ACTIVITY_TOKEN)[keyof typeof LIVE_ACTIVITY_TOKEN];
 
-const LiveActivityPhoneSchema = Schema.Struct({
+const PhoneTokensSchema = Schema.Struct({
   pushDeviceId: Schema.String,
   token: Schema.String,
   environment: pushEnvironmentSchema,
@@ -38,15 +54,9 @@ const LiveActivityPhoneSchema = Schema.Struct({
   notify: pushNotifySchema,
   startToken: Schema.NullOr(Schema.String),
   activityToken: Schema.NullOr(Schema.String),
-  startedAt: Schema.NullOr(InstantColumnSchema),
-  sentAt: Schema.NullOr(InstantColumnSchema),
-  sentState: Schema.NullOr(Schema.String),
-  refreshDueAt: Schema.NullOr(InstantColumnSchema),
-  widgetSentAt: Schema.NullOr(InstantColumnSchema),
-  widgetSentState: Schema.NullOr(Schema.String),
 });
 
-export type LiveActivityPhone = typeof LiveActivityPhoneSchema.Type;
+export type LiveActivityPhone = typeof PhoneTokensSchema.Type & LiveActivityState;
 
 const RunningAgentTurnSchema = Schema.Struct({
   agentId: Schema.String,
@@ -87,10 +97,7 @@ export interface LiveActivityPush {
   readonly activityToken?: string;
 }
 
-export interface LiveActivityRead {
-  readonly startedAt: Date | null;
-  readonly activityToken: string | null;
-}
+export type LiveActivityRead = ActivityStanding;
 
 const OwnPhoneSchema = Schema.Struct({
   userId: Schema.String,
@@ -100,43 +107,19 @@ const OwnPhoneSchema = Schema.Struct({
 
 const OwnRowSchema = Schema.Struct({ userId: Schema.String, pushDeviceId: Schema.String });
 
-function ownPhones(userId: string) {
-  return queryBuilder
-    .select({ id: pushDevice.id })
-    .from(pushDevice)
-    .where(eq(pushDevice.userId, userId));
-}
-
-function ownRow(userId: string, pushDeviceId: string) {
-  return and(
-    eq(liveActivity.pushDeviceId, pushDeviceId),
-    inArray(liveActivity.pushDeviceId, ownPhones(userId)),
-  );
-}
-
-function standsAsRead(read: LiveActivityRead) {
-  return and(
-    read.startedAt === null
-      ? isNull(liveActivity.startedAt)
-      : eq(liveActivity.startedAt, read.startedAt),
-    read.activityToken === null
-      ? isNull(liveActivity.activityToken)
-      : eq(liveActivity.activityToken, read.activityToken),
-  );
-}
-
-const LiveActivityReadSchema = Schema.Struct({
-  startedAt: Schema.NullOr(Schema.Date),
-  activityToken: Schema.NullOr(Schema.String),
-});
+const ownRow = ({ userId, pushDeviceId }: OwnedPhone) =>
+  and(eq(pushDevice.id, pushDeviceId), eq(pushDevice.userId, userId));
 
 const findOwnPhone = SqlSchema.findOneOption({
   Request: OwnPhoneSchema,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({
+    pushDeviceId: Schema.String,
+    activityToken: Schema.NullOr(Schema.String),
+  }),
   execute: ({ userId, token, environment }) =>
     Database.use((db) =>
       db
-        .select({ id: pushDevice.id })
+        .select({ pushDeviceId: pushDevice.id, activityToken: pushDevice.liveActivityToken })
         .from(pushDevice)
         .where(
           and(
@@ -148,250 +131,112 @@ const findOwnPhone = SqlSchema.findOneOption({
     ),
 });
 
-const upsertStartToken = SqlSchema.void({
-  Request: Schema.Struct({ pushDeviceId: Schema.String, token: Schema.String }),
-  execute: ({ pushDeviceId, token }) =>
+const findOwnHolding = findRows({
+  Request: Schema.Struct({
+    ...OwnRowSchema.fields,
+    startToken: Schema.optionalKey(Schema.String),
+  }),
+  execute: ({ startToken, ...phone }) =>
     Database.use((db) =>
       db
-        .insert(liveActivity)
-        .values({ pushDeviceId, startToken: token })
-        .onConflictDoUpdate({
-          target: liveActivity.pushDeviceId,
-          set: { startToken: token, widgetSentAt: null, widgetSentState: null },
-        }),
-    ),
-});
-
-const upsertActivityToken = SqlSchema.void({
-  Request: Schema.Struct({ pushDeviceId: Schema.String, token: Schema.String, now: Schema.Date }),
-  execute: ({ pushDeviceId, token, now }) =>
-    Database.use((db) =>
-      db
-        .insert(liveActivity)
-        .values({ pushDeviceId, activityToken: token, startedAt: now })
-        .onConflictDoUpdate({
-          target: liveActivity.pushDeviceId,
-          set: {
-            activityToken: token,
-            startedAt: sql`coalesce(${liveActivity.startedAt}, ${now})`,
-            sentState: sql`case when ${liveActivity.activityToken} is distinct from ${token} and ${liveActivity.activityToken} is not null then null else ${liveActivity.sentState} end`,
-          },
-        }),
-    ),
-});
-
-const clearOwnActivity = SqlSchema.void({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.UndefinedOr(Schema.String) }),
-  execute: ({ userId, pushDeviceId, token }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ activityToken: null, startedAt: null, sentState: null })
+        .select({ pushDeviceId: pushDevice.id })
+        .from(pushDevice)
         .where(
           and(
-            ownRow(userId, pushDeviceId),
-            token === undefined ? undefined : eq(liveActivity.activityToken, token),
+            ownRow(phone),
+            startToken === undefined
+              ? undefined
+              : eq(pushDevice.liveActivityStartToken, startToken),
           ),
         ),
     ),
 });
 
-const clearOwnActivityAsRead = findRows({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, read: LiveActivityReadSchema }),
-  execute: ({ userId, pushDeviceId, read }) =>
+const updateStartToken = SqlSchema.void({
+  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.String }),
+  execute: ({ token, ...phone }) =>
     Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ activityToken: null, startedAt: null, sentState: null })
-        .where(and(ownRow(userId, pushDeviceId), standsAsRead(read)))
-        .returning({ pushDeviceId: liveActivity.pushDeviceId }),
+      db.update(pushDevice).set({ liveActivityStartToken: token }).where(ownRow(phone)),
+    ),
+});
+
+const updateActivityToken = SqlSchema.void({
+  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.String }),
+  execute: ({ token, ...phone }) =>
+    Database.use((db) =>
+      db.update(pushDevice).set({ liveActivityToken: token }).where(ownRow(phone)),
     ),
 });
 
 const clearOwnStartToken = SqlSchema.void({
   Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.String }),
-  execute: ({ userId, pushDeviceId, token }) =>
+  execute: ({ token, ...phone }) =>
     Database.use((db) =>
       db
-        .update(liveActivity)
-        .set({ startToken: null })
-        .where(and(ownRow(userId, pushDeviceId), eq(liveActivity.startToken, token))),
+        .update(pushDevice)
+        .set({ liveActivityStartToken: null })
+        .where(and(ownRow(phone), eq(pushDevice.liveActivityStartToken, token))),
     ),
 });
 
-const claimOwnStart = findRows({
-  Request: Schema.Struct({
-    ...OwnRowSchema.fields,
-    startToken: Schema.String,
-    read: LiveActivityReadSchema,
-    now: Schema.Date,
-  }),
-  execute: ({ userId, pushDeviceId, startToken, read, now }) =>
+const clearOwnActivityToken = SqlSchema.void({
+  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.String }),
+  execute: ({ token, ...phone }) =>
     Database.use((db) =>
       db
-        .update(liveActivity)
-        .set({ startedAt: now, activityToken: null, sentState: null })
-        .where(
-          and(
-            ownRow(userId, pushDeviceId),
-            eq(liveActivity.startToken, startToken),
-            standsAsRead(read),
-          ),
-        )
-        .returning({ pushDeviceId: liveActivity.pushDeviceId }),
+        .update(pushDevice)
+        .set({ liveActivityToken: null })
+        .where(and(ownRow(phone), eq(pushDevice.liveActivityToken, token))),
     ),
 });
 
-const releaseOwnStart = SqlSchema.void({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, claimedAt: Schema.Date }),
-  execute: ({ userId, pushDeviceId, claimedAt }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ startedAt: null })
-        .where(
-          and(
-            ownRow(userId, pushDeviceId),
-            eq(liveActivity.startedAt, claimedAt),
-            isNull(liveActivity.activityToken),
-          ),
-        ),
-    ),
-});
-
-const updateOwnPushed = SqlSchema.void({
-  Request: Schema.Struct({
-    ...OwnRowSchema.fields,
-    sentAt: Schema.Date,
-    sentState: Schema.String,
-    startedAt: Schema.Date,
-    activityToken: Schema.optionalKey(Schema.String),
-  }),
-  execute: ({ userId, pushDeviceId, sentAt, sentState, startedAt, activityToken }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ sentAt, sentState })
-        .where(
-          and(
-            ownRow(userId, pushDeviceId),
-            eq(liveActivity.startedAt, startedAt),
-            activityToken === undefined ? undefined : eq(liveActivity.activityToken, activityToken),
-          ),
-        ),
-    ),
-});
-
-const updateOwnWidgetPushed = SqlSchema.void({
-  Request: Schema.Struct({
-    ...OwnRowSchema.fields,
-    sentAt: Schema.Date,
-    sentState: Schema.String,
-  }),
-  execute: ({ userId, pushDeviceId, sentAt, sentState }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ widgetSentAt: sentAt, widgetSentState: sentState })
-        .where(ownRow(userId, pushDeviceId)),
-    ),
-});
-
-const findOwnActivities = SqlSchema.findAll({
+const findOwnPhones = SqlSchema.findAll({
   Request: Schema.String,
-  Result: LiveActivityPhoneSchema,
+  Result: PhoneTokensSchema,
   execute: (userId) =>
     Database.use((db) =>
       db
         .select({
-          pushDeviceId: liveActivity.pushDeviceId,
+          pushDeviceId: pushDevice.id,
           token: pushDevice.token,
           environment: pushDevice.environment,
           bundleId: pushDevice.bundleId,
           notify: pushDevice.notify,
-          startToken: liveActivity.startToken,
-          activityToken: liveActivity.activityToken,
-          startedAt: liveActivity.startedAt,
-          sentAt: liveActivity.sentAt,
-          sentState: liveActivity.sentState,
-          refreshDueAt: liveActivity.refreshDueAt,
-          widgetSentAt: liveActivity.widgetSentAt,
-          widgetSentState: liveActivity.widgetSentState,
+          startToken: pushDevice.liveActivityStartToken,
+          activityToken: pushDevice.liveActivityToken,
         })
-        .from(liveActivity)
-        .innerJoin(pushDevice, eq(pushDevice.id, liveActivity.pushDeviceId))
+        .from(pushDevice)
         .where(eq(pushDevice.userId, userId))
-        .orderBy(asc(liveActivity.pushDeviceId)),
+        .orderBy(asc(pushDevice.id)),
     ),
 });
 
-const pullOwnRefreshDue = findRows({
-  Request: Schema.Struct({ userId: Schema.String, dueAt: Schema.Date }),
-  execute: ({ userId, dueAt }) =>
+const findOwners = SqlSchema.findAll({
+  Request: Schema.Array(Schema.String),
+  Result: OwnRowSchema,
+  execute: (pushDeviceIds) =>
     Database.use((db) =>
       db
-        .update(liveActivity)
-        .set({ refreshDueAt: dueAt })
-        .where(
-          and(
-            inArray(liveActivity.pushDeviceId, ownPhones(userId)),
-            or(isNull(liveActivity.refreshDueAt), gt(liveActivity.refreshDueAt, dueAt)),
-          ),
-        )
-        .returning({ pushDeviceId: liveActivity.pushDeviceId }),
+        .select({ pushDeviceId: pushDevice.id, userId: pushDevice.userId })
+        .from(pushDevice)
+        .where(inArray(pushDevice.id, [...pushDeviceIds])),
     ),
 });
 
-const updateOwnRefreshDue = findRows({
-  Request: Schema.Struct({
-    ...OwnRowSchema.fields,
-    read: Schema.NullOr(Schema.Date),
-    dueAt: Schema.NullOr(Schema.Date),
-  }),
-  execute: ({ userId, pushDeviceId, read, dueAt }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ refreshDueAt: dueAt })
-        .where(
-          and(
-            ownRow(userId, pushDeviceId),
-            read === null ? isNull(liveActivity.refreshDueAt) : eq(liveActivity.refreshDueAt, read),
-          ),
-        )
-        .returning({ pushDeviceId: liveActivity.pushDeviceId }),
-    ),
-});
+const NO_STATE: LiveActivityState = {
+  startedAt: null,
+  sentAt: null,
+  sentState: null,
+  refreshDueAt: null,
+  widgetSentAt: null,
+  widgetSentState: null,
+};
 
-const findOverdueMembers = SqlSchema.findAll({
-  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ userId: Schema.String, dueAt: InstantColumnSchema }),
-  execute: ({ before, limit }) =>
-    Database.use((db) => {
-      const dueAt =
-        sql<Date>`min(coalesce(${liveActivity.refreshDueAt}, ${liveActivity.startedAt}))`.mapWith(
-          liveActivity.refreshDueAt,
-        );
-
-      return db
-        .select({ userId: pushDevice.userId, dueAt })
-        .from(liveActivity)
-        .innerJoin(pushDevice, eq(pushDevice.id, liveActivity.pushDeviceId))
-        .where(
-          or(
-            lte(liveActivity.refreshDueAt, before),
-            and(
-              isNotNull(liveActivity.startedAt),
-              isNull(liveActivity.refreshDueAt),
-              lte(liveActivity.startedAt, before),
-            ),
-          ),
-        )
-        .groupBy(pushDevice.userId)
-        .orderBy(asc(dueAt))
-        .limit(limit);
-    }),
-});
+const holds = (
+  phone: OwnedPhone,
+  held: { readonly startToken?: string } = {},
+): LiveActivityEffect<boolean> =>
+  Effect.map(findOwnHolding({ ...phone, ...held }), (rows) => rows.length > 0);
 
 const findNextSnoozeEnd = SqlSchema.findOne({
   Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
@@ -434,6 +279,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
             agentRowWorksFor(userId, userId),
             agentVisibleTo(userId),
             startedTurn(),
+            hasStartedTurn(agentTable.conversationId),
             isNull(agentTable.archivedAt),
           ),
         )
@@ -457,6 +303,7 @@ const findRunningAgentsUnder = SqlSchema.findAll({
         .where(
           and(
             startedTurn(),
+            isNotNull(agentTable.userId),
             isNull(agentTable.archivedAt),
             under === RUNNING_UNDER.TASK
               ? eq(agentTable.taskId, id)
@@ -522,15 +369,19 @@ export function registerLiveActivityToken(
   token: string,
 ): LiveActivityEffect<boolean> {
   return Effect.gen(function* () {
-    const own = yield* findOwnPhone({ userId: db.userId, ...phone });
+    const { userId } = db;
+    const found = yield* findOwnPhone({ userId, ...phone });
 
-    if (Option.isNone(own)) return false;
-    const pushDeviceId = own.value.id;
+    if (Option.isNone(found)) return false;
+    const { pushDeviceId } = found.value;
+    const own = { userId, pushDeviceId };
 
     if (kind === LIVE_ACTIVITY_TOKEN.START) {
-      yield* upsertStartToken({ pushDeviceId, token });
+      yield* updateStartToken({ ...own, token });
+      yield* forgetWidgetPushed(own);
     } else {
-      yield* upsertActivityToken({ pushDeviceId, token, now: yield* DateTime.nowAsDate });
+      yield* joinStart(own, { now: yield* DateTime.nowAsDate, activityToken: token });
+      yield* updateActivityToken({ ...own, token });
     }
 
     return true;
@@ -545,18 +396,37 @@ export function endLiveActivityOnPhone(
   const { userId } = db;
 
   return Effect.gen(function* () {
-    const own = yield* findOwnPhone({ userId, ...phone });
+    const found = yield* findOwnPhone({ userId, ...phone });
 
-    if (Option.isNone(own)) return;
-    const pushDeviceId = own.value.id;
-    yield* clearOwnActivity({ userId, pushDeviceId, token: activityToken });
+    if (Option.isNone(found)) return;
+    const { pushDeviceId, activityToken: held } = found.value;
+
+    if (activityToken !== undefined && activityToken !== held) return;
+    yield* clearStart({ userId, pushDeviceId }, activityToken);
+
+    if (held !== null) yield* clearOwnActivityToken({ userId, pushDeviceId, token: held });
   });
 }
 
 export function listLiveActivityPhones(
   userId: string,
 ): LiveActivityEffect<readonly LiveActivityPhone[]> {
-  return findOwnActivities(userId);
+  return Effect.gen(function* () {
+    const phones = yield* findOwnPhones(userId);
+
+    const listed = yield* Effect.forEach(
+      phones,
+      (phone) =>
+        Effect.map(readLiveActivityState({ userId, pushDeviceId: phone.pushDeviceId }), (state) =>
+          state === null && phone.startToken === null && phone.activityToken === null
+            ? []
+            : [{ ...phone, ...(state ?? NO_STATE) }],
+        ),
+      { concurrency: "unbounded" },
+    );
+
+    return listed.flat();
+  });
 }
 
 export function claimLiveActivityStart(
@@ -564,7 +434,19 @@ export function claimLiveActivityStart(
   pushDeviceId: string,
   claim: { readonly startToken: string; readonly read: LiveActivityRead; readonly now: Date },
 ): LiveActivityEffect<boolean> {
-  return Effect.map(claimOwnStart({ userId, pushDeviceId, ...claim }), (rows) => rows.length > 0);
+  return Effect.gen(function* () {
+    const own = { userId, pushDeviceId };
+    const { startToken, read, now } = claim;
+    const { activityToken } = read;
+
+    if (!(yield* holds(own, { startToken }))) return false;
+
+    if (!(yield* claimStart(own, { read, now }))) return false;
+
+    if (activityToken !== null) yield* clearOwnActivityToken({ ...own, token: activityToken });
+
+    return true;
+  });
 }
 
 export function releaseLiveActivityStart(
@@ -572,7 +454,13 @@ export function releaseLiveActivityStart(
   pushDeviceId: string,
   claimedAt: Date,
 ): LiveActivityEffect<void> {
-  return releaseOwnStart({ userId, pushDeviceId, claimedAt });
+  return Effect.gen(function* () {
+    const own = { userId, pushDeviceId };
+
+    if (yield* holds(own)) {
+      yield* clearStartAsRead(own, { startedAt: claimedAt, activityToken: null });
+    }
+  });
 }
 
 export function recordLiveActivityPushed(
@@ -580,7 +468,11 @@ export function recordLiveActivityPushed(
   pushDeviceId: string,
   push: LiveActivityPush,
 ): LiveActivityEffect<void> {
-  return updateOwnPushed({ userId, pushDeviceId, ...push });
+  return Effect.gen(function* () {
+    const own = { userId, pushDeviceId };
+
+    if (yield* holds(own)) yield* keepPushed(own, push);
+  });
 }
 
 export function recordAgentsWidgetPushed(
@@ -588,7 +480,11 @@ export function recordAgentsWidgetPushed(
   pushDeviceId: string,
   push: { readonly sentAt: Date; readonly sentState: string },
 ): LiveActivityEffect<void> {
-  return updateOwnWidgetPushed({ userId, pushDeviceId, ...push });
+  return Effect.gen(function* () {
+    const own = { userId, pushDeviceId };
+
+    if (yield* holds(own)) yield* keepWidgetPushed(own, push);
+  });
 }
 
 export function recordLiveActivityEnded(
@@ -596,10 +492,18 @@ export function recordLiveActivityEnded(
   pushDeviceId: string,
   read: LiveActivityRead,
 ): LiveActivityEffect<boolean> {
-  return Effect.map(
-    clearOwnActivityAsRead({ userId, pushDeviceId, read }),
-    (rows) => rows.length > 0,
-  );
+  return Effect.gen(function* () {
+    const own = { userId, pushDeviceId };
+    const { activityToken } = read;
+
+    if (!(yield* holds(own))) return false;
+
+    if (!(yield* clearStartAsRead(own, read))) return false;
+
+    if (activityToken !== null) yield* clearOwnActivityToken({ ...own, token: activityToken });
+
+    return true;
+  });
 }
 
 export function forgetLiveActivityToken(
@@ -608,9 +512,15 @@ export function forgetLiveActivityToken(
   kind: LiveActivityTokenKind,
   token: string,
 ): LiveActivityEffect<void> {
-  return kind === LIVE_ACTIVITY_TOKEN.START
-    ? clearOwnStartToken({ userId, pushDeviceId, token })
-    : clearOwnActivity({ userId, pushDeviceId, token });
+  const own = { userId, pushDeviceId };
+
+  if (kind === LIVE_ACTIVITY_TOKEN.START) return clearOwnStartToken({ ...own, token });
+
+  return Effect.gen(function* () {
+    if (!(yield* holds(own))) return;
+    yield* clearStart(own, token);
+    yield* clearOwnActivityToken({ ...own, token });
+  });
 }
 
 export function listRunningAgentTurns(
@@ -700,22 +610,46 @@ export function recordLiveActivityRefreshDue(
   pushDeviceId: string,
   due: { readonly read: Date | null; readonly dueAt: Date | null },
 ): LiveActivityEffect<boolean> {
-  return Effect.map(
-    updateOwnRefreshDue({ userId, pushDeviceId, ...due }),
-    (rows) => rows.length > 0,
-  );
+  return Effect.gen(function* () {
+    const own = { userId, pushDeviceId };
+
+    return (yield* holds(own)) && (yield* bookRefresh(own, due));
+  });
 }
 
 export function pullLiveActivityRefreshDue(
   userId: string,
   dueAt: Date,
 ): LiveActivityEffect<boolean> {
-  return Effect.map(pullOwnRefreshDue({ userId, dueAt }), (rows) => rows.length > 0);
+  return Effect.flatMap(listLiveActivityPhones(userId), (phones) =>
+    pullRefresh(
+      phones.map(({ pushDeviceId }) => ({ userId, pushDeviceId })),
+      dueAt,
+    ),
+  );
 }
 
 export function listOverdueLiveActivityMembers(
   before: Date,
   limit: number,
 ): LiveActivityEffect<readonly OverdueMember[]> {
-  return findOverdueMembers({ before, limit });
+  return Effect.gen(function* () {
+    const due = yield* listDuePhones(before, limit);
+
+    if (due.length === 0) return [];
+
+    const owners = new Map(
+      (yield* findOwners(due.map(({ pushDeviceId }) => pushDeviceId))).map((row) => [
+        row.pushDeviceId,
+        row.userId,
+      ]),
+    );
+
+    const stands = ({ pushDeviceId, userId }: OwnedPhone) => owners.get(pushDeviceId) === userId;
+    yield* forgetPhones(due.filter((phone) => !stands(phone)));
+
+    return Arr.dedupeWith(due.filter(stands), (one, other) => one.userId === other.userId).map(
+      ({ userId, dueAt }) => ({ userId, dueAt }),
+    );
+  });
 }

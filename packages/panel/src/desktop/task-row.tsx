@@ -12,6 +12,7 @@ import {
   type ListRowDrop,
   type ListRowFold,
   type ListRowHint,
+  type ListRowIntent,
   type ListRowMenu,
   type ListRowNest,
   type ListSelection,
@@ -163,6 +164,8 @@ const CELL_PRESS = {
   [TASK_ROW_CELL.END]: OVER_ITS_CONTROLS,
 } as const satisfies Record<TaskRowCell, string>;
 
+const FOLDING_STATUS_PRESS = `ui-task-row-fold-status pointer-events-auto z-1 ${STATUS_NEST}`;
+
 const COLUMN_ORDER = {
   [TASK_ROW_CELL.RELATION]: "order-0",
   [TASK_ROW_CELL.PRIORITY]: "order-1",
@@ -224,9 +227,9 @@ const FOLDS = "ui-task-row-folds flex min-w-0 items-center";
 const FOLD =
   "ui-task-row-fold relative me-icon-gap min-h-control-icon min-w-control-icon flex-none";
 
-const FOLD_OVER_STATUS = "ui-task-row-fold ui-task-row-fold-over absolute inset-0";
+const FOLD_OVER_STATUS = "ui-task-row-fold ui-task-row-fold-over absolute";
 
-const STATUS_MARK = "ui-task-row-status inline-flex items-center";
+const STATUS_MARK = `ui-task-row-status inline-flex items-center ${STATUS_NEST}`;
 
 const ROWS =
   "ui-task-rows m-0 grid list-none grid-cols-tasks-list content-start gap-x-block-gap gap-y-0 p-0";
@@ -266,12 +269,14 @@ function RowCell({
   press,
   underMore,
   placed,
+  last = false,
   children,
 }: {
   column: LeadingCell | AfterColumn;
   press: string;
   underMore: AfterColumn | undefined;
   placed: boolean;
+  last?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
   const leading = column !== TRAIL && leads(column);
@@ -283,6 +288,7 @@ function RowCell({
       className={`${CELL} ${column === underMore ? CELL_LEAST.UNDER_MORE : CELL_LEAST.REST} ${press} ${COLUMN_ORDER[column]}${leading ? "" : ` ${AFTER}`}`}
       data-cell={column}
       data-under-more={column === underMore ? "true" : undefined}
+      data-last={last ? "true" : undefined}
     >
       {children}
     </span>
@@ -307,6 +313,8 @@ function RowCells({
   statusFold?: ReactNode;
 }): React.JSX.Element {
   const drawn = inOrder(cells);
+  const after = afterColumns(cells);
+  const last = after.at(-1);
 
   return (
     <>
@@ -314,7 +322,11 @@ function RowCells({
         <RowCell
           key={cell}
           column={cell}
-          press={CELL_PRESS[cell]}
+          press={
+            cell === TASK_ROW_CELL.STATUS && statusFold !== undefined
+              ? FOLDING_STATUS_PRESS
+              : CELL_PRESS[cell]
+          }
           underMore={underMore}
           placed={placed}
         >
@@ -328,7 +340,7 @@ function RowCells({
           )}
         </RowCell>
       ))}
-      {afterColumns(cells).map((column) =>
+      {after.map((column) =>
         column === TRAIL && !trail ? null : column === TRAIL ? (
           <RowCell
             key={column}
@@ -336,6 +348,7 @@ function RowCells({
             press="pointer-events-none"
             underMore={underMore}
             placed={placed}
+            last={column === last}
           >
             <span className={FLAG}>{flag}</span>
             {drawn
@@ -353,6 +366,7 @@ function RowCells({
             press={CELL_PRESS[column]}
             underMore={underMore}
             placed={placed}
+            last={column === last}
           >
             {content[column]}
           </RowCell>
@@ -460,6 +474,7 @@ export function TaskRow({
   more = true,
   disabled = false,
   onOpen,
+  intent,
   onOpenInTab,
   pressRef,
   depth = 0,
@@ -486,6 +501,7 @@ export function TaskRow({
   more?: boolean | undefined;
   disabled?: boolean | undefined;
   onOpen: () => void;
+  intent?: ListRowIntent | undefined;
   onOpenInTab?: (() => void) | undefined;
   pressRef?: RefObject<HTMLButtonElement | null> | undefined;
   depth?: number | undefined;
@@ -538,6 +554,7 @@ export function TaskRow({
         onOpen();
       }}
       onOpenInTab={onOpenInTab}
+      {...intent}
     >
       <span id={nameId} className={`${PRESS} ${unread ? NAME_WEIGHT.UNREAD : NAME_WEIGHT.REST}`}>
         <OneLine words={name}>
@@ -578,6 +595,7 @@ export function TaskRow({
       data-depth={depth === 0 ? undefined : depth}
       style={rowStyle(depth, place)}
       {...nestedItem(depth, nest)}
+      data-fold-over={overStatus ? "true" : undefined}
       data-fold-held={folds.held ? "true" : undefined}
       data-settled={settled ? "true" : undefined}
       data-unread={unread ? "true" : undefined}

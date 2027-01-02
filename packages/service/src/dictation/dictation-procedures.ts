@@ -1,7 +1,7 @@
 import { spendDictationMeter } from "@repo/database/models/quota";
 import { base64Bytes } from "@repo/features/agent-wire";
 import { hostedOperations } from "@repo/features/contract";
-import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
+import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/wire/dictation";
 import { Cause, Clock, Effect, ErrorReporter, Option } from "effect";
 import { dictationDurationOf, recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -9,7 +9,7 @@ import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
-import { vespinVoiceKey } from "../voice/voice-key.js";
+import { vespinDictationKey } from "../voice/voice-key.js";
 import { type TranscriptionFailed, transcribeClip } from "./transcription.js";
 
 const MS_PER_SECOND = 1_000;
@@ -52,10 +52,12 @@ export function dictationProcedures(seams: DictationProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.REQUEST_TOO_LARGE);
       }
 
-      const key = yield* vespinVoiceKey;
+      const key = yield* vespinDictationKey;
 
       if (Option.isNone(key)) {
-        yield* Effect.logWarning("a dictation was refused: VOICE_OPENAI_API_KEY is not set");
+        yield* Effect.logWarning(
+          "a dictation was refused: neither DICTATION_OPENAI_API_KEY nor VOICE_OPENAI_API_KEY is set",
+        );
 
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       }

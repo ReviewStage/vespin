@@ -1,7 +1,7 @@
 import { RUN_EVENT, RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_UNFINISHED } from "@repo/wire";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Result, Schema } from "effect";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows } from "../core/rows.js";
@@ -55,7 +55,8 @@ export type LostRunnerFailure =
   | typeof TURN_FAILURE.RUNNER_LOST
   | typeof TURN_FAILURE.DEADLINE
   | typeof TURN_FAILURE.PLAN_LIMIT
-  | typeof TURN_FAILURE.SANDBOX;
+  | typeof TURN_FAILURE.SANDBOX
+  | typeof TURN_FAILURE.MACHINE_AWAY;
 
 export const RUNNER_LOST_DETAIL = "the agent's runner stopped before its turn ended";
 
@@ -63,6 +64,7 @@ export const RUNNER_REPLACED_DETAIL = "a newer launch replaced the runner the tu
 
 const agentRunningTurns = findRows({
   Request: Schema.Struct({ conversationId: Schema.String }),
+  decode: { userId: Schema.String },
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db
@@ -72,6 +74,7 @@ const agentRunningTurns = findRows({
         .where(
           and(
             eq(turns.conversationId, conversationId),
+            isNotNull(turns.userId),
             eq(conversations.kind, CONVERSATION_KIND.AGENT),
             inArray(turns.status, [...TURN_UNFINISHED]),
           ),
@@ -140,9 +143,9 @@ export const settleRunnerLostTurns = /* @__PURE__ */ Effect.fn("web/settleRunner
     writer: Pick<StoreWriter, "consume">,
     conversationId: string,
     now: number,
+    failure: LostRunnerFailure | typeof TURN_FAILURE.SESSION_ENDED,
     detail: string = RUNNER_LOST_DETAIL,
     only?: ReadonlySet<string>,
-    failure: LostRunnerFailure | typeof TURN_FAILURE.SESSION_ENDED = TURN_FAILURE.MODEL,
   ): Effect.fn.Return<readonly string[], StoreFailure, DatabaseServices> {
     const running = yield* agentRunningTurns({ conversationId });
     const lost = only === undefined ? running : running.filter((turn) => only.has(turn.id));

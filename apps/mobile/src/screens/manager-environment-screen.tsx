@@ -2,13 +2,13 @@ import { MANAGER_VARIABLES_WORDS } from "@repo/features/agent-environment-view";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   useManagerEnvironment,
   useManagerVariableWrites,
 } from "../agents/use-manager-environment.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useVariablesSection } from "../variables-section.js";
 import { PushedBar } from "./manager-sheets.js";
 import { VariableScreen } from "./variable-screen.js";
@@ -24,7 +24,7 @@ const WORDS = {
 export function ManagerEnvironmentScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const router = useRouter();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const { remove } = useManagerVariableWrites(agentId);
 
   const variables = useVariablesSection({
@@ -46,7 +46,7 @@ export function ManagerEnvironmentScreen() {
       <PushedBar title={CLOUD_ENVIRONMENT_HEAD.PAGE} />
       {variables.search}
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>{variables.section}</SettingsForm>
+        <SettingsForm>{variables.section}</SettingsForm>
       </Screen>
       {variables.ask}
     </>

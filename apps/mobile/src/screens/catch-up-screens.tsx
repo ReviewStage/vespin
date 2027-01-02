@@ -10,7 +10,6 @@ import {
   catchUpDelivery,
   catchUpDraft,
   catchUpFold,
-  catchUpLaid,
   catchUpLeave,
   catchUpLeftWords,
   catchUpOpenAsks,
@@ -28,19 +27,18 @@ import { agentFeedEntries, earlierMessagesWords } from "@repo/features/inbox-fee
 import {
   holderRepository,
   INBOX_EARLIER_WORDS,
-  INBOX_READ_MARK,
+  INBOX_NOT_READ,
   isUnread,
   knownAsk,
 } from "@repo/features/inbox-list-model";
 import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
-import { iosAppRouteOf } from "@repo/features/ios-app-links";
+import { IOS_CATCH_UP_ROUTE, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
-import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { readFailedWords } from "@repo/features/words";
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
-  AskNote,
   type BarMenu,
   BUTTON_LOOK,
   BUZZ,
@@ -55,6 +53,7 @@ import {
   type FeedCardEarlier,
   GLYPH,
   glyphSymbol,
+  NativeAskNote,
   Screen,
   SWIPE_SIDE,
   SwipeCard,
@@ -63,13 +62,15 @@ import {
   swipeCardDragEnabled,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import type { LaterSubject } from "@repo/wire/later";
+
 import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
   memo,
+  type ReactNode,
   type RefObject,
   useCallback,
   useContext,
@@ -80,7 +81,8 @@ import {
   useState,
 } from "react";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
+import { inboxItemMenu } from "../inbox/inbox-item-menu.js";
 import { useChatEarlier } from "../inbox/use-chat-earlier.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
@@ -90,15 +92,18 @@ import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { useKeeping } from "../keeping.js";
 import { useLater } from "../later/use-later.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
+import { movePushOpen } from "../push-open.js";
 import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
+import { usePushTargetReady } from "../screen-open.js";
 import { appSidebarNow } from "../sidebar-shown.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
+import { FeedNotRead } from "./feed-not-read.js";
 import { type AskSeen, ThreadComposer } from "./inbox-ask.js";
-import { inboxNotRead, olderLine, useChatAskPlace, useThreadDrawn } from "./inbox-screens.js";
+import { olderLine, useChatAskPlace, useThreadDrawn } from "./inbox-screens.js";
 
 interface CardDoor {
   readonly card: RefObject<SwipeCardHandle | null>;
@@ -204,11 +209,13 @@ function DeckSwipeCard({ swipeEnabled, ...card }: ComponentProps<typeof SwipeCar
 function DeckThreadCard({
   listed,
   readerId,
+  sentInRun,
   keyboardUp,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
+  readonly sentInRun: boolean;
   readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
@@ -230,7 +237,7 @@ function DeckThreadCard({
   const leavingAs = useRef<PlannedLeave | undefined>(undefined);
   const draft = shownOf(seen, listed.item, useThreadDraft(stored).draft);
 
-  useReplyDrawnCount(listed.item.thread);
+  useReplyDrawnCount(listed.item);
 
   const chatPlace = useRef<ChatAskPlace | undefined>(undefined);
 
@@ -275,15 +282,15 @@ function DeckThreadCard({
     return () => keep(id, undefined);
   }, [id, keep]);
 
-  const sending = catchUpSend(messages, sentDraft ?? draft);
+  const sending = catchUpSend(messages, sentDraft ?? draft, sentInRun);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
-  const chat = useChatEarlier(item, readerId, thread.agentWriter);
+  const chat = useChatEarlier(item, thread.messages, readerId, thread.agentWriter, thread.askDoors);
   const fold = catchUpFold(item, readerId, shownFrom, chat?.thread);
 
   if (listed.reading !== true && fold.from !== shownFrom) setShownFrom(fold.from);
 
-  const laid = catchUpLaid(chat?.messages ?? [], thread.messages);
+  const laid = chat?.messages ?? thread.messages;
 
   const hidden = earlierOpen
     ? 0
@@ -344,6 +351,13 @@ function DeckThreadCard({
       return;
     }
 
+    if (sending.kind === CATCH_UP_SEND.ALREADY_SENT) {
+      buzz(BUZZ.MEDIUM);
+      doors.left(id, CATCH_UP_LEFT.SENT);
+
+      return;
+    }
+
     if (sending.kind === CATCH_UP_SEND.SENDS && answer.send(sending.draft)) {
       doors.left(id, CATCH_UP_LEFT.SENT);
 
@@ -368,9 +382,9 @@ function DeckThreadCard({
   };
 
   const sendFromComposer = async (typed: string): Promise<boolean> => {
-    const next = catchUpSend(messages, { ...draft, note: typed });
+    const next = catchUpSend(messages, { ...draft, note: typed }, sentInRun);
 
-    if (next.kind === CATCH_UP_SEND.BLOCKED) {
+    if (next.kind !== CATCH_UP_SEND.SENDS) {
       setTold(true);
       buzz(BUZZ.WARNING);
 
@@ -391,8 +405,19 @@ function DeckThreadCard({
     });
   };
 
-  const unread = isUnread(item);
   const { laterMenu } = thread;
+
+  const { copyLink, mark } = inboxItemMenu({
+    unread: isUnread(item),
+    onCopyLink: () =>
+      keeping.copyWords(
+        linkOf(
+          { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+          thread.workspaceStep,
+        ),
+      ),
+    onMark: (unread) => inboxActs.mark(inboxRowOf(item), unread),
+  });
 
   const cardMenu: BarMenu = {
     ...MORE,
@@ -402,28 +427,11 @@ function DeckThreadCard({
       {
         items: [
           { label: CATCH_UP_WORDS.OPEN_THREAD, symbol: GLYPH.THREAD, onPress: openThread },
-          {
-            label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
-            symbol: GLYPH.LINK,
-            onPress: () =>
-              keeping.copyWords(
-                linkOf(
-                  { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
-                  thread.workspaceStep,
-                ),
-              ),
-          },
+          copyLink,
         ],
       },
       {
-        items: [
-          {
-            label: unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
-            symbol: unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
-            onPress: () => inboxActs.mark(inboxRowOf(item), !unread),
-          },
-          laterMenu,
-        ],
+        items: [mark, laterMenu],
       },
     ],
   };
@@ -436,7 +444,8 @@ function DeckThreadCard({
         ref={card}
         label={thread.title}
         right={{
-          title: CATCH_UP_WORDS.SEND,
+          title:
+            sending.kind === CATCH_UP_SEND.ALREADY_SENT ? CATCH_UP_WORDS.SENT : CATCH_UP_WORDS.SEND,
           detail: sending.kind === CATCH_UP_SEND.SENDS ? sending.detail : undefined,
           glyph: RIGHT_FACE_GLYPH,
         }}
@@ -487,7 +496,7 @@ function DeckThreadCard({
                     card: (
                       <>
                         {thread.asking.card}
-                        <AskNote words={refusal} />
+                        <NativeAskNote words={refusal} />
                       </>
                     ),
                   }
@@ -498,16 +507,19 @@ function DeckThreadCard({
       </DeckSwipeCard>
       {thread.later.sheet}
       {thread.reacting.sheet}
+      {thread.rawText.sheet}
     </>,
   );
 }
 
 const DeckCard = memo(function DeckCard({
   id,
+  sentInRun,
   keyboardUp,
   doors,
 }: {
   readonly id: string;
+  readonly sentInRun: boolean;
   readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
@@ -516,7 +528,13 @@ const DeckCard = memo(function DeckCard({
   if (listed === undefined) return null;
 
   return (
-    <DeckThreadCard listed={listed} readerId={readerId} keyboardUp={keyboardUp} doors={doors} />
+    <DeckThreadCard
+      listed={listed}
+      readerId={readerId}
+      sentInRun={sentInRun}
+      keyboardUp={keyboardUp}
+      doors={doors}
+    />
   );
 });
 
@@ -533,7 +551,7 @@ function useCatchUpRun(startId: string | undefined, agentId: string | undefined)
     [needsYou.entries, agentId],
   );
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const now = useMinute();
 
   const whole = landed && read.retryThreads === undefined;
@@ -590,6 +608,18 @@ function useBehindReady(): boolean {
   return stood || fallback;
 }
 
+const THREADS_NOT_READ = readFailedWords("your Manager threads");
+
+function inboxNotRead({ standing, retry, retryThreads }: InboxFeedRead): ReactNode {
+  if (standing === HELD_STANDING.NEVER_FAILED) {
+    return <FeedNotRead title={INBOX_NOT_READ} onRetry={retry} />;
+  }
+
+  if (retryThreads === undefined) return undefined;
+
+  return <FeedNotRead title={THREADS_NOT_READ} onRetry={retryThreads} />;
+}
+
 function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
   return (
     <>
@@ -615,6 +645,8 @@ export function CatchUpScreen() {
   }>();
 
   const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId, agentId);
+
+  usePushTargetReady(IOS_CATCH_UP_ROUTE, run !== undefined);
 
   const behindReady = useBehindReady();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
@@ -652,9 +684,10 @@ export function CatchUpScreen() {
   useEffect(() => {
     if (!missingStart || startId === undefined || redirected.current) return;
     redirected.current = true;
-    router.replace(
-      onOwnTab(heldRoute(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: startId }))),
-    );
+    const route = heldRoute(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: startId }));
+
+    movePushOpen(IOS_CATCH_UP_ROUTE, route);
+    router.replace(onOwnTab(route));
   }, [missingStart, startId, router, onOwnTab, heldRoute]);
 
   const doors = useMemo(
@@ -732,7 +765,7 @@ export function CatchUpScreen() {
       title: remaining > 0 ? catchUpLeftWords(remaining) : CATCH_UP_WORDS.TITLE,
       headerBackVisible: !closes,
       headerLargeTitleEnabled: false,
-      gestureEnabled: caughtUp,
+      fullScreenGestureEnabled: caughtUp,
     }),
     [remaining, closes, caughtUp],
   );
@@ -877,7 +910,12 @@ export function CatchUpScreen() {
             <DeckFlying value={flying !== undefined}>
               {slots.map((id) => (
                 <CatchUpSlot key={id} front={id === deck.front}>
-                  <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+                  <DeckCard
+                    id={id}
+                    sentInRun={run.sent.has(id)}
+                    keyboardUp={keyboardUp}
+                    doors={doors}
+                  />
                 </CatchUpSlot>
               ))}
             </DeckFlying>

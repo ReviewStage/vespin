@@ -1,8 +1,4 @@
-import {
-  type AgentSandbox,
-  SANDBOX_STATE,
-  type SandboxState,
-} from "@repo/features/agent-sandbox-wire";
+import { type AgentSandbox, SANDBOX_STATE, type SandboxState } from "@repo/wire/agents";
 
 const BOOT_STALL_MS = 15 * 60 * 1000;
 

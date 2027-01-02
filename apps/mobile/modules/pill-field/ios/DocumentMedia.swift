@@ -4,12 +4,7 @@ import ExpoModulesCore
 import ImageIO
 import SDWebImage
 import UIKit
-
-struct MediaRunRecord: Record {
-  @Field var source: String = ""
-  @Field var address: String = ""
-  @Field var alt: String = ""
-}
+import VespinPlaybackAudio
 
 struct MediaRecord: Record {
   @Field var address: String = ""
@@ -39,10 +34,10 @@ struct MediaRun: Equatable {
   let address: String
   let alt: String
 
-  init(_ record: MediaRunRecord) {
-    source = record.source
-    address = record.address
-    alt = record.alt
+  init(_ media: [String: Any]) {
+    source = media["source"] as? String ?? ""
+    address = media["address"] as? String ?? ""
+    alt = media["alt"] as? String ?? ""
   }
 }
 
@@ -324,6 +319,10 @@ final class MediaViewProvider: NSTextAttachmentViewProvider {
   }
 }
 
+private final class FullScreenVideo: AVPlayerViewController {
+  var audio: PlaybackAudio?
+}
+
 final class MediaView: UIView {
   let run: MediaRun
   private let look: Look
@@ -341,6 +340,7 @@ final class MediaView: UIView {
   private var media = Media(kind: .reading)
   private var size: CGSize?
   private var player: AVPlayer?
+  private var audio: PlaybackAudio?
 
   var near = false {
     didSet {
@@ -654,6 +654,7 @@ final class MediaView: UIView {
 
     if player == nil {
       player = held
+      audio = PlaybackAudio(held)
       NotificationCenter.default.addObserver(
         self,
         selector: #selector(clipEnded(_:)),
@@ -669,8 +670,11 @@ final class MediaView: UIView {
 
   private func playFull(_ file: URL) {
     guard let presenter = presentingController() else { return }
-    let controller = AVPlayerViewController()
-    controller.player = AVPlayer(playerItem: AVPlayerItem(asset: media.asset(file)))
+    let player = AVPlayer(playerItem: AVPlayerItem(asset: media.asset(file)))
+    let controller = FullScreenVideo()
+    controller.player = player
+    controller.audio = PlaybackAudio(player)
+    controller.view.accessibilityIdentifier = "ph-no-capture"
     presenter.present(controller, animated: true) { controller.player?.play() }
   }
 
@@ -692,6 +696,7 @@ final class MediaView: UIView {
   private func letPlayerGo() {
     player?.pause()
     player = nil
+    audio = nil
     NotificationCenter.default.removeObserver(self, name: AVPlayerItem.didPlayToEndTimeNotification, object: nil)
     showPlaying(false)
   }

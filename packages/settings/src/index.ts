@@ -20,45 +20,26 @@ export {
 
 export { computerUseAppsOf, computerUseAppsStored, computerUseAppsWith } from "./computer-use.js";
 
-export {
-  EXPERIMENT_COUNTED_AS,
-  EXPERIMENT_SCOPE_COUNTED_AS,
-  SETTINGS_VIEW_COUNTED_AS,
-} from "./counted.js";
+export { SETTINGS_VIEW_COUNTED_AS } from "./counted.js";
 
 export {
-  type AccountExperiment,
-  type AccountExperimentChoices,
-  accountExperimentChoices,
-  CUSTOM_MCP_SERVERS_GRADUATED_AT,
   DESCRIPTIONS_GRADUATED_AT,
   EXPERIMENT,
   EXPERIMENT_LIST,
-  EXPERIMENTS,
   type Experiment,
   type ExperimentChoices,
-  type ExperimentEntry,
   experimentChoicesFrom,
-  experimentFlags,
-  experimentOn,
-  experimentScope,
-  experimentSwitchOn,
-  experimentsIn,
-  GEMINI_GRADUATED_AT,
+  flagOn,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
-  HARNESS_SWITCH_GRADUATED_AT,
   isExperiment,
   isWorkspaceExperiment,
-  LISTED_EXPERIMENTS,
   NO_EXPERIMENTS,
-  NO_WORKSPACE_EXPERIMENTS,
   RETIRED_WORKSPACE_EXPERIMENT,
   type RetiredWorkspaceExperiment,
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-  workspaceExperimentChoicesFrom,
 } from "./experiments.js";
 
 export {
@@ -83,7 +64,7 @@ export {
 
 export { isKeepAwake, KEEP_AWAKE, KEEP_AWAKE_DEFAULT, type KeepAwake } from "./keep-awake.js";
 
-export { MACHINE_COMMAND_MODE_LABEL } from "./machine-commands.js";
+export { MACHINE_COMMAND_MODE_LABEL, MACHINE_COMMAND_MODE_OPTIONS } from "./machine-commands.js";
 
 export {
   isNewAgentServersOffJson,
@@ -206,8 +187,6 @@ export {
 export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
 
 export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
-
-export { syncFamiliesOn } from "./sync-families.js";
 
 export { THEME, type Theme } from "./theme.js";
 

@@ -1,14 +1,11 @@
-import { BROWSER_LIVE_PORT_CHANNEL } from "@repo/features/browser-live-acts";
-import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
-import { TERMINAL_PORT_CHANNEL } from "@repo/features/terminal-acts";
+import "@sentry/electron/preload";
+import type { MainBridge } from "@repo/host/bridge";
 import {
-  ACT_PORT,
-  actPortForwarder,
-  BRIDGE,
-  bridgeEntries,
+  BRIDGE_CHANNEL,
   PRELOAD_OWN_METHODS,
-  type PreloadBridge,
-} from "@repo/host/bridge";
+  WINDOW_LINE,
+  windowPortsForwarder,
+} from "@repo/host/bridge-channels";
 import {
   DROPPED_FILES_GLOBAL,
   DROPPED_FILES_MOST,
@@ -17,10 +14,10 @@ import {
 } from "@repo/host/dropped-files";
 import type { MarkTarget } from "@repo/ui/daybreak";
 import type { UnparsedWireValue } from "@repo/wire";
-import * as Sentry from "@sentry/electron/renderer";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { INTRODUCTION } from "../introduction";
-import { RENDERER_CLIENT, rendererClientNamed } from "../renderer-client";
+import type { PortOpening } from "../window-line";
+import { timedInvoke } from "./timed-invoke";
 
 ipcRenderer.on(INTRODUCTION.PREPARE, (_event, playing: boolean) => {
   document.body.inert = playing;
@@ -43,44 +40,45 @@ ipcRenderer.on(INTRODUCTION.PREPARE, (_event, playing: boolean) => {
   } satisfies MarkTarget);
 });
 
-Sentry.init({ beforeBreadcrumb: withoutAccessTokens, beforeSend: eventWithoutAccessTokens });
+window.addEventListener(
+  "message",
+  windowPortsForwarder<MessagePort, MessageEventSource>(window, (ports) => {
+    const { port1: opened, port2: openings } = new MessageChannel();
+    opened.addEventListener("message", ({ data }: MessageEvent<PortOpening<UnparsedWireValue>>) => {
+      const { port1, port2 } = new MessageChannel();
+      const { open, channel, ticket } = data;
+      window.postMessage({ channel, ticket }, "*", [port1]);
+      opened.postMessage(open, [port2]);
+    });
+    opened.start();
+    ipcRenderer.postMessage(WINDOW_LINE, null, [...ports, openings]);
+  }),
+);
+
+const invoked = timedInvoke(ipcRenderer);
 
 const bridge: Record<string, CallableFunction> = {};
 
 const preloadOwn: ReadonlySet<string> = new Set(PRELOAD_OWN_METHODS);
 
-for (const [method, definition] of bridgeEntries()) {
-  if (preloadOwn.has(method)) continue;
+for (const [method, { kind, channel }] of Object.entries(BRIDGE_CHANNEL)) {
+  if (preloadOwn.has(method) || channel === WINDOW_LINE) continue;
 
-  if (definition.kind === "invoke") {
-    bridge[method] = async (...args: UnparsedWireValue[]) => {
-      // SAFETY: Electron returns a structured-clone value, which the manifest result guard parses below.
-      const value = (await ipcRenderer.invoke(definition.channel, ...args)) as UnparsedWireValue;
-
-      if (definition.result?.(value) === false) throw new Error("Invalid bridge response");
-
-      return value;
-    };
-
-    continue;
-  }
-
-  bridge[method] = (...args: UnparsedWireValue[]) => {
-    ipcRenderer.send(definition.channel, ...args);
-
-    return undefined;
-  };
+  bridge[method] =
+    kind === "invoke"
+      ? (...args: UnparsedWireValue[]) => invoked(channel, ...args)
+      : (...args: UnparsedWireValue[]) => ipcRenderer.send(channel, ...args);
 }
 
-function exposedBridge(): PreloadBridge {
-  // SAFETY: the loop derives every method and transport from all entries in BRIDGE.
-  return bridge as PreloadBridge;
+function exposedBridge(): MainBridge {
+  // SAFETY: the loop derives every method main answers from all entries in BRIDGE_CHANNEL.
+  return bridge as MainBridge;
 }
 
 contextBridge.exposeInMainWorld("appBridge", exposedBridge());
 
 function reportOnline(): void {
-  ipcRenderer.send(BRIDGE.reportOnline.channel, navigator.onLine);
+  ipcRenderer.send(BRIDGE_CHANNEL.reportOnline.channel, navigator.onLine);
 }
 
 reportOnline();
@@ -104,7 +102,7 @@ function grantDropped(event: DragEvent): void {
     .filter((file) => file !== "")
     .slice(0, DROPPED_FILES_MOST);
 
-  if (files.length > 0) ipcRenderer.send(BRIDGE.grantDroppedFiles.channel, files);
+  if (files.length > 0) ipcRenderer.send(BRIDGE_CHANNEL.grantDroppedFiles.channel, files);
 }
 
 window.addEventListener("drop", grantDropped, true);
@@ -114,38 +112,10 @@ const droppedFiles: DroppedFiles = {
     const path = pathOf(file);
 
     if (path === "") return undefined;
-    const bytes: unknown = await ipcRenderer.invoke(BRIDGE.readDroppedFile.channel, path);
+    const bytes: unknown = await invoked(BRIDGE_CHANNEL.readDroppedFile.channel, path);
 
     return isDroppedFileBytes(bytes) ? bytes : undefined;
   },
 };
 
 contextBridge.exposeInMainWorld(DROPPED_FILES_GLOBAL, droppedFiles);
-
-for (const channel of [TERMINAL_PORT_CHANNEL, BROWSER_LIVE_PORT_CHANNEL]) {
-  ipcRenderer.on(channel, (event, ticket: UnparsedWireValue) => {
-    window.postMessage({ channel, ticket }, "*", [...event.ports]);
-  });
-}
-
-window.addEventListener(
-  "message",
-  actPortForwarder<MessagePort, MessageEventSource>(window, (port) => {
-    ipcRenderer.postMessage(ACT_PORT.CHANNEL, null, [port]);
-  }),
-);
-
-const rendererClient = rendererClientNamed(process.argv);
-
-if (rendererClient !== undefined) {
-  contextBridge.exposeInMainWorld(RENDERER_CLIENT.GLOBAL, rendererClient);
-
-  window.addEventListener(
-    "message",
-    actPortForwarder<MessagePort, MessageEventSource>(
-      window,
-      (port) => ipcRenderer.postMessage(RENDERER_CLIENT.CHANNEL, null, [port]),
-      RENDERER_CLIENT.REQUEST,
-    ),
-  );
-}

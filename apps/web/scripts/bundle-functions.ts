@@ -17,6 +17,7 @@ import {
   functionBundlePlan,
   localOnlyReach,
   nativeBinaryFiles,
+  sharpPackageFiles,
   undeclaredImports,
 } from "../server/function-bundles.js";
 import {
@@ -37,7 +38,7 @@ const AGENT_IMAGE_DIRECTORY_READERS = [
 const SENTRY = {
   ORG: "stage-review",
   PROJECT: "vespin-web",
-  ENVIRONMENT: "vercel-production",
+  ENVIRONMENT: "production",
 } as const;
 
 const WORKFLOW_FUNCTION = {
@@ -170,8 +171,14 @@ const shipsImage = new Set(
 
 const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
 
+const sharpFiles = await sharpPackageFiles(metafile, WEB);
+
 function besideOutput(output: string): readonly BundledFile[] {
-  return [...(shipsImage.has(output) ? agentImage : []), ...(nativeBinaries.get(output) ?? [])];
+  return [
+    ...(shipsImage.has(output) ? agentImage : []),
+    ...(nativeBinaries.get(output) ?? []),
+    ...sharpFiles(output),
+  ];
 }
 
 for (const [file, output] of Object.entries(metafile.outputs).filter(

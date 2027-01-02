@@ -1,4 +1,5 @@
 import { INPUT_LINE } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
@@ -9,7 +10,11 @@ import {
   restoreAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
-import { holdingAgentLines, runnerLineWaitingSince } from "@repo/database/models/runner-line-store";
+import {
+  holdingAgentLines,
+  runnerLaunchOfferedAt,
+  runnerLineWaitingSince,
+} from "@repo/database/models/runner-line-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
 import { storeWriter, unsentTurnLines } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -35,6 +40,7 @@ import { permissionModeOf } from "./permission-mode.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { handoffCounted, openedPlace, relaunched } from "./runner-boot.js";
 import { agentOf, type RunnerContext } from "./runner-context.js";
+import { credentialRenewed } from "./runner-credentials.js";
 import {
   failureWords,
   launchRefusalsOf,
@@ -48,9 +54,10 @@ import {
 import { holdingRunnerIfFree } from "./runner-lease.js";
 import { deliveredTo } from "./runner-lines.js";
 import { openSession } from "./runner-open.js";
-import { foundAwake, letGo, onAnotherMode } from "./runner-place.js";
+import { letGo, onAnotherMode, placeOfHandle } from "./runner-place.js";
 import { resumedSessionOf } from "./runner-resume.js";
 import { sentTo } from "./runner-send.js";
+import { frozenWoken } from "./runner-wake.js";
 import { refusedLineEnd, TURN_HANDOVER, type TurnHandover } from "./runtime-sessions.js";
 import { lostLineMessage } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -141,7 +148,14 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
 
     if (Option.isNone(read)) return TURN_HANDOVER.UNREACHED;
     const agent = read.value;
-    const found = yield* ctx.machine.findPlace(ctx.userId, sessionId);
+    const standing = yield* ctx.machine.findPlace(ctx.userId, sessionId);
+
+    const wakes =
+      Option.isSome(standing) &&
+      standing.value.agentId === agent.id &&
+      standing.value.frozen !== undefined;
+
+    const found = wakes ? yield* frozenWoken(ctx, sessionId, agent, standing.value) : standing;
 
     const checkPickup =
       HARNESS_SPEC[ctx.harness.harness].checksPickup && agent.machine === AGENT_MACHINE.VERCEL;
@@ -159,18 +173,38 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
     if (runner !== undefined) {
       const changedMode = onAnotherMode(runner.mark, agent);
 
-      if (changedMode) {
-        if (yield* turnRunningIn(agent.conversationId)) return TURN_HANDOVER.AWAITED;
-      } else {
-        const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
+      if (wakes && !changedMode) {
+        yield* handoffCounted(
+          ctx,
+          agent,
+          SERVER_HANDOFF_PATH.WARM,
+          false,
+          null,
+          yield* Clock.currentTimeMillis,
+        );
+        yield* credentialRenewed(ctx, agent, placeOfHandle(runner.handle));
+
+        return TURN_HANDOVER.AWAITED;
+      }
+
+      if (!changedMode) {
+        const offered = yield* runnerLaunchOfferedAt(
+          yield* memberDb(ctx.userId),
+          agent.id,
+          runner.mark.firstSequence,
+        );
+
+        const since = Math.max(
+          waiting.value.getTime(),
+          Option.match(offered, { onNone: () => 0, onSome: (at) => at.getTime() }),
+        );
+
+        const waited = (yield* Clock.currentTimeMillis) - since;
 
         if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
       }
 
-      const retired =
-        checkPickup && !changedMode
-          ? yield* revokeBeforePickupRetry(ctx, agent)
-          : Option.some(null);
+      const retired = yield* revokeBeforePickupRetry(ctx, agent);
 
       if (Option.isNone(retired)) return TURN_HANDOVER.AWAITED;
       const bearer = retired.value;
@@ -288,9 +322,8 @@ const launchFailed =
         writer,
         agent.conversationId,
         yield* Clock.currentTimeMillis,
-        detail,
-        undefined,
         turnFailure,
+        detail,
       );
     }).pipe(
       Effect.catchCause((cause) =>
@@ -325,6 +358,18 @@ const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
     : Effect.flatMap(reconciledBeforeWrite(agent), (settled) =>
         settled.length > 0 ? Effect.succeed(TURN_HANDOVER.FAILED) : Effect.fail(failure),
       );
+
+const unreachedIfDeleted = <E>(ctx: RunnerContext, agent: Agent, failure: E) =>
+  Effect.flatMap(
+    readAgentOfConversation(ctx.userId, agent.conversationId).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.option,
+    ),
+    (read) =>
+      Option.isSome(read) && Option.isNone(read.value)
+        ? Effect.succeed(TURN_HANDOVER.UNREACHED)
+        : Effect.fail(failure),
+  );
 
 const heldForDevice = (ctx: RunnerContext, agent: Agent, failure: { readonly _tag: string }) =>
   Effect.gen(function* () {
@@ -384,6 +429,7 @@ export const deliverTurn = (ctx: RunnerContext, sessionId: string, conversationI
             ),
         }),
       ),
+      Effect.catch((failure) => unreachedIfDeleted(ctx, agent.value, failure)),
       Effect.catch((failure) =>
         Effect.flatMap(heldForDevice(ctx, agent.value, failure), (held) =>
           held ? Effect.succeed(TURN_HANDOVER.WAITING) : settledIfDeviceAway(agent.value, failure),
@@ -416,9 +462,14 @@ const warmHolding = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
     const turn = yield* latestTurnOfReached(conversationId);
 
     if (turn !== undefined && turnStarted(turn)) return;
-    const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);
+    const standing = yield* ctx.machine.findPlace(ctx.userId, sessionId);
 
-    if (Option.isNone(found) || found.value.agentId !== agent.id) return;
+    if (Option.isNone(standing) || standing.value.agentId !== agent.id) return;
+
+    if (standing.value.frozen !== undefined) yield* ctx.harness.ahead(agent);
+    const found = yield* frozenWoken(ctx, sessionId, agent, standing.value);
+
+    if (Option.isNone(found)) return;
 
     if (found.value.machine === AGENT_MACHINE.VERCEL && found.value.running !== undefined) {
       yield* onSessionSandbox(sessionId, touchAgentSandbox(found.value.name));

@@ -1,5 +1,5 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import type { PointerEvent } from "react";
-import type { StatusTone } from "../../status-tone.js";
 
 export const MARK_STRIP_LOOK = {
   DOTS: "dots",

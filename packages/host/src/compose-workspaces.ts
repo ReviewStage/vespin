@@ -8,23 +8,14 @@ import {
   type WorkspaceCallResult,
 } from "@repo/features";
 import { ADMIN_UNANSWERED } from "@repo/features/admin-wire";
-import {
-  PRODUCT_EVENT,
-  PRODUCT_SETTING_VALUE,
-  type RecordProductEvent,
-} from "@repo/features/analytics";
-import {
-  type BillingDailyUsageAnswer,
-  billingDailyUsageAnswerSchema,
-  billingStatusAnswerSchema,
-} from "@repo/features/billing-wire";
-import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
+import type { RecordProductEvent } from "@repo/features/analytics";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   type GitHubRepositoriesAnswer,
   type WorkspaceTokenRepository,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   GITHUB_DISCONNECT_FAILURE,
@@ -33,7 +24,6 @@ import {
   type TasksView,
   type TasksWorkspaceAnswer,
   type TasksWorkspaceAppRepositoriesSetParams,
-  type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
   type TasksWorkspaceInviteBatchParams,
   type TasksWorkspaceInviteParams,
@@ -50,10 +40,6 @@ import {
   type TasksWorkspaceTokenRepositoriesSetParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
-import type {
-  WorkspaceEnvironmentAnswer,
-  WorkspaceVariablesSaveRequest,
-} from "@repo/features/workspace-environment-wire";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
@@ -61,7 +47,6 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
-import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import {
   type WorkspaceSandboxSetupAnswer,
@@ -78,13 +63,11 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
-import {
-  EXPERIMENT_COUNTED_AS,
-  EXPERIMENT_SCOPE_COUNTED_AS,
-  experimentScope,
-  isExperiment,
-} from "@repo/settings";
 import { declaredWrite, type EntityPool, keptOf } from "@repo/sync";
+import type {
+  WorkspaceEnvironmentAnswer,
+  WorkspaceVariablesSaveRequest,
+} from "@repo/wire/workspace-environment";
 import {
   Clock,
   Duration,
@@ -120,7 +103,6 @@ import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
   type HeldKeptStore,
-  keptAsIs,
   keptHeld,
   keptWhile,
   type Reaches,
@@ -128,6 +110,7 @@ import {
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
+import { toldReads } from "./live-collection.js";
 import { FOLLOW_BACKOFF, firstRead, LIVE_GONE, LiveBroken } from "./live-follow.js";
 import { keptPersonMachines, PersonMachinesKey } from "./person-page-reads.js";
 import type { RunMode } from "./run-mode.js";
@@ -186,7 +169,6 @@ const WORKSPACES_TASKS_ACT = {
   GITHUB_CONNECT: "GITHUB_CONNECT",
   GITHUB_DISCONNECT: "GITHUB_DISCONNECT",
   ADMIN_READ: "ADMIN_READ",
-  ADMIN_FAVORITE: "ADMIN_FAVORITE",
 } as const satisfies Readonly<Record<string, keyof typeof TASKS_ACTS>>;
 
 export type WorkspacesTasksAct = (typeof WORKSPACES_TASKS_ACT)[keyof typeof WORKSPACES_TASKS_ACT];
@@ -198,7 +180,6 @@ export interface WorkspacesClient {
     | "create"
     | "rename"
     | "setSlug"
-    | "setExperiment"
     | "setPullRequestFooter"
     | "setPhoto"
     | "githubConnect"
@@ -245,7 +226,7 @@ export interface WorkspacesClient {
     | "cancelInvitation"
   >;
   github: Pick<HostedGitHubConnectionClient, "status" | "connect" | "disconnect">;
-  admin: Pick<HostedAdminClient, "read" | "favorite">;
+  admin: Pick<HostedAdminClient, "read">;
 }
 
 export interface OpenTaskLeaving {
@@ -274,7 +255,6 @@ export interface WorkspacesDependencies {
   focus: WindowFocus;
   pool: EntityPool;
   githubMoved: Effect.Effect<void>;
-  modelsMoved: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
   tasks: TasksForWorkspaces;
   held?: HeldKeptStore | undefined;
@@ -500,28 +480,9 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
   });
 }
 
-interface ExperimentsAnswered {
-  last: string | undefined;
-}
-
-function experimentsOn(workspaces: readonly Workspace[]): string {
-  const on = workspaces
-    .map((each) => ({
-      id: each.id,
-      on: (each.experiments ?? [])
-        .filter((chosen) => chosen.on)
-        .map((chosen) => chosen.experiment)
-        .toSorted(),
-    }))
-    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-
-  return JSON.stringify(on);
-}
-
 function workspacesAnswered(
   { dependencies }: WorkspacesReach,
   rows: WorkspaceRows,
-  experiments: ExperimentsAnswered,
   workspaces: readonly Workspace[],
 ) {
   return Effect.gen(function* () {
@@ -564,17 +525,12 @@ function workspacesAnswered(
     }
 
     if (reinstalled.size > 0) yield* tasks.repositoriesMovedIn(reinstalled);
-    const was = experiments.last;
-    experiments.last = experimentsOn(workspaces);
-
-    if (was !== undefined && was !== experiments.last) yield* dependencies.modelsMoved;
   });
 }
 
 function workspacesFollowed(
   reach: WorkspacesReach,
   rows: () => WorkspaceRows,
-  experiments: ExperimentsAnswered,
   workspacesFollow: FiberHandle.FiberHandle<void>,
 ) {
   const { dependencies, served, gate } = reach;
@@ -603,7 +559,7 @@ function workspacesFollowed(
       const moves = workspacesMoves({ poll: (after) => seal(true, after) }, sealed);
 
       const gone = yield* Stream.runForEach(moves, (workspaces) =>
-        workspacesAnswered(reach, rows(), experiments, workspaces),
+        workspacesAnswered(reach, rows(), workspaces),
       ).pipe(
         Effect.as(false),
         Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
@@ -650,8 +606,7 @@ function workspaceList(reach: WorkspacesReach) {
     let list = yield* openWorkspaces;
     yield* Effect.addFinalizer(() => Scope.close(list.scope, Exit.void));
 
-    const experiments: ExperimentsAnswered = { last: undefined };
-    const followed = workspacesFollowed(reach, () => list.rows, experiments, workspacesFollow);
+    const followed = workspacesFollowed(reach, () => list.rows, workspacesFollow);
 
     const standOnLocal = Effect.gen(function* () {
       if (tasks.view().workspacesStatus === TASKS_READ.READY) return;
@@ -669,7 +624,6 @@ function workspaceList(reach: WorkspacesReach) {
       photosReset: photos.reset,
       reset: Effect.gen(function* () {
         yield* FiberHandle.clear(workspacesFollow);
-        experiments.last = undefined;
         yield* Scope.close(list.scope, Exit.void);
         list = yield* openWorkspaces;
       }),
@@ -719,15 +673,18 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
     const { kernel, client, tasks } = dependencies;
     let tokenRepositoriesFetched: AppTokenRepositories = NO_KEYS_HELD;
 
-    const toldTokenRepositories = liveTold(
-      kernel.emit,
-      WORKSPACE_FOLLOWS.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW,
-    );
+    const toldTokenRepositories = toldReads<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      slice: LIVE_READ.TOKEN_REPOSITORIES,
+      empty: NO_KEYS_HELD,
+      path: (workspaceId) => [workspaceId],
+      tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW),
+    });
 
     const tellTokenRepositories = (): void =>
-      toldTokenRepositories(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
+      toldTokenRepositories.tell(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
 
     const tokenRepositories = yield* heldFetch<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      slice: LIVE_READ.TOKEN_REPOSITORIES,
       kept: keptWorkspaceRead(
         dependencies,
         "tokenRepositories",
@@ -794,7 +751,11 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       ),
     };
 
-    return { tokenRepositories, tokenRepositoryWritten, tokenRepositoryActs };
+    return {
+      tokenRepositories: { ...tokenRepositories, live: toldTokenRepositories.live },
+      tokenRepositoryWritten,
+      tokenRepositoryActs,
+    };
   });
 }
 
@@ -897,14 +858,12 @@ function adminActs({
   dependencies,
   served,
   gate,
-}: WorkspacesReach): Pick<HostActTable<typeof TASKS_ACTS>, "ADMIN_READ" | "ADMIN_FAVORITE"> {
+}: WorkspacesReach): Pick<HostActTable<typeof TASKS_ACTS>, "ADMIN_READ"> {
   const { client } = dependencies;
 
   return {
     ADMIN_READ: (read) =>
       gate() ? served(client.admin.read(read)) : Effect.succeed({ refused: ADMIN_UNANSWERED }),
-    ADMIN_FAVORITE: (read) =>
-      gate() ? served(client.admin.favorite(read.id, read.favorite)) : Effect.succeed(false),
   };
 }
 
@@ -916,8 +875,6 @@ interface WorkspaceParts {
   readonly sandbox: Effect.Success<ReturnType<typeof workspaceSandboxPart>>;
   readonly environment: Effect.Success<ReturnType<typeof workspaceEnvironment>>;
   readonly personMachines: Effect.Success<ReturnType<typeof workspacePersonMachines>>;
-  readonly billing: Effect.Success<ReturnType<typeof workspaceBilling>>;
-  readonly billingUsage: Effect.Success<ReturnType<typeof workspaceBillingUsage>>;
 }
 
 function workspaceWritten(
@@ -971,7 +928,6 @@ function workspaceRowActs(
   | "WORKSPACE_CREATE"
   | "WORKSPACE_RENAME"
   | "WORKSPACE_SLUG_SET"
-  | "WORKSPACE_EXPERIMENT_SET"
   | "WORKSPACE_PULL_REQUEST_FOOTER_SET"
   | "WORKSPACE_PHOTO_SET"
   | "WORKSPACE_TRANSFER"
@@ -1007,42 +963,6 @@ function workspaceRowActs(
     unsent: WORKSPACE_UNANSWERED,
   });
 
-  const workspaceExperimentSet = workspaceWrite<
-    TasksWorkspaceExperimentSetParams & AskedOver,
-    TasksWorkspaceAnswer
-  >({
-    workspaceId: ({ workspaceId }) => workspaceId,
-    change:
-      ({ experiment, on }) =>
-      (row) => {
-        const member = dependencies.member();
-        const changedBy = member === undefined ? null : { id: member.userId, name: member.name };
-        const chosen = { experiment, on, changedBy, changedAt: dependencies.kernel.now() };
-        const others = (row.experiments ?? []).filter((each) => each.experiment !== experiment);
-
-        return {
-          ...row,
-          experiments: [...others, chosen].toSorted((a, b) =>
-            a.experiment < b.experiment ? -1 : a.experiment > b.experiment ? 1 : 0,
-          ),
-        };
-      },
-    send: ({ workspaceId, experiment, on }) =>
-      Effect.tap(
-        workspaceWritten(reach, client.workspaces.setExperiment(workspaceId, experiment, on)),
-        (written) =>
-          Effect.sync(() => {
-            if (!("workspace" in written) || !isExperiment(experiment)) return;
-            dependencies.recordProductEvent(PRODUCT_EVENT.EXPERIMENT_TOGGLE, {
-              experiment: EXPERIMENT_COUNTED_AS[experiment],
-              setting_value: on ? PRODUCT_SETTING_VALUE.ON : PRODUCT_SETTING_VALUE.OFF,
-              experiment_scope: EXPERIMENT_SCOPE_COUNTED_AS[experimentScope(experiment)],
-            });
-          }),
-      ),
-    unsent: WORKSPACE_UNANSWERED,
-  });
-
   const workspaceFooterSet = workspaceWrite<
     TasksWorkspacePullRequestFooterSetParams & AskedOver,
     TasksWorkspaceAnswer
@@ -1066,11 +986,6 @@ function workspaceRowActs(
     WORKSPACE_SLUG_SET: declaredWrite(dependencies.pool, workspaceSlugSet, {
       read: (slugSet: TasksWorkspaceSlugSetParams) =>
         Effect.succeed({ ...slugSet, rows: list.rows() }),
-      answered: workspaceAnswered("workspace"),
-    }),
-    WORKSPACE_EXPERIMENT_SET: declaredWrite(dependencies.pool, workspaceExperimentSet, {
-      read: (set: TasksWorkspaceExperimentSetParams) =>
-        Effect.succeed({ ...set, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),
     WORKSPACE_PULL_REQUEST_FOOTER_SET: declaredWrite(dependencies.pool, workspaceFooterSet, {
@@ -1398,10 +1313,7 @@ function workspaceEnvironmentActs(
   { environment }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  | "WORKSPACE_ENVIRONMENT_LIST"
-  | "WORKSPACE_ENVIRONMENT_PUT"
-  | "WORKSPACE_ENVIRONMENT_SAVE"
-  | "WORKSPACE_ENVIRONMENT_DELETE"
+  "WORKSPACE_ENVIRONMENT_PUT" | "WORKSPACE_ENVIRONMENT_SAVE" | "WORKSPACE_ENVIRONMENT_DELETE"
 > {
   const { dependencies, served, gate } = reach;
   const { client } = dependencies;
@@ -1440,8 +1352,6 @@ function workspaceEnvironmentActs(
   );
 
   return {
-    WORKSPACE_ENVIRONMENT_LIST: ({ workspaceId }) =>
-      workspaceAsked(reach, client.workspaces.environment(workspaceId)),
     WORKSPACE_ENVIRONMENT_PUT: ({ workspaceId, name, value }) =>
       workspaceAsked(reach, client.workspaces.putVariable(workspaceId, name, value)),
     WORKSPACE_ENVIRONMENT_SAVE: savedAtOnce,
@@ -1466,6 +1376,7 @@ function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach
   const { kernel, client } = dependencies;
 
   return heldFetch<typeof LIVE_READ.PERSON_MACHINES, PersonMachinesKey>({
+    slice: LIVE_READ.PERSON_MACHINES,
     kept: keptWhile(
       keptPersonMachines({ store: dependencies.held, readerId: dependencies.accountId }),
       (key) => dependencies.tasks.reaches.workspace(key.workspaceId),
@@ -1481,112 +1392,6 @@ function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach
       ),
     refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
     tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_PERSON_MACHINES_FOLLOW),
-  });
-}
-
-const BILLING_DENIED: ReadonlySet<string> = new Set([
-  WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
-  WORKSPACE_CALL_FAILURE.NOT_FOUND,
-]);
-
-const KEPT_BILLING = 16;
-
-function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
-  const { kernel, client, held: store, accountId } = dependencies;
-
-  return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
-    kept: keptWhile(
-      keptAsIs(store, {
-        read: "workspace-billing",
-        version: 1,
-        entries: KEPT_BILLING,
-        keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-        schema: billingStatusAnswerSchema,
-      }),
-      (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
-    ),
-    empty: NO_KEYS_HELD,
-    path: (workspaceId) => [workspaceId],
-    gate,
-    focus: dependencies.focus,
-    fetch: (workspaceId) =>
-      Effect.flatMap(served(client.workspaces.billingStatus(workspaceId)), (read) => {
-        if (read.ok) return Effect.succeed(Option.some(read.answer));
-
-        return BILLING_DENIED.has(read.failure)
-          ? Effect.fail({
-              ...(read.cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
-              refusal: read.failure,
-            })
-          : unfetched(read.cause);
-      }),
-    refuses: (cause) => cause.refusal !== undefined && BILLING_DENIED.has(cause.refusal),
-    tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_BILLING_FOLLOW),
-  });
-}
-
-function usageSeen(
-  dependencies: WorkspacesDependencies,
-  workspaceId: string,
-  usage: BillingDailyUsageAnswer,
-): BillingDailyUsageAnswer | undefined {
-  const workspace = dependencies.tasks.view().workspaces.find((each) => each.id === workspaceId);
-  const readerId = dependencies.accountId();
-
-  if (workspace === undefined || readerId === undefined) return undefined;
-
-  if (managesWorkspace(workspace)) return usage;
-
-  return { ...usage, days: usage.days.filter((row) => row.userId === readerId) };
-}
-
-function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) {
-  const { kernel, client, held: store, accountId } = dependencies;
-
-  const stored = keptAsIs(store, {
-    read: "workspace-billing-usage",
-    version: 1,
-    entries: KEPT_BILLING,
-    keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-    schema: billingDailyUsageAnswerSchema,
-  });
-
-  const seen: HeldKeeping<string, BillingDailyUsageAnswer> =
-    "ephemeral" in stored
-      ? stored
-      : {
-          ...stored,
-          loaded: (workspaceId) =>
-            Effect.map(stored.loaded(workspaceId), (usage) =>
-              usage === undefined ? undefined : usageSeen(dependencies, workspaceId, usage),
-            ),
-          keep: (workspaceId, usage) =>
-            Effect.suspend(() => {
-              const kept = usageSeen(dependencies, workspaceId, usage);
-
-              return kept === undefined ? Effect.void : stored.keep(workspaceId, kept);
-            }),
-        };
-
-  return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING_USAGE, string>({
-    kept: keptWhile(seen, (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId)),
-    empty: NO_KEYS_HELD,
-    path: (workspaceId) => [workspaceId],
-    gate,
-    focus: dependencies.focus,
-    fetch: (workspaceId) =>
-      Effect.flatMap(served(client.workspaces.billingDaily(workspaceId, undefined)), (read) => {
-        if (read.ok) return Effect.succeed(Option.some(read.answer));
-
-        return BILLING_DENIED.has(read.failure)
-          ? Effect.fail({
-              ...(read.cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
-              refusal: read.failure,
-            })
-          : unfetched(read.cause);
-      }),
-    refuses: (cause) => cause.refusal !== undefined && BILLING_DENIED.has(cause.refusal),
-    tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_BILLING_USAGE_FOLLOW),
   });
 }
 
@@ -1724,8 +1529,6 @@ function workspaceFollowActs({
   sandbox,
   environment,
   personMachines,
-  billing,
-  billingUsage,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
   const { integrations } = integrated;
@@ -1734,43 +1537,43 @@ function workspaceFollowActs({
   return {
     WORKSPACE_MEMBERS_FOLLOW: {
       hold: ({ workspaceId }) => membersReads.held.hold(workspaceId),
+      live: ({ workspaceId }) => membersReads.held.live(workspaceId),
       retry: ({ workspaceId }) => membersReads.held.retry(workspaceId),
     },
     WORKSPACE_INVITATIONS_FOLLOW: {
       hold: ({ workspaceId }) => invitationsReads.held.hold(workspaceId),
+      live: ({ workspaceId }) => invitationsReads.held.live(workspaceId),
       retry: ({ workspaceId }) => invitationsReads.held.retry(workspaceId),
     },
     WORKSPACE_INTEGRATIONS_FOLLOW: {
       hold: ({ workspaceId }) => integrations.hold(workspaceId),
+      live: ({ workspaceId }) => integrations.live(workspaceId),
       retry: ({ workspaceId }) => integrations.retry(workspaceId),
     },
     WORKSPACE_ENVIRONMENT_FOLLOW: {
       hold: ({ workspaceId }) => environment.held.hold(workspaceId),
+      live: ({ workspaceId }) => environment.held.live(workspaceId),
       retry: ({ workspaceId }) => environment.held.retry(workspaceId),
     },
     WORKSPACE_SANDBOX_SETUP_FOLLOW: {
       hold: ({ workspaceId }) => sandbox.setup.hold(workspaceId),
+      live: ({ workspaceId }) => sandbox.setup.live(workspaceId),
       retry: ({ workspaceId }) => sandbox.setup.retry(workspaceId),
     },
     WORKSPACE_SANDBOX_SIZE_FOLLOW: {
       hold: ({ workspaceId }) => sandbox.size.hold(workspaceId),
+      live: ({ workspaceId }) => sandbox.size.live(workspaceId),
       retry: ({ workspaceId }) => sandbox.size.retry(workspaceId),
     },
     WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: {
       hold: ({ workspaceId }) => tokenRepositories.hold(workspaceId),
+      live: ({ workspaceId }) => tokenRepositories.live(workspaceId),
       retry: ({ workspaceId }) => tokenRepositories.retry(workspaceId),
     },
     WORKSPACE_PERSON_MACHINES_FOLLOW: {
       hold: (key) => personMachines.hold(new PersonMachinesKey(key)),
+      live: (key) => personMachines.live(new PersonMachinesKey(key)),
       retry: (key) => personMachines.retry(new PersonMachinesKey(key)),
-    },
-    WORKSPACE_BILLING_FOLLOW: {
-      hold: ({ workspaceId }) => billing.hold(workspaceId),
-      retry: ({ workspaceId }) => billing.retry(workspaceId),
-    },
-    WORKSPACE_BILLING_USAGE_FOLLOW: {
-      hold: ({ workspaceId }) => billingUsage.hold(workspaceId),
-      retry: ({ workspaceId }) => billingUsage.retry(workspaceId),
     },
   };
 }
@@ -1795,8 +1598,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const environment = yield* workspaceEnvironment(reach);
   const github = yield* githubStanding(reach);
   const personMachines = yield* workspacePersonMachines(reach);
-  const billing = yield* workspaceBilling(reach);
-  const billingUsage = yield* workspaceBillingUsage(reach);
 
   const parts: WorkspaceParts = {
     list,
@@ -1806,8 +1607,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     sandbox,
     environment,
     personMachines,
-    billing,
-    billingUsage,
   };
 
   const slices = [
@@ -1816,8 +1615,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     sandbox,
     environment.held,
     personMachines,
-    billing,
-    billingUsage,
   ];
 
   const methods: HostMethodTable = {

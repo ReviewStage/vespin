@@ -27,7 +27,9 @@ import {
   type ContextWindow,
   contextWindowSchema,
   disabledServersSchema,
+  LISTED_AGENT_STATUS,
   type ListedAgent,
+  type ListedAgentStatus,
   MANAGER_ROLE,
 } from "@repo/wire/agents";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
@@ -88,6 +90,7 @@ export {
   agentArchiverSchema,
   agentAttachmentSchema,
   agentAttachmentsSchema,
+  agentBackgroundRequestSchema,
   agentChatHoldSchema,
   agentCredentialSourceRequestSchema,
   agentCredentialSourceSchema,
@@ -100,6 +103,7 @@ export {
   agentOriginSchema,
   agentPageAnswerSchema,
   agentPayerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
   agentRenameRequestSchema,
@@ -145,9 +149,12 @@ export {
   managerChangeRequestSchema,
   managerInstructionsSchema,
   managerNoticeSchema,
+  managerPersonalNameSchema,
   messageAttachmentsSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
+  type OriginRun,
+  originRunSchema,
   PULL_REQUEST_STATE,
   type PullRequestState,
   startBranchSchema,
@@ -287,6 +294,8 @@ export {
   type ContextWindow,
   contextWindowSchema,
   disabledServersSchema,
+  LISTED_AGENT_STATUS,
+  type ListedAgentStatus,
 };
 
 export type AgentPayer = (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER];
@@ -421,7 +430,6 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     automationId,
     origin: _origin,
     branch: _branch,
-    repositories: _repositories,
     repositoryBranches: repositories,
     instructions: _instructions,
     ...rest
@@ -460,6 +468,16 @@ export function agentMessageWords(text: string): string | undefined {
   const words = last !== undefined && AGENT_MESSAGE_REPLY.test(last) ? rest.slice(0, -1) : rest;
 
   return words.join("\n\n").trim();
+}
+
+export function agentMessageOneWay(text: string): boolean {
+  const [head, ...rest] = text.split("\n\n");
+
+  return (
+    head !== undefined &&
+    AGENT_MESSAGE_HEAD.test(head) &&
+    !AGENT_MESSAGE_REPLY.test(rest.at(-1) ?? "")
+  );
 }
 
 export const AGENT_TODOS_TOOL = "write_todos";

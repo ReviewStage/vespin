@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { test } from "vitest";
 import {
   isDue,
@@ -9,7 +10,6 @@ import {
   laterShown,
   nextDueAt,
 } from "./later-model.js";
-import { LATER_SUBJECT } from "./later-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 
 const NOW = Date.UTC(2026, 11, 8, 14, 0);

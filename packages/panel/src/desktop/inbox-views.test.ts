@@ -19,7 +19,7 @@ function drawHolders(count: number): readonly (InboxViewChoice | undefined)[] {
   const drawn: (InboxViewChoice | undefined)[] = Array.from({ length: count }, () => undefined);
 
   function Holder({ at }: { readonly at: number }): null {
-    drawn[at] = useInboxView(undefined, undefined);
+    drawn[at] = useInboxView(undefined, { thread: undefined, itemId: undefined });
 
     return null;
   }

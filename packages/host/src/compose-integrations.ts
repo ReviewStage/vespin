@@ -20,7 +20,7 @@ import {
   integrationConnectionOf,
   integrationToolsAnswerSchema,
 } from "@repo/features/integration-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MCP_CLIENTS_CALL_FAILURE, type McpClientsView } from "@repo/features/mcp-client-view";
 import { type McpClientsAnswer, mcpClientsAnswerSchema } from "@repo/features/mcp-client-wire";
 import { declaredWrite, type EntityPool } from "@repo/sync";
@@ -35,6 +35,7 @@ import { besidePool } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
+  accountLive,
   type HeldFetch,
   heldFetch,
   unfetched,
@@ -48,6 +49,7 @@ import {
   type IntegrationRename,
   integrationRename,
 } from "./integrations-follow.js";
+import { toldReads } from "./live-collection.js";
 import type { RunMode } from "./run-mode.js";
 import { heldToAccount, MCP_CLIENTS_KIND, mcpClientRevoked } from "./settings-writes.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -164,18 +166,18 @@ export function composeIntegrations(
 
     const integrations = yield* heldIntegrations({
       seal: (workspaceId, poll, after) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const userId = accountId();
 
-          return userId === undefined
-            ? Effect.succeed(LIVE_SIGNED_OUT)
-            : asked(
-                client.liveRead(
-                  INTEGRATION_STATUSES_READ,
-                  { userId, workspaceId },
-                  poll ? { after } : undefined,
-                ),
-              );
+          if (userId === undefined) return LIVE_SIGNED_OUT;
+
+          return yield* asked(
+            client.liveRead(
+              INTEGRATION_STATUSES_READ,
+              { userId, workspaceId },
+              poll ? { after } : undefined,
+            ),
+          );
         }),
       github: Effect.suspend(() => asked(client.github())),
       settle: (workspaceId) =>
@@ -188,6 +190,7 @@ export function composeIntegrations(
     });
 
     const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, ToolsKey>({
+      slice: LIVE_READ.INTEGRATION_TOOLS,
       kept: keptIntegrationTools(dependencies.held),
       empty: NO_KEYS_HELD,
       path: ({ workspaceId, server }) => [workspaceId, server],
@@ -210,7 +213,15 @@ export function composeIntegrations(
       tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.INTEGRATIONS_TOOLS_FOLLOW),
     });
 
+    const clientsTold = toldReads<typeof LIVE_READ.MCP_CLIENTS, string>({
+      slice: LIVE_READ.MCP_CLIENTS,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
+    });
+
     const clients = yield* heldFetch<typeof LIVE_READ.MCP_CLIENTS, string>({
+      slice: LIVE_READ.MCP_CLIENTS,
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -223,18 +234,17 @@ export function composeIntegrations(
                 ? unfetched("cause" in answer ? answer.cause : undefined)
                 : Effect.succeed(Option.some(answer)),
             ),
-      tell: yield* besidePool(
-        dependencies.pool,
-        MCP_CLIENTS_KIND,
-        liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, MCP_CLIENTS_KIND, clientsTold.tell),
       kept: keptMcpClients(dependencies.held),
     });
 
     return composed(dependencies, asked, {
       integrations,
       tools,
-      clients: { read: clients, hold: yield* accountHeld(clients, accountId) },
+      clients: {
+        read: { ...clients, live: clientsTold.live },
+        hold: yield* accountHeld(clients, accountId),
+      },
     });
   });
 }
@@ -396,6 +406,7 @@ function composed(
       Effect.suspend(() => pool.write(revoked, { input: clientId, accountId: accountId() })),
     INTEGRATIONS_FOLLOW: {
       hold: ({ workspaceId }) => integrations.hold(workspaceId),
+      live: ({ workspaceId }) => integrations.live(workspaceId),
       retry: ({ workspaceId }) => integrations.retry(workspaceId),
     },
     INTEGRATIONS_TOOLS_FOLLOW: {
@@ -403,6 +414,11 @@ function composed(
         const key = toolsKeyOf(server);
 
         return key === undefined ? Effect.void : tools.hold(key);
+      },
+      live: (server) => {
+        const key = toolsKeyOf(server);
+
+        return key === undefined ? undefined : tools.live(key);
       },
       retry: (server) => {
         const key = toolsKeyOf(server);
@@ -412,6 +428,7 @@ function composed(
     },
     MCP_CLIENTS_FOLLOW: {
       hold: () => clients.hold.hold,
+      live: () => accountLive(clients.read, accountId),
       retry: () => retried(clients.read),
     },
   };

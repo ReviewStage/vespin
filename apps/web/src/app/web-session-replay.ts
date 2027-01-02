@@ -1,6 +1,8 @@
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { PANEL_PATH } from "@repo/features/link-home";
-import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import { POSTHOG_PROXY, POSTHOG_PUBLIC_PROJECT_TOKEN } from "@repo/features/posthog-proxy";
+import { chooseAccountDatabase } from "@repo/host/web-store";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import type { BundleImporter } from "@repo/panel/bundle-loader";
 import {
@@ -9,7 +11,8 @@ import {
   sessionReplay,
 } from "@repo/panel/session-replay";
 import { scrubStoredFirstVisit } from "../analytics";
-import { webDeployment } from "./web-sentry";
+import { onProduction } from "../web-deployment";
+import { chooseHostInWorker } from "./host-choice";
 
 type SessionReplayBootstrap = Parameters<AppPlatform["applySessionReplay"]>[0];
 
@@ -19,8 +22,6 @@ const APP_CONSENT = "app_replay_consent";
 
 const AFTER_ORIGIN = new Set(["/", "?", "#"]);
 
-const PRODUCTION_DEPLOYMENT = "production";
-
 const RECORDING_CHANNEL = "app-session-replay";
 
 const RECORDING_NOTICE = {
@@ -28,9 +29,7 @@ const RECORDING_NOTICE = {
 } as const;
 
 function projectApiKey(): string {
-  if (webDeployment() !== PRODUCTION_DEPLOYMENT) return "";
-
-  return import.meta.env.VITE_POSTHOG_PROJECT_API_KEY ?? "";
+  return import.meta.env.VITE_POSTHOG_PROJECT_API_KEY || POSTHOG_PUBLIC_PROJECT_TOKEN;
 }
 
 function namesThisTab(value: string): boolean {
@@ -65,7 +64,12 @@ const recording = sessionReplay({
   address: `${location.origin}${PANEL_PATH}`,
   namesOwnAddress: namesAddress,
   importRecorder: importSessionRecorder,
+  importClient: () => import("./posthog-client").then((module) => module.default),
   consentName: APP_CONSENT,
+  flagsLoaded: (flags) => {
+    chooseAccountDatabase(localStorage, flags.includes(FEATURE_FLAG.ACCOUNT_DATABASE));
+    chooseHostInWorker(localStorage, flags.includes(FEATURE_FLAG.WEB_WORKER_HOST));
+  },
   loaded: scrubStoredFirstVisit,
 });
 
@@ -79,7 +83,7 @@ function underHold(bootstrap: SessionReplayBootstrap): SessionReplayBootstrap {
   if (bootstrap.accountId === undefined) held.signedOutSince = true;
   else if (held.signedOutSince) held = undefined;
 
-  return held === undefined ? bootstrap : { ...bootstrap, permitted: false };
+  return held === undefined ? bootstrap : { ...bootstrap, permitted: false, flags: false };
 }
 
 const channel = new BroadcastChannel(RECORDING_CHANNEL);
@@ -88,7 +92,7 @@ channel.addEventListener("message", (event) => {
   if (event.data !== RECORDING_NOTICE.ACCOUNT_DELETED) return;
   held = { signedOutSince: latest !== undefined && latest.accountId === undefined };
 
-  if (latest !== undefined) recording.apply({ ...latest, permitted: false });
+  if (latest !== undefined) recording.apply({ ...latest, permitted: false, flags: false });
 });
 
 function deletionLanded(bootstrap: SessionReplayBootstrap): boolean {
@@ -101,7 +105,8 @@ const applyWebSessionReplay: ApplySessionReplay = (bootstrap, importRecorder) =>
   }
 
   latest = bootstrap;
-  recording.apply(underHold(bootstrap), importRecorder);
+  const word = underHold(bootstrap);
+  recording.apply({ ...word, permitted: word.permitted && onProduction() }, importRecorder);
 };
 
 export const webSessionReplay: SessionReplay = {

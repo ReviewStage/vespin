@@ -11,6 +11,7 @@ import {
   openMigratedPglite,
   sqlClientOverPglite,
 } from "@repo/database/testing";
+import { testRedis } from "@repo/database/testing/redis";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireRecord } from "@repo/wire";
 import { betterAuth } from "better-auth";
@@ -26,7 +27,6 @@ import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { authDatabaseAdapter } from "../auth/auth-database.js";
 import {
   AUTH_BASE_PATH,
-  AUTH_RATE_LIMIT,
   DISABLED_AUTH_PATHS,
   denyOAuthClientPrivileges,
   denyOAuthResourcePrivileges,
@@ -41,6 +41,7 @@ import {
   type OAuthClient,
   oauthClientRecord,
 } from "../auth/oauth-clients.js";
+import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { pullRequestLinksLayer } from "../github/pull-request-links.js";
@@ -137,7 +138,6 @@ function memberMcpTestAuth(
     secret: SECRET,
     database: authDatabaseAdapter(drizzle({ client })),
     emailAndPassword: { enabled: true },
-    rateLimit: AUTH_RATE_LIMIT,
     disabledPaths: [...DISABLED_AUTH_PATHS],
     plugins,
   });
@@ -191,6 +191,7 @@ export interface MemberMcpStandingOptions {
   readonly catalog?: readonly OfferedModel[];
   readonly pageSandbox?: PageSandbox;
   readonly blobStore?: Layer.Layer<never>;
+  readonly reporting?: Layer.Layer<never>;
 }
 
 export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
@@ -204,7 +205,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
 
     const services = Layer.mergeAll(
       memorySandbox().layer,
-      Layer.succeedContext(yield* Layer.build(sqlClientOverPglite(client))),
+      Layer.succeedContext(yield* Layer.build(Layer.merge(sqlClientOverPglite(client), testRedis))),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       options.github ?? NO_GITHUB,
       modelCatalogOf(options.catalog ?? []),
@@ -220,7 +221,9 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
       options.integrations ?? integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       Layer.succeed(SlackBot, slackBotOver(undefined)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
+      Layer.succeed(DiscordServer, discordServerOver(undefined)),
       options.blobStore ?? Layer.empty,
+      options.reporting ?? Layer.empty,
     );
 
     yield* seedRows.pipe(Effect.provide(services));

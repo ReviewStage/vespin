@@ -102,6 +102,7 @@ import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { ManagerMark } from "../tasks/task-standing.js";
@@ -133,7 +134,7 @@ import {
 } from "./tasks-page-options.js";
 import { type ChosenRows, useTasksSelection } from "./tasks-selection.js";
 import { useHeldTasks } from "./use-held-tasks.js";
-import { useTaskDrag } from "./use-row-drag.js";
+import { type DropWrite, type RowMove, useTaskDrag } from "./use-row-drag.js";
 
 const TASKS = "Tasks";
 
@@ -382,8 +383,8 @@ function drawnEntries(tasks: ListTasks, group: TasksGroup, sectionId: string) {
 }
 
 interface ListDrops {
-  readonly move: (group: TasksGroup) => ((taskId: string, to: number) => void) | undefined;
-  readonly dropOut: (group: TasksGroup, taskId: string, zone: string, at: number) => void;
+  readonly move: (group: TasksGroup) => RowMove<string> | undefined;
+  readonly dropOut: (group: TasksGroup, taskId: string, zone: string, at: number) => DropWrite;
 }
 
 function listDrops(
@@ -402,8 +403,9 @@ function listDrops(
       return (taskId: string, to: number) => {
         const from = group.tasks.findIndex((each) => each.id === taskId);
 
-        if (from < 0) return;
-        tasks.onMovePins(pinMoves(pinPositionsForMove(group.tasks, from, to, pinPlaceOf)));
+        if (from < 0) return undefined;
+
+        return tasks.onMovePins(pinMoves(pinPositionsForMove(group.tasks, from, to, pinPlaceOf)));
       };
     }
 
@@ -412,19 +414,22 @@ function listDrops(
         const entries = drawnEntries(tasks, group, head.sectionId);
         const entry = entries.find((each) => each.taskId === taskId);
 
-        if (entry === undefined) return;
-        tasks.onWriteSections(placeWrites(entries, entry.taskId, head.sectionId, to, Date.now()));
+        if (entry === undefined) return undefined;
+
+        return tasks.onWriteSections(
+          placeWrites(entries, entry.taskId, head.sectionId, to, Date.now()),
+        );
       };
     }
 
     return undefined;
   };
 
-  const dropOut = (group: TasksGroup, taskId: string, zone: string, at: number) => {
+  const dropOut = (group: TasksGroup, taskId: string, zone: string, at: number): DropWrite => {
     const task = group.tasks.find((each) => each.id === taskId);
     const onto = groups.find((each) => zoneOf(each.head) === zone)?.head;
 
-    if (task === undefined || onto === undefined) return;
+    if (task === undefined || onto === undefined) return undefined;
     const fromPins = group.head.kind === TASKS_GROUP.PINNED;
 
     const leaving: TaskSectionWrite[] =
@@ -477,9 +482,8 @@ function listDrops(
         leave();
         tasks.onMarkTask(task.id, TASK_MARK.PIN);
         const positions = pinPositionsForInsert(pins, moving, at, pinPlaceOf);
-        tasks.onMovePins(pinMoves(positions));
 
-        return;
+        return tasks.onMovePins(pinMoves(positions));
       }
 
       case TASKS_GROUP.SECTION: {
@@ -490,33 +494,34 @@ function listDrops(
 
         const entries = target === undefined ? [] : drawnEntries(tasks, target, onto.sectionId);
         leave();
-        tasks.onWriteSections(placeWrites(entries, task.id, onto.sectionId, at, Date.now()));
 
-        return;
+        return tasks.onWriteSections(placeWrites(entries, task.id, onto.sectionId, at, Date.now()));
       }
 
       case TASKS_GROUP.STATUS:
         leave();
         setStanding(task, { status: onto.status }, back);
 
-        return;
+        return undefined;
       case TASKS_GROUP.PRIORITY:
         leave();
         setStanding(task, { priority: onto.priority }, back);
 
-        return;
+        return undefined;
       case TASKS_GROUP.ASSIGNEE:
         leave();
         setStanding(task, { assigneeId: onto.assigneeId }, back);
 
-        return;
+        return undefined;
       case TASKS_GROUP.MANAGER:
         leave();
         setStanding(task, { managerAgentId: onto.managerAgentId }, back);
 
-        return;
+        return undefined;
       default:
         leave();
+
+        return undefined;
     }
   };
 
@@ -925,6 +930,7 @@ export function TasksList({
       label={TASKS}
       toolbar={frame.toolbar}
       scrollRef={scroller}
+      scrollSurface={SCROLL_SURFACE.TASKS_LIST}
       filters={frame.chips}
       state={collectionState(tasks, listed.length === 0)}
       loadingLabel={READING_LINE}

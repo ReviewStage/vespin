@@ -15,7 +15,6 @@ import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -57,7 +56,7 @@ export function useAskRowStyle() {
   return { paddingHorizontal: useContext(RowSide), paddingVertical: ROW_INSET.VERTICAL };
 }
 
-function RowDivider({ inset }: { readonly inset: number }) {
+export function RowDivider({ inset }: { readonly inset: number }) {
   const height = useAccessibilitySize() ? CARD_SIZE.EDGE : StyleSheet.hairlineWidth;
 
   return <View style={[styles.divider, { height, marginLeft: inset }]} />;
@@ -80,7 +79,7 @@ export function AskRowList({
 
   return (
     <RowSide.Provider value={side}>
-      <ReplayPrivate style={carded ? card : styles.bare}>
+      <View style={carded ? card : styles.bare}>
         <View style={carded ? styles.underEdge : undefined}>
           {header === undefined ? null : (
             <>
@@ -95,12 +94,12 @@ export function AskRowList({
             </Fragment>
           ))}
         </View>
-      </ReplayPrivate>
+      </View>
     </RowSide.Provider>
   );
 }
 
-function TickMark({ all }: { readonly all: AllSteps }) {
+export function TickMark({ all }: { readonly all: AllSteps }) {
   const colors = useColors();
 
   return (

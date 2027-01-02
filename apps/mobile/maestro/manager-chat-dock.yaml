@@ -23,6 +23,11 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Clear the release backlog.*"
     timeout: 15000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible: "Inbox, \\d+ waiting"
 - tapOn:
     id: "composer-field"
 - assertVisible: "space"
@@ -81,7 +86,7 @@ onFlowComplete:
     above:
       id: "composer-field"
 
-- longPressOn: "Chat line 6 keeps.*"
+- tapOn: "Chat line 6 keeps.*"
 - tapOn: "Reply in thread"
 - runFlow:
     file: subflows/thread-stands.yaml
@@ -124,7 +129,7 @@ onFlowComplete:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - longPressOn: "Chat line 6 keeps.*"
+      - tapOn: "Chat line 6 keeps.*"
       - tapOn: "Reply in thread"
       - runFlow:
           file: subflows/thread-stands.yaml

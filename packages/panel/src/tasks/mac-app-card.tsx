@@ -1,13 +1,12 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { computerAppNamed } from "@repo/features/agent-parts";
 import type { CallMachine } from "@repo/features/tool-call-model";
+import { heldValue } from "@repo/host/held-read";
+import { machinesQuery, useRead } from "@repo/host/react";
 import { MacAppCard } from "@repo/ui";
-import { PICTURE_STATE } from "@repo/ui/picture-read";
-import { useQuery } from "@tanstack/react-query";
-import { machinesQuery } from "../live-reads.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { useComputerApps, useKeptPicture } from "./agent-pictures.js";
-import { useAllowedAppIcon, useAskedAppIcon, useMacAppIcon } from "./mac-apps.js";
+import { useComputerApps } from "./agent-pictures.js";
+import { useMacAppIconAddress } from "./mac-app-icon-address.js";
 import { OnMachine } from "./on-machine.js";
 import { useWorkspaceMachines } from "./workspace-machines.js";
 
@@ -18,7 +17,11 @@ function useAlwaysAllowed(
   spellings: readonly (string | undefined)[],
 ): boolean | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const machines = useQuery(machinesQuery(machineId === undefined ? undefined : accountId)).data;
+
+  const machines = heldValue(
+    useRead(machinesQuery(machineId === undefined ? undefined : accountId)),
+  );
+
   const settings = machines?.find((machine) => machine.id === machineId)?.settings;
 
   if (settings === undefined) return undefined;
@@ -26,17 +29,6 @@ function useAlwaysAllowed(
   return spellings.some(
     (spelled) => spelled !== undefined && settings.alwaysAllowedApps.includes(spelled),
   );
-}
-
-export function useMacAppIconAddress(app: string, kept: string | undefined): string | undefined {
-  const onMac = useMacAppIcon(app);
-  const posted = useAllowedAppIcon(app);
-  const own = onMac ?? posted;
-  const keptState = useKeptPicture(own === undefined ? kept : undefined);
-  const keptUrl = keptState.kind === PICTURE_STATE.READY ? keptState.url : undefined;
-  const asked = useAskedAppIcon(app, own === undefined && kept === undefined);
-
-  return own ?? keptUrl ?? asked;
 }
 
 export function MacAppChipCard({

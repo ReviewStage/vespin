@@ -3,16 +3,11 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import {
-  fixedBearer,
-  HOSTED_API_ERROR,
-  HOSTED_SERVICE_PATH,
-  IDEMPOTENCY_KEY,
-} from "@repo/features";
+import { fixedBearer, HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
 import { INTEGRATION_LANDING, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
-import { bySyncSwitch, SYNC_FAMILY } from "@repo/features/sync-families";
+import { SYNC_SWITCHES } from "@repo/features/sync-families";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
@@ -20,7 +15,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptName } from "@repo/sync";
 import { jsonRoundTrip, type WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Path, Schema } from "effect";
+import { Context, Deferred, Effect, Layer, Option, Path, Queue, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import type { AccountSourceHost } from "./account-source.js";
@@ -31,10 +26,11 @@ import {
   hostStandingBesideOpeningLayer,
   hostStandingLayer,
 } from "./effect/host.js";
+import { PlatformMemoryWarnings } from "./effect/index.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { KEPT_LIST } from "./kept-lists.js";
-import { LocalStoreBackend } from "./local-copy.js";
-import { KEPT_KINDS, type KeepsKind, LocalDatabaseDriver } from "./local-database.js";
+import { KEEPS_INBOX, LocalStoreBackend } from "./local-copy.js";
+import { KEPT_KINDS, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { ActPress } from "./open-address.js";
@@ -42,6 +38,7 @@ import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import type { SecretCipher } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 import { machineOver } from "./testing/host-machine.js";
+import { recordingTelemetry } from "./testing/recording-telemetry.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 const READY_LIST = Schema.Struct({ listStatus: Schema.Literal(TASKS_READ.READY) });
@@ -145,27 +142,14 @@ describe("the account's local database", () => {
     return new Response(null, { status: 503 });
   };
 
-  const renameKeys = (requests: readonly RecordedRequest[]) =>
-    requests.flatMap((request) =>
-      request.pathname === `/api/tasks/${INVITES.id}`
-        ? [request.headers.get(IDEMPOTENCY_KEY.HEADER)]
-        : [],
-    );
-
-  const signedIn = (
-    launch: {
-      readonly stateRoot?: string;
-      readonly cipher?: SecretCipher;
-      readonly renamed?: RenameAnswer;
-    } = {},
-  ) =>
+  const signedIn = (launch: { readonly stateRoot?: string; readonly cipher?: SecretCipher } = {}) =>
     Effect.gen(function* () {
       const stateRoot =
         launch.stateRoot ?? (yield* temporaryDirectoryScoped("host-local-database-"));
 
       let gate: AccountSourceHost | undefined;
 
-      const service = recordingHttpClient(answered(launch.renamed ?? SERVICE.UNANSWERED));
+      const service = recordingHttpClient(answered(SERVICE.UNANSWERED));
 
       const host = hostStandingLayer.pipe(
         Layer.provideMerge(hostAssemblyLayer([])),
@@ -174,7 +158,6 @@ describe("the account's local database", () => {
             machineOver(stateRoot, { service: service.layer }),
             fixedAccountSource({
               account: SIGNED_IN,
-              ...(launch.cipher === undefined ? undefined : { tokenCipher: launch.cipher }),
               opened: (opened) => {
                 gate = opened;
               },
@@ -203,7 +186,6 @@ describe("the account's local database", () => {
         polled,
         requests: service.requests,
         acts: Context.get(built, HostAssemblyTag).acts,
-        queuedWrites: Context.get(built, HostAssemblyTag).queuedWrites,
         syncApplied: Effect.map(
           Context.get(built, HostAssemblyTag).gateway.call(GATEWAY_METHOD.CLIENT_BOOTSTRAP),
           (answer) =>
@@ -237,7 +219,7 @@ describe("the account's local database", () => {
   );
 
   it.effect(
-    "tells a window the sync switches its storage opened with, and none once the account signs out",
+    "tells a window every sync family once its storage opens, whatever an older app stored for the account, and none once it signs out",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -249,78 +231,18 @@ describe("the account's local database", () => {
               version: 2,
               experiments: {
                 accountEmail: SIGNED_IN.email,
-                choices: { ...bySyncSwitch(() => false), [SYNC_FAMILY.MESSAGES.switch]: true },
+                choices: Object.fromEntries(SYNC_SWITCHES.map((key) => [key, false])),
               },
             }),
           );
 
           const host = yield* signedIn({ stateRoot });
-          assert.deepEqual(yield* host.syncApplied, [SYNC_FAMILY.MESSAGES.switch]);
+          assert.deepEqual(yield* host.syncApplied, SYNC_SWITCHES);
 
           yield* host.signOut;
           assert.deepEqual(yield* host.syncApplied, []);
         }),
       ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
-  );
-
-  const renameSent = (requests: readonly RecordedRequest[]) =>
-    Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
-      Effect.repeat({ until: () => renameKeys(requests).length > 0, times: 1_000 }),
-    );
-
-  const TOKENS = JSON.stringify({ accessToken: "access", refreshToken: "refresh" });
-
-  const CIPHER: SecretCipher = {
-    isAvailable: () => true,
-    encrypt: (plainText) => new TextEncoder().encode(plainText),
-    decrypt: (cipherText) => new TextDecoder().decode(cipherText),
-  };
-
-  it.effect("sends a write left waiting at a quit after the relaunch, under its key", () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-      const fileSystem = yield* FileSystem.FileSystem;
-      const { id, email, provider } = SIGNED_IN;
-      yield* fileSystem.writeFileString(
-        `${stateRoot}/settings.json`,
-        JSON.stringify({
-          version: 2,
-          account: { id, email, provider, tokenCipher: Buffer.from(TOKENS).toString("base64") },
-        }),
-      );
-
-      const asked = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const host = yield* signedIn({ stateRoot, cipher: CIPHER });
-          yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
-          yield* renameSent(host.requests);
-          const keys = renameKeys(host.requests);
-          assert.equal(yield* host.queuedWrites, 1);
-
-          return keys;
-        }),
-      );
-
-      const relaunched = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const host = yield* signedIn({
-            stateRoot,
-            cipher: CIPHER,
-            renamed: SERVICE.WRITTEN,
-          });
-
-          yield* renameSent(host.requests);
-          const keys = renameKeys(host.requests);
-          yield* Effect.repeat(host.queuedWrites, { until: (queued) => queued === 0, times: 100 });
-          assert.equal(yield* host.queuedWrites, 0);
-
-          return keys;
-        }),
-      );
-
-      assert.equal(asked.length, 1);
-      assert.deepEqual(relaunched, asked);
-    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
   const TOOLS = { tools: [{ name: "list_issues", description: "Lists the team's issues." }] };
@@ -367,13 +289,13 @@ describe("the account's local database", () => {
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
         ...backend,
-        open: (accountId: string, keeps: KeepsKind) =>
+        open: (accountId: string) =>
           Effect.map(
             openHeld === undefined
-              ? backend.open(accountId, keeps)
+              ? backend.open(accountId)
               : heldAt === OPEN_HELD_AT.BEFORE
-                ? Effect.andThen(heldThrough(openHeld), backend.open(accountId, keeps))
-                : Effect.tap(backend.open(accountId, keeps), () => heldThrough(openHeld)),
+                ? Effect.andThen(heldThrough(openHeld), backend.open(accountId))
+                : Effect.tap(backend.open(accountId), () => heldThrough(openHeld)),
             (opened) => ({
               ...opened,
               rows: {
@@ -454,13 +376,11 @@ describe("the account's local database", () => {
       return said.read === LIVE_READ.INTEGRATION_TOOLS && rows !== undefined ? [rows] : [];
     });
 
-  const tab = <Standing>(
+  const tabOver = <Standing>(
+    stores: ReturnType<typeof tabBackend> | typeof Layer.empty,
     stateRoot: string,
     standing: Layer.Layer<Standing, never, HostAssemblyTag>,
     service: ReturnType<typeof recordingHttpClient>,
-    workspacesLaid?: Held,
-    openHeld?: Held,
-    heldAt?: OpenHeldAt,
   ) =>
     Effect.gen(function* () {
       let gate: AccountSourceHost | undefined;
@@ -477,7 +397,7 @@ describe("the account's local database", () => {
                   gate = opened;
                 },
               }),
-              tabBackend(stateRoot, workspacesLaid, openHeld, heldAt),
+              stores,
             ),
           ),
         ),
@@ -495,9 +415,18 @@ describe("the account's local database", () => {
         acts: assembly.acts,
         told,
         signOut: Effect.suspend(() => gate?.stopCapabilities ?? Effect.die("never opened")),
-        signIn: Effect.suspend(() => gate?.startCapabilities ?? Effect.die("never opened")),
       };
     });
+
+  const tab = <Standing>(
+    stateRoot: string,
+    standing: Layer.Layer<Standing, never, HostAssemblyTag>,
+    service: ReturnType<typeof recordingHttpClient>,
+    workspacesLaid?: Held,
+    openHeld?: Held,
+    heldAt?: OpenHeldAt,
+  ) =>
+    tabOver(tabBackend(stateRoot, workspacesLaid, openHeld, heldAt), stateRoot, standing, service);
 
   const RENAME_BODY = Schema.Struct({ name: Schema.String });
 
@@ -509,9 +438,9 @@ describe("the account's local database", () => {
       return Option.isSome(sent) ? [sent.value.name] : [];
     });
 
-  const renamedWhileOpening = (stateRoot: string, renamed: RenameAnswer, name: string) =>
+  const renamedWhileOpening = (stateRoot: string, name: string) =>
     Effect.gen(function* () {
-      const service = recordingHttpClient(answered(renamed));
+      const service = recordingHttpClient(answered(SERVICE.WRITTEN));
       const openHeld = yield* heldOpen;
 
       const launched = yield* tab(
@@ -533,40 +462,7 @@ describe("the account's local database", () => {
     });
 
   it.effect(
-    "keeps a write made while the local database opens, and sends it after a relaunch",
-    () =>
-      Effect.gen(function* () {
-        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-
-        const asked = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const requests = yield* renamedWhileOpening(stateRoot, SERVICE.UNANSWERED, "Invites");
-            yield* renameSent(requests);
-
-            return new Set(renameKeys(requests));
-          }),
-        );
-
-        const relaunched = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const host = yield* signedIn({
-              stateRoot,
-              renamed: SERVICE.WRITTEN,
-            });
-
-            yield* renameSent(host.requests);
-
-            return new Set(renameKeys(host.requests));
-          }),
-        );
-
-        assert.equal(asked.size, 1);
-        assert.deepEqual(relaunched, asked);
-      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
-  );
-
-  it.effect(
-    "sends a write left waiting at a quit before a write made while the relaunch opens",
+    "sends a write made while a relaunch opens its database, and never one the last launch got no answer for",
     () =>
       Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
@@ -575,115 +471,24 @@ describe("the account's local database", () => {
           Effect.gen(function* () {
             const host = yield* signedIn({ stateRoot });
             yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
-            yield* renameSent(host.requests);
+            assert.deepEqual(renamesAs(host.requests), ["Invites"]);
           }),
         );
 
         const sent = yield* Effect.scoped(
           Effect.gen(function* () {
-            const requests = yield* renamedWhileOpening(stateRoot, SERVICE.WRITTEN, "Invitations");
-            yield* settled(() => renamesAs(requests).length >= 2);
+            const requests = yield* renamedWhileOpening(stateRoot, "Invitations");
+            yield* settled(() => renamesAs(requests).length > 1);
 
             return renamesAs(requests);
           }),
         );
 
-        assert.deepEqual(sent, ["Invites", "Invitations"]);
+        assert.deepEqual(sent, ["Invitations"]);
       }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
-  it.effect(
-    "never sends a write waiting when the account's capabilities stop, and holds the next until they open again",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-          const service = recordingHttpClient(answered(SERVICE.WRITTEN));
-          const openHeld = yield* heldOpen;
-
-          const launched = yield* tab(
-            stateRoot,
-            hostStandingBesideOpeningLayer,
-            service,
-            undefined,
-            openHeld,
-          );
-
-          const opening = Context.get(launched.built, HostOpeningTag);
-          yield* opening.begin;
-          yield* Deferred.await(openHeld.reached);
-
-          const renaming = yield* Effect.forkScoped(
-            launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" }),
-          );
-
-          yield* settled(() => renamesAs(service.requests).length > 0);
-          yield* launched.signOut;
-          yield* Deferred.succeed(openHeld.laid, undefined);
-          const renamed = yield* Fiber.await(renaming);
-
-          assert.equal(Exit.hasInterrupts(renamed), true);
-          yield* opening.opened;
-
-          const next = yield* Effect.forkScoped(
-            launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invitations" }),
-          );
-
-          yield* settled(() => renamesAs(service.requests).length > 0);
-          assert.deepEqual(renamesAs(service.requests), []);
-
-          yield* launched.signIn;
-          yield* Fiber.join(next);
-          assert.deepEqual(renamesAs(service.requests), ["Invitations"]);
-        }),
-      ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
-  );
-
-  it.effect(
-    "never sends the outbox of an account whose local database finished opening after its capabilities stopped",
-    () =>
-      Effect.gen(function* () {
-        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const host = yield* signedIn({ stateRoot });
-            yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
-            yield* renameSent(host.requests);
-          }),
-        );
-
-        const sent = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const service = recordingHttpClient(answered(SERVICE.WRITTEN));
-            const openHeld = yield* heldOpen;
-
-            const launched = yield* tab(
-              stateRoot,
-              hostStandingBesideOpeningLayer,
-              service,
-              undefined,
-              openHeld,
-              OPEN_HELD_AT.AFTER,
-            );
-
-            const opening = Context.get(launched.built, HostOpeningTag);
-            yield* opening.begin;
-            yield* Deferred.await(openHeld.reached);
-            yield* launched.signOut;
-            yield* Deferred.succeed(openHeld.laid, undefined);
-            yield* opening.opened;
-            yield* settled(() => renamesAs(service.requests).length > 0);
-
-            return renamesAs(service.requests);
-          }),
-        );
-
-        assert.deepEqual(sent, []);
-      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
-  );
-
-  it.effect("sends writes at once after one waited out a local database that never opens", () =>
+  it.effect("sends a write at once while the local database is still opening", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
@@ -701,22 +506,8 @@ describe("the account's local database", () => {
         yield* Context.get(launched.built, HostOpeningTag).begin;
         yield* Deferred.await(openHeld.reached);
 
-        yield* Effect.forkScoped(
-          launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" }),
-        );
-
-        yield* settled(() => renamesAs(service.requests).length > 0);
-        assert.deepEqual(renamesAs(service.requests), []);
-
-        yield* TestClock.adjust("10 seconds");
-        yield* settled(() => renamesAs(service.requests).length > 0);
-
-        yield* Effect.forkScoped(
-          launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invitations" }),
-        );
-
-        yield* settled(() => renamesAs(service.requests).length > 1);
-        assert.deepEqual(renamesAs(service.requests), ["Invites", "Invitations"]);
+        yield* launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
+        assert.deepEqual(renamesAs(service.requests), ["Invites"]);
       }),
     ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
@@ -858,8 +649,15 @@ describe("the account's local database", () => {
 
           yield* Effect.scoped(
             Effect.gen(function* () {
+              const { liveReads } = Context.get(first.built, HostAssemblyTag);
+              const tools = liveReads.of(LIVE_READ.WORKSPACE_TOOLS);
+              const woken: unknown[] = [];
+              tools?.subscribeKey([ACME_AGENT.id], () =>
+                woken.push(tools.readKey([ACME_AGENT.id])?.rows),
+              );
               yield* first.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
-              yield* settled(() => toolsOf().some((tools) => tools.rows !== undefined));
+              yield* settled(() => toolsOf().some((told) => told.rows !== undefined));
+              assert.deepEqual(woken.at(-1), toolsOf().at(-1)?.rows);
             }),
           );
         }),
@@ -911,8 +709,8 @@ describe("the account's local database", () => {
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
         ...backend,
-        open: (accountId: string, keeps: KeepsKind) =>
-          Effect.map(backend.open(accountId, keeps), (opened) => ({
+        open: (accountId: string) =>
+          Effect.map(backend.open(accountId), (opened) => ({
             ...opened,
             collections: Effect.map(opened.collections, (kept) =>
               kept === undefined
@@ -942,6 +740,111 @@ describe("the account's local database", () => {
         ),
       ),
     );
+
+  const inboxReadFirst = (onDisk: boolean) =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const service = listedService(() => true);
+
+      const inboxKept = Layer.effect(
+        LocalStoreBackend,
+        Effect.map(sqliteBackend(stateRoot), (backend) => ({
+          ...backend,
+          keepsInbox: KEEPS_INBOX.ONCE_OPENED,
+          keepsOnDisk: Effect.succeed(onDisk),
+        })),
+      ).pipe(Layer.provide(Layer.mergeAll(keepingEvery, NodeFileSystem.layer, NodePath.layer)));
+
+      const { built } = yield* tabOver(
+        inboxKept,
+        stateRoot,
+        hostStandingBesideOpeningLayer,
+        service,
+      );
+
+      const askedAt = (pathname: string) =>
+        service.requests.findIndex((request) => request.pathname === pathname);
+
+      const inboxAt = () => askedAt(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS);
+      const tasksAt = () => askedAt(HOSTED_SERVICE_PATH.LIVE_TASKS);
+      const opening = Context.get(built, HostOpeningTag);
+      yield* opening.begin;
+      yield* opening.opened;
+      yield* settled(() => inboxAt() >= 0 && tasksAt() >= 0);
+      assert.ok(inboxAt() >= 0 && tasksAt() >= 0);
+
+      return inboxAt() < tasksAt();
+    }).pipe(Effect.scoped);
+
+  it.effect("opens the inbox lean only where the store turns out to keep it on disk", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        { onDisk: yield* inboxReadFirst(true), refused: yield* inboxReadFirst(false) },
+        { onDisk: true, refused: false },
+      );
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "measures the pool's rows every five minutes, and lets go of its idle kinds at a memory warning, without naming what they hold",
+    () => {
+      const recording = recordingTelemetry();
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const warned = yield* Queue.unbounded<void>();
+        const listed = yield* Deferred.make<void>();
+
+        const built = yield* keptLaunch(
+          stateRoot,
+          listedService(() => true),
+          () => undefined,
+        ).pipe(Effect.provideService(PlatformMemoryWarnings, Stream.fromQueue(warned)));
+
+        Context.get(built, HostAssemblyTag).gateway.on(
+          GATEWAY_EVENT.TASKS_CHANGED,
+          ({ payload }) => {
+            if (JSON.stringify(payload).includes(ACME_TASK.id))
+              Deferred.doneUnsafe(listed, Effect.void);
+          },
+        );
+        const opening = Context.get(built, HostOpeningTag);
+        yield* opening.begin;
+        yield* opening.opened;
+        yield* Deferred.await(listed);
+
+        const rows = (snapshot: string) =>
+          recording.named("sync.pool.rows").filter((each) => each.attributes.snapshot === snapshot);
+
+        assert.deepEqual(rows("periodic"), []);
+        yield* TestClock.adjust("5 minutes");
+        yield* settled(() => rows("periodic").length > 0);
+
+        assert.deepEqual(
+          rows("periodic").find(({ attributes }) => attributes.kind === "plan"),
+          { name: "sync.pool.rows", value: 1, attributes: { kind: "plan", snapshot: "periodic" } },
+        );
+
+        yield* Queue.offer(warned, undefined);
+        yield* settled(() => recording.of("sync.pool.evictions").length > 0);
+
+        assert.ok(rows("memory_warning").length > 0);
+        assert.ok(
+          recording
+            .named("sync.pool.evictions")
+            .every(
+              ({ value, attributes }) => value === 1 && attributes.reason === "memory_warning",
+            ),
+        );
+
+        const pooled = recording.metrics.filter(({ name }) => name.startsWith("sync.pool."));
+        assert.ok(!JSON.stringify(pooled).includes(ACME_TASK.id));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, recording.layer)),
+      );
+    },
+  );
 
   it.effect("tidies the kept store at a relaunch only once the kept task list stood", () =>
     Effect.gen(function* () {
@@ -1094,54 +997,117 @@ describe("the account's local database", () => {
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
-  it.effect("draws a Manager the service no longer finds with no pinned threads", () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-      const fileSystem = yield* FileSystem.FileSystem;
+  it.effect.each([
+    ["on a host with a store", true],
+    ["on a host with no store", false],
+  ] as const)(
+    "draws a Manager the service no longer finds with no pinned threads, %s",
+    ([, stored]) =>
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
 
-      const manager = {
-        kind: POOL_KIND.MESSAGE,
-        index: POOL_INDEX.PINNED,
-        value: "manager-gone",
-      };
+        const manager = {
+          kind: POOL_KIND.MESSAGE,
+          index: POOL_INDEX.PINNED,
+          value: "manager-gone",
+        };
 
-      yield* fileSystem.writeFileString(
-        `${stateRoot}/settings.json`,
-        JSON.stringify({
-          version: 2,
-          experiments: {
-            accountEmail: SIGNED_IN.email,
-            choices: { [SYNC_FAMILY.MESSAGES.switch]: true },
-          },
-        }),
-      );
+        const service = recordingHttpClient((request) => {
+          if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+            return polled(WORKSPACES.queries);
+          }
 
-      const service = recordingHttpClient((request) => {
-        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
-          return polled(WORKSPACES.queries);
-        }
+          if (request.pathname === HOSTED_SERVICE_PATH.LIVE_MESSAGES) {
+            return Response.json({ error: HOSTED_API_ERROR.NOT_FOUND }, { status: 404 });
+          }
 
-        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_MESSAGES) {
-          return Response.json({ error: HOSTED_API_ERROR.NOT_FOUND }, { status: 404 });
-        }
+          return new Response(null, { status: 503 });
+        });
 
-        return new Response(null, { status: 503 });
-      });
+        const drawn = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* tabOver(
+              stored ? tabBackend(stateRoot) : Layer.empty,
+              stateRoot,
+              hostStandingLayer,
+              service,
+            );
 
-      const drawn = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const host = yield* tab(stateRoot, hostStandingLayer, service);
-          const pinsOf = () => heldPins(host.told, manager.value);
+            const pinsOf = () => heldPins(host.told, manager.value);
 
-          yield* host.acts.POOL_ROWS_FOLLOW.hold(manager);
-          yield* settled(() => pinsOf().length > 0);
+            yield* host.acts.POOL_ROWS_FOLLOW.hold(manager);
+            yield* settled(() => pinsOf().length > 0);
 
-          return pinsOf();
-        }),
-      );
+            return pinsOf();
+          }),
+        );
 
-      assert.deepEqual(drawn, [{ rows: [] }]);
-    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+        assert.deepEqual(drawn, [{ rows: [] }]);
+      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect.each([
+    [
+      "a chat",
+      HOSTED_SERVICE_PATH.LIVE_MESSAGES,
+      { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: "manager-acme" },
+    ],
+    [
+      "the manager threads list",
+      HOSTED_SERVICE_PATH.LIVE_MANAGER_THREAD_ROWS,
+      { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: SIGNED_IN.id },
+    ],
+  ] as const)(
+    "reopens %s from its kept cursor with a read the service answers at once, and holds only the polls after it",
+    ([, pathname, follow]) =>
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const sync = { next: "5" };
+
+        const service = recordingHttpClient((request) => {
+          if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+            return polled(WORKSPACES.queries);
+          }
+
+          return request.pathname === pathname
+            ? polled({ threads: { sync }, messages: { sync }, files: { sync } })
+            : new Response(null, { status: 503 });
+        });
+
+        const asked = () =>
+          service.requests
+            .filter((request) => request.pathname === pathname)
+            .map(({ searchParams }) => ({
+              poll: searchParams.has("poll"),
+              sync: searchParams.get("sync"),
+              hold: searchParams.get("hold"),
+            }));
+
+        const openedOnce = ({ acts }: Pick<Effect.Success<ReturnType<typeof tab>>, "acts">) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const before = asked().length;
+              yield* acts.POOL_ROWS_FOLLOW.hold(follow);
+              yield* settled(() => asked().length > before);
+              yield* TestClock.adjust("1 second");
+              yield* settled(() => asked().length > before + 1);
+
+              return asked().slice(before, before + 2);
+            }),
+          );
+
+        const [first, reopened] = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* tab(stateRoot, hostStandingLayer, service);
+
+            return [yield* openedOnce(host), yield* openedOnce(host)] as const;
+          }),
+        );
+
+        const held = { poll: true, sync: "5", hold: null };
+        assert.deepEqual(first, [{ poll: false, sync: "", hold: null }, held]);
+        assert.deepEqual(reopened, [{ poll: false, sync: "5", hold: "false" }, held]);
+      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 });
 

@@ -13,6 +13,8 @@ export {
 export {
   agentFeedbackRequestSchema,
   FEEDBACK_MESSAGE_MAX_CHARS,
+  feedbackReplyToSchema,
+  isReplyableEmail,
 } from "./feedback-wire.js";
 
 export {
@@ -46,7 +48,6 @@ export {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
-  claudeLoginFinishRequestSchema,
   GATEWAY_BASE_URL_MAX_CHARS,
   GATEWAY_TOKEN_MIN_CHARS,
   GEMINI_PLAN_LOGIN,

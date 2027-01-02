@@ -24,12 +24,13 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
+import { linkLabels } from "@repo/features/mention-link";
 import { storedTitle } from "@repo/features/plain-words";
-import { Predicate } from "effect";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { ANSWER_FIELD, type AnswerField, type AnswerFieldKind } from "./ask-card.js";
+import { ANSWER_FIELD, type AnswerFieldKind, drawnValue } from "./answer-field-model.js";
+import type { AnswerField } from "./ask-card.js";
 import { AnsweredFields, StepList } from "./ask-rows.js";
 import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
 import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
@@ -39,7 +40,9 @@ import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import type { ThreadMessage } from "./thread-page.js";
+import { FOLD_HEARD } from "./row-look.js";
+import type { RowMedia } from "./thread-media-model.js";
+import type { ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -138,30 +141,38 @@ export function cardChoice(option: InboxOption, doors: OptionMediaDoors): Choice
   return { label: option.label, detail: option.detail, media };
 }
 
+export function optionMedia(ask: InboxKnownAsk, doors: OptionMediaDoors): readonly RowMedia[] {
+  if (ask.type !== INBOX_ASK.DECIDE) return [];
+
+  return ask.options.flatMap((option) =>
+    knownOptionMedia(option)
+      .map((piece) => cardMedia(piece, doors))
+      .flatMap(({ kind, source, title, caption }): readonly RowMedia[] =>
+        kind === CHOICE_MEDIA.PICTURE || kind === CHOICE_MEDIA.VIDEO
+          ? [{ kind, source, name: title, caption, by: linkLabels(option.label) }]
+          : [],
+      ),
+  );
+}
+
 export function cardFields(
   fields: readonly InboxField[],
   draft: InboxDraft,
 ): readonly AnswerField[] {
-  return fields.map((field) => {
-    const value = fieldValueOf(draft, field.label);
-
-    return {
-      kind: FIELD_KIND[field.type],
-      label: field.label,
-      required: field.required === true,
-      value: Predicate.isBoolean(value) ? value : value === undefined ? "" : String(value),
-      options: field.options,
-      recommended: field.recommended,
-      maxLength: INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS,
-    };
-  });
+  return fields.map((field) => ({
+    kind: FIELD_KIND[field.type],
+    label: field.label,
+    required: field.required === true,
+    value: drawnValue(fieldValueOf(draft, field.label)),
+    options: field.options,
+    recommended: field.recommended,
+    maxLength: INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS,
+  }));
 }
 
 export function doSteps(ask: InboxDoAsk, title: string): readonly string[] {
   return ask.steps.length === 0 ? [title] : ask.steps;
 }
-
-const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 
 function FoldedAskCard({
   label,
@@ -180,7 +191,7 @@ function FoldedAskCard({
         onPress={() => setOpen((was) => !was)}
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityValue={{ text: open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED }}
+        accessibilityValue={{ text: open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT }}
         style={styles.fold}
       >
         <NativeGlyph
@@ -281,12 +292,16 @@ export function chatAnswerParts(
   answer: ChatAnswerShown,
   links: Pick<OptionMediaDoors, "repository" | "openLink">,
   doors?: OptionMediaDoors | undefined,
-): Pick<ThreadMessage, "stamp" | "answered" | "values"> {
+): Pick<ThreadMessage, "stamp" | "answered" | "answeredMedia" | "values"> {
   const { ask } = answer;
 
   return {
     stamp: answer.stamp,
     values: answer.values,
+    answeredMedia:
+      ask === undefined || ask.folded || doors === undefined
+        ? undefined
+        : optionMedia(ask.ask, doors),
     answered:
       ask === undefined ? undefined : (
         <SettledAskCard

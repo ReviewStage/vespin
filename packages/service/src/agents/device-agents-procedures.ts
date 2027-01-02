@@ -62,6 +62,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import {
   bearerOnlyMiddleware,
   deviceMiddleware,
@@ -83,7 +84,7 @@ import {
   deviceSandboxRequestsFor,
   settledDeviceAgentLine,
 } from "./device-agent.js";
-import { macSeedWarmed } from "./host-workspace-seed.js";
+import { macSeedWarmed, pinnedImage } from "./host-workspace-seed.js";
 import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
 
@@ -101,6 +102,7 @@ const ADDRESS_HEADER = {
 const UNNAMED_ADDRESS = "unnamed";
 
 const PAIRING_START_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.DEVICE_PAIRING,
   windowMs: 10 * 60 * 1_000,
   maxRequestsPerWindow: 10,
   maxTrackedUsers: 10_000,
@@ -239,7 +241,7 @@ const hostWrite = <A, E, R, S = never>(
 function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
   const version = presentedHostVersion(request);
 
-  if (HOST_RELEASE === undefined || version === undefined) return undefined;
+  if (version === undefined) return undefined;
 
   if (hostVersionMeets(version, HOST_RELEASE.VERSION)) return undefined;
 
@@ -375,21 +377,29 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       beat: handleDevice(hostedOperations["deviceAgents.beat"], function* ({ input, db, request }) {
         yield* followed(db, input.deviceId);
         const { update, updateFailure } = input;
-        yield* keptOrNotFound(
-          yield* hostedStoreOrUnavailable(
-            hostWrite(
-              db,
-              beatDevice(db, { update, updateFailure }),
-              macSeedWarmed(db.userId, db.deviceId),
-            ),
+
+        const beaten = yield* hostedStoreOrUnavailable(
+          hostWrite(
+            db,
+            beatDevice(db, { update, updateFailure }),
+            macSeedWarmed(db.userId, db.deviceId),
           ),
         );
+
+        if (Option.isNone(beaten)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
         const openLaunches = yield* hostedStoreOrUnavailable(openDeviceAgentLaunches(db));
 
         const release = newerReleaseFor(request);
 
-        return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
+        const image = beaten.value.takesVmAgents ? yield* pinnedImage : Option.none<string>();
+
+        return {
+          ...DONE,
+          openLaunches,
+          ...(release === undefined ? undefined : { release }),
+          ...(Option.isNone(image) ? undefined : { image: image.value }),
+        };
       }),
       lines: handleDevice(hostedOperations["deviceAgents.lines"], function* ({ input, db }) {
         yield* followed(db, input.deviceId);

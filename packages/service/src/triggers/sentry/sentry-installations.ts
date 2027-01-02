@@ -1,8 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
-import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import type { WorkspaceSentry } from "@repo/wire/workspace-sentry";
 import { Effect } from "effect";
 import { workspaceAs } from "../../accounts/workspace-access.js";
 import type { HostedRefusal } from "../../http/http-effect.js";

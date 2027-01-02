@@ -1,3 +1,4 @@
+import { RedisFailure } from "@repo/database/core/redis";
 import type { Agent } from "@repo/database/models/agent-store";
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
@@ -6,6 +7,7 @@ import {
   ImageNotReady,
   isRefusedForGood,
   isSandboxError,
+  isSandboxLocked,
   SANDBOX_CALL,
   type SandboxCall,
   SandboxGone,
@@ -15,6 +17,7 @@ import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { type Duration, Effect, Predicate } from "effect";
 import { SqlError } from "effect/sql/SqlError";
 import { BLOB_STORE_FAILURE, BlobStoreFailure } from "../../storage/blob-store.js";
+import { SNAPSHOT_TAKING_GRACE } from "../agent-sandbox-open.js";
 import { LaunchRefused } from "../machine/agent-machine.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
@@ -108,6 +111,8 @@ export function sandboxFailed(failure: { readonly _tag: string }): boolean {
 export function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
 
+  if (isSandboxLocked(failure)) return false;
+
   if (isRefusedForGood(failure) || runtimeRefusalOf(failure) !== undefined) return true;
 
   return (
@@ -143,7 +148,7 @@ export function mayTakeAgain(failure: { readonly _tag: string }): boolean {
     return failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE;
   }
 
-  if (failure instanceof ImageNotReady) return true;
+  if (failure instanceof ImageNotReady || sandboxEnding(failure)) return true;
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
 
@@ -153,7 +158,11 @@ export function mayTakeAgain(failure: { readonly _tag: string }): boolean {
     return failure.call !== undefined && LAUNCH_GONE_CALLS.has(failure.call);
   }
 
-  return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
+  return (
+    failure instanceof SqlError ||
+    failure instanceof EffectDrizzleQueryError ||
+    failure instanceof RedisFailure
+  );
 }
 
 export function launchRetriesFor(
@@ -161,6 +170,8 @@ export function launchRetriesFor(
   failure: { readonly _tag: string },
 ): Duration.Duration {
   if (failure instanceof ImageNotReady) return TURN_DELIVERY.IMAGE_RETRIES_FOR;
+
+  if (sandboxEnding(failure)) return SNAPSHOT_TAKING_GRACE;
 
   return runsOnHostVm(agent)
     ? TURN_DELIVERY.HOST_LAUNCH_RETRIES_FOR

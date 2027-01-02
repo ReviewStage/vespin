@@ -44,5 +44,5 @@ env:
 - assertVisible: "Search Vespin"
 - tapOn: "Search Vespin"
 - inputText: "invitations"
-- assertVisible: "Teammate invitations"
+- assertVisible: "(.*, )?Teammate invitations(, .*)?"
 - takeScreenshot: search

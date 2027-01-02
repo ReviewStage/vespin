@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { DEFAULT_SANDBOX_PROVIDER, SANDBOX_PROVIDER as PROVIDER } from "@repo/wire";
+import { BOOT_PHASE, type BootPhase } from "@repo/features/agent-boot";
+import {
+  DEFAULT_SANDBOX_PROVIDER,
+  SANDBOX_PROVIDER as PROVIDER,
+  TURN_ORIGIN,
+  TURN_STATUS,
+  type TurnStatus,
+} from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -9,19 +16,24 @@ import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
-import { sessionClaimTable } from "../../schemas/session-claim.js";
+import { turns } from "../../schemas/storage.js";
 import {
   getTestDB,
+  holdSessionElsewhere,
   migrationStatements,
   openAccount,
   openAgentOnOwnTask,
   openWorkspace,
+  sessionClaimHolder,
+  setAgentBoot,
 } from "../../testing/index.js";
 import {
+  agentSandboxRelease,
   agentSandboxStillDeletePending,
   deletePendingAgentSandboxes,
   idleAgentSandboxes,
   pausedAgentSandboxesUnused,
+  recordAgentSandboxBooting,
   recordAgentSandboxDeleted,
   recordAgentSandboxOpen,
   recordAgentSandboxPutAway,
@@ -40,6 +52,7 @@ import {
   settledSessionSandbox,
   takingSessionSandboxes,
 } from "../agent-session-sandboxes.js";
+import { IDLE_RUNNER_TOKEN, retireIdleRunner } from "../runner-line-store.js";
 import { SESSION_CLAIM } from "../session-claims.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
@@ -199,16 +212,11 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           db.select({ id: agentTable.id }).from(agentTable).where(eq(agentTable.id, ask.agentId)),
         );
 
-        const claims = yield* Database.use((db) =>
-          db
-            .select({ holder: sessionClaimTable.holder })
-            .from(sessionClaimTable)
-            .where(eq(sessionClaimTable.sessionId, ask.sessionId)),
-        );
+        const claimedBy = yield* sessionClaimHolder(ask.sessionId);
 
         assert.deepEqual(
-          { failed: Exit.isFailure(ended), agents, claims },
-          { failed: true, agents: [], claims: [] },
+          { failed: Exit.isFailure(ended), agents, claimedBy },
+          { failed: true, agents: [], claimedBy: null },
         );
       }),
   );
@@ -410,6 +418,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           new Date("2026-12-04T11:48:00Z"),
+          new Date("2026-12-04T11:00:00Z"),
           10,
           [DEFAULT_SANDBOX_PROVIDER],
         );
@@ -420,11 +429,93 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           undefined,
+          new Date("2026-12-04T11:00:00Z"),
           3,
           [DEFAULT_SANDBOX_PROVIDER],
         );
 
         assert.deepEqual(unbounded, [old, resumed, idle]);
+      }),
+  );
+
+  it.effect(
+    "a sandbox is read as idle exactly when its runner can be retired, for every boot phase and turn status",
+    () =>
+      Effect.gen(function* () {
+        const at = new Date("2026-12-04T11:50:00Z");
+        const phases = [undefined, ...Object.values(BOOT_PHASE)];
+        const statuses = [undefined, ...Object.values(TURN_STATUS)];
+
+        const underWay: readonly (BootPhase | undefined)[] = [
+          BOOT_PHASE.STARTING,
+          BOOT_PHASE.BUILDING,
+          BOOT_PHASE.HANDING_OFF,
+        ];
+
+        const standing = (phase: BootPhase | undefined, status: TurnStatus | undefined) =>
+          Effect.gen(function* () {
+            const sandbox = yield* opened(at.toISOString());
+            const { agentId, userId, sandboxName } = sandbox;
+
+            if (phase !== undefined) {
+              yield* setAgentBoot(agentId, { phase, phaseAt: at, deadlineAt: at });
+            }
+
+            if (status !== undefined) {
+              const [agent] = yield* Database.use((db) =>
+                db
+                  .select({ conversationId: agentTable.conversationId })
+                  .from(agentTable)
+                  .where(eq(agentTable.id, agentId)),
+              );
+
+              assert.ok(agent !== undefined);
+              yield* Database.use((db) =>
+                db.insert(turns).values({
+                  userId,
+                  conversationId: agent.conversationId,
+                  origin: TURN_ORIGIN.TYPED,
+                  status,
+                  queuedAt: at,
+                }),
+              );
+            }
+
+            const idle = yield* idleAgentSandboxes(
+              FIXTURE_HOME,
+              at,
+              undefined,
+              at,
+              1,
+              [DEFAULT_SANDBOX_PROVIDER],
+              sandboxName,
+            );
+
+            const { retired } = yield* retireIdleRunner(userId, agentId, IDLE_RUNNER_TOKEN.KEPT);
+
+            const release = yield* agentSandboxRelease(sandboxName);
+
+            return {
+              idle: idle.length === 1,
+              retired,
+              atWork: Option.getOrThrow(release).atWork,
+            };
+          });
+
+        for (const phase of phases) {
+          for (const status of statuses) {
+            const atWork =
+              status === undefined
+                ? underWay.includes(phase)
+                : status === TURN_STATUS.QUEUED || status === TURN_STATUS.RUNNING;
+
+            assert.deepEqual(
+              yield* standing(phase, status),
+              { idle: !atWork, retired: !atWork, atWork },
+              `boot ${phase}, turn ${status}`,
+            );
+          }
+        }
       }),
   );
 
@@ -601,6 +692,15 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         assert.equal(Exit.isFailure(recorded), true);
         assert.equal(yield* agentSandboxStillDeletePending(sandbox.sandboxName), true);
+
+        const pendingBooting = (since: string) =>
+          Effect.andThen(
+            recordAgentSandboxBooting(sandbox.agentId, sandbox.sandboxName, new Date(since)),
+            agentSandboxStillDeletePending(sandbox.sandboxName),
+          );
+
+        assert.equal(yield* pendingBooting("2026-12-04T11:54:00Z"), true);
+        assert.equal(yield* pendingBooting("2026-12-04T11:56:00Z"), false);
       }),
   );
   it.effect(
@@ -648,13 +748,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         const held = yield* opened("2026-12-04T11:40:00Z");
 
-        yield* Database.use((db) =>
-          db.insert(sessionClaimTable).values({
-            sessionId: held.sessionId,
-            holder: randomUUID(),
-            heldUntil: new Date("2100-01-01T00:00:00Z"),
-          }),
-        );
+        yield* holdSessionElsewhere(held.sessionId);
 
         assert.equal(
           yield* markSessionSnapshotTaking(

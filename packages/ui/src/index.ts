@@ -1,3 +1,5 @@
+export { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
+
 export * from "./cn.js";
 
 export * from "./components/account-words/account-words.js";
@@ -17,8 +19,6 @@ export * from "./components/app-icon/app-icon.js";
 export * from "./components/app-window-stack/app-window-stack.js";
 
 export * from "./components/ask-deadline/ask-deadline.js";
-
-export * from "./components/attachment-chip/attachment-chip.js";
 
 export * from "./components/attachment-ref/attachment-ref.js";
 
@@ -86,11 +86,11 @@ export * from "./components/choice-bar/choice-bar.js";
 
 export * from "./components/choice-list/choice-list.js";
 
-export * from "./components/code-card/code-card.js";
+export * from "./components/code-block/code-block.js";
 
-export * from "./components/code-card/code-editor.js";
+export * from "./components/code-block/code-editor.js";
 
-export * from "./components/code-card/code-preview.js";
+export * from "./components/code-block/code-preview.js";
 
 export * from "./components/collection-page/collection-page.js";
 
@@ -118,6 +118,8 @@ export * from "./components/composer-frame/composer-frame.js";
 
 export * from "./components/confirm-dialog/confirm-dialog.js";
 
+export * from "./components/confirmation/confirmation.js";
+
 export * from "./components/connect-form/connect-form.js";
 
 export * from "./components/context-lines/context-lines.js";
@@ -128,7 +130,11 @@ export * from "./components/copy-field/copy-field.js";
 
 export * from "./components/corner-count/corner-count.js";
 
+export { PictureCommentMark } from "./components/corner-count/picture-comment-mark.js";
+
 export * from "./components/count-figure/count-figure.js";
+
+export * from "./components/count-tiles/count-tiles.js";
 
 export * from "./components/date-picker/date-picker.js";
 
@@ -142,6 +148,8 @@ export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
 
+export * from "./components/disclosure/disclosure-state.js";
+
 export * from "./components/disclosure/ground-press.js";
 
 export * from "./components/docked-tray/docked-tray.js";
@@ -149,10 +157,6 @@ export * from "./components/docked-tray/docked-tray.js";
 export * from "./components/document-outline/document-outline.js";
 
 export * from "./components/document-rule/document-rule.js";
-
-export * from "./components/drawer-swipe/drawer-scrim.js";
-
-export * from "./components/drawer-swipe/use-drawer-swipe.js";
 
 export * from "./components/drop-line/drop-line.js";
 
@@ -182,6 +186,8 @@ export * from "./components/event-notes/event-notes.js";
 
 export * from "./components/facts/facts.js";
 
+export { useFailureDetails } from "./components/failure-copy/failure-copy.js";
+
 export * from "./components/file-picker/file-picker.js";
 
 export * from "./components/file-text/file-text.js";
@@ -207,6 +213,8 @@ export * from "./components/icon-picker/icon-picker-categories.js";
 export * from "./components/icon-picker/icon-picker-colors.js";
 
 export { useIconPickerFrame } from "./components/icon-picker/icon-picker-frame.js";
+
+export * from "./components/inline-citation/inline-citation.js";
 
 export * from "./components/inline-code/inline-code.js";
 
@@ -416,11 +424,15 @@ export * from "./components/settings-ordered-rows/settings-ordered-rows.js";
 
 export * from "./components/settings-page/settings-page.js";
 
+export * from "./components/settings-row/settings-action-row.js";
+
 export * from "./components/settings-row/settings-link-row.js";
 
 export * from "./components/settings-row/settings-row.js";
 
 export * from "./components/settings-row/settings-row-fold.js";
+
+export * from "./components/settings-row/settings-rows-look.js";
 
 export * from "./components/settings-section/settings-section.js";
 
@@ -504,6 +516,8 @@ export * from "./components/tooltip/hint.js";
 
 export * from "./components/tooltip/tooltip.js";
 
+export * from "./components/trace/trace.js";
+
 export * from "./components/transcript-rail/transcript-rail.js";
 
 export * from "./components/tray-card/tray-card.js";
@@ -564,9 +578,9 @@ export * from "./picture-expand.js";
 
 export * from "./scroll-kept.js";
 
-export * from "./shortcut-keys.js";
+export * from "./shadcn/attachment.js";
 
-export * from "./status-tone.js";
+export * from "./shortcut-keys.js";
 
 export * from "./tokens/surface.js";
 

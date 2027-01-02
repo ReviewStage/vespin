@@ -1,4 +1,6 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import { Predicate } from "effect";
+import type { HTMLMotionProps } from "motion/react";
 import {
   type CSSProperties,
   createContext,
@@ -22,7 +24,6 @@ import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
 import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
-import type { StatusTone } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
@@ -58,7 +59,7 @@ import {
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
-import type { ListRowHint } from "./list-row-hint.js";
+import type { ListRowHint, ListRowIntent } from "./list-row-hint.js";
 import { type ListRowFold, useRowFold } from "./row-fold.js";
 
 export type { ListRowMenu } from "../row-menu/row-menu.js";
@@ -253,10 +254,14 @@ function framed(variant: ListVariant, list: React.JSX.Element): React.JSX.Elemen
   );
 }
 
-const ROW_CLASS =
-  "ui-list-row group/list-row grid min-w-0 grid-cols-list-row items-center ms-list-row-nest font-sans text-foreground [transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast),--ui-list-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit),opacity_var(--ui-duration-quick)_var(--ui-motion-exit)]";
+const ROW_LAYOUT_CLASS =
+  "ui-list-row group/list-row grid min-w-0 grid-cols-list-row items-center ms-list-row-nest font-sans text-foreground";
 
-const FOLD_PLACE = "ui-list-row-fold col-[leading] row-1 min-h-control-icon min-w-control-icon";
+const ROW_CLASS = `${ROW_LAYOUT_CLASS} [transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast),--ui-list-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit),opacity_var(--ui-duration-quick)_var(--ui-motion-exit)]`;
+
+const MOTION_EASED_ROW_CLASS = `${ROW_LAYOUT_CLASS} [transition:--ui-list-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit)]`;
+
+const FOLD_PLACE = "ui-list-row-fold row-1 min-h-control-icon min-w-control-icon";
 
 const MAIN_CLASS =
   "ui-list-row-main col-[leading-start/end-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
@@ -578,6 +583,7 @@ export function ListRow({
   actionsAt = LIST_ROW_ACTIONS.ALWAYS,
   shortcut,
   onPress,
+  intent,
   onOpenInTab,
   linkHref,
   current,
@@ -605,6 +611,7 @@ export function ListRow({
   describedAs,
   unreadWords,
   place,
+  motion = place?.motion,
   placeKey,
   drop,
 }: {
@@ -629,6 +636,7 @@ export function ListRow({
   actionsAt?: ListRowActions;
   shortcut?: ListRowShortcut | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  intent?: ListRowIntent | undefined;
   onOpenInTab?: (() => void) | undefined;
   linkHref?: string | undefined;
   current?: ListRowCurrent | undefined;
@@ -656,6 +664,7 @@ export function ListRow({
   describedAs?: string | undefined;
   unreadWords?: string | undefined;
   place?: VirtualRowPlace | undefined;
+  motion?: HTMLMotionProps<"li"> | undefined;
   placeKey?: string | undefined;
   drop?: ListRowDrop | undefined;
 }): React.JSX.Element {
@@ -887,6 +896,7 @@ export function ListRow({
         onPress(event);
       }}
       onKeyDown={folds.onKeyDown}
+      {...intent}
     >
       {face}
     </button>
@@ -952,7 +962,7 @@ export function ListRow({
     </>
   );
 
-  const { ref: placeRef, motion, ...placed } = place ?? {};
+  const { ref: placeRef, motion: _, ...placed } = place ?? {};
   const opens = onPress !== undefined;
 
   const itemRef = useCallback(
@@ -974,7 +984,7 @@ export function ListRow({
         motion={motion}
         {...nestedItem(depth, nest)}
         ref={place === undefined ? (onPress ? undefined : ref) : itemRef}
-        className={ROW_CLASS}
+        className={motion === undefined ? ROW_CLASS : MOTION_EASED_ROW_CLASS}
         data-meta={metaPlace === LIST_ROW_META.MIDDLE ? undefined : metaPlace}
         data-lead={above ? LIST_ROW_LEAD.ABOVE : undefined}
         data-leading-at={leadingAt === LIST_ROW_LEADING_AT.SIDE ? leadingAt : undefined}

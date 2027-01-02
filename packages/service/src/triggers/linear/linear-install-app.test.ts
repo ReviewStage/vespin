@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { getTestDB } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
@@ -9,8 +10,8 @@ import {
   type IntegrationLandingStatus,
   integrationLandingPath,
 } from "@repo/features/integration-wire";
-import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { workspaceLinearAnswerSchema } from "@repo/wire/workspace-linear";
 import { Clock, Effect, Fiber, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -84,6 +85,7 @@ const standing = (allowedWorkspaces?: ReadonlySet<string>) =>
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(LinearApp, linearAppService(SETTINGS, [], allowedWorkspaces)),

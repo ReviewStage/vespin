@@ -24,6 +24,7 @@ import {
   nativeAgentUnconnected,
 } from "../../integrations/connection-door.js";
 import { GATEWAY_TOOL_LIST } from "../../integrations/tool-gateway.js";
+import { gitProxyUrl } from "../github-credential.js";
 import type { AgentMachine, MachineLayout } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -34,7 +35,7 @@ import { RUNNER_TOKEN_PATH } from "../native-events/runner-token-app.js";
 import { RUNNER_TRANSCRIPTS_PATH } from "../native-events/runner-transcripts-app.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { offeredTools } from "../tool-catalog/catalog.js";
-import { standingOfAgent } from "../tool-catalog/gates.js";
+import { LISTED_GATES, standingOfAgent } from "../tool-catalog/gates.js";
 import { workedRepositories } from "../worked-repositories.js";
 import {
   WORKSPACE_MCP_FUNCTION,
@@ -159,11 +160,13 @@ export const coderInstructionsWith = <R>(
     );
 
     const workingStyle = workingStyleFrom(preferences?.preferences.workingStyle);
+    const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
     const text = agentCoderInstructions(agent, {
       authorship,
       workspace,
       developerName,
+      gitProxy: origin === undefined ? undefined : gitProxyUrl(origin),
       taskNumber,
       standing,
       harness,
@@ -215,7 +218,7 @@ const GATEWAY_LISTING: AgyToolListing = {
 };
 
 const agyToolLists = (agent: Agent, integrations: readonly IntegrationServer[]) =>
-  Effect.map(standingOfAgent(Option.some(agent)), (standing) => {
+  Effect.map(standingOfAgent(Option.some(agent), LISTED_GATES), (standing) => {
     const ours: AgyToolListing = {
       names: offeredTools(standing).map((tool) => tool.name),
       readOnly: [],

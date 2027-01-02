@@ -14,11 +14,14 @@ import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "
 import { Effect, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vitest";
+import { MEMBER_MCP_TOOLS } from "../../member-mcp/tools.js";
 import { listedTool, loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
 import { type AgentStanding, standingOfAgent, TOOL_GATE, type ToolGate } from "./gates.js";
 import { modelInputSchema } from "./model-input-schema.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
+
+const NESTED_CLASS_OPENING = /^(?:\\.|[^\\[]|\[(?:\\.|[^\\\][])*\])*\[(?:\\.|[^\\\][])*\[/su;
 
 const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
 
@@ -108,6 +111,23 @@ describe("every workspace tool as Gemini's harness takes it", () => {
   });
 });
 
+describe("every tool pattern as a strict regex engine reads it", () => {
+  it("escapes an opening bracket inside a character class", () => {
+    const memberTools = MEMBER_MCP_TOOLS.map(({ name, inputSchema }) => ({
+      name,
+      inputSchema: readWire(inputSchema["~standard"].jsonSchema.input({ target: "draft-2020-12" })),
+    }));
+
+    const refused = [...STANDINGS.flat(), ...memberTools].flatMap(({ name, inputSchema }) =>
+      patternsOf(inputSchema)
+        .filter((pattern) => NESTED_CLASS_OPENING.test(pattern))
+        .map((pattern) => `${name}: ${pattern}`),
+    );
+
+    expect([...new Set(refused)]).toEqual([]);
+  });
+});
+
 function standingWith(open: readonly ToolGate[]): AgentStanding {
   return {
     agent: Option.none(),
@@ -172,7 +192,7 @@ describe("loadsFirst", () => {
     }
   });
 
-  it("loads a standalone coding agent's core tools upfront", () => {
+  it("loads a standalone coding agent's hot-path tools upfront while keeping deferred tools available", () => {
     const coder = standingWith([
       TOOL_GATE.TASK,
       TOOL_GATE.REPOSITORY,
@@ -181,24 +201,30 @@ describe("loadsFirst", () => {
       TOOL_GATE.SLACK,
     ]);
 
-    expect(eagerToolsOf(coder)).toEqual(
-      [
-        "edit_description",
-        "inbox_list_threads",
-        "inbox_post",
-        "inbox_withdraw_ask",
-        "look_at_picture",
-        "message_agent",
-        "react_to_agent",
-        "read_agent",
-        "read_task",
-        "save_memory",
-        "schedule_wakeup",
-        "search_memory",
-        "show_media",
-        "update_task",
-      ].toSorted(),
+    const eager = eagerToolsOf(coder);
+
+    expect(eager).toEqual(
+      ["edit_description", "inbox_post", "message_agent", "read_task", "update_task"].toSorted(),
     );
+
+    const offered = new Set<string>(offeredTools(coder).map((tool) => tool.name));
+
+    const deferredForCoder = [
+      "inbox_list_threads",
+      "inbox_withdraw_ask",
+      "look_at_picture",
+      "react_to_agent",
+      "read_agent",
+      "save_memory",
+      "schedule_wakeup",
+      "search_memory",
+      "show_media",
+    ];
+
+    for (const name of deferredForCoder) {
+      expect(offered.has(name)).toBe(true);
+      expect(eager).not.toContain(name);
+    }
   });
 });
 
@@ -274,6 +300,24 @@ describe("offeredTools", () => {
     expect(kept.filter((name) => offers(everywhere, name))).toEqual([]);
     expect(offers(everywhere, AGENT_TOOL.READ_SLACK)).toBe(true);
     expect(offers(everywhere, AGENT_TOOL.REACT_SLACK)).toBe(true);
+  });
+
+  it("scopes send_slack_message's description to owner DMs for a Chief of Staff", () => {
+    const tool = TOOL_CATALOG.get(AGENT_TOOL.SEND_SLACK_MESSAGE);
+
+    if (tool === undefined) throw new Error("send_slack_message missing from catalog");
+
+    const chief = standingWith([
+      TOOL_GATE.MANAGER,
+      TOOL_GATE.CHIEF_OF_STAFF,
+      TOOL_GATE.SLACK,
+      TOOL_GATE.UNMANAGED,
+    ]);
+
+    const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.SLACK, TOOL_GATE.UNMANAGED]);
+
+    expect(listedTool(tool, chief).description).toContain("can only DM its owner in Slack");
+    expect(listedTool(tool, manager).description).toContain("in a channel the bot is in");
   });
 });
 

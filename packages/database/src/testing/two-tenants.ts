@@ -15,9 +15,9 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { type LinkedMessageKey, MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
@@ -25,6 +25,7 @@ import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -54,9 +55,8 @@ import { writeManagerChatMessage } from "../models/manager-chat-messages.js";
 import { pinManagerChat } from "../models/manager-chat-pins.js";
 import { startMediaCommentThread } from "../models/media-comments.js";
 import { MEMORY_SCOPE, rememberMemory } from "../models/memory-store.js";
+import { keepMessageQuotes } from "../models/message-quotes.js";
 import { startPageCommentThread } from "../models/page-comments.js";
-import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
-import { setRepositoryPin } from "../models/repository-pin-store.js";
 import { linkSlackInstallation } from "../models/slack-installation-store.js";
 import { syncStanding } from "../models/sync-log.js";
 import { writePage } from "../models/task-pages.js";
@@ -270,14 +270,6 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       createdBy: userId,
       updatedBy: userId,
     });
-    yield* claimChapterGeneration(yield* memberDb(userId), {
-      organizationId: workspaceId,
-      repository,
-      pullRequestNumber: TENANT_PULL_REQUEST,
-      baseSha: `${mark}-base`,
-      headSha: `${mark}-head`,
-      now,
-    });
     yield* addWorkspaceTokenRepositories(
       yield* memberDb(userId),
       workspaceId,
@@ -308,7 +300,6 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
       .where(eq(task.id, settled.id));
     yield* db.insert(taskBlock).values({ blockerTaskId: settled.id, blockedTaskId: taskId });
 
-    yield* setRepositoryPin(yield* memberDb(userId), repository, true);
     const sectionId = randomUUID();
     yield* writeTaskSections(yield* memberDb(userId), {
       kind: TASK_SECTION_WRITE.CREATE,
@@ -416,6 +407,25 @@ const seedClosedTask = ({ mark, userId, workspaceId, repository, now }: TenantPl
     return { closedTaskId, closedFileId: file.id };
   });
 
+const keepQuoteIn = (holder: LinkedMessageKey, text: string, now: Date) =>
+  keepMessageQuotes(
+    [
+      {
+        holder,
+        linked: { agentId: randomUUID(), messageId: randomUUID() },
+        preview: {
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorName: "Coder",
+          at: now.getTime(),
+          sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+          sourceName: "Coder",
+          text,
+        },
+      },
+    ],
+    now,
+  );
+
 const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -464,6 +474,8 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       pinned: true,
       now,
     });
+
+    yield* keepQuoteIn({ agentId: manager.id, messageId: chatId }, `${mark} quoted`, now);
 
     const page = Option.getOrThrow(
       yield* writePage(
@@ -537,6 +549,12 @@ const seedPrivateManager = ({ mark, userId, workspaceId, now }: TenantPlace) =>
       pinned: true,
       now,
     });
+
+    yield* keepQuoteIn(
+      { agentId: manager.id, messageId: chatId },
+      `${mark} ${PRIVATE_MANAGER_WORD} quoted`,
+      now,
+    );
 
     return { privateManagerId: manager.id, privateChatId: chatId };
   });
@@ -705,9 +723,9 @@ const storedWords = Effect.gen(function* () {
 
   for (const { name } of tables) {
     const said = yield* sql<{ readonly word: string }>`
-      select distinct part #>> '{}' as word
-      from ${sql(name)} as stored, jsonb_path_query(to_jsonb(stored), 'strict $.**') as part
-      where jsonb_typeof(part) = 'string'
+      select distinct walked.leaf #>> '{}' as word
+      from ${sql(name)} as stored, jsonb_path_query(to_jsonb(stored), 'strict $.**') as walked(leaf)
+      where jsonb_typeof(walked.leaf) = 'string'
     `;
 
     for (const { word } of said) {

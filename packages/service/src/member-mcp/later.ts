@@ -6,8 +6,8 @@ import {
   laterList,
   laterShown,
 } from "@repo/features/later-model";
-import { LATER_SUBJECT, type LaterRow, type LaterSubject } from "@repo/features/later-wire";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
+import { LATER_SUBJECT, type LaterRow, type LaterSubject } from "@repo/wire/later";
 import { Clock, Effect, Option } from "effect";
 import { agentToolRejected } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type WireRecord } from "../core.js";
@@ -88,7 +88,9 @@ function accepted(fields: WireRecord): WireRecord {
 }
 
 const putAsMember = (db: MemberDatabase, subject: LaterSubject, at: number | null, now: number) =>
-  Effect.map(putLater(db, subject, at), ({ item }) => accepted({ item: laterLineOf(item, now) }));
+  Effect.map(putLater(db, { subject, remindAt: at }), ({ item }) =>
+    accepted({ item: laterLineOf(item, now) }),
+  );
 
 export function remindMessageAsMember(
   userId: string,

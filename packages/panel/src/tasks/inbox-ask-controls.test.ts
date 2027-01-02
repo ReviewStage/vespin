@@ -14,11 +14,12 @@ import {
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
+import { TRACE_TRIGGER } from "@repo/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
 import { HeldItemMessage } from "./feed-message.js";
 import { AskControls, FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
 import { OpenLinkProvider } from "./use-open-link.js";
@@ -102,7 +103,7 @@ test("an answer in the member's own words folds the unpicked ask behind a line t
     ),
   );
 
-  const fold = page.querySelector("summary");
+  const fold = page.querySelector<HTMLElement>(TRACE_TRIGGER);
   assert.equal(fold?.textContent, "2 options, none picked");
   assert.equal(page.textContent?.includes("Merge now"), false);
 
@@ -138,8 +139,9 @@ test("FoldedAsk folds a resolved-without-answer ask behind one quiet line that o
     ),
   );
 
-  const fold = page.querySelector("summary");
+  const fold = page.querySelector<HTMLElement>(TRACE_TRIGGER);
   expect(fold?.textContent).toBe("2 options, none picked");
+  expect(fold?.tabIndex).toBe(0);
   expect(page.textContent?.includes("Approve")).toBe(false);
 
   await act(async () => fold?.click());
@@ -184,14 +186,11 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, c
 
   await act(async () =>
     root.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(TaskListCollectionsProvider, {
-          collections: taskListFollowing().collections,
-          children: createElement(OpenLinkProvider, { value: () => {} }, createElement(HeldTodo)),
-        }),
-      ),
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: taskListFollowing().collections,
+        children: createElement(OpenLinkProvider, { value: () => {} }, createElement(HeldTodo)),
+      }),
     ),
   );
 
@@ -237,18 +236,15 @@ test("a to-do step draws its command between the words around it, and only a pre
 
   await act(async () =>
     root.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(TaskListCollectionsProvider, {
-          collections: taskListFollowing().collections,
-          children: createElement(
-            OpenLinkProvider,
-            { value: () => {} },
-            createElement(HeldTodo, { ask }),
-          ),
-        }),
-      ),
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: taskListFollowing().collections,
+        children: createElement(
+          OpenLinkProvider,
+          { value: () => {} },
+          createElement(HeldTodo, { ask }),
+        ),
+      }),
     ),
   );
 
@@ -302,48 +298,45 @@ test("an answered to-do folds its steps behind a ticked tally above the member's
 
   await act(async () =>
     root.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(TaskListCollectionsProvider, {
-          collections: taskListFollowing().collections,
-          children: createElement(
-            OpenLinkProvider,
-            { value: () => {} },
-            createElement(HeldItemMessage, {
-              item: {
-                id: ITEM_ID,
-                agentId: AGENT_ID,
-                key: "rotate-secret",
-                revision: 2,
-                version: INBOX_WIRE_VERSION,
-                title: "Rotate the webhook secret",
-                needsReply: false,
-                status: INBOX_STATUS.ANSWERED,
-                postedAt: 1,
-                updatedAt: 2,
-                thread: [...thread, reply],
-              },
-              message: reply,
-              marks: undefined,
-              agent: {
-                subject: undefined,
-                name: "Webhook agent",
-                face: undefined,
-                models: undefined,
-                onOpen: () => undefined,
-              },
-              images: { read: () => Promise.reject(new Error("no pictures here")) },
-              onView: undefined,
-              onMarkUnread: () => undefined,
-            }),
-          ),
-        }),
-      ),
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: taskListFollowing().collections,
+        children: createElement(
+          OpenLinkProvider,
+          { value: () => {} },
+          createElement(HeldItemMessage, {
+            item: {
+              id: ITEM_ID,
+              agentId: AGENT_ID,
+              key: "rotate-secret",
+              revision: 2,
+              version: INBOX_WIRE_VERSION,
+              title: "Rotate the webhook secret",
+              needsReply: false,
+              status: INBOX_STATUS.ANSWERED,
+              postedAt: 1,
+              updatedAt: 2,
+              thread: [...thread, reply],
+            },
+            message: reply,
+            marks: undefined,
+            agent: {
+              subject: undefined,
+              name: "Webhook agent",
+              face: undefined,
+              models: undefined,
+              onOpen: () => undefined,
+            },
+            images: { read: () => Promise.reject(new Error("no pictures here")) },
+            onView: undefined,
+            onMarkUnread: () => undefined,
+          }),
+        ),
+      }),
     ),
   );
 
-  const fold = page.querySelector("summary");
+  const fold = page.querySelector<HTMLElement>(TRACE_TRIGGER);
   expect(fold?.textContent).toBe("2/3 done");
   expect(page.textContent).toMatch(/2\/3 done.*Which account did I install it with\?/);
   expect(page.textContent).not.toContain("Ticked");

@@ -11,8 +11,8 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
-import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
+import { PICTURE_TYPE, type Picture } from "@repo/wire/task-files";
 import { Effect, Layer } from "effect";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
@@ -77,6 +77,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
           yield* look(lookCall(owner, taskId), missing),
           yield* look(lookCall(outsider, taskId), address),
           yield* look(lookCall(owner, taskId), pageOfTask),
+          yield* look(lookCall(owner, taskId), attachmentId),
           yield* runLookAtPicture(
             lookCall(owner, taskId),
             unparsedWire({ attachmentId }),
@@ -88,7 +89,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
           pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.NO_PICTURE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.NO_PICTURE),
-          pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE),
+          pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
+          pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
         ]);
       }),

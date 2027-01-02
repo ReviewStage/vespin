@@ -8,7 +8,6 @@ import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SERVICE_ORIGIN } from "../host/compose-mobile.js";
 import { APP_VERSION, useHostActs } from "../host/host-provider.js";
 import {
   LAUNCH_LIVE_ACTIVITY,
@@ -16,9 +15,11 @@ import {
   launchLiveActivity,
   launchStubsAuthServer,
 } from "../host/launch-arguments.js";
+import { SERVICE_ORIGIN } from "../host/service-origin.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { useOnSignOut } from "../use-on-sign-out.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
+import { useLiveActivitySync } from "./use-live-activity-sync.js";
 
 const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000 } as const;
 
@@ -250,6 +251,7 @@ export function useLiveActivity(signedIn: boolean): void {
       );
     }
   }, [acts, phone, activity, ends, told, retries]);
+  useLiveActivitySync(signedIn && !fixture);
   useOnSignOut(signedIn, endLiveActivities);
   useEffect(() => {
     if (!fixture) return;

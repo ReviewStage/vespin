@@ -1,9 +1,9 @@
 import {
   ADMIN_UNANSWERED,
-  adminFavoriteParamsSchema,
   adminReadAnswerSchema,
   adminReadParamsSchema,
 } from "@repo/features/admin-wire";
+import { codeLinesSchema } from "@repo/features/code-lines";
 import {
   LINK_PREVIEW_UNANSWERED,
   linkPreviewParamsSchema,
@@ -11,7 +11,6 @@ import {
 } from "@repo/features/link-preview-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
-  codeLinesSchema,
   heldTaskFollowSchema,
   repositoryFileFollowSchema,
   repositoryFolderFollowSchema,
@@ -59,7 +58,6 @@ import {
   tasksPictureKeepParamsSchema,
   tasksPictureParamsSchema,
   tasksPinParamsSchema,
-  tasksPinRepositoryParamsSchema,
   tasksRemoveFollowerParamsSchema,
   tasksRenameParamsSchema,
   tasksRepositoriesParamsSchema,
@@ -160,14 +158,6 @@ export const TASKS_ACTS = declaredActs({
     door: ACT.LOCAL_WRITE,
     unanswered: false,
   }),
-  TASKS_OFFLINE_REFUSED_CLEAR: hostAct({
-    input: EffectSchema.Undefined,
-    output: EffectSchema.Void,
-    refusal: "Could not clear the changes made offline on this system.",
-    panelOnly: true,
-    door: ACT.LOCAL_WRITE,
-    unanswered: undefined,
-  }),
   TASKS_START: hostAct({
     input: tasksStartRequestSchema,
     output: tasksStartAnswerSchema,
@@ -204,14 +194,6 @@ export const TASKS_ACTS = declaredActs({
     input: tasksMarkReadParamsSchema,
     output: EffectSchema.Boolean,
     refusal: "Could not mark that task on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-    unanswered: false,
-  }),
-  TASKS_PIN_REPOSITORY: hostAct({
-    input: tasksPinRepositoryParamsSchema,
-    output: EffectSchema.Boolean,
-    refusal: "Could not pin that repository on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: false,
@@ -329,14 +311,6 @@ export const TASKS_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.READ,
     unanswered: ADMIN_READ_UNANSWERED,
-  }),
-  ADMIN_FAVORITE: hostAct({
-    input: adminFavoriteParamsSchema,
-    output: EffectSchema.Boolean,
-    refusal: "Could not star that account on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: false,
   }),
   GITHUB_DISCONNECT: hostAct({
     input: EffectSchema.Undefined,

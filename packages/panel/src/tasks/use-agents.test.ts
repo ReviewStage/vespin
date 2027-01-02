@@ -14,10 +14,10 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { useDraftsOwner } from "../composer-drafts.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { useDraftsOwner, useNewAgentDraftWords } from "../composer-drafts.js";
+import { PanelHostData } from "../host-data.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { undoLast } from "../undo-stack.js";
@@ -124,6 +124,7 @@ function mount(initial: Standing, keyPrefix = "key") {
   let keys = 0;
   let control: AgentsControl | undefined;
   let modelsRead: ModelsRead | undefined;
+  let words: ReturnType<typeof useNewAgentDraftWords>;
   let restand: ((next: Standing) => void) | undefined;
 
   const scripted = <Payload>(kind: AnyKind, payload: Payload): Promise<WireBoundaryInput> => {
@@ -177,6 +178,7 @@ function mount(initial: Standing, keyPrefix = "key") {
 
     control = useTaskAgents(agents.control);
     modelsRead = agents.modelsRead;
+    words = useNewAgentDraftWords(control.draft?.id ?? "");
 
     return null;
   }
@@ -189,6 +191,7 @@ function mount(initial: Standing, keyPrefix = "key") {
   return {
     asked,
     started,
+    words: () => words,
     answer: (kind: AnyKind, ...queued: Queued[]) => {
       answers.set(kind, [...(answers.get(kind) ?? []), ...queued]);
     },
@@ -197,8 +200,9 @@ function mount(initial: Standing, keyPrefix = "key") {
         Fragment,
         null,
         createElement(NoOneSignedIn),
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(Probe),
         }),
         createElement(ToastHost),
@@ -274,11 +278,11 @@ test("a draft asks nothing of the service, one per plan, until its first message
   await tab.stand({ taskId: TASK });
   assert.deepEqual(tab.control().draft, {
     id: draft,
-    prompt,
-    attachments: [],
+    holdsWords: true,
     choice,
     disabledServers,
   });
+  assert.equal(tab.words()?.text, prompt);
 
   let failed: Failure | undefined;
   await act(async () => {
@@ -294,7 +298,7 @@ test("a draft asks nothing of the service, one per plan, until its first message
   act(() =>
     tab.control().onDraftHeld((now) => ({ ...now, attachments: [...now.attachments, notes] })),
   );
-  assert.deepEqual(tab.control().draft?.attachments, [notes]);
+  assert.deepEqual(tab.words()?.attachments, [notes]);
   await act(async () => {
     failed = await tab.control().startPrompt({
       draftId: draft,
@@ -329,7 +333,7 @@ test("a draft asks nothing of the service, one per plan, until its first message
   assert.deepEqual(tab.control().agentIds, [], "once listed, only the list keeps it");
 });
 
-test("a plan's Start stands its agent's tab at once under the press's key, which gives way to the agent the list carries once made, or to nothing where it was refused, naming a file whose upload was not kept", async () => {
+test("a plan's Start chooses its agent's tab on the press, by the key the host draws the agent under, and leaves no tab where it was refused, naming a file whose upload was not kept", async () => {
   const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
   let land: (answer: WireBoundaryInput) => void = () => undefined;
   tab.answer(
@@ -345,14 +349,13 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
     void tab.control().start.onPress({ model: "openai/gpt-6.1-sol", effort: "xhigh" });
   });
   await settle();
-  assert.deepEqual(tab.control().start.pending, { key: "key-1", model: "openai/gpt-6.1-sol" });
+  await tab.stand({ listedAgents: [{ ...STARTED, id: "key-1", pending: true }] });
   assert.deepEqual(tab.control().agentIds, ["key-1"]);
   assert.deepEqual(tab.started, ["key-1"], "its tab is chosen on the press");
 
   await tab.stand({ listedAgents: [STARTED] });
   await act(async () => land({ agent: STARTED }));
   await settle();
-  assert.equal(tab.control().start.pending, undefined);
   assert.deepEqual(tab.control().agentIds, [AGENT]);
   assert.deepEqual(tab.started, ["key-1", AGENT]);
 
@@ -360,7 +363,6 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
   await act(async () => {
     refused = await tab.control().start.onPress();
   });
-  assert.equal(tab.control().start.pending, undefined);
   assert.deepEqual(tab.control().agentIds, [AGENT], "a refused Start leaves no tab");
   assert.equal(
     refused?.text,
@@ -498,5 +500,5 @@ test("a draft closed on a task is still undone there after a press on another ta
   });
   await settle();
 
-  assert.equal(tab.control().draft?.prompt, prompt);
+  assert.equal(tab.words()?.text, prompt);
 });

@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { MachineAskLine } from "@repo/features/machine-ask-live";
+import { type MachineAskLine, waitingMachineAsks } from "@repo/features/machine-ask-live";
 import {
   MACHINE_ASK_BOUNDS,
   MACHINE_ASK_DECISION,
@@ -7,14 +7,15 @@ import {
 } from "@repo/features/machine-ask-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { machinesQuery, useRead } from "@repo/host/react";
 import { STATUS_TONE, useSecond } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { pressMutation } from "./act-mutations.js";
 import { AppAsk } from "./app-ask.js";
 import { CommandAsk } from "./command-ask.js";
 import { copyThroughShell } from "./copy-feedback.js";
-import { machinesQuery } from "./live-reads.js";
 import { useOtherMachinesAsks } from "./machine-asks.js";
 import { macAppIconAddress } from "./tasks/mac-apps.js";
 import { showToast } from "./toast.js";
@@ -27,7 +28,7 @@ const ANSWER_REFUSED = "Couldn't send your answer.";
 
 function useMachineNames(): ReadonlyMap<string, string> {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const machines = useQuery(machinesQuery(accountId)).data ?? [];
+  const machines = heldValue(useRead(machinesQuery(accountId))) ?? [];
 
   return new Map(machines.map((machine) => [machine.id, machine.name]));
 }
@@ -42,30 +43,30 @@ function askShown(
   );
 }
 
-function without(asks: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  const next = new Set(asks);
-  next.delete(id);
+export function MachineAskCard(): React.JSX.Element | null {
+  const asks = waitingMachineAsks(useOtherMachinesAsks());
+  const [dialogDrawn, setDialogDrawn] = useState(false);
 
-  return next;
+  if (asks.length === 0 && !dialogDrawn) return null;
+
+  return <WaitingMachineAsk asks={asks} onDrawn={setDialogDrawn} />;
 }
 
-export function MachineAskCard(): React.JSX.Element | null {
+function WaitingMachineAsk({
+  asks,
+  onDrawn,
+}: {
+  asks: readonly MachineAskLine[];
+  onDrawn: (drawn: boolean) => void;
+}): React.JSX.Element | null {
   const names = useMachineNames();
-  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | undefined>(undefined);
-  const chosen = askShown(useOtherMachinesAsks(), opened, useSecond());
-  const shown = chosen !== undefined && answered.has(chosen.id) ? undefined : chosen;
-  const press = pressMutation(ACT_KIND.MACHINE_ASK_ANSWER);
+  const shown = askShown(asks, opened, useSecond());
 
   const { mutate: answerAsk } = useMutation({
-    ...press,
-    onError: (cause, variables, ...rest) => {
-      setAnswered((was) => without(was, variables.id));
-      press.onError?.(cause, variables, ...rest);
-    },
-    onSuccess: (answered, variables) => {
+    ...pressMutation(ACT_KIND.MACHINE_ASK_ANSWER),
+    onSuccess: (answered) => {
       if (!("failure" in answered)) return;
-      setAnswered((was) => without(was, variables.id));
       showToast({
         words: ANSWER_REFUSED,
         tone: STATUS_TONE.DANGER,
@@ -79,8 +80,10 @@ export function MachineAskCard(): React.JSX.Element | null {
   });
 
   const { held: ask, onExited } = useHeldThroughExit(shown);
+  const drawn = ask !== undefined;
 
-  useEffect(() => setOpened(chosen?.id), [chosen?.id]);
+  useEffect(() => setOpened(shown?.id), [shown?.id]);
+  useEffect(() => onDrawn(drawn), [onDrawn, drawn]);
 
   if (ask === undefined) return null;
 
@@ -90,7 +93,6 @@ export function MachineAskCard(): React.JSX.Element | null {
   const answer = (decision: MachineAskDecision, note?: string) => {
     const { id } = ask;
 
-    setAnswered((was) => new Set(was).add(id));
     answerAsk(note === undefined ? { id, decision } : { id, decision, note });
   };
 

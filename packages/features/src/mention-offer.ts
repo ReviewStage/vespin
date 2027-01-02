@@ -141,12 +141,13 @@ const COMPUTER_WORDS = {
   TERMS: ["Mac", "screen"],
 } as const;
 
-const TOOL_JOIN = " · ";
+const DETAIL_JOIN = " · ";
 
 export interface MentionCandidate {
   readonly id: string;
   readonly kind: MentionOfferKind;
   readonly name: string;
+  readonly role?: string | undefined;
   readonly detail?: string | undefined;
   readonly key?: string | undefined;
   readonly terms?: readonly string[] | undefined;
@@ -280,12 +281,17 @@ export function mentionSubject(row: MentionOfferRow): SearchSubject {
 
 function scoreOf(row: MentionOfferRow, query: string): number {
   const subject = mentionSubject(row);
-  const written = isKindChoice(row) ? undefined : row.written;
   const named = searchHit(subject, query)?.score ?? 0;
 
-  if (written === undefined || written === row.name) return named;
+  if (isKindChoice(row)) return named;
 
-  return Math.max(named, searchHit({ ...subject, label: written }, query)?.score ?? 0);
+  return [row.written, row.role].reduce<number>(
+    (score, label) =>
+      label === undefined || label === row.name
+        ? score
+        : Math.max(score, searchHit({ ...subject, label }, query)?.score ?? 0),
+    named,
+  );
 }
 
 function bestScore(group: MentionGroup<MentionCandidate>, query: string): number {
@@ -577,18 +583,22 @@ export function mentionPaths<Row extends MentionCandidate>(
 interface OfferedAgentRow {
   readonly id: string;
   readonly name: string;
+  readonly role?: string | undefined;
   readonly detail?: string | undefined;
 }
 
 export function agentCandidate(agent: OfferedAgentRow, workspace: string): MentionCandidate {
   const mention: Mention = { kind: MENTION_KIND.AGENT, agentId: agent.id };
+  const said = [agent.role, agent.detail].filter((words) => words !== undefined);
+  const detail = said.length === 0 ? undefined : said.join(DETAIL_JOIN);
 
   return {
     id: agent.id,
     kind: MENTION_OFFER_KIND.AGENT,
     name: agent.name,
-    detail: agent.detail,
-    terms: agent.detail === undefined ? undefined : [agent.detail],
+    ...(agent.role === undefined ? undefined : { role: agent.role }),
+    detail,
+    terms: detail === undefined ? undefined : [detail],
     target: encodeMention(mention, { workspace, repository: null }),
     mention,
   };
@@ -1049,7 +1059,7 @@ export function serverCandidates(
         {
           id: written,
           kind: MENTION_OFFER_KIND.TOOL,
-          name: `${name}${TOOL_JOIN}${tool.name}`,
+          name: `${name}${DETAIL_JOIN}${tool.name}`,
           detail: MENTION_DETAIL.TOOL,
           terms: [tool.name, name],
           target: written,
@@ -1312,6 +1322,7 @@ export function mentionGroups<Row extends MentionCandidate>(
   const ranked = [
     listed(MENTION_FROM.MANAGERS),
     listed(MENTION_FROM.PEOPLE),
+    listed(MENTION_FROM.MACHINES),
     listed(MENTION_FROM.AGENTS),
     tasks,
     listed(MENTION_FROM.PULL_REQUESTS),
@@ -1323,19 +1334,18 @@ export function mentionGroups<Row extends MentionCandidate>(
   ].filter((each) => each !== keyedGroup);
 
   return shown([
-    { title: MENTION_BROWSE, rows: matching(browsed, term) },
     { title: FROM_GROUP[MENTION_FROM.DATES], rows: sources.dates(term) },
     ...(keyedGroup === undefined ? [] : [keyedGroup]),
     ...byBestMatch(
       [
         ...ranked,
         listed(MENTION_FROM.SKILLS),
-        listed(MENTION_FROM.MACHINES),
         listed(MENTION_FROM.APPS),
         group(MENTION_FROM.SERVERS, matching(sources.servers?.(undefined, true) ?? [], term)),
       ],
       term,
     ),
+    { title: MENTION_BROWSE, rows: matching(browsed, term) },
   ]);
 }
 

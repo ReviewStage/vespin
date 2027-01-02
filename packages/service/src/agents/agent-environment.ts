@@ -10,8 +10,8 @@ import {
   openAgentVariable,
   sealAgentVariable,
 } from "@repo/database/models/provider-key-seal";
-import type { AgentVariablesSaveRequest } from "@repo/features/agent-environment-wire";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
+import type { AgentVariablesSaveRequest } from "@repo/wire/agent-environment";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { DateTime, Effect, Redacted } from "effect";
 import {
   HOSTED_REFUSAL,

@@ -14,13 +14,29 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { LIVE_VOICE } from "@repo/features/voices";
 import type { WireValue } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { type Cause, Deferred, Effect, Layer, Queue, Redacted, Result, Stream } from "effect";
+import {
+  type Cause,
+  Clock,
+  Duration,
+  Effect,
+  Layer,
+  Queue,
+  Redacted,
+  Result,
+  Stream,
+} from "effect";
 import type { HostedEnvironmentValues } from "../environment.js";
-import { LIVE_SIDEBAND_EVENT, type LiveEvent, LiveSidebands } from "../voice/live-sideband.js";
+import {
+  LIVE_SIDEBAND_EVENT,
+  type LiveEvent,
+  LiveSidebands,
+  SidebandRefused,
+} from "../voice/live-sideband.js";
+import { VOICE_CALL_LIMIT } from "../voice/voice-call-bounds.js";
 import { homeWorkspaceIdOf } from "./agent-credentials.js";
 import { noHostedEnvironment } from "./hosted-environment.js";
 
-export const LIVE_REPLAYED = 2;
+const LIVE_REPLAYED = 2;
 
 export const VOICE_CALLER_KEY = "sk-proj-account-test-key-00000000000voice";
 
@@ -75,7 +91,7 @@ export function fakeLiveSession(
   const said: LiveEvent[] = [];
   const sent: string[] = [];
   const attachedWith: string[] = [];
-  const askedToClose = Deferred.makeUnsafe<void>();
+  const refusals: number[] = [];
   const connections = new Set<Queue.Queue<LiveEvent, Cause.Done>>();
 
   const say = (
@@ -97,10 +113,17 @@ export function fakeLiveSession(
       return eventId;
     });
 
+  const drop = Effect.sync(() => {
+    for (const connection of connections) Queue.endUnsafe(connection);
+  });
+
   const layer = Layer.succeed(LiveSidebands, {
     attach: (_sessionId: string, key: Redacted.Redacted) =>
       Effect.gen(function* () {
         attachedWith.push(Redacted.value(key));
+        const status = refusals.shift();
+
+        if (status !== undefined) return yield* new SidebandRefused({ status });
         const connection = yield* Queue.make<LiveEvent, Cause.Done>();
 
         for (const event of said.slice(-LIVE_REPLAYED)) Queue.offerUnsafe(connection, event);
@@ -115,9 +138,6 @@ export function fakeLiveSession(
 
               if (told !== undefined) Queue.offerUnsafe(told, event);
 
-              if (event.type === LIVE_SIDEBAND_EVENT.CLOSE)
-                Deferred.doneUnsafe(askedToClose, Effect.void);
-
               if (event.type === LIVE_SIDEBAND_EVENT.CLOSE && closingSeconds !== undefined) {
                 yield* say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: closingSeconds } });
               }
@@ -126,7 +146,7 @@ export function fakeLiveSession(
       }),
   });
 
-  return { say, sent, attachedWith, askedToClose, layer };
+  return { say, drop, refusals, sent, attachedWith, layer };
 }
 
 export const openVoiceCall = Effect.gen(function* () {
@@ -146,12 +166,14 @@ export const openVoiceCall = Effect.gen(function* () {
     .set({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE })
     .where(eq(conversations.id, agent.conversationId));
 
+  const now = yield* Clock.currentTimeMillis;
+
   const call = yield* insertVoiceCall(yield* memberDb(callerId), {
     liveSessionId: "live_test",
     agentId,
     voice: LIVE_VOICE.MARIN,
-    startedAt: new Date(0),
-    leaseUntil: new Date(0),
+    startedAt: new Date(now),
+    leaseUntil: new Date(now + Duration.toMillis(VOICE_CALL_LIMIT.FUNCTION)),
   });
 
   return { call, callerId, workspaceId, agentId };

@@ -639,10 +639,7 @@ export function Tooltip({
     const key = (event: KeyboardEvent) => {
       if (MODIFIER_KEYS.has(event.key)) return;
 
-      if (event.key === "Escape" && !isComposingKey(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      if (event.key === "Escape" && !isComposingKey(event)) event.preventDefault();
 
       if (event.key === "Escape" || !carded || !overCard.current) hide();
     };
@@ -754,7 +751,8 @@ export function Tooltip({
       if (!fingerPress.current || shownAtPress.current || label === undefined) return;
       const pressed = event.target instanceof Element ? event.target : control;
 
-      if (!tapWorksControl(pressed) || pressed.closest(LONG_PRESS_MENU) !== null) return;
+      if (pressed.closest(OWN_CONTROL) === null || pressed.closest(LONG_PRESS_MENU) !== null)
+        return;
 
       hold.start(event, () => show(control, true));
     },

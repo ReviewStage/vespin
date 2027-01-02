@@ -14,14 +14,17 @@ export {
   type BillingTokenSource,
   type BillingTokensAnswer,
   billingActivityAnswerSchema,
+  billingActivityQuerySchema,
   billingActivityRequestSchema,
   billingBreakdownAnswerSchema,
   billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
   billingMonthRequestSchema,
+  billingRangeQuerySchema,
   billingRangeRequestSchema,
   billingStatusAnswerSchema,
   billingTokensAnswerSchema,
+  PRIVATE_WORK,
 } from "./billing-wire.js";
 
 export { billingOperations } from "./operations.js";

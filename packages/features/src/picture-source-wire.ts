@@ -1,5 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 import {
+  agentBackgroundPath,
   agentPicturePath,
   descriptionAttachmentPath,
   inboxAttachmentPath,
@@ -7,6 +8,7 @@ import {
 
 export const PICTURE_OWNER = {
   AGENT: "agent",
+  AGENT_BACKGROUND: "agent-background",
   INBOX: "inbox",
   TASK: "task",
 } as const;
@@ -22,6 +24,12 @@ export const PICTURE_SOURCE_FAILURE = {
 export const pictureSourceParamsSchema = EffectSchema.Union([
   EffectSchema.Struct({
     owner: EffectSchema.Literal(PICTURE_OWNER.AGENT),
+    agentId: EffectSchema.NonEmptyString,
+    pictureId: EffectSchema.NonEmptyString,
+    renew: EffectSchema.optionalKey(EffectSchema.Boolean),
+  }),
+  EffectSchema.Struct({
+    owner: EffectSchema.Literal(PICTURE_OWNER.AGENT_BACKGROUND),
     agentId: EffectSchema.NonEmptyString,
     pictureId: EffectSchema.NonEmptyString,
     renew: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -56,8 +64,8 @@ export type PictureSourceView = typeof pictureSourceViewSchema.Type;
 
 export const pictureHeaderViewSchema = EffectSchema.Union([
   EffectSchema.Struct({
-    origin: EffectSchema.String,
     headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
+    expiresAt: EffectSchema.UndefinedOr(EffectSchema.Number),
   }),
   EffectSchema.Struct({ failure: EffectSchema.Literals(Object.values(PICTURE_SOURCE_FAILURE)) }),
 ]);
@@ -68,6 +76,8 @@ export function picturePathOf(picture: PictureSourceParams): string {
   switch (picture.owner) {
     case PICTURE_OWNER.AGENT:
       return agentPicturePath(picture.agentId, picture.pictureId);
+    case PICTURE_OWNER.AGENT_BACKGROUND:
+      return agentBackgroundPath(picture.agentId, picture.pictureId);
     case PICTURE_OWNER.INBOX:
       return inboxAttachmentPath(picture.itemId, picture.attachmentId);
     case PICTURE_OWNER.TASK:

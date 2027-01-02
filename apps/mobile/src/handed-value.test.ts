@@ -1,25 +1,29 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { handedValue } from "./handed-value.js";
-import { appStateQuery } from "./host/app-state-query.js";
+import { appState } from "./host/use-app-state.js";
+import { testAppState, underHost } from "./testing/host-data.js";
 
 interface Subject {
   readonly id: string;
   readonly name: string;
 }
 
-function setAccount(client: QueryClient, id: string | undefined): void {
-  const account =
+function setAccount(id: string | undefined): void {
+  const account: AccountSnapshot =
     id === undefined
       ? { status: ACCOUNT_STATUS.SIGNED_OUT }
-      : { status: ACCOUNT_STATUS.SIGNED_IN, id };
+      : {
+          status: ACCOUNT_STATUS.SIGNED_IN,
+          id,
+          email: `${id}@example.com`,
+          provider: "github",
+        };
 
-  // SAFETY: the hook reads only the account slice of the document.
-  client.setQueryData(appStateQuery.queryKey, { account } as AppStateSnapshot);
+  appState.write(testAppState({ account }));
 }
 
 afterEach(() => {
@@ -32,7 +36,7 @@ it("keeps a handed value across a slow push and clears it once taken", async () 
 
   const mailbox = handedValue<Subject>();
   const client = new QueryClient();
-  setAccount(client, "account-1");
+  setAccount("account-1");
 
   let hand: ((value: Subject) => void) | undefined;
 
@@ -43,7 +47,7 @@ it("keeps a handed value across a slow push and clears it once taken", async () 
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(Writer)));
+    create(underHost(client, createElement(Writer)));
   });
 
   const subject: Subject = { id: "item-1", name: "First" };
@@ -60,7 +64,7 @@ it("keeps a handed value across a slow push and clears it once taken", async () 
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(FirstReader)));
+    create(underHost(client, createElement(FirstReader)));
   });
 
   expect(firstRead).toBe(subject);
@@ -74,7 +78,7 @@ it("keeps a handed value across a slow push and clears it once taken", async () 
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(SecondReader)));
+    create(underHost(client, createElement(SecondReader)));
   });
 
   expect(secondRead).toBeUndefined();
@@ -85,7 +89,7 @@ it("matches account and id and clears on replacement or sign-out", async () => {
 
   const mailbox = handedValue<Subject>();
   const client = new QueryClient();
-  setAccount(client, "account-1");
+  setAccount("account-1");
 
   let hand: ((value: Subject) => void) | undefined;
 
@@ -104,14 +108,8 @@ it("matches account and id and clears on replacement or sign-out", async () => {
   let watcher: ReturnType<typeof create> | undefined;
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(Writer)));
-    watcher = create(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(SignOutWatcher, { signedIn: true }),
-      ),
-    );
+    create(underHost(client, createElement(Writer)));
+    watcher = create(underHost(client, createElement(SignOutWatcher, { signedIn: true })));
   });
 
   const first: Subject = { id: "item-1", name: "First" };
@@ -127,13 +125,13 @@ it("matches account and id and clears on replacement or sign-out", async () => {
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(WrongIdReader)));
+    create(underHost(client, createElement(WrongIdReader)));
   });
 
   expect(wrongIdRead).toBeUndefined();
 
   await act(async () => {
-    setAccount(client, "account-2");
+    setAccount("account-2");
   });
   let wrongAccountRead: Subject | undefined;
 
@@ -144,13 +142,13 @@ it("matches account and id and clears on replacement or sign-out", async () => {
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(WrongAccountReader)));
+    create(underHost(client, createElement(WrongAccountReader)));
   });
 
   expect(wrongAccountRead).toBeUndefined();
 
   await act(async () => {
-    setAccount(client, "account-1");
+    setAccount("account-1");
   });
   hand?.(second);
 
@@ -163,19 +161,13 @@ it("matches account and id and clears on replacement or sign-out", async () => {
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(ReplacedReader)));
+    create(underHost(client, createElement(ReplacedReader)));
   });
 
   expect(replacedRead).toBeUndefined();
 
   await act(async () => {
-    watcher?.update(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(SignOutWatcher, { signedIn: false }),
-      ),
-    );
+    watcher?.update(underHost(client, createElement(SignOutWatcher, { signedIn: false })));
   });
 
   let afterSignOutRead: Subject | undefined;
@@ -187,7 +179,7 @@ it("matches account and id and clears on replacement or sign-out", async () => {
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(AfterSignOutReader)));
+    create(underHost(client, createElement(AfterSignOutReader)));
   });
 
   expect(afterSignOutRead).toBeUndefined();

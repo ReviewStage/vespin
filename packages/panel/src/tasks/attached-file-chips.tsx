@@ -8,20 +8,43 @@ import {
   linesLabel,
   peekOf,
   sizeLabel,
+  UPLOADING_WORDS,
 } from "@repo/features/attachment-model";
 import {
   ALIGN,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
+  ATTACHMENT_STATE,
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
+  AttachmentTrigger,
+  FILE_TEXT_EXTENT,
+  FileText,
   GAP,
+  HoverCard,
+  HoverCardHead,
   Inline,
   LAYOUT_ELEMENT,
+  PICTURE_COMMENT_MARK_PLACE,
+  PictureCommentMark,
+  SPINNER_SIZE,
+  SpinnerRing,
+  Tooltip,
+  UPLOAD_COVER_SIZE,
+  UPLOAD_COVER_STATE,
+  UploadCover,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { uploadPreviewUrl } from "../attachment-upload.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { type MediaCommentCount, useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
@@ -60,12 +83,14 @@ function FileChipOf({
   file,
   onOpen,
   onOpenComments,
+  onRemove,
   uploading = false,
   comments,
 }: {
   file: FileChip;
   onOpen: () => void;
   onOpenComments: () => void;
+  onRemove: (() => void) | undefined;
   uploading?: boolean;
   comments: MediaCommentCount | undefined;
 }): React.JSX.Element {
@@ -78,19 +103,74 @@ function FileChipOf({
     [view, base64],
   );
 
+  const here = base64 !== "";
+  const size = !here ? undefined : text === undefined ? sizeLabel(base64) : linesLabel(text);
+  const detail = uploading ? UPLOADING_WORDS : size;
+  const icon = <FileTypeIcon name={file.name} />;
+
+  const card = uploading ? undefined : (
+    <HoverCard>
+      <HoverCardHead
+        glyph={
+          thumbnail ? <img className="rounded-ui-6 object-cover" src={file.url} alt="" /> : icon
+        }
+        name={<ReplayPrivate>{file.name}</ReplayPrivate>}
+        sub={size}
+      />
+      {text === undefined ? null : (
+        <FileText text={peekOf(text)} label={file.name} extent={FILE_TEXT_EXTENT.PEEK} />
+      )}
+    </HoverCard>
+  );
+
   return (
-    <AttachmentChip
-      name={file.name}
-      image={thumbnail ? file.url : undefined}
-      icon={<FileTypeIcon name={file.name} />}
-      detail={base64 === "" ? undefined : text === undefined ? sizeLabel(base64) : linesLabel(text)}
-      peek={text === undefined ? undefined : peekOf(text)}
-      onOpen={base64 === "" ? undefined : onOpen}
-      state={uploading ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
-      openComments={base64 === "" ? undefined : comments?.open}
-      unreadComments={comments?.unread}
-      onOpenComments={onOpenComments}
-    />
+    <Tooltip label={file.name} card={card}>
+      <Attachment
+        render={<li />}
+        state={uploading ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.DONE}
+      >
+        {thumbnail ? (
+          <AttachmentMedia variant="image">
+            <img src={file.url} alt="" />
+            {uploading ? (
+              <UploadCover size={UPLOAD_COVER_SIZE.CHIP} state={UPLOAD_COVER_STATE.UPLOADING} />
+            ) : null}
+          </AttachmentMedia>
+        ) : (
+          <AttachmentMedia>
+            {uploading ? <SpinnerRing size={SPINNER_SIZE.SMALL} /> : icon}
+          </AttachmentMedia>
+        )}
+        <AttachmentContent>
+          <AttachmentTitle>
+            <ReplayPrivate>{file.name}</ReplayPrivate>
+          </AttachmentTitle>
+          {detail === undefined ? null : <AttachmentDescription>{detail}</AttachmentDescription>}
+        </AttachmentContent>
+        {here && !uploading ? (
+          <>
+            <AttachmentTrigger aria-label={`Open ${file.name}`} onClick={onOpen} />
+            <PictureCommentMark
+              count={comments?.open ?? 0}
+              unread={comments?.unread}
+              place={PICTURE_COMMENT_MARK_PLACE.OVERHANG}
+              onPress={onOpenComments}
+            />
+          </>
+        ) : null}
+        {onRemove === undefined ? null : (
+          <AttachmentActions>
+            <AttachmentAction
+              aria-label={`Remove ${file.name}`}
+              disabled={uploading}
+              onClick={onRemove}
+            >
+              <GLYPH.CLOSE />
+            </AttachmentAction>
+          </AttachmentActions>
+        )}
+      </Attachment>
+    </Tooltip>
   );
 }
 
@@ -102,16 +182,21 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   files,
   uploading = false,
   action,
+  onRemove,
 }: {
   files: readonly FileChip[];
   uploading?: boolean;
   action?: ViewerAction | undefined;
+  onRemove?: ((index: number) => void) | undefined;
 }): ReactNode {
   const [viewing, setViewing] = useState<number | undefined>(undefined);
   const [commentsAsked, setCommentsAsked] = useState(false);
   const openable = files.filter((file) => chipBase64(file) !== "");
 
+  const openInThread = useOpenInThread();
+
   const open = (file: FileChip, withComments: boolean) => {
+    if (openInThread(file.mediaId ?? file.url, withComments)) return;
     setCommentsAsked(withComments);
     setViewing(openable.indexOf(file));
   };
@@ -119,8 +204,9 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   const comments = useMediaCommentCounts(files.map((file) => file.mediaId));
 
   useOpenOnPictureAsk(mediaIdsOf(openable), (mediaId) => {
-    setCommentsAsked(true);
-    setViewing(openable.findIndex((file) => file.mediaId === mediaId));
+    const file = openable.find((each) => each.mediaId === mediaId);
+
+    if (file !== undefined) open(file, true);
   });
 
   const viewer =
@@ -152,6 +238,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
           file={file}
           onOpen={() => open(file, false)}
           onOpenComments={() => open(file, true)}
+          onRemove={onRemove === undefined ? undefined : () => onRemove(index)}
           uploading={uploading}
           comments={comments[index]}
         />

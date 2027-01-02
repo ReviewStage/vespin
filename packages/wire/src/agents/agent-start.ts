@@ -30,7 +30,7 @@ export type AgentStartFrom = typeof agentStartFromSchema.Type;
 export const startBranchSchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_BRANCH_CHARS),
-  EffectSchema.isPattern(/^[^\s~^:?*[\\]+$/u),
+  EffectSchema.isPattern(/^[^\s~^:?*\[\\]+$/u),
 );
 
 export const agentStartRequestFields = {

@@ -55,6 +55,7 @@ function InlineEditField({
   maxLength,
   look,
   placeholder,
+  clearable,
   endsOnBlur,
   holding,
   within,
@@ -66,6 +67,7 @@ function InlineEditField({
   maxLength: number | undefined;
   look: InlineEditLook;
   placeholder: string | undefined;
+  clearable: boolean;
   endsOnBlur: boolean;
   holding: boolean;
   within: readonly RefObject<HTMLElement | null>[];
@@ -85,7 +87,8 @@ function InlineEditField({
     if (ended.current) return;
     ended.current = true;
     const typed = field.current?.value.trim() ?? "";
-    onEnd({ value: keep && typed !== "" && typed !== value ? typed : undefined, byKey });
+    const kept = keep && typed !== value && (clearable || typed !== "");
+    onEnd({ value: kept ? typed : undefined, byKey });
   };
 
   const leaving = (next: EventTarget | null) => {
@@ -151,6 +154,7 @@ export function InlineEdit({
   maxLength,
   look = INLINE_EDIT_LOOK.FIELD,
   placeholder,
+  clearable = false,
   endsOnBlur = true,
   holding = false,
   within = NOTHING_WITHIN,
@@ -164,6 +168,7 @@ export function InlineEdit({
   maxLength?: number | undefined;
   look?: InlineEditLook | undefined;
   placeholder?: string | undefined;
+  clearable?: boolean | undefined;
   endsOnBlur?: boolean | undefined;
   holding?: boolean | undefined;
   within?: readonly RefObject<HTMLElement | null>[] | undefined;
@@ -180,6 +185,7 @@ export function InlineEdit({
       maxLength={maxLength}
       look={look}
       placeholder={placeholder}
+      clearable={clearable}
       endsOnBlur={endsOnBlur}
       holding={holding}
       within={within}

@@ -4,7 +4,9 @@ import {
   type PersistenceAdapter,
   toTransportedLoadSubsetOptions,
 } from "@tanstack/db-sqlite-persistence-core";
-import { Option, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import type { AccountStore } from "./account-store.js";
+import type { HeldSwept } from "./held-read-sweep.js";
 import {
   GENERATIONS_VERSION,
   type KeptSqliteStore,
@@ -41,6 +43,16 @@ export const KEPT_WORDS_CALL = {
   CLOSE: "wordsClose",
 } as const;
 
+export const ACCOUNT_CALL = {
+  OPEN: "accountOpen",
+  ALL: "accountAll",
+  QUEUE_ROWS: "accountQueueRows",
+  BATCH: "accountBatch",
+  HELD_READS_SWEPT: "accountHeldReadsSwept",
+  STORE: "accountStore",
+  CLOSE: "accountClose",
+} as const;
+
 type KeptStoreCall = (typeof KEPT_STORE_CALL)[keyof typeof KEPT_STORE_CALL];
 
 export type AdapterCall = Exclude<
@@ -59,7 +71,9 @@ export type KeptStoreArgument = Parameters<AdapterMethods[AdapterCall]>[number];
 export type KeptStoreValue =
   | Awaited<ReturnType<AdapterMethods[AdapterCall]>>
   | readonly SqliteRow[]
+  | readonly (readonly SqliteRow[])[]
   | KeptStoreSize
+  | HeldSwept
   | undefined;
 
 const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
@@ -71,7 +85,13 @@ const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
     call !== KEPT_STORE_CALL.CLOSE,
 );
 
-const wordsParamsSchema = Schema.Array(Schema.Union([Schema.Null, Schema.Number, Schema.String]));
+const storedKindSchema = Schema.Struct({
+  name: Schema.String,
+  version: Schema.Number,
+  readsFrom: Schema.optionalKey(Schema.Number),
+});
+
+const sqliteParamsSchema = Schema.Array(Schema.Union([Schema.Null, Schema.Number, Schema.String]));
 
 const KEY_SET_STATUS = {
   UNKNOWN: "unknown",
@@ -79,7 +99,55 @@ const KEY_SET_STATUS = {
   INCOMPATIBLE: "incompatible",
 } as const;
 
+const otherSchema = Schema.UndefinedOr(Schema.String);
+
+const heldSweptSchema: Schema.Codec<HeldSwept> = Schema.Struct({
+  milliseconds: Schema.Number,
+  characters: Schema.Number,
+  evicted: Schema.Number,
+});
+
+const statementSchema = Schema.Struct({
+  sql: Schema.String,
+  params: Schema.optionalKey(sqliteParamsSchema),
+});
+
 export const keptStoreRequestSchema = Schema.Union([
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.OPEN),
+    args: Schema.Tuple([Schema.String, Schema.Number]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.ALL),
+    args: Schema.Tuple([Schema.String, sqliteParamsSchema, otherSchema]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.QUEUE_ROWS),
+    args: Schema.Tuple([Schema.String]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.BATCH),
+    args: Schema.Tuple([Schema.Array(statementSchema), otherSchema]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.HELD_READS_SWEPT),
+    args: Schema.Tuple([Schema.Number]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.STORE),
+    args: Schema.Tuple([]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.CLOSE),
+    args: Schema.Tuple([]),
+  }),
   Schema.Struct({
     id: Schema.Number,
     call: Schema.Literals([KEPT_WORDS_CALL.OPEN, KEPT_WORDS_CALL.EXEC]),
@@ -88,7 +156,7 @@ export const keptStoreRequestSchema = Schema.Union([
   Schema.Struct({
     id: Schema.Number,
     call: Schema.Literals([KEPT_WORDS_CALL.ALL, KEPT_WORDS_CALL.RUN]),
-    args: Schema.Tuple([Schema.String, wordsParamsSchema]),
+    args: Schema.Tuple([Schema.String, sqliteParamsSchema]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -103,7 +171,7 @@ export const keptStoreRequestSchema = Schema.Union([
   Schema.Struct({
     id: Schema.Number,
     call: Schema.Literal(KEPT_STORE_CALL.OPENED),
-    args: Schema.Tuple([Schema.String]),
+    args: Schema.Tuple([storedKindSchema]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -151,15 +219,9 @@ interface Pending {
 
 const decodeAnswer = Schema.decodeUnknownOption(keptStoreAnswerSchema);
 
-const keptRowsAnswerSchema = Schema.mutable(
-  Schema.Array(
-    Schema.Struct({
-      key: Schema.Union([Schema.String, Schema.Number]),
-      value: Schema.Record(Schema.String, Schema.Unknown),
-      metadata: Schema.optionalKey(Schema.Unknown),
-    }),
-  ),
-);
+type KeptRows = Awaited<ReturnType<AdapterMethods[typeof KEPT_STORE_CALL.LOAD_SUBSET]>>;
+
+const keptRowsAnswerSchema = Schema.declare((value): value is KeptRows => Arr.isArray(value));
 
 const collectionMetadataSchema = Schema.mutable(
   Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })),
@@ -198,7 +260,7 @@ const ADAPTER_ANSWER = {
   readonly [Call in AdapterCall]: Schema.Schema<Awaited<ReturnType<AdapterMethods[Call]>>>;
 };
 
-const wordsRowsSchema = Schema.Array(
+const sqliteRowsSchema = Schema.Array(
   Schema.Record(Schema.String, Schema.Union([Schema.Null, Schema.Number, Schema.String])),
 );
 
@@ -218,11 +280,13 @@ function failureOf({ name, message, code, stack }: KeptStoreFailure): Error {
   );
 }
 
-export function portedKeptStore(
-  spawn: SpawnKeptStoreProcess,
-  file: string,
-  budgetBytes: number,
-): Promise<KeptSqliteStore> {
+interface KeptStorePort {
+  readonly sent: <Value>(request: KeptStoreRequest, schema: Schema.Schema<Value>) => Promise<Value>;
+  readonly nextId: () => number;
+  readonly kill: () => void;
+}
+
+function keptStorePort(spawn: SpawnKeptStoreProcess): KeptStorePort {
   const pending = new Map<number, Pending>();
   let gone: Error | undefined;
   let lastId = 0;
@@ -268,6 +332,10 @@ export function portedKeptStore(
     return lastId;
   };
 
+  return { sent, nextId, kill: () => child.kill() };
+}
+
+function storeAsked({ sent, nextId }: KeptStorePort): Omit<KeptSqliteStore, "close"> {
   const adapterAt = (version: number): PersistenceAdapter => {
     const asked = <Call extends AdapterCall>(call: Call, args: Parameters<AdapterMethods[Call]>) =>
       sent<(typeof ADAPTER_ANSWER)[Call]["Type"]>(
@@ -305,6 +373,27 @@ export function portedKeptStore(
     };
   };
 
+  return {
+    adapterAt,
+    generations: {
+      ...adapterAt(GENERATIONS_VERSION),
+      settleCacheClaims: () =>
+        sent({ id: nextId(), call: KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS, args: [] }, Schema.Void),
+    },
+    sized: () => sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }, sizeSchema),
+    opened: (stored) =>
+      sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [stored] }, Schema.Void),
+  };
+}
+
+export function portedKeptStore(
+  spawn: SpawnKeptStoreProcess,
+  file: string,
+  budgetBytes: number,
+): Promise<KeptSqliteStore> {
+  const port = keptStorePort(spawn);
+  const { sent, nextId, kill } = port;
+
   const wordsSaid = async (
     call: (typeof KEPT_WORDS_CALL)[keyof typeof KEPT_WORDS_CALL],
     args: KeptStoreRequest["args"],
@@ -322,32 +411,20 @@ export function portedKeptStore(
       all: (sql, params) =>
         sent(
           { id: nextId(), call: KEPT_WORDS_CALL.ALL, args: [sql, [...params]] },
-          wordsRowsSchema,
+          sqliteRowsSchema,
         ),
       close: () => wordsSaid(KEPT_WORDS_CALL.CLOSE, []),
     };
   };
 
-  const sized = (): Promise<KeptStoreSize> =>
-    sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }, sizeSchema);
-
   const store: KeptSqliteStore = {
-    adapterAt,
-    generations: {
-      ...adapterAt(GENERATIONS_VERSION),
-      settleCacheClaims: () =>
-        sent({ id: nextId(), call: KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS, args: [] }, Schema.Void),
-    },
-    sized,
+    ...storeAsked(port),
     words,
-    opened: async (name) => {
-      await sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] }, Schema.Void);
-    },
     close: async () => {
       await sent({ id: nextId(), call: KEPT_STORE_CALL.CLOSE, args: [] }, Schema.Void).catch(
         () => undefined,
       );
-      child.kill();
+      kill();
     },
   };
 
@@ -357,8 +434,57 @@ export function portedKeptStore(
   ).then(
     () => store,
     (cause: unknown) => {
-      child.kill();
+      kill();
       throw cause;
     },
   );
+}
+
+export async function portedAccountStore(
+  spawn: SpawnKeptStoreProcess,
+  file: string,
+  budgetBytes: number,
+): Promise<AccountStore> {
+  const port = keptStorePort(spawn);
+  const { sent, nextId, kill } = port;
+
+  try {
+    await sent({ id: nextId(), call: ACCOUNT_CALL.OPEN, args: [file, budgetBytes] }, Schema.Void);
+  } catch (cause) {
+    kill();
+    throw cause;
+  }
+
+  return {
+    sql: {
+      all: (sql, params = [], other) =>
+        sent(
+          { id: nextId(), call: ACCOUNT_CALL.ALL, args: [sql, params, other] },
+          sqliteRowsSchema,
+        ),
+      queueRows: (other) =>
+        sent(
+          { id: nextId(), call: ACCOUNT_CALL.QUEUE_ROWS, args: [other] },
+          Schema.Array(sqliteRowsSchema),
+        ),
+      batch: (statements, other) =>
+        sent({ id: nextId(), call: ACCOUNT_CALL.BATCH, args: [statements, other] }, Schema.Void),
+      heldReadsSwept: (within) =>
+        sent(
+          { id: nextId(), call: ACCOUNT_CALL.HELD_READS_SWEPT, args: [within] },
+          heldSweptSchema,
+        ),
+    },
+    store: async () => {
+      await sent({ id: nextId(), call: ACCOUNT_CALL.STORE, args: [] }, Schema.Void);
+
+      return { ...storeAsked(port), close: () => Promise.resolve() };
+    },
+    close: async () => {
+      await sent({ id: nextId(), call: ACCOUNT_CALL.CLOSE, args: [] }, Schema.Void).catch(
+        () => undefined,
+      );
+      kill();
+    },
+  };
 }

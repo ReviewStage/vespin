@@ -22,6 +22,7 @@ import {
   overNoGitHub,
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { GitHubApp } from "./github-app.js";
 
 const { APP_ID } = GITHUB_FIXTURE;
@@ -349,6 +350,33 @@ it.layer(getTestDB())("a repository on a member's own token", (it) => {
         assert.ok(read);
         assert.equal(read.headers.get("accept"), "application/vnd.github.v3+json");
         assert.equal(read.headers.get("x-github-api-version"), "2022-11-28");
+      }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
+  );
+
+  it.effect(
+    "a rate limit GitHub answers is counted once, and the token it was met on is not sent",
+    () =>
+      Effect.gen(function* () {
+        const fake = githubReaching([], GITHUB_APP_WITH_TOKENS, {}, (sent) =>
+          sent.headers.get("authorization") === `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`
+            ? Response.json({ message: "API rate limit exceeded" }, { status: 429 })
+            : undefined,
+        );
+
+        const member = yield* openTokenMember();
+        const workspace = yield* openWorkspace(member);
+
+        const seen = yield* sentTelemetry(
+          Effect.gen(function* () {
+            const app = yield* GitHubApp;
+            yield* Effect.exit(app.repositoryReach(workspace, "octo-member/side", member));
+          }).pipe(Effect.provide(fake.layer)),
+        );
+
+        assert.deepEqual(seen.metrics("app.rate_limit.rejected"), [
+          { value: 1, attributes: { scope: "github" } },
+        ]);
+        assert.ok(!seen.text.includes(GITHUB_FIXTURE_MEMBER.TOKEN));
       }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
   );
 

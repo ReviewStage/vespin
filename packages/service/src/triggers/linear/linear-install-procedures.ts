@@ -2,9 +2,9 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { openIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import { hostedOperations } from "@repo/features/contract";
-import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import type { WorkspaceLinear } from "@repo/wire/workspace-linear";
 import { Effect } from "effect";
 import { workspaceAs } from "../../accounts/workspace-access.js";
 import {

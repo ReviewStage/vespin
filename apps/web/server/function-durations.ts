@@ -5,14 +5,10 @@ import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { SANDBOX_TUNNEL } from "@repo/features/sandbox-tunnel-wire";
 import { BASE_SNAPSHOT_BUILD } from "@repo/service/agents/base-snapshot-build-bounds";
 import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bounds";
+import { MANAGER_PHOTO_FUNCTION } from "@repo/service/agents/manager-photo-function";
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
 import { WORKSPACE_MCP_FUNCTION, WORKSPACE_MCP_PATH } from "@repo/service/agents/workspace-mcp/app";
 import { AUTOMATION_RUNS } from "@repo/service/automations/automation-run-bounds";
-import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "@repo/service/billing/usage-queue-bounds";
-import {
-  PULL_REQUEST_CHAPTERS_FUNCTION,
-  PULL_REQUEST_CHAPTERS_ROUTE_PATHS,
-} from "@repo/service/chapters/chapters-function";
 import { DUE_CHECK } from "@repo/service/due-checks/due-check-bounds";
 import { GITHUB_DELIVERY_READ } from "@repo/service/github/github-delivery-read-bounds";
 import {
@@ -27,7 +23,7 @@ import { PAGE_LINK_ROUTE } from "@repo/service/pages/page-links";
 import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
 import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
 import { SLACK_INBOUND } from "@repo/service/slack/slack-inbound-bounds";
-import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
+import { VOICE_CALL_FUNCTION } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 
 const API_PREFIX = "/api/";
@@ -45,8 +41,9 @@ const FUNCTION_GROUP = {
   MAINTENANCE_RECONCILE: "maintenance-reconcile",
   PAGE_SANDBOX: "page-sandbox",
   PREVIEW_PROXY: "preview-proxy",
-  PULL_REQUEST_CHAPTERS: "pull-request-chapters",
   MANAGER_FACE_PICTURE: "manager-face-picture",
+  MANAGER_PHOTO: "manager-photo",
+  VOICE_CALL: "voice-call",
 } as const;
 
 type FunctionGroup = (typeof FUNCTION_GROUP)[keyof typeof FUNCTION_GROUP];
@@ -77,11 +74,6 @@ const GROUPS: readonly GroupDefinition[] = [
     routes: [routeKeyOf(MAINTENANCE_RECONCILE_PATH)],
   },
   {
-    file: FUNCTION_GROUP.PULL_REQUEST_CHAPTERS,
-    maxDuration: PULL_REQUEST_CHAPTERS_FUNCTION.MAX_DURATION_SECONDS,
-    routes: PULL_REQUEST_CHAPTERS_ROUTE_PATHS.map(routeKeyOf),
-  },
-  {
     file: FUNCTION_GROUP.WORKSPACE_MCP,
     maxDuration: WORKSPACE_MCP_FUNCTION.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(WORKSPACE_MCP_PATH)],
@@ -97,6 +89,16 @@ const GROUPS: readonly GroupDefinition[] = [
   {
     file: FUNCTION_GROUP.MANAGER_FACE_PICTURE,
     routes: [routeKeyOf(MANAGER_FACE_PICTURE_PATH)],
+  },
+  {
+    file: FUNCTION_GROUP.MANAGER_PHOTO,
+    maxDuration: MANAGER_PHOTO_FUNCTION.MAX_DURATION_SECONDS,
+    routes: [MANAGER_PHOTO_FUNCTION.UPLOAD_PATH, MANAGER_PHOTO_FUNCTION.PHOTO_PATH].map(routeKeyOf),
+  },
+  {
+    file: FUNCTION_GROUP.VOICE_CALL,
+    maxDuration: VOICE_CALL_FUNCTION.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(VOICE_CALL_FUNCTION.ROUTE_PATH)],
   },
 ];
 
@@ -156,27 +158,6 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(BASE_SNAPSHOT_BUILD.PATH)],
     dispatches: false,
     queueTopic: BASE_SNAPSHOT_BUILD.TOPIC,
-  },
-  {
-    file: routeKeyOf(VOICE_CALL_LEASE.PATH),
-    maxDuration: VOICE_CALL_LEASE.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(VOICE_CALL_LEASE.PATH)],
-    dispatches: false,
-    queueTopic: VOICE_CALL_LEASE.TOPIC,
-  },
-  {
-    file: routeKeyOf(SANDBOX_USAGE_CHECK.PATH),
-    maxDuration: SANDBOX_USAGE_CHECK.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(SANDBOX_USAGE_CHECK.PATH)],
-    dispatches: false,
-    queueTopic: SANDBOX_USAGE_CHECK.TOPIC,
-  },
-  {
-    file: routeKeyOf(USAGE_SEND.PATH),
-    maxDuration: USAGE_SEND.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(USAGE_SEND.PATH)],
-    dispatches: false,
-    queueTopic: USAGE_SEND.TOPIC,
   },
 ];
 

@@ -16,6 +16,8 @@ import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import {
   getTestDB,
   openAgentConversation,
+  openAgentOnOwnTask,
+  openManagerAgent,
   openWorkspace,
   WORKSPACE_ROLE,
   workspaceDb,
@@ -24,6 +26,8 @@ import { endTurn } from "../turn-state.js";
 import { workspaceTokenTotals } from "../workspace-token-usage.js";
 
 const NOVEMBER = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
+
+const EVERYONE = { member: null, managerId: null, includeAgents: true };
 
 const OPUS = "anthropic/claude-opus-5.5";
 
@@ -109,7 +113,8 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
           yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
           NOVEMBER.from,
           NOVEMBER.to,
-          null,
+          EVERYONE,
+          "UTC",
         );
 
         const byMember = new Map<string, Map<string | null, readonly number[]>>();
@@ -163,7 +168,8 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
             NOVEMBER.from,
             NOVEMBER.to,
-            grace,
+            { ...EVERYONE, member: grace },
+            "UTC",
           )).map((row) => [row.userId, row.inputTokens]),
           [[grace, 7]],
         );
@@ -221,7 +227,8 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
           yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
           NOVEMBER.from,
           NOVEMBER.to,
-          null,
+          EVERYONE,
+          "UTC",
         );
 
         expect(
@@ -238,7 +245,8 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
             NOVEMBER.from,
             NOVEMBER.to,
-            outsider,
+            { ...EVERYONE, member: outsider },
+            "UTC",
           ),
         ).toEqual([]);
       }),
@@ -287,7 +295,6 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
               failureDetail: null,
               usage: counts(1_000, 100),
               responseIds: [],
-              files: null,
             },
           ),
         );
@@ -308,12 +315,101 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
         NOVEMBER.from,
         NOVEMBER.to,
-        null,
+        EVERYONE,
+        "UTC",
       );
 
       expect(totals.map((row) => [row.payer, row.turns])).toEqual([
         [AGENT_PAYER.CLAUDE_SUBSCRIPTION, 2],
       ]);
     }),
+  );
+
+  it.effect(
+    "names the manager each agent's tokens count under, and narrows to one manager with or without the agents it started",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const [ada, outsider] = [yield* openAccount, yield* openAccount];
+        const [acme, elsewhere] = [yield* openWorkspace(ada), yield* openWorkspace(outsider)];
+        const manager = yield* openManagerAgent(ada, acme);
+        const second = yield* openManagerAgent(ada, acme);
+        const worker = yield* openAgentOnOwnTask(ada, acme);
+        const helper = yield* openAgentOnOwnTask(ada, acme);
+        const alone = yield* openAgentOnOwnTask(ada, acme);
+
+        const startedBy = [
+          [second.id, manager.id],
+          [worker, manager.id],
+          [helper, worker],
+        ] as const;
+
+        for (const [agentId, startedByAgentId] of startedBy) {
+          yield* db.update(agentTable).set({ startedByAgentId }).where(eq(agentTable.id, agentId));
+        }
+
+        const amounts = [
+          [manager.id, 1],
+          [worker, 20],
+          [second.id, 300],
+          [helper, 4_000],
+          [alone, 50_000],
+        ] as const;
+
+        for (const [agentId, amount] of amounts) {
+          const [agent] = yield* db
+            .select({ conversationId: agentTable.conversationId })
+            .from(agentTable)
+            .where(eq(agentTable.id, agentId));
+
+          assert.ok(agent);
+          yield* settledTurn(
+            ada,
+            agent.conversationId,
+            OPUS,
+            counts(amount, 0),
+            "2026-11-10T00:00:00Z",
+          );
+        }
+
+        const read = (
+          userId: string,
+          workspaceId: string,
+          managerId: string | null,
+          includeAgents = true,
+        ) =>
+          Effect.gen(function* () {
+            const totals = yield* workspaceTokenTotals(
+              yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.OWNER),
+              NOVEMBER.from,
+              NOVEMBER.to,
+              { member: null, managerId, includeAgents },
+              "UTC",
+            );
+
+            return new Map(totals.map((row) => [row.inputTokens, row.managerId]));
+          });
+
+        expect(yield* read(ada, acme, null)).toEqual(
+          new Map([
+            [1, manager.id],
+            [20, manager.id],
+            [300, second.id],
+            [4_000, null],
+            [50_000, null],
+          ]),
+        );
+        expect(yield* read(ada, acme, manager.id)).toEqual(
+          new Map([
+            [1, manager.id],
+            [20, manager.id],
+          ]),
+        );
+        expect(yield* read(ada, acme, manager.id, false)).toEqual(new Map([[1, manager.id]]));
+
+        for (const includeAgents of [true, false]) {
+          expect(yield* read(outsider, elsewhere, manager.id, includeAgents)).toEqual(new Map());
+        }
+      }),
   );
 });

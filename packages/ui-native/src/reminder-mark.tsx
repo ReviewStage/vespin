@@ -1,13 +1,9 @@
-import { HStack, Image, Button as SwiftUIButton } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
+import { HStack, Image } from "@expo/ui/swift-ui";
 import {
-  accessibilityElement,
   accessibilityHidden,
   accessibilityLabel,
-  buttonStyle,
   fixedSize,
   foregroundStyle,
-  frame,
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
@@ -47,7 +43,7 @@ export function messageMarkDue(reminded: MessageReminded | undefined): boolean {
   return reminded?.look === MESSAGE_MARK_LOOK.DUE;
 }
 
-export const REMINDER_MARK_TONE = {
+const REMINDER_MARK_TONE = {
   MUTED: "muted",
   ATTENTION: "attention",
 } as const;
@@ -127,97 +123,22 @@ function lookTone(look: MessageMarkLook): ReminderMarkTone {
   return look === MESSAGE_MARK_LOOK.DUE ? REMINDER_MARK_TONE.ATTENTION : REMINDER_MARK_TONE.MUTED;
 }
 
-function RemoveReminder({
-  onRemove,
-  label,
-}: {
-  readonly onRemove: () => void;
-  readonly label: string;
-}) {
-  const colors = useColors();
-
-  return (
-    <SwiftUIButton onPress={onRemove} modifiers={[buttonStyle("plain"), accessibilityLabel(label)]}>
-      <Image
-        {...glyphImage(GLYPH.CLOSE)}
-        size={MARK_SIZE.INLINE_GLYPH}
-        color={colors.TEXT_MUTED}
-        modifiers={[
-          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      />
-    </SwiftUIButton>
-  );
-}
-
-export function ReminderMark({
-  at,
-  tone,
-  look = MESSAGE_MARK_LOOK.REMINDER,
-  onRemove,
-}: {
-  readonly at?: number | undefined;
-  readonly onRemove?: (() => void) | undefined;
-  readonly tone?: ReminderMarkTone | undefined;
-  readonly look?: MessageMarkLook | undefined;
-}) {
-  const colors = useColors();
-  const moment = Date.now();
-  const toned = tone ?? lookTone(look);
-  const ink = markInk(colors, toned);
-  const clock = useScaledSize(MARK_SIZE.INLINE_GLYPH);
-  const time = markTime(at, look);
-
-  const mark = (
-    <HStack
-      spacing={GLYPH_GAP.COMPACT}
-      modifiers={[accessibilityElement("ignore"), accessibilityLabel(markHeard(at, moment, look))]}
-    >
-      <Image {...glyphImage(GLYPH.TIME)} size={clock} color={ink} />
-      <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
-        <Text
-          modifiers={[
-            font({
-              textStyle: TYPE_ROLE.TIME,
-              weight: toned === REMINDER_MARK_TONE.ATTENTION ? "semibold" : "regular",
-            }),
-            foregroundStyle(ink),
-          ]}
-        >
-          {MARK_SAYS[look].words}
-        </Text>
-        {time === undefined ? null : `${MARK_SAYS[look].joiner}${dueText(time, moment)}`}
-      </Text>
-    </HStack>
-  );
-
-  if (onRemove === undefined) return mark;
-
-  return (
-    <HStack spacing={0}>
-      {mark}
-      <HStack modifiers={[frame({ height: MARK_SIZE.GLYPH })]}>
-        <RemoveReminder onRemove={onRemove} label={MARK_SAYS[look].remove} />
-      </HStack>
-    </HStack>
-  );
-}
-
 export function NativeReminderMark({
   at,
   look = MESSAGE_MARK_LOOK.REMINDER,
+  tone = lookTone(look),
   onRemove,
 }: {
   readonly at?: number | undefined;
   readonly look?: MessageMarkLook | undefined;
+  readonly tone?: ReminderMarkTone | undefined;
   readonly onRemove?: (() => void) | undefined;
 }) {
   const colors = useColors();
   const size = useScaledSize(ROLE_SIZE.TIME);
   const moment = Date.now();
   const words = markWords(at, moment, look);
-  const ink = markInk(colors, lookTone(look));
+  const ink = markInk(colors, tone);
 
   return (
     <View style={styles.mark}>

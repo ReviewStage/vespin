@@ -1,16 +1,22 @@
 import type { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INSTALLED_SKILLS_READ } from "@repo/features/installed-skill-live";
-import type {
-  installedSkillInstallAnswerSchema,
-  installedSkillWrittenAnswerSchema,
-} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillContentView,
+  type InstalledSkillInstallParams,
 } from "@repo/features/installed-skill-view";
-import type { LIVE_READ } from "@repo/features/live-wire";
-import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
+import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  type SkillListFields,
+  skillDrawsAtOnce,
+  skillListFields,
+} from "@repo/features/pending-skills-model";
 import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import type {
+  InstalledSkillCreateRequest,
+  installedSkillInstallAnswerSchema,
+  installedSkillWrittenAnswerSchema,
+} from "@repo/wire/installed-skills";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { gateOf } from "./account-gate.js";
@@ -24,9 +30,11 @@ import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
   heldInstalledSkills,
+  pendingSkillRow,
   SKILL_MADE,
   skillRemoved,
   skillRowOf,
+  skillsAsked,
   skillUpdated,
   skillWorkspace,
 } from "./installed-skills-follow.js";
@@ -40,7 +48,9 @@ type InstalledSkillsClient = Pick<
 >;
 
 export interface InstalledSkillsDependencies {
-  kernel: Pick<HostKernel, "emit"> & { runMode: Pick<RunMode, "sendsNetwork"> };
+  kernel: Pick<HostKernel, "emit" | "now" | "createId"> & {
+    runMode: Pick<RunMode, "sendsNetwork">;
+  };
   account: Pick<AccountComposer, "capabilitiesActive">;
   accountId: () => string | undefined;
   client: InstalledSkillsClient;
@@ -119,6 +129,7 @@ export function composeInstalledSkills(
     });
 
     const contents = yield* heldFetch<typeof LIVE_READ.INSTALLED_SKILL_CONTENT, SkillContentKey>({
+      slice: LIVE_READ.INSTALLED_SKILL_CONTENT,
       kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: ({ workspaceId, skillId }) => [workspaceId, skillId],
@@ -147,27 +158,12 @@ function composed(
   skills: HeldSlice<string>,
   contents: HeldFetch<SkillContentKey, InstalledSkillContentView>,
 ): InstalledSkillsComposer {
-  const { client, pool } = dependencies;
+  const { kernel, client, pool } = dependencies;
 
   const asked = <Answer>(
     call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
   ): Effect.Effect<Answer | typeof UNANSWERED> =>
     gate() ? Effect.provideService(call, HttpClient.HttpClient, http) : Effect.succeed(UNANSWERED);
-
-  const drawnMade = <View extends Unmade>(write: Effect.Effect<View | InstalledSkillsMade>) =>
-    Effect.gen(function* () {
-      const view = yield* write;
-
-      if (madeSkills(view)) {
-        yield* Effect.forEach(
-          view.skills,
-          (skill) => pool.write(SKILL_MADE, { row: skillRowOf(skill), txid: view.txid }),
-          { concurrency: "unbounded", discard: true },
-        );
-      }
-
-      return view;
-    });
 
   const drawnWritten = <View extends Unmade>(write: Effect.Effect<View | InstalledSkillWritten>) =>
     Effect.gen(function* () {
@@ -180,6 +176,31 @@ function composed(
       return view;
     });
 
+  const pendingSkill = (
+    { workspaceId, scope }: Pick<InstalledSkillInstallParams, "workspaceId" | "scope">,
+    fields: SkillListFields,
+  ) =>
+    pendingSkillRow({
+      id: kernel.createId(),
+      workspaceId,
+      scope,
+      ...fields,
+      readerId: dependencies.accountId() ?? null,
+      now: kernel.now(),
+    });
+
+  const created = skillsAsked(
+    pool,
+    (request: InstalledSkillCreateRequest) => asked(client.create(request)),
+    (view) => (wroteSkill(view) ? { skills: [view.skill], txid: view.txid } : undefined),
+  );
+
+  const installed = skillsAsked(
+    pool,
+    (request: InstalledSkillInstallParams) => asked(client.install(request)),
+    (view) => (madeSkills(view) ? view : undefined),
+  );
+
   const updated = skillUpdated(({ skillId, form }) => asked(client.update(skillId, form)));
 
   const savedAtOnce = (skillId: string) => skillWorkspace(pool, skillId) !== undefined;
@@ -188,7 +209,15 @@ function composed(
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
     INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
     INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
-    INSTALLED_SKILLS_CREATE: (made) => drawnWritten(asked(client.create(made))),
+    INSTALLED_SKILLS_CREATE: declaredWrite(pool, created, {
+      read: (request) =>
+        Effect.sync(() => ({
+          request,
+          drawn: skillDrawsAtOnce(request.form)
+            ? [pendingSkill(request, skillListFields(request.form))]
+            : [],
+        })),
+    }),
     INSTALLED_SKILLS_UPDATE: (update) =>
       Effect.tap(
         Effect.suspend(() =>
@@ -199,17 +228,27 @@ function composed(
         (view) =>
           "failure" in view ? Effect.void : contents.wake((key) => key.skillId === update.skillId),
       ),
-    INSTALLED_SKILLS_INSTALL: (install) => drawnMade(asked(client.install(install))),
+    INSTALLED_SKILLS_INSTALL: declaredWrite(pool, installed, {
+      read: (request) =>
+        Effect.sync(() => ({
+          request,
+          drawn: (request.skills ?? []).map((name) =>
+            pendingSkill(request, { name, description: "", userInvocable: true }),
+          ),
+        })),
+    }),
     INSTALLED_SKILLS_REMOVE: declaredWrite(
       pool,
       skillRemoved((removal) => asked(client.remove(removal.skillId))),
     ),
     INSTALLED_SKILLS_FOLLOW: {
       hold: ({ workspaceId }) => skills.hold(workspaceId),
+      live: ({ workspaceId }) => skills.live(workspaceId),
       retry: ({ workspaceId }) => skills.retry(workspaceId),
     },
     INSTALLED_SKILL_CONTENT_FOLLOW: {
       hold: (key) => contents.hold(new SkillContentKey(key)),
+      live: (key) => contents.live(new SkillContentKey(key)),
       retry: (key) => contents.retry(new SkillContentKey(key)),
     },
   };

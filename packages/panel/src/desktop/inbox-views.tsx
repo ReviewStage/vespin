@@ -1,7 +1,8 @@
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
-import { INBOX_VIEW, type InboxView } from "@repo/settings/inbox-view";
+import { INBOX_VIEW, type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -21,6 +22,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { Schema } from "effect";
 import { type ReactNode, useCallback, useState } from "react";
+import { useFeatureFlag } from "../feature-flags.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import {
   InboxFeed,
@@ -28,14 +30,13 @@ import {
   useManagerListing,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
-import { InboxFocus } from "../tasks/inbox-focus.js";
+import { type FocusStanding, InboxFocus } from "../tasks/inbox-focus.js";
 import { InboxMail } from "../tasks/inbox-mail.js";
 import { useLaterOverdue } from "../tasks/later-list.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { InboxReadMarks } from "../tasks/use-inbox-read-marks.js";
 import type { HeldTaskInboxControl } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectShownInboxViews, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 
 const EVERYONE_VIEWS: readonly InboxView[] = [INBOX_VIEW.FOCUS, INBOX_VIEW.FEED];
@@ -66,11 +67,12 @@ export const INBOX_VIEW_WORDS = {
   readonly INBOX: string;
 };
 
-const INBOX_VIEW_GLYPH = {
+export const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
   [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
   [INBOX_HEAD_VIEW.MAIL]: <MailIcon />,
-} as const satisfies Record<InboxView, React.ReactNode>;
+  [INBOX_HEAD_VIEW.LATER]: <GLYPH.TIME />,
+} as const satisfies Record<InboxHeadView, React.ReactNode>;
 
 export interface InboxViewChoice {
   readonly shown: readonly InboxView[];
@@ -88,15 +90,28 @@ interface InboxViewTurn {
 
 export function useInboxView(
   chosenId: string | undefined,
-  mailThread: string | undefined,
+  mail: Pick<InboxMailThread, "thread" | "itemId">,
+  phone = false,
 ): InboxViewChoice {
-  const shown = useAppStateSlice(selectShownInboxViews) ?? EVERYONE_VIEWS;
-  const [keptView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
+  const mailThread = mail.thread;
+  const mailAllowed = useFeatureFlag(FEATURE_FLAG.INBOX_VIEWS);
+  const [chosenView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
+  const keptView = phone ? INBOX_VIEW.FOCUS : chosenView;
+  const wantsMail = keptView === INBOX_VIEW.MAIL || mailThread !== undefined;
+  const shown = shownInboxViews(mailAllowed ?? wantsMail);
+
+  const restingView = shown.includes(keptView) ? keptView : INBOX_VIEW.FOCUS;
+  const [last, setLast] = useState<InboxView>(restingView);
 
   const mailOn = mailThread === undefined ? undefined : INBOX_HEAD_VIEW.MAIL;
 
+  const itemView =
+    last === INBOX_VIEW.MAIL && mail.itemId === chosenId
+      ? INBOX_HEAD_VIEW.MAIL
+      : INBOX_HEAD_VIEW.FEED;
+
   const [turned, setTurned] = useState<InboxHeadView | undefined>(
-    chosenId === undefined ? mailOn : INBOX_HEAD_VIEW.FEED,
+    chosenId === undefined ? mailOn : itemView,
   );
 
   const [mailChose, setMailChose] = useState(mailThread);
@@ -115,7 +130,7 @@ export function useInboxView(
   if (chosenId !== viewChose) {
     setViewChose(chosenId);
 
-    if (chosenId !== undefined) setTurned(INBOX_HEAD_VIEW.FEED);
+    if (chosenId !== undefined) setTurned(itemView);
   }
 
   if (mailThread !== mailChose) {
@@ -124,14 +139,13 @@ export function useInboxView(
     if (mailOn !== undefined) setTurned(mailOn);
   }
 
-  const restingView = shown.includes(keptView) ? keptView : INBOX_VIEW.FOCUS;
+  const mailGone = turned === INBOX_HEAD_VIEW.MAIL && !shown.includes(turned);
+  const asked = mailGone && mail.itemId !== undefined ? INBOX_HEAD_VIEW.FEED : turned;
 
   const view =
-    turned === INBOX_HEAD_VIEW.LATER || (turned !== undefined && shown.includes(turned))
-      ? turned
+    asked === INBOX_HEAD_VIEW.LATER || (asked !== undefined && shown.includes(asked))
+      ? asked
       : restingView;
-
-  const [last, setLast] = useState<InboxView>(restingView);
 
   if (view !== INBOX_HEAD_VIEW.LATER && view !== last) setLast(view);
 
@@ -201,15 +215,23 @@ function ViewMenu({
   );
 }
 
-function LaterButton({ on, onPress }: { on: boolean; onPress: () => void }): React.JSX.Element {
-  const overdue = useLaterOverdue();
+function LaterButton({
+  workspaceId,
+  on,
+  onPress,
+}: {
+  workspaceId: string | undefined;
+  on: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  const overdue = useLaterOverdue(workspaceId);
 
   return (
     <Button
       variant={on ? BUTTON_VARIANT.SUBTLE : BUTTON_VARIANT.QUIET}
       size={BUTTON_SIZE.COMPACT}
       pressed={on}
-      icon={<GLYPH.TIME />}
+      icon={INBOX_VIEW_GLYPH[INBOX_HEAD_VIEW.LATER]}
       trailing={overdue === 0 ? undefined : String(overdue)}
       onClick={onPress}
     >
@@ -221,11 +243,11 @@ function LaterButton({ on, onPress }: { on: boolean; onPress: () => void }): Rea
 export function InboxViews({
   choice,
   open,
-  later = false,
+  later,
 }: {
   choice: InboxViewChoice;
   open: boolean;
-  later?: boolean | undefined;
+  later?: { readonly workspaceId: string | undefined } | undefined;
 }): React.JSX.Element {
   const { shown, view, last, onView, onTurn } = choice;
   const laterOn = view === INBOX_HEAD_VIEW.LATER;
@@ -249,9 +271,13 @@ export function InboxViews({
           onChange={onView}
         />
       )}
-      {later ? (
-        <LaterButton on={laterOn} onPress={() => onTurn(laterOn ? last : INBOX_HEAD_VIEW.LATER)} />
-      ) : null}
+      {later === undefined ? null : (
+        <LaterButton
+          workspaceId={later.workspaceId}
+          on={laterOn}
+          onPress={() => onTurn(laterOn ? last : INBOX_HEAD_VIEW.LATER)}
+        />
+      )}
     </>
   );
 }
@@ -274,6 +300,7 @@ export interface InboxViewPanesProps {
   readonly shown: boolean;
   readonly keysAside: boolean;
   readonly head: ReactNode;
+  readonly phoneHead?: ((standing: FocusStanding) => ReactNode) | undefined;
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly onLeave: () => void;
   readonly toFeed: (() => void) | undefined;
@@ -294,6 +321,7 @@ export function InboxViewPanes({
   shown,
   keysAside,
   head,
+  phoneHead,
   onViewThread,
   onLeave,
   toFeed,
@@ -331,6 +359,7 @@ export function InboxViewPanes({
             managerId={managerId}
             shown={decksShown}
             onViewThread={onViewThread}
+            phoneHead={phoneHead}
             onLeave={onLeave}
             toFeed={toFeed}
           />

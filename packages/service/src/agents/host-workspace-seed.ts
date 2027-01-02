@@ -181,7 +181,7 @@ const failuresRecorded = (
 ) =>
   Effect.gen(function* () {
     if (failures.length === 0) return;
-    yield* recordHostWorkspaceSeedFailures(key, failures, yield* DateTime.nowAsDate);
+    yield* recordHostWorkspaceSeedFailures(key, failures, WORKSPACE_DRIVE.FAILED_LATELY);
     yield* Effect.logWarning(`a Mac's workspace seed misses ${failures.length} repositories`);
   });
 
@@ -580,7 +580,7 @@ export const HostSeedBuilds = Context.Reference<HostSeedBuildsService>(
   },
 );
 
-const pinnedImage = Effect.flatMap(
+export const pinnedImage = Effect.flatMap(
   Effect.serviceOption(HostSandbox),
   Option.match({ onNone: () => Effect.succeedNone, onSome: (host) => host.pinnedImage }),
 );
@@ -594,13 +594,7 @@ const seedBehind = (key: HostWorkspaceSeedKey, seed: Option.Option<HostWorkspace
       return true;
     }
 
-    const since = new Date(
-      (yield* Clock.currentTimeMillis) - Duration.toMillis(WORKSPACE_DRIVE.FAILED_LATELY),
-    );
-
-    const failed = new Set(
-      (yield* hostWorkspaceSeedFailures(key, since)).map((each) => each.repository),
-    );
+    const failed = new Set((yield* hostWorkspaceSeedFailures(key)).map((each) => each.repository));
 
     const connected = new Set(
       (yield* connectedOf(key.organizationId)).map((each) => workspaceFolderOf(each.fullName)),

@@ -1,5 +1,7 @@
 export * from "./accounts.js";
 
+export * from "./agent-boots.js";
+
 export * from "./attachment-bodies.js";
 
 export * from "./devices.js";
@@ -18,6 +20,8 @@ export * from "./pull-requests.js";
 
 export * from "./query-plans.js";
 
+export * from "./session-claims.js";
+
 export * from "./sql-client.js";
 
 export * from "./store-rows.js";
@@ -33,7 +37,5 @@ export * from "./test-postgres.js";
 export * from "./turns.js";
 
 export * from "./two-tenants.js";
-
-export * from "./usage-charges.js";
 
 export * from "./workspaces.js";

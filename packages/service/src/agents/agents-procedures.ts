@@ -14,6 +14,7 @@ import {
   type AgentLine,
   ARCHIVED_AGENTS,
   hasHomeRepository,
+  isOwnedAgent,
   listAgentLines,
   listWorkspaceAgentLines,
   managerInstructionsOf,
@@ -27,18 +28,19 @@ import {
   readManagerChatMessage,
   readManagerChatThread,
 } from "@repo/database/models/manager-chat-messages";
-import { readTaskWorkspace } from "@repo/database/models/task-store";
 import {
-  markThreadDone,
-  markThreadRead,
-  markThreadSeen,
-  markThreadUnread,
-} from "@repo/database/models/thread-reads";
+  markTargetDone,
+  markTargetRead,
+  markTargetSeen,
+  markTargetUnread,
+  type ReadStateTarget,
+} from "@repo/database/models/read-state";
+import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { organization } from "@repo/database/schemas/auth";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
 import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
@@ -104,7 +106,7 @@ import {
   rewoundAgentById,
   warmedAgent,
 } from "./agent-lifecycle.js";
-import { reachedAgentById } from "./agent-reach.js";
+import { reachedAgentById, shownAgentById } from "./agent-reach.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { resetAgentSandboxById } from "./agent-sandbox-reset.js";
 import {
@@ -244,7 +246,7 @@ const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   request: AgentReadRequest,
 ): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
@@ -252,26 +254,24 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
     const now = new Date(yield* Clock.currentTimeMillis);
     const look = request.readMark === READ_MARK.READ ? markAgentRead : markAgentSeen;
 
-    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(userId, agentId, now)));
+    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(db, agentId, now)));
   }
 
   if (request.unreadFrom === undefined) return undefined;
 
   const message = yield* hostedStoreOrUnavailable(
-    readManagerChatMessage(yield* memberDb(userId), agentId, request.unreadFrom),
+    readManagerChatMessage(db, agentId, request.unreadFrom),
   );
 
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const through = new Date(unreadThroughOf(message.value.createdAt.getTime()));
 
-  return yield* hostedStoreOrUnavailable(
-    withWriteReceipt(markAgentUnread(userId, agentId, through)),
-  );
+  return yield* hostedStoreOrUnavailable(withWriteReceipt(markAgentUnread(db, agentId, through)));
 });
 
-const managerThread = (agentId: string, threadId: string) => ({
+const managerThread = (agentId: string, threadId: string): ReadStateTarget => ({
+  kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
   agentId,
-  kind: THREAD_KIND.MANAGER_CHAT,
   threadId,
 });
 
@@ -295,21 +295,20 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   root: string,
   request: AgentReadRequest,
 ): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
+  const db = yield* memberDb(userId);
   const thread = managerThread(agentId, root);
 
   if (request.readMark !== READ_MARK.UNREAD) {
-    const opened = yield* hostedStoreOrUnavailable(
-      readManagerChatMessage(yield* memberDb(userId), agentId, root),
-    );
+    const opened = yield* hostedStoreOrUnavailable(readManagerChatMessage(db, agentId, root));
 
     if (Option.isNone(opened) || opened.value.threadRoot !== null) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }
 
     const now = new Date(yield* Clock.currentTimeMillis);
-    const look = request.readMark === READ_MARK.READ ? markThreadRead : markThreadSeen;
+    const look = request.readMark === READ_MARK.READ ? markTargetRead : markTargetSeen;
 
-    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(userId, thread, now)));
+    return (yield* hostedStoreOrUnavailable(withWriteReceipt(look(db, thread, now)))).txid;
   }
 
   const { unreadFrom } = request;
@@ -321,9 +320,8 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (message === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const through = new Date(unreadThroughOf(message.createdAt.getTime()));
 
-  return yield* hostedStoreOrUnavailable(
-    withWriteReceipt(markThreadUnread(userId, thread, through)),
-  );
+  return (yield* hostedStoreOrUnavailable(withWriteReceipt(markTargetUnread(db, thread, through))))
+    .txid;
 });
 
 const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -374,8 +372,8 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { doneThrough, txid } = yield* hostedStoreOrUnavailable(
     withWriteReceipt(
-      markThreadDone(
-        userId,
+      markTargetDone(
+        yield* memberDb(userId),
         managerThread(agentId, root),
         through === null ? null : new Date(through),
       ),
@@ -637,9 +635,15 @@ const pressButtonProcedure = handle(hostedOperations["agents.pressButton"], func
 });
 
 const readProcedure = handle(hostedOperations["agents.read"], function* ({ input, db }) {
-  const { userId, agent } = yield* reachedAgentById(db, input.id);
+  const { userId, agent } = yield* shownAgentById(db, input.id);
 
-  yield* afterResponse("an agent queue's hand-on at an open", queueAtTouch(routedSessions, agent));
+  if (isOwnedAgent(agent)) {
+    yield* afterResponse(
+      "an agent queue's hand-on at an open",
+      queueAtTouch(routedSessions, agent),
+    );
+  }
+
   const standing = yield* standingsOf([agent.conversationId], [agent]);
   const names = yield* hostedStoreOrUnavailable(readAccountNames(pageAccounts(agent)));
   const continuedBy = yield* continuedByOf(db, [agent.id]);
@@ -700,7 +704,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
     if ("readMark" in body) {
       const txid =
         body.thread === undefined
-          ? yield* movedChatMark(userId, agent.id, body)
+          ? yield* movedChatMark(db, agent.id, body)
           : yield* movedThreadMark(userId, agent.id, body.thread, body);
 
       const marked = yield* summaryOf(db, agent);
@@ -730,6 +734,32 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       yield* managerSlackAppPushed(userId, changed, agent.title, request);
 
       return yield* committedAgent(db, changed);
+    }
+
+    if ("personalName" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const { personalName } = body;
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { personalName })),
+      );
+    }
+
+    if ("background" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const { background } = body;
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { background })),
+      );
     }
 
     if ("instructions" in body) {

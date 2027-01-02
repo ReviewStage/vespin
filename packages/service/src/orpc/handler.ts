@@ -1,3 +1,4 @@
+import { getOpenAPIMeta } from "@orpc/openapi";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { OpenAPIMatcher } from "@orpc/openapi/standard";
 import { type AnyProcedure, ORPCError, type Router } from "@orpc/server";
@@ -11,13 +12,14 @@ import {
 } from "@repo/features/client-identity";
 import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/contract";
 import { HOST_WIRE } from "@repo/features/host-wire";
-import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/wire/media";
 import { isMutation } from "@repo/wire/operation";
 import { Clock, Context, Effect, Metric, Option } from "effect";
 import { answeredWithSessionCookies, SessionCookies } from "../auth/session-cookies.js";
-import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { recordServerEvent, SERVER_EVENT, utcDay } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
+import { EARLY_REFUSAL, type EarlyRefusal, refusedEarly } from "../http/early-refusal.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
@@ -46,9 +48,7 @@ const SAME_ORIGIN_ANSWER = {
 
 const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
-const HOSTED_API_FLOOR = 36;
-
-const UPGRADE_COUNTED_EVERY_MS = 24 * 60 * 60_000;
+export const HOSTED_API_FLOOR = 36;
 
 const KEEPS_REFUSED_WRITES_API_VERSION = 27;
 
@@ -135,6 +135,37 @@ const bodyCapInterceptor: StandardHandlerInterceptor<HostedContext> = ({
   return next();
 };
 
+const undecodedInterceptor: StandardHandlerInterceptor<HostedContext> = async ({
+  next,
+  ...options
+}) => {
+  const { context, decodeInput } = options;
+  let decoded = false;
+
+  try {
+    return await next({
+      ...options,
+      decodeInput: async () => {
+        const input = await decodeInput();
+        decoded = true;
+
+        return input;
+      },
+    });
+  } catch (failure) {
+    if (!decoded) {
+      const tooLarge = failure instanceof ORPCError && failure.code === ORPC_PAYLOAD_TOO_LARGE;
+      recordRefusal(
+        context["effect/context"],
+        tooLarge ? EARLY_REFUSAL.BODY_TOO_LARGE : EARLY_REFUSAL.UNDECODABLE_BODY,
+        options,
+      );
+    }
+
+    throw failure;
+  }
+};
+
 const MUTATIONS_ANSWERED = Metric.counter("app.mutation.answered", {
   description: "Mutations answered, by whether the request carried an idempotency key",
   incremental: true,
@@ -178,6 +209,15 @@ const mutationKeyInterceptor: StandardHandlerInterceptor<HostedContext> = async 
 interface MatchedProcedure {
   readonly path: readonly string[];
   readonly procedure: AnyProcedure;
+}
+
+function recordRefusal(
+  services: Context.Context<WebServices>,
+  refusal: EarlyRefusal,
+  found: Pick<MatchedProcedure, "procedure"> | undefined,
+): void {
+  const route = found && getOpenAPIMeta(found.procedure);
+  Effect.runSyncWith(services)(refusedEarly(refusal, route?.path));
 }
 
 function servedUnnamed(found: MatchedProcedure, request: Request): boolean {
@@ -235,7 +275,7 @@ function sameOriginOnly(response: Response): Response {
 }
 
 function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
-  const countedAt = new Map<PresentedClient["platform"], Map<string, number>>();
+  const countedOn = new Map<PresentedClient["platform"], Map<string, string>>();
 
   return (request: Request, client: PresentedClient): Effect.Effect<void> =>
     afterResponse(
@@ -245,12 +285,11 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
 
         if (Option.isNone(caller)) return;
         const userId = caller.value;
-        const now = yield* Clock.currentTimeMillis;
-        const accounts = countedAt.get(client.platform) ?? new Map<string, number>();
-        const last = accounts.get(userId);
+        const today = utcDay(yield* Clock.currentTimeMillis);
+        const accounts = countedOn.get(client.platform) ?? new Map<string, string>();
 
-        if (last !== undefined && now - last < UPGRADE_COUNTED_EVERY_MS) return;
-        countedAt.set(client.platform, accounts.set(userId, now));
+        if (accounts.get(userId) === today) return;
+        countedOn.set(client.platform, accounts.set(userId, today));
         yield* recordServerEvent(
           SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
           { userId },
@@ -259,6 +298,7 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
             api_version: client.apiVersion,
             minimum_api_version: HOSTED_API_FLOOR,
           },
+          client.platform,
         );
       }),
     );
@@ -270,7 +310,7 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
   const handler = new OpenAPIHandler<HostedContext>(router, {
     errorStatusMap: HOSTED_ERROR_STATUS,
     customErrorResponseBodyEncoder: encodeHostedError,
-    interceptors: [bodyCapInterceptor, mutationKeyInterceptor],
+    interceptors: [undecodedInterceptor, bodyCapInterceptor, mutationKeyInterceptor],
     plugins: [new ResponseHeadersHandlerPlugin()],
   });
 
@@ -282,14 +322,16 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
     return isHttpPath(pathname) ? matcher.match(method, pathname, undefined) : undefined;
   };
 
-  const servedUnderAnotherMethod = async (request: Request): Promise<boolean> => {
+  const matchedUnderAnotherMethod = async (request: Request) => {
     for (const method of PROCEDURE_METHODS) {
       if (method === request.method) continue;
 
-      if ((await matchedIn(request, method)) !== undefined) return true;
+      const found = await matchedIn(request, method);
+
+      if (found !== undefined) return found;
     }
 
-    return false;
+    return undefined;
   };
 
   const refusedUnnamed = async (request: Request): Promise<boolean> => {
@@ -320,15 +362,21 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
         ? await refusedUnnamed(request)
         : client.apiVersion < HOSTED_API_FLOOR && (await refusedBelowFloor(request))
     ) {
+      const found = await matchedIn(request);
+
       if (
         client !== undefined &&
         client.apiVersion < KEEPS_REFUSED_WRITES_API_VERSION &&
         (await queuedWrite(request))
       ) {
+        recordRefusal(services, EARLY_REFUSAL.QUEUED_WRITE, found);
+
         return sameOriginOnly(
           new Response(null, { status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE }),
         );
       }
+
+      recordRefusal(services, EARLY_REFUSAL.UPGRADE_REQUIRED, found);
 
       if (client !== undefined) {
         await Effect.runPromiseWith(services)(upgradeRequiredCounted(request, client));
@@ -352,8 +400,15 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
 
     if (matched) return sameOriginOnly(answeredWithSessionCookies(settled(response), kept));
 
+    const other = await matchedUnderAnotherMethod(request);
+    recordRefusal(
+      services,
+      other === undefined ? EARLY_REFUSAL.NOT_FOUND : EARLY_REFUSAL.METHOD_NOT_ALLOWED,
+      other,
+    );
+
     return sameOriginOnly(
-      (await servedUnderAnotherMethod(request))
+      other !== undefined
         ? refusalResponse(
             request,
             HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,

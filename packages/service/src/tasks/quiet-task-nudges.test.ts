@@ -6,7 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { bookAgentWakeup, deleteAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { inboxItem, taskStall, workspaceExperiment } from "@repo/database/schemas";
+import { inboxItem } from "@repo/database/schemas";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -19,17 +19,17 @@ import {
   openTaskAgent,
   openWorkspace,
 } from "@repo/database/testing";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { INBOX_ASK, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { dueCheckMoved } from "../due-checks/due-check-handler.js";
+import { DUE_CHECK_SETTLED, dueCheckMoved } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
 import {
   answerInboxAsk,
@@ -37,9 +37,14 @@ import {
   INBOX_ASK_ANSWER,
   postInboxThread,
 } from "../inbox/inbox-store.js";
+import { lateCatches } from "../maintenance/late-catch.js";
 import { endedAt } from "../testing/agent-turns.js";
+import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
+import { nudgeQuietTasks } from "./quiet-task-nudges.js";
 
-const SWITCHED_ON = Date.UTC(2026, 11, 10, 12);
+const turnNudges = posthogServing(FEATURE_FLAG.QUIET_TASK_NUDGES);
+
+const STARTED = Date.UTC(2026, 11, 10, 12);
 
 const MINUTE = 60_000;
 
@@ -52,7 +57,7 @@ const withArmed = <A, E, R>(test: (armed: DueCheck[]) => Effect.Effect<A, E, R>)
     Effect.provideService(DueCheckListener, {
       heard: (check) => Effect.sync(() => void armed.push(check)),
     }),
-    Effect.provide(Layer.merge(noNetwork, memorySandbox().layer)),
+    Effect.provide(Layer.mergeAll(noNetwork, memorySandbox().layer, posthogConfigured)),
   );
 };
 
@@ -60,15 +65,12 @@ const openQuietTaskAgent = Effect.gen(function* () {
   const db = yield* Database;
   const owner = yield* openAccount;
   const organizationId = yield* openWorkspace(owner);
-  yield* db.insert(workspaceExperiment).values({
-    organizationId,
-    experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-    on: true,
-    changedBy: owner,
-    changedAt: new Date(SWITCHED_ON),
-  });
+  turnNudges(owner, true);
   const { id: taskId } = yield* createTask(owner, { organizationId, name: "Flaky tests" });
-  yield* db.update(task).set({ status: TASK_STATUS.IN_PROGRESS }).where(eq(task.id, taskId));
+  yield* db
+    .update(task)
+    .set({ status: TASK_STATUS.IN_PROGRESS, assigneeId: owner })
+    .where(eq(task.id, taskId));
   const agentId = yield* openTaskAgent(owner, organizationId, taskId);
   const agent = yield* readAgent(owner, agentId);
 
@@ -160,10 +162,14 @@ const deliveredAt = (check: DueCheck, at: number) =>
 
 const nudgedAtOf = (taskId: string) =>
   Effect.map(Database, (db) =>
-    db.select({ nudgedAt: taskStall.nudgedAt }).from(taskStall).where(eq(taskStall.taskId, taskId)),
+    db.select({ stallState: task.stallState }).from(task).where(eq(task.id, taskId)),
   ).pipe(
     Effect.flatten,
-    Effect.map((rows) => rows.map((row) => row.nudgedAt.getTime())),
+    Effect.map((rows) =>
+      rows.flatMap(({ stallState }) =>
+        stallState === null ? [] : [new Date(stallState.nudgedAt).getTime()],
+      ),
+    ),
   );
 
 it.layer(getTestDB())("a quiet task's timer", (it) => {
@@ -172,7 +178,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
     () =>
       withArmed((armed) =>
         Effect.gen(function* () {
-          const start = SWITCHED_ON + HOUR;
+          const start = STARTED + HOUR;
           yield* TestClock.setTime(start);
           const { taskId, agent } = yield* openQuietTaskAgent;
           yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
@@ -209,7 +215,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
     () =>
       withArmed((armed) =>
         Effect.gen(function* () {
-          const start = SWITCHED_ON + HOUR;
+          const start = STARTED + HOUR;
           yield* TestClock.setTime(start);
           const { taskId, agent } = yield* openQuietTaskAgent;
 
@@ -236,7 +242,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
   it.effect("is armed when its Manager's ask that held it is answered, and nudges after", () =>
     withArmed((armed) =>
       Effect.gen(function* () {
-        const start = SWITCHED_ON + HOUR;
+        const start = STARTED + HOUR;
         yield* TestClock.setTime(start);
         const { owner, organizationId, taskId, agent } = yield* openQuietTaskAgent;
         yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
@@ -270,7 +276,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
   it.effect("is armed when its Manager withdraws the ask that held it", () =>
     withArmed((armed) =>
       Effect.gen(function* () {
-        const start = SWITCHED_ON + HOUR;
+        const start = STARTED + HOUR;
         yield* TestClock.setTime(start);
         const { owner, organizationId, taskId, agent } = yield* openQuietTaskAgent;
         yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
@@ -297,7 +303,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
   it.effect("is not armed by an answer its Manager's ask refuses", () =>
     withArmed((armed) =>
       Effect.gen(function* () {
-        const start = SWITCHED_ON + HOUR;
+        const start = STARTED + HOUR;
         yield* TestClock.setTime(start);
         const { owner, organizationId, agent } = yield* openQuietTaskAgent;
         yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
@@ -323,6 +329,39 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
           Option.some(INBOX_ASK_ANSWER.REFUSED),
         );
         expect(quietChecks(armed)).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("is nudged by the sweep only for an assignee who turned nudges on", () =>
+    withArmed(() =>
+      Effect.gen(function* () {
+        const start = STARTED + HOUR;
+        yield* TestClock.setTime(start);
+        const on = yield* openQuietTaskAgent;
+        const off = yield* openQuietTaskAgent;
+        const unassigned = yield* openQuietTaskAgent;
+        turnNudges(off.owner, false);
+        yield* Database.use((db) =>
+          db.update(task).set({ assigneeId: null }).where(eq(task.id, unassigned.taskId)),
+        );
+
+        for (const { agent } of [off, unassigned, on]) {
+          yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
+        }
+
+        const at = start + 31 * MINUTE;
+        yield* TestClock.setTime(at);
+        yield* nudgeQuietTasks(at, lateCatches());
+
+        expect(yield* nudgedAtOf(on.taskId)).toEqual([at]);
+        expect(yield* nudgedAtOf(off.taskId)).toEqual([]);
+        expect(yield* nudgedAtOf(unassigned.taskId)).toEqual([]);
+
+        expect(
+          yield* deliveredAt({ kind: DUE_CHECK_KIND.QUIET_TASK, id: off.taskId, dueAt: at }, at),
+        ).toEqual(DUE_CHECK_SETTLED);
+        expect(yield* nudgedAtOf(off.taskId)).toEqual([]);
       }),
     ),
   );

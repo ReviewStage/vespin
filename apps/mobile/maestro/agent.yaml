@@ -246,35 +246,38 @@ env:
     id: "agent-model-chip"
 - tapOn:
     id: "agent-model-chip"
-- assertVisible: "Effort"
+- assertVisible: "Search models"
 - assertVisible: ".*Opus 5\\.6.*"
-- assertVisible: "Fast"
-- runFlow:
-    when:
-      notVisible: "Done"
-    commands:
-      - assertVisible: "Ask for approval"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Fast"
+- assertVisible: "Effort"
 - tapOn:
     id: "options-fast"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options-fast
 - runFlow:
-    when:
-      notVisible: ".*Sonnet 5.5"
-    commands:
-      - runFlow:
-          file: subflows/scroll-to.yaml
-          env:
-            ELEMENT: ".*Sonnet 5.5"
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: ".*Sonnet 5.5"
+      DIRECTION: "UP"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-model-menu
 - tapOn: ".*Sonnet 5.5"
-- assertVisible: "Effort.*"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Effort"
 - assertNotVisible: "Fast"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -291,12 +294,9 @@ env:
 - runFlow:
     when:
       notVisible: "Done"
-    commands:
-      - swipe:
-          from:
-            text: "Ask for approval"
-          direction: UP
-      - waitForAnimationToEnd
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Approve for me.*"
 - tapOn: "Approve for me.*"
 - runFlow:
     when:
@@ -430,7 +430,8 @@ env:
 - takeScreenshot: agent-threads-line
 - tapOn: "Inbox, \\d+ waiting"
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible:
+      id: "catch-up-card"
     timeout: 30000
 - assertVisible: ".*withdrawing one deletes it.*"
 - assertNotVisible: ".*Should I cut 0.25.0 now.*"
@@ -453,8 +454,10 @@ env:
       ELEMENT: "Keep the old link working until the new one is sent."
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
-- longPressOn: "Keep the old link working until the new one is sent."
+- tapOn: "Keep the old link working until the new one is sent."
 - assertVisible: "Copy message"
+- tapOn:
+    id: "message-bar-more"
 - assertVisible: "Edit"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -498,17 +501,15 @@ env:
 - longPressOn:
     text: "Keep the old link working until the new one is sent."
     point: "50%,15%"
-- tapOn: "Select text"
 - extendedWaitUntil:
-    visible: "Look Up"
+    visible: "Copy as Markdown"
     timeout: 5000
-- assertNotVisible: "Select text"
 - takeScreenshot: agent-line-selected
 - tapOn:
     text: "A resend mints a fresh link.*"
     point: "2%,95%"
 - extendedWaitUntil:
-    notVisible: "Look Up"
+    notVisible: "Copy as Markdown"
     timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml

@@ -202,9 +202,9 @@ describe("waiting on the viewer", () => {
       need: undefined,
     },
     {
-      where: "an unread post sent as an ask",
+      where: "an unread post sent as an ask with no open ask on the thread",
       row: chatRow("a", [said(1), said(2)], intents([2, ASK])),
-      need: FEED_NEED.ASK,
+      need: undefined,
     },
     {
       where: "a post sent as an ask whose thread says it waits on someone else",
@@ -224,6 +224,11 @@ describe("waiting on the viewer", () => {
     {
       where: "a mention in a post sent as a result",
       row: chatRow("a", [said(1), said(2, BY_AGENT, MENTION)], intents([2, RESULT])),
+      need: FEED_NEED.MENTION,
+    },
+    {
+      where: "a mention they replied after",
+      row: chatRow("a", [said(1), said(2, BY_AGENT, MENTION), said(3, BY_ADA), said(4)]),
       need: undefined,
     },
     {
@@ -264,7 +269,7 @@ const ROWS: readonly InboxThreadRow[] = [
     readThrough: 80,
     ask: { state: INBOX_THREAD_ASK.ANSWERED, messageId: "at-80", settledAt: 80 },
   }),
-  chatRow("done", [said(1), said(15)], { readThrough: 15, doneThrough: 15, pinned: true }),
+  chatRow("done", [said(1), said(15)], { readThrough: 15, pinned: true }),
   inboxRow("pinned", [said(25)], { pinned: true }),
 ];
 
@@ -319,8 +324,8 @@ describe("the views", () => {
     }).toEqual({
       needsYou: ["due", "mentioned", "asked"],
       fresh: ["later", "result", "pinned"],
-      earlier: ["grace's", "read"],
-      handled: ["answered", "done"],
+      earlier: ["grace's", "done", "read"],
+      handled: ["answered"],
     });
   });
 

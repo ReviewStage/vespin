@@ -8,6 +8,7 @@ import {
   recordNativeHanded,
 } from "@repo/database/models/agent-store";
 import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
+import { readMemberReactionsSince } from "@repo/database/models/manager-chat-reactions";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
@@ -20,8 +21,7 @@ import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/works
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { taskHistoryServed } from "../../live/reads/task-history.js";
-import { standingContext } from "../agent-runtime/standing-context.js";
-import { recallSource } from "../memory-provenance.js";
+import { type TurnClock, taskContext } from "../agent-runtime/standing-context.js";
 import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -35,6 +35,8 @@ import {
   movedWords,
   type PromptHeld,
   promptHeldOf,
+  REACTIONS_HANDED,
+  reactionsWithLead,
   resizedWords,
   savedByAnotherSince,
   TURN_ASK,
@@ -45,7 +47,6 @@ import {
   type TurnReply,
   taskKey,
   taskWithLead,
-  timeWithLead,
   turnKindWords,
 } from "./turn-context.js";
 import { workingStyleChangedWords } from "./working-style-lines.js";
@@ -60,6 +61,7 @@ export interface CoderTurn {
 export interface CoderTurnMessage {
   readonly text: string | undefined;
   readonly handed: TurnHanded;
+  readonly clock: TurnClock;
 }
 
 const PREVIOUS_TURN_READ = 2;
@@ -95,7 +97,6 @@ const taskOf = (
   agent: Agent,
   turn: CoderTurn,
   handed: TurnHanded,
-  now: number,
 ) =>
   Effect.gen(function* () {
     if (agent.taskId === null) return yield* tasklessOf(admitted, turn);
@@ -137,9 +138,7 @@ const taskOf = (
       return { key: opening ? handed.task : key, text: undefined, opening, words };
     }
 
-    const clock = { now, timeZone: admitted.timeZone };
-
-    const text = taskWithLead(standingContext(stored.value, clock, threads, datedFrom));
+    const text = taskWithLead(taskContext(stored.value, admitted.timeZone, threads, datedFrom));
 
     return { key, text, opening, words };
   }).pipe(
@@ -173,7 +172,6 @@ const memoriesOf = (agent: Agent, words: string) =>
     yield* recordMemoryRecalls(
       call,
       found.map((memory) => memory.id),
-      yield* recallSource(agent),
     );
 
     return memoriesWithLead(found);
@@ -215,6 +213,30 @@ const rulesOf = (agent: Agent, handed: TurnHanded) =>
     Effect.orElseSucceed(() => ({ rules: handed.rules ?? [], text: undefined })),
   );
 
+const reactionsOf = (
+  admitted: AdmittedConversation,
+  agent: Agent,
+  turn: CoderTurn,
+  handed: TurnHanded,
+  now: number,
+) =>
+  Effect.gen(function* () {
+    const since =
+      handed.reactedAt ?? (yield* previousTurnStart(admitted.target, turn.turnId)) ?? now;
+
+    const added = yield* readMemberReactionsSince(yield* memberDb(agent.userId), {
+      agentId: agent.id,
+      since: new Date(since),
+      wordsChars: REACTIONS_HANDED.WORDS_CHARS + 1,
+      limit: REACTIONS_HANDED.LIMIT,
+    });
+
+    return { reactedAt: added[0]?.createdAt.getTime() ?? since, text: reactionsWithLead(added) };
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => ({ reactedAt: handed.reactedAt, text: undefined })),
+  );
+
 const promptBased = (turn: CoderTurn, handed: TurnHanded, held: Option.Option<PromptHeld>) => {
   const told = turn.fresh === true ? handedToldPrompt(handed) : handed;
 
@@ -252,10 +274,9 @@ export function coderTurnMessage<R = never>(
 ): Effect.Effect<CoderTurnMessage, never, DatabaseServices | R> {
   return Effect.gen(function* () {
     const zoned = { ...admitted, timeZone: yield* developerZone(admitted) };
-    const task = yield* taskOf(zoned, agent, turn, handed, now);
+    const task = yield* taskOf(zoned, agent, turn, handed);
     const memories = task?.opening === true ? yield* memoriesOf(agent, task.words) : undefined;
     const clock = { now, timeZone: zoned.timeZone };
-    const standing = task?.text ?? timeWithLead(standingContext(undefined, clock));
 
     const reply = turnReplyOf(agent);
     const ask = yield* turnAskOf(agent, turn, handed, reply);
@@ -266,10 +287,12 @@ export function coderTurnMessage<R = never>(
     const based = promptBased(turn, handed, yield* prompt);
     const workingStyle = yield* workingStyleOf(agent, based);
     const rules = yield* rulesOf(agent, based);
+    const reactions = yield* reactionsOf(admitted, agent, turn, handed, now);
 
     const next: TurnHanded = {
       ...(taskHanded === undefined ? undefined : { task: taskHanded }),
       ...(turn.spoken === true ? { spoken: true } : undefined),
+      ...(reactions.reactedAt === undefined ? undefined : { reactedAt: reactions.reactedAt }),
       ...(workingStyle.style === undefined ? undefined : { workingStyle: workingStyle.style }),
       ...(rules.rules.length === 0 ? undefined : { rules: rules.rules }),
       ...(based.prefixRules === undefined ? undefined : { prefixRules: based.prefixRules }),
@@ -280,11 +303,18 @@ export function coderTurnMessage<R = never>(
       ...(based.toldPrompt === true ? { toldPrompt: true } : undefined),
     };
 
-    const parts = [kind, moved, resized, workingStyle.text, rules.text, standing, memories].filter(
-      (part) => part !== undefined,
-    );
+    const parts = [
+      kind,
+      moved,
+      resized,
+      workingStyle.text,
+      rules.text,
+      reactions.text,
+      task?.text,
+      memories,
+    ].filter((part) => part !== undefined);
 
-    return { text: parts.join("\n\n"), handed: next };
+    return { text: parts.length === 0 ? undefined : parts.join("\n\n"), handed: next, clock };
   });
 }
 

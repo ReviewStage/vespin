@@ -1,6 +1,6 @@
 import type { HostDoneAnswerView, MachineChangeParams } from "@repo/features/agent-view";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { machineCommandModeSchema } from "@repo/features/machine-command-wire";
 import {
   MACHINES_READ,
@@ -28,7 +28,8 @@ export interface MachinesFollowDependencies {
   readonly seal: (
     userId: string,
     poll: boolean,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<MachinesLiveAnswer | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -72,15 +73,16 @@ export function heldMachines(
   dependencies: MachinesFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.MACHINES, string>({
+    slice: LIVE_READ.MACHINES,
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed(LIVE_SIGNED_OUT),
           rows: MACHINES_READ.rows,
           part: "machines",

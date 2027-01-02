@@ -1,4 +1,4 @@
-import { cutText, HTTP_STATUS } from "@repo/wire";
+import { cutText, HOSTED_API_ERROR, HTTP_STATUS } from "@repo/wire";
 import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
@@ -15,15 +15,12 @@ export const FAILURE_SURFACE = {
   ADMIN_GATE: "admin.gate",
   ADMIN_READ: "admin.read",
   ADMIN_REFRESH: "admin.refresh",
-  ADMIN_WRITE: "admin.write",
   AGENTS_READ: "agents.read",
   AGENT_ADD_REPOSITORY: "agent_repository.add",
   AGENT_APPROVAL: "agent.approval",
   AGENT_ARCHIVE: "agent.archive",
   AGENT_CHANGES_READ: "agent_changes.read",
   AGENT_CHANGES_REFRESH: "agent_changes.refresh",
-  AGENT_CHAPTERS_GENERATE: "agent_chapters.generate",
-  AGENT_CHAPTERS_READ: "agent_chapters.read",
   AGENT_COMPOSER: "agent.composer",
   AGENT_DEFAULTS_READ: "agent_defaults.read",
   AGENT_DELETE: "agent.delete",
@@ -135,6 +132,7 @@ export const FAILURE_SURFACE = {
   DESCRIPTION_COMMENT_DELETE: "description_comment.delete",
   DESCRIPTION_COMMENT_DISCARD: "description_comment.discard",
   DESCRIPTION_COMMENT_EDIT: "description_comment.edit",
+  DESCRIPTION_COMMENT_REACT: "description_comment.react",
   DESCRIPTION_COMMENT_SEND: "description_comment.send",
   DESCRIPTION_DIAGRAM: "description.diagram",
   DESCRIPTION_HISTORY_OLDER_READ: "description_history_older.read",
@@ -154,7 +152,6 @@ export const FAILURE_SURFACE = {
   PULL_REQUEST_THREAD: "pull_request.thread",
   PULL_REQUEST_WRITE: "pull_request.write",
   REPOSITORIES_READ: "repositories.read",
-  REPOSITORY_PIN: "repository.pin",
   SECTION_WRITE: "section.write",
   SETTING_WRITE: "setting.write",
   SKILLS_READ: "skills.read",
@@ -200,7 +197,6 @@ export const FAILURE_SURFACE = {
   WORKSPACE_MEMBERS_READ: "workspace_members.read",
   WORKSPACE_MEMBER_REMOVE: "workspace_member.remove",
   WORKSPACE_REPOSITORIES_READ: "workspace_repositories.read",
-  WORKSPACE_REPOSITORY_REMOVE: "workspace_repository.remove",
   WORKSPACE_SANDBOX_SETUP_READ: "workspace_sandbox_setup.read",
   WORKSPACE_SANDBOX_SETUP_SAVE: "workspace_sandbox_setup.save",
   WORKSPACE_BILLING: "workspace.billing",
@@ -235,7 +231,6 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.ADMIN_READ,
   FAILURE_SURFACE.AGENTS_READ,
   FAILURE_SURFACE.AGENT_CHANGES_READ,
-  FAILURE_SURFACE.AGENT_CHAPTERS_READ,
   FAILURE_SURFACE.AGENT_DEFAULTS_READ,
   FAILURE_SURFACE.AGENT_KEYS_READ,
   FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ,
@@ -320,6 +315,23 @@ export const FAILURE_KIND = {
 } as const;
 
 export type FailureKind = (typeof FAILURE_KIND)[keyof typeof FAILURE_KIND];
+
+const OTHER_CODE = "other";
+
+const UNANSWERED_CODE = "unanswered";
+
+export const SHOWN_FAILURE_CODES = [
+  ...new Set([
+    ...Object.values(FAILURE_CONDITION),
+    ...Object.values(CALL_FAULT),
+    ...Object.values(HOSTED_API_ERROR),
+    UNANSWERED_CODE,
+    DEADLINE_ERROR_NAME,
+    OTHER_CODE,
+  ]),
+];
+
+export type ShownFailureCode = (typeof SHOWN_FAILURE_CODES)[number];
 
 export interface FailureAbout {
   readonly workspaceId?: string | undefined;
@@ -668,6 +680,12 @@ function readReport(report: ShownFailureReport) {
   const trace = hostedTraceOf(chain);
 
   return { chain, facts, code, trace, attributes: attributesOf(report, facts, code, trace) };
+}
+
+export function shownFailureCode(report: ShownFailureReport): ShownFailureCode {
+  const { code } = readReport(report);
+
+  return SHOWN_FAILURE_CODES.find((listed) => listed === code) ?? OTHER_CODE;
 }
 
 export function refusedAnswer<Answer>(answer: Answer): WriteFailure {

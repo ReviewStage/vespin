@@ -29,9 +29,9 @@ import {
   toldWord,
 } from "./caret-at-word.js";
 import type { TakenWords } from "./composer-press.js";
-import { FieldRowContext } from "./field-row.js";
 import type { DroppedPictures } from "./interactions.js";
-import { type KeyField, KeyHeardContext } from "./key-heard.js";
+import { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
+import { lentFocus } from "./lent-focus.js";
 import {
   type BareMentionOffer,
   type FieldOffer,
@@ -49,11 +49,12 @@ import {
   type NativeWord,
   type NativeWords,
 } from "./pill-field-native.js";
+import type { PillStill } from "./pill-look.js";
 import { useColors } from "./tokens/colors.js";
 
 const NO_FILES: ReadonlySet<string> = new Set();
 
-const NO_THUMBNAILS: ReadonlyMap<string, string> = new Map();
+const NO_STILLS: ReadonlyMap<string, string> = new Map();
 
 function toldMarkdown(runs: readonly NativeToldRun[]): string {
   return typedRunsMarkdown(
@@ -89,8 +90,18 @@ const EMPTIED = {
   selected: false,
 } as const;
 
-function thumbnailOf(pill: Pill, thumbnails: ReadonlyMap<string, string>): string | undefined {
-  return pill.kind === PILL_KIND.FILE ? thumbnails.get(pill.name) : undefined;
+function stillOf(
+  pill: Pill,
+  thumbnails: ReadonlyMap<string, string>,
+  videos: ReadonlyMap<string, string>,
+): PillStill | undefined {
+  if (pill.kind !== PILL_KIND.FILE) return undefined;
+  const thumbnail = thumbnails.get(pill.name);
+
+  if (thumbnail !== undefined) return { thumbnail };
+  const video = videos.get(pill.name);
+
+  return video === undefined ? undefined : { video };
 }
 
 export interface PillFieldHandle {
@@ -98,6 +109,7 @@ export interface PillFieldHandle {
   readonly rewrite: (words: string) => void;
   readonly place: (pills: readonly Pill[]) => void;
   readonly take: () => Promise<TakenWords>;
+  readonly lendFocus: () => () => void;
   readonly focus: () => void;
   readonly blur: () => void;
 }
@@ -108,6 +120,7 @@ interface PillFieldProps {
   readonly onChange: (markdown: string) => void;
   readonly files?: ReadonlySet<string> | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
+  readonly videos?: ReadonlyMap<string, string> | undefined;
   readonly onPicturePress?: ((name: string) => void) | undefined;
   readonly onPastePictures?: ((pictures: Promise<DroppedPictures>) => void) | undefined;
   readonly repository?: string | null | undefined;
@@ -115,6 +128,7 @@ interface PillFieldProps {
   readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
+  readonly hidden?: boolean | undefined;
   readonly autoFocus?: boolean | undefined;
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onBareWord?: ((context: CaretBareContext | undefined) => void) | undefined;
@@ -131,7 +145,8 @@ export function PillField({
   value,
   onChange,
   files = NO_FILES,
-  thumbnails = NO_THUMBNAILS,
+  thumbnails = NO_STILLS,
+  videos = NO_STILLS,
   onPicturePress,
   onPastePictures,
   repository = null,
@@ -139,6 +154,7 @@ export function PillField({
   placeholderInReplay,
   maxLines,
   editable,
+  hidden = false,
   autoFocus,
   onAtWord,
   onBareWord,
@@ -152,6 +168,7 @@ export function PillField({
   const colors = useColors();
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
+  const [focus] = useState(lentFocus);
   const laidOut = useRef(false);
   const newest = useRef(0);
   const told = useRef<{ markdown: string | undefined }>({ markdown: value });
@@ -167,20 +184,9 @@ export function PillField({
   const drawnPill = useDrawnPill(pills, repository);
   const keyHeard = useContext(KeyHeardContext);
   const keyField = useMemo((): KeyField => ({ surface: keySurface }), [keySurface]);
-  const fieldRow = useContext(FieldRowContext);
-  const heldRow = useRef(fieldRow);
+  const focusHeard = useContext(FocusHeardContext);
 
-  useLayoutEffect(() => {
-    heldRow.current = fieldRow;
-  });
-
-  useEffect(() => () => heldRow.current?.heard(false), []);
-
-  const letGo = fieldRow?.letGo === true;
-
-  useEffect(() => {
-    if (letGo) void native.current?.blur();
-  }, [letGo]);
+  useEffect(() => () => focusHeard?.(false, performance.now(), keyField), [focusHeard, keyField]);
 
   const focusFirst = useCallback(() => {
     if (autoFocus !== true || !laidOut.current || focusedFirst.current) return;
@@ -196,9 +202,9 @@ export function PillField({
       typedPillRuns(markdown, files).map((run) =>
         run.kind === PILL_RUN.WORDS
           ? { text: run.text }
-          : { pill: drawnPill(run.pill, thumbnailOf(run.pill, thumbnails)) },
+          : { pill: drawnPill(run.pill, stillOf(run.pill, thumbnails, videos)) },
       ),
-    [files, thumbnails, drawnPill],
+    [files, thumbnails, videos, drawnPill],
   );
 
   const handedRunsOf = useRef(runsOf);
@@ -267,7 +273,7 @@ export function PillField({
       rewrite: (words) => void native.current?.rewriteWord(words, toldWord(atWord.current)),
       place: (pills) => {
         void native.current?.insertPills(
-          pills.map((pill) => drawnPill(pill, thumbnailOf(pill, thumbnails))),
+          pills.map((pill) => drawnPill(pill, stillOf(pill, thumbnails, videos))),
           undefined,
         );
       },
@@ -291,10 +297,15 @@ export function PillField({
           },
         };
       },
+      lendFocus: () =>
+        focus.lend({
+          blur: () => void native.current?.blur(),
+          focus: () => void native.current?.focus(),
+        }),
       focus: () => void native.current?.focus(),
       blur: () => void native.current?.blur(),
     }),
-    [thumbnails, drawnPill, runsOf, heard],
+    [thumbnails, videos, drawnPill, runsOf, heard, focus],
   );
 
   const onPillPress = ({ nativeEvent }: NativeSyntheticEvent<{ readonly markdown: string }>) => {
@@ -316,6 +327,7 @@ export function PillField({
       placeholderInReplay={placeholderInReplay}
       maxLines={maxLines}
       editable={editable}
+      accessibilityElementsHidden={hidden}
       pastesPictures={onPastePictures !== undefined}
       testID={testID}
       onWords={onWords}
@@ -333,8 +345,10 @@ export function PillField({
         laidOut.current = true;
         focusFirst();
       }}
-      onFocusChange={({ nativeEvent }) => {
-        fieldRow?.heard(nativeEvent.focused);
+      onFocusChange={({ nativeEvent, timeStamp }) => {
+        focusHeard?.(nativeEvent.focused, timeStamp, keyField);
+
+        if (!focus.tells(nativeEvent.focused)) return;
         onFocusChange?.(nativeEvent.focused);
       }}
       onPillPress={onPillPress}

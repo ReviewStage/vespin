@@ -14,6 +14,7 @@ import type {
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type SentListParams } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
 import { looksLikeCredential } from "@repo/features/credential-shape";
@@ -22,7 +23,7 @@ import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import { LATER_READ } from "@repo/features/later-live";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
@@ -35,6 +36,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
+import { sentListedSchema } from "@repo/wire/sent";
 import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
@@ -51,9 +53,9 @@ import {
   soundRenamed,
 } from "./account-preferences-follow.js";
 import {
+  type AccountWorkspaceFollow,
   AccountWorkspaceKey,
-  type ShownWorkspace,
-  toldWorkspacesHeld,
+  accountWorkspaceFollow,
 } from "./account-workspace.js";
 import {
   type AppAllowedCommandList,
@@ -73,6 +75,7 @@ import { besidePool, besidePoolByInnerKey } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
+  accountLive,
   type HeldFetch,
   heldFetch,
   unfetched,
@@ -81,9 +84,9 @@ import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
-import { heldLater, laterChanged, laterPut, laterRemoved } from "./later-follow.js";
-import type { HeldSlice } from "./live-collection.js";
-import { heldMachineAsks } from "./machine-asks-follow.js";
+import { heldLater, laterChanged, laterPut, laterRemoved, laterSaved } from "./later-follow.js";
+import { type HeldSlice, toldReads } from "./live-collection.js";
+import { heldMachineAsks, machineAskAnswered } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import {
   heldMemories,
@@ -107,7 +110,7 @@ import {
   subscriptionRenamed,
   subscriptionsReordered,
 } from "./settings-writes.js";
-import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
+import { heldViewChoices, viewChoiceOverRow, viewChoiceWritten } from "./view-choices-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export type AccountAsksClient = Pick<
@@ -135,8 +138,6 @@ export type AccountAsksClient = Pick<
   | "startChatGptDeviceLogin"
   | "pollChatGptDeviceLogin"
   | "cancelChatGptDeviceLogin"
-  | "startClaudeLogin"
-  | "finishClaudeLogin"
   | "startGeminiPlanLogin"
   | "pollGeminiPlanLogin"
   | "sendGeminiPlanLoginCode"
@@ -188,7 +189,6 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly pool: EntityPool;
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved: Effect.Effect<void>;
-  readonly keysWorkspace: ShownWorkspace;
   readonly held?: HeldKeptStore | undefined;
   readonly member: () => { readonly userId: string; readonly name: string } | undefined;
 }
@@ -241,7 +241,7 @@ interface FetchedReads {
   readonly presence: HeldFetch<string, AppDevicePresence>;
   readonly presenceHold: AccountHeld;
   readonly keys: HeldFetch<AccountWorkspaceKey, AppProviderKeyList>;
-  readonly keysHold: AccountHeld;
+  readonly keysFollow: AccountWorkspaceFollow;
   readonly token: HeldFetch<string, AppGitHubToken>;
   readonly tokenHold: AccountHeld;
   readonly commands: HeldFetch<string, AppAllowedCommandList>;
@@ -272,6 +272,10 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     ...(answer.workspaceKeys === undefined ? undefined : { workspaceKeys: answer.workspaceKeys }),
   };
 }
+
+const KEPT_SENT_WORKSPACES = 10;
+
+const SENT_UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
@@ -324,8 +328,8 @@ function liveFollows(
     });
 
     const hosts = yield* heldHosts({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(HOSTS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(HOSTS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -334,8 +338,8 @@ function liveFollows(
     });
 
     const machines = yield* heldMachines({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -344,8 +348,8 @@ function liveFollows(
     });
 
     const machineAsks = yield* heldMachineAsks({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINE_ASKS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINE_ASKS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -353,8 +357,8 @@ function liveFollows(
     });
 
     const viewChoices = yield* heldViewChoices({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(VIEW_CHOICES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(VIEW_CHOICES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -363,8 +367,8 @@ function liveFollows(
     });
 
     const later = yield* heldLater({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(LATER_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(LATER_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -396,6 +400,7 @@ function fetchedPresence(
   const { client, kernel, focus, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.DEVICE_PRESENCE, string>({
+    slice: LIVE_READ.DEVICE_PRESENCE,
     kept: ephemeral(NOT_KEPT.MOMENT),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
@@ -418,6 +423,40 @@ function fetchedPresence(
   });
 }
 
+function sentLists(dependencies: AccountAsksDependencies, asked: Asked) {
+  const { client, accountId } = dependencies;
+
+  const store = keptAsIs(dependencies.held, {
+    read: "sent",
+    version: 1,
+    entries: KEPT_SENT_WORKSPACES,
+    keyOf: ({ userId, workspaceId }: AccountWorkspaceKey) => `${userId}/${workspaceId}`,
+    schema: sentListedSchema.fields.messages,
+  });
+
+  const keeping = "ephemeral" in store ? undefined : store;
+
+  return Effect.fnUntraced(function* ({ workspaceId, kept }: SentListParams) {
+    const userId = accountId();
+    const key = userId === undefined ? undefined : new AccountWorkspaceKey({ userId, workspaceId });
+
+    if (kept === true) {
+      const messages =
+        key === undefined ? undefined : yield* keeping?.loaded(key) ?? Effect.undefined;
+
+      return messages === undefined || accountId() !== userId ? SENT_UNANSWERED : { messages };
+    }
+
+    const answer = yield* asked(client.listSent({ workspaceId }));
+
+    if (!("failure" in answer) && key !== undefined && accountId() === userId) {
+      yield* keeping?.keep(key, answer.messages) ?? Effect.void;
+    }
+
+    return answer;
+  });
+}
+
 function fetchedReads(
   dependencies: AccountAsksDependencies,
   asked: Asked,
@@ -427,7 +466,15 @@ function fetchedReads(
     const gate = gateOf(dependencies);
     const presence = yield* fetchedPresence(dependencies, asked);
 
+    const keysTold = toldReads<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
+      slice: LIVE_READ.PROVIDER_KEYS,
+      empty: NO_KEYS_HELD,
+      path: ({ userId, workspaceId }) => [userId, workspaceId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
+    });
+
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
+      slice: LIVE_READ.PROVIDER_KEYS,
       kept: keptProviderKeys(dependencies.held),
       empty: NO_KEYS_HELD,
       path: ({ userId, workspaceId }) => [userId, workspaceId],
@@ -450,14 +497,18 @@ function fetchedReads(
               return Option.some(list);
             })
           : Effect.succeed(Option.none()),
-      tell: yield* besidePoolByInnerKey(
-        dependencies.pool,
-        PROVIDER_KEYS_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
-      ),
+      tell: yield* besidePoolByInnerKey(dependencies.pool, PROVIDER_KEYS_KIND, keysTold.tell),
+    });
+
+    const tokenTold = toldReads<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      slice: LIVE_READ.GITHUB_TOKEN,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
     });
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      slice: LIVE_READ.GITHUB_TOKEN,
       kept: keptAccountRead(dependencies, "githubToken", keptGitHubTokenSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
@@ -469,14 +520,18 @@ function fetchedReads(
               "failure" in answer ? Option.none() : Option.some({ token: answer.token }),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        GITHUB_TOKEN_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, GITHUB_TOKEN_KIND, tokenTold.tell),
+    });
+
+    const commandsTold = toldReads<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      slice: LIVE_READ.ALLOWED_COMMANDS,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      slice: LIVE_READ.ALLOWED_COMMANDS,
       kept: keptAccountRead(dependencies, "allowedCommands", allowedCommandsAnswerSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
@@ -490,21 +545,17 @@ function fetchedReads(
                 : Effect.succeed(Option.some({ commands: answer.commands })),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        ALLOWED_COMMANDS_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, ALLOWED_COMMANDS_KIND, commandsTold.tell),
     });
 
     return {
       presence,
       presenceHold: yield* accountHeld(presence, accountId),
-      commands,
+      commands: { ...commands, live: commandsTold.live },
       commandsHold: yield* accountHeld(commands, accountId),
       keys,
-      keysHold: yield* accountHeld(toldWorkspacesHeld(keys, dependencies.keysWorkspace), accountId),
-      token,
+      keysFollow: accountWorkspaceFollow({ ...keys, live: keysTold.live }, accountId),
+      token: { ...token, live: tokenTold.live },
       tokenHold: yield* accountHeld(token, accountId),
     };
   });
@@ -717,9 +768,6 @@ function actsOf(
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
       ),
-    CLAUDE_LOGIN_START: () => asked(client.startClaudeLogin()),
-    CLAUDE_LOGIN_FINISH: (finish) =>
-      keysWritten(finish, (sent) => asked(client.finishClaudeLogin(sent))),
     GEMINI_PLAN_START: (start) =>
       Effect.tap(asked(client.startGeminiPlanLogin(start)), (answer) =>
         loginStarted(answer, start.workspaceId),
@@ -762,7 +810,7 @@ function actsOf(
     SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
     SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
-    SENT_LIST: (read) => asked(client.listSent(read)),
+    SENT_LIST: sentLists(dependencies, asked),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
@@ -779,14 +827,23 @@ function actsOf(
     VIEW_CHOICE_WRITE: declaredWrite(
       pool,
       viewChoiceWritten((write) => asked(client.writeViewChoice(write))),
+      { read: (write) => Effect.succeed(viewChoiceOverRow(pool, write)) },
     ),
     VIEW_CHOICES_FOLLOW: {
       hold: () => viewChoicesHold.hold,
+      live: () => accountLive(viewChoices, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, viewChoices),
     },
     LATER_PUT: declaredWrite(
       pool,
       laterPut(pool, (put, key) => asked(client.putLater(put, key))),
+      {
+        read: (put) =>
+          laterSaved(
+            { pool, createId: dependencies.kernel.createId, now: dependencies.kernel.now },
+            put,
+          ),
+      },
     ),
     LATER_CHANGE: declaredWrite(
       pool,
@@ -801,6 +858,7 @@ function actsOf(
     ),
     LATER_FOLLOW: {
       hold: () => laterHold.hold,
+      live: () => accountLive(later, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, later),
     },
     SOUND_CHOOSE: declaredWrite(
@@ -831,13 +889,18 @@ function actsOf(
       machineRemove((id) => asked(client.removeMachine(id))),
       { read: ({ id }) => Effect.succeed(id) },
     ),
-    MACHINE_ASK_ANSWER: (answer) => asked(client.answerMachineAsk(answer)),
+    MACHINE_ASK_ANSWER: declaredWrite(
+      pool,
+      machineAskAnswered((answer) => asked(client.answerMachineAsk(answer))),
+    ),
     MACHINE_ASKS_FOLLOW: {
       hold: () => machineAsksHold.hold,
+      live: () => accountLive(machineAsks, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machineAsks),
     },
     MACHINES_FOLLOW: {
       hold: () => machinesHold.hold,
+      live: () => accountLive(machines, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machines),
     },
     HOSTS_ALLOWED_APPS: () => asked(client.machineAllowedApps()),
@@ -847,27 +910,30 @@ function actsOf(
     HOSTS_PAIRING_DENY: ({ code }) => asked(client.denyHostPairing(code)),
     HOSTS_FOLLOW: {
       hold: () => hostsHold.hold,
+      live: () => accountLive(hosts, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, hosts),
     },
     HOSTS_PRESENCE_FOLLOW: {
       hold: () => fetched.presenceHold.hold,
+      live: () => accountLive(fetched.presence, dependencies.accountId),
       retry: () => fetched.presence.wake(() => true),
     },
-    PROVIDER_KEYS_FOLLOW: {
-      hold: () => fetched.keysHold.hold,
-      retry: () => fetched.keys.reread(({ userId }) => userId === dependencies.accountId()),
-    },
+    PROVIDER_KEYS_FOLLOW: fetched.keysFollow,
     GITHUB_TOKEN_FOLLOW: {
       hold: () => fetched.tokenHold.hold,
+      live: () => accountLive(fetched.token, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.token),
     },
     ALLOWED_COMMANDS_FOLLOW: {
       hold: () => fetched.commandsHold.hold,
+      live: () => accountLive(fetched.commands, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.commands),
     },
     MEMORIES_FOLLOW: {
       hold: ({ workspaceId, managerId }) =>
         memories.hold(new MemoriesKey({ workspaceId, managerId })),
+      live: ({ workspaceId, managerId }) =>
+        memories.live(new MemoriesKey({ workspaceId, managerId })),
       retry: ({ workspaceId, managerId }) =>
         memories.retry(new MemoriesKey({ workspaceId, managerId })),
     },
@@ -896,7 +962,7 @@ export function composeAccountAsks(
       laterHold,
     } = follows;
 
-    const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
+    const { presence, presenceHold, keys, keysFollow, token, tokenHold, commands, commandsHold } =
       fetched;
 
     return {
@@ -910,7 +976,7 @@ export function composeAccountAsks(
         yield* hostsHold.open;
         yield* machinesHold.open;
         yield* machineAsksHold.open;
-        yield* keysHold.open;
+        yield* keysFollow.open;
         yield* tokenHold.open;
         yield* commandsHold.open;
         yield* laterHold.open;

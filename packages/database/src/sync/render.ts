@@ -5,6 +5,7 @@ import {
   LOG,
   SYNC_OBJECT_PREFIX,
   type SyncColumnTopic,
+  type SyncCondition,
   type SyncTable,
   type SyncTableLog,
   type SyncTableLookup,
@@ -61,17 +62,27 @@ function writtenOrChanged(topic: SyncColumnTopic): string {
   return ["TG_OP <> 'UPDATE'", ...[topic.column, ...topic.changes].map(distinct)].join(" OR ");
 }
 
+function holds(when: SyncCondition, record: Record): string {
+  return `${record}.${quoteIdentifier(when.column)} = ${quoteLiteral(when.equals)}`;
+}
+
 function topicWhen(condition: string, topic: SyncColumnTopic, record: Record): string {
   return `IF ${condition} THEN\n\t\t\t${topicsAdded([topic], record)}\n\t\tEND IF;`;
 }
 
 function ownTopics(table: SyncTable, record: Record): readonly string[] {
-  const written = table.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
+  const written = table.topics.filter(
+    (topic) => topic.on === TOPIC_ON.WRITE && topic.when === undefined,
+  );
+
   const deleted = table.topics.filter((topic) => topic.on === TOPIC_ON.DELETE);
   const changed = table.topics.filter((topic) => topic.on === TOPIC_ON.CHANGE);
 
   return [
     ...(written.length === 0 ? [] : [topicsAdded(written, record)]),
+    ...table.topics.flatMap((topic) =>
+      topic.when === undefined ? [] : [topicWhen(holds(topic.when, record), topic, record)],
+    ),
     ...(record === RECORD.OLD
       ? deleted.map((topic) => topicWhen(deletedOrChanged(topic), topic, record))
       : []),
@@ -86,12 +97,13 @@ function lookedUp(
 ): string {
   const parent = quoteIdentifier(lookup.table);
   const pairs = topics.map((topic) => `(${topicJson(topic, parent)})`).join(", ");
+  const by = `${record}.${quoteIdentifier(lookup.by)}`;
 
   return [
     "sync_topics := sync_topics || coalesce((",
     `\t\t\tSELECT jsonb_agg("sync_lookup"."topic") FROM ${parent}`,
     `\t\t\tCROSS JOIN LATERAL (VALUES ${pairs}) AS "sync_lookup"("topic")`,
-    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${record}.${quoteIdentifier(lookup.by)}`,
+    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${lookup.byCast === undefined ? by : `${by}::${lookup.byCast}`}`,
     "\t\t), '[]');",
   ].join("\n");
 }
@@ -100,17 +112,26 @@ function lookupChanged(lookup: SyncTableLookup, topic: SyncColumnTopic): string 
   return ["TG_OP <> 'UPDATE'", ...[lookup.by, ...topic.changes].map(distinct)].join(" OR ");
 }
 
+function nestedWhen(condition: string, statement: string): string {
+  return `IF ${condition} THEN\n\t\t\t${statement.replaceAll("\n", "\n\t")}\n\t\tEND IF;`;
+}
+
 function lookupTopics(lookup: SyncTableLookup, record: Record): readonly string[] {
   const written = lookup.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
   const changed = lookup.topics.filter((topic) => topic.on === TOPIC_ON.CHANGE);
 
-  return [
+  const statements = [
     ...(written.length === 0 ? [] : [lookedUp(lookup, written, record)]),
-    ...changed.map(
-      (topic) =>
-        `IF ${lookupChanged(lookup, topic)} THEN\n\t\t\t${lookedUp(lookup, [topic], record).replaceAll("\n", "\n\t")}\n\t\tEND IF;`,
+    ...changed.map((topic) =>
+      nestedWhen(lookupChanged(lookup, topic), lookedUp(lookup, [topic], record)),
     ),
   ];
+
+  const when = lookup.when;
+
+  if (when === undefined) return statements;
+
+  return statements.map((statement) => nestedWhen(holds(when, record), statement));
 }
 
 function recordBlock(table: SyncTable, record: Record): string {

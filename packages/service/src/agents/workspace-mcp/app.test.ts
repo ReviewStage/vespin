@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
@@ -28,10 +29,11 @@ import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Viewer, type WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Effect, ErrorReporter, Layer, Option, Redacted, Result } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
+import { DiscordServer, discordServerOver } from "../../discord/discord-server.js";
 import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
@@ -100,6 +102,7 @@ const doorServices = Effect.gen(function* () {
     memorySandbox().layer,
     blobs.layer,
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     Layer.succeed(Clock.Clock, yield* Clock.Clock),
     NO_GITHUB,
@@ -109,6 +112,7 @@ const doorServices = Effect.gen(function* () {
     Layer.succeed(LinearApp, linearAppService(undefined, [])),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackApp, slackAppService(undefined, [])),
+    Layer.succeed(DiscordServer, discordServerOver(undefined)),
     NO_PAGE_SANDBOX,
   );
 });
@@ -160,7 +164,7 @@ function desktopFake(recorder: DesktopRecorderFake = {}) {
 
 const standingOver = (
   sandbox: InboxSandboxDoor = NO_SANDBOX,
-  instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient>,
+  instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient> | Layer.Layer<never>,
   browser: WorkspaceMcpBrowser = noSandboxBrowserLayer,
   agentSandbox: WorkspaceMcpAgentSandbox = NO_AGENT_SANDBOX,
   pageLinks: Layer.Layer<PageLinks> = NO_PAGE_SANDBOX,
@@ -241,16 +245,9 @@ function connected(
   });
 }
 
-function cloudAgentWith(desktop: WorkspaceMcpDesktop) {
+function cloudAgentWith(desktop: WorkspaceMcpDesktop, instead?: Layer.Layer<never>) {
   return Effect.gen(function* () {
-    const fetch = yield* standingOver(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      desktop,
-    );
+    const fetch = yield* standingOver(undefined, instead, undefined, undefined, undefined, desktop);
 
     const agent = yield* agentWithBearer;
 
@@ -666,6 +663,37 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       }),
   );
 
+  it.effect("a tool that dies is answered as failed and its defect reported once", () =>
+    Effect.gen(function* () {
+      const defect = new TypeError("the desktop broke");
+      const reported: unknown[] = [];
+
+      const reporting = ErrorReporter.layer([
+        ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause))),
+      ]);
+
+      const client = yield* cloudAgentWith(
+        Layer.mock(SandboxDesktop)({
+          ensure: () => Effect.die(defect),
+          listWindows: () => Effect.die(defect),
+        }),
+        reporting,
+      );
+
+      const failed = yield* Effect.promise(() =>
+        client.callTool({
+          name: AGENT_TOOL.COMPUTER,
+          arguments: { action: COMPUTER_ACTION.CLICK, app: "hello", target: { x: 10, y: 20 } },
+        }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      expect(failed.isError).toBe(true);
+      expect(reported).toEqual([defect]);
+    }),
+  );
+
   it.effect("the sandbox's desktop refuses a point that rounds past the window's edge", () =>
     Effect.gen(function* () {
       const desktop = desktopFake();
@@ -743,7 +771,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "chat_send reads a lone thread_ts as thread, and refuses it beside thread or another unknown key",
+    "chat_send reads a lone thread_ts as thread and ignores an old replaces, and refuses thread_ts beside thread or another unknown key",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -769,7 +797,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.equal(topLevel.isError, false, JSON.stringify(topLevel));
         const [root] = yield* chat;
         assert.ok(root);
-        const reply = yield* send("Done.", { thread_ts: root.id });
+        const reply = yield* send("Done.", { thread_ts: root.id, replaces: root.id });
         assert.equal(reply.isError, false, JSON.stringify(reply));
 
         const both = yield* send("Twice.", { thread: "new", thread_ts: root.id });
@@ -793,6 +821,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const schema = tools.find((tool) => tool.name === AGENT_TOOL.SEND_TO_USER)?.inputSchema;
         assert.ok(schema?.properties?.thread);
         assert.equal(schema.properties.thread_ts, undefined);
+        assert.equal(schema.properties.replaces, undefined);
       }),
   );
 

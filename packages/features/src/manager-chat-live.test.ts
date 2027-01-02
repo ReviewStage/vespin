@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MANAGER_CHAT_AUTHOR, managerChatMessageOf } from "./manager-chat-live.js";
+import { chatReactionEmoji } from "./manager-chat-view.js";
 
 const ROW = {
   id: "message-1",
@@ -39,5 +40,18 @@ describe("managerChatMessageOf", () => {
 
     expect(reactions?.[0]?.by).toEqual(["Ada", "Atlas", "Grace"]);
     expect(reactions?.[0]?.byUserIds).toBeUndefined();
+  });
+
+  it("draws a toned reaction by the row's emoji, which clients that know no tones read too", () => {
+    const { reactions } = managerChatMessageOf({
+      ...ROW,
+      reactionKinds: ["thumbsup::skin-tone-4"],
+      reactionEmoji: ["👍🏽"],
+      reactorKinds: [],
+      reactorNames: [],
+      reactorUserIds: [],
+    });
+
+    expect(reactions?.map(chatReactionEmoji)).toEqual(["👍🏽"]);
   });
 });

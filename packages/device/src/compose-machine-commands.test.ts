@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { MACHINE_COMMAND_NOT_CLAIMED } from "@repo/features";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { LIVE_POLL_URL } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
 import type { MachineCommandsLiveAnswer } from "@repo/features/machine-command-live";
 import {
   COMPUTER_ACTION,
@@ -124,6 +124,16 @@ const unasked = () => Effect.die("this suite asks no such call");
 
 function scriptedService(options: { readonly unreadClaims?: boolean } = {}) {
   const waiting: (MachineCommand & { readonly queuedAt: number })[] = [];
+  const claimedIds = new Set<string>();
+
+  const unlist = (id: string) => {
+    const at = waiting.findIndex((command) => command.id === id);
+
+    if (at < 0) return;
+    waiting.splice(at, 1);
+    version += 1;
+  };
+
   let version = 0;
   const reads: { readonly userId: string; readonly kinds: readonly MachineCommandKind[] }[] = [];
   const beats: (readonly MachineCommandKind[])[] = [];
@@ -218,13 +228,11 @@ function scriptedService(options: { readonly unreadClaims?: boolean } = {}) {
       })) as MachineCommandClient["liveRead"],
     claim: (id) =>
       Effect.sync(() => {
-        const at = waiting.findIndex((command) => command.id === id);
+        const claimed = waiting.find((command) => command.id === id);
 
-        if (at < 0) return MACHINE_COMMAND_NOT_CLAIMED;
-        const [claimed] = waiting.splice(at, 1);
+        if (claimed === undefined || claimedIds.has(id)) return MACHINE_COMMAND_NOT_CLAIMED;
+        claimedIds.add(id);
         version += 1;
-
-        if (claimed === undefined) return MACHINE_COMMAND_NOT_CLAIMED;
         const { queuedAt: _queuedAt, ...command } = claimed;
 
         return { command: options.unreadClaims === true ? null : command };
@@ -248,6 +256,7 @@ function scriptedService(options: { readonly unreadClaims?: boolean } = {}) {
     settle: (id, result) =>
       Effect.sync(() => {
         settledResults.set(id, result);
+        unlist(id);
 
         return { settled: true } as const;
       }),
@@ -264,6 +273,7 @@ function scriptedService(options: { readonly unreadClaims?: boolean } = {}) {
     beats,
     usages,
     settledResults,
+    stop: unlist,
     queue: (command: MachineCommand, queuedAt: number) => {
       waiting.push({ ...command, queuedAt });
       version += 1;
@@ -469,9 +479,11 @@ it.effect(
           yield* composer.lifetime;
           yield* settled;
           assert.equal(spawner.spawned[0]?.ended, "running");
+          assert.deepEqual(composer.commandPids(), [1]);
           gate.account = "user-other";
           yield* moved;
           yield* settled;
+          assert.deepEqual(composer.commandPids(), []);
           assert.notEqual(spawner.spawned[0]?.ended, "running", "the first account's command");
         }),
       );
@@ -479,6 +491,44 @@ it.effect(
       assert.equal(service.reads[0]?.userId, ACCOUNT);
       assert.ok(service.reads.some((read) => read.userId === "user-other"));
     }),
+);
+
+it.effect("a running command whose agent is stopped is killed, and another's runs on", () =>
+  Effect.gen(function* () {
+    const spawner = scriptedSpawner(() => ({ exitCode: 0, after: "1 minute" }));
+    const service = scriptedService();
+    const other: MachineCommand = { ...COMMAND, id: "7c0d9e4b-1a2f-4b3c-8d5e-6f7a8b9c0d1e" };
+    service.queue(COMMAND, NOW);
+    service.queue(other, NOW);
+
+    const { composer } = yield* subject(service, spawner, {
+      mode: MACHINE_COMMAND_MODE.ALWAYS,
+      signedIn: true,
+    });
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* composer.lifetime;
+        yield* settled;
+        assert.deepEqual(
+          spawner.spawned.map(({ ended }) => ended),
+          ["running", "running"],
+        );
+
+        service.stop(COMMAND.id);
+        yield* TestClock.adjust("5 seconds");
+        yield* settled;
+        assert.deepEqual(
+          spawner.spawned.map(({ ended }) => ended),
+          [{ killSignal: "SIGTERM", forceKillAfterMillis: 3000 }, "running"],
+        );
+
+        yield* TestClock.adjust("1 minute");
+        yield* settled;
+        assert.deepEqual([...service.settledResults.keys()], [other.id]);
+      }),
+    );
+  }),
 );
 
 it.effect("a claimed command this build cannot read is refused, never run", () =>
@@ -656,4 +706,35 @@ it.effect("a helper that did not answer leaves the permissions unknown, never mi
     const read = yield* Effect.result(composer.acts.COMPUTER_USE_STATUS({}));
     assert.ok(Result.isFailure(read), "no permission is reported as missing");
   }),
+);
+
+it.effect("this Mac's permissions stream to a follow as each reading lands", () =>
+  Effect.gen(function* () {
+    const permissions = { ...GRANTED, accessibility: false };
+    const { helper } = scriptedHelper([], permissions);
+
+    const { composer } = yield* subject(
+      scriptedService(),
+      scriptedSpawner(() => ({ exitCode: 0 })),
+      {
+        mode: MACHINE_COMMAND_MODE.ALWAYS,
+        signedIn: true,
+        computer: { helper, enabled: true, allowed: [] },
+      },
+    );
+
+    const follow = composer.acts.COMPUTER_USE_STATUS_FOLLOW;
+    const live = follow.live?.({ userId: ACCOUNT });
+    assert.ok(live);
+    assert.equal(live.slice, LIVE_READ.COMPUTER_USE_STATUS);
+    const told: unknown[] = [];
+    live.subscribe(() => told.push(live.read));
+    assert.equal(live.read, undefined);
+
+    yield* follow.hold({ userId: ACCOUNT });
+    yield* settled;
+    assert.deepEqual(live.read, { rows: { permissions } });
+    assert.deepEqual(told.at(-1), { rows: { permissions } });
+    assert.equal(follow.live?.({ userId: "someone-else" })?.read, undefined);
+  }).pipe(Effect.scoped),
 );

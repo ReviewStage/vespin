@@ -1,17 +1,17 @@
-import fs from "node:fs";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { RunMode } from "@repo/host";
-import { Option, Schema } from "effect";
 import { BrowserWindow, screen, type WebContents } from "electron";
+import { CallWindowPlacement } from "./call-window-placement";
 import {
   CALL_WINDOW_BOUNDS,
-  type CallWindowPoint,
   type CallWindowSurface,
   callWindowPosition,
 } from "./call-window-presence";
 import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
+import { type ReportRendererGone, rendererGone, WINDOW_KIND } from "./renderer-gone";
 
 export interface CallWindowOptions {
+  reportRendererGone: ReportRendererGone;
   runMode: RunMode;
   preloadPath: string;
   rendererHtmlPath: string;
@@ -19,24 +19,9 @@ export interface CallWindowOptions {
   placementPath: string;
 }
 
-const decodePlacement = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ x: Schema.Finite, y: Schema.Finite })),
-);
-
-function readPlacement(file: string): CallWindowPoint | undefined {
-  let text: string;
-
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    return undefined;
-  }
-
-  return Option.getOrUndefined(decodePlacement(text));
-}
-
 export class CallWindow implements CallWindowSurface {
   readonly #options: CallWindowOptions;
+  readonly #placement: CallWindowPlacement;
   #window: BrowserWindow | undefined;
   #ready = false;
   #wanted = false;
@@ -45,6 +30,7 @@ export class CallWindow implements CallWindowSurface {
 
   constructor(options: CallWindowOptions) {
     this.#options = options;
+    this.#placement = new CallWindowPlacement(options.placementPath);
   }
 
   show(): void {
@@ -68,7 +54,7 @@ export class CallWindow implements CallWindowSurface {
 
   #open(): BrowserWindow {
     const { x, y } = callWindowPosition({
-      saved: readPlacement(this.#options.placementPath),
+      saved: this.#placement.read(),
       workAreas: screen.getAllDisplays().map((display) => display.workArea),
       primary: screen.getPrimaryDisplay().workArea,
     });
@@ -105,14 +91,12 @@ export class CallWindow implements CallWindowSurface {
       if (this.#wanted) window.showInactive();
     });
     window.on("moved", () => {
-      const [left, top] = window.getPosition();
-
-      try {
-        fs.writeFileSync(this.#options.placementPath, JSON.stringify({ x: left, y: top }));
-      } catch {}
+      const { x: left, y: top } = window.getBounds();
+      this.#placement.keep({ x: left, y: top });
     });
-    window.webContents.on("render-process-gone", () => {
+    window.webContents.on("render-process-gone", (_event, details) => {
       if (window !== this.#window) return;
+      this.#options.reportRendererGone(rendererGone(WINDOW_KIND.CALL, window.webContents, details));
       const reopen = this.#wanted && this.#ready;
       this.close();
 
@@ -141,8 +125,9 @@ export class CallWindow implements CallWindowSurface {
     if (window && !window.isDestroyed()) window.destroy();
   }
 
-  closeForGood(): void {
+  async closeForGood(): Promise<void> {
     this.#closedForGood = true;
     this.close();
+    await this.#placement.saved();
   }
 }

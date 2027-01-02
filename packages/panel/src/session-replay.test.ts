@@ -7,10 +7,11 @@ import { Conversation, ConversationContent } from "@repo/ui/conversation";
 import { ignoredByReplay, REPLAY_LEFT_OUT, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { text, valueFromJsonText, type WireValue } from "@repo/wire";
 import type { CaptureResult } from "posthog-js/dist/module.no-external";
-import posthog from "posthog-js/dist/module.no-external";
+import posthog, { PostHog } from "posthog-js/dist/module.no-external";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
+import * as featureFlags from "./feature-flags.js";
 import { sessionReplay } from "./session-replay.js";
 import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./tasks/chat-bubble.js";
 import { ManagerChatIntro, ManagerInstructionsProvider } from "./tasks/manager-chat-intro.js";
@@ -26,6 +27,7 @@ afterEach(() => {
   expect(posthog.sessionRecordingStarted()).toBe(false);
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  localStorage.clear();
   document.body.replaceChildren();
 });
 
@@ -117,6 +119,68 @@ function typeInto(selector: string, words: string): void {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+test.each([
+  ["rejects", () => Promise.reject(new Error("chunk failed"))],
+  ["lands without the recorder", () => Promise.resolve()],
+])(
+  "a recorder import that %s still starts the flag client, unrecorded",
+  async (_, importRecorder) => {
+    vi.stubGlobal("__PosthogExtensions__", undefined);
+    const client = new PostHog();
+    const install = vi.spyOn(featureFlags, "installFlagClient");
+    stops.push(() => install.mockRestore());
+
+    const { apply } = sessionReplay({
+      platform: PRODUCT_PLATFORM.DESKTOP,
+      projectApiKey: () => "phc_test",
+      host: { api: "https://us.i.posthog.com", ui: "https://us.posthog.com" },
+      address: "app://desktop/panel",
+      namesOwnAddress: () => false,
+      importRecorder,
+      importClient: () => Promise.resolve(client),
+    });
+
+    const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
+    stops.push(() => apply({ ...signedIn, permitted: false, flags: false }));
+    apply({ ...signedIn, permitted: true, flags: true });
+
+    await vi.waitFor(() => expect(install).toHaveBeenCalledWith(client, expect.any(Function)));
+    expect(client.get_distinct_id()).toBe("user-1");
+    expect(client.config.disable_session_recording).toBe(true);
+    expect(client.sessionRecordingStarted()).toBe(false);
+  },
+);
+
+test("the flag client starts at once, and the recorder is fetched only once the window is idle", async () => {
+  vi.stubGlobal("__PosthogExtensions__", undefined);
+  const idle: (() => void)[] = [];
+  vi.stubGlobal("requestIdleCallback", (work: () => void) => idle.push(work));
+  const client = new PostHog();
+  const install = vi.spyOn(featureFlags, "installFlagClient");
+  stops.push(() => install.mockRestore());
+  const importRecorder = vi.fn(() => Promise.resolve());
+
+  const { apply } = sessionReplay({
+    platform: PRODUCT_PLATFORM.DESKTOP,
+    projectApiKey: () => "phc_test",
+    host: { api: "https://us.i.posthog.com", ui: "https://us.posthog.com" },
+    address: "app://desktop/panel",
+    namesOwnAddress: () => false,
+    importRecorder,
+    importClient: () => Promise.resolve(client),
+  });
+
+  const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
+  stops.push(() => apply({ ...signedIn, permitted: false, flags: false }));
+  apply({ ...signedIn, permitted: true, flags: true });
+
+  await vi.waitFor(() => expect(install).toHaveBeenCalledWith(client, expect.any(Function)));
+  expect(importRecorder).not.toHaveBeenCalled();
+
+  for (const work of idle) work();
+  expect(importRecorder).toHaveBeenCalledOnce();
+});
+
 test("a recording shows every word but those under the private mark, in code, typed, or left out", async () => {
   vi.useFakeTimers();
   drawPage();
@@ -131,8 +195,8 @@ test("a recording shows every word but those under the private mark, in code, ty
   });
 
   const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
-  stops.push(() => applyReplay({ ...signedIn, permitted: false }));
-  applyReplay({ ...signedIn, permitted: true });
+  stops.push(() => applyReplay({ ...signedIn, permitted: false, flags: false }));
+  applyReplay({ ...signedIn, permitted: true, flags: true });
   await vi.waitFor(() => expect(posthog.sessionRecordingStarted()).toBe(true));
 
   const sent: CaptureResult[] = [];

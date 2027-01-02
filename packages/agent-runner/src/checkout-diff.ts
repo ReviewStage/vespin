@@ -1,28 +1,17 @@
-import type { TurnFilesSummary } from "./protocol.js";
-
 const CHECKOUT_DIFF_VARIABLE = {
   FROM: "APP_DIFF_FROM",
   TO: "APP_DIFF_TO",
-  FORMAT: "APP_DIFF_FORMAT",
 } as const;
-
-export const CHECKOUT_DIFF_FORMAT = {
-  PATCH: "patch",
-  NUMSTAT: "numstat",
-} as const;
-
-export type CheckoutDiffFormat = (typeof CHECKOUT_DIFF_FORMAT)[keyof typeof CHECKOUT_DIFF_FORMAT];
 
 const CHECKOUT_DIFF_EXIT = {
   MISSING: 3,
-  TOO_LARGE: 4,
 } as const;
 
 const CHECKOUT_DIFF_BOUNDS = {
   MAX_BYTES: 4 * 1024 * 1024,
 } as const;
 
-const { FROM, TO, FORMAT } = CHECKOUT_DIFF_VARIABLE;
+const { FROM, TO } = CHECKOUT_DIFF_VARIABLE;
 
 export const CHECKOUT_DIFF_SCRIPT = [
   "set -eu",
@@ -62,12 +51,7 @@ export const CHECKOUT_DIFF_SCRIPT = [
   '    from=$(GIT_INDEX_FILE="$run/before" git write-tree)',
   "  fi",
   "fi",
-  `if [ "$${FORMAT}" = "${CHECKOUT_DIFF_FORMAT.NUMSTAT}" ]; then`,
-  '  git -c core.quotepath=false diff --no-color --no-ext-diff --numstat -z --find-renames "$from" "$to" > "$run/out"',
-  `  if [ "$(wc -c < "$run/out" | tr -d " ")" -gt ${CHECKOUT_DIFF_BOUNDS.MAX_BYTES} ]; then exit ${CHECKOUT_DIFF_EXIT.TOO_LARGE}; fi`,
-  "else",
-  '  git -c core.quotepath=false diff --no-color --no-ext-diff --no-textconv --find-renames "$from" "$to" > "$run/out"',
-  "fi",
+  'git -c core.quotepath=false diff --no-color --no-ext-diff --no-textconv --find-renames "$from" "$to" > "$run/out"',
   `head -c ${CHECKOUT_DIFF_BOUNDS.MAX_BYTES} "$run/out"`,
 ].join("\n");
 
@@ -76,41 +60,6 @@ export interface CheckoutDiffRange {
   readonly to: string | null;
 }
 
-export function checkoutDiffEnv(
-  range: CheckoutDiffRange,
-  format: CheckoutDiffFormat = CHECKOUT_DIFF_FORMAT.PATCH,
-) {
-  return { [FROM]: range.from, [TO]: range.to ?? "", [FORMAT]: format } satisfies Readonly<
-    Record<string, string>
-  >;
-}
-
-function countOf(field: string): number {
-  const count = Number(field);
-
-  return Number.isInteger(count) && count >= 0 ? count : 0;
-}
-
-export function turnFilesSummary(output: string): TurnFilesSummary | undefined {
-  const fields = output.split("\0");
-  let total = 0;
-  let additions = 0;
-  let deletions = 0;
-
-  for (let at = 0; at < fields.length; at += 1) {
-    const [added, removed, ...rest] = (fields[at] ?? "").split("\t");
-
-    if (added === undefined || removed === undefined || rest.length === 0) continue;
-    const named = rest.join("\t");
-    const path = named === "" ? fields[at + 2] : named;
-
-    if (named === "") at += 2;
-
-    if (path === undefined || path === "") continue;
-    total += 1;
-    additions += countOf(added);
-    deletions += countOf(removed);
-  }
-
-  return total === 0 ? undefined : { total, additions, deletions };
+export function checkoutDiffEnv(range: CheckoutDiffRange) {
+  return { [FROM]: range.from, [TO]: range.to ?? "" } satisfies Readonly<Record<string, string>>;
 }

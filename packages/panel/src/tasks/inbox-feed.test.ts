@@ -12,18 +12,28 @@ import {
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+} from "@repo/features/description-comment-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
+import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
+  INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import {
   MESSAGE_SEARCH_FIELD,
@@ -36,9 +46,11 @@ import {
   SURFACE_KIND,
   SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
+  SURFACE_SOURCE,
 } from "@repo/features/surface-open";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
+  COMMENT_SUBJECT,
   IDLE_TASKS_VIEW,
   type ListedTasksView,
   TASK_SEARCH_PAUSE_MILLIS,
@@ -47,14 +59,18 @@ import {
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
+import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { prefetchAgentPlaces } from "../desktop/pages-on-demand.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort } from "../testing/app-bridge.js";
@@ -70,6 +86,9 @@ import {
 import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.js";
 import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
+import { newestToastAction, newestToastSays } from "../testing/toast.js";
+import { undeliveredReplies } from "./inbox-undelivered.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -284,28 +303,39 @@ function handInbox(
   landed = true,
   tasks: ListedTasksView = TASKS,
   chat: readonly ManagerChatLiveMessage[] = [],
-  experiments: ExperimentChoices = {},
+  reads: Parameters<typeof handState>[1] = {},
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
-  handState(experiments, {
-    account,
-    tasks,
-    inbox: {
-      waiting: [],
-      tasks: [
-        {
-          taskId: TASK_ID,
-          items: items.length,
-          updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
-        },
-      ],
-      failedRuns: [],
+  handState(
+    {},
+    {
+      account,
+      tasks,
+      inbox: {
+        waiting: [],
+        tasks: [
+          {
+            taskId: TASK_ID,
+            items: items.length,
+            updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
+          },
+        ],
+        failedRuns: [],
+      },
+      ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
+      ...stagedChatReads({
+        chats: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+        readerThreads: { [READER]: { rows: { threads } } },
+        items,
+      }),
+      ...reads,
     },
-    ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
-    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
-    [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
-  });
+  );
+}
+
+function showMail(): void {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.INBOX_VIEWS])));
 }
 
 function selectWords(within: HTMLElement, words: string): void {
@@ -408,6 +438,12 @@ test("the feed keeps its order while it stands open, and lays it anew by latest 
     SUBJECT.title,
   ]);
 
+  const pill = document.querySelector(".ui-new-items");
+  expect(pill?.textContent, "the pill names the card the reply landed on").toContain(
+    "Weekly digest",
+  );
+  expect(pill?.closest(`.${REPLAY_PRIVATE}`), "replay masks that name").not.toBeNull();
+
   await visit(`/${ACME.slug}/settings`);
   await visit(`/${ACME.slug}/inbox`);
 
@@ -448,8 +484,33 @@ test("Focus reads the card on show only while the window is focused", async () =
   expect(read).toEqual([shown.id]);
 });
 
+test("an inbox left on Mail reads nothing while the flags load, and falls back to Focus once Mail is off", async () => {
+  handInbox([SUBJECT, BUTTON]);
+  window.localStorage.setItem("app.inboxView", JSON.stringify(INBOX_VIEW.MAIL));
+  const read: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      read.push(itemId);
+
+      return { id: itemId, unread };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  expect(document.querySelector('[aria-label="Inbox threads"]')).not.toBeNull();
+  expect(read).toEqual([]);
+
+  act(() => onTestFinished(installFlagClient(fixtureFlagClient())));
+  await settleWindow();
+  expect(document.querySelector('[aria-roledescription="card stack"]')).not.toBeNull();
+});
+
 test("Mail opens no thread on its own and reads each thread the reader opens, taking its row's unread dot", async () => {
-  handInbox([SUBJECT, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  handInbox([SUBJECT, BUTTON], [], true, TASKS);
+  showMail();
   const read: string[] = [];
 
   fakeActPort({
@@ -476,7 +537,9 @@ test("Mail opens no thread on its own and reads each thread the reader opens, ta
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const dotted = () =>
@@ -540,9 +603,8 @@ test("Mail rows draw a pull request's state in their previews, as the thread doe
     workspaces: [{ ...ACME, github: { login: "acme", active: true } }],
   };
 
-  handInbox([merged], [managerThread(1, shipped, APART)], true, connected, [], {
-    [EXPERIMENT.INBOX_VIEWS]: true,
-  });
+  handInbox([merged], [managerThread(1, shipped, APART)], true, connected);
+  showMail();
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
@@ -568,7 +630,9 @@ test("Mail rows draw a pull request's state in their previews, as the thread doe
   await settleWindow();
 
   const rows = [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   expect(
@@ -630,9 +694,8 @@ test("Mail rows draw a video's still beside its name in their previews, from a t
     ],
     true,
     TASKS,
-    [],
-    { [EXPERIMENT.INBOX_VIEWS]: true },
   );
+  showMail();
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
@@ -656,7 +719,8 @@ test("Mail rows draw a video's still beside its name in their previews, from a t
 });
 
 test("Mail lists a read thread with no open ask only until the reader moves off it", async () => {
-  handInbox([SUBJECT, BUTTON, SENDER], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  handInbox([SUBJECT, BUTTON, SENDER], [], true, TASKS);
+  showMail();
   const read: string[] = [];
 
   fakeActPort({
@@ -685,7 +749,9 @@ test("Mail lists a read thread with no open ask only until the reader moves off 
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const listed = () =>
@@ -748,7 +814,8 @@ test("Mail keeps an answered thread open and in place until the reader steps off
     updatedAt: 9_000,
   };
 
-  handInbox([scheduled, SENDER, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  handInbox([scheduled, SENDER, BUTTON], [], true, TASKS);
+  showMail();
   fakeActPort({
     [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
   });
@@ -761,7 +828,9 @@ test("Mail keeps an answered thread open and in place until the reader steps off
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const listed = () =>
@@ -807,6 +876,56 @@ test("Mail keeps an answered thread open and in place until the reader steps off
   ]);
   expect(mail()?.textContent, "J opens the thread below it").toContain("2 of 2");
 });
+
+test.each([
+  { flag: "on", personalName: "Alex", shown: "Alex", hidden: "Release manager" },
+  { flag: "on", personalName: null, shown: "Release manager", hidden: "Alex" },
+  { flag: "off", personalName: "Alex", shown: "Release manager", hidden: "Alex" },
+])(
+  "with the personal name flag $flag, a Manager whose personal name is $personalName reads $shown in the sidebar, its chat, and the Inbox",
+  async ({ flag, personalName, shown, hidden }) => {
+    onTestFinished(
+      installFlagClient(
+        fixtureFlagClient(flag === "on" ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : []),
+      ),
+    );
+
+    const manager = {
+      ...MANAGER,
+      personalName,
+      taskId: null,
+      startedBy: { userId: READER, name: "Dana Reyes" },
+    };
+
+    const thread = managerThread(1, "Cut the release tonight?", APART);
+
+    handInbox([], [thread], true, { ...TASKS, listed: true, taskAgents: [AGENT, manager] }, [
+      thread.root,
+    ]);
+
+    await prefetchAgentPlaces();
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+    await settleWindow();
+
+    const sidebar = document.querySelector('nav[aria-label="Managers"]')?.textContent;
+    expect(sidebar).toContain(shown);
+    expect(sidebar).not.toContain(hidden);
+    expect(document.querySelector(".ui-toolbar h1")?.textContent).toBe(shown);
+
+    const message = document.querySelector(`[data-message-id="${thread.root.id}"]`)?.textContent;
+    expect(message).toContain(shown);
+    expect(message).not.toContain(hidden);
+
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openFeed();
+
+    const card = cardTitled("Cut the release tonight?").textContent;
+    expect(card).toContain(shown);
+    expect(card).not.toContain(hidden);
+  },
+);
 
 test("a Manager's Inbox tab offers the Inbox views over its own items, and the view chosen there is the Inbox's", async () => {
   const manager = {
@@ -869,6 +988,263 @@ test("a Manager's Inbox tab offers the Inbox views over its own items, and the v
   expect(chosenView()).toBe("Feed");
 });
 
+test("Mail heads a thread with its subject, draws no place strip, and its toolbar puts it in Later and opens the thread below, until a refusal puts it back", async () => {
+  const asking: InboxItem = {
+    ...SENDER,
+    addressed: true,
+    waitsOn: { userId: READER, name: "Dana Reyes" },
+  };
+
+  handInbox([asking, BUTTON], [], true, TASKS);
+  showMail();
+  const put: unknown[] = [];
+  const answer = Promise.withResolvers<never>();
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.LATER_PUT]: (params) => {
+      put.push(params);
+
+      return answer.promise;
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await layAppState(() => ({ [LIVE_READ.LATER]: { [READER]: { rows: [] } } }));
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const rows = () => [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
+  ];
+
+  act(() => rows()[0]?.querySelector("button")?.click());
+  await settleWindow();
+
+  const thread = () =>
+    document.querySelector<HTMLElement>('section[aria-label="Mail"] .mail-thread');
+
+  expect(thread()?.querySelector("h2")?.textContent).toBe(SENDER.title);
+  expect(thread()?.textContent).toContain("Needs you");
+  expect(thread()?.textContent, "the task's place strip is not drawn").not.toContain(
+    "Weekly digest",
+  );
+
+  act(() =>
+    [...document.querySelectorAll<HTMLElement>('section[aria-label="Mail"] button')]
+      .findLast((button) => button.textContent === "Later")
+      ?.click(),
+  );
+  await settleWindow();
+
+  expect(put).toEqual([
+    {
+      subject: {
+        kind: LATER_SUBJECT.MESSAGE,
+        itemId: SENDER.id,
+        messageId: "f1b2c3d4-0000-4000-8000-000000000003",
+      },
+      remindAt: null,
+    },
+  ]);
+  expect(rows()).toHaveLength(1);
+  expect(thread()?.querySelector("h2")?.textContent).toBe(BUTTON.title);
+
+  answer.reject(new Error("The service is down."));
+  await settleWindow();
+
+  expect(rows()).toHaveLength(2);
+});
+
+async function openMail(): Promise<void> {
+  const visit = await drawAppWindow();
+  lookAway(true);
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+  lookAway(false);
+  await settleWindow();
+}
+
+function mailRows(): readonly HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
+  ];
+}
+
+async function openMailThread(title: string): Promise<void> {
+  const row = mailRows().find((each) => each.textContent?.includes(title));
+
+  act(() => row?.querySelector("button")?.click());
+  await settleWindow();
+}
+
+function mailToolbar(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('section[aria-label="Mail"] button')].flatMap(
+    (button) =>
+      button.closest('[class*="mail-bar"]') !== null && button.textContent
+        ? [button.textContent]
+        : [],
+  );
+}
+
+function mailDismiss(): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>(".mail-thread button")].find(
+    (button) => button.textContent === "Dismiss",
+  );
+}
+
+async function pressKey(key: string): Promise<void> {
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+  });
+  await settleWindow();
+}
+
+test("Mail on a thread with no open ask offers Mark unread and Later, turns U between unread and read, and leaves E without an act", async () => {
+  handInbox([SUBJECT, BUTTON], [], true, TASKS);
+  showMail();
+  const marked: boolean[] = [];
+  const closed: string[] = [];
+  const nodded: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      marked.push(unread);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead([SUBJECT, { ...BUTTON, unread }]),
+      }));
+
+      return { id: itemId, unread };
+    },
+    [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }) => {
+      closed.push(itemId);
+
+      return { item: settled(BUTTON), taken: true };
+    },
+    [ACT_KIND.AGENTS_INBOX_ANSWER]: async ({ itemId }) => {
+      nodded.push(itemId);
+
+      return { item: BUTTON, taken: true };
+    },
+  });
+
+  await openMail();
+  await openMailThread(BUTTON.title);
+
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeUndefined();
+  expect(marked, "opening the thread reads it").toEqual([false]);
+
+  await pressKey("e");
+
+  expect({ closed, nodded, marked }).toEqual({ closed: [], nodded: [], marked: [false] });
+  expect(mailRows()).toHaveLength(2);
+  expect(mailToolbar(), "E leaves the thread open").toEqual(["Mark unread", "Later"]);
+
+  await pressKey("u");
+
+  expect(marked).toEqual([false, true]);
+  expect(mailToolbar(), "the thread stays open, unread").toEqual(["Mark read", "Later"]);
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(false);
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+});
+
+test("Mail on an open ask offers the same toolbar as any thread, and U turns it between unread and read", async () => {
+  handInbox([SENDER, BUTTON], [], true, TASKS);
+  showMail();
+  const marked: boolean[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      marked.push(unread);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead([{ ...SENDER, unread }, BUTTON]),
+      }));
+
+      return { id: itemId, unread };
+    },
+  });
+
+  await openMail();
+  await openMailThread(SENDER.title);
+
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(true);
+  expect(mailToolbar(), "the ask stays open, unread").toEqual(["Mark read", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(false);
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+});
+
+test.each(["E", "Dismiss"])(
+  "%s on an open ask in Mail closes it unanswered, and Undo puts its thread back",
+  async (way) => {
+    handInbox([SENDER, BUTTON], [], true, TASKS);
+    showMail();
+    const closed: { readonly itemId: string; readonly clientKey: string }[] = [];
+    const takenBack: { readonly itemId: string; readonly clientKey: string }[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId, clientKey }) => {
+        closed.push({ itemId, clientKey });
+
+        return { item: settled(SENDER), taken: true };
+      },
+      [ACT_KIND.AGENTS_INBOX_TAKE_BACK]: async ({ itemId, clientKey }) => {
+        takenBack.push({ itemId, clientKey });
+
+        return { item: SENDER, outcome: INBOX_TAKE_BACK.TAKEN };
+      },
+    });
+
+    await openMail();
+    await openMailThread(SENDER.title);
+
+    if (way === "E") await pressKey("e");
+    else act(() => mailDismiss()?.click());
+
+    await settleWindow();
+
+    expect(closed.map(({ itemId }) => itemId)).toEqual([SENDER.id]);
+    expect(mailRows().map((row) => row.textContent?.includes(BUTTON.title))).toEqual([true]);
+    expect(mailDismiss(), "the thread below opens").toBeUndefined();
+    expect(newestToastSays()).toContain("Dismissed");
+    expect(newestToastSays()).toContain(SENDER.title);
+
+    const undo = newestToastAction();
+
+    expect(undo?.textContent).toBe("Undo");
+    act(() => undo?.click());
+    await settleWindow();
+
+    expect(takenBack).toEqual(closed);
+    expect(mailRows().some((row) => row.textContent?.includes(SENDER.title))).toBe(true);
+  },
+);
+
 test("Mail on a Manager's Inbox tab opens one of its threads and steps to the next, on the Manager's page", async () => {
   const manager = {
     ...MANAGER,
@@ -886,9 +1262,8 @@ test("Mail on a Manager's Inbox tab opens one of its threads and steps to the ne
     [managerThread(1, first, APART), { ...managerThread(2, second, APART), lastActivityAt: 8_000 }],
     true,
     { ...TASKS, taskAgents: [AGENT, manager] },
-    [],
-    { [EXPERIMENT.INBOX_VIEWS]: true },
   );
+  showMail();
 
   await prefetchAgentPlaces();
   const visit = await drawAppWindow();
@@ -900,7 +1275,9 @@ test("Mail on a Manager's Inbox tab opens one of its threads and steps to the ne
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const open = async (words: string) => {
@@ -1161,6 +1538,431 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
   );
 });
 
+test.each([
+  { on: "the card on show", steps: [] },
+  { on: "a card stepped back to", steps: ["Skip", "Previous card"] },
+])("an answer or a reply sent on $on in Focus leaves it up until Mark read", async ({ steps }) => {
+  handInbox([SENDER, BUTTON]);
+  const sent: string[] = [];
+  const closed: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_CLOSE]: ({ itemId }) => {
+      closed.push(itemId);
+
+      return new Promise(() => undefined);
+    },
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: async ({ itemId }) => {
+      sent.push(itemId);
+
+      const item: InboxItem =
+        itemId === BUTTON.id
+          ? { ...BUTTON, revision: BUTTON.revision + 1, updatedAt: 8_000 }
+          : {
+              ...SENDER,
+              revision: SENDER.revision + 1,
+              status: INBOX_STATUS.ANSWERED,
+              needsReply: false,
+              unread: false,
+              updatedAt: 7_000,
+              thread: (SENDER.thread ?? []).map((each) =>
+                each.ask === undefined
+                  ? each
+                  : {
+                      ...each,
+                      ask: { ...each.ask, status: INBOX_ASK_STATUS.ANSWERED },
+                    },
+              ),
+            };
+
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead(itemId === BUTTON.id ? [item] : [item, BUTTON]),
+      }));
+
+      return { item };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openView("Focus");
+
+  const stack = () => {
+    const drawn = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+    assert.ok(drawn, "Focus draws its card");
+
+    return drawn;
+  };
+
+  const pressOn = (name: string) => {
+    const press = [...stack().querySelectorAll<HTMLElement>("button")].find(
+      (each) => each.getAttribute("aria-label") === name || each.textContent?.trim() === name,
+    );
+
+    assert.ok(press, `the card offers ${name}`);
+    act(() => press.click());
+  };
+
+  const comesUp = (words: string) => vi.waitFor(() => expect(stack().textContent).toContain(words));
+
+  await comesUp(ASKED_WORDS);
+
+  for (const step of steps) {
+    pressOn(step);
+    await comesUp(step === "Skip" ? BUTTON.title : ASKED_WORDS);
+  }
+
+  pressOn("news@acme.dev");
+  pressOn("Send");
+  await settleWindow();
+  expect(sent).toEqual([SENDER.id]);
+  expect(stack().textContent, "the answered card stays up").toContain(ASKED_WORDS);
+
+  pressOn("Mark read");
+  await comesUp(BUTTON.title);
+  expect(stack().textContent).not.toContain(ASKED_WORDS);
+
+  typeInComposer(composerEditor(stack()), "Looks good.");
+  pressOn("Send");
+  await settleWindow();
+  expect(sent).toEqual([SENDER.id, BUTTON.id]);
+  expect(stack().textContent, "the card replied to stays up").toContain(BUTTON.title);
+  expect(closed, "a send closes nothing").toEqual([]);
+
+  pressOn("Mark read");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("All caught up"));
+  expect(closed, "Mark read closes nothing").toEqual([]);
+});
+
+function focusStack(): HTMLElement {
+  const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+  assert.ok(stack, "Focus draws its card");
+
+  return stack;
+}
+
+function focusActs(): readonly (string | null)[] {
+  return [...focusStack().querySelectorAll(".ui-card-stack-acts button")].map(
+    (button) => button.textContent,
+  );
+}
+
+function pressFocusAct(name: string): void {
+  const press = [...focusStack().querySelectorAll<HTMLElement>(".ui-card-stack-acts button")].find(
+    (button) => button.textContent === name,
+  );
+
+  assert.ok(press, `Focus offers ${name}`);
+  act(() => press.click());
+}
+
+async function openFocus(): Promise<void> {
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await layAppState(() => ({ [LIVE_READ.LATER]: { [READER]: { rows: [] } } }));
+  await settleWindow();
+  await openView("Focus");
+}
+
+test.each(["E", "Mark read"])(
+  "%s on a thread with no open ask in Focus reads it and goes to the next card, closing nothing",
+  async (way) => {
+    handInbox([BUTTON, SUBJECT]);
+    const read: string[] = [];
+    const closed: string[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+        if (!unread) read.push(itemId);
+
+        return { id: itemId, unread };
+      },
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }) => {
+        closed.push(itemId);
+
+        return { item: settled(BUTTON), taken: true };
+      },
+    });
+
+    await openFocus();
+
+    expect(focusStack().textContent).toContain(BUTTON.title);
+    expect(focusActs()).toEqual(["Skip", "Mark read", "Later"]);
+    read.length = 0;
+
+    if (way === "E") await pressKey("e");
+    else pressFocusAct(way);
+
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(SUBJECT.title));
+    expect(read).toContain(BUTTON.id);
+    expect(closed).toEqual([]);
+  },
+);
+
+test.each(["E", "Dismiss ask"])(
+  "%s on an open ask in Focus closes it unanswered, and Undo puts its card back",
+  async (way) => {
+    handInbox([SENDER, BUTTON]);
+    const closed: { readonly itemId: string; readonly clientKey: string }[] = [];
+    const takenBack: { readonly itemId: string; readonly clientKey: string }[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId, clientKey }) => {
+        closed.push({ itemId, clientKey });
+
+        return { item: settled(SENDER), taken: true };
+      },
+      [ACT_KIND.AGENTS_INBOX_TAKE_BACK]: async ({ itemId, clientKey }) => {
+        takenBack.push({ itemId, clientKey });
+
+        return { item: SENDER, outcome: INBOX_TAKE_BACK.TAKEN };
+      },
+    });
+
+    await openFocus();
+
+    expect(focusStack().textContent).toContain(ASKED_WORDS);
+    expect(focusActs()).toEqual(["Skip", "Later", "Dismiss ask"]);
+
+    if (way === "E") await pressKey("e");
+    else pressFocusAct(way);
+
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(BUTTON.title));
+    await vi.waitFor(() => expect(newestToastSays()).toContain("Dismissed"));
+    expect(closed.map(({ itemId }) => itemId)).toEqual([SENDER.id]);
+
+    const undo = newestToastAction();
+
+    expect(undo?.textContent).toBe("Undo");
+    act(() => undo?.click());
+    await settleWindow();
+    expect(takenBack).toEqual(closed);
+
+    pressFocusAct("Skip");
+    await vi.waitFor(() => expect(focusStack().textContent).toContain(ASKED_WORDS));
+    expect(focusActs()).toEqual(["Skip", "Later", "Dismiss ask"]);
+  },
+);
+
+test("Focus's shortcut sheet names what E does on an ask and on any other thread", async () => {
+  handInbox([SENDER]);
+  await openFocus();
+  act(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "?", code: "Slash", shiftKey: true, bubbles: true }),
+    );
+  });
+  await settleWindow();
+
+  const sheet = document.querySelector('[role="dialog"]')?.textContent;
+
+  expect(sheet).toContain("Dismiss askE");
+  expect(sheet).toContain("Mark read and go to the next cardE");
+  expect(sheet).toContain("Mark as read or unreadU");
+  expect(sheet).not.toContain("Done and go");
+});
+
+test("a phone's Catch up counts what is left, sends the picked answer from its foot, and keeps Feed and Later in its menu", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+  window.localStorage.setItem("app.inboxView", JSON.stringify(INBOX_VIEW.FEED));
+  handInbox([SENDER, BUTTON], [], true, TASKS);
+  const sent: (readonly string[] | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ answers }) => {
+      sent.push(answers?.choices);
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const drawn = (selector: string) =>
+    [...document.querySelectorAll<HTMLElement>(selector)].find(
+      (each) => each.closest("[hidden]") === null,
+    );
+
+  const title = () => drawn("main:not([inert]) h1")?.textContent;
+  const stack = () => document.querySelector('[aria-roledescription="card stack"]');
+
+  expect(title()).toBe("2 left");
+  expect(stack()?.textContent).toContain(ASKED_WORDS);
+
+  pressNamed("button", "Send");
+  await settleWindow();
+  expect(sent, "nothing is sent before a pick").toEqual([]);
+  expect(title()).toBe("2 left");
+
+  pressNamed("button", "news@acme.dev");
+  pressNamed("button", "Send");
+  await settleWindow();
+  expect(sent).toEqual([["news@acme.dev"]]);
+  expect(title()).toBe("1 left");
+  expect(stack()?.textContent).toContain(BUTTON.title);
+
+  pressNamed("button", "Skip");
+  await vi.waitFor(() => expect(title()).toBe("Catch up"));
+
+  for (const view of ["Feed", "Later"]) {
+    act(() => drawn('[aria-label="Catch up actions"]')?.click());
+    pressNamed("menuitemcheckbox", view);
+    await settleWindow();
+    expect(stack()).toBeNull();
+  }
+});
+
+test.each([
+  { room: "phone", width: 390, act: "Send", multiple: false, picked: ["news@acme.dev"] },
+  {
+    room: "phone",
+    width: 390,
+    act: "Send",
+    multiple: true,
+    picked: ["news@acme.dev", "team@acme.dev"],
+  },
+  { room: "wide window", width: 1280, act: "Dismiss ask", multiple: false, picked: [] },
+])(
+  "Catch up on a $room starts a decision (multiple: $multiple) on $picked, and keeps what the reader picks or types instead",
+  async ({ width, act: foot, multiple, picked }) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, width, 844),
+    );
+    window.localStorage.setItem("app.inboxView", JSON.stringify(INBOX_VIEW.FOCUS));
+
+    const asking: InboxItem = {
+      ...SENDER,
+      thread: (SENDER.thread ?? []).map((each) => ({
+        ...each,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: ["digest@acme.dev", "news@acme.dev", "team@acme.dev"].map((label) => ({
+            label,
+          })),
+          multiple,
+          recommended: "news@acme.dev",
+          recommendations: ["news@acme.dev", "team@acme.dev"],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      })),
+    };
+
+    handInbox([asking], [], true, TASKS);
+    const sent: unknown[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ answers, text }) => {
+        sent.push({ choices: answers?.choices, text });
+
+        return new Promise(() => undefined);
+      },
+    });
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+
+    const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+    assert.ok(stack, "Catch up draws its card");
+
+    const options = () => [
+      ...stack.querySelectorAll<HTMLElement>(
+        '[data-inbox-options] [role="radio"], [data-inbox-options] [role="checkbox"]',
+      ),
+    ];
+
+    const chosen = () =>
+      options().flatMap((option, at) =>
+        option.getAttribute("aria-checked") === "true"
+          ? [["digest@acme.dev", "news@acme.dev", "team@acme.dev"][at]]
+          : [],
+      );
+
+    expect(chosen()).toEqual(picked);
+    expect(stack.textContent).toContain(foot);
+
+    if (picked.length === 0) return;
+
+    for (const at of picked.map((label) => (label === "news@acme.dev" ? 1 : 2))) {
+      act(() => options()[at]?.click());
+    }
+
+    expect(chosen(), "a cleared pick stays cleared").toEqual([]);
+
+    act(() => options()[1]?.click());
+    typeInComposer(stack, "From Monday");
+    expect(chosen(), "typing keeps the pick").toEqual(["news@acme.dev"]);
+
+    pressNamed("button", "Send");
+    await settleWindow();
+    expect(sent).toEqual([{ choices: ["news@acme.dev"], text: "From Monday" }]);
+  },
+);
+
+test("a phone's Catch up sends the recommended option on one tap, with any words typed beside it", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+
+  const recommending = (item: InboxItem, id: string): InboxItem => ({
+    ...item,
+    id,
+    thread: (SENDER.thread ?? []).map((each) => ({
+      ...each,
+      id: `${each.id.slice(0, -1)}${id.slice(-1)}`,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "digest@acme.dev" }, { label: "news@acme.dev" }],
+        recommended: "news@acme.dev",
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    })),
+  });
+
+  handInbox(
+    [recommending(SENDER, SENDER.id), recommending(SENDER, "a1b2c3d4-0000-4000-8000-000000000009")],
+    [],
+    true,
+    TASKS,
+  );
+  const sent: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ answers, text }) => {
+      sent.push({ choices: answers?.choices, text });
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  pressNamed("button", "Send");
+  await settleWindow();
+
+  const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+  assert.ok(stack, "the next card is drawn");
+  typeInComposer(stack, "From Monday");
+  pressNamed("button", "Send");
+  await settleWindow();
+
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatchObject({ choices: ["news@acme.dev"] });
+  expect(sent[1]).toEqual({ choices: ["news@acme.dev"], text: "From Monday" });
+});
+
 test("the Inbox opens again on the view the reader last chose, once the window is drawn anew", async () => {
   handInbox([SUBJECT, BUTTON]);
 
@@ -1208,7 +2010,7 @@ test("a Feed hidden behind Focus counts no loading picture as the Inbox's placeh
 
   const visit = await drawAppWindow();
   await layAppState(() => ({
-    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+    ...stagedChatReads({ readerThreads: { [READER]: { rows: { threads: [] } } } }),
   }));
   await visit(`/${ACME.slug}/inbox`);
   await openFeed();
@@ -1295,6 +2097,282 @@ test("a Manager's thread card says Slack, linking the Slack thread, only where t
     [SLACK_THREAD],
   );
   assert.deepEqual(slackLinks("Hold the digest a day?"), []);
+});
+
+test.each(["a Manager's thread", "a task's thread"])(
+  "a picture pressed in %s opens the viewer on it among the whole thread's pictures, and the arrows cross messages",
+  async (held) => {
+    const inChat = held === "a Manager's thread";
+    const png = { contentType: "image/png", base64: "iVBORw0KGgo=" } as const;
+    const read = () => Promise.resolve(png);
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+        Promise.resolve({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_PICTURE]: read,
+      [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: read,
+    });
+
+    const thread = managerThread(3, "Which header ships?", APART);
+    const sent = [["Before"], ["Shared"], ["Shared", "After"]];
+
+    const messages = sent.map((names, at) => ({
+      ...thread.root,
+      id: at === 0 ? thread.root.id : `chat-3-reply-${String(at)}`,
+      seq: 3 + at,
+      clientKey: `chat-3-${String(at)}`,
+      threadRoot: at === 0 ? null : thread.rootId,
+      createdAt: thread.root.createdAt + at,
+      attachments: names.map((name) => ({
+        id: `picture-${name}`,
+        mediaType: png.contentType,
+        width: 40,
+        height: 30,
+        byteCount: 8,
+        name,
+        caption: name,
+      })),
+    }));
+
+    const [root = thread.root, ...replies] = messages;
+
+    const item: InboxItem = {
+      ...SUBJECT,
+      thread: sent.map((names, at) => ({
+        id: `f1b2c3d4-0000-4000-8000-00000000010${String(at)}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: `Round ${String(at)}`,
+        files: names.map((name) => ({
+          attachmentId: `picture-${name}`,
+          name: `${name}.png`,
+          mediaType: png.contentType,
+          width: 40,
+          height: 30,
+        })),
+        createdAt: 4_000 + at,
+      })),
+    };
+
+    handInbox(
+      [inChat ? SUBJECT : item],
+      inChat ? [{ ...thread, latestSeq: 5, replyCount: 2, root, replies }] : [],
+    );
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openFeed();
+
+    const card = cardTitled(inChat ? thread.root.text : SUBJECT.title);
+
+    const pictures = [...card.querySelectorAll("button")].filter((button) =>
+      (button.getAttribute("aria-label") ?? "").includes("Shared"),
+    );
+
+    expect(pictures).toHaveLength(2);
+    act(() => pictures.at(-1)?.click());
+    await settleWindow();
+
+    const viewer = () => document.querySelector(".attachment-viewer");
+    const shown = () => viewer()?.querySelector("h2")?.textContent;
+
+    const step = async (key: string) => {
+      act(() => {
+        viewer()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+      await settleWindow();
+
+      return shown();
+    };
+
+    expect(document.querySelectorAll(".attachment-viewer")).toHaveLength(1);
+    expect(shown()).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("After.png");
+    expect(await step("ArrowRight")).toBe("Before.png");
+    expect(await step("ArrowRight")).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("After.png");
+  },
+);
+
+test("a comment on a picture opened from a Manager's thread card is to its task's Manager", async () => {
+  const pictureId = "f1b2c3d4-0000-4000-8000-000000000301";
+  const threadId = "f1b2c3d4-0000-4000-8000-000000000302";
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_PICTURE]: () =>
+      Promise.resolve({ contentType: "image/png", base64: "iVBORw0KGgo=" }),
+    [ACT_KIND.TASKS_COMMENT_MARK_READ]: () => Promise.resolve(false),
+  });
+  const thread = managerThread(3, "Which header ships?", APART);
+
+  const attachments = [
+    {
+      id: pictureId,
+      mediaType: "image/png",
+      width: 40,
+      height: 30,
+      byteCount: 8,
+      name: "Header",
+      caption: "Header",
+    },
+  ];
+
+  handInbox(
+    [],
+    [{ ...thread, root: { ...thread.root, attachments } }],
+    true,
+    {
+      ...TASKS,
+      tasks: TASKS.tasks.map((task) => ({
+        ...task,
+        manager: {
+          agentId: MANAGER.id,
+          name: "Release manager",
+          face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE },
+        },
+      })),
+    },
+    [],
+    {
+      [LIVE_READ.DESCRIPTION_COMMENTS]: {
+        [COMMENT_SUBJECT.DESCRIPTION]: {},
+        [COMMENT_SUBJECT.PAGE]: {},
+        [COMMENT_SUBJECT.MEDIA]: {
+          [pictureId]: {
+            rows: [
+              {
+                id: threadId,
+                scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+                quote: "Header.png",
+                media: { id: pictureId, region: { x: 0.2, y: 0.2, width: 0.3, height: 0.3 } },
+                section: "",
+                status: DESCRIPTION_COMMENT_STATUS.OPEN,
+                entries: [
+                  {
+                    id: "entry-1",
+                    kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+                    writer: { actor: "member", by: { userId: READER, name: "Dana Reyes" } },
+                    at: 1,
+                    words: "Tighten this gap",
+                  },
+                ],
+                createdAt: 1,
+                updatedAt: 1,
+                revision: 1,
+              },
+            ],
+          },
+        },
+      },
+    },
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openFeed();
+
+  const press = async (within: ParentNode, name: string) => {
+    const button = [...within.querySelectorAll("button")].find((each) =>
+      (each.getAttribute("aria-label") ?? "").includes(name),
+    );
+
+    assert.ok(button, `${name} is drawn`);
+    act(() => button.click());
+    await settleWindow();
+  };
+
+  await press(cardTitled(thread.root.text), "Header");
+  const viewer = document.querySelector(".attachment-viewer");
+  assert.ok(viewer);
+  await press(viewer, "Show comments");
+  act(() => viewer.querySelector<HTMLElement>(`[data-thread="${threadId}"]`)?.click());
+  await settleWindow();
+
+  expect(viewer.querySelector("[data-comment-to]")?.textContent).toContain("Release manager");
+});
+
+test("a picture two questions share opens on the question it was pressed in", async () => {
+  const png = { contentType: "image/png", base64: "iVBORw0KGgo=" } as const;
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: () => Promise.resolve(png),
+  });
+
+  const asked = (
+    id: string,
+    status: (typeof INBOX_ASK_STATUS)["REPLACED" | "OPEN"],
+    createdAt: number,
+  ): InboxMessage => ({
+    id,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "Which header?",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [
+        {
+          label: "Tall",
+          media: [
+            {
+              type: INBOX_OPTION_MEDIA.FILE,
+              attachmentId: "f1b2c3d4-0000-4000-8000-000000000204",
+              mediaType: "image/png",
+            },
+          ],
+        },
+        { label: "Short" },
+      ],
+      status,
+    },
+    createdAt,
+  });
+
+  handInbox([
+    {
+      ...SUBJECT,
+      thread: [
+        asked("f1b2c3d4-0000-4000-8000-000000000201", INBOX_ASK_STATUS.REPLACED, 4_000),
+        {
+          id: "f1b2c3d4-0000-4000-8000-000000000202",
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "The page behind it.",
+          files: [{ attachmentId: "picture-page", name: "Page.png", mediaType: "image/png" }],
+          createdAt: 4_001,
+        },
+        asked("f1b2c3d4-0000-4000-8000-000000000203", INBOX_ASK_STATUS.OPEN, 4_002),
+      ],
+    },
+  ]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openFeed();
+
+  const pressed = async (at: number) => {
+    const thumbs = [...cardTitled(SUBJECT.title).querySelectorAll("button")].filter((button) =>
+      (button.getAttribute("aria-label") ?? "").startsWith("Picture: "),
+    );
+
+    expect(thumbs).toHaveLength(2);
+    act(() => thumbs[at]?.click());
+    await settleWindow();
+    const viewer = document.querySelector(".attachment-viewer");
+
+    const places = [...(viewer?.querySelectorAll(".attachment-viewer-strip button") ?? [])];
+    const place = places.findIndex((each) => each.getAttribute("aria-current") === "true");
+    act(() => {
+      viewer?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await settleWindow();
+
+    return [place, places.length];
+  };
+
+  expect(await pressed(0)).toEqual([0, 3]);
+  expect(await pressed(1)).toEqual([2, 3]);
 });
 
 test("the reader's own reply on a Manager's thread card offers Edit, which opens it in place", async () => {
@@ -1408,11 +2486,16 @@ test("Edit on the reader's answer on a Manager's thread card opens the ask's pic
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
   await openFeed();
-  await layAppState(() => ({
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      [MANAGER.id]: { [root.id]: { rows: { messages: [reply], root, asks: [item] } } },
-    },
-  }));
+  await layAppState((held) =>
+    stagedChatReads(
+      {
+        threads: {
+          [MANAGER.id]: { [root.id]: { rows: { messages: [reply], root, asks: [item] } } },
+        },
+      },
+      held,
+    ),
+  );
   await settleWindow();
 
   const said = [...cardTitled(root.text).querySelectorAll<HTMLElement>("p")].find(
@@ -1826,15 +2909,11 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
         failedRuns: [],
       },
       [LIVE_READ.INBOX_ITEMS]: itemsRead([pickedCard, fileCard]),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] }, kept: true } },
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER.id]: { rows: { messages: [attachmentOnly] }, kept: true },
-      },
-      [LIVE_READ.MANAGER_CHAT_THREAD]: {
-        [MANAGER.id]: {
-          [rootId]: { rows: { messages: [reply] }, kept: true },
-        },
-      },
+      ...stagedChatReads({
+        chats: { [MANAGER.id]: { rows: { messages: [attachmentOnly] }, kept: true } },
+        threads: { [MANAGER.id]: { [rootId]: { rows: { messages: [reply] }, kept: true } } },
+        readerThreads: { [READER]: { rows: { threads: [] }, kept: true } },
+      }),
     },
   );
 
@@ -1882,74 +2961,230 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
   }
 });
 
-test("a message hit on a folded Inbox reply opens its card unfolded and lands on that reply", async () => {
-  const thread: InboxItem = {
-    ...note("a1b2c3d4-0000-4000-8000-000000000007", "Rollout plan", [1_000, 2_000, 3_000, 4_000]),
-    unread: false,
-  };
+test.each([
+  { view: "Feed", from: "inbox", later: false },
+  { view: "Mail", from: "inbox", later: false },
+  { view: "Mail", from: "inbox", later: true },
+  { view: "Mail", from: "drafts", later: false },
+])(
+  "a message hit on a folded Inbox reply, picked from $from with $view chosen (in Later: $later), stays in $view, opens its card unfolded, and lands on that reply",
+  async ({ view, from, later }) => {
+    const thread: InboxItem = {
+      ...note("a1b2c3d4-0000-4000-8000-000000000007", "Rollout plan", [1_000, 2_000, 3_000, 4_000]),
+      unread: false,
+      ...(later ? { remindAt: Date.now() + 86_400_000 } : undefined),
+    };
 
-  const reply = thread.thread?.[1];
-  assert.ok(reply, "the thread holds a reply before its latest");
+    const reply = thread.thread?.[1];
+    assert.ok(reply, "the thread holds a reply before its latest");
 
-  const hit: MessageSearchHit = {
-    rank: 0,
-    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
-    field: MESSAGE_SEARCH_FIELD.MESSAGE,
-    id: reply.id,
-    placeId: thread.id,
-    placeName: thread.title,
-    workspaceId: ACME.id,
-    agentId: AGENT.id,
-    chatId: null,
-    threadRoot: null,
-    itemId: thread.id,
-    taskId: TASK_ID,
-    taskNumber: null,
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: null,
-    authorName: AGENT.title,
-    at: reply.createdAt,
-    snippet: reply.text,
-    marks: [[0, 7]],
-  };
+    const hit: MessageSearchHit = {
+      rank: 0,
+      kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+      field: MESSAGE_SEARCH_FIELD.MESSAGE,
+      id: reply.id,
+      placeId: thread.id,
+      placeName: thread.title,
+      workspaceId: ACME.id,
+      agentId: AGENT.id,
+      chatId: null,
+      threadRoot: null,
+      itemId: thread.id,
+      taskId: TASK_ID,
+      taskNumber: null,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: AGENT.title,
+      at: reply.createdAt,
+      snippet: reply.text,
+      marks: [[0, 7]],
+    };
 
-  fakeActPort({
-    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
-      Promise.resolve({ id: itemId, unread }),
-    [ACT_KIND.AGENTS_MESSAGE_SEARCH]: () => Promise.resolve({ hits: [hit] }),
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+        Promise.resolve({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_MESSAGE_SEARCH]: () => Promise.resolve({ hits: [hit] }),
+    });
+    handInbox([thread, BUTTON], [], true, TASKS);
+    showMail();
+    window.localStorage.setItem(
+      "app.inboxView",
+      JSON.stringify(view === "Mail" ? INBOX_VIEW.MAIL : INBOX_VIEW.FEED),
+    );
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/${from}`);
+    await settleWindow();
+
+    const shownReply = () =>
+      [...document.querySelectorAll<HTMLElement>(`[data-message-id="${reply.id}"]`)].find(
+        (each) => each.closest("[hidden]") === null,
+      );
+
+    const folded = shownReply();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => runAppCommand(APP_COMMAND.COMMAND_PALETTE));
+    const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    assert.ok(field && setter, "the palette's field is drawn");
+    act(() => {
+      setter.call(field, "Rollout");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
+    vi.useRealTimers();
+    await settleWindow();
+
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
+      each.textContent?.includes(reply.text),
+    );
+
+    assert.ok(option, "the palette draws the reply's hit");
+    act(() => option.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await settleWindow();
+
+    const mail = document.querySelector('section[aria-label="Mail"]');
+
+    expect({
+      folded,
+      landed: shownReply()?.getAttribute(LANDED_ATTRIBUTE),
+      inMail: mail?.contains(shownReply() ?? null) ?? false,
+    }).toEqual({ folded: undefined, landed: LANDED.AROUND, inMail: view === "Mail" });
+
+    if (mail === null) return;
+
+    const other = [...mail.querySelectorAll<HTMLElement>("[data-place-key]")].find((row) =>
+      row.textContent?.includes(BUTTON.title),
+    );
+
+    act(() => other?.querySelector("button")?.click());
+    await settleWindow();
+    expect(shownReply()).toBeUndefined();
+    expect(mail.textContent).toContain(`${BUTTON.title} at 4000.`);
+  },
+);
+
+test("Later and its overdue count hold the shown workspace's items alone, for a member of two", async () => {
+  const personal = { ...ACME, id: "workspace-personal", name: "Personal", slug: "personal" };
+
+  const laterIn = (workspaceId: string, title: string, remindAt: number | null): LaterLiveRow => ({
+    id: `${workspaceId} ${title}`,
+    workspaceId,
+    subject: {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: `${title} message`,
+      agentId: AGENT.id,
+      chatId: null,
+      threadRoot: null,
+      itemId: `${title} item`,
+      taskId: null,
+      title,
+      authorUserId: null,
+      authorName: null,
+      preview: "",
+      sentAt: 1_000,
+    },
+    savedAt: 1_000,
+    remindAt,
+    completedAt: null,
   });
-  handInbox([thread]);
+
+  handInbox([SUBJECT], [], true, { ...TASKS, workspaces: [ACME, personal] });
+
+  const laterOf = async ({ id, slug }: typeof ACME) => {
+    window.localStorage.setItem("app.chosenWorkspace", JSON.stringify(id));
+    const visit = await drawAppWindow();
+
+    await layAppState(() => ({
+      [LIVE_READ.LATER]: {
+        [READER]: {
+          rows: [
+            laterIn(ACME.id, "Acme overdue", 1_000),
+            laterIn(ACME.id, "Acme aside", null),
+            laterIn(personal.id, "Personal overdue", 1_000),
+            laterIn(personal.id, "Personal aside", null),
+            laterIn(personal.id, "Personal second aside", null),
+          ],
+        },
+      },
+    }));
+
+    await visit(`/${slug}/inbox`);
+    await settleWindow();
+
+    const button = [...document.querySelectorAll<HTMLElement>("button")].find((each) =>
+      /^Later\d*$/.test(each.textContent?.trim() ?? ""),
+    );
+
+    assert.ok(button, "the Inbox head offers Later");
+    const count = button.textContent?.trim();
+    act(() => button.click());
+    await settleWindow();
+
+    const listed = [
+      ...document.querySelectorAll<HTMLElement>('section[aria-label="Later"] li'),
+    ].flatMap(
+      (row) => /(Acme|Personal)( second)? (overdue|aside)/.exec(row.textContent ?? "")?.[0] ?? [],
+    );
+
+    letAppWindowGo();
+
+    return { count, listed };
+  };
+
+  assert.deepEqual(await laterOf(ACME), {
+    count: "Later1",
+    listed: ["Acme overdue", "Acme aside"],
+  });
+  assert.deepEqual(await laterOf(personal), {
+    count: "Later1",
+    listed: ["Personal overdue", "Personal aside", "Personal second aside"],
+  });
+});
+
+test("an Inbox item opened beside the feed times its open with how many messages it drew, and none of its words", async () => {
+  handInbox([SUBJECT, BUTTON]);
+  const recorded: PanelSpan[] = [];
+  onTestFinished(installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB));
+
+  const itemOpens = () =>
+    openedSpans(recorded).filter(({ kind }) => kind === SURFACE_KIND.INBOX_ITEM);
+
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await openFeed();
+  expect(itemOpens(), "a card in the feed is not an item opened").toEqual([]);
 
-  const folded = cardTitled(thread.title).querySelector(`[data-message-id="${reply.id}"]`);
-
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  act(() => runAppCommand(APP_COMMAND.COMMAND_PALETTE));
-  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  assert.ok(field && setter, "the palette's field is drawn");
-  act(() => {
-    setter.call(field, "Rollout");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
-  vi.useRealTimers();
-  await settleWindow();
-
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
-    each.textContent?.includes(reply.text),
+  onTestFinished(() => undeliveredReplies.set(() => []));
+  act(() =>
+    undeliveredReplies.set(() => [
+      {
+        key: "reply-not-delivered",
+        taskId: TASK_ID,
+        itemId: SUBJECT.id,
+        text: "Ship it",
+        attachments: [],
+        files: 0,
+        at: 1,
+        why: "",
+      },
+    ]),
   );
 
-  assert.ok(option, "the palette draws the reply's hit");
-  act(() => option.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const reply = [...cardTitled(SUBJECT.title).querySelectorAll<HTMLElement>("button")].find(
+    (each) => each.getAttribute("aria-label") === CHAT_THREAD_WORDS.REPLY,
+  );
+
+  act(() => reply?.click());
   await settleWindow();
 
-  const landed = cardTitled(thread.title).querySelector(`[data-message-id="${reply.id}"]`);
-
-  expect({ folded, landed: landed?.getAttribute(LANDED_ATTRIBUTE) }).toEqual({
-    folded: null,
-    landed: LANDED.AROUND,
-  });
+  expect(itemOpens()).toEqual([
+    {
+      kind: SURFACE_KIND.INBOX_ITEM,
+      source: SURFACE_SOURCE.LOCAL,
+      switched: true,
+      rows: (SUBJECT.thread?.length ?? 0) + 1,
+    },
+  ]);
+  expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toContain(SUBJECT.title);
 });

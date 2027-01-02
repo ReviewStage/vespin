@@ -1,4 +1,5 @@
 import "./src/host/polyfills.js";
+import "./src/host/keyboard-watch.js";
 import "./src/crash-reports.js";
 import "./src/launch-state.js";
 import "./src/notification-task.js";
@@ -7,5 +8,6 @@ import "./src/away-from-front.js";
 import "./src/input-lag.js";
 import "./src/launch-load.js";
 import "./src/notifications.js";
+import "./src/ota-step-count.js";
 import "./src/taps.js";
 import "expo-router/entry";

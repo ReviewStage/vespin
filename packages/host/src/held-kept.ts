@@ -1,6 +1,21 @@
-import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
+import {
+  DELIVERY_PHASE,
+  deliveryTimed,
+  type Ephemeral,
+  ephemeral,
+  NOT_KEPT,
+  SyncTelemetry,
+} from "@repo/sync";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
-import type { LocalDatabaseConnection } from "./local-database.js";
+import type { AccountSql, SqlStatement } from "./account-sql.js";
+import {
+  HELD_READ_LEFT,
+  HELD_READ_OVER_ROOM_GONE,
+  type HeldSwept,
+  heldSweptOf,
+} from "./held-read-sweep.js";
+import { inTransaction, type LocalDatabaseConnection } from "./local-database.js";
+import { HELD_STORE, type StorageTelemetry } from "./storage-telemetry.js";
 
 interface HeldKeptName {
   readonly read: string;
@@ -8,10 +23,12 @@ interface HeldKeptName {
   readonly key: string;
 }
 
+type HeldKeptPlace = Omit<HeldKeptName, "version">;
+
 export interface HeldKeptStore {
   readonly loaded: (name: HeldKeptName) => Effect.Effect<string | undefined>;
   readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
-  readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
+  readonly forgotten: (name: HeldKeptPlace) => Effect.Effect<void>;
   readonly stored?: ((name: HeldKeptName) => Effect.Effect<string | undefined>) | undefined;
 }
 
@@ -69,17 +86,55 @@ export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
 
 export const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
 
+export const HELD_KEPT_CHARACTERS_A_SWEEP = 1024 * 1024;
+
+export const HELD_KEPT_CHARACTERS_SWEPT_TO = HELD_KEPT_CHARACTERS - HELD_KEPT_CHARACTERS_A_SWEEP;
+
 const keptRowSchema = Schema.Struct({ version: Schema.Number, json: Schema.String });
 
 const decodeKeptRows = Schema.decodeUnknownSync(Schema.Array(keptRowSchema));
 
-const sizedRowSchema = Schema.Struct({
-  read: Schema.String,
-  key: Schema.String,
-  size: Schema.Number,
-});
+const HELD_READ_AT =
+  "SELECT version, json FROM held_read WHERE read = ? AND key = ? AND version = ?";
 
-const decodeSizedRows = Schema.decodeUnknownSync(Schema.Array(sizedRowSchema));
+const HELD_READ_GONE = "DELETE FROM held_read WHERE read = ? AND key = ?";
+
+function heldKeeps() {
+  let unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
+
+  return {
+    written: (
+      { read, version, key }: HeldKeptName,
+      json: string,
+      { entries, characters }: HeldKeptBound,
+      at: number,
+    ) => {
+      if (json.length > characters)
+        return { sweeps: false, statements: [{ sql: HELD_READ_GONE, params: [read, key] }] };
+
+      unswept += json.length;
+      const sweeps = unswept > HELD_KEPT_CHARACTERS_A_SWEEP;
+
+      if (sweeps) unswept = 0;
+
+      const statements = [
+        {
+          sql: "INSERT OR REPLACE INTO held_read (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
+          params: [read, key, version, at, json.length, json],
+        },
+        {
+          sql: "DELETE FROM held_read WHERE read = ? AND key NOT IN (SELECT key FROM held_read WHERE read = ? ORDER BY at DESC LIMIT ?)",
+          params: [read, read, entries],
+        },
+      ];
+
+      return { sweeps, statements };
+    },
+    failed: () => {
+      unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
+    },
+  };
+}
 
 function tried<A>(step: () => A, fallback: A): Effect.Effect<A> {
   return Effect.try(step).pipe(
@@ -92,7 +147,20 @@ function tried<A>(step: () => A, fallback: A): Effect.Effect<A> {
   );
 }
 
-export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStore {
+function localHeldSwept(connection: LocalDatabaseConnection): HeldSwept {
+  const started = performance.now();
+  const gone = connection.prepare(HELD_READ_OVER_ROOM_GONE).all(HELD_KEPT_CHARACTERS_SWEPT_TO);
+  const milliseconds = performance.now() - started;
+
+  return heldSweptOf(gone, connection.prepare(HELD_READ_LEFT).all(), milliseconds);
+}
+
+export function localHeldKept(
+  connection: LocalDatabaseConnection,
+  telemetry: StorageTelemetry,
+): HeldKeptStore {
+  const keeps = heldKeeps();
+
   return {
     loaded: ({ read, version, key }) =>
       tried(() => {
@@ -112,44 +180,107 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
 
         return row.json;
       }, undefined),
-    kept: ({ read, version, key }, json, { entries, characters }) =>
+    kept: (name, json, bound) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         tried(() => {
-          if (json.length > characters) {
-            connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+          const { sweeps, statements } = keeps.written(name, json, bound, at);
+          let swept: HeldSwept | undefined;
 
-            return;
+          try {
+            inTransaction(connection, () => {
+              for (const { sql, params } of statements) connection.prepare(sql).run(...params);
+
+              if (sweeps) swept = localHeldSwept(connection);
+            });
+          } catch (cause) {
+            keeps.failed();
+            throw cause;
           }
 
-          connection
-            .prepare(
-              "INSERT OR REPLACE INTO held_read (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
-            )
-            .run(read, key, version, at, json.length, json);
-          connection
-            .prepare(
-              "DELETE FROM held_read WHERE read = ? AND key NOT IN (SELECT key FROM held_read WHERE read = ? ORDER BY at DESC LIMIT ?)",
-            )
-            .run(read, read, entries);
-
-          const sized = decodeSizedRows(
-            connection.prepare("SELECT read, key, size FROM held_read ORDER BY at DESC").all(),
-          );
-
-          const dropped = connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?");
-          let total = 0;
-
-          for (const row of sized) {
-            total += row.size;
-
-            if (total > HELD_KEPT_CHARACTERS) dropped.run(row.read, row.key);
-          }
+          if (swept !== undefined) telemetry.heldSwept(HELD_STORE.LOCAL, swept);
         }, undefined),
       ),
     forgotten: ({ read, key }) =>
       tried(() => {
         connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
       }, undefined),
+  };
+}
+
+function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
+  return Effect.tryPromise(step).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a kept held read was not read or written: ${failure._tag}`),
+        fallback,
+      ),
+    ),
+  );
+}
+
+export function accountHeldKept(sql: AccountSql, telemetry: StorageTelemetry): HeldKeptStore {
+  const { readNow } = sql;
+  const writing = new Set<HeldKeptPlace>();
+  const keeps = heldKeeps();
+
+  const written = (place: HeldKeptPlace, statements: readonly SqlStatement[], sweeps = false) =>
+    heldTried(async () => {
+      writing.add(place);
+
+      try {
+        await sql.batch(statements);
+
+        if (sweeps)
+          telemetry.heldSwept(
+            HELD_STORE.ACCOUNT,
+            await sql.heldReadsSwept(HELD_KEPT_CHARACTERS_SWEPT_TO),
+          );
+      } catch (cause) {
+        keeps.failed();
+        throw cause;
+      } finally {
+        writing.delete(place);
+      }
+    }, undefined);
+
+  const isBeingWritten = ({ read, key }: HeldKeptPlace) =>
+    [...writing].some((place) => place.read === read && place.key === key);
+
+  return {
+    loaded: (name) => {
+      const params = [name.read, name.key, name.version];
+
+      const queued = heldTried(
+        async () => decodeKeptRows(await sql.all(HELD_READ_AT, params))[0]?.json,
+        undefined,
+      );
+
+      if (readNow === undefined) return queued;
+
+      const now = Effect.flatMap(SyncTelemetry, (telemetry) =>
+        tried(() => {
+          const rows = isBeingWritten(name)
+            ? undefined
+            : deliveryTimed(telemetry, DELIVERY_PHASE.READ_NOW, () =>
+                readNow(HELD_READ_AT, params),
+              );
+
+          return rows === undefined ? undefined : { json: decodeKeptRows(rows)[0]?.json };
+        }, undefined),
+      );
+
+      return Effect.flatMap(now, (found) =>
+        found === undefined ? queued : Effect.succeed(found.json),
+      );
+    },
+    kept: (name, json, bound) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
+        const { sweeps, statements } = keeps.written(name, json, bound, at);
+
+        return written({ read: name.read, key: name.key }, statements, sweeps);
+      }),
+    forgotten: ({ read, key }) =>
+      written({ read, key }, [{ sql: HELD_READ_GONE, params: [read, key] }]),
   };
 }
 

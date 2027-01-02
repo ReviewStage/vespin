@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 import { slackAvatarUrl } from "./account-picture.js";
-import type { AgentKind } from "./agent-wire.js";
+import type { AgentKind, ManagerRole } from "./agent-wire.js";
 import { ATTACHMENT_VIEW, attachmentView } from "./attachment-model.js";
 import { isPlayedType } from "./conversation-picture-wire.js";
 import {
@@ -16,6 +16,7 @@ import {
   INBOX_PICTURE_IN_WORDS,
   inboxAttachmentOf,
   inboxPictureDestination,
+  pictureCaptions,
 } from "./inbox-attachment-link.js";
 import {
   type InboxDigest,
@@ -24,6 +25,7 @@ import {
   inboxAgentsTurn,
   inboxRowOf,
   inboxRowsOf,
+  threadNeedsAnswer,
   threadNeedsReader,
 } from "./inbox-digest.js";
 import {
@@ -52,6 +54,7 @@ import {
 import type { ReadLink } from "./link-grammar.js";
 import type { ManagerFace } from "./manager-face.js";
 import { insideCode } from "./mention-link.js";
+import { managerDisplayName } from "./model-label.js";
 import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-chip-model.js";
 import { plainWords } from "./plain-words.js";
 import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js";
@@ -401,7 +404,7 @@ export function inboxActivity(item: InboxRow, readerId: string | undefined): Inb
   const { ask } = line;
 
   if (ask !== undefined) {
-    const needsYou = needsReader(item, readerId);
+    const needsYou = threadNeedsReader(item, readerId);
     const doing = ask.type === INBOX_ASK.DO;
 
     return {
@@ -457,6 +460,7 @@ export function inboxPreviewPieces(
 }
 
 export interface InboxPreviewMarkdown {
+  readonly messageId: string | undefined;
   readonly words: string;
   readonly files: NonNullable<InboxMessage["files"]>;
 }
@@ -467,11 +471,18 @@ export function inboxPreviewMarkdown(
 ): InboxPreviewMarkdown {
   const line = itemLine(item);
 
-  if (line.ask !== undefined) return { words: askLine(line.ask, [], String), files: [] };
+  if (line.ask !== undefined) {
+    return {
+      messageId: item.digest.openAsks.at(-1)?.id,
+      words: askLine(line.ask, [], String),
+      files: [],
+    };
+  }
+
   const last = item.digest.tail.at(-1);
 
   if (line.kind === INBOX_LINE.RESOLVED || last === undefined) {
-    return { words: line.words, files: [] };
+    return { messageId: undefined, words: line.words, files: [] };
   }
 
   return messageMarkdown(item.digest, last, nameOf);
@@ -483,7 +494,9 @@ export function inboxLatestMarkdown(
 ): InboxPreviewMarkdown {
   const last = item.digest.tail.at(-1);
 
-  return last === undefined ? { words: "", files: [] } : messageMarkdown(item.digest, last, nameOf);
+  return last === undefined
+    ? { messageId: undefined, words: "", files: [] }
+    : messageMarkdown(item.digest, last, nameOf);
 }
 
 function messageMarkdown(
@@ -497,7 +510,7 @@ function messageMarkdown(
   const words = lastWords(digest, last, (text) => filesMarked(text.trim(), names));
   const writer = last.slackAuthor?.name ?? `${nameOf(last.member)}${writeViaWords(last.via)}`;
 
-  return { words: byAgent ? words : `${writer}: ${words}`, files };
+  return { messageId: last.id, words: byAgent ? words : `${writer}: ${words}`, files };
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {
@@ -629,12 +642,14 @@ export interface InboxHolder {
 export interface InboxHolderAgent {
   readonly id: string;
   readonly name: string;
+  readonly personalName?: string | null | undefined;
   readonly model: string;
   readonly workspaceId: string;
   readonly repository: string | null;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
   readonly isPrivate?: boolean | undefined;
+  readonly managerRole?: ManagerRole | undefined;
 }
 
 export interface InboxAgentHolder {
@@ -649,6 +664,12 @@ export function holderTask(holder: InboxAnyHolder | undefined): TaskSummary | un
 
 export function holderName(holder: InboxAnyHolder): string {
   return "task" in holder ? holder.task.name : holder.agent.name;
+}
+
+export function holderDisplayName(holder: InboxAnyHolder): string {
+  return "task" in holder
+    ? holder.task.name
+    : managerDisplayName({ ...holder.agent, title: holder.agent.name });
 }
 
 export function holderWorkspaceId(holder: InboxAnyHolder): string {
@@ -892,28 +913,16 @@ function inboxListed<Holder extends InboxAnyHolder>(
 export interface InboxListView<Holder extends InboxAnyHolder = InboxHolder> {
   readonly readerId: string | undefined;
   readonly items: readonly InboxListed<Holder>[];
-  readonly runs?: InboxRunsView | undefined;
 }
 
-export const INBOX_RUN = {
+const INBOX_RUN = {
   PINNED: "pinned",
   REST: "rest",
 } as const;
 
-export type InboxRun = (typeof INBOX_RUN)[keyof typeof INBOX_RUN];
+type InboxRun = (typeof INBOX_RUN)[keyof typeof INBOX_RUN];
 
 export const INBOX_RUNS: readonly InboxRun[] = [INBOX_RUN.PINNED, INBOX_RUN.REST];
-
-export const INBOX_RUN_LABEL = {
-  [INBOX_RUN.PINNED]: "Pinned",
-  [INBOX_RUN.REST]: "Everything else",
-} as const satisfies Record<InboxRun, string>;
-
-interface InboxRunsView {
-  readonly folded: ReadonlySet<InboxRun>;
-}
-
-const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
 export function readersItem(item: InboxFields, readerId: string | undefined): boolean {
   const waitsOn = inboxWaitsOn(item)?.userId;
@@ -921,21 +930,12 @@ export function readersItem(item: InboxFields, readerId: string | undefined): bo
   return waitsOn === undefined || readerId === undefined || waitsOn === readerId;
 }
 
-function needsReader(item: InboxRow, readerId: string | undefined): boolean {
-  return (
-    item.status === INBOX_STATUS.OPEN &&
-    item.digest.openAsks.length > 0 &&
-    readersItem(item, readerId) &&
-    !inboxAgentsTurn(item)
-  );
-}
-
 export function waitsOnReaderNow(
   item: InboxRow,
   readerId: string | undefined,
   now: number,
 ): boolean {
-  return needsReader(item, readerId) && !inboxItemPutOff(item, now);
+  return threadNeedsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export interface InboxWaiting {
@@ -1043,52 +1043,15 @@ export function threadsWords(count: number): string {
   return countWords(count, TERM.THREAD);
 }
 
-export const AGENT_THREADS_WAITING_WORDS = "Inbox";
-
-export interface AgentThreadsLine {
-  readonly words: string;
-  readonly waiting: number;
-}
-
-function postedBy(agentId: string): (item: Pick<InboxFields, "agentId">) => boolean {
-  return (item) => item.agentId === agentId;
-}
-
 export function agentInboxGroups<Holder extends InboxAnyHolder, Item extends InboxFields>(
   groups: readonly InboxGroup<Holder, Item>[],
   agentId: string,
 ): InboxGroup<Holder, Item>[] {
-  const posts = postedBy(agentId);
-
   return groups.flatMap((group) => {
-    const items = group.items.filter(posts);
+    const items = group.items.filter((item) => item.agentId === agentId);
 
     return items.length === 0 ? [] : [{ holder: group.holder, items }];
   });
-}
-
-export interface AgentThreadsRead {
-  readonly attending: readonly InboxRow[];
-  readonly posted: readonly InboxRow[] | undefined;
-}
-
-export function agentThreadsLine(
-  read: AgentThreadsRead,
-  agentId: string,
-  readerId: string | undefined,
-  now: number,
-): AgentThreadsLine | undefined {
-  const posts = postedBy(agentId);
-
-  const waiting = read.attending
-    .filter(posts)
-    .filter((item) => waitsOnReaderNow(item, readerId, now)).length;
-
-  if (waiting > 0) return { words: AGENT_THREADS_WAITING_WORDS, waiting };
-
-  const posted = read.posted?.filter(posts).length ?? 0;
-
-  return posted === 0 ? undefined : { words: threadsWords(posted), waiting: 0 };
 }
 
 export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined): boolean {
@@ -1133,7 +1096,7 @@ export function needsYou(
   listed: InboxListed<InboxAnyHolder>,
   readerId: string | undefined,
 ): boolean {
-  return needsReader(listed.item, readerId);
+  return threadNeedsReader(listed.item, readerId);
 }
 
 export function openItems<Holder extends InboxAnyHolder>(
@@ -1141,7 +1104,7 @@ export function openItems<Holder extends InboxAnyHolder>(
 ): readonly InboxListed<Holder>[] {
   return groups
     .flatMap(({ holder, items }) => items.map((item) => inboxListed(holder, item)))
-    .filter((listed) => needsYou(listed, undefined))
+    .filter(({ item }) => threadNeedsAnswer(item))
     .toSorted((a, b) => newestFirst(a.item, b.item));
 }
 
@@ -1191,7 +1154,6 @@ export function inboxList<Holder extends InboxAnyHolder>(
     readonly search?: InboxSearch | undefined;
     readonly places?: ReadonlyMap<string, InboxPlace> | undefined;
     readonly pinnedFirst?: boolean | undefined;
-    readonly folded?: ReadonlySet<InboxRun> | undefined;
   },
 ): InboxListView<Holder> {
   const { readerId, whose = EVERYONES, search, places = NO_PLACES } = view;
@@ -1213,34 +1175,11 @@ export function inboxList<Holder extends InboxAnyHolder>(
     )
     .toSorted((a, b) => rank(b) - rank(a) || at(b.item) - at(a.item));
 
-  if (!pinnedFirst || !items.some(({ holder }) => isPinned(holder))) return { items, readerId };
-
-  const folded = (search?.tokens.length ?? 0) > 0 ? NO_FOLDS : (view.folded ?? NO_FOLDS);
-
-  return {
-    items,
-    readerId,
-    runs: { folded },
-  };
+  return { items, readerId };
 }
 
 function isPinned(holder: InboxAnyHolder): boolean {
   return holderTask(holder)?.pinnedAt !== undefined;
-}
-
-function inboxRunOf({ holder }: InboxListed<InboxAnyHolder>): InboxRun {
-  return isPinned(holder) ? INBOX_RUN.PINNED : INBOX_RUN.REST;
-}
-
-export function inboxShownItems<Holder extends InboxAnyHolder>(
-  view: InboxListView<Holder>,
-  kept?: string,
-): readonly InboxListed<Holder>[] {
-  const folded = view.runs?.folded;
-
-  if (folded === undefined || folded.size === 0) return view.items;
-
-  return view.items.filter((listed) => !folded.has(inboxRunOf(listed)) || listed.item.id === kept);
 }
 
 function inboxItemQuietlySettled(item: InboxFields): boolean {
@@ -1344,15 +1283,33 @@ export function inboxCommentFiles(
   };
 }
 
-function picturesDrawn(
+export function picturesDrawn(
   text: string,
   itemId: string,
-): readonly { readonly at: number; readonly attachmentId: string }[] {
+): readonly {
+  readonly at: number;
+  readonly attachmentId: string;
+  readonly alt: string;
+  readonly caption: string;
+}[] {
+  const captions = pictureCaptions(text);
+
   return [...text.matchAll(INBOX_PICTURE_IN_WORDS)].flatMap((match) => {
     if (insideCode(text, match.index)) return [];
-    const named = inboxAttachmentOf(inboxPictureDestination(match[2] ?? ""));
+    const destination = inboxPictureDestination(match[2] ?? "");
+    const named = inboxAttachmentOf(destination);
 
-    return named?.itemId === itemId ? [{ at: match.index, attachmentId: named.attachmentId }] : [];
+    if (named?.itemId !== itemId) return [];
+    const alt = (match[1] ?? "").replace(/\\(.)/gu, "$1").trim();
+
+    return [
+      {
+        at: match.index,
+        attachmentId: named.attachmentId,
+        alt,
+        caption: captions.get(destination) ?? alt,
+      },
+    ];
   });
 }
 

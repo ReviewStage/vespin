@@ -1,6 +1,7 @@
 import { Schema as EffectSchema } from "effect";
 import { countedNumber, LATEST_INSTANT } from "../counted-number.js";
 import { itemKind, readingUnknownAs } from "../lenient-read.js";
+import { chosenIdSchema } from "../wire-uuid.js";
 
 export const LATER_SUBJECT = {
   MESSAGE: "message",
@@ -36,9 +37,12 @@ const laterSubjectSchema = EffectSchema.Union([
 export type LaterSubject = typeof laterSubjectSchema.Type;
 
 export const laterPutRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   subject: laterSubjectSchema,
   remindAt: EffectSchema.NullOr(laterInstantSchema),
 });
+
+export type LaterPutRequest = typeof laterPutRequestSchema.Type;
 
 export const laterChangeRequestSchema = EffectSchema.Struct({
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(laterInstantSchema)),
@@ -73,6 +77,7 @@ export const laterSubjectRowSchema = readingUnknownAs(
 
 export const laterRowFields = {
   id: EffectSchema.String,
+  workspaceId: EffectSchema.String,
   subject: laterSubjectRowSchema,
   savedAt: countedNumber,
   remindAt: EffectSchema.NullOr(countedNumber),

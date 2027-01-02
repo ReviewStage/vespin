@@ -1,30 +1,35 @@
 import { TASK_PRIORITY, TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { and, asc, eq, exists, isNotNull, isNull, not, or, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { and, asc, eq, exists, gt, isNotNull, isNull, not, or, sql } from "drizzle-orm";
+import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRow, findRowOption, type RowOf } from "../core/rows.js";
+import { findRow, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
-import { EpochMillisColumnSchema, InstantColumnSchema } from "./columns.js";
+import { InstantColumnSchema } from "./columns.js";
+import { deletingCommentThreads, threadsInConversations } from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { deleteFollowers } from "./follower-rows.js";
+import { deletingInboxItems } from "./inbox-item-delete.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
+import { deleteReadStateForAgents, deleteReadStateForTargets } from "./read-state.js";
+import { deleteSectionEntries } from "./section-entry-rows.js";
+import { deletePinsOn } from "./user-pin-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
-
-const VOICE_CALL_ROW_DECODERS = {
-  toldSeq: Schema.NullOr(EpochMillisColumnSchema),
-};
 
 export type VoiceCallRow = RowOf<typeof insertOne>;
 
@@ -51,10 +56,6 @@ const voiceCallColumns = {
   agentId: voiceCallTable.agentId,
   voice: voiceCallTable.voice,
   startedAt: voiceCallTable.startedAt,
-  leaseEpoch: voiceCallTable.leaseEpoch,
-  leaseUntil: voiceCallTable.leaseUntil,
-  toldSeq: voiceCallTable.toldSeq,
-  pausedAt: voiceCallTable.pausedAt,
 };
 
 const insertOne = findRow({
@@ -66,27 +67,14 @@ const insertOne = findRow({
     startedAt: Schema.Date,
     leaseUntil: Schema.Date,
   }),
-  decode: VOICE_CALL_ROW_DECODERS,
   execute: (opened) =>
     Database.use((db) => db.insert(voiceCallTable).values(opened).returning(voiceCallColumns)),
 });
 
-const findOfCaller = findRowOption({
-  Request: Schema.Struct({ callerId: Schema.String, id: Schema.String }),
-  decode: VOICE_CALL_ROW_DECODERS,
-  execute: ({ callerId, id }) =>
-    Database.use((db) =>
-      db
-        .select(voiceCallColumns)
-        .from(voiceCallTable)
-        .where(and(eq(voiceCallTable.id, id), eq(voiceCallTable.callerId, callerId))),
-    ),
-});
-
 const findStandingOnAgent = SqlSchema.findAll({
-  Request: Schema.Struct({ readerId: Schema.String, agentId: Schema.String }),
+  Request: Schema.Struct({ readerId: Schema.String, agentId: Schema.String, now: Schema.Date }),
   Result: StandingVoiceCallSchema,
-  execute: ({ readerId, agentId }) =>
+  execute: ({ readerId, agentId, now }) =>
     Database.use((db) =>
       db
         .select({
@@ -96,55 +84,14 @@ const findStandingOnAgent = SqlSchema.findAll({
         })
         .from(voiceCallTable)
         .innerJoin(agentTable, eq(agentTable.id, voiceCallTable.agentId))
-        .where(and(eq(voiceCallTable.agentId, agentId), agentVisibleTo(readerId)))
+        .where(
+          and(
+            eq(voiceCallTable.agentId, agentId),
+            gt(voiceCallTable.leaseUntil, now),
+            agentVisibleTo(readerId),
+          ),
+        )
         .orderBy(asc(voiceCallTable.startedAt), asc(voiceCallTable.id)),
-    ),
-});
-
-const claimOne = findRowOption({
-  Request: Schema.Struct({
-    id: Schema.String,
-    epoch: Schema.Number,
-    leaseUntil: Schema.Date,
-  }),
-  decode: VOICE_CALL_ROW_DECODERS,
-  execute: ({ id, epoch, leaseUntil }) =>
-    Database.use((db) =>
-      db
-        .update(voiceCallTable)
-        .set({ leaseEpoch: sql`${voiceCallTable.leaseEpoch} + 1`, leaseUntil })
-        .where(and(eq(voiceCallTable.id, id), eq(voiceCallTable.leaseEpoch, epoch)))
-        .returning(voiceCallColumns),
-    ),
-});
-
-const saveOne = SqlSchema.findAll({
-  Request: Schema.Struct({
-    id: Schema.String,
-    epoch: Schema.Number,
-    toldSeq: Schema.optionalKey(Schema.Number),
-    pausedAt: Schema.optionalKey(Schema.NullOr(Schema.Date)),
-  }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ id, epoch, ...state }) =>
-    Database.use((db) =>
-      db
-        .update(voiceCallTable)
-        .set(state)
-        .where(and(eq(voiceCallTable.id, id), eq(voiceCallTable.leaseEpoch, epoch)))
-        .returning({ id: voiceCallTable.id }),
-    ),
-});
-
-const deleteOfCaller = SqlSchema.findAll({
-  Request: Schema.Struct({ callerId: Schema.String, id: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ callerId, id }) =>
-    Database.use((db) =>
-      db
-        .delete(voiceCallTable)
-        .where(and(eq(voiceCallTable.id, id), eq(voiceCallTable.callerId, callerId)))
-        .returning({ id: voiceCallTable.id }),
     ),
 });
 
@@ -184,9 +131,13 @@ const lockBlank = SqlSchema.findOneOption({
 });
 
 const findSpokenTo = SqlSchema.findAll({
-  Request: Schema.Struct({ agentId: Schema.String, conversationId: Schema.String }),
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    conversationId: Schema.String,
+    now: Schema.Date,
+  }),
   Result: Schema.Struct({ spoken: Schema.Boolean }),
-  execute: ({ agentId, conversationId }) =>
+  execute: ({ agentId, conversationId, now }) =>
     Database.use((db) =>
       db
         .select({
@@ -212,7 +163,9 @@ const findSpokenTo = SqlSchema.findAll({
               db
                 .select({ id: voiceCallTable.id })
                 .from(voiceCallTable)
-                .where(eq(voiceCallTable.agentId, agentId)),
+                .where(
+                  and(eq(voiceCallTable.agentId, agentId), gt(voiceCallTable.leaseUntil, now)),
+                ),
             ),
           )}`,
         })
@@ -254,60 +207,64 @@ const deleteAgentById = SqlSchema.void({
     Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId))),
 });
 
-const deleteEmptyTask = SqlSchema.void({
+const deleteEmptyTask = SqlSchema.findAll({
   Request: Schema.Struct({ callerId: Schema.String, taskId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ callerId, taskId }) =>
     Database.use((db) => {
       const child = db.select({ id: task.id }).from(task).where(eq(task.parentTaskId, taskId));
 
-      return db.delete(task).where(
-        and(
-          eq(task.id, taskId),
-          eq(task.userId, callerId),
-          eq(task.name, UNTITLED_TASK_NAME),
-          eq(task.status, TASK_STATUS.TODO),
-          eq(task.priority, TASK_PRIORITY.NONE),
-          or(isNull(task.assigneeId), eq(task.assigneeId, callerId)),
-          eq(task.description, ""),
-          isNull(task.brief),
-          isNull(task.parentTaskId),
-          not(
-            exists(
-              db
-                .select({ id: agentTable.id })
-                .from(agentTable)
-                .where(eq(agentTable.taskId, taskId)),
+      return db
+        .delete(task)
+        .where(
+          and(
+            eq(task.id, taskId),
+            eq(task.userId, callerId),
+            eq(task.name, UNTITLED_TASK_NAME),
+            eq(task.status, TASK_STATUS.TODO),
+            eq(task.priority, TASK_PRIORITY.NONE),
+            or(isNull(task.assigneeId), eq(task.assigneeId, callerId)),
+            eq(task.description, ""),
+            isNull(task.brief),
+            isNull(task.parentTaskId),
+            not(
+              exists(
+                db
+                  .select({ id: agentTable.id })
+                  .from(agentTable)
+                  .where(eq(agentTable.taskId, taskId)),
+              ),
+            ),
+            not(exists(child)),
+            not(
+              exists(
+                db
+                  .select({ id: descriptionCommentThread.id })
+                  .from(descriptionCommentThread)
+                  .where(eq(descriptionCommentThread.taskId, taskId)),
+              ),
+            ),
+            not(
+              exists(
+                db
+                  .select({ id: taskPageVersion.id })
+                  .from(taskPageVersion)
+                  .where(eq(taskPageVersion.taskId, taskId)),
+              ),
+            ),
+            not(
+              exists(
+                db
+                  .select({ id: taskBlock.blockerTaskId })
+                  .from(taskBlock)
+                  .where(
+                    or(eq(taskBlock.blockerTaskId, taskId), eq(taskBlock.blockedTaskId, taskId)),
+                  ),
+              ),
             ),
           ),
-          not(exists(child)),
-          not(
-            exists(
-              db
-                .select({ id: descriptionCommentThread.id })
-                .from(descriptionCommentThread)
-                .where(eq(descriptionCommentThread.taskId, taskId)),
-            ),
-          ),
-          not(
-            exists(
-              db
-                .select({ id: taskPageVersion.id })
-                .from(taskPageVersion)
-                .where(eq(taskPageVersion.taskId, taskId)),
-            ),
-          ),
-          not(
-            exists(
-              db
-                .select({ id: taskBlock.blockerTaskId })
-                .from(taskBlock)
-                .where(
-                  or(eq(taskBlock.blockerTaskId, taskId), eq(taskBlock.blockedTaskId, taskId)),
-                ),
-            ),
-          ),
-        ),
-      );
+        )
+        .returning({ id: task.id });
     }),
 });
 
@@ -328,38 +285,13 @@ export function insertVoiceCall(
   );
 }
 
-export function readVoiceCall(
-  callerId: string,
-  id: string,
-): VoiceCallEffect<Option.Option<VoiceCallRow>> {
-  return findOfCaller({ callerId, id });
-}
-
 export function listStandingVoiceCalls(
   readerId: string,
   agentId: string,
 ): VoiceCallEffect<readonly StandingVoiceCall[]> {
-  return findStandingOnAgent({ readerId, agentId });
-}
-
-export function claimVoiceCallLease(
-  id: string,
-  epoch: number,
-  leaseUntil: Date,
-): VoiceCallEffect<Option.Option<VoiceCallRow>> {
-  return claimOne({ id, epoch, leaseUntil });
-}
-
-export function saveVoiceCallState(
-  id: string,
-  epoch: number,
-  state: { readonly toldSeq: number } | { readonly pausedAt: Date | null },
-): VoiceCallEffect<boolean> {
-  return Effect.map(saveOne({ id, epoch, ...state }), (rows) => rows.length > 0);
-}
-
-export function deleteVoiceCall(db: MemberDatabase, id: string): VoiceCallEffect<boolean> {
-  return Effect.map(deleteOfCaller({ callerId: db.userId, id }), (rows) => rows.length > 0);
+  return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    findStandingOnAgent({ readerId, agentId, now: new Date(now) }),
+  );
 }
 
 export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<boolean> {
@@ -374,14 +306,34 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
 
       if (Option.isNone(blank)) return true;
       const { conversationId, taskId } = blank.value;
-      const [said] = yield* findSpokenTo({ agentId, conversationId });
+      const now = new Date(yield* Clock.currentTimeMillis);
+      const [said] = yield* findSpokenTo({ agentId, conversationId, now });
 
       if (said?.spoken !== false) return true;
-      yield* deletingAttachments(deleteAgentById(agentId));
+      yield* deletingAttachments(
+        deletingCommentThreads(
+          threadsInConversations([conversationId]),
+          deletingInboxItems(eq(inboxItem.agentId, agentId), deleteAgentById(agentId)),
+        ),
+      );
+      yield* deleteSectionEntries({ agentIds: [agentId] });
+      yield* deleteFollowers({ agentIds: [agentId] });
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
+      yield* deleteReadStateForAgents([agentId]);
       yield* deleteConversations([conversationId]);
       const locked = yield* lockCallerTask({ callerId, taskId });
 
-      if (Option.isSome(locked)) yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
+      if (Option.isSome(locked)) {
+        const emptied = yield* deletingAttachments(
+          deletingInboxItems(eq(inboxItem.taskId, taskId), deleteEmptyTask({ callerId, taskId })),
+        );
+
+        const taskIds = emptied.map(({ id }) => id);
+        yield* deleteSectionEntries({ taskIds });
+        yield* deleteFollowers({ taskIds });
+        yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
+        yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, taskIds);
+      }
 
       return true;
     }),

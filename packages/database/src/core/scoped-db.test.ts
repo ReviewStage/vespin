@@ -7,12 +7,11 @@ import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Record } from "effect";
 import { upsertBrowserTab } from "../models/agent-browser-tabs.js";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
 import { registerDevice } from "../models/device-store.js";
-import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
 import { writePage } from "../models/task-pages.js";
 import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
 import { addWorkspaceTokenRepositories } from "../models/workspace-token-repository-store.js";
@@ -28,7 +27,6 @@ import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { laterItem } from "../schemas/later-item.js";
 import { memory } from "../schemas/memory.js";
-import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -119,6 +117,10 @@ const openTenant = Effect.gen(function* () {
   return { ...rows, userId, manager: manager.id };
 });
 
+const NEWEST_ITEMS = { at: sql`${inboxItem.updatedAt}`, among: sql`true` };
+
+const ITEM_ID = sql<string>`${inboxItem.id}`;
+
 const readAll = (viewer: Viewer) =>
   Effect.gen(function* () {
     const db = scopedDb(yield* Database).for(viewer);
@@ -203,11 +205,17 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           revisions: [tenant.task],
           calls: [tenant.agent],
         });
+
+        const own = yield* memberDb(tenant.userId);
+
+        expect(yield* own.selectNewestInboxItems(NEWEST_ITEMS, () => ITEM_ID)).toEqual([
+          { key: tenant.item },
+        ]);
       }
     }),
   );
 
-  it.effect("keeps a teammate from the agents and pages of a task closed to them", () =>
+  it.effect("keeps a teammate from the agents, items, and pages of a task closed to them", () =>
     Effect.gen(function* () {
       const owner = yield* openTenant;
       const teammate = yield* openAccount;
@@ -225,25 +233,31 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
 
       const reads = (userId: string) =>
         Effect.gen(function* () {
-          const scoped = scopedDb(db).for(Member.make({ userId }));
+          const scoped = scopedDb(db).forMember(userId);
 
           return {
             agents: yield* scoped.selectAgents(
               { id: agentTable.id },
               eq(agentTable.id, owner.agent),
             ),
+            newestItems: yield* scoped.selectNewestInboxItems(NEWEST_ITEMS, () => ITEM_ID),
             pages: yield* scoped.selectPages({ id: taskPageVersion.pageId }),
           };
         });
 
-      const reached = { agents: [{ id: owner.agent }], pages: [{ id: page.id }] };
+      const reached = {
+        agents: [{ id: owner.agent }],
+        newestItems: [{ key: owner.item }],
+        pages: [{ id: page.id }],
+      };
+
       expect(yield* reads(teammate)).toEqual(reached);
       yield* db
         .update(task)
         .set({ githubAccess: GITHUB_ACCESS.TOKEN })
         .where(eq(task.id, owner.task));
       expect(yield* reads(owner.userId)).toEqual(reached);
-      expect(yield* reads(teammate)).toEqual({ agents: [], pages: [] });
+      expect(yield* reads(teammate)).toEqual({ agents: [], newestItems: [], pages: [] });
     }),
   );
 
@@ -699,14 +713,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           ["acme/side"],
           now,
         );
-        yield* claimChapterGeneration(yield* memberDb(userId), {
-          organizationId: workspace,
-          repository: "acme/side",
-          pullRequestNumber: 7,
-          baseSha: "base",
-          headSha: "head",
-          now,
-        });
       }
 
       const seenBy = (viewer: Viewer) =>
@@ -714,10 +720,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           const db = scopedDb(all).for(viewer);
 
           return {
-            chapters: yield* db.selectPullRequestChapters(
-              { id: pullRequestChapters.organizationId },
-              inArray(pullRequestChapters.organizationId, workspaces),
-            ),
             onTokens: yield* db.selectTokenRepositories(
               { id: workspaceTokenRepository.organizationId },
               inArray(workspaceTokenRepository.organizationId, workspaces),
@@ -735,10 +737,9 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       });
 
       expect(yield* seenBy(member)).toEqual({
-        chapters: [{ id: own.workspace }],
         onTokens: [{ id: own.workspace }],
       });
-      expect(yield* seenBy(agent)).toEqual({ chapters: [], onTokens: [] });
+      expect(yield* seenBy(agent)).toEqual({ onTokens: [] });
 
       const db = scopedDb(all).for(member);
       const everywhere = inArray(workspaceTokenRepository.organizationId, workspaces);
@@ -886,6 +887,25 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       );
       expect(scoped.selectInboxItems({ id: inboxItem.id }).toSQL()).toEqual(
         db.select({ id: inboxItem.id }).from(inboxItem).where(itemVisibleTo(userId)).toSQL(),
+      );
+
+      const { at, among } = NEWEST_ITEMS;
+      const inWorkspaces = workspaceReachableBy(userId, inboxItem.organizationId);
+
+      expect(
+        scopedDb(db)
+          .forMember(userId)
+          .selectNewestInboxItems(NEWEST_ITEMS, () => ITEM_ID)
+          .toSQL(),
+      ).toEqual(
+        db
+          .select({ key: ITEM_ID })
+          .from(
+            sql`(select ${inboxItem}.*, ${at} as sorted_at from ${inboxItem} where ${inWorkspaces} and ${among} order by sorted_at desc offset 0) as ${inboxItem}`,
+          )
+          .where(itemVisibleTo(userId))
+          .orderBy(desc(sql`${inboxItem}.sorted_at`))
+          .toSQL(),
       );
     }),
   );

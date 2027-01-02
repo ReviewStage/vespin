@@ -11,7 +11,7 @@ import {
   descriptionCommentThreadSchema,
 } from "@repo/features/description-comment-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   COMMENT_SUBJECT,
   TASK_CALL_FAILURE,
@@ -32,6 +32,7 @@ import {
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
+import { DEVICE_STORED } from "./device-stored.js";
 import {
   type HeldKeeping,
   type HeldKept,
@@ -50,8 +51,7 @@ import {
   type SyncStanding,
   type TxWait,
 } from "./live-follow.js";
-import { pooledSets, preloadedRows, switchedKept, windowRows } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
+import { pooledSets, preloadedRows, windowRows } from "./pooled-kept.js";
 
 export type { CommentThreadRow };
 
@@ -67,7 +67,7 @@ function taskThreadsWindow(collection: RowCollection<CommentThreadRow, string>, 
 
 export const COMMENT_THREAD: RowKind<CommentThreadRow, FieldChange<CommentThreadRow>> = {
   ...fieldKind((row: CommentThreadRow) => row.id),
-  stored: SWITCHED_STORED.COMMENT_THREAD,
+  stored: DEVICE_STORED.COMMENT_THREAD,
   byKeys: readByField<CommentThreadRow>("id"),
   indexed: [{ field: (row) => row.taskId }, { field: (row) => row.page?.id, later: true }],
   first: (rows) => taskThreadsWindow(rows, WARMED_TASK),
@@ -119,7 +119,6 @@ export interface DescriptionCommentReadsDependencies {
   readonly gate: () => boolean;
   readonly tell: (held: AppDescriptionComments) => void;
   readonly held?: HeldKeptStore | undefined;
-  readonly synced?: { readonly on: () => boolean } | undefined;
 }
 
 type CommentPart = keyof typeof TASK_COMMENTS_READ.parts;
@@ -435,19 +434,13 @@ export const descriptionCommentReads = Effect.fnUntraced(function* (
       }),
     );
 
-  const legacy: HeldKeeping<CommentSubjectKey, readonly DescriptionCommentThread[]> =
+  const beside: HeldKeeping<CommentSubjectKey, readonly DescriptionCommentThread[]> =
     dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held, confirmedOf);
 
-  const kept =
-    dependencies.synced === undefined
-      ? legacy
-      : switchedKept(
-          dependencies.synced.on,
-          yield* pooledThreads(dependencies.pool, legacy, confirmedOf),
-          legacy,
-        );
+  const kept = yield* pooledThreads(dependencies.pool, beside, confirmedOf);
 
   return yield* heldSlice<typeof LIVE_READ.DESCRIPTION_COMMENTS, CommentSubjectKey>({
+    slice: LIVE_READ.DESCRIPTION_COMMENTS,
     empty: NO_DESCRIPTION_COMMENTS,
     path: (subject) =>
       subject.pageId !== undefined

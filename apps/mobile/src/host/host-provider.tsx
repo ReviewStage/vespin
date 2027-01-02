@@ -2,19 +2,16 @@ import type { RecordSurfaceEvent } from "@repo/features/analytics";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
-import { type ReadWindow, readWindow } from "@repo/host/read-window";
+import type { KeptNowRead } from "@repo/host/kept-now";
+import { HostDataProvider } from "@repo/host/react";
 import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
-import {
-  listenToGroups,
-  listenToRow,
-  type RowGroupOf,
-  rowKeysInGroup,
-} from "@repo/host/task-list-row-readers";
+import { useHeldWhileHidden } from "@repo/ui-native";
 import type { Collection } from "@tanstack/react-db";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
 import Constants from "expo-constants";
-import { useFocusEffect, useNavigation } from "expo-router";
+import { useNavigation } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
   type ReactNode,
@@ -23,12 +20,14 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { AppState } from "react-native";
+import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
+import { failureCounts } from "../failure-reports.js";
+import { watchJourneys } from "../journey-reports.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -39,15 +38,12 @@ import {
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
-import {
-  type FollowedAppStateInto,
-  followAppStateInto,
-  latestAppState,
-} from "./app-state-query.js";
+import { onAppActiveChanged } from "./app-active.js";
 import {
   deviceSeams,
+  followNetworkContext,
+  followPowerContext,
   hostStateRoot,
-  onAppActiveChanged,
   onNetworkChanged,
 } from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
@@ -65,8 +61,18 @@ import {
   type StandingMobileHost,
   startMobileHost,
 } from "./mobile-runtime.js";
-import { followQueryLifecycle } from "./query-lifecycle.js";
+import { appQueryClient, followOnline } from "./query-lifecycle.js";
 import { type StubAnswer, standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
+import { appState, type FollowedAppStateInto, followAppStateInto } from "./use-app-state.js";
+import { warmIntl } from "./warm-intl.js";
+
+export {
+  useHostActs,
+  useTaskListCollections,
+  useTaskListGroupsRead,
+  useTaskListRow,
+  useTaskListRowsOf,
+} from "@repo/host/react";
 
 const UNVERSIONED = "0.0.0";
 
@@ -82,33 +88,12 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
+      readonly keptNow: KeptNowRead;
       readonly begin: () => void;
     }
   | { readonly failed: true };
 
-const HostActs = createContext<ActPortClient | undefined>(undefined);
-
-const HostFollows = createContext<HostFollow | undefined>(undefined);
-
 const HostCounts = createContext<HostCount | undefined>(undefined);
-
-const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
-
-export function useHostActs(): ActPortClient {
-  const acts = useContext(HostActs);
-
-  if (acts === undefined) throw new Error("A screen acted outside the host's provider.");
-
-  return acts;
-}
-
-export function useHostFollow(): HostFollow {
-  const follow = useContext(HostFollows);
-
-  if (follow === undefined) throw new Error("A screen followed outside the host's provider.");
-
-  return follow;
-}
 
 export function useHostCount(): HostCount {
   const count = useContext(HostCounts);
@@ -116,58 +101,6 @@ export function useHostCount(): HostCount {
   if (count === undefined) throw new Error("A screen counted outside the host's provider.");
 
   return count;
-}
-
-export function useTaskListCollections(): TaskListCollections {
-  const collections = useContext(TaskListCollectionsContext);
-
-  if (collections === undefined) {
-    throw new Error("A screen read the task list outside the host's provider.");
-  }
-
-  return collections;
-}
-
-const NO_ROWS: readonly never[] = [];
-
-const LISTEN_TO_NOTHING = (): (() => void) => () => {};
-
-interface GroupsHeld<Row> {
-  readonly ready: boolean;
-  readonly failed: boolean;
-  readonly members: readonly Row[];
-  readonly read: ReadWindow<Row>;
-}
-
-function sameRows<Row>(one: readonly Row[], other: readonly Row[]): boolean {
-  return one.length === other.length && one.every((row, at) => row === other[at]);
-}
-
-function useSameKeys(keys: readonly string[]): readonly string[] {
-  const [held, hold] = useState(keys);
-  const same = sameRows(held, keys);
-
-  if (!same) hold(keys);
-
-  return same ? held : keys;
-}
-
-export function useTaskListRow<Row extends object>(
-  collection: Collection<Row, string>,
-  key: string | undefined,
-): Row | undefined {
-  const subscribe = useCallback(
-    (heard: () => void) => {
-      if (key === undefined) return LISTEN_TO_NOTHING();
-
-      return listenToRow(collection, key, heard);
-    },
-    [collection, key],
-  );
-
-  return useSyncExternalStore(subscribe, () =>
-    key === undefined ? undefined : collection.get(key),
-  );
 }
 
 export function useTaskListHoldsAny<Row extends object>(
@@ -183,105 +116,6 @@ export function useTaskListHoldsAny<Row extends object>(
   );
 
   return useSyncExternalStore(subscribe, () => collection.size > 0);
-}
-
-export function useTaskListRowsOf<Row extends object>(
-  collection: Collection<Row, string>,
-  asked: readonly string[],
-): readonly Row[] {
-  const keys = useSameKeys(asked);
-  const held = useRef<readonly Row[]>(NO_ROWS);
-
-  const subscribe = useCallback(
-    (heard: () => void) => {
-      const stops = [...new Set(keys)].map((key) => listenToRow(collection, key, heard));
-
-      return () => {
-        for (const stop of stops) stop();
-      };
-    },
-    [collection, keys],
-  );
-
-  return useSyncExternalStore(subscribe, () => {
-    const rows = keys.flatMap((key) => {
-      const row = collection.get(key);
-
-      return row === undefined ? [] : [row];
-    });
-
-    const last = held.current;
-
-    if (rows.length === last.length && rows.every((row, at) => row === last[at])) return last;
-    held.current = rows;
-
-    return rows;
-  });
-}
-
-export function useTaskListGroupsRead<Row extends object>(
-  collection: Collection<Row, string>,
-  groupOf: RowGroupOf<Row>,
-  asked: readonly string[],
-  order: (one: Row, other: Row) => number,
-): ReadWindow<Row> {
-  const groups = useSameKeys(asked);
-  const held = useRef<GroupsHeld<Row> | undefined>(undefined);
-
-  const read = useCallback((): ReadWindow<Row> => {
-    const ready = collection.isReady();
-    const failed = collection.status === "error" || collection.status === "crashed";
-
-    const members = !ready
-      ? NO_ROWS
-      : groups.flatMap((group) =>
-          [...rowKeysInGroup(collection, groupOf, group)].flatMap((key) => {
-            const row = collection.get(key);
-
-            return row === undefined ? [] : [row];
-          }),
-        );
-
-    const last = held.current;
-
-    if (
-      last !== undefined &&
-      last.ready === ready &&
-      last.failed === failed &&
-      sameRows(last.members, members)
-    )
-      return last.read;
-
-    const rows = members.toSorted(order);
-    const next = readWindow({ enabled: true, ready, failed, rows }, undefined);
-    held.current = { ready, failed, members, read: next };
-
-    return next;
-  }, [collection, groupOf, groups, order]);
-
-  const subscribe = useCallback(
-    (heard: () => void) => {
-      const hear = (): void => {
-        const was = held.current?.read;
-
-        if (read() !== was) heard();
-      };
-
-      const stopGroups = listenToGroups(collection, groupOf, (touched) => {
-        if (groups.some((group) => touched.has(group))) hear();
-      });
-
-      const stopStatus = collection.on("status:change", hear);
-
-      return () => {
-        stopGroups();
-        stopStatus();
-      };
-    },
-    [collection, groupOf, groups, read],
-  );
-
-  return useSyncExternalStore(subscribe, read);
 }
 
 const LAUNCH_SETTLED_IDLE_MS = 2000;
@@ -304,6 +138,7 @@ function settleWhenDrawn(): void {
       LAUNCH_SETTLED.settled = true;
 
       for (const heard of LAUNCH_SETTLED.hearers) heard();
+      warmIntl();
     },
     { timeout: LAUNCH_SETTLED_IDLE_MS },
   );
@@ -355,11 +190,12 @@ async function launchOptions(): Promise<MobileHostStartOptions> {
 
   const base = {
     errorReporting: crashReportsErrorReporting,
+    watchActs: (link) => watchJourneys(attachmentTelemetry.watchUploads(link)),
     fixture: launchFixtureProfile(),
     fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
-  };
+  } satisfies Omit<MobileHostStartOptions, "device">;
 
   if (!launchStubsAuthServer()) return { ...base, device };
   standStubAuthServer(await busyAccountStub());
@@ -381,17 +217,17 @@ async function startHost(): Promise<StandingMobileHost> {
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
 
 function taskListAnswered(): boolean {
-  const tasks = latestAppState()?.tasks;
+  const tasks = appState.now()?.tasks;
 
   return tasks?.listAnswered === true || tasks?.listStatus === TASKS_READ.FAILED;
 }
 
-function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient): () => void {
+function indexWhenAnswered(following: FollowedAppStateInto): () => void {
   const { tasks, agents } = following.taskList;
 
   return indexWhenSettled(following.indexTaskList, {
     answered: taskListAnswered,
-    hearAnswer: (heard) => client.getQueryCache().subscribe(heard),
+    hearAnswer: appState.hear,
     hearMoves: (heard) => {
       const taskMoves = tasks.subscribeChanges(heard, { includeInitialState: false });
       const agentMoves = agents.subscribeChanges(heard, { includeInitialState: false });
@@ -415,9 +251,12 @@ function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient)
 }
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {
-  useEffect(() => followQueryLifecycle(AppState, onNetworkChanged), []);
+  useEffect(() => followOnline(onNetworkChanged), []);
+  useEffect(followNetworkContext, []);
+  useEffect(followPowerContext, []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
+  const [startCounts] = useState(failureCounts.hostStarts);
   useEffect(() => {
     let live = true;
     let started: StandingMobileHost | undefined;
@@ -435,7 +274,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         shown: () => {
           reportHostFailure(cause);
 
-          if (live) setStanding({ failed: true });
+          if (!live) return;
+          startCounts.failed();
+          setStanding({ failed: true });
         },
         retried: () => {
           if (live) setAttempt((count) => count + 1);
@@ -443,52 +284,48 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    startHost().then(
-      async (host) => {
+    startHost()
+      .then((host) => {
+        if (!live) {
+          void host.close();
+
+          return;
+        }
+
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
 
-        host.opened.catch((cause: unknown) => {
-          if (live) failed("The account's concerns could not open.", cause);
-        });
+        host.opened.then(
+          () => {
+            if (live) startCounts.opened();
+          },
+          (cause: unknown) => {
+            if (live) failed("The account's concerns could not open.", cause);
+          },
+        );
 
-        const client = new QueryClient();
-        const following = followAppStateInto(host.bridge, client);
-        const stopIndexing = indexWhenAnswered(following, client);
+        const client = appQueryClient();
+        const following = followAppStateInto(host.state, client);
+        const stopIndexing = indexWhenAnswered(following);
 
         stopFollowing = () => {
           stopIndexing();
           following.stop();
         };
 
-        try {
-          await following.written;
-        } catch (error) {
-          console.error(
-            "The host's document could not be read; the next delivery asks again.",
-            error,
-          );
-        }
-
-        if (live) {
-          noteHostStood();
-          setStanding((held) =>
-            held !== undefined && "failed" in held
-              ? held
-              : {
-                  client,
-                  taskList: following.taskList,
-                  acts: host.acts,
-                  follow: host.follow,
-                  count: host.count,
-                  inboxRows: host.inboxRows,
-                  begin: host.begin,
-                },
-          );
-        } else void host.close();
-      },
-      (cause: unknown) => failed("The app's host could not start.", cause),
-    );
+        noteHostStood();
+        setStanding({
+          client,
+          taskList: following.taskList,
+          acts: host.acts,
+          follow: host.follow,
+          count: host.count,
+          inboxRows: host.inboxRows,
+          keptNow: host.keptNow,
+          begin: host.begin,
+        });
+      })
+      .catch((cause: unknown) => failed("The app's host could not start.", cause));
 
     return () => {
       live = false;
@@ -496,7 +333,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       stopFollowing?.();
       void started?.close();
     };
-  }, [attempt]);
+  }, [attempt, startCounts]);
   useEffect(() => {
     if (standing === undefined) return undefined;
 
@@ -508,22 +345,30 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   if (standing === undefined) return null;
 
   if ("failed" in standing) {
-    return <HostFailedScreen onRetry={() => setAttempt((count) => count + 1)} />;
+    return (
+      <HostFailedScreen
+        onRetry={() => {
+          startCounts.retried();
+          setAttempt((count) => count + 1);
+        }}
+      />
+    );
   }
 
   return (
-    <QueryClientProvider client={standing.client}>
-      <HostActs.Provider value={standing.acts}>
-        <HostFollows.Provider value={standing.follow}>
-          <HostCounts.Provider value={standing.count}>
-            <TaskListCollectionsContext.Provider value={standing.taskList}>
-              <InboxRowsContext.Provider value={standing.inboxRows}>
-                {children}
-              </InboxRowsContext.Provider>
-            </TaskListCollectionsContext.Provider>
-          </HostCounts.Provider>
-        </HostFollows.Provider>
-      </HostActs.Provider>
-    </QueryClientProvider>
+    <HostDataProvider
+      client={standing.client}
+      acts={standing.acts}
+      follows={standing.follow}
+      appState={appState}
+      taskList={standing.taskList}
+      keptNow={standing.keptNow}
+      useHiddenHold={useHeldWhileHidden}
+      onFocusChanged={onAppActiveChanged}
+    >
+      <HostCounts.Provider value={standing.count}>
+        <InboxRowsContext.Provider value={standing.inboxRows}>{children}</InboxRowsContext.Provider>
+      </HostCounts.Provider>
+    </HostDataProvider>
   );
 }

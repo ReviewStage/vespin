@@ -1,4 +1,3 @@
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
@@ -6,6 +5,7 @@ import {
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
 import { describe, expect, it } from "vitest";
 import { installedSkillChips, skillInstallCard } from "./skill-install-card.js";
 

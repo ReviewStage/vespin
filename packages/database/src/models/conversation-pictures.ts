@@ -4,7 +4,6 @@ import {
   conversationMediaTypeSchema,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
-import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/features/picture-wire";
 import {
   type RecordingComparisonWire,
   type RecordingMark,
@@ -19,6 +18,7 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { MESSAGE_ROLE, readingUnknownAs } from "@repo/wire";
+import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/wire/task-files";
 import {
   and,
   desc,
@@ -35,9 +35,10 @@ import type { AnyPgColumn, SelectedFields } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
-import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
+import { messagePart } from "../schemas/message-part.js";
 import { messages } from "../schemas/storage.js";
 import {
   type AttachmentBody,
@@ -51,6 +52,7 @@ import {
   storedAttachmentOfRow,
 } from "./attachment-body.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { holdsPart } from "./message-parts.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
@@ -375,23 +377,35 @@ const STORED_FILE_ROW_DECODERS = {
   blobKey: Schema.String,
 };
 
-const findStoredFile = findRowOption({
-  Request: Schema.Struct({ conversationId: Schema.String, id: Schema.String }),
+const findStoredFiles = findRows({
+  Request: Schema.Struct({ conversationId: Schema.String, ids: Schema.Array(Schema.String) }),
   decode: STORED_FILE_ROW_DECODERS,
-  execute: ({ conversationId, id }) =>
+  execute: ({ conversationId, ids }) =>
     Database.use((db) =>
       db
         .select({ id: attachment.id, blobKey: attachment.blobKey, byteCount: attachment.byteCount })
         .from(attachment)
-        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.id, id))),
+        .where(and(eq(attachment.conversationId, conversationId), inArray(attachment.id, ids))),
     ),
 });
+
+export function readConversationStoredFiles(
+  conversationId: string,
+  ids: readonly string[],
+): TaskStoreEffect<ReadonlyMap<string, StoredAttachment>> {
+  return Effect.map(
+    findStoredFiles({ conversationId, ids }),
+    (rows) => new Map(rows.map((row) => [row.id, row])),
+  );
+}
 
 export function readConversationStoredFile(
   conversationId: string,
   id: string,
 ): TaskStoreEffect<Option.Option<StoredAttachment>> {
-  return findStoredFile({ conversationId, id });
+  return Effect.map(readConversationStoredFiles(conversationId, [id]), (stored) =>
+    Option.fromNullishOr(stored.get(id)),
+  );
 }
 
 export function readServedConversationPicture(
@@ -438,9 +452,10 @@ function shownPictureOf(row: typeof ShownAgentPictureSchema.Type): ShownAgentPic
 }
 
 function showMediaPart(pictureId: string): string {
-  return JSON.stringify([
-    { type: `tool-${AGENT_TOOL.SHOW_MEDIA}`, output: { pictures: [{ id: pictureId }] } },
-  ]);
+  return JSON.stringify({
+    type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+    output: { pictures: [{ id: pictureId }] },
+  });
 }
 
 function shownByShowMedia(pictureId: string) {
@@ -453,14 +468,14 @@ function shownByShowMedia(pictureId: string) {
       .where(
         and(
           eq(messages.conversationId, attachment.conversationId),
-          sql`${messages.parts} @> ${part}::jsonb`,
+          holdsPart(messages, sql`held.part @> ${part}::jsonb`),
         ),
       ),
   );
 }
 
 const SHOWN_COMPARISON_PATH =
-  '$[*] ? (@."type" == $tool)."output"."pictures"[*] ? (@."id" == $picture)."comparison"';
+  '$ ? (@."type" == $tool)."output"."pictures"[*] ? (@."id" == $picture)."comparison"';
 
 const SHOWN_MESSAGE = sql.identifier("shown_message");
 
@@ -482,12 +497,12 @@ const IS_VIDEO_ATTACHMENT = sql`${outerAttachment(attachment.contentType)} in ($
 )})`;
 
 const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, case when ${IS_VIDEO_ATTACHMENT} then (
-  select jsonb_path_query_array(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS}) -> -1
-  from ${messages} as ${SHOWN_MESSAGE}
+  select jsonb_path_query_array(held.part, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS}) -> -1
+  from ${messages} as ${SHOWN_MESSAGE} inner join ${messagePart} as held on held.message_id = ${shownMessage(messages.id)}
   where ${shownMessage(messages.conversationId)} = ${outerAttachment(attachment.conversationId)}
     and ${shownMessage(messages.role)} = ${MESSAGE_ROLE.ASSISTANT}
-    and jsonb_path_exists(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
-  order by ${shownMessage(messages.seq)} desc
+    and jsonb_path_exists(held.part, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  order by ${shownMessage(messages.seq)} desc, held.place desc
   limit 1
 ) end)`;
 
@@ -606,7 +621,7 @@ function showingMessageId(pictureId: string) {
   return sql<string | null>`(
     select ${messages.id}::text from ${messages}
     where ${messages.conversationId} = ${attachment.conversationId}
-      and ${messages.parts} @> ${part}::jsonb
+      and ${holdsPart(messages, sql`held.part @> ${part}::jsonb`)}
     order by ${messages.seq} desc
     limit 1
   )`.as("message_id");
@@ -710,14 +725,14 @@ function showingCall(calls: ShownPicturesAsked["calls"]): SQL | undefined {
     or(
       ...calls.map(
         (call) =>
-          sql`(${messages.id} = ${call.messageId} and part.value ->> 'toolCallId' = ${call.callId})`,
+          sql`(${messages.id} = ${call.messageId} and held.part ->> 'toolCallId' = ${call.callId})`,
       ),
     ) ?? sql`false`
   );
 }
 
 function shownPictureIds(asked: ShownPicturesAsked) {
-  const pictures = sql`(part.value -> 'output' -> 'pictures')`;
+  const pictures = sql`(held.part -> 'output' -> 'pictures')`;
   const listedId = sql`(listed.picture ->> 'id')`;
 
   return queryBuilder
@@ -727,9 +742,15 @@ function shownPictureIds(asked: ShownPicturesAsked) {
       ),
     })
     .from(
-      sql`jsonb_array_elements(${messages.parts}) as part(value) cross join lateral jsonb_array_elements(case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end) as listed(picture)`,
+      sql`${messagePart} as held cross join lateral jsonb_array_elements(case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end) as listed(picture)`,
     )
-    .where(and(sql`part.value ->> 'type' = ${SHOW_MEDIA_PART_TYPE}`, showingCall(asked.calls)))
+    .where(
+      and(
+        sql`held.message_id = ${messages.id}`,
+        sql`held.part ->> 'type' = ${SHOW_MEDIA_PART_TYPE}`,
+        showingCall(asked.calls),
+      ),
+    )
     .as("shown");
 }
 
@@ -745,8 +766,6 @@ function agentConversation(asked: ShownPicturesAsked) {
       ),
     );
 }
-
-const SHOWING_MESSAGE = JSON.stringify([{ type: SHOW_MEDIA_PART_TYPE }]);
 
 const findShownPictureLines = SqlSchema.findAll({
   Request: ShownPicturesAskedSchema,
@@ -774,7 +793,6 @@ const findShownPictureLines = SqlSchema.findAll({
         .where(
           and(
             sql`${messages.conversationId} = (${agentConversation(asked)})`,
-            sql`${messages.parts} @> ${SHOWING_MESSAGE}::jsonb`,
             asked.calls === undefined
               ? undefined
               : inArray(

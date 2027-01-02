@@ -1,5 +1,6 @@
+import { type AgentPayer, agentPayerSchema } from "@repo/features/agent-wire";
 import { standardModelIdOf } from "@repo/features/models-wire";
-import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -9,21 +10,20 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRows } from "../core/rows.js";
-import { conversationUsage, conversationUsageModels } from "../schemas/conversation-usage.js";
+import { conversationUsage, type StoredUsageShare } from "../schemas/conversation-usage.js";
 import { conversations, turns } from "../schemas/storage.js";
-import { TurnUsageColumnSchema } from "./columns.js";
+import { TurnUsageColumnSchema, UsageSharesColumnSchema } from "./columns.js";
 import type { TurnUsageRow } from "./message-reads.js";
+import { ownedBy } from "./owned-by.js";
 
 type UsageEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const USAGE_LOCK_SEED = 59;
 
-export interface UsageShare {
-  readonly model: string | null;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cachedInputTokens: number;
-  readonly cacheWriteTokens: number;
+export type UsageShare = Omit<StoredUsageShare, "payer">;
+
+interface PaidTurnUsageRow extends TurnUsageRow {
+  readonly payer: AgentPayer | null;
 }
 
 interface UsageWhole {
@@ -35,16 +35,8 @@ interface UsageWhole {
 
 export interface UsageTotals {
   readonly whole: UsageWhole;
-  readonly shares: readonly UsageShare[];
+  readonly shares: readonly StoredUsageShare[];
 }
-
-const ModelsSchema = Schema.Struct({
-  model: Schema.NullOr(Schema.String),
-  inputTokens: Schema.Number,
-  outputTokens: Schema.Number,
-  cachedInputTokens: Schema.Number,
-  cacheWriteTokens: Schema.Number,
-});
 
 const WholeSchema = Schema.Struct({
   turns: Schema.Number,
@@ -53,10 +45,13 @@ const WholeSchema = Schema.Struct({
   cachedInputTokens: Schema.Number,
 });
 
+const KeptSchema = Schema.Struct({ ...WholeSchema.fields, shares: UsageSharesColumnSchema });
+
 const TargetSchema = Schema.Struct({ userId: Schema.String, conversationId: Schema.String });
 
 const OwnTurnSchema = Schema.Struct({
   model: Schema.NullOr(Schema.String),
+  payer: Schema.NullOr(agentPayerSchema),
   usage: TurnUsageColumnSchema,
   fastRefused: Schema.Boolean,
 });
@@ -67,7 +62,12 @@ const findOwnTurns = SqlSchema.findAll({
   execute: ({ userId, conversationIds }) =>
     Database.use((db) =>
       db
-        .select({ model: turns.model, usage: turns.usage, fastRefused: turns.fastRefused })
+        .select({
+          model: turns.model,
+          payer: turns.payer,
+          usage: turns.usage,
+          fastRefused: turns.fastRefused,
+        })
         .from(turns)
         .where(
           and(
@@ -81,16 +81,17 @@ const findOwnTurns = SqlSchema.findAll({
 
 const findStanding = SqlSchema.findAll({
   Request: TargetSchema,
-  Result: Schema.Struct({ conversationId: Schema.String }),
+  Result: Schema.Struct({ shares: UsageSharesColumnSchema }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) =>
       db
-        .select({ conversationId: conversationUsage.conversationId })
+        .select({ shares: conversationUsage.shares })
         .from(conversationUsage)
         .where(
           and(
             eq(conversationUsage.conversationId, conversationId),
             eq(conversationUsage.userId, userId),
+            isNotNull(conversationUsage.shares),
           ),
         )
         .for("update"),
@@ -98,10 +99,11 @@ const findStanding = SqlSchema.findAll({
 });
 
 const FAMILY_ROW_DECODERS = {
-  whole: Schema.NullOr(WholeSchema),
-  share: Schema.NullOr(ModelsSchema),
+  kept: Schema.NullOr(KeptSchema),
   turn: Schema.NullOr(OwnTurnSchema),
 };
+
+const conversationWithoutKeptUsage = sql`case when ${conversationUsage.conversationId} is null then ${conversations.id} end`;
 
 const findFamily = findRows({
   Request: TargetSchema,
@@ -110,50 +112,43 @@ const findFamily = findRows({
     Database.use((db) =>
       db
         .select({
-          conversationId: conversations.id,
-          whole: sql<
-            typeof WholeSchema.Encoded | null
+          kept: sql<
+            typeof KeptSchema.Encoded | null
           >`case when ${conversationUsage.conversationId} is null then null else json_build_object(
             'turns', ${conversationUsage.turns},
             'inputTokens', ${conversationUsage.inputTokens},
             'outputTokens', ${conversationUsage.outputTokens},
-            'cachedInputTokens', ${conversationUsage.cachedInputTokens}
-          ) end`,
-          share: sql<
-            typeof ModelsSchema.Encoded | null
-          >`case when ${conversationUsageModels.id} is null then null else json_build_object(
-            'model', ${conversationUsageModels.model},
-            'inputTokens', ${conversationUsageModels.inputTokens},
-            'outputTokens', ${conversationUsageModels.outputTokens},
-            'cachedInputTokens', ${conversationUsageModels.cachedInputTokens},
-            'cacheWriteTokens', ${conversationUsageModels.cacheWriteTokens}
+            'cachedInputTokens', ${conversationUsage.cachedInputTokens},
+            'shares', ${conversationUsage.shares}
           ) end`,
           turn: sql<
             typeof OwnTurnSchema.Encoded | null
           >`case when ${turns.id} is null then null else json_build_object(
             'model', ${turns.model},
+            'payer', ${turns.payer},
             'usage', ${turns.usage},
             'fastRefused', ${turns.fastRefused}
           ) end`,
         })
         .from(conversations)
-        .leftJoin(conversationUsage, eq(conversationUsage.conversationId, conversations.id))
         .leftJoin(
-          conversationUsageModels,
-          eq(conversationUsageModels.conversationId, conversations.id),
+          conversationUsage,
+          and(
+            eq(conversationUsage.conversationId, conversations.id),
+            isNotNull(conversationUsage.shares),
+          ),
         )
         .leftJoin(
           turns,
           and(
-            isNull(conversationUsage.conversationId),
-            eq(turns.conversationId, conversations.id),
-            eq(turns.userId, userId),
+            eq(turns.conversationId, conversationWithoutKeptUsage),
+            ownedBy(turns.userId, userId),
             isNotNull(turns.usage),
           ),
         )
         .where(
           and(
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             or(
               eq(conversations.id, conversationId),
               eq(conversations.parentConversationId, conversationId),
@@ -163,8 +158,8 @@ const findFamily = findRows({
     ),
 });
 
-const addWhole = SqlSchema.void({
-  Request: Schema.Struct({ ...TargetSchema.fields, ...WholeSchema.fields }),
+const keepUsage = SqlSchema.void({
+  Request: Schema.Struct({ ...TargetSchema.fields, ...KeptSchema.fields }),
   execute: (row) =>
     Database.use((db) =>
       db
@@ -177,25 +172,7 @@ const addWhole = SqlSchema.void({
             inputTokens: sql`${conversationUsage.inputTokens} + excluded.input_tokens`,
             outputTokens: sql`${conversationUsage.outputTokens} + excluded.output_tokens`,
             cachedInputTokens: sql`${conversationUsage.cachedInputTokens} + excluded.cached_input_tokens`,
-          },
-        }),
-    ),
-});
-
-const addModels = SqlSchema.void({
-  Request: Schema.Struct({ conversationId: Schema.String, shares: Schema.Array(ModelsSchema) }),
-  execute: ({ conversationId, shares }) =>
-    Database.use((db) =>
-      db
-        .insert(conversationUsageModels)
-        .values(shares.map((share) => ({ conversationId, ...share })))
-        .onConflictDoUpdate({
-          target: [conversationUsageModels.conversationId, conversationUsageModels.model],
-          set: {
-            inputTokens: sql`${conversationUsageModels.inputTokens} + excluded.input_tokens`,
-            outputTokens: sql`${conversationUsageModels.outputTokens} + excluded.output_tokens`,
-            cachedInputTokens: sql`${conversationUsageModels.cachedInputTokens} + excluded.cached_input_tokens`,
-            cacheWriteTokens: sql`${conversationUsageModels.cacheWriteTokens} + excluded.cache_write_tokens`,
+            shares: sql`excluded.shares`,
           },
         }),
     ),
@@ -219,17 +196,19 @@ function cappedShare(share: UsageShare): UsageShare {
   };
 }
 
-function summed(shares: readonly UsageShare[]): readonly UsageShare[] {
-  const byModel = new Map<string | null, UsageShare>();
+function summed(shares: readonly StoredUsageShare[]): readonly StoredUsageShare[] {
+  const byModelAndPayer = new Map<string, StoredUsageShare>();
 
   for (const share of shares) {
-    const kept = byModel.get(share.model);
-    byModel.set(
-      share.model,
+    const key = JSON.stringify([share.model, share.payer]);
+    const kept = byModelAndPayer.get(key);
+    byModelAndPayer.set(
+      key,
       kept === undefined
         ? share
         : {
             model: share.model,
+            payer: share.payer,
             inputTokens: kept.inputTokens + share.inputTokens,
             outputTokens: kept.outputTokens + share.outputTokens,
             cachedInputTokens: kept.cachedInputTokens + share.cachedInputTokens,
@@ -238,7 +217,7 @@ function summed(shares: readonly UsageShare[]): readonly UsageShare[] {
     );
   }
 
-  return [...byModel.values()];
+  return [...byModelAndPayer.values()];
 }
 
 function wholeOf(rows: readonly TurnUsageRow[]): UsageWhole {
@@ -258,50 +237,54 @@ function lockUsage(conversationId: string): UsageEffect<void> {
   );
 }
 
-function totalsOf(whole: UsageWhole, shares: readonly UsageShare[]): UsageTotals {
+function totalsOf(whole: UsageWhole, shares: readonly StoredUsageShare[]): UsageTotals {
   return { whole, shares: summed(shares) };
 }
 
-export function usageSharesOf(row: TurnUsageRow): readonly UsageShare[] {
+export function usageSharesOf(
+  row: TurnUsageRow & { readonly payer?: AgentPayer | null },
+): readonly StoredUsageShare[] {
   const { byModel, ...whole } = row.usage;
 
   const shares =
     byModel !== undefined && byModel.length > 0 ? byModel : [{ ...whole, model: row.model }];
 
-  return shares.map((share) =>
-    cappedShare({
+  return shares.map((share) => ({
+    payer: ("payer" in share ? share.payer : undefined) ?? row.payer ?? null,
+    ...cappedShare({
       model: share.model !== null && row.fastRefused ? standardModelIdOf(share.model) : share.model,
       inputTokens: share.inputTokens,
       outputTokens: share.outputTokens,
       cachedInputTokens: share.cachedInputTokens,
       cacheWriteTokens: share.cacheWriteTokens ?? 0,
     }),
-  );
+  }));
 }
 
 export function keepTurnUsage(
   target: { readonly userId: string; readonly conversationId: string },
-  turn: TurnUsageRow,
+  turn: PaidTurnUsageRow,
 ): UsageEffect<void> {
   return inTransaction(
     Effect.gen(function* () {
       yield* lockUsage(target.conversationId);
-      const standing = yield* findStanding(target);
+      const [standing] = yield* findStanding(target);
+
+      if (standing === undefined) yield* dropWhole(target.conversationId);
 
       const rows =
-        standing.length > 0
+        standing !== undefined
           ? [turn]
           : yield* findOwnTurns({
               userId: target.userId,
               conversationIds: [target.conversationId],
             });
 
-      yield* addWhole({ ...target, ...wholeOf(rows) });
-      const shares = summed(rows.flatMap(usageSharesOf));
-
-      if (shares.length > 0) {
-        yield* addModels({ conversationId: target.conversationId, shares });
-      }
+      yield* keepUsage({
+        ...target,
+        ...wholeOf(rows),
+        shares: summed([...(standing?.shares ?? []), ...rows.flatMap(usageSharesOf)]),
+      });
     }),
   );
 }
@@ -316,19 +299,20 @@ export function conversationUsageOf(
 ): UsageEffect<UsageTotals> {
   return Effect.gen(function* () {
     const family = yield* findFamily({ userId, conversationId });
-    const kept = new Map<string, UsageWhole>();
-    const shares: UsageShare[] = [];
-    const rows: TurnUsageRow[] = [];
+    const wholes: UsageWhole[] = [];
+    const shares: StoredUsageShare[] = [];
+    const rows: PaidTurnUsageRow[] = [];
 
     for (const row of family) {
-      if (row.whole !== null) kept.set(row.conversationId, row.whole);
-
-      if (row.share !== null) shares.push(row.share);
+      if (row.kept !== null) {
+        wholes.push(row.kept);
+        shares.push(...row.kept.shares);
+      }
 
       if (row.turn !== null) rows.push(row.turn);
     }
 
-    const wholes = [...kept.values(), wholeOf(rows)];
+    wholes.push(wholeOf(rows));
 
     return totalsOf(
       {

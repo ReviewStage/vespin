@@ -1,18 +1,30 @@
 import {
+  GAP,
   MARK_PROVIDER,
   type MarkProvider,
+  OneLine,
   PROVIDER_MARK_SIZE,
   ProviderMark,
-  RepositoryLines,
   SETTINGS_ROW_INDENT,
   SettingsFoldRow,
   SettingsPage,
   SettingsRow,
   SettingsRowsFold,
   SettingsSection,
+  Stack,
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+
+function Names({ names }: { names: readonly string[] }): React.JSX.Element {
+  return (
+    <Stack gap={GAP.TIGHT}>
+      {names.map((name) => (
+        <OneLine key={name}>{name}</OneLine>
+      ))}
+    </Stack>
+  );
+}
 
 function Mark({ provider }: { provider: MarkProvider }) {
   return <ProviderMark provider={provider} size={PROVIDER_MARK_SIZE.ROW} />;
@@ -57,13 +69,7 @@ function FoldingPage(): React.JSX.Element {
               leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
               foldLabel="analytical-engine's repositories"
             >
-              <RepositoryLines
-                label="analytical-engine's repositories"
-                repositories={["mill", "store", "cards", "printer", "notes", "bernoulli"].map(
-                  (name) => ({ repository: `analytical-engine/${name}` }),
-                )}
-                pictures={undefined}
-              />
+              <Names names={["mill", "store", "cards", "printer", "notes", "bernoulli"]} />
             </SettingsFoldRow>
           }
         />

@@ -2,7 +2,7 @@ import { HOST_TARGET, type HostTarget } from "@repo/wire/device-agents";
 
 export { HOST_TARGET, type HostTarget } from "@repo/wire/device-agents";
 
-export const RELEASE_REPOSITORY = "ReviewStage/vespin";
+export const RELEASE_REPOSITORY = "stageinc/vespin";
 
 export const HOST_INSTALL_PATH = {
   COMMAND_LINK: [".local", "bin", "vespin-host"],
@@ -26,12 +26,12 @@ export interface HostRelease {
   };
 }
 
-export const HOST_RELEASE: HostRelease | undefined = {
-  VERSION: "0.35.0",
+export const HOST_RELEASE: HostRelease = {
+  VERSION: "0.38.0",
   SHA256: {
-    [HOST_TARGET.LINUX_X64]: "4e6f245c67f28ea8486285b703f96d20cf3844201ed0ca092e919f14796f44a5",
-    [HOST_TARGET.LINUX_ARM64]: "4e3a69a471ef0a5e0abb681a34b54d55c816f6a4d2141e73d5461d9d1102a10c",
-    [HOST_TARGET.DARWIN_ARM64]: "ad31b6bfe3b3ccd54bfa82a0de29079a77d8d3b082123c64f098b3cce2d2328e",
+    [HOST_TARGET.LINUX_X64]: "8cc89f74da1d000dcc8a5c5ed9a4e5d56c857d56541e28cd1ef62f9efe36f6e5",
+    [HOST_TARGET.LINUX_ARM64]: "a27cdbf40d0c8688869a232b9be36181532205db589cc568ec2f4efa859a43b2",
+    [HOST_TARGET.DARWIN_ARM64]: "843182c728ac7fe57dad91805eeb5d69c0ba72772e8318d3050d236d7eb6e9db",
   },
 };
 

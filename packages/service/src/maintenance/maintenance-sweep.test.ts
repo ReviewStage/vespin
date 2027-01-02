@@ -20,17 +20,15 @@ function sweepRequest(
 
 interface Recorded {
   keptUp: number[];
-  putAway: number[];
-  sandboxRecords: number[];
   quietTasks: number[];
+  automationsFired: number;
 }
 
 function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   const recorded: Recorded = {
     keptUp: [],
-    putAway: [],
-    sandboxRecords: [],
     quietTasks: [],
+    automationsFired: 0,
   };
 
   const options: MaintenanceSweepOptions = {
@@ -43,26 +41,17 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
 
         return 0;
       }),
-    putAwaySandboxes: (now) =>
-      Effect.sync(() => {
-        recorded.putAway.push(now);
-
-        return 0;
-      }),
-    pruneSandboxRecords: (now) =>
-      Effect.sync(() => {
-        recorded.sandboxRecords.push(now);
-
-        return 0;
-      }),
     nudgeQuietTasks: (now) =>
       Effect.sync(() => {
         recorded.quietTasks.push(now);
 
         return 0;
       }),
-    stopIdleHostSandboxes: () => Effect.succeed(0),
-    sweepSandboxPool: () => Effect.succeed(0),
+    fireDueAutomations: Effect.sync(() => {
+      recorded.automationsFired += 1;
+
+      return 0;
+    }),
     ...overrides,
   };
 
@@ -86,9 +75,8 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
     assert.equal(answer.body.error, HOSTED_API_ERROR.UNAVAILABLE);
     assert.deepEqual(recorded, {
       keptUp: [],
-      putAway: [],
-      sandboxRecords: [],
       quietTasks: [],
+      automationsFired: 0,
     });
   }),
 );
@@ -105,15 +93,13 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.equal(missingAnswer.status, 401);
     assert.deepEqual(wrong.recorded, {
       keptUp: [],
-      putAway: [],
-      sandboxRecords: [],
       quietTasks: [],
+      automationsFired: 0,
     });
     assert.deepEqual(missing.recorded, {
       keptUp: [],
-      putAway: [],
-      sandboxRecords: [],
       quietTasks: [],
+      automationsFired: 0,
     });
   }),
 );

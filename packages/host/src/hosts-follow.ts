@@ -7,7 +7,7 @@ import {
   hostsOfLiveRows,
   nextHostLapse,
 } from "@repo/features/host-live";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
   type FieldChange,
@@ -27,7 +27,8 @@ export interface HostsFollowDependencies {
   readonly seal: (
     userId: string,
     poll: boolean,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<HostsLiveAnswer | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -55,15 +56,16 @@ export function heldHosts(
   dependencies: HostsFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.HOSTS, string>({
+    slice: LIVE_READ.HOSTS,
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed<LiveReadUnanswered>(LIVE_SIGNED_OUT),
           rows: HOSTS_READ.rows,
           part: "hosts",

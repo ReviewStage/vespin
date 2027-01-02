@@ -12,13 +12,12 @@ interface ShownPicture {
   readonly title: string;
   readonly subtitle: string | null;
   readonly caption: string | null;
+  readonly comments: number | null;
+  readonly startSeconds: number | null;
   readonly markAsset: string | null;
   readonly markInkLight: string | null;
   readonly markInkDark: string | null;
   readonly markEmoji: string | null;
-  readonly markEmojiFill: string | null;
-  readonly markEmojiFillDark: string | null;
-  readonly markEmojiEdge: string | null;
 }
 
 declare class PictureViewerModule extends NativeModule {

@@ -1,8 +1,13 @@
 import {
   CREDENTIAL_WORDS,
+  connectionCopy,
+  connectionOrigin,
+  connectionsCopy,
+  copyRefusalWords,
   HARNESS_INFO,
   HARNESSES_DRAWN,
 } from "@repo/features/agent-credentials-model";
+import type { ProviderKeysCopyParams } from "@repo/features/agent-view";
 import {
   type AvailableConnection,
   hasConnectedProvider,
@@ -32,7 +37,7 @@ import { HarnessMark } from "../harness-mark.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
-const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
+const CONNECT_ANOTHER_AGENT = "Connect another agent";
 
 export function connectionSources(
   answer: ProviderKeysAnswer | undefined,
@@ -49,45 +54,29 @@ export function useCopyConnections(workspaceId: string | undefined) {
       : undefined;
 
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
-  const failed = () => refusalToast(rejectedWith("Couldn't add your connections. Try again."));
 
-  const copy = (source: OtherWorkspaceProviders, sourceCredentialId?: string) => {
-    if (workspaceId === undefined || mutation.isPending) return;
-    mutation.mutate(
-      {
-        sourceWorkspaceId: source.workspaceId,
-        workspaceId,
-        providers: source.providers,
-        ...(sourceCredentialId === undefined ? undefined : { sourceCredentialId }),
-      },
-      {
-        onError: failed,
-        onSuccess: (answer) => {
-          if ("failure" in answer) return failed();
+  const send = (copied: ProviderKeysCopyParams) => {
+    if (mutation.isPending) return;
+    mutation.mutate(copied, {
+      onError: () => refusalToast(rejectedWith(CREDENTIAL_WORDS.COPY_FAILED)),
+      onSuccess: (answer) => {
+        const refused = copyRefusalWords(copied, answer);
 
-          if (
-            !source.providers.every((provider) => answer.connectedFromSource?.includes(provider))
-          ) {
-            refusalToast(
-              rejectedWith("Some connections are no longer available. Check your providers."),
-            );
-          }
-        },
+        if (refused !== undefined) refusalToast(rejectedWith(refused));
       },
-    );
+    });
   };
 
   return {
     copyingFrom: pending?.sourceWorkspaceId,
     copyingId: pending?.sourceCredentialId,
-    copy,
-    copyOne: ({ sources, provider, id }: AvailableConnection) =>
-      copy({ ...sources[0], providers: [provider] }, id),
+    copy: (source: OtherWorkspaceProviders) => {
+      if (workspaceId !== undefined) send(connectionsCopy(source, workspaceId));
+    },
+    copyOne: (connection: AvailableConnection) => {
+      if (workspaceId !== undefined) send(connectionCopy(connection, workspaceId));
+    },
   };
-}
-
-export function connectionOrigin({ sources }: AvailableConnection): string {
-  return sources.map((source) => source.workspaceName).join(", ");
 }
 
 export function ConnectionSource({
@@ -159,7 +148,7 @@ export function ConnectionSource({
       <Inline>
         {onConnect === undefined ? null : (
           <Button variant={BUTTON_VARIANT.QUIET} onClick={onConnect}>
-            {CONNECT_ANOTHER_PROVIDER}
+            {CONNECT_ANOTHER_AGENT}
           </Button>
         )}
         {add}

@@ -18,7 +18,6 @@ import {
   AGENT_INBOX_ACT_KIND,
   AUTOMATION_ACT_KIND,
   actContract,
-  CHAPTERS_ACT_KIND,
   INSTALLED_SKILL_ACT_KIND,
   INTEGRATION_ACT_KIND,
   POOL_ACT_KIND,
@@ -27,12 +26,13 @@ import {
   type PortActResult,
   PULL_REQUEST_ACT_KIND,
   TASKS_ACT_KIND,
+  VIEW_ACT_KIND,
   WORKSPACE_ACT_KIND,
 } from "@repo/host/contract";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Record } from "effect";
 import { installActPortClient, installAppBridge } from "../app-bridge.js";
-import { drawAhead } from "../use-app-state.js";
+import { appStateQuery } from "../use-app-state.js";
 import { testQueryClientNow } from "./copy-feedback.js";
 
 let answering: Partial<AppBridge> = {};
@@ -97,9 +97,6 @@ const QUIET_HOLD_KINDS = [
   AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW,
   AGENT_ACT_KIND.AGENTS_SHOWN_FOLLOW,
   AGENT_ACT_KIND.AGENTS_TRANSCRIPT,
-  AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW,
-  AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
-  AGENT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW,
   AGENT_INBOX_ACT_KIND.AGENTS_INBOX_FOLLOW,
   AGENT_INBOX_ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW,
   POOL_ACT_KIND.POOL_ROWS_FOLLOW,
@@ -108,10 +105,10 @@ const QUIET_HOLD_KINDS = [
   INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW,
   TASKS_ACT_KIND.TASKS_PAGES_FOLLOW,
   TASKS_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW,
-  CHAPTERS_ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW,
   AGENT_ACT_KIND.HOSTS_PRESENCE_FOLLOW,
   AGENT_ACT_KIND.HOSTS_FOLLOW,
   AGENT_ACT_KIND.MACHINES_FOLLOW,
+  AGENT_ACT_KIND.MACHINE_ASKS_FOLLOW,
   AGENT_ACT_KIND.AGENTS_MODELS_FOLLOW,
   AGENT_ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW,
   AGENT_ACT_KIND.AGENTS_PULL_REQUEST_FOLLOW,
@@ -128,6 +125,7 @@ const QUIET_HOLD_KINDS = [
   ACCOUNT_ASK_ACT_KIND.ALLOWED_COMMANDS_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.MEMORIES_FOLLOW,
   ACCOUNT_ASK_ACT_KIND.VIEW_CHOICES_FOLLOW,
+  ACCOUNT_ASK_ACT_KIND.LATER_FOLLOW,
   INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_FOLLOW,
   AUTOMATION_ACT_KIND.AUTOMATIONS_FOLLOW,
   TASKS_ACT_KIND.TASKS_COMMENTS_FOLLOW,
@@ -174,8 +172,6 @@ export function heldUntilClosed<Kind extends HoldKind>(
   return Promise.resolve(stream as PortActResult<Kind>);
 }
 
-const NEVER_SETTLED = new Promise<never>(() => undefined);
-
 function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWrittenView> {
   const { id, key, workspaceId, value } = write;
 
@@ -193,7 +189,9 @@ function drawnViewChoice(write: ViewChoiceWriteParams): Promise<ViewChoiceWritte
     };
   };
 
-  drawAhead(testQueryClientNow(), drawn, NEVER_SETTLED);
+  testQueryClientNow().setQueryData(appStateQuery.queryKey, (state) =>
+    state === undefined ? state : drawn(state),
+  );
 
   return Promise.resolve({});
 }
@@ -204,6 +202,7 @@ export function fakeActPort(procedures: Partial<FakeActPort>): void {
     [INTEGRATION_ACT_KIND.INTEGRATIONS_RETRY]: () => Promise.resolve(),
     [AUTOMATION_ACT_KIND.AUTOMATIONS_RETRY]: () => Promise.resolve(),
     [TASKS_ACT_KIND.TASKS_REPOSITORIES_RETRY]: () => Promise.resolve(),
+    [VIEW_ACT_KIND.VIEW_WARM]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.MEMORIES_RETRY]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_RETRY]: () => Promise.resolve(),
     [INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_RETRY]: () => Promise.resolve(),

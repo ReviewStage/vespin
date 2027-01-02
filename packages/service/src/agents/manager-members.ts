@@ -32,14 +32,12 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
-import type {
-  ManagerMembersAnswer,
-  ManagerServersAnswer,
-} from "@repo/features/manager-members-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
+import type { ManagerMembersAnswer, ManagerServersAnswer } from "@repo/wire/manager-members";
 import { Clock, Effect, Option } from "effect";
 import { managerAutomationsPaused } from "../automations/automation-cadence.js";
+import { TURN_FAILURE } from "../core.js";
 import type { GitHubApp } from "../github/github-app.js";
 import {
   HOSTED_REFUSAL,
@@ -150,7 +148,9 @@ const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Ag
 
   const now = yield* Clock.currentTimeMillis;
   yield* hostedStoreOrUnavailable(
-    Effect.flatMap(STOPPER, (writer) => settleRunnerLostTurns(writer, conversationId, now)),
+    Effect.flatMap(STOPPER, (writer) =>
+      settleRunnerLostTurns(writer, conversationId, now, TURN_FAILURE.MODEL),
+    ),
   );
 });
 
@@ -259,7 +259,7 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
 
   if (removed === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (removed.role === MANAGER_MEMBER_ROLE.OWNER && !(isPrivate && removedId === db.userId)) {
+  if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
@@ -274,14 +274,9 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
     );
   }
 
-  if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
-    yield* ownerLeaving(manager);
-  }
-
   const departure = yield* hostedStoreOrUnavailable(removeManagerMember(db, managerId, removedId));
 
   if (Option.isNone(departure)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  yield* heirTold(removedId, departure.value);
 
   return yield* answerOf(
     managerId,

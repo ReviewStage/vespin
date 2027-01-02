@@ -29,6 +29,7 @@ import { GLYPH_STATE, glyphStateWords } from "@repo/features/glyph-state";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { scheduledText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { takesOverAutomation } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -172,7 +173,7 @@ function ManagerMark({ manager }: { manager: ListedAgent }): React.JSX.Element {
 
 type UseRunNowResult = { readonly running: boolean; readonly run: () => void };
 
-function useRunNow(automationId: string): UseRunNowResult {
+export function useRunNow(automationId: string): UseRunNowResult {
   const runAutomation = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
 
   const run = () => {
@@ -194,7 +195,7 @@ function useRunNow(automationId: string): UseRunNowResult {
   return { running: runAutomation.isPending, run };
 }
 
-function useTakeOver(
+export function useTakeOver(
   automation: AutomationSummary,
   workspace: Workspace | undefined,
   onTakeOver: () => Promise<AutomationWriteAnswer>,
@@ -230,6 +231,7 @@ interface AutomationListRowProps {
   workspace: Workspace | undefined;
   managers: readonly ListedAgent[] | undefined;
   now: number;
+  headed: boolean;
   onOpen: () => void;
 }
 
@@ -246,6 +248,7 @@ function WideAutomationRow({
   workspace,
   managers,
   now,
+  headed,
   onOpen,
   onToggle,
   onTakeOver,
@@ -299,8 +302,12 @@ function WideAutomationRow({
                     {RAN_WORD} <Time at={ran.firedAt} now={now} look={TIME_LOOK.PROVENANCE} hint />
                   </OneLine>
                 ) : next.kind === AUTOMATION_NEXT.AT ? (
-                  <OneLine className="automation-row-when" words={nextWords}>
-                    Next: <Time at={next.at} now={now} look={TIME_LOOK.SCHEDULED} hint />
+                  <OneLine
+                    className="automation-row-when"
+                    words={headed ? scheduledText(next.at, now) : nextWords}
+                  >
+                    {headed ? null : "Next: "}
+                    <Time at={next.at} now={now} look={TIME_LOOK.SCHEDULED} hint />
                   </OneLine>
                 ) : nextWords === undefined ? null : (
                   <OneLine className="automation-row-when" words={nextWords}>

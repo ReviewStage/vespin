@@ -32,6 +32,7 @@ import {
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchKeysAlone } from "./handed-switch.js";
 import { deleteRewoundManagerChat } from "./manager-chat-messages.js";
+import { ownedBy } from "./owned-by.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { settleKeptTurn } from "./turn-state.js";
 import type { ConversationTarget } from "./writer.js";
@@ -273,7 +274,7 @@ const findRewoundRevision = SqlSchema.findOneOption({
       db
         .select({ rewoundRevision: conversations.rewoundRevision })
         .from(conversations)
-        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))),
+        .where(and(eq(conversations.id, conversationId), ownedBy(conversations.userId, userId))),
     ),
 });
 
@@ -421,14 +422,14 @@ const harnessCut = (
     });
   });
 
-const cut = (target: ConversationTarget, messageId: string, place: number) =>
+const cut = (target: ConversationTarget, messageId: string) =>
   Effect.gen(function* () {
     const { conversationId } = target;
     const held = yield* lockConversation(target);
 
     if (Option.isNone(held)) return Result.fail(REWIND_REFUSAL.NOT_FOUND);
 
-    if (yield* dispatchClaimStands(conversationId, place)) return yield* new DispatchClaimHeld();
+    if (yield* dispatchClaimStands(conversationId)) return yield* new DispatchClaimHeld();
     const point = yield* cutPoint(conversationId, messageId);
 
     if (Result.isFailure(point)) return Result.fail(point.failure);
@@ -472,7 +473,7 @@ export function rewindConversation(
 > {
   return waitingOutDispatchClaim(
     target.conversationId,
-    (place) => transactionArmingDueChecks(cut(target, messageId, place)),
+    transactionArmingDueChecks(cut(target, messageId)),
     DISPATCH_CLAIM.EXPIRY,
   ).pipe(
     Effect.catchTag("DispatchClaimHeld", () =>

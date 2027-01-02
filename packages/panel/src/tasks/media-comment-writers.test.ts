@@ -14,11 +14,12 @@ import { taskListFollowing } from "@repo/host/task-list-following";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { PanelHostData } from "../host-data.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { COMMENTS_FILTER } from "./comment-focus.js";
 import { MediaComments } from "./description-comments.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
 const MANAGER: AgentSummary = {
@@ -75,6 +76,7 @@ function drawComments({
   mediaSrc,
   shownBy,
   onOpenLink = () => undefined,
+  act: acted = () => Promise.resolve(true),
   ...comments
 }: {
   readonly agents: readonly AgentSummary[];
@@ -84,6 +86,7 @@ function drawComments({
   readonly open?: string;
   readonly onOpen?: (thread: DescriptionCommentThread | undefined) => void;
   readonly onOpenLink?: (link: ReadLink) => void;
+  readonly act?: DescriptionCommentsControl["act"];
 }): HTMLElement {
   const container = document.createElement("div");
   root = createRoot(container);
@@ -93,8 +96,9 @@ function drawComments({
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(
             OpenLinkProvider,
             { value: onOpenLink },
@@ -109,7 +113,7 @@ function drawComments({
                 onRetry: () => undefined,
                 notes: new Map(),
                 start: () => Promise.reject(new Error("No comment is started here.")),
-                act: () => Promise.resolve(true),
+                act: acted,
               },
               doors: { agents: undefined, me: "user-1" },
               ...(mediaSrc === undefined ? undefined : { mediaSrc }),
@@ -212,4 +216,52 @@ test("a reply on a picture names who gets it, and says when an archived agent wo
   expect(container.querySelector("[data-comment-to]")?.textContent).toBe(
     "ToBug FixerReport writerArchived, won't get this",
   );
+});
+
+test("a comment draws each reaction with its count, and pressing one gives or takes back the reader's own", () => {
+  const acted: unknown[] = [];
+  const [entry, ...rest] = THREAD.entries;
+
+  if (entry === undefined) throw new Error("The thread holds a comment.");
+  const wave = { kind: "wave::skin-tone-4", emoji: "👋🏽" };
+  const ada = { userId: "user-2", name: "Ada" };
+
+  const reactions = [
+    { ...wave, by: { userId: "user-1", name: "Dean" } },
+    { ...wave, by: ada },
+    { kind: "eyes", emoji: "👀", by: ada },
+  ];
+
+  const container = drawComments({
+    agents: [WRITER],
+    threads: [{ ...THREAD, entries: [{ ...entry, reactions }, ...rest] }],
+    open: THREAD.id,
+    act: (threadId, action, emoji) => {
+      acted.push([threadId, action, emoji]);
+
+      return Promise.resolve(true);
+    },
+  });
+
+  const chips = [
+    ...container.querySelectorAll<HTMLButtonElement>('[aria-label="Reactions"] button'),
+  ];
+
+  expect(chips.map((chip) => [chip.getAttribute("aria-label"), chip.ariaPressed])).toEqual([
+    ["You and Ada reacted with :wave:", "true"],
+    ["Ada reacted with :eyes:", "false"],
+  ]);
+  expect(container.querySelectorAll('button[aria-label="Add reaction"]')).toHaveLength(
+    THREAD.entries.length,
+  );
+
+  act(() => {
+    for (const chip of chips) chip.click();
+  });
+
+  const press = { action: "react", entry: entry.id };
+  expect(acted).toEqual([
+    [THREAD.id, { ...press, kind: wave.kind, reacted: false }, wave.emoji],
+    [THREAD.id, { ...press, kind: "eyes", reacted: true }, "👀"],
+  ]);
 });

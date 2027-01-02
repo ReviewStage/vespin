@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+  type ContentBlock,
   INPUT_LINE,
   type InputLine,
   type RunnerConfig,
   type RunnerEvent,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
@@ -71,26 +73,54 @@ export interface Launched {
   readonly bearer: string;
   readonly launch: number;
   readonly firstSequence: number;
+  readonly resume: string | undefined;
   readonly ahead: readonly string[];
   readonly texts: readonly string[];
+  readonly whole: readonly string[];
+  readonly blocks: readonly (readonly string[])[];
   readonly resent: readonly boolean[];
 }
 
+const ENVELOPE_HEAD = /^(?:<turn [^\n]*>\n)? {2}<event [\s\S]*?<message>/u;
+
+const ENVELOPE_TAIL = /<\/message>\n {2}<\/event>(?:\n<\/turn>)?$/u;
+
+const textsIn = (blocks: readonly ContentBlock[]) =>
+  blocks.flatMap((block) => (block.type === "text" ? [block.text] : []));
+
+const wordsAt = (content: readonly ContentBlock[]) => {
+  const enveloped = content.findIndex(
+    (block) => block.type === "text" && ENVELOPE_HEAD.test(block.text),
+  );
+
+  return enveloped === -1 ? 1 : enveloped;
+};
+
+export const blocksOf = (line: InputLine): readonly (readonly string[])[] =>
+  line.type === INPUT_LINE.MESSAGE ? [textsIn(line.content)] : [];
+
+export const wholeOf = (line: InputLine): readonly string[] =>
+  line.type === INPUT_LINE.MESSAGE ? [textsIn(line.content).join("\n")] : [];
+
 export const wordsOf = (line: InputLine): readonly string[] =>
   line.type === INPUT_LINE.MESSAGE
-    ? line.content.slice(1).flatMap((block) => (block.type === "text" ? [block.text] : []))
+    ? textsIn(line.content.slice(wordsAt(line.content))).flatMap((text) => {
+        const words = text.replace(ENVELOPE_HEAD, "").replace(ENVELOPE_TAIL, "");
+
+        return words === "" ? [] : [words];
+      })
     : [];
 
 export const aheadOf = (line: InputLine): readonly string[] =>
-  line.type === INPUT_LINE.MESSAGE
-    ? line.content.slice(0, 1).flatMap((block) => (block.type === "text" ? [block.text] : []))
-    : [];
+  line.type === INPUT_LINE.MESSAGE ? textsIn(line.content.slice(0, wordsAt(line.content))) : [];
 
 export const resentOf = (line: InputLine): readonly boolean[] =>
   line.type === INPUT_LINE.MESSAGE ? [line.resent === true] : [];
 
 export const launchNamed = (config: RunnerConfig) =>
   Number(new URL(config.eventsUrl).searchParams.get(LAUNCH_QUERY));
+
+export const resumedBy = (config: RunnerConfig) => ("resume" in config ? config.resume : undefined);
 
 const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
@@ -117,8 +147,11 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
       bearer,
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      resume: resumedBy(config),
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
+      whole: lines.flatMap(wholeOf),
+      blocks: lines.flatMap(blocksOf),
       resent: lines.flatMap(resentOf),
     };
 
@@ -140,6 +173,7 @@ export const eventsRoute = (
     const services = Layer.mergeAll(
       memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),

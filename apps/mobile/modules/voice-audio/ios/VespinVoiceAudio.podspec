@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'JitsiWebRTC', '~> 155.0.0'
-  s.frameworks = 'AVFoundation'
+  s.frameworks = 'AVFoundation', 'CallKit', 'StoreKit'
 
   s.source_files = '*.swift'
   s.pod_target_xcconfig = {

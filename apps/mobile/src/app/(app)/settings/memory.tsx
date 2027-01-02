@@ -25,11 +25,9 @@ import { PEOPLE_FILTER_WORDS, peopleCounted } from "@repo/features/people-filter
 import { searchTokens } from "@repo/features/search-tokens";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  selectAccount,
-  selectWorkspaceMemories,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { memoriesQuery, useLiveRead } from "@repo/host/react";
 import {
   type BarMenu,
   BUZZ,
@@ -46,15 +44,13 @@ import {
   useColors,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
-import { logRefused } from "../../../log-refused.js";
+import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { useHeldMembers } from "../../../member-pictures.js";
 import { LINK_OPENS, useOpenLink } from "../../../open-link.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -79,7 +75,7 @@ function copyMemory(memory: MemorySummary) {
 }
 
 export default function MemoryScreen() {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -96,18 +92,12 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
   const [query, setQuery] = useState("");
   const [kept, setKept] = useState(NOBODY_KEPT);
   const [asked, setAsked] = useState<MemorySummary | undefined>(undefined);
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.MEMORIES_FOLLOW]({ workspaceId: id }));
-
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectWorkspaceMemories(workspaceId), [workspaceId]),
-  });
-
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const { held, retry } = useLiveRead(memoriesQuery(workspaceId));
+  const account = useAppState(selectAccount);
   const { members, former } = useHeldMembers(workspaceId);
   const openLink = useOpenLink(workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
-  const memories = held?.rows;
+  const memories = heldValue(held);
   const found = searchTokens(query);
   const now = useMinute();
 
@@ -207,16 +197,12 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
 
   const body =
     memories === undefined ? (
-      held?.failed === true ? (
+      held.standing === HELD_STANDING.NEVER_FAILED ? (
         <EmptyState
           title={MEMORY_PAGE_WORDS.FAILED}
           symbol={GLYPH.FAILED}
           readFailed
-          retry={() =>
-            void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(
-              logRefused("Reading the memories again"),
-            )
-          }
+          retry={() => void retry()}
         />
       ) : (
         <EmptyState title={MEMORY_PAGE_WORDS.READING} symbol={MEMORY_SYMBOL} loading />
@@ -230,7 +216,7 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
         action={kept.size === 0 ? undefined : { label: CLEAR_FILTER, onPress: clearFilter }}
       />
     ) : (
-      <SettingsForm privateContent>
+      <SettingsForm>
         {pinned.length === 0 ? null : (
           <ListSection
             title={MEMORY_GROUP.PINNED}

@@ -8,57 +8,20 @@ import {
   useSideRail,
   WorkspaceSwitcher,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 import { menuAddress, useMenuPictures } from "./menu-photos.js";
+import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-routes.js";
 import { nativeAccount, nativeSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
 
+export { SETTINGS_ROUTE, type SettingsRoute } from "./settings-routes.js";
+
 const SETTINGS = "Settings";
 
-export const SETTINGS_ROUTE = {
-  MAIN: "/settings",
-  ABOUT: "/settings/about",
-  ACCOUNT: "/settings/account",
-  AGENTS: "/settings/agents",
-  BILLING: "/settings/billing",
-  CLOUD_ENVIRONMENT: "/settings/cloud-environment",
-  SCRIPT: "/settings/script",
-  VARIABLE: "/settings/variable",
-  GITHUB: "/settings/github",
-  GITHUB_ACCOUNT: "/settings/github-account",
-  GITHUB_REPOSITORIES: "/settings/github-repositories",
-  GITHUB_TOKEN: "/github-token",
-  CONNECTED_ACCOUNTS: "/settings/connected-accounts",
-  INTEGRATION: "/settings/integration",
-  MACHINES: "/settings/machines",
-  MACHINE: "/settings/machine",
-  MACHINE_CONNECT: "/settings/machine-connect",
-  MCP: "/settings/mcp",
-  MCP_APP: "/settings/mcp-app",
-  MEMBER: "/settings/member",
-  INVITATION: "/settings/invitation",
-  INVITE_PEOPLE: "/invite-people",
-  NOTIFICATIONS: "/settings/notifications",
-  GIT: "/settings/git",
-  PREFERENCES: "/settings/preferences",
-  MEMORY: "/settings/memory",
-  MEMORY_EDIT: "/settings/memory-edit",
-  EXPERIMENTAL: "/settings/experimental",
-  FEEDBACK: "/settings/feedback",
-  SKILLS: "/settings/skills",
-  SKILL: "/settings/skill",
-  SKILL_EDIT: "/settings/skill-edit",
-  VOICE: "/settings/voice",
-  WORKSPACE: "/settings/workspace",
-  WORKSPACE_URL: "/settings/workspace-url",
-} as const;
-
 export const EDITABLE = "true";
-
-export type SettingsRoute = (typeof SETTINGS_ROUTE)[keyof typeof SETTINGS_ROUTE];
 
 export function useOpenSettings(): (route?: SettingsRoute) => void {
   const router = useRouter();
@@ -71,7 +34,7 @@ export function useOpenSettings(): (route?: SettingsRoute) => void {
 
 export function useSettingsAccount(): BarAccount | undefined {
   const open = useOpenSettings();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const signedIn = account?.status === ACCOUNT_STATUS.SIGNED_IN;
   const name = signedIn ? (account.name ?? account.email) : undefined;
   const picture = signedIn ? account.pictureUrl : undefined;

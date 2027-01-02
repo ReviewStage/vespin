@@ -643,6 +643,7 @@ export function composeAutomations(
 
     const sliced = yield* Effect.all({
       [AUTOMATION_FOLLOW.WORKSPACE]: heldSlice<typeof LIVE_READ.AUTOMATIONS, string>({
+        slice: LIVE_READ.AUTOMATIONS,
         kept: ephemeral(NOT_KEPT.POOL),
         empty: NO_KEYS_HELD,
         path: (workspaceId) => [workspaceId],
@@ -651,6 +652,7 @@ export function composeAutomations(
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATIONS),
       }),
       [AUTOMATION_FOLLOW.RUNS]: heldSlice<typeof LIVE_READ.AUTOMATION_RUNS, string>({
+        slice: LIVE_READ.AUTOMATION_RUNS,
         empty: NO_KEYS_HELD,
         path: (automationId) => [automationId],
         gate,
@@ -662,6 +664,7 @@ export function composeAutomations(
         typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
         string
       >({
+        slice: LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
         empty: NO_KEYS_HELD,
         path: (workspaceId) => [workspaceId],
         gate,
@@ -977,6 +980,7 @@ function composed(
     AUTOMATIONS_WORKSPACE_RUNS_OLDER: olderWorkspaceRuns,
     AUTOMATIONS_FOLLOW: {
       hold: ({ kind, id }) => state.slices[kind].hold(id),
+      live: ({ kind, id }) => state.slices[kind].live(id),
       retry: ({ kind, id }) => state.slices[kind].retry(id),
     },
   };

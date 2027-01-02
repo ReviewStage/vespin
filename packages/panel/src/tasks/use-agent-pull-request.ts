@@ -2,11 +2,12 @@ import type { AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import type { AgentPullRequest, AgentPullRequestAnswer } from "@repo/features/agent-wire";
 import { type NumberedAddress, pullRequestAddressOf } from "@repo/features/link-grammar";
 import type { ListedPullRequest } from "@repo/features/task-wire";
-import { useQuery } from "@tanstack/react-query";
+import { heldValue } from "@repo/host/held-read";
+import { agentPullRequestQuery, useRead } from "@repo/host/react";
 import { useCallback, useMemo } from "react";
 import { useShownWhileKept } from "../kept-pool.js";
-import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { type DockedPullRequest, dockedPullRequests } from "./agent-model.js";
 
 export interface AgentPublished {
   readonly published: AgentPullRequestAnswer | undefined;
@@ -32,9 +33,28 @@ export function useAgentPullRequest(input: {
 }): AgentPublished {
   const { agentId, shown, known } = input;
   const reads = useShownWhileKept(shown);
-  const held = useQuery(pullRequestPublishedQuery(reads ? agentId : undefined)).data;
+  const held = heldValue(useRead(agentPullRequestQuery(reads ? agentId : undefined)));
 
   return useMemo(() => ({ published: publishedOf(held, known) }), [held, known]);
+}
+
+const NONE_DOCKED: readonly DockedPullRequest[] = [];
+
+export function useDockedPullRequests(
+  published: AgentPullRequestAnswer | undefined,
+  agentId: string,
+  taskId: string | null,
+): readonly DockedPullRequest[] {
+  const listed = useTaskListRow(useTaskListCollections().taskPullRequests, taskId ?? undefined);
+
+  const docked = useMemo(
+    () => dockedPullRequests(published, listed?.pullRequests ?? [], agentId),
+    [published, listed, agentId],
+  );
+
+  const drawn = docked.length > 1 || (published !== undefined && published.pullRequest !== null);
+
+  return drawn ? docked : NONE_DOCKED;
 }
 
 const NO_PULL_REQUESTS: ReadonlyMap<string, AgentPullRequest> = new Map();

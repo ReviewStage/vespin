@@ -2,11 +2,10 @@ import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { holderRepository, holderTask, holderWorkspaceId } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { type OptionMediaDoors, UndeliveredReply } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { type InboxThreadHeld, useReadOnOpen, useThreadMedia } from "../inbox/use-inbox.js";
 import { useThreadAnswer, useUndeliveredShown } from "../inbox/use-thread-answer.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -23,13 +22,11 @@ export function InboxItemBox({
   readerId,
   askInThread = false,
   inCard = false,
-  onSent,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly askInThread?: boolean | undefined;
   readonly inCard?: boolean | undefined;
-  readonly onSent?: (() => void) | undefined;
 }) {
   const { holder, item } = listed;
   const glanced = inCard ? { ...listed, glance: true as const } : listed;
@@ -37,7 +34,7 @@ export function InboxItemBox({
   const undelivered = useUndeliveredShown(item);
   const workspaceId = holderWorkspaceId(holder);
   const openLink = useOpenLink(workspaceId);
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaces = useWorkspaces();
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
   useReadOnOpen(inCard ? undefined : listed);
@@ -78,7 +75,6 @@ export function InboxItemBox({
         doors={doors}
         askInThread={askInThread}
         inCard={inCard}
-        onSent={onSent}
         replies={
           undelivered.lines.length === 0
             ? undefined

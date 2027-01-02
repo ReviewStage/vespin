@@ -1,12 +1,10 @@
 import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { pagesQuery, useRead } from "@repo/host/react";
 import { windowRows } from "@repo/host/read-window";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
-import { pagesQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -15,9 +13,6 @@ import {
   type FirstDraw,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
-
-const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
 type StoredPage = PoolKindRows[typeof POOL_KIND.PAGE];
 
@@ -26,7 +21,6 @@ export interface DrawnPages {
   readonly failed: boolean;
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
-  readonly applied: boolean;
 }
 
 function newestFirst(left: StoredPage, right: StoredPage): number {
@@ -52,40 +46,31 @@ function storedLines(
 }
 
 export function usePageLines(place: PagePlace | undefined): DrawnPages {
-  const read = useQuery(pagesQuery(place));
-  const held = useHeld(pagesQuery(place));
-  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
-  const keptPlace = applied ? place : undefined;
+  const held = useRead(pagesQuery(place));
 
   const kept = usePoolRows(
     POOL_KIND.PAGE,
-    keptPlace !== undefined && "agentId" in keptPlace ? POOL_INDEX.AGENT : POOL_INDEX.TASK,
-    keptPlace === undefined
-      ? undefined
-      : "taskId" in keptPlace
-        ? keptPlace.taskId
-        : keptPlace.agentId,
+    place !== undefined && "agentId" in place ? POOL_INDEX.AGENT : POOL_INDEX.TASK,
+    place === undefined ? undefined : "taskId" in place ? place.taskId : place.agentId,
   );
 
   const keptRows = windowRows(kept);
-  const stored = useMemo(() => storedLines(keptRows, keptPlace), [keptRows, keptPlace]);
-  const { isError } = read;
+  const stored = useMemo(() => storedLines(keptRows, place), [keptRows, place]);
   const { standing } = held;
-  const heldRows = heldValue(held);
-  const rows = read.data ?? (keptPlace === undefined ? undefined : heldRows);
+  const rows = heldValue(held);
   const heldLive = standing === HELD_STANDING.LIVE;
   const heldKept = standing === HELD_STANDING.KEPT;
-  const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
+  const failed = standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(() => {
-    if (rows === undefined && !refused && stored !== undefined) {
-      return { lines: stored, failed: false, local: true, from: FIRST_DRAW.STORED, applied };
+    if (rows === undefined && !failed && stored !== undefined) {
+      return { lines: stored, failed: false, local: true, from: FIRST_DRAW.STORED };
     }
 
     const from = rows === undefined ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { lines: rows, failed: isError, local: heldLive, from, applied };
-  }, [rows, refused, stored, isError, heldLive, heldKept, applied]);
+    return { lines: rows, failed, local: heldLive, from };
+  }, [rows, failed, stored, heldLive, heldKept]);
 }
 
 export function usePageOpenSpan(
@@ -99,14 +84,14 @@ export function usePageOpenSpan(
 
   useEffect(() => {
     if (pageId === undefined || !onScreen) return;
-    const { lines, local, applied } = drawnNow.current;
+    const { lines, local } = drawnNow.current;
     const some = lines?.some((line) => line.id === pageId) === true;
 
     opening.current = beginSurfaceOpen(
       {
         family: SURFACE_FAMILY.TASKS,
         kind: SURFACE_KIND.PAGE,
-        switched: applied,
+        switched: true,
         heldSome: some,
         heldNewest: some && local,
       },

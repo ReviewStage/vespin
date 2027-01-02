@@ -12,13 +12,15 @@ import {
   type Scope,
   Stream,
 } from "effect";
-import type { AppHostReads, AppState, HostReadKeyPath } from "./app-state.js";
+import type { AppHostReads, HostReadKeyPath, LiveReadSlices } from "./app-state.js";
 import type { HeldKeeping } from "./held-kept.js";
 import {
   type HeldAnswers,
+  type HeldKeyRead,
   type HeldRows,
   type HeldSlice,
   heldSlice,
+  type KeptRead,
   type SliceKeyed,
 } from "./live-collection.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -32,11 +34,13 @@ interface FetchLoop<Rows> {
 }
 
 export interface HeldFetch<Key, Rows> {
+  readonly live: (key: Key) => HeldKeyRead;
   readonly hold: (key: Key) => Effect.Effect<void, never, Scope.Scope>;
   readonly retry: (key: Key) => Effect.Effect<void>;
   readonly wake: (named: (key: Key) => boolean) => Effect.Effect<void>;
   readonly reread: (named: (key: Key) => boolean) => Effect.Effect<void>;
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
+  readonly now: (key: Key) => KeptRead<Rows>;
   readonly rowsOf: (key: Key) => Rows | undefined;
   readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
   readonly forget: (key: Key, refusal?: FailureFacts) => Effect.Effect<void>;
@@ -55,10 +59,11 @@ export function unfetched(
 }
 
 export function heldFetch<Slice extends SliceKeyed, Key>(options: {
-  readonly empty: AppState[Slice];
+  readonly slice: Slice;
+  readonly empty: LiveReadSlices[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
   readonly gate: () => boolean;
-  readonly focus: WindowFocus;
+  readonly focus: Pick<WindowFocus, "heard">;
   readonly fetch: (
     key: Key,
     held: AppHostReads[Slice] | undefined,
@@ -73,7 +78,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
   readonly keptFails?: boolean | undefined;
   readonly refuses?: ((cause: FailureFacts) => boolean) | undefined;
-  readonly tell: (slice: AppState[Slice]) => void;
+  readonly tell: (slice: LiveReadSlices[Slice]) => void;
 }): Effect.Effect<HeldFetch<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     type Rows = AppHostReads[Slice];
@@ -150,6 +155,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
       );
 
     const slice: HeldSlice<Key> & HeldRows<Key, Rows> = yield* heldSlice<Slice, Key>({
+      slice: options.slice,
       empty: options.empty,
       path: options.path,
       gate: options.gate,
@@ -184,6 +190,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
     yield* Effect.forkScoped(Stream.runForEach(yield* options.focus.heard, () => wake(() => true)));
 
     return {
+      live: slice.live,
       hold: (key) =>
         Effect.gen(function* () {
           const again = !slice.held(key) && MutableHashMap.has(loops, key);
@@ -206,6 +213,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
 
           if (loop.asking) loop.overtaken = true;
         }),
+      now: slice.now,
       rowsOf: slice.rowsOf,
       paged: slice.paged,
       forget: (key, refusal) =>
@@ -231,6 +239,15 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
       end: slice.end,
     };
   });
+}
+
+export function accountLive(
+  read: Pick<HeldFetch<string, unknown>, "live">,
+  accountId: () => string | undefined,
+): HeldKeyRead | undefined {
+  const userId = accountId();
+
+  return userId === undefined ? undefined : read.live(userId);
 }
 
 export interface AccountHeld {

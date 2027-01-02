@@ -1,24 +1,24 @@
 import { LIVE_COUNT } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
+import { heldParts } from "@repo/database/models/message-parts";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
+import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
+import { agentTable } from "@repo/database/schemas/agent";
 import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
-import { agentQueue } from "@repo/database/schemas/agent-queue";
 import { oauthClient, user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
+import { messagePart } from "@repo/database/schemas/message-part";
 import { conversations, messages, standingLine, turns } from "@repo/database/schemas/storage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
-  agentBootSync,
-  agentDelegationSync,
   agentMessageReactionSync,
-  agentQueueSync,
+  agentSync,
   conversationsSync,
   deviceAgentLineSync,
   messagesSync,
@@ -26,6 +26,7 @@ import {
   userSync,
   voiceCallSync,
 } from "@repo/database/sync/tables";
+import type { BootPhase } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import {
@@ -36,12 +37,17 @@ import {
 } from "@repo/features/agent-wire";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { LIVE_POLL } from "@repo/features/live-wire";
-import { TRANSCRIPT_WINDOW } from "@repo/features/transcript-window";
+import {
+  HELD_REPLY,
+  type HeldReply,
+  heldReplyOf,
+  TRANSCRIPT_WINDOW,
+} from "@repo/features/transcript-window";
 import { readEither } from "@repo/wire/effect";
-import { and, desc, eq, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result } from "effect";
-import { reachedAgentById } from "../../agents/agent-reach.js";
+import { shownAgentById } from "../../agents/agent-reach.js";
 import { CUT_END_CHARS, CUT_TOOLS, REASONING_PART_TYPE } from "../../agents/coder-host/part-cut.js";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
 import { cursorOfWire, cursorToWire } from "../../agents/coder-host/transcript.js";
@@ -51,7 +57,9 @@ import {
   workerTranscriptHead,
 } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
+import { withReadsJoined } from "../../db/joined-reads.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import {
   bindLiveRead,
   liveRowsStatement,
@@ -104,30 +112,50 @@ const HELD_TOOLS = Object.keys(CODER_TOOL_SET).join(" ");
 const retired = (element: SQL) => sql`(${element}->>'type' like 'tool-%'
   and substr(${element}->>'type', 6) <> all(string_to_array(${HELD_TOOLS}, ' ')))`;
 
-function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCursor | undefined) {
+const XID_AGES_COMPARED = 2 ** 30;
+
+function mayLackPart(held: HeldReply, writtenBy: SQL, moved: SQL) {
+  const lowestOpen = sql`${held.lowestOpen}::text::bigint`;
+  const lowestOpenNow = sql`pg_snapshot_xmin(pg_current_snapshot())::text::bigint`;
+
+  return or(
+    ne(messages.id, held.messageId),
+    isNotNull(messages.finishedAt),
+    moved,
+    sql`${lowestOpenNow} - ${lowestOpen} not between 0 and ${XID_AGES_COMPARED}::bigint`,
+    sql`age(${writtenBy}) <= age(${lowestOpen}::text::xid8::xid)`,
+  );
+}
+
+function windowPartsOf(
+  target: ConversationTarget,
+  reached: SQL,
+  past: MessageCursor | undefined,
+  held: HeldReply | undefined,
+) {
   const element = queryBuilder
     .select({
-      value: sql`element.value`.as("value"),
-      index: sql<number>`(row_number() over (order by element.ordinality) - 1)::int`.as("index"),
+      value: sql`held.part`.as("value"),
+      writtenBy: sql`held.xmin`.as("written_by"),
+      place: sql<number>`held.place`.as("place"),
+      index: sql<number>`(row_number() over (order by held.place) - 1)::int`.as("index"),
       field: sql<string | null>`case
-        when element.value->>'type' = ${REASONING_PART_TYPE}
-          and jsonb_typeof(element.value->'text') = 'string' then ${PART_CUT_FIELD.TEXT}
-        when element.value->>'type' in (${CUT_TOOL_TYPES})
-          and element.value->'output' is not null then ${PART_CUT_FIELD.OUTPUT}
+        when held.part->>'type' = ${REASONING_PART_TYPE}
+          and jsonb_typeof(held.part->'text') = 'string' then ${PART_CUT_FIELD.TEXT}
+        when held.part->>'type' in (${CUT_TOOL_TYPES})
+          and held.part->'output' is not null then ${PART_CUT_FIELD.OUTPUT}
       end`.as("field"),
       words: sql<string | null>`case
-        when element.value->>'type' = ${REASONING_PART_TYPE}
-          and jsonb_typeof(element.value->'text') = 'string' then element.value->>'text'
-        when element.value->>'type' in (${CUT_TOOL_TYPES})
-          and jsonb_typeof(element.value->'output') = 'string' then element.value->>'output'
-        when element.value->>'type' in (${CUT_TOOL_TYPES})
-          and element.value->'output' is not null then (element.value->'output')::text
+        when held.part->>'type' = ${REASONING_PART_TYPE}
+          and jsonb_typeof(held.part->'text') = 'string' then held.part->>'text'
+        when held.part->>'type' in (${CUT_TOOL_TYPES})
+          and jsonb_typeof(held.part->'output') = 'string' then held.part->>'output'
+        when held.part->>'type' in (${CUT_TOOL_TYPES})
+          and held.part->'output' is not null then (held.part->'output')::text
       end`.as("words"),
     })
-    .from(
-      sql`jsonb_array_elements(${messages.parts}) with ordinality as element(value, ordinality)`,
-    )
-    .where(sql`not ${retired(sql`element.value`)}`)
+    .from(sql`${messagePart} as held`)
+    .where(and(sql`held.message_id = ${messages.id}`, sql`not ${retired(sql`held.part`)}`))
     .as("part");
 
   const cut = sql`coalesce(length(${element.words}) > ${AGENT_BOUNDS.MAX_PART_CHARS}, false)`;
@@ -138,7 +166,7 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
     .where(
       and(
         eq(windowMessage.conversationId, target.conversationId),
-        eq(windowMessage.userId, target.userId),
+        ownedBy(windowMessage.userId, target.userId),
         standingLine(windowMessage),
         pastCursor(windowMessage, past),
       ),
@@ -175,15 +203,27 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
         .where(
           and(
             eq(messages.conversationId, target.conversationId),
-            eq(messages.userId, target.userId),
+            ownedBy(messages.userId, target.userId),
             inArray(messages.id, newest),
+            past === undefined || held === undefined
+              ? undefined
+              : mayLackPart(
+                  held,
+                  sql`${element.writtenBy}`,
+                  sql`${element.index} <> ${element.place}`,
+                ),
             reached,
           ),
         ),
   );
 }
 
-function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor | undefined) {
+function windowOf(
+  target: ConversationTarget,
+  reached: SQL,
+  past: MessageCursor | undefined,
+  placesAsked: boolean,
+) {
   return liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.window,
     {
@@ -215,12 +255,15 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnFailure: turns.failure,
         turnFastRefused: outerJoined(turns.fastRefused),
         turnSnapshotCommit: sql<string | null>`null::text`,
-        turnFiles: turns.files,
+        turnFiles: sql<unknown>`null::jsonb`,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(
-        select count(*)::int from jsonb_array_elements(${messages.parts}) as held(value)
-        where not ${retired(sql`held.value`)}
+        select count(*)::int from ${heldParts(messages)}
+          and not ${retired(sql`held.part`)}
       )`,
+        ...(placesAsked && {
+          places: sql<number>`(select count(*)::int from ${heldParts(messages)})`,
+        }),
       },
       instants: {
         placedAt: messages.placedAt,
@@ -228,10 +271,10 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnStartedAt: sql`coalesce(${turns.startedAt}, ${turns.queuedAt})`,
       },
     },
-    ({ seq, partCount, ...selected }) =>
+    ({ seq, partCount, places, ...selected }) =>
       ownOrder(
         queryBuilder
-          .select({ ...selected, seq, partCount })
+          .select({ ...selected, seq, partCount, ...(places && { places }) })
           .from(messages)
           .innerJoin(conversations, eq(conversations.id, messages.conversationId))
           .leftJoin(user, eq(user.id, messages.senderUserId))
@@ -245,11 +288,14 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
               eq(takingJournal.clientId, sql`${messages.turnId}::text`),
             ),
           )
-          .leftJoin(turns, and(eq(turns.id, messages.turnId), eq(turns.userId, messages.userId)))
+          .leftJoin(
+            turns,
+            and(eq(turns.id, messages.turnId), eq(turns.conversationId, messages.conversationId)),
+          )
           .where(
             and(
               eq(messages.conversationId, target.conversationId),
-              eq(messages.userId, target.userId),
+              ownedBy(messages.userId, target.userId),
               standingLine(messages),
               pastCursor(messages, past),
               reached,
@@ -265,11 +311,13 @@ interface TranscriptParams {
   readonly ownerId: string;
   readonly conversationId: string;
   readonly parentConversationId: string;
+  readonly [HELD_REPLY.QUERY]: string;
 }
 
 function transcriptStatements(params: TranscriptParams, reached: SQL, past?: MessageCursor) {
   const { ownerId: userId, conversationId, parentConversationId } = params;
   const target = { userId, conversationId };
+  const held = params[HELD_REPLY.QUERY];
 
   const written = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.messages,
@@ -287,7 +335,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(messages.conversationId, conversationId),
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             standingLine(messages),
             reached,
           ),
@@ -309,7 +357,9 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
       queryBuilder
         .select({ status, rows, stopped: STOPPED.as("stopped"), changedAt })
         .from(turns)
-        .where(and(eq(turns.conversationId, conversationId), eq(turns.userId, userId), reached))
+        .where(
+          and(eq(turns.conversationId, conversationId), ownedBy(turns.userId, userId), reached),
+        )
         .groupBy(turns.status),
   );
 
@@ -328,7 +378,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .select(selection)
         .from(conversations)
         .where(
-          and(eq(conversations.id, conversationId), eq(conversations.userId, userId), reached),
+          and(eq(conversations.id, conversationId), ownedBy(conversations.userId, userId), reached),
         ),
   );
 
@@ -342,7 +392,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(agentTable.conversationId, parentConversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         ),
@@ -355,21 +405,17 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
       columns: {
         id: conversations.id,
         title: conversations.title,
-        callId: outerJoined(agentDelegationTable.callId),
+        callId: sql<string | null>`${conversations.delegation} ->> 'callId'`,
       },
     },
     (selection) =>
       queryBuilder
         .select(selection)
         .from(conversations)
-        .leftJoin(
-          agentDelegationTable,
-          eq(agentDelegationTable.childConversationId, conversations.id),
-        )
         .where(
           and(
             eq(conversations.parentConversationId, parentConversationId),
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             reached,
           ),
         ),
@@ -377,16 +423,15 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
 
   const queueRevision = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.queueRevision,
-    { ordered: false, columns: { revision: agentQueue.revision } },
-    () =>
+    { ordered: false, columns: { revision: agentTable.queueRevision } },
+    (selection) =>
       queryBuilder
-        .select({ revision: agentQueue.revision })
-        .from(agentQueue)
-        .innerJoin(agentTable, eq(agentTable.id, agentQueue.agentId))
+        .select(selection)
+        .from(agentTable)
         .where(
           and(
             eq(agentTable.conversationId, parentConversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         ),
@@ -412,7 +457,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
           .where(
             and(
               eq(agentTable.conversationId, conversationId),
-              eq(agentTable.userId, userId),
+              ownedBy(agentTable.userId, userId),
               eq(deviceAgentLine.userId, userId),
               eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
               reached,
@@ -428,22 +473,22 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
     {
       ordered: false,
       columns: {
-        attempt: agentBootTable.attempt,
-        phase: agentBootTable.phase,
-        failure: agentBootTable.failure,
-        step: agentBootTable.step,
+        attempt: sql<number>`${AGENT_BOOT.ATTEMPT}`,
+        phase: sql<BootPhase>`${AGENT_BOOT.PHASE}`,
+        failure: AGENT_BOOT.FAILURE,
+        step: AGENT_BOOT.STEP,
       },
     },
     (selection) =>
       ownOrder(
         queryBuilder
           .select(selection)
-          .from(agentBootTable)
-          .innerJoin(agentTable, eq(agentTable.id, agentBootTable.agentId))
+          .from(agentTable)
           .where(
             and(
+              isNotNull(agentTable.bootState),
               eq(agentTable.conversationId, conversationId),
-              eq(agentTable.userId, userId),
+              ownedBy(agentTable.userId, userId),
               reached,
             ),
           ),
@@ -461,7 +506,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(agentTable.conversationId, conversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         ),
@@ -491,7 +536,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(agentTable.conversationId, conversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         )
@@ -509,8 +554,8 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
     boot,
     calls,
     reactions,
-    window: windowOf(target, reached, past),
-    windowParts: windowPartsOf(target, reached, past),
+    window: windowOf(target, reached, past, held !== ""),
+    windowParts: windowPartsOf(target, reached, past, heldReplyOf(held)),
   };
 }
 
@@ -548,30 +593,25 @@ function workerMoving(
   );
 }
 
+const measured = answerMeasured(MEASURED_READ.AGENT_TRANSCRIPT);
+
 export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
   scope: { of: LIVE_SCOPE.AGENT, id: "agentId" },
   reads: [
     messagesSync,
     conversationsSync,
     turnsSync,
-    agentDelegationSync,
     userSync,
-    agentQueueSync,
     deviceAgentLineSync,
-    agentBootSync,
+    agentSync,
     voiceCallSync,
     agentMessageReactionSync,
   ],
-  topics: ({ conversationId, parentConversationId, agentId, userId }) => {
+  topics: ({ conversationId, parentConversationId, agentId }) => {
     const parent: readonly SyncTopic[] =
       parentConversationId === conversationId ? [] : [[TOPIC.CONVERSATION, parentConversationId]];
 
-    return [
-      [TOPIC.CONVERSATION, conversationId],
-      ...parent,
-      [TOPIC.AGENT, agentId],
-      [TOPIC.ACCOUNT, userId],
-    ];
+    return [[TOPIC.CONVERSATION, conversationId], ...parent, [TOPIC.AGENT, agentId]];
   },
   statements: (params, reached, past) =>
     transcriptStatements(params, reached, past === undefined ? undefined : cursorOfWire(past)),
@@ -622,7 +662,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      const { agent, target } = yield* reachedAgentById(yield* memberDb(userId), id);
+      const { agent, target } = yield* shownAgentById(yield* memberDb(userId), id);
 
       return {
         ownerId: target.userId,
@@ -638,7 +678,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
       ? Effect.succeed({})
       : Effect.gen(function* () {
-          const { agent, target } = yield* reachedAgentById(
+          const { agent, target } = yield* shownAgentById(
             yield* memberDb(params.userId),
             params.id,
           );
@@ -650,7 +690,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
                   workerTranscriptHead(agent, target, callId),
                 );
 
-          return yield* head.pipe(
+          return yield* withReadsJoined(head).pipe(
             Effect.map((answered) => ({ head: answered })),
             Effect.catch((failure) =>
               Effect.as(
@@ -661,6 +701,8 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
           );
         }),
   look: WATCHED_LOOK,
-  woken: countAnswerWait,
-  answered: countAnswerBytes,
+  oneJsonStatement: true,
+  woken: (heardAt) => Effect.andThen(countAnswerWait(heardAt), measured.woken(heardAt)),
+  answered: (queries) =>
+    Effect.flatMap(measured.answered(queries), ({ bytes }) => countAnswerBytes(bytes)),
 });

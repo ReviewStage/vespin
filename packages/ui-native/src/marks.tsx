@@ -20,7 +20,7 @@ import {
   opacity,
   resizable,
   scaleEffect,
-  strokeBorder,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
@@ -30,27 +30,32 @@ import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import {
+  FACE_KIND_LOST,
+  type FaceKindLost,
+  pictureFailureOf,
+} from "@repo/features/picture-failure";
+import type { PlanRing } from "@repo/features/provider-room-model";
+import {
   TASK_PRIORITY_WORDS,
   TASK_STATUS_TONE,
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
+import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { useFaceLost } from "./face-lost.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { cornerDot, replayPrivate, workingBreath } from "./interactions.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
@@ -76,6 +81,8 @@ import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { usageRingShare } from "./usage-ring-model.js";
+import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FADED_OPACITY = 0.45;
@@ -128,8 +135,6 @@ export function ToneGlyph({
     />
   );
 }
-
-export const PRIVATE_WORD = "Private";
 
 export function PrivateMark() {
   const colors = useColors();
@@ -276,13 +281,16 @@ export function AvatarPhoto({
   address,
   size,
   corner = size / 2,
+  kind = FACE_KIND_LOST.AVATAR,
   onFail,
 }: {
   readonly address: string;
   readonly size: number;
   readonly corner?: number | undefined;
+  readonly kind?: FaceKindLost | undefined;
   readonly onFail: () => void;
 }) {
+  const lost = useFaceLost();
   const round = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
   return (
@@ -292,7 +300,14 @@ export function AvatarPhoto({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Photo source={{ uri: address }} onError={onFail} style={round} />
+        <Photo
+          source={{ uri: address }}
+          onError={({ nativeEvent }) => {
+            lost(address, pictureFailureOf(nativeEvent.error), kind);
+            onFail();
+          }}
+          style={round}
+        />
       </View>
     </HostedViews>
   );
@@ -362,10 +377,19 @@ export function AgentTile({
   readonly face?: ManagerFaceValue | undefined;
   readonly working?: boolean | undefined;
 }) {
+  const showsWork = useFacesShowWork();
   const colors = useColors();
   const glyph = size * TILE_GLYPH_SCALE;
 
   if (face !== undefined) return <ManagerFace face={face} size={size} working={working} />;
+
+  if (working && showsWork) {
+    return (
+      <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
+        <WorkingMark />
+      </ZStack>
+    );
+  }
 
   return (
     <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
@@ -423,7 +447,6 @@ export const ManagerFace = memo(function ManagerFace({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC.LEAST, size * FACE_DISC.SCALE);
-  const edge = managerFaceEdge(dark);
   const glyph = managerFaceGlyph(face);
 
   return (
@@ -446,28 +469,16 @@ export const ManagerFace = memo(function ManagerFace({
           modifiers={[resizable(), frame({ width: size, height: size })]}
         />
       ) : (
-        <ZStack
+        <Text
           modifiers={[
+            font({ size: size * MANAGER_FACE_EMOJI_SCALE }),
+            lineLimit(1),
+            fixedSize(),
             frame({ width: size, height: size }),
-            ...(edge === undefined
-              ? []
-              : [
-                  strokeBorder({
-                    content: edge,
-                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-                    shape: "circle",
-                    style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
-                  }),
-                ]),
           ]}
         >
-          <Circle modifiers={[foregroundStyle(managerFaceFill(face, dark))]} />
-          <Text
-            modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
-          >
-            {emojiPresentation(face.emoji)}
-          </Text>
-        </ZStack>
+          {emojiPresentation(face.emoji)}
+        </Text>
       )}
       {working && seat === MANAGER_FACE_SEAT.MARK ? (
         <ZStack
@@ -496,6 +507,40 @@ export function HarnessMark({
   return (
     <Image
       assetName={HARNESS_MARK_ASSET[provider]}
+      modifiers={[
+        resizable(),
+        frame({ width: size, height: size }),
+        foregroundStyle(colors.TEXT),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
+export function ConnectAppMark({
+  agent,
+  size,
+}: {
+  readonly agent: ConnectAgent;
+  readonly size: number;
+}) {
+  const colors = useColors();
+  const mark = APP_MARK[agent];
+
+  if (mark.kind === VIA_MARK.GLYPH) {
+    return (
+      <Image
+        {...glyphImage(mark.glyph)}
+        size={size}
+        color={colors.TEXT}
+        modifiers={[accessibilityHidden()]}
+      />
+    );
+  }
+
+  return (
+    <Image
+      assetName={mark.asset}
       modifiers={[
         resizable(),
         frame({ width: size, height: size }),
@@ -608,6 +653,26 @@ export function MachineMark({
 }
 
 const GAUGE_SIDE = 58;
+
+export function UsageGauge({ ring, size }: { readonly ring: PlanRing; readonly size: number }) {
+  const colors = useColors();
+  const mark = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+
+  return (
+    <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
+      <Gauge
+        value={usageRingShare(ring.usedPercent)}
+        modifiers={[
+          gaugeStyle("circularCapacity"),
+          tint(colors.TEXT_MUTED),
+          scaleEffect(size / GAUGE_SIDE),
+          frame({ width: size, height: size }),
+        ]}
+      />
+      <HarnessMark provider={ring.provider} size={mark} />
+    </ZStack>
+  );
+}
 
 export function subTasksHeard(done: number, total: number): string {
   return `${done} of ${total} sub-tasks finished`;

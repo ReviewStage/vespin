@@ -14,11 +14,12 @@ import { MENTION_KIND, type Mention, type NumberedTaskIdOf } from "@repo/feature
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
+import { heldValue } from "@repo/host/held-read";
+import { linkStandingQuery, useRead } from "@repo/host/react";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { and, eq, useLiveQuery } from "@tanstack/react-db";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { linkStandingQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { appStateIn, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { useKnownNames } from "./use-known-names.js";
@@ -192,7 +193,7 @@ function useStandingAt(
       ? { workspaceId: workspace.id, address }
       : undefined;
 
-  const { data: rows } = useQuery(linkStandingQuery(link));
+  const rows = heldValue(useRead(linkStandingQuery(link?.workspaceId, link?.address)));
   const page = asked?.page;
   const repository = asked?.repository;
   const number = asked?.number;

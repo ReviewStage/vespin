@@ -1,11 +1,10 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { FAILURE_KIND, refusedAnswer, writeFailureReport } from "@repo/features/shown-failure";
-import { ACT_UNREACHED_WORDS, offlineRefusedWords } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import {
   LIVE_MARK,
   LIVE_MARK_WORDS,
   type LiveMark,
+  selectAccountId,
   selectLiveMark,
 } from "@repo/host/app-state-reads";
 import { actRefusalFacts, actRefusalSentence } from "@repo/host/contract";
@@ -22,14 +21,16 @@ import {
   writeSent,
   writeSettled,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { reportShownFailure } from "./crash-reports.js";
-import { appStateQuery } from "./host/app-state-query.js";
-import { useHostActs } from "./host/host-provider.js";
+import { reportShownFailure } from "./failure-reports.js";
+import { appState, useAppState } from "./host/use-app-state.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
+import { noteTapAnswered } from "./repeat-taps.js";
 import { clearShakeUndo } from "./shake-undo/shake-undo.js";
+import type { WriteSubject, WriteSubjectKind } from "./write-subject.js";
+
+export { WRITE_SUBJECT } from "./write-subject.js";
 
 interface WriteSaying<Answer> {
   readonly refused?: ((answer: Answer) => string | undefined) | undefined;
@@ -45,40 +46,6 @@ export type Write = <Answer>(
   act: () => PromiseLike<Answer>,
   saying?: WriteSaying<Answer>,
 ) => Promise<boolean>;
-
-export const WRITE_SUBJECT = {
-  THREAD_READ: "thread-read",
-  THREAD_REMINDER: "thread-reminder",
-  THREAD_DONE: "thread-done",
-  TASK_STATUS: "task-status",
-  TASK_DESCRIPTION: "task-description",
-  TASK_PRIORITY: "task-priority",
-  TASK_ASSIGNEE: "task-assignee",
-  TASK_PIN: "task-pin",
-  AGENT_PIN: "agent-pin",
-  AGENT_NAME: "agent-name",
-  AGENT_DEFAULT_MACHINE: "agent-default-machine",
-  DEFAULT_MACHINE: "default-machine",
-  AGENT_READ: "agent-read",
-  TASK_READ: "task-read",
-  TASK_NAME: "task-name",
-  TASK_PARENT: "task-parent",
-  TASK_SECTION: "task-section",
-  TASK_FOLLOWING: "task-following",
-  TASK_COMMENT: "task-comment",
-  TASK_WORKSPACE: "task-workspace",
-  SANDBOX_SIZE: "sandbox-size",
-  AUTOMATION_SWITCH: "automation-switch",
-  LATER: "later",
-  SETTING: "setting",
-} as const;
-
-type WriteSubjectKind = (typeof WRITE_SUBJECT)[keyof typeof WRITE_SUBJECT];
-
-interface WriteSubject {
-  readonly kind: WriteSubjectKind;
-  readonly id: string;
-}
 
 const newestWrite = new Map<WriteSubjectKind, Map<string, number>>();
 
@@ -103,37 +70,16 @@ const offlineAlert = createOfflineAlertGate();
 let sessionGeneration = 0;
 
 export function useOfflineNotice(): void {
-  const acts = useHostActs();
-  const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
-
-  const { data: refused = 0 } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.network.offlineRefused ?? 0,
-  });
-
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const mark = useAppState(selectLiveMark);
+  const accountId = useAppState(selectAccountId);
 
   useEffect(() => {
     if (mark === undefined || !OFFLINE_MARKS.has(mark)) offlineAlert.reset();
   }, [mark, accountId]);
-  useEffect(() => {
-    if (refused === 0) return;
-    buzz(BUZZ.ERROR);
-    alertFailure({ message: offlineRefusedWords(refused) });
-    acts[ACT_KIND.TASKS_OFFLINE_REFUSED_CLEAR]().catch((cause: unknown) =>
-      console.error("The count of changes refused offline was not cleared.", cause),
-    );
-  }, [refused, acts]);
 }
 
 export function useNoticeForAccount(): void {
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const accountId = useAppState(selectAccountId);
 
   useEffect(() => {
     sessionGeneration += 1;
@@ -143,8 +89,7 @@ export function useNoticeForAccount(): void {
 }
 
 export function useWrite(): Write {
-  const client = useQueryClient();
-  const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
+  const mark = useAppState(selectLiveMark);
   const markNow = useRef(mark);
   useLayoutEffect(() => {
     markNow.current = mark;
@@ -153,6 +98,7 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
+        noteTapAnswered();
         const startedGeneration = sessionGeneration;
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));
@@ -166,9 +112,7 @@ export function useWrite(): Write {
         const failed = (words: string, failure: InPlaceFailure<Answer>, retry: boolean): false => {
           if (sessionGeneration !== startedGeneration) return false;
           buzz(BUZZ.ERROR);
-          reportShownFailure(
-            writeFailureReport(failure, client.getQueryData(appStateQuery.queryKey)),
-          );
+          reportShownFailure(writeFailureReport(failure, appState.now()));
           const unreached = failure.kind === FAILURE_KIND.UNEXPECTED;
           const now = markNow.current;
           const offline = unreached && now !== undefined && OFFLINE_MARKS.has(now);
@@ -238,7 +182,7 @@ export function useWrite(): Write {
 
       return send();
     },
-    [client],
+    [],
   );
 
   return write;
@@ -249,10 +193,12 @@ type Said = { words?: string };
 export function refusalOf<Answer>(
   write: Write,
   act: () => PromiseLike<Answer>,
+  refused?: (answer: Answer) => string | undefined,
 ): Promise<string | undefined> {
   const said: Said = {};
 
   return write(act, {
+    refused,
     inPlace: (words) => {
       said.words = words;
     },

@@ -1,22 +1,29 @@
 // @vitest-environment jsdom
 
+import { BRAND_PALETTE } from "@repo/brand/palette";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_STATUS,
+  type AgentContext,
   type AgentTranscriptMessage,
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_CHAT_INTRO } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { relayout } from "@repo/ui/testing/resize-observer";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -28,8 +35,13 @@ import {
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { ShellRoomContext } from "../stage-room.js";
 import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import {
@@ -41,9 +53,11 @@ import {
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { stagedChatReads } from "../testing/staged-chats.js";
 import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
 import { AgentRoutePage } from "./desktop-agent-page.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
+import type { TaskHeadBack } from "./phone-head.js";
 
 const ACME: Workspace = {
   id: "workspace-acme",
@@ -129,6 +143,15 @@ const TRANSCRIPT: readonly AgentTranscriptMessage[] = [
   },
 ];
 
+const CONTEXT: AgentContext = {
+  inputTokens: 84_000,
+  windowTokens: 200_000,
+  compactionThresholdTokens: 160_000,
+  outputTokens: 1_240,
+  measuredAt: 1_000,
+  estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+};
+
 const roots: Root[] = [];
 
 function managerPageState(
@@ -149,8 +172,9 @@ function managerPageState(
       ? undefined
       : { settings: { ...settings, stored: { ...settings.stored, developerMode: developer } } }),
     tasks: { ...IDLE_TASKS_VIEW, taskAgents: [agent] },
-    [LIVE_READ.MANAGER_CHAT]: landed ? { [MANAGER.id]: chat } : {},
-    [LIVE_READ.MANAGER_CHAT_THREAD]: landed ? { [MANAGER.id]: thread } : {},
+    ...(landed
+      ? stagedChatReads({ chats: { [MANAGER.id]: chat }, threads: { [MANAGER.id]: thread } })
+      : undefined),
     [LIVE_READ.INBOX_ITEMS]: {
       rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [] } },
       kept: true,
@@ -164,9 +188,31 @@ async function mountManagerPage(
   developer = false,
   address = `/acme/agent/${MANAGER.id}`,
   agent: ListedAgent = MANAGER,
+  room: ShellRoom = SHELL_ROOM.WIDE,
+  away?: TaskHeadBack,
+  people: readonly string[] = [],
 ) {
   fakeActs({
-    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
+    act: ({ kind, payload }) =>
+      Promise.resolve(
+        kind === ACT_KIND.AGENTS_MEMBERS && people.length > 0
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: {
+                agentId: agent.id,
+                members: people.map((userId, at) => ({ userId, owner: at === 0 })),
+                taskCount: 0,
+              },
+            }
+          : kind === ACT_KIND.AGENTS_PICTURE
+            ? {
+                status: FAKE_ANSWER.DONE,
+                value: { contentType: "image/webp", base64: payload.pictureId },
+              }
+            : kind === ACT_KIND.POOL_ROWS_OLDER
+              ? { status: FAKE_ANSWER.DONE, value: { more: false } }
+              : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
   });
 
   handState({}, managerPageState(landed, developer, agent));
@@ -178,6 +224,7 @@ async function mountManagerPage(
       status: AGENT_STATUS.COMPLETED,
       title: null,
       caughtUp: true,
+      context: CONTEXT,
     },
   ]);
 
@@ -202,7 +249,7 @@ async function mountManagerPage(
     component: function AgentRouted() {
       const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
 
-      return createElement(AgentRoutePage, { agentId, tasks: pageTasks, held });
+      return createElement(AgentRoutePage, { agentId, tasks: pageTasks, held, away });
     },
   });
 
@@ -241,7 +288,15 @@ async function mountManagerPage(
               children: createElement(
                 RoutedExitsProvider,
                 null,
-                createElement(RouterProvider, { router }),
+                createElement(
+                  ShellRoomContext,
+                  { value: room },
+                  createElement(
+                    LinkWorkspaceProvider,
+                    { value: ACME.slug },
+                    createElement(RouterProvider, { router }),
+                  ),
+                ),
               ),
             }),
           ),
@@ -257,7 +312,7 @@ async function mountManagerPage(
   await settleQueries();
   await settleFrames();
 
-  return { container, held, sidebarButton, draw };
+  return { container, held, history, sidebarButton, draw };
 }
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
@@ -338,22 +393,188 @@ test("leaving a Manager with an open thread and returning focuses the main chat 
   expect(threadPane?.contains(document.activeElement)).toBe(true);
 });
 
+test("a Manager's thread opened on a phone leaves its composer unfocused", async () => {
+  const { container, held } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    MANAGER,
+    SHELL_ROOM.NARROW,
+  );
+
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+  act(() => relayout());
+
+  act(() => {
+    held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id);
+  });
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector(".manager-thread-pane .composer-editor")).not.toBeNull();
+  expect(container.querySelector("[data-alone] .manager-thread-pane")).not.toBeNull();
+  expect(document.activeElement).toBe(document.body);
+});
+
 test.each([
   {
     whose: "a Chief of Staff's",
     agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF, isPrivate: true },
-    tagged: true,
+    people: [],
+    tag: "Only you",
   },
-  { whose: "a private Manager's", agent: { isPrivate: true }, tagged: true },
-  { whose: "a public Manager's", agent: {}, tagged: false },
-])("$whose page header says Private: $tagged", async ({ agent, tagged }) => {
-  const { container } = await mountManagerPage(true, undefined, false, undefined, {
-    ...MANAGER,
-    ...agent,
-  });
+  {
+    whose: "a private Manager's with one member",
+    agent: { isPrivate: true },
+    people: ["a"],
+    tag: "Only you",
+  },
+  {
+    whose: "a private Manager's with two members",
+    agent: { isPrivate: true },
+    people: ["a", "b"],
+    tag: "2 people",
+  },
+  {
+    whose: "a private Manager's whose members can't be read",
+    agent: { isPrivate: true },
+    people: [],
+    tag: undefined,
+    lock: "Limited access",
+  },
+  { whose: "a public Manager's", agent: {}, people: ["a", "b"], tag: undefined },
+])("$whose page header says who has access: $tag $lock", async ({ agent, people, tag, lock }) => {
+  const { container } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    { ...MANAGER, ...agent },
+    SHELL_ROOM.WIDE,
+    undefined,
+    people,
+  );
+
+  await settleQueries();
 
   expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
-  expect(container.textContent?.includes("Private")).toBe(tagged);
+  expect(container.querySelector(".ui-badge-label")?.textContent).toBe(tag);
+  expect(container.querySelector('[role="img"].private-mark')?.getAttribute("aria-label")).toBe(
+    lock,
+  );
+});
+
+const HOME: TaskHeadBack = { label: "Home", onPress: () => undefined };
+
+const mountOnPhone = (agent: ListedAgent = MANAGER) =>
+  mountManagerPage(true, undefined, false, undefined, agent, SHELL_ROOM.NARROW, HOME);
+
+async function press(element: HTMLElement | null | undefined) {
+  expect(element).toBeTruthy();
+  act(() => element?.click());
+  await settleQueries();
+  await settleFrames();
+}
+
+const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+const menuWords = () => menuItems().map((item) => item.textContent?.replace(/[⌘⌥⇧⌃].*$/u, ""));
+
+test.each([
+  {
+    whose: "a Manager's",
+    agent: {},
+    words: [
+      "Manager settings…",
+      "Pin",
+      "Usage & Cost",
+      "Copy link",
+      "Archive",
+      "Permanently delete",
+    ],
+  },
+  {
+    whose: "a Chief of Staff's",
+    agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+    words: ["Manager settings…", "Usage & Cost", "Copy link"],
+  },
+])("on a phone, $whose title opens its menu, and the bar holds no other", async (row) => {
+  const { container } = await mountOnPhone({ ...MANAGER, ...row.agent });
+  const bar = container.querySelector(".ui-toolbar");
+
+  const names = [...(bar?.querySelectorAll("button") ?? [])].map(
+    (button) => button.getAttribute("aria-label") ?? button.textContent,
+  );
+
+  expect(names).toEqual(["Home", MANAGER.title, "Details"]);
+
+  const title = container.querySelector<HTMLElement>("h1 button");
+  await press(title);
+
+  expect(title?.getAttribute("aria-expanded")).toBe("true");
+  expect(menuWords()).toEqual(row.words);
+
+  await press(menuItems().find((item) => item.textContent === "Usage & Cost"));
+
+  expect(document.body.textContent).toContain("Context 42% full");
+});
+
+test("off a phone, a Manager's face and name are one button that opens its settings, and its bar holds the actions menu and no gear", async () => {
+  const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE };
+
+  const { container } = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    face,
+  });
+
+  expect(container.querySelector('[aria-label="Details"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Settings"]')).toBeNull();
+
+  await press(container.querySelector<HTMLElement>('[aria-label="Agent actions"]'));
+
+  expect(menuWords()).toEqual([
+    "Copy link",
+    "Copy transcript",
+    "Manager settings…",
+    "Archive",
+    "Pin",
+    "Move to",
+    "Permanently delete",
+  ]);
+
+  await press(menuItems().find((item) => item.textContent === "Manager settings…"));
+
+  const settings = () => document.querySelector('[role="dialog"]');
+  expect(settings()?.textContent).toContain("Manager settings");
+
+  await press(settings()?.querySelector<HTMLElement>('[aria-label="Close"]'));
+  await vi.waitFor(() => expect(settings()).toBeNull());
+
+  expect(container.querySelectorAll(".ui-toolbar .ui-manager-face")).toHaveLength(1);
+  await press(container.querySelector<HTMLElement>("h1 button .ui-manager-face"));
+  expect(settings()?.textContent).toContain(MANAGER.title);
+});
+
+test("on a phone, a Manager's Details menu opens its Overview and Inbox as pages that go back to the chat", async () => {
+  const { container } = await mountOnPhone();
+
+  const title = () => container.querySelector("h1")?.textContent;
+
+  for (const view of [MANAGER_VIEW.OVERVIEW, MANAGER_VIEW.INBOX]) {
+    await press(container.querySelector<HTMLElement>('[aria-label="Details"]'));
+
+    expect(menuWords()).toEqual(["Overview", "Inbox", "Find", "Copy transcript"]);
+
+    await press(menuItems().find((item) => item.textContent === MANAGER_VIEW_WORDS[view]));
+
+    expect(title()).toBe(MANAGER_VIEW_WORDS[view]);
+
+    await press(container.querySelector<HTMLElement>(".ui-toolbar button"));
+
+    expect(title()).toContain(MANAGER.title);
+  }
 });
 
 test("a Manager's address naming a Mail item opens on its Inbox tab", async () => {
@@ -365,6 +586,27 @@ test("a Manager's address naming a Mail item opens on its Inbox tab", async () =
   );
 
   expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.INBOX);
+});
+
+test("on a phone, an address naming a Mail item opens the Manager's Inbox, and Back leaves the chat's own address", async () => {
+  const { container, history } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    `/acme/agent/${MANAGER.id}?thread=item-key`,
+    MANAGER,
+    SHELL_ROOM.NARROW,
+    { label: "Home", onPress: () => undefined },
+  );
+
+  expect(container.querySelector("h1")?.textContent).toBe(MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX]);
+
+  act(() => container.querySelector<HTMLElement>(".ui-toolbar button")?.click());
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
+  expect(history.location.href).toBe(`/acme/agent/${MANAGER.id}`);
 });
 
 test("closing one thread keeps the reveal asked for a message outside it", async () => {
@@ -411,15 +653,16 @@ test("a thread asked for by a root older than the loaded chat opens once its thr
       {},
       {
         ...landed,
-        [LIVE_READ.MANAGER_CHAT_THREAD]: {
-          [MANAGER.id]: {
-            [ROOT_MESSAGE.id]: {
-              rows: { root: ROOT_MESSAGE, messages: [THREAD_REPLY] },
-              kept: true,
+        ...stagedChatReads(
+          {
+            threads: {
+              [MANAGER.id]: {
+                [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
+              },
             },
-            [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
           },
-        },
+          stateWith({}, landed),
+        ),
       },
     ),
   );
@@ -557,8 +800,86 @@ test.each([true, false])(
   },
 );
 
+test("a Manager's thread on its own ends on the Manager's working line, and one beside the chat leaves the line to the chat", async () => {
+  const working: ListedAgent = {
+    ...MANAGER,
+    status: AGENT_STATUS.RUNNING,
+    turnId: "turn-working",
+    turn: { id: "turn-working", queuedAt: 1_000, status: TURN_STATUS.RUNNING },
+  };
+
+  const { container, held } = await mountManagerPage(true, undefined, false, undefined, working);
+
+  const lines = () => container.querySelectorAll("[data-manager-working]");
+
+  const threadLines = () =>
+    container.querySelectorAll(".manager-thread-pane [data-manager-working]");
+
+  act(() => held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id));
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector(".manager-thread-pane")).not.toBeNull();
+  expect(lines()).toHaveLength(1);
+  expect(threadLines()).toHaveLength(0);
+
+  const expand = container.querySelector<HTMLElement>('[aria-label="Expand thread"]');
+  act(() => expand?.click());
+  await settleFrames();
+
+  expect(threadLines()).toHaveLength(1);
+  expect(threadLines()[0]?.textContent).toContain("is working…");
+  expect(threadLines()[0]?.closest(".agent-log-row")?.textContent).toContain(THREAD_REPLY.text);
+
+  act(() => container.querySelector<HTMLElement>('[aria-label="Collapse thread"]')?.click());
+  await settleFrames();
+  expect(threadLines()).toHaveLength(0);
+
+  act(() => held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.INBOX));
+  await settleQueries();
+  await settleFrames();
+  expect(threadLines()).toHaveLength(1);
+});
+
+test("a thread beside its Manager's chat is marked in Slack, linked to the Slack thread its device row names", async () => {
+  const slackThreadUrl = "https://slack.com/archives/C0123/p1700000000000100";
+  const page = await mountManagerPage();
+  const root = { ...ROOT_MESSAGE, slackMirrored: true, slackThreadUrl };
+
+  act(() =>
+    writeExperiments(
+      {},
+      {
+        ...managerPageState(true),
+        ...stagedChatReads({
+          chats: { [MANAGER.id]: { rows: { messages: [] } } },
+          threads: {
+            [MANAGER.id]: { [root.id]: { rows: { root, messages: [THREAD_REPLY] } } },
+          },
+        }),
+      },
+    ),
+  );
+  act(() => page.held.of(MANAGER.id).besideThread.setState(() => root.id));
+  await settleQueries();
+  await settleFrames();
+
+  const outsideLogs = [...page.container.querySelectorAll(`a[href="${slackThreadUrl}"]`)].filter(
+    (link) => link.closest("[role='log']") === null,
+  );
+
+  expect(outsideLogs).toHaveLength(1);
+});
+
 test("Edit instructions at the top of a Manager's chat opens the Manager's settings", async () => {
   const { container } = await mountManagerPage();
+  const log = container.querySelector("[role='log']");
+
+  act(() => {
+    log?.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true }));
+  });
+  await settleQueries();
+  await settleFrames();
 
   const edit = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === MANAGER_CHAT_INTRO.EDIT,
@@ -582,3 +903,112 @@ test("Call pressed on a Manager's Inbox tab leaves the reader on Inbox", async (
 
   expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.INBOX);
 });
+
+test("a manager's chosen background draws behind its chat alone, only with the flag on", async () => {
+  const background = { kind: MANAGER_BACKGROUND_KIND.AURORA };
+
+  const mounted = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    background,
+  });
+
+  const drawn = () => mounted.container.querySelector<HTMLElement>(".manager-chat-background");
+
+  expect(drawn()).toBeNull();
+
+  let stop = () => {};
+
+  act(() => {
+    stop = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS]));
+  });
+  expect(drawn()?.dataset.kind).toBe(MANAGER_BACKGROUND_KIND.AURORA);
+
+  act(() => mounted.held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.OVERVIEW));
+  await settleQueries();
+  expect(drawn()).toBeNull();
+
+  act(() => stop());
+});
+
+test("a manager's photo draws behind its chat, masked from session replay", async () => {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
+  const photo = "0197f3a0-0000-7000-8000-00000000000d";
+
+  const { container } = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    background: { kind: MANAGER_BACKGROUND_KIND.PHOTO, dark: photo, light: photo },
+  });
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector(".manager-chat-background .ph-mask img")?.getAttribute("src"),
+    ).toBe(`data:image/webp;base64,${photo}`),
+  );
+});
+
+function luminanceOf([red, green, blue]: readonly [number, number, number]): number {
+  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+function inkLuminance(hex: string): number {
+  const channel = (at: number) => Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+
+  return luminanceOf([channel(1), channel(3), channel(5)]);
+}
+
+test.each([
+  { theme: "dark", palette: BRAND_PALETTE.DARK },
+  { theme: "light", palette: BRAND_PALETTE.LIGHT },
+])(
+  "a manager's photo is blurred and toned for $theme, so words read over any of it",
+  async ({ theme, palette }) => {
+    onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
+    document.documentElement.setAttribute("data-ui-theme", theme);
+    onTestFinished(() => document.documentElement.removeAttribute("data-ui-theme"));
+    const photo = "0197f3a0-0000-7000-8000-00000000000d";
+
+    const { container } = await mountManagerPage(true, undefined, false, undefined, {
+      ...MANAGER,
+      background: { kind: MANAGER_BACKGROUND_KIND.PHOTO, dark: photo, light: photo },
+    });
+
+    const filter = container.querySelector(".manager-chat-background filter");
+
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector<HTMLElement>(".manager-chat-background img")?.style.filter,
+      ).toContain(`#${filter?.id}`),
+    );
+    expect(
+      Number(filter?.querySelector("feGaussianBlur")?.getAttribute("stdDeviation")),
+    ).toBeGreaterThan(0);
+
+    const ends = ["feFuncR", "feFuncG", "feFuncB"].map((name) => {
+      const tone = filter?.querySelector(name);
+      const offset = Number(tone?.getAttribute("offset"));
+
+      return [offset, offset + Number(tone?.getAttribute("amplitude"))] as const;
+    });
+
+    const [red, green, blue] = ends;
+
+    if (red === undefined || green === undefined || blue === undefined) throw new Error("No tones");
+
+    for (const end of [0, 1] as const) {
+      const ground = luminanceOf([red[end], green[end], blue[end]]);
+
+      const contrast = (ink: string) => {
+        const drawn = inkLuminance(ink);
+
+        return (Math.max(drawn, ground) + 0.05) / (Math.min(drawn, ground) + 0.05);
+      };
+
+      expect(contrast(palette.TEXT_BODY)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(palette.TEXT_MUTED)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(palette.ACCENT_TEXT)).toBeGreaterThanOrEqual(3);
+      expect(contrast(palette.DANGER_TEXT)).toBeGreaterThanOrEqual(3);
+    }
+  },
+);

@@ -7,8 +7,8 @@ enum ManagerSuggestion {
   private static let log = Logger(subsystem: "dev.vespin.ios", category: "share-suggestion")
   private static let avatarSide: CGFloat = 180
   private static let glyphScale: CGFloat = 0.7
-  private static let emojiScale: CGFloat = 0.62
-  private static let characterInsetRatio: CGFloat = 0.12
+  private static let emojiScale: CGFloat = 0.68
+  private static let characterInsetRatio: CGFloat = 0.08
   private static let defaultCharacter = "ManagerFaces/ghost-rest-yellow"
   private static let defaultFill = "ManagerFaces/fill-yellow"
 
@@ -95,8 +95,6 @@ enum ManagerSuggestion {
 
     let renderer = UIGraphicsImageRenderer(size: rect.size, format: format)
     let rendered = renderer.image { _ in
-      UIBezierPath(ovalIn: rect).addClip()
-
       if let glyphName = glyph.flatMap(pascalCase),
         let symbol = UIImage(named: glyphName, in: .main, compatibleWith: traits)
       {
@@ -104,7 +102,7 @@ enum ManagerSuggestion {
           ?? namedColor(defaultFill, traits: traits)
           ?? .systemGray5
         fill.setFill()
-        UIRectFill(rect)
+        UIBezierPath(ovalIn: rect).fill()
 
         let ink = namedColor("ManagerFaces/ink-\(color)", traits: traits)
           ?? UIColor.label.resolvedColor(with: traits)
@@ -113,12 +111,6 @@ enum ManagerSuggestion {
         let box = rect.insetBy(dx: inset, dy: inset)
         drawAspectFit(tinted, in: box)
       } else if let emoji, !emoji.isEmpty {
-        let fill = namedColor("ManagerFaces/fill-\(color)", traits: traits)
-          ?? namedColor(defaultFill, traits: traits)
-          ?? .systemYellow
-        fill.setFill()
-        UIRectFill(rect)
-
         let attributes: [NSAttributedString.Key: Any] = [
           .font: UIFont.systemFont(ofSize: side * emojiScale)
         ]
@@ -127,9 +119,6 @@ enum ManagerSuggestion {
         let origin = CGPoint(x: (side - size.width) / 2, y: (side - size.height) / 2)
         text.draw(at: origin, withAttributes: attributes)
       } else {
-        UIColor.white.setFill()
-        UIRectFill(rect)
-
         let faceImage = UIImage(
           named: "ManagerFaces/\(character)-rest-\(color)", in: .main, compatibleWith: traits
         ) ?? UIImage(named: defaultCharacter, in: .main, compatibleWith: traits)

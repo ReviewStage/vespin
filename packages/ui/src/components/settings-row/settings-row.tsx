@@ -21,6 +21,7 @@ import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import { SettingsRowFoldPress } from "./settings-row-press.js";
+import { usePhoneSettingsRows } from "./settings-rows-look.js";
 
 export const SETTINGS_ROW_DENSITY = {
   CARD: "card",
@@ -62,6 +63,14 @@ export const SETTINGS_ROW_ALIGN = {
 } as const;
 
 export type SettingsRowAlign = (typeof SETTINGS_ROW_ALIGN)[keyof typeof SETTINGS_ROW_ALIGN];
+
+export const SETTINGS_ROW_REACH = {
+  NONE: "none",
+  VALUE: "value",
+  MENU: "menu",
+} as const;
+
+export type SettingsRowReach = (typeof SETTINGS_ROW_REACH)[keyof typeof SETTINGS_ROW_REACH];
 
 export interface SettingsRowControl {
   readonly labelId: string;
@@ -140,14 +149,16 @@ export function SettingsRow({
   error,
   leading,
   adornment,
-  density = SETTINGS_ROW_DENSITY.CARD,
+  density: ownDensity,
   indent = SETTINGS_ROW_INDENT.NONE,
   lead = SETTINGS_ROW_LEAD.MARK,
   labelsControl = false,
   controls = SETTINGS_ROW_CONTROLS.DROP,
   align = SETTINGS_ROW_ALIGN.CENTER,
+  reach = SETTINGS_ROW_REACH.NONE,
   landed = false,
   editing = false,
+  headsGutter = false,
   children,
   end,
   below,
@@ -164,14 +175,19 @@ export function SettingsRow({
   labelsControl?: boolean | undefined;
   controls?: SettingsRowControls | undefined;
   align?: SettingsRowAlign | undefined;
+  reach?: SettingsRowReach | undefined;
   landed?: boolean | undefined;
   editing?: boolean | undefined;
+  headsGutter?: boolean | undefined;
   children?: ((control: SettingsRowControl) => ReactNode) | undefined;
   end?: ((control: SettingsRowControl) => ReactNode) | undefined;
   below?: ((control: SettingsRowControl) => ReactNode) | undefined;
   press?: ((control: SettingsRowControl) => ReactNode) | undefined;
 }): React.JSX.Element {
   const id = useId();
+  const phone = usePhoneSettingsRows();
+  const density = ownDensity ?? (phone ? SETTINGS_ROW_DENSITY.LIST : SETTINGS_ROW_DENSITY.CARD);
+  const reaching = phone ? reach : SETTINGS_ROW_REACH.NONE;
   const fold = useContext(SettingsRowFoldPress);
   const labelId = `${id}label`;
   const descriptionId = `${id}description`;
@@ -240,7 +256,10 @@ export function SettingsRow({
       data-indent={indent}
       data-labels-control={labelsControl}
       data-controls={controls}
+      data-align={align}
+      data-reach={reaching}
       data-led={led}
+      data-heads-gutter={headsGutter || undefined}
       data-pressed-whole={press === undefined ? undefined : "true"}
       {...landedMark(landed, LANDED.WITHIN)}
     >
@@ -257,6 +276,7 @@ export function SettingsRow({
               <div
                 className={cn(
                   "ui-settings-row-end flex-none items-center gap-control-gap empty:hidden",
+                  reaching === SETTINGS_ROW_REACH.MENU && "[&>.ui-button]:static",
                   top,
                 )}
               >
@@ -355,8 +375,15 @@ export function SettingsRowStateLine({
 }
 
 export function SettingsRowValue({ children }: { children: ReactNode }): React.JSX.Element {
+  const phone = usePhoneSettingsRows();
+
   return (
-    <span className="ui-settings-row-value min-w-ui-64 flex-none text-right text-body text-muted-foreground">
+    <span
+      className={cn(
+        "ui-settings-row-value min-w-ui-64 flex-none text-muted-foreground",
+        phone ? "text-label" : "text-body",
+      )}
+    >
       {children}
     </span>
   );

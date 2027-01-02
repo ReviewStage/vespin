@@ -340,9 +340,8 @@ function PlaySound({ sound }: { sound: Sound }): React.JSX.Element {
         disabled={!soundSaved(sound)}
         onClick={() => {
           setReading(true);
-          soundBytes(sound.id)
+          void soundBytes(sound.id)
             .then((read) => (read === undefined ? undefined : playSoundClip(read.bytes)))
-            .catch(() => undefined)
             .finally(() => setReading(false));
         }}
       />
@@ -446,7 +445,7 @@ export interface YourSounds {
 }
 
 export function useYourSounds(view: SettingsRowsInput): YourSounds {
-  const sounds = useAccountPreferences().data?.sounds;
+  const sounds = useAccountPreferences()?.sounds;
   const [refusals, setRefusals] = useState<Partial<Record<SoundClipSlot, string>>>({});
   const target = useRef<SoundClipSlot>(SOUND_CLIP_SLOT.FINISH);
 
@@ -455,7 +454,7 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
 
   const naming = useNameDialog(
     (slot, sound, bytes) => {
-      clipLoaded(slot, sound.sha256, bytes).catch(() => undefined);
+      void clipLoaded(slot, sound.sha256, bytes);
       slots[slot].choose(sound.id);
     },
     (slot) => refuse(slot, SOUND_WORDS.NOT_ADDED),

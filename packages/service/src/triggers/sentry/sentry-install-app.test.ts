@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { getTestDB, joinWorkspace, leaveWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
@@ -10,8 +11,8 @@ import {
   type IntegrationLandingStatus,
   integrationLandingPath,
 } from "@repo/features/integration-wire";
-import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { workspaceSentryAnswerSchema } from "@repo/wire/workspace-sentry";
 import { Clock, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -99,6 +100,7 @@ const standing = (
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(SentryApp, sentryAppService(settings, ["SENTRY_APP_SLUG"], allowedWorkspaces)),

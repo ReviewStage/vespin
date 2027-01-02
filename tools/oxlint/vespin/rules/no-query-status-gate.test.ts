@@ -11,7 +11,7 @@ const ADMIN_FILE = path.join(REPOSITORY_ROOT, "packages/panel/src/admin/example.
 const APP_FILE = path.join(REPOSITORY_ROOT, "apps/web/src/app/example.tsx");
 
 const LIVE =
-  'import { useQuery } from "@tanstack/react-query";\nimport { inboxItemsQuery, useHeld } from "../live-reads.js";\n';
+  'import { useQuery } from "@tanstack/react-query";\nimport { inboxItemsQuery, useRead } from "@repo/host/react";\n';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -25,7 +25,7 @@ tester.run("no-query-status-gate", noQueryStatusGateRule, {
       filename: PANEL_FILE,
     },
     {
-      code: `${LIVE}const feed = useHeld(inboxItemsQuery());\nconst reading = feed.standing;`,
+      code: `${LIVE}const feed = useRead(inboxItemsQuery());\nconst reading = feed.standing;`,
       filename: PANEL_FILE,
     },
     {
@@ -48,7 +48,7 @@ tester.run("no-query-status-gate", noQueryStatusGateRule, {
       ],
     },
     {
-      code: 'import { useQuery } from "@tanstack/react-query";\nimport { inboxItemsQuery } from "@repo/panel/live-reads";\nconst reading = useQuery(inboxItemsQuery()).isPending;',
+      code: 'import { useQuery } from "@tanstack/react-query";\nimport { inboxItemsQuery } from "@repo/host/react";\nconst reading = useQuery(inboxItemsQuery()).isPending;',
       filename: APP_FILE,
       errors: [{ messageId: "gate", data: { field: "isPending" } }],
     },

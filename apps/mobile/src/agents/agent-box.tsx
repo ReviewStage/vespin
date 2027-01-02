@@ -15,7 +15,6 @@ import {
   ModelChoicePopover,
   ModelChoiceSheet,
   type ModelChoices,
-  PERMISSION_MODE_GLYPH,
   runsOnGlyph,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -23,7 +22,8 @@ import {
 import { useRouter } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { useDevicePlatform } from "../tasks/use-start.js";
-import { type AgentMode, useAgentMode } from "./use-agent-mode.js";
+import { useSheetPlan } from "./model-plan.js";
+import { type AgentMode, useComposerMode } from "./use-agent-mode.js";
 import { type AgentModelPick, useAgentModelPick } from "./use-agent-model.js";
 import { useAgentHasPorts, useAgentSharedPort } from "./use-agent-ports.js";
 import { useAgentSandboxReset } from "./use-agent-sandbox-reset.js";
@@ -82,6 +82,7 @@ function machineMenu(
 
 function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): ModelChoices {
   return {
+    loading: pick.loading,
     models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
@@ -89,22 +90,16 @@ function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): M
     effort: pick.effort,
     onEffort: pick.pickEffort,
     speed: pick.speed,
+    context: pick.context,
     note: pick.note,
     mode:
       mode === undefined
         ? undefined
         : {
             title: PERMISSION_MODE_WORDS.QUESTION,
-            options: mode.modes.map((option) => ({
-              ...option,
-              symbol: PERMISSION_MODE_GLYPH[option.id],
-            })),
+            options: mode.modes,
             picked: mode.mode,
-            onPick: (picked) => {
-              const chosen = mode.modes.find((option) => option.id === picked);
-
-              if (chosen !== undefined) mode.choose(chosen.id);
-            },
+            onPick: mode.choose,
             footer: PERMISSION_MODE_WORDS.APPLIES,
             note: mode.note,
           },
@@ -138,6 +133,7 @@ export interface AgentBox {
   readonly trailing: ReactNode;
   readonly sheet: ReactNode;
   readonly openModels: (() => void) | undefined;
+  readonly modelsShown: boolean;
   readonly modelLabel: string | undefined;
   readonly modelHarness: ModelProvider | undefined;
   readonly submenus: readonly BarMenu[];
@@ -146,7 +142,7 @@ export interface AgentBox {
 }
 
 export function useAgentBox(id: string, agent: FollowedAgent | undefined): AgentBox {
-  const mode = useAgentMode(id, agent);
+  const mode = useComposerMode(id, agent);
   const pick = useAgentModelPick(id, agent);
   const servers = useAgentServers(id, agent);
   const commands = useAgentCommandsPlace(id);
@@ -172,24 +168,36 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
       <MenuChip label={chosenModel} harness={harness} onOpen={openModels} testId={MODEL_CHIP_ID} />
     );
 
-  const choices = agentModelChoices(pick, mode);
+  const dismiss = () => setShown(false);
+
+  const { onDismissed, ...plan } = useSheetPlan({
+    workspaceId: agent?.workspaceId,
+    paying: pick.paying,
+    models: pick.models,
+    shown,
+    pops,
+    dismiss,
+  });
+
+  const choices = { ...agentModelChoices(pick, mode), ...plan };
 
   return {
     trailing:
       pops && chip !== undefined ? (
-        <ModelChoicePopover
-          chip={chip}
-          presented={shown}
-          onDismiss={() => setShown(false)}
-          {...choices}
-        />
+        <ModelChoicePopover chip={chip} presented={shown} onDismiss={dismiss} {...choices} />
       ) : (
         chip
       ),
     sheet: pops ? null : (
-      <ModelChoiceSheet presented={shown} onDismiss={() => setShown(false)} {...choices} />
+      <ModelChoiceSheet
+        presented={shown}
+        onDismiss={dismiss}
+        onDismissed={onDismissed}
+        {...choices}
+      />
     ),
     openModels,
+    modelsShown: shown,
     modelLabel: chosenModel,
     modelHarness: harness,
     submenus:

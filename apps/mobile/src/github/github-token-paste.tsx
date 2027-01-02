@@ -71,7 +71,7 @@ export function GitHubTokenPaste() {
         onCancel={close}
       />
       <Screen>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection>
             <PushRow
               label={GITHUB_TOKEN_WORDS.CREATE}

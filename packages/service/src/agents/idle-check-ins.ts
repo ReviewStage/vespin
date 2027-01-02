@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -8,13 +9,14 @@ import {
   readAutomationToRun,
   resumeIdleAutomation,
 } from "@repo/database/models/automation-store";
-import { stampMessaged } from "@repo/database/models/presence-store";
+import { memberActiveSince, stampMessaged } from "@repo/database/models/presence-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { nextScheduledRun } from "@repo/features/automation-schedule";
 import { AUTOMATION_PAUSED_REASON, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Clock, Duration, Effect, Option } from "effect";
+import { afterResponse } from "../http/after-response.js";
 import { CHECK_IN_IDLE_AFTER, isChiefOfStaffCheckIn } from "./chief-of-staff-check-in.js";
 import { chiefOfStaffRoundsMemberMessaged, roundsOn } from "./chief-of-staff-round-clock.js";
 import { writeManagerSaid } from "./coder-host/manager-chat-row.js";
@@ -34,7 +36,7 @@ function nextRunOf(automation: Automation, now: number): Date | null {
 }
 
 const welcomedBack = /* @__PURE__ */ Effect.fnUntraced(function* (automation: Automation) {
-  if (automation.targetAgentId === null) return;
+  if (automation.userId === null || automation.targetAgentId === null) return;
   const chief = yield* readAgent(automation.userId, automation.targetAgentId);
 
   if (
@@ -58,7 +60,7 @@ const welcomedOrLogged = (automation: Automation) =>
   );
 
 const targetOf = (automation: Automation) =>
-  automation.targetAgentId === null
+  automation.userId === null || automation.targetAgentId === null
     ? Effect.succeed(Option.none())
     : readAgent(automation.userId, automation.targetAgentId);
 
@@ -73,7 +75,7 @@ export const checkInFiringSkipped = /* @__PURE__ */ Effect.fnUntraced(function* 
   const target = yield* targetOf(automation);
   const checkIn = Option.exists(target, (agent) => isChiefOfStaffCheckIn(automation, agent));
 
-  if (checkIn && (yield* roundsOn(automation.userId))) {
+  if (checkIn && automation.userId !== null && (yield* roundsOn(automation.userId))) {
     if (automation.enabled)
       yield* advanceAutomationSchedule(automationId, nextRunOf(automation, now));
 
@@ -82,8 +84,14 @@ export const checkInFiringSkipped = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const activeSince = new Date(now - Duration.toMillis(IDLE_CHECK_IN.AFTER));
 
+  const ownerActive =
+    automation.userId === null
+      ? Effect.succeed(false)
+      : Effect.flatMap(memberDb(automation.userId), (db) => memberActiveSince(db, activeSince));
+
   if (automation.pausedFor === AUTOMATION_PAUSED_REASON.IDLE) {
-    const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now), activeSince);
+    if (!(yield* ownerActive)) return true;
+    const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now));
 
     if (Option.isNone(back)) return true;
     yield* welcomedOrLogged(back.value);
@@ -91,13 +99,14 @@ export const checkInFiringSkipped = /* @__PURE__ */ Effect.fnUntraced(function* 
     return false;
   }
 
-  if (!automation.enabled || !checkIn) return false;
+  if (!automation.enabled || !checkIn || (yield* ownerActive)) return false;
 
   const paused = yield* pauseIdleAutomation(automationId, activeSince);
 
   if (Option.isNone(paused)) return false;
 
-  const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now), activeSince);
+  if (!(yield* ownerActive)) return true;
+  const back = yield* resumeIdleAutomation(automationId, nextRunOf(automation, now));
 
   return Option.isNone(back);
 });
@@ -141,6 +150,9 @@ export function memberMessaged(userId: string): Effect.Effect<void, never, Datab
     catchAllButInterrupt(stampMessaged(userId), (cause) =>
       Effect.logWarning(`a member's message was not stamped: ${causeKind(cause)}`),
     ),
-    Effect.andThen(idleCheckInsResumed(userId), chiefOfStaffRoundsMemberMessaged(userId)),
+    afterResponse(
+      "check-ins and rounds after a member's message",
+      Effect.andThen(idleCheckInsResumed(userId), chiefOfStaffRoundsMemberMessaged(userId)),
+    ),
   );
 }

@@ -1,6 +1,9 @@
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readChosenIdHolder } from "@repo/database/models/agent-store";
-import { deleteSlackTeamInstallations } from "@repo/database/models/slack-installation-store";
+import {
+  deleteSlackTeamInstallations,
+  slackTeamWorkspaces,
+} from "@repo/database/models/slack-installation-store";
 import {
   type SlackManagerApp,
   slackManagerAppByAgentId,
@@ -57,15 +60,21 @@ import {
   type WebhookSource,
   webhookIngress,
 } from "../intake/webhook-ingress.js";
+import { WEBHOOK_PROVIDER } from "../intake/webhook-metrics.js";
 import { hostedKeyRing } from "../orpc/base.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
+import { QUEUE_ACKNOWLEDGED, QUEUE_UNDECODABLE, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import {
   type HmacSignature,
   readDelivery,
   type WebhookDelivery,
 } from "../triggers/trigger-source.js";
-import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
+import {
+  SLACK_REPLY,
+  slackEventInbound,
+  slackManagerInbound,
+  slackManagerRefusal,
+} from "./slack-agent-starts.js";
 import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
 import {
   answeredAhead,
@@ -81,8 +90,9 @@ import {
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
-import { agentHears, memberIn, type SlackPerson } from "./slack-member.js";
+import { agentHearing, HEARING, memberIn, type SlackPerson } from "./slack-member.js";
 import { slackManagerReactionInbound, slackReactionInbound } from "./slack-reactions.js";
+import { slackThreadBot } from "./slack-thread-bot.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";
 
@@ -182,7 +192,7 @@ const LifecycleEventSchema = Schema.Struct({
 type LifecycleEvent = typeof LifecycleEventSchema.Type;
 
 const SLACK_HMAC: HmacSignature = {
-  source: "slack",
+  source: WEBHOOK_PROVIDER.SLACK,
   header: SLACK_SIGNATURE.HEADER,
   encoding: "hex",
   prefix: `${SLACK_SIGNATURE.VERSION}=`,
@@ -378,14 +388,25 @@ const managerAppPresser = Effect.fnUntraced(function* (
   } satisfies SlackPresser;
 });
 
-interface PressScope {
+interface OwnAppPress {
   readonly agentId: string;
   readonly teamId: string | undefined;
 }
 
+const sharedBotPresser = (
+  bot: SlackWorkspaceBot,
+  organizationId: string,
+  teamId: string,
+  slackUserId: string,
+) =>
+  Effect.map(
+    memberIn(bot, bot.userEmail(slackUserId), organizationId, { teamId, slackUserId }),
+    (linked): SlackPresser => ({ linked, teammate: undefined }),
+  );
+
 const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   press: BlockActions,
-  scope: PressScope,
+  ownApp: OwnAppPress | undefined,
 ) {
   const pressed = pressedChoice(press);
 
@@ -400,12 +421,32 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (teamId === undefined) return;
 
-  if (scope.agentId !== place.value.agentId || scope.teamId !== teamId) return;
-  const manager = yield* hostedStoreOrUnavailable(readChosenIdHolder(scope.agentId));
+  const { agentId } = place.value;
+
+  if (ownApp !== undefined && (ownApp.agentId !== agentId || ownApp.teamId !== teamId)) return;
+  const manager = yield* hostedStoreOrUnavailable(readChosenIdHolder(agentId));
 
   if (Option.isNone(manager)) return;
-  const bot = yield* (yield* SlackBot).forAgent(manager.value);
+  const { organizationId } = manager.value;
+
+  if (ownApp === undefined) {
+    const workspaces = yield* hostedStoreOrUnavailable(slackTeamWorkspaces(teamId));
+
+    if (!workspaces.includes(organizationId)) return;
+  }
+
   const channel = press.container?.channel_id;
+  const ts = press.container?.message_ts;
+
+  const { bot, sharedThread } = yield* hostedStoreOrUnavailable(
+    slackThreadBot(
+      yield* SlackBot,
+      manager.value,
+      ts === undefined ? undefined : { channelId: channel, ts },
+    ),
+  );
+
+  if (Option.isSome(sharedThread) !== (ownApp === undefined)) return;
 
   const tell = (text: string) =>
     channel === undefined
@@ -419,8 +460,17 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!standing.value.open) return yield* tell(PRESS_NOTE.SETTLED);
 
   const presser = yield* hostedStoreOrUnavailable(
-    managerAppPresser(bot, manager.value.organizationId, teamId, press.user.id),
+    (ownApp === undefined ? sharedBotPresser : managerAppPresser)(
+      bot,
+      organizationId,
+      teamId,
+      press.user.id,
+    ),
   );
+
+  if (ownApp === undefined && Option.isNone(presser.linked)) {
+    return yield* tell(SLACK_REPLY.NO_MEMBER);
+  }
 
   const answerer = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, presser));
 
@@ -527,9 +577,14 @@ function inboundOf(
 
   if (manager === undefined || work === undefined) return { heard, work };
 
-  const hears = hostedStoreOrUnavailable(agentHears(manager, slackPersonOf(payload)));
+  const hearing = hostedStoreOrUnavailable(agentHearing(manager, slackPersonOf(payload)));
 
-  return { heard, work: Effect.flatMap(hears, (allowed) => (allowed ? work : Effect.void)) };
+  return {
+    heard,
+    work: Effect.flatMap(hearing, (found) =>
+      found === HEARING.HEARD ? work : slackManagerRefusal(payload, manager, found),
+    ),
+  };
 }
 
 function readInbound(
@@ -546,9 +601,12 @@ function readInbound(
         kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
       }),
       work:
-        manager === undefined || pressedChoice(press.success) === undefined
+        pressedChoice(press.success) === undefined
           ? undefined
-          : answerPress(press.success, { agentId: manager, teamId: managerTeam }),
+          : answerPress(
+              press.success,
+              manager === undefined ? undefined : { agentId: manager, teamId: managerTeam },
+            ),
     };
   }
 
@@ -654,7 +712,7 @@ export function slackInboundHandler(
         if (Option.isNone(decoded)) {
           yield* Effect.logError("a slack-inbound message did not decode; it is dropped");
 
-          return QUEUE_ACKNOWLEDGED;
+          return QUEUE_UNDECODABLE;
         }
 
         yield* actOnInbound(decoded.value).pipe(
@@ -694,6 +752,7 @@ function urlCheck(payload: UnparsedWireValue, heard: string) {
 const SLACK_SOURCE = {
   signature: SLACK_HMAC,
   maximumBytes: MAXIMUM_REQUEST_BYTES,
+  retryHeader: SLACK_RETRY_HEADER,
   parse: ({ headers }, body) => requestPayload(headers["content-type"], body),
   deliveryId: (_request, payload) => requestKey(payload),
 } as const satisfies Partial<WebhookSource<WebhookCredential, never>>;
@@ -743,7 +802,7 @@ const eventsEndpoint = webhookIngress({
     ),
   refusedWarning: "A Slack request was refused: its signature did not hold",
   handle: actOnEvent,
-});
+}).pipe(Effect.withSpan("web/slackEventsEndpoint"));
 
 const managerAgentId = (request: HttpServerRequest.HttpServerRequest) => {
   const url = HttpServerRequest.toURL(request);
@@ -797,12 +856,12 @@ const managerEventsEndpoint = webhookIngress({
 
     return hostedJsonResponse(200, {});
   }),
-});
+}).pipe(Effect.withSpan("web/slackManagerEventsEndpoint"));
 
 const managerInteractivityEndpoint = webhookIngress({
   ...MANAGER_SOURCE,
   handle: (delivery, { app }) => handedInbound(delivery, app),
-});
+}).pipe(Effect.withSpan("web/slackManagerInteractivityEndpoint"));
 
 export const slackManagerEventsApp = Layer.mergeAll(
   HttpRouter.add(ANY_METHOD, SLACK_MANAGER_ROUTE.EVENTS, hostedRefusing(managerEventsEndpoint)),

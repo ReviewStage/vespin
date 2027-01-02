@@ -9,16 +9,18 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Option, Result } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import { expect } from "vitest";
+import { bookAgentWakeup } from "../models/agent-wakeups.js";
 import { createAutomation, recordAutomationRun } from "../models/automation-store.js";
+import { appendSessionSegment } from "../models/claude-session-segments.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
-import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
-import { agentWakeupTable } from "../schemas/agent-wakeup.js";
+import { queuedMessage } from "../schemas/agent-queue.js";
+import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import { automation, automationRun } from "../schemas/automation.js";
-import { sessionClaimTable } from "../schemas/session-claim.js";
+import { claudeSessionBlob, claudeSessionSegment } from "../schemas/claude-session-segment.js";
 import { turns } from "../schemas/storage.js";
 import {
   getTestDB,
@@ -28,22 +30,24 @@ import {
   openWorkspace,
 } from "../testing/index.js";
 import {
+  confirmDeploymentBranch,
   PREVIEW_FORK_SCRUB_OUTCOME,
   PREVIEW_FORK_SCRUB_REFUSAL,
-  previewForkScrubHost,
-  recordProductionDatabase,
+  PRODUCTION_NEON_BRANCH,
+  previewForkBranch,
   scrubForkedPreviewDatabase,
 } from "./preview-fork-scrub.js";
 import { Database } from "./query.js";
 import { memberDb } from "./scoped-db.js";
 
-const FORK_URL = "postgresql://fixture@ep-fork-123.example.test/neondb";
+const FORK_BRANCH = "br-fixture-fork-123";
 
-const PRODUCTION_URL = "postgresql://fixture@ep-production-789.example.test/neondb";
+const connectedTo = (branch: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
 
-const PRODUCTION_POOLED_URL = "postgresql://fixture@ep-production-789-pooler.example.test/neondb";
-
-const recordedProduction = recordProductionDatabase({ VERCEL_ENV: "production" }, PRODUCTION_URL);
+    yield* sql`select set_config('neon.branch_id', ${branch}, false)`;
+  });
 
 const PREVIEW = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "fix/flaky-tests" };
 
@@ -67,18 +71,25 @@ const openClonedState = Effect.gen(function* () {
   const queuedMessageId = randomUUID();
 
   yield* db
-    .insert(agentRunnerLeaseTable)
-    .values({ agentId, holder: randomUUID(), heldUntil: HELD_UNTIL });
-  yield* db
-    .insert(sessionClaimTable)
-    .values({ sessionId, holder: randomUUID(), heldUntil: HELD_UNTIL });
-  yield* db
     .insert(queuedMessage)
     .values({ id: queuedMessageId, agentId, userId, position: 0, text: "Next step" });
   yield* db
-    .insert(agentQueue)
-    .values({ agentId, revision: 1, pausedBecause: QUEUE_PAUSE.TURN_FAILED });
-  yield* db.insert(agentWakeupTable).values({ agentId, prompt: "Check CI", dueAt: HELD_UNTIL });
+    .update(agentTable)
+    .set({ queueRevision: 1, queuePausedBecause: QUEUE_PAUSE.TURN_FAILED })
+    .where(eq(agentTable.id, agentId));
+  yield* appendSessionSegment(
+    { userId, conversationId: agent.conversationId },
+    { projectKey: "-workspace-repository", sessionId },
+    {
+      blobKey: `session-segments/${randomUUID()}`,
+      byteCount: 1,
+      asideByteCount: 0,
+      mcpPrefixes: [],
+      entries: [],
+    },
+  );
+  yield* db.insert(attachmentBlobTombstone).values({ key: `attachments/${agentId}` });
+  yield* bookAgentWakeup(agentId, { at: HELD_UNTIL, prompt: "Check CI" });
 
   const made = Option.getOrThrow(
     yield* createAutomation(yield* memberDb(userId), {
@@ -105,7 +116,6 @@ const openClonedState = Effect.gen(function* () {
     agentId,
     conversationId: agent.conversationId,
     turnId,
-    sessionId,
     queuedMessageId,
     automationId: made.id,
     automationRunId: run.id,
@@ -123,30 +133,31 @@ const standingOf = (state: ClonedState) =>
       .from(turns)
       .where(eq(turns.id, state.turnId));
 
-    const leases = yield* db
-      .select()
-      .from(agentRunnerLeaseTable)
-      .where(eq(agentRunnerLeaseTable.agentId, state.agentId));
-
-    const claims = yield* db
-      .select()
-      .from(sessionClaimTable)
-      .where(eq(sessionClaimTable.sessionId, state.sessionId));
-
     const queued = yield* db
       .select()
       .from(queuedMessage)
       .where(eq(queuedMessage.id, state.queuedMessageId));
 
     const wakeups = yield* db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, state.agentId), isNotNull(agentTable.wakeupState)));
+
+    const segments = yield* db
+      .select({ blobKey: claudeSessionSegment.blobKey })
+      .from(claudeSessionSegment)
+      .innerJoin(claudeSessionBlob, eq(claudeSessionBlob.key, claudeSessionSegment.blobKey))
+      .where(eq(claudeSessionSegment.conversationId, state.conversationId));
+
+    const tombstones = yield* db
       .select()
-      .from(agentWakeupTable)
-      .where(eq(agentWakeupTable.agentId, state.agentId));
+      .from(attachmentBlobTombstone)
+      .where(eq(attachmentBlobTombstone.key, `attachments/${state.agentId}`));
 
     const [queue] = yield* db
-      .select({ pausedBecause: agentQueue.pausedBecause })
-      .from(agentQueue)
-      .where(eq(agentQueue.agentId, state.agentId));
+      .select({ pausedBecause: agentTable.queuePausedBecause })
+      .from(agentTable)
+      .where(eq(agentTable.id, state.agentId));
 
     const [made] = yield* db
       .select({ enabled: automation.enabled })
@@ -160,10 +171,10 @@ const standingOf = (state: ClonedState) =>
 
     return {
       turn: turn?.status,
-      leases: leases.length,
-      claims: claims.length,
       queued: queued.length,
       wakeups: wakeups.length,
+      segments: segments.length,
+      tombstones: tombstones.length,
       paused: queue?.pausedBecause ?? null,
       enabled: made?.enabled,
       run: run?.status,
@@ -172,10 +183,10 @@ const standingOf = (state: ClonedState) =>
 
 const UNTOUCHED = {
   turn: TURN_STATUS.RUNNING,
-  leases: 1,
-  claims: 1,
   queued: 1,
   wakeups: 1,
+  segments: 1,
+  tombstones: 1,
   paused: QUEUE_PAUSE.TURN_FAILED,
   enabled: true,
   run: AUTOMATION_RUN_STATUS.QUEUED,
@@ -183,10 +194,10 @@ const UNTOUCHED = {
 
 const SCRUBBED = {
   turn: TURN_STATUS.CANCELED,
-  leases: 0,
-  claims: 0,
   queued: 0,
   wakeups: 0,
+  segments: 0,
+  tombstones: 0,
   paused: null,
   enabled: false,
   run: AUTOMATION_RUN_STATUS.SKIPPED,
@@ -199,29 +210,21 @@ it.each([
   { name: "padded preview", environment: { VERCEL_ENV: " preview " } },
   { name: "uppercase preview", environment: { VERCEL_ENV: "Preview" } },
 ])("refuses to scrub where VERCEL_ENV is $name", ({ environment }) => {
-  const host = previewForkScrubHost(environment, FORK_URL);
+  const branch = previewForkBranch(environment, FORK_BRANCH);
 
-  expect(Result.isFailure(host) && host.failure.reason).toBe(
+  expect(Result.isFailure(branch) && branch.failure.reason).toBe(
     PREVIEW_FORK_SCRUB_REFUSAL.NOT_PREVIEW,
   );
 });
 
 it("refuses to scrub a Preview deployment of main", () => {
-  const host = previewForkScrubHost(
+  const branch = previewForkBranch(
     { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "main" },
-    FORK_URL,
+    FORK_BRANCH,
   );
 
-  expect(Result.isFailure(host) && host.failure.reason).toBe(
+  expect(Result.isFailure(branch) && branch.failure.reason).toBe(
     PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_BRANCH,
-  );
-});
-
-it.each([undefined, "", "not a url"])("refuses to scrub without a database host (%s)", (url) => {
-  const host = previewForkScrubHost(PREVIEW, url);
-
-  expect(Result.isFailure(host) && host.failure.reason).toBe(
-    PREVIEW_FORK_SCRUB_REFUSAL.NO_DATABASE_HOST,
   );
 });
 
@@ -230,10 +233,12 @@ it.layer(getTestDB())("the scrub outside a Preview", (it) => {
     Effect.gen(function* () {
       const state = yield* openClonedState;
 
-      for (const environment of [{ VERCEL_ENV: "production" }, { VERCEL_ENV: "development" }, {}]) {
-        const refused = yield* Effect.flip(scrubForkedPreviewDatabase(environment, FORK_URL));
+      yield* connectedTo(FORK_BRANCH);
 
-        expect(refused._tag).toBe("PreviewForkScrubRefused");
+      for (const environment of [{ VERCEL_ENV: "production" }, { VERCEL_ENV: "development" }, {}]) {
+        const refused = yield* Effect.flip(scrubForkedPreviewDatabase(environment));
+
+        expect(refused.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.NOT_PREVIEW);
       }
 
       expect(yield* standingOf(state)).toEqual(UNTOUCHED);
@@ -241,37 +246,56 @@ it.layer(getTestDB())("the scrub outside a Preview", (it) => {
   );
 });
 
-it.layer(getTestDB())("the scrub of a database production never recorded", (it) => {
-  it.effect("refuses and leaves every row as it stood", () =>
+it.layer(getTestDB())("the scrub of a database that is no known fork", (it) => {
+  it.effect("refuses where the database names no Neon branch, and leaves every row", () =>
     Effect.gen(function* () {
       const state = yield* openClonedState;
 
-      expect(yield* recordProductionDatabase({ VERCEL_ENV: "preview" }, PRODUCTION_URL)).toBe(
-        undefined,
+      const unset = yield* Effect.flip(scrubForkedPreviewDatabase(PREVIEW));
+
+      expect(unset.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.NO_NEON_BRANCH);
+
+      yield* connectedTo("");
+
+      const empty = yield* Effect.flip(scrubForkedPreviewDatabase(PREVIEW));
+
+      expect(empty.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.NO_NEON_BRANCH);
+      expect(yield* standingOf(state)).toEqual(UNTOUCHED);
+    }),
+  );
+
+  it.effect("refuses on production's Neon branch, and leaves every row", () =>
+    Effect.gen(function* () {
+      const state = yield* openClonedState;
+
+      yield* connectedTo(PRODUCTION_NEON_BRANCH);
+
+      const refused = yield* Effect.flip(scrubForkedPreviewDatabase(PREVIEW));
+
+      expect(refused.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE);
+      expect(yield* standingOf(state)).toEqual(UNTOUCHED);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a production build", (it) => {
+  it.effect("fails where production left the Neon branch the scrub refuses", () =>
+    Effect.gen(function* () {
+      const production = { VERCEL_ENV: "production" };
+
+      expect((yield* Effect.flip(confirmDeploymentBranch(production)))._tag).toBe(
+        "ProductionBranchMoved",
       );
 
-      const refused = yield* Effect.flip(scrubForkedPreviewDatabase(PREVIEW, FORK_URL));
+      yield* connectedTo(FORK_BRANCH);
 
-      expect(refused.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.NO_PRODUCTION_RECORD);
-      expect(yield* standingOf(state)).toEqual(UNTOUCHED);
-    }),
-  );
-});
+      expect((yield* Effect.flip(confirmDeploymentBranch(production)))._tag).toBe(
+        "ProductionBranchMoved",
+      );
 
-it.layer(getTestDB())("the scrub pointed at the production database", (it) => {
-  it.effect("refuses on production's host, pooled or not, and leaves every row", () =>
-    Effect.gen(function* () {
-      const state = yield* openClonedState;
-
-      yield* recordedProduction;
-
-      for (const url of [PRODUCTION_URL, PRODUCTION_POOLED_URL]) {
-        const refused = yield* Effect.flip(scrubForkedPreviewDatabase(PREVIEW, url));
-
-        expect(refused.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE);
-      }
-
-      expect(yield* standingOf(state)).toEqual(UNTOUCHED);
+      yield* confirmDeploymentBranch(PREVIEW);
+      yield* connectedTo(PRODUCTION_NEON_BRANCH);
+      yield* confirmDeploymentBranch(production);
     }),
   );
 });
@@ -281,30 +305,30 @@ it.layer(getTestDB())("the scrub of a forked Preview database", (it) => {
     Effect.gen(function* () {
       const cloned = yield* openClonedState;
 
-      yield* recordedProduction;
+      yield* connectedTo(FORK_BRANCH);
 
-      const first = yield* scrubForkedPreviewDatabase(PREVIEW, FORK_URL);
+      const first = yield* scrubForkedPreviewDatabase(PREVIEW);
 
       expect(first).toMatchObject({
         outcome: PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED,
-        databaseHost: "ep-fork-123.example.test",
+        neonBranch: FORK_BRANCH,
       });
       expect(yield* standingOf(cloned)).toEqual(SCRUBBED);
 
       const made = yield* openClonedState;
 
-      const second = yield* scrubForkedPreviewDatabase(PREVIEW, FORK_URL);
+      const second = yield* scrubForkedPreviewDatabase(PREVIEW);
 
       expect(second).toEqual({
         outcome: PREVIEW_FORK_SCRUB_OUTCOME.ALREADY_SCRUBBED,
-        databaseHost: "ep-fork-123.example.test",
+        neonBranch: FORK_BRANCH,
       });
       expect(yield* standingOf(made)).toEqual(UNTOUCHED);
       expect(yield* standingOf(cloned)).toEqual(SCRUBBED);
     }),
   );
 
-  it.effect("still scrubs a fork whose marker names another database, a paused turn included", () =>
+  it.effect("still scrubs a fork whose marker names another branch, a paused turn included", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const cloned = yield* openClonedState;
@@ -314,10 +338,9 @@ it.layer(getTestDB())("the scrub of a forked Preview database", (it) => {
         .set({ status: TURN_STATUS.PAUSED, waitsUntil: HELD_UNTIL })
         .where(eq(turns.id, cloned.turnId));
 
-      const scrubbed = yield* scrubForkedPreviewDatabase(
-        PREVIEW,
-        "postgresql://fixture@ep-refork-456.example.test/neondb",
-      );
+      yield* connectedTo("br-fixture-refork-456");
+
+      const scrubbed = yield* scrubForkedPreviewDatabase(PREVIEW);
 
       expect(scrubbed.outcome).toBe(PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED);
       expect(yield* standingOf(cloned)).toEqual(SCRUBBED);

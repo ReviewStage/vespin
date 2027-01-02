@@ -5,6 +5,13 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { memberDb } from "../../core/scoped-db.js";
+import {
+  deleteReadStateForTargets,
+  markTargetRead,
+  markTargetUnread,
+} from "../../models/read-state.js";
+import { READ_STATE_TARGET } from "../../read-state-vocabulary.js";
 import { timestamptz } from "../../schemas/_helpers.js";
 import {
   expectTopicsFire,
@@ -12,7 +19,10 @@ import {
   installSyncTables,
   openAccount,
   openAgentConversation,
+  openAgentOnOwnTask,
+  openInboxItem,
   openManagerAgent,
+  openTaskAgent,
   openWorkspace,
   startTask,
   syncDrift,
@@ -279,7 +289,9 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
 
         assert.ok(
           (yield* loggedRows("inbox_message", replied.txids)).some(
-            (row) => JSON.stringify(row.key) === JSON.stringify([{ id: root?.id }]),
+            (row) =>
+              JSON.stringify(row.key) ===
+              JSON.stringify([{ id: root?.id, chat_id: "a1a1a1a1", thread_root: null }]),
           ),
           "a reply logs its root's summary, in the reply's own transaction",
         );
@@ -291,6 +303,40 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
           ["manager_chat_pin", unpinned],
         ] as const) {
           assert.deepEqual(yield* loggedRows(table, write.txids), [{ key: [messageKey] }]);
+        }
+      }),
+  );
+});
+
+it.layer(getTestDB())("a follower's capture", (it) => {
+  it.effect(
+    "wakes a task and its workspace, or an agent alone, on a follow, a switch, and an unfollow",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const { id: taskId, workspaceId } = yield* startTask(owner, { name: "Payroll" });
+        const { id: agentId } = yield* openManagerAgent(owner, workspaceId);
+
+        for (const [kind, id, workspace] of [
+          ["task", taskId, [[TOPIC.WORKSPACE, workspaceId]]],
+          ["agent", agentId, []],
+        ] as const) {
+          const topics = [[TOPIC.AGENT, id], [TOPIC.TASK, id], ...workspace] as const;
+
+          yield* expectTopicsFire(
+            sql`insert into follower (target_kind, target_id, user_id) values (${kind}, ${id}, ${teammate})`,
+            topics,
+          );
+          yield* expectTopicsFire(
+            sql`update follower set machines = true where target_id = ${id} and user_id = ${teammate}`,
+            topics,
+          );
+          yield* expectTopicsFire(
+            sql`delete from follower where target_id = ${id} and user_id = ${teammate}`,
+            topics,
+          );
         }
       }),
   );
@@ -359,6 +405,56 @@ it.layer(getTestDB())("a task's description save", (it) => {
   );
 });
 
+it.layer(getTestDB())("a task's stall", (it) => {
+  it.effect("wakes no reader when a quiet task is nudged", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id } = yield* startTask(owner, { name: "Payroll" });
+
+      yield* expectTopicsFire(
+        sql`update task set stall_state = '{"nudges":1}'::jsonb where id = ${id}`,
+        [],
+      );
+    }),
+  );
+});
+
+it.layer(getTestDB())("an agent's wakeup", (it) => {
+  it.effect("wakes no reader when it is booked", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id } = yield* openManagerAgent(owner);
+
+      yield* expectTopicsFire(
+        sql`update agent set wakeup_due_at = now(), wakeup_state = '{"id":"booked"}'::jsonb where id = ${id}`,
+        [],
+      );
+    }),
+  );
+});
+
+it.layer(getTestDB())("an agent's boot", (it) => {
+  it.effect("wakes its agent's, its task's, and its workspace's readers", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id: taskId, workspaceId } = yield* startTask(owner, { name: "Payroll" });
+      const agentId = yield* openTaskAgent(owner, workspaceId, taskId);
+
+      yield* expectTopicsFire(
+        sql`update agent set boot_state = '{"phase":"starting"}'::jsonb where id = ${agentId}`,
+        [
+          [TOPIC.AGENT, agentId],
+          [TOPIC.TASK, taskId],
+          [TOPIC.WORKSPACE, workspaceId],
+        ],
+      );
+    }),
+  );
+});
+
 it.layer(getTestDB())("a browser tab's capture", (it) => {
   it.effect("wakes and logs a cursor move under its agent's topic as well as its task's", () =>
     Effect.gen(function* () {
@@ -393,6 +489,81 @@ it.layer(getTestDB())("a browser tab's capture", (it) => {
         [TOPIC.AGENT, agentId],
         [TOPIC.TASK, taskId],
       ]);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a read mark's capture", (it) => {
+  it.effect("wakes its reader, and an Inbox item's task and agent too", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const task = yield* startTask(owner, { name: "Billing" });
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const itemId = yield* openInboxItem(owner, workspaceId, task.id, manager.id, false);
+
+      const reader = yield* memberDb(owner);
+
+      yield* expectTopicsFire(
+        markTargetRead(reader, { kind: READ_STATE_TARGET.TASK, id: task.id }, new Date()),
+        [[TOPIC.ACCOUNT_TASK_READ, owner]],
+      );
+
+      const item = { kind: READ_STATE_TARGET.INBOX_ITEM, id: itemId } as const;
+
+      const ofItem = [
+        [TOPIC.ACCOUNT_INBOX, owner],
+        [TOPIC.TASK, task.id],
+        [TOPIC.AGENT, manager.id],
+      ] as const;
+
+      yield* expectTopicsFire(markTargetUnread(reader, item), ofItem);
+      yield* expectTopicsFire(markTargetUnread(reader, item), []);
+
+      const deleted = yield* expectTopicsFire(
+        deleteReadStateForTargets(item.kind, [itemId]),
+        ofItem,
+      );
+
+      const [logged] = yield* sql<{
+        key: unknown;
+      }>`select key from sync_log where table_name = 'read_state' and txid::text in ${sql.in(deleted.txids)}`;
+
+      assert.deepEqual(logged?.key, [
+        { user_id: owner, target_kind: item.kind, target_id: itemId, scope_id: "" },
+      ]);
+    }),
+  );
+
+  it.effect("names its kind's topic alone, and looks up no id that need not be a uuid", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+
+      const topicOf = {
+        [READ_STATE_TARGET.TASK]: TOPIC.ACCOUNT_TASK_READ,
+        [READ_STATE_TARGET.AGENT]: TOPIC.ACCOUNT_TASK_READ,
+        [READ_STATE_TARGET.MANAGER_CHAT_THREAD]: TOPIC.ACCOUNT_THREAD_READ,
+        [READ_STATE_TARGET.COMMENT_THREAD]: TOPIC.ACCOUNT_COMMENT_READ,
+      };
+
+      for (const [kind, topic] of Object.entries(topicOf)) {
+        const ofReader = [[topic, owner]] as const;
+        const mark = sql`user_id = ${owner} and target_kind = ${kind} and target_id = 'not-a-uuid'`;
+
+        yield* expectTopicsFire(
+          sql`insert into read_state (user_id, target_kind, target_id) values (${owner}, ${kind}, 'not-a-uuid')`,
+          ofReader,
+        );
+
+        yield* expectTopicsFire(
+          sql`update read_state set marked_unread = true where ${mark}`,
+          ofReader,
+        );
+
+        yield* expectTopicsFire(sql`delete from read_state where ${mark}`, ofReader);
+      }
     }),
   );
 });
@@ -433,6 +604,67 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
           [TOPIC.CONVERSATION, parent],
         ],
       );
+    }),
+  );
+});
+
+it.layer(getTestDB())("a kept message copy's capture", (it) => {
+  it.effect("wakes the agent whose message holds the copy, not the agent it was copied from", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id: holderId } = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+
+      const key = {
+        holder_agent_id: holderId,
+        holder_message_id: "a1a1a1a1",
+        agent_id: randomUUID(),
+        message_id: "b2b2b2b2",
+      };
+
+      const kept = yield* expectTopicsFire(
+        sql`insert into message_quote ${sql.insert({ ...key, preview: "{}", created_at: new Date(0) })}`,
+        [[TOPIC.AGENT, holderId]],
+      );
+
+      assert.deepEqual(yield* loggedRows("message_quote", kept.txids), [{ key: [key] }]);
+
+      yield* expectTopicsFire(sql`delete from message_quote where holder_agent_id = ${holderId}`, [
+        [TOPIC.AGENT, holderId],
+      ]);
+    }),
+  );
+});
+
+it.layer(getTestDB())("an agent's queue's capture", (it) => {
+  it.effect("wakes the agent alone, never the task or workspace its other columns wake", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+
+      const [row] = yield* sql<{
+        id: string;
+      }>`select task_id as id from agent where id = ${agentId}`;
+
+      assert.ok(row !== undefined);
+
+      yield* expectTopicsFire(
+        sql`update agent set queue_revision = queue_revision + 1 where id = ${agentId}`,
+        [[TOPIC.AGENT, agentId]],
+      );
+
+      yield* expectTopicsFire(
+        sql`update agent set queue_paused_because = 'stopped' where id = ${agentId}`,
+        [[TOPIC.AGENT, agentId]],
+      );
+
+      yield* expectTopicsFire(sql`update agent set archived_at = now() where id = ${agentId}`, [
+        [TOPIC.AGENT, agentId],
+        [TOPIC.TASK, row.id],
+        [TOPIC.WORKSPACE, workspaceId],
+      ]);
     }),
   );
 });

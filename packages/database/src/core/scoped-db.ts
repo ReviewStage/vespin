@@ -3,19 +3,31 @@ import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type Workspace, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { Viewer } from "@repo/wire";
-import { and, eq, exists, inArray, isNotNull, isNull, notInArray, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Data, Effect, Option } from "effect";
 import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
 import { workspaceOf } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
-import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { follower } from "../schemas/follower.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -26,7 +38,6 @@ import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { memory } from "../schemas/memory.js";
-import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { slackInstallation } from "../schemas/slack-installation.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
@@ -36,6 +47,7 @@ import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import { FOLLOWER_TARGET } from "../storage-vocabulary.js";
 import {
   Database,
   type DatabaseClient,
@@ -310,11 +322,6 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
 
 function scopedRepositories(db: DatabaseClient, viewer: Viewer) {
   return {
-    selectPullRequestChapters: <F extends SelectedFields>(fields: F, where?: SQL) =>
-      db
-        .select(fields)
-        .from(pullRequestChapters)
-        .where(and(repositoryScope(viewer, pullRequestChapters), where)),
     selectTokenRepositories: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
@@ -415,7 +422,37 @@ class WorkspaceRoleRequired extends Data.TaggedError("WorkspaceRoleRequired")<{
 
 type WorkspaceRefused = WorkspaceUnreached | WorkspaceRoleRequired;
 
-export interface MemberDatabase extends AccountDatabase {
+interface NewestInboxItems {
+  readonly at: SQL;
+  readonly among: SQL;
+}
+
+const SORTED_AT = sql`${inboxItem}.sorted_at`;
+
+const KEEPS_CHECKS_OUT_OF_SORT = sql`offset 0`;
+
+function itemsSortedBeforeChecks(member: Viewer, { at, among }: NewestInboxItems): SQL {
+  return sql`(select ${inboxItem}.*, ${at} as sorted_at from ${inboxItem} where ${workspaceScope(member, inboxItem.organizationId)} and ${among} order by sorted_at desc ${KEEPS_CHECKS_OUT_OF_SORT}) as ${inboxItem}`;
+}
+
+function memberReads(db: DatabaseClient, userId: string) {
+  const member = Viewer.cases.Member.make({ userId });
+
+  return {
+    selectNewestInboxItems: <Key>(
+      newest: NewestInboxItems,
+      keyOf: (at: SQL) => SQL<Key>,
+      where?: SQL,
+    ) =>
+      db
+        .select({ key: keyOf(SORTED_AT) })
+        .from(itemsSortedBeforeChecks(member, newest))
+        .where(and(itemScope(member), where))
+        .orderBy(desc(SORTED_AT)),
+  };
+}
+
+export interface MemberDatabase extends AccountDatabase, ReturnType<typeof memberReads> {
   readonly deviceId?: never;
   readonly requireRole: <Role extends WorkspaceRole>(
     workspaceId: string,
@@ -453,7 +490,10 @@ const HOLDS_ROLE = {
   [WORKSPACE_ROLE.OWNER]: (workspace) => workspace.role === WORKSPACE_ROLE.OWNER,
 } as const satisfies Record<WorkspaceRole, (workspace: Workspace) => boolean>;
 
-function memberDatabase(scoped: ScopedDatabase, userId: string): MemberDatabase {
+function memberDatabase(
+  scoped: ScopedDatabase & ReturnType<typeof memberReads>,
+  userId: string,
+): MemberDatabase {
   const db: MemberDatabase = {
     ...scoped,
     userId,
@@ -487,7 +527,10 @@ export function scopedDb(db: DatabaseClient) {
   return {
     for: scoped,
     forMember: (userId: string): MemberDatabase =>
-      memberDatabase(scoped(Viewer.cases.Member.make({ userId })), userId),
+      memberDatabase(
+        { ...scoped(Viewer.cases.Member.make({ userId })), ...memberReads(db, userId) },
+        userId,
+      ),
     forDevice: (caller: { readonly userId: string; readonly deviceId: string }): DeviceDatabase => {
       const { userId, deviceId } = caller;
 
@@ -583,8 +626,14 @@ function workQueries(viewer: Viewer) {
     selectAgentFollowers: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)
-        .from(agentFollower)
-        .where(and(throughAgent(viewer, eq(agentTable.id, agentFollower.agentId)), where)),
+        .from(follower)
+        .where(
+          and(
+            eq(follower.targetKind, FOLLOWER_TARGET.AGENT),
+            throughAgent(viewer, eq(agentTable.id, follower.targetId)),
+            where,
+          ),
+        ),
     selectBrowserTabs: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)
@@ -669,7 +718,13 @@ function workspaceQueries(viewer: Viewer) {
       queryBuilder
         .select(fields)
         .from(workspaceEnvironmentVariable)
-        .where(and(workspaceScope(viewer, workspaceEnvironmentVariable.organizationId), where)),
+        .where(
+          and(
+            workspaceScope(viewer, workspaceEnvironmentVariable.organizationId),
+            isNull(workspaceEnvironmentVariable.agentId),
+            where,
+          ),
+        ),
     selectMemories: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)

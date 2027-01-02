@@ -7,12 +7,13 @@ import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wir
 import { drawnPictureAddresses } from "@repo/features/drawn-pictures";
 import { isLinkHome } from "@repo/features/link-home";
 import { formatBytes } from "@repo/features/number-format";
+import { httpsUrl } from "@repo/features/parsed-url";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
 import { ACT_KIND } from "@repo/host/acts";
 import type { MarkdownFile, MarkdownVideo, PictureRef } from "@repo/ui-native";
+import { PICTURE_TYPE } from "@repo/wire/task-files";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   cachedFile,
@@ -79,9 +80,9 @@ export interface DescriptionPictures {
 const NOTHING_READ: PicturesRead = new Map();
 
 function namedPicture(written: string) {
-  const url = URL.canParse(written) ? new URL(written) : undefined;
+  const url = httpsUrl(written);
 
-  if (url === undefined || url.protocol !== "https:" || !isLinkHome(url)) return undefined;
+  if (url === undefined || !isLinkHome(url)) return undefined;
 
   return { ref: descriptionAttachmentOf(written) };
 }

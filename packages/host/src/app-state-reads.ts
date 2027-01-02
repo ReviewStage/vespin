@@ -1,8 +1,12 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
-import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  type AgentTranscriptKey,
+  INBOX_SCOPE_KIND,
+  type ManagerChatSending,
+} from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
+import { PRODUCT_READ_STATE, type ProductReadState } from "@repo/features/analytics";
 import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
 import {
   agentHolder,
@@ -16,65 +20,44 @@ import {
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { chatMessageOfRow, MESSAGES_PAGE } from "@repo/features/messages-live";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
+import { MESSAGES_PAGE } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
+import type { SyncSwitch } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
-import type { TaskListParts } from "@repo/features/tasks-view";
+import type { TaskListParts, TasksView } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
-import {
-  type AccountExperiment,
-  type AccountExperimentChoices,
-  accountExperimentChoices,
-  type ExperimentChoices,
-  experimentOn,
-  experimentSwitchOn,
-  type HostCapability,
-  NO_EXPERIMENTS,
-  NO_WORKSPACE_EXPERIMENTS,
-  PULL_REQUEST_OPEN,
-  type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-  workspaceExperimentChoicesFrom,
-} from "@repo/settings";
-import { type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
+import { type HostCapability, PULL_REQUEST_OPEN } from "@repo/settings";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
 import {
-  type AppHistories,
   type AppHostRead,
   type AppInboxItems,
   type AppInboxStarts,
   type AppManagerChat,
   type AppManagerChatThread,
-  type AppMemories,
-  type AppMessageSends,
-  type AppProviderKeyList,
-  type AppQueuedMessageSend,
+  type AppPoolThreads,
   type AppRefusedMessageSend,
   type AppState,
   type AppStateDelivery,
   type AppStateRead,
   type AppStateSnapshot,
   type AppTranscript,
-  memoriesHolder,
   NO_INBOX_STARTS,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
   sharesUsageData,
-  type TaskListPagesHeard,
   withAppStateDelivery,
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
+import { chatOfRows, sendingOfRows, threadReadOf } from "./message-chat.js";
 import type { PooledMessage } from "./messages-pool.js";
 import {
   POOL_INDEX,
@@ -84,13 +67,17 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "./pool-rows.js";
-import { threadMissesReplies } from "./thread-view.js";
+import { threadMissesReplies, threadViewOf } from "./thread-view.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
   delivery: AppStateDelivery,
 ): AppStateSnapshot {
   return delivery.version < held.version ? held : withAppStateDelivery(held, delivery);
+}
+
+export function accountKeyOf({ account }: Pick<AppState, "account">): string | undefined {
+  return account.status === ACCOUNT_STATUS.SIGNED_IN ? (account.id ?? account.email) : undefined;
 }
 
 export interface AppStateBridgeReads {
@@ -106,11 +93,7 @@ export interface FollowedAppState {
 
 export interface AppStateBeside {
   readonly heard: (delivery: AppStateDelivery) => void;
-  readonly read: (
-    read: AppStateSnapshot,
-    taskList: TaskListParts,
-    pages: TaskListPagesHeard,
-  ) => void;
+  readonly read: (read: AppStateSnapshot, taskList: TaskListParts) => void;
 }
 
 export function followAppStateOver(
@@ -128,14 +111,12 @@ export function followAppStateOver(
     reading = true;
 
     return bridge.requestAppState().then(
-      ({ taskList, taskListMore, taskListAnswered, ...read }) => {
+      ({ taskList, ...read }) => {
         reading = false;
 
         if (!following) return undefined;
 
-        const pages = { more: taskListMore === true, answered: taskListAnswered ?? 0 };
-
-        if (taskList !== undefined) beside?.read(read, taskList, pages);
+        if (taskList !== undefined) beside?.read(read, taskList);
         held = early.reduce(adoptAppStateDelivery, read);
         early = [];
 
@@ -208,7 +189,72 @@ export function sameAccount(
 
 export const selectAudio = (state: AppStateSnapshot) => state.audio;
 
-export const selectTasks = (state: AppStateSnapshot) => state.tasks;
+export type TasksStanding = Omit<
+  TasksView,
+  "coldReads" | "github" | "live" | "pendingTasks" | "taskSections" | "workspacesStatus"
+>;
+
+export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
+  const {
+    coldReads: _cold,
+    github: _github,
+    live: _live,
+    pendingTasks: _pending,
+    taskSections: _sections,
+    workspacesStatus: _workspaces,
+    ...standing
+  } = state.tasks;
+
+  return standing;
+};
+
+function inboxReadOf(state: AppStateSnapshot): ProductReadState {
+  const read = state[LIVE_READ.INBOX_ITEMS];
+
+  if (read.failed === true) return PRODUCT_READ_STATE.FAILED;
+
+  if (read.rows === undefined) return PRODUCT_READ_STATE.OUT;
+
+  return read.kept === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.ANSWERED;
+}
+
+function tasksReadOf(state: AppStateSnapshot): ProductReadState {
+  const { listStatus, listed } = state.tasks;
+
+  if (listStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
+
+  if (listStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
+
+  return listed === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
+}
+
+function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
+  const { workspacesStatus, workspaces } = state.tasks;
+
+  if (workspacesStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
+
+  if (workspacesStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
+
+  return workspaces.length > 0 ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
+}
+
+export function launchReadStates(state: AppStateSnapshot) {
+  return {
+    inbox_read: inboxReadOf(state),
+    tasks_read: tasksReadOf(state),
+    workspaces_read: workspacesReadOf(state),
+  };
+}
+
+export const selectPendingTasks = (state: AppStateSnapshot) => state.tasks.pendingTasks;
+
+export const selectUnseenAgents = (state: AppStateSnapshot) => state.agents.unseen;
+
+export function selectUnseenAmong(
+  agentIds: ReadonlySet<string>,
+): (state: AppStateSnapshot) => readonly string[] {
+  return (state) => state.agents.unseen.filter((agentId) => agentIds.has(agentId));
+}
 
 export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
@@ -217,19 +263,9 @@ export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
 
-const NO_REFUSED_MESSAGE_SENDS: readonly AppRefusedMessageSend[] = [];
-
-export const selectMessageSends = (state: AppStateSnapshot): AppMessageSends =>
-  state.messageSends ?? NO_MESSAGE_SENDS;
-
-export const selectQueuedMessageSends = (
-  state: AppStateSnapshot,
-): readonly AppQueuedMessageSend[] => selectMessageSends(state).queued;
-
 export const selectRefusedMessageSends = (
   state: AppStateSnapshot,
-): readonly AppRefusedMessageSend[] =>
-  selectMessageSends(state).refused ?? NO_REFUSED_MESSAGE_SENDS;
+): readonly AppRefusedMessageSend[] => (state.messageSends ?? NO_MESSAGE_SENDS).refused;
 
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 
@@ -237,38 +273,36 @@ export const selectMachineCommandDevice = (state: AppStateSnapshot) =>
   state.machineCommands.deviceId;
 
 export const selectNotifications = (state: AppStateSnapshot) => state.notifications;
-export const selectNetwork = (state: AppStateSnapshot) => state.network;
 export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionReplay;
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
 export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
-export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_THREADS][accountId];
-
-export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
-
 type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
 
-export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
-  // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
-  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.PINNED]?.[agentId] as
-    | RowsRead<typeof POOL_KIND.MESSAGE>
-    | undefined;
-
-export const selectListedThreads = (accountId: string) => (state: AppStateSnapshot) =>
+const selectListedThreads = (accountId: string) => (state: AppState) =>
   // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
   state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
     | undefined;
 
-export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MCP_CLIENTS][accountId];
+type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
 
-export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.GITHUB_TOKEN][accountId];
+function threadsReadOf(
+  read: RowsRead<typeof POOL_KIND.MANAGER_THREAD> | undefined,
+): ThreadsRead | undefined {
+  const { rows, ...standing } = read ?? {};
+
+  if (rows !== undefined)
+    return { ...standing, rows: { threads: rows.map((row) => threadViewOf(row)) } };
+
+  return read === undefined ? undefined : standing;
+}
+
+export const selectReaderThreads = keyedSelect((accountId: string) =>
+  memoizedSelect((state: AppState) => [selectListedThreads(accountId)(state)], threadsReadOf),
+);
 
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
@@ -325,14 +359,6 @@ export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
 
-const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
-  state.settings?.experiments ?? NO_EXPERIMENTS;
-
-const selectExperimentChoices = memoizedSelect(
-  (state: AppState) => [selectStoredExperimentChoices(state)],
-  (choices: ExperimentChoices): AccountExperimentChoices => accountExperimentChoices(choices),
-);
-
 export const selectAdminAccess = (state: AppStateSnapshot): boolean => state.access.admin === true;
 
 export const selectAdminAccessPending = (state: AppStateSnapshot): boolean =>
@@ -343,6 +369,13 @@ export interface SupportAccessStanding {
   readonly grantable: boolean;
   readonly words: string | undefined;
 }
+
+export const selectSupportAccessInputs = (
+  state: AppStateSnapshot,
+): Pick<AppStateSnapshot, "access" | "account"> => ({
+  access: state.access,
+  account: state.account,
+});
 
 export function supportAccessStanding(
   state: Pick<AppStateSnapshot, "access" | "account">,
@@ -363,10 +396,10 @@ export function supportAccessStanding(
   };
 }
 
-function keyedSelect<Key, State>(
-  selectOf: (key: Key) => (state: State) => boolean,
-): (key: Key) => (state: State) => boolean {
-  const selects = new Map<Key, (state: State) => boolean>();
+function keyedSelect<Key, State, Slice>(
+  selectOf: (key: Key) => (state: State) => Slice,
+): (key: Key) => (state: State) => Slice {
+  const selects = new Map<Key, (state: State) => Slice>();
 
   return (key) => {
     const held = selects.get(key) ?? selectOf(key);
@@ -380,56 +413,9 @@ export const selectSyncApplied = keyedSelect(
   (family: SyncSwitch) => (state: AppState) => state.syncApplied.includes(family),
 );
 
-export type ItemMarked = ReadonlyMap<string, ManagerChatLiveMessage>;
-
-const NO_ITEM_MARKED: ItemMarked = new Map();
-
-function itemRowsOf(state: AppState, itemId: string): readonly PoolRow[] | undefined {
-  return state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.ITEM]?.[itemId]?.rows;
-}
-
-function itemMarked(held: readonly (readonly PoolRow[] | undefined)[]): ItemMarked {
-  const marked = new Map<string, ManagerChatLiveMessage>();
-
-  for (const rows of held) {
-    for (const row of rows ?? []) {
-      // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
-      const message = row as PooledMessage;
-
-      if (message.seq !== UNSEQUENCED) marked.set(message.id, chatMessageOfRow(message));
-    }
-  }
-
-  return marked;
-}
-
-export function selectItemMarks(itemIds: readonly string[]): (state: AppState) => ItemMarked {
-  return memoizedSelect(
-    (state: AppState): [boolean, ...(readonly PoolRow[] | undefined)[]] => {
-      const kept = state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch);
-
-      return [kept, ...(kept ? itemIds.map((itemId) => itemRowsOf(state, itemId)) : [])];
-    },
-    (kept, ...held) => (kept ? itemMarked(held) : NO_ITEM_MARKED),
-  );
-}
-
 export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
-
-export const selectExperiment = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectExperimentSwitch = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentSwitchOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
-  shownInboxViews(selectExperimentChoices(state));
 
 export const selectCapability = keyedSelect(
   (capability: HostCapability) => (state: AppStateSnapshot) =>
@@ -477,10 +463,6 @@ function heldById<T>(held: readonly T[]): ReadonlyMap<string, T> {
   return byId;
 }
 
-function isPlainArray<T>(value: T): value is T & readonly unknown[] {
-  return Arr.isArray(value) && value.length === Object.keys(value).length;
-}
-
 function isObject<T>(value: T): value is T & object {
   return Predicate.isObjectOrArray(value);
 }
@@ -492,73 +474,121 @@ function isPlainObject<T>(value: T): value is T & ReadonlyRecord<string, unknown
   return prototype === Object.prototype || prototype === null;
 }
 
-export function shareAppState<T>(held: T, next: T, depth = 0): T {
-  if (held === next) return next;
+function sharedItem<Held, Next>(held: Held, next: Next, depth: number): Held | Next {
+  return isObject(held) && isObject(next) ? shareAppState<Held | Next>(held, next, depth) : next;
+}
 
-  if (depth > SHARE_DEPTH) return next;
-  const array = isPlainArray(held) && isPlainArray(next);
-
-  if (!array && !(isPlainObject(held) && isPlainObject(next))) return next;
-
-  if (!array && itemId(held) !== itemId(next)) return next;
-  // SAFETY: both are plain arrays or plain objects, each read by its own keys.
-  const before = held as ReadonlyRecord<string, unknown>;
-  // SAFETY: both are plain arrays or plain objects, each read by its own keys.
-  const after = next as ReadonlyRecord<string, unknown>;
-  const heldSize = array ? held.length : Object.keys(before).length;
-  const nextKeys = array ? undefined : Object.keys(after);
-  // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
-  const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
+function sharedList(
+  held: readonly unknown[],
+  next: readonly unknown[],
+  depth: number,
+): readonly unknown[] {
   let partners: ReadonlyMap<string, unknown> | undefined;
   let members: ReadonlySet<unknown> | undefined;
-  const parts: unknown[] = [];
-  let keptHeld = 0;
-  let keptNext = 0;
+  let parts: unknown[] | undefined;
+  let keptNext = true;
 
-  for (let at = 0; at < nextSize; at++) {
-    const key = nextKeys?.[at] ?? at;
-    const nextItem = after[key];
-    const placed = before[key];
-    const id = !array || placed === nextItem ? undefined : itemId(nextItem);
-    const moved = id !== undefined && itemId(placed) !== id;
+  for (let at = 0; at < next.length; at++) {
+    const nextItem = next[at];
+    const placed = held[at];
+    let shared = nextItem;
 
-    if (moved) {
-      // SAFETY: `id` is found only where `array` holds, so `held` is a plain array.
-      partners ??= heldById(held as readonly unknown[]);
+    if (placed !== nextItem && isObject(nextItem)) {
+      const id = itemId(nextItem);
+
+      if (id !== undefined) {
+        const moved = itemId(placed) !== id;
+
+        if (moved) partners ??= heldById(held);
+        shared = sharedItem(moved ? partners?.get(id) : placed, nextItem, depth);
+      } else if (members?.has(nextItem) !== true) {
+        shared = sharedItem(placed, nextItem, depth);
+
+        if (members === undefined && shared !== placed) {
+          members = new Set(held);
+
+          if (members.has(nextItem)) shared = nextItem;
+        }
+      }
     }
 
-    const heldItem = moved ? partners?.get(id) : placed;
+    if (shared !== nextItem) keptNext = false;
 
-    const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
+    if (at >= held.length || shared !== placed) parts ??= held.slice(0, at);
+    parts?.push(shared);
+  }
 
-    if (unplaced) {
-      members ??= new Set(held);
+  if (parts === undefined && next.length === held.length) return held;
+
+  if (keptNext) return next;
+
+  return parts ?? held.slice(0, next.length);
+}
+
+type Fields = ReadonlyRecord<string, unknown>;
+
+function fieldsReused(held: Fields, next: Fields, until?: string): [string, unknown][] {
+  const reused: [string, unknown][] = [];
+
+  for (const key in next) {
+    if (key === until) break;
+
+    if (Object.hasOwn(next, key) && held[key] !== next[key]) reused.push([key, held[key]]);
+  }
+
+  return reused;
+}
+
+function sharedRecord(held: Fields, next: Fields, depth: number): Fields {
+  let fields: [string, unknown][] | undefined;
+  let unmatched = 0;
+  let unchanged = true;
+  let reused = false;
+
+  for (const key in held) if (Object.hasOwn(held, key)) unmatched += 1;
+
+  for (const key in next) {
+    if (!Object.hasOwn(next, key)) continue;
+    const nextItem = next[key];
+    const placed = held[key];
+    const stood = Object.hasOwn(held, key);
+    const shared = placed === nextItem ? nextItem : sharedItem(placed, nextItem, depth);
+
+    if (stood) unmatched -= 1;
+
+    if (unchanged && !(stood && shared === placed)) {
+      unchanged = false;
+
+      if (reused) fields = fieldsReused(held, next, key);
     }
 
-    const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
+    if (shared === nextItem) continue;
+    reused = true;
 
-    const shared =
-      known || !isObject(heldItem) || !isObject(nextItem)
-        ? nextItem
-        : shareAppState(heldItem, nextItem, depth + 1);
-
-    parts.push(shared);
-
-    if (shared === placed && (array ? at < heldSize : Object.hasOwn(before, key))) keptHeld++;
-
-    if (shared === nextItem) keptNext++;
+    if (unchanged) continue;
+    fields ??= [];
+    fields.push([key, shared]);
   }
 
-  if (keptHeld === heldSize && nextSize === heldSize) {
-    return held;
+  if (unchanged && unmatched === 0) return held;
+
+  if (!reused) return next;
+
+  return { ...next, ...Object.fromEntries(fields ?? fieldsReused(held, next)) };
+}
+
+export function shareAppState<T>(held: T, next: T, depth = 0): T {
+  if (held === next || depth > SHARE_DEPTH) return next;
+
+  if (Arr.isArray(held) && Arr.isArray(next)) {
+    // SAFETY: the list answered is `held`, `next`, or one equal to `next` built of their items.
+    return sharedList(held, next, depth + 1) as T;
   }
 
-  if (keptNext === nextSize) return next;
+  if (!isPlainObject(held) || !isPlainObject(next) || itemId(held) !== itemId(next)) return next;
 
-  // SAFETY: the copy is `next`'s shape, by its keys in its order, each part `next`'s or one equal to it.
-  return (
-    array ? parts : Object.fromEntries(nextKeys?.map((key, at) => [key, parts[at]]) ?? [])
-  ) as T;
+  // SAFETY: the record answered is `held`, `next`, or one equal to `next` built of their fields.
+  return sharedRecord(held, next, depth + 1) as T;
 }
 
 export function answerKeeper<T>(): (next: T) => T {
@@ -592,7 +622,7 @@ const NO_AGENT_ITEMS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
 const NO_KEPT_HOLDERS: readonly TaskSummary[] = [];
 
-function taskListPending(listStatus: AppStateSnapshot["tasks"]["listStatus"]): boolean {
+export function taskListPending(listStatus: AppStateSnapshot["tasks"]["listStatus"]): boolean {
   return listStatus === TASKS_READ.IDLE || listStatus === TASKS_READ.READING;
 }
 
@@ -898,12 +928,14 @@ export function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
   const named: InboxHolderAgent = {
     id: agent.id,
     name: agentName(agent),
+    ...(agent.personalName == null ? undefined : { personalName: agent.personalName }),
     model: agent.model,
     workspaceId: agent.workspaceId,
     repository: agent.repository,
     ...(agent.kind === undefined ? undefined : { kind: agent.kind }),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
     ...(agent.isPrivate === true ? { isPrivate: true } : undefined),
+    ...(agent.managerRole === undefined ? undefined : { managerRole: agent.managerRole }),
   };
 
   namedAgents.set(agent, named);
@@ -1005,40 +1037,6 @@ export function inboxFeedHolds(state: AppStateSnapshot, itemId: string | undefin
   );
 }
 
-interface ChoosingWorkspace {
-  readonly id: string;
-  readonly experiments?: readonly { readonly experiment: string; readonly on: boolean }[];
-}
-
-export function workspaceExperimentChoices(
-  workspaces: readonly ChoosingWorkspace[],
-  workspaceId: string | undefined,
-): WorkspaceExperimentChoices {
-  if (workspaceId === undefined) return NO_WORKSPACE_EXPERIMENTS;
-  const workspace = workspaces.find((each) => each.id === workspaceId);
-
-  return workspace === undefined
-    ? NO_WORKSPACE_EXPERIMENTS
-    : workspaceExperimentChoicesFrom(workspace.experiments);
-}
-
-function workspaceExperimentOnIn(
-  state: AppStateSnapshot | undefined,
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): boolean {
-  const workspaces = state?.tasks.workspaces ?? [];
-
-  return experimentOn(workspaceExperimentChoices(workspaces, workspaceId), experiment);
-}
-
-export function selectWorkspaceExperiment(
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
-}
-
 export type FollowedAgent = ListedAgent;
 
 export function selectTranscript(
@@ -1054,25 +1052,6 @@ export function selectRefusedAgents(state: AppStateSnapshot): readonly string[] 
       ? [agentId]
       : [],
   );
-}
-
-export function selectTaskHistory(
-  taskId: string,
-): (state: AppStateSnapshot) => AppHistories[string] | undefined {
-  return (state) => state[LIVE_READ.HISTORY][taskId];
-}
-
-export function selectManagerChat(
-  agentId: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
-}
-
-export function selectManagerChatThread(
-  agentId: string,
-  root: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
 }
 
 export function selectPoolThread(
@@ -1159,74 +1138,123 @@ export function selectMessageSlice(
   );
 }
 
-export function selectModels(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<ModelsAnswer> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+const EVERY_MESSAGE = Number.POSITIVE_INFINITY;
 
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
-  };
+function messagesRead<Rows>(slice: MessageSlice, rows: Rows): AppHostRead<Rows> | undefined {
+  if (slice.synced) return { rows };
+
+  if (slice.items.length === 0) return slice.failed ? { failed: true } : undefined;
+
+  return slice.failed ? { rows, kept: true, failed: true } : { rows, kept: true };
 }
 
-export function selectProviderKeys(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<AppProviderKeyList> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+const NONE_SENDING: readonly ManagerChatSending[] = [];
 
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
-  };
+function repliesSending(threads: AppPoolThreads[string] | undefined) {
+  // SAFETY: the host lays message rows alone at a thread's place in the threads' slice (`heldPoolThreads`).
+  const rows = Object.values(threads ?? {}).flatMap(
+    (read) => (read.rows ?? []) as readonly PooledMessage[],
+  );
+
+  const sending = sendingOfRows(rows);
+
+  return sending.length === 0 ? NONE_SENDING : sending;
 }
 
-export function selectIntegrations(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<IntegrationStatusesAnswer> | undefined {
-  return (state) =>
-    workspaceId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][workspaceId];
+function withRepliesSending(
+  chat: AppManagerChat,
+  replies: readonly ManagerChatSending[],
+): AppManagerChat {
+  const own = chat.sending ?? NONE_SENDING;
+  const held = new Set(own.map(({ clientKey }) => clientKey));
+  const more = replies.filter(({ clientKey }) => !held.has(clientKey));
+
+  return more.length === 0
+    ? chat
+    : { ...chat, sending: [...own, ...more].toSorted((one, other) => one.sentAt - other.sentAt) };
 }
 
-export function selectWorkspaceAutomations(
-  workspaceId: string,
-): (state: AppStateSnapshot) => AppStateSnapshot[typeof LIVE_READ.AUTOMATIONS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATIONS][workspaceId];
+export function selectHeldChat(
+  agentId: string,
+): (state: AppState) => AppHostRead<AppManagerChat> | undefined {
+  const slice = selectMessageSlice({ agentId }, EVERY_MESSAGE);
+
+  const sending = memoizedSelect(
+    (state: AppState) => [state[LIVE_READ.POOL_THREAD][agentId]],
+    repliesSending,
+  );
+
+  const chat = memoizedSelect(
+    (state: AppState) => {
+      const { items, asks, hasOlder, backfilling } = slice(state);
+      const paintedPage = backfilling && items.length >= MESSAGES_PAGE;
+
+      return [items, asks, hasOlder || paintedPage, sending(state)];
+    },
+    (items, asks, more, replies) =>
+      withRepliesSending(chatOfRows([...items, ...asks], more), replies),
+  );
+
+  return memoizedSelect((state: AppState) => [slice(state), chat(state)], messagesRead);
 }
 
-export function selectAutomationRuns(
-  automationId: string,
-): (
+export function selectHeldChatThread(
+  agentId: string,
+  root: string,
+): (state: AppState) => AppHostRead<AppManagerChatThread> | undefined {
+  const slice = selectMessageSlice({ agentId, root }, EVERY_MESSAGE);
+
+  const thread = memoizedSelect(
+    (state: AppState) => {
+      const { items, asks, hasOlder } = slice(state);
+
+      return [items, asks, hasOlder];
+    },
+    (items, asks, hasOlder) => threadReadOf(chatOfRows([...items, ...asks], hasOlder), root),
+  );
+
+  return memoizedSelect((state: AppState) => [slice(state), thread(state)], messagesRead);
+}
+
+export function selectThreadRoot(
+  agentId: string,
+  message: string,
+): (state: AppStateSnapshot) => string | undefined {
+  const thread = selectHeldChatThread(agentId, message);
+
+  return (state) => thread(state)?.rows?.root?.threadRoot ?? undefined;
+}
+
+export function heldChatThreads(
   state: AppStateSnapshot,
-) => AppStateSnapshot[typeof LIVE_READ.AUTOMATION_RUNS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATION_RUNS][automationId];
+  agentId: string,
+): readonly AppHostRead<AppManagerChatThread>[] {
+  return Object.keys(state[LIVE_READ.POOL_THREAD][agentId] ?? {}).flatMap(
+    (root) => selectHeldChatThread(agentId, root)(state) ?? [],
+  );
 }
 
-export function selectWorkspaceRuns(
-  workspaceId: string,
-): (
-  state: AppStateSnapshot,
-) => AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS][workspaceId];
-}
+export const selectModels = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined => {
+      const accountId = signedInAccountId(state.account);
 
-export function selectWorkspaceMemories(
-  workspaceId: string,
-  managerId?: string,
-): (state: AppStateSnapshot) => AppMemories[string][string] | undefined {
-  return (state) => state[LIVE_READ.MEMORIES][workspaceId]?.[memoriesHolder(managerId)];
-}
+      return accountId === undefined || workspaceId === undefined
+        ? undefined
+        : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
+    },
+);
 
 const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 
 export function selectManagerChatAsks(
   managerId: string,
 ): (state: AppStateSnapshot) => ReadonlyMap<string, InboxItem> {
+  const chat = selectHeldChat(managerId);
+
   return memoizedSelect(
     (state: AppStateSnapshot) => [
-      state[LIVE_READ.MANAGER_CHAT][managerId]?.rows?.asks,
+      chat(state)?.rows?.asks,
       state[LIVE_READ.INBOX_ITEMS].rows?.agents?.[managerId],
     ],
     (carried, fed) => {
@@ -1241,26 +1269,19 @@ export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) =>
   return (state) => (state.tasks.taskAgentPins ?? []).some((pin) => pin.agentId === agentId);
 }
 
-export function selectAgentDefault(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => ModelChoice | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+export const selectAgentDefault = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): ModelChoice | undefined => {
+      const accountId = signedInAccountId(state.account);
 
-    if (accountId === undefined || workspaceId === undefined) return undefined;
-    const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
+      if (accountId === undefined || workspaceId === undefined) return undefined;
+      const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
 
-    if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
+      if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
-    return agentDefaultOf(
-      preferences?.rows?.agent,
-      state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
-    );
-  };
-}
-
-export function selectRepositoryList(
-  scope: string,
-): (state: AppStateSnapshot) => AppHostRead<GitHubRepositoriesAnswer> | undefined {
-  return (state) => state[LIVE_READ.REPOSITORY_LISTS][scope];
-}
+      return agentDefaultOf(
+        preferences?.rows?.agent,
+        state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
+      );
+    },
+);

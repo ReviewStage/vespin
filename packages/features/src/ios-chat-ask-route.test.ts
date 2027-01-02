@@ -1,3 +1,4 @@
+import { LATER_SUBJECT, type LaterRow } from "@repo/wire/later";
 import { describe, expect, it } from "vitest";
 import {
   agentMessageOfRoute,
@@ -5,12 +6,12 @@ import {
   chatAskPlaceOf,
   chatAskRoute,
   chatMessageThreadRoute,
+  heldCatchUpRoute,
   heldRouteOnTab,
   inboxItemOfRoute,
   inboxThreadHref,
   replyThreadRootOf,
 } from "./ios-chat-ask-route.js";
-import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 
@@ -291,5 +292,15 @@ describe("chatMessageThreadRoute", () => {
   it("leaves a top-level or uncached message on its agent message route", () => {
     expect(chatMessageThreadRoute("manager-1", "root-1", "root-1")).toBeUndefined();
     expect(chatMessageThreadRoute("manager-1", "uncached-1", undefined)).toBeUndefined();
+  });
+});
+
+describe("heldCatchUpRoute", () => {
+  it("opens Catch up only for an ask the phone holds, else the ask's own thread", () => {
+    const route = "/inbox/catch-up?item=item-1";
+
+    expect(heldCatchUpRoute(route, () => true)).toBe(route);
+    expect(heldCatchUpRoute(route, () => false)).toBe("/inbox/item-1");
+    expect(heldCatchUpRoute("/inbox/catch-up", () => false)).toBeUndefined();
   });
 });

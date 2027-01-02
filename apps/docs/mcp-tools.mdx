@@ -110,16 +110,18 @@ Removes a member. An owner removes admins and members; an admin removes members.
 
 ### list_tasks
 
-The workspace's tasks, newest first, 50 a page, with how many match in all, each with the Manager it is under, and your sidebar sections. Leave `workspace` out to list every workspace's, 20 a group. Pass a list to `status` for several at once, such as the open ones; `nameContains` matches whole words and their plurals.
+The workspace's tasks, newest first, 50 a page, with how many match in all, each with the manager it is under, how many of its pull requests are open (`openPrCount`), and how many of its agents are at work now (`activeAgentCount`). Pass `include` for each task's followers or your sidebar sections. Leave `workspace` out to list every workspace's, 20 a group. Pass a list to `status` for several at once, such as the open ones; `nameContains` matches whole words and their plurals.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace's slug; leave it out to list every workspace the member belongs to in one answer. (1 to 48 characters) |
+| `include` | array of `followers` \| `sections` | What to add to the answer: followers for each task's followers, sections for the sidebar sections and each task's sectionId; leave it out for neither. (1 to 2 items) |
 | `nameContains` | string | Only the tasks whose name or repository holds each of these as a whole word, whatever their case and punctuation, so ski finds no skill; leave it out for all. (1 to 200 characters) |
 | `repository` | string | Only the tasks working in this repository, as owner/name; leave it out for all. (up to 140 characters) |
 | `manager` | string or null | Only the tasks under this Manager, by its id as list_agents answered it or its agent mention link, or null for the tasks under none; leave it out for all. |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` or array of `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Only the tasks at this status, or at any status of a list, such as ["backlog","todo","in-progress"] for the open ones; omit for all. (at least 1 item) |
 | `assignee` | string or null | Only the tasks assigned to this member, by their mention link, or null for the tasks no one is assigned to; leave it out for all. (1 to 2000 characters) |
+| `parentTaskId` | string | Only the direct sub-tasks of this task, by the id list_tasks answered or its key, such as ACME-42, or "none" for the top-level tasks alone; leave it out for all. (1 to 64 characters) |
 | `offset` | integer | How many of the matching tasks to pass over, newest first: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
 ### read_task
@@ -165,7 +167,7 @@ Changes a task's name, status, priority, assignee, Manager, pin, section, parent
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member on it now, by their mention link, `[@Name](https://vespin.dev/<workspace>/person/<id>)`, or its address alone; null for no one. (1 to 2000 characters) |
 | `manager` | string or null | The unarchived Manager it is under, apart from its assignee, by its id from list_agents or its mention link; null for none. (1 to 2000 characters) |
-| `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. (1 to 36 characters) |
+| `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks with include sections or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. (1 to 36 characters) |
 | `parentTaskId` | string or null | The task it becomes a sub-task of, by id or key, never itself or one of its own sub-tasks; null for none. (1 to 64 characters) |
 | `blockedBy` | object | The tasks it waits on, to add and to take away, each by id or key; a block is advice, never a lock. |
 | `blocks` | object | The tasks that wait on it, to add and to take away, each by id or key; a block is advice, never a lock. |
@@ -248,7 +250,7 @@ Deletes a sidebar section. Its tasks go back under Tasks.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `sectionId` | string, required | The section's id, as list_tasks or create_section answered it. (1 to 36 characters) |
+| `sectionId` | string, required | The section's id, as list_tasks with include sections or create_section answered it. (1 to 36 characters) |
 
 ### read_page
 
@@ -264,7 +266,7 @@ Reads a page an agent showed on a task: its title, version, and HTML, at most 40
 
 ### list_agents
 
-Coding agents and Managers, newest first, 50 a page, with each one's status, model, branch, and task, whether it's private (`isPrivate`), and a Manager's `owns`, the first line of its instructions. A status of `completed` means idle between turns. Pass `status` for the agents at work now or idle. Leave `workspace` out to list every workspace's, 20 a group. Search it before you make a Manager, a task, or an agent; see `create_manager`.
+Coding agents and Managers, newest first, 50 a page, with each one's status, model, branch, and task, whether it has limited access, so not everyone in the workspace can open it (`isPrivate`), and a Manager's `owns`, the first line of its instructions. A status of `completed` means idle between turns. Pass `status` for the agents at work now or idle. Leave `workspace` out to list every workspace's, 20 a group. Search it before you make a Manager, a task, or an agent; see `create_manager`.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -275,10 +277,11 @@ Coding agents and Managers, newest first, 50 a page, with each one's status, mod
 | `manager` | boolean | true for only Managers, false for only coding agents. |
 | `archived` | boolean | true for only archived agents, false for only the others. |
 | `startedBy` | string | Only agents this member started, by their mention link, `[@Name](…/person/<id>)`. (1 to 2000 characters) |
-| `status` | array of `starting` \| `running` \| `completed` \| `failed` \| `cancelled` | Only agents of these statuses; completed means idle between turns, an agent never sent a message included. (1 to 5 items) |
+| `status` | array of `starting` \| `running` \| `completed` \| `failed` \| `cancelled` \| `paused` | Only agents of these statuses; completed means idle between turns, an agent never sent a message included, and paused means its turn waits on a usage limit or an offline device, as waiting says. (1 to 6 items) |
 | `taskStatus` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Only agents on a task of this status. |
 | `pullRequest` | object | Only agents that opened this pull request or work on its branch; repository is owner/name. |
 | `offset` | integer | The nextOffset an earlier list answered, for its next page. (at least 0) |
+| `include` | array of `activity` \| `face` | What to add to each agent: activity for one line of what it last did, face for a manager's picture; leave it out for neither. (1 to 2 items) |
 
 ### read_agent
 
@@ -363,16 +366,18 @@ Before you make a Manager, a task, or an agent, look for one that already fits: 
 | --- | --- | --- |
 | `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `name` | string | The new Manager's name, its title from the start; left out, the template's. (1 to 80 characters) |
+| `personalName` | string or null | A personal name for it, such as Ada, beside its name, which says its role; left out, null, or empty, it has none. (up to 80 characters) |
 | `template` | `backend` \| `frontend` \| `mobile` \| `devops` \| `qa` \| `security` | A starter template to make it from, which fills in its name, face, and instructions: backend (Backend Engineer), frontend (Frontend Engineer), mobile (Mobile Engineer), devops (DevOps / Infrastructure Engineer), qa (QA / Test Engineer), security (Security Engineer). Each of those you pass overrides the template's. |
-| `face` | object | The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked. |
+| `face` | object | The face it wears: a color, and one Lucide icon, by its kebab-case name, or one emoji, drawn in place of its character; left out, the template's, or an emoji is picked. |
 | `instructions` | string | Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included. (up to 20000 characters) |
 | `model` | string | The model it runs on, by its catalog id, as list_models lists it; left out with effort, the member's default model and effort. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
-| `privateTo` | array of string | Makes it private: the account ids of the workspace members who can open it beside the member, as list_workspace_members answered them; empty for the member alone. Left out, everyone in the workspace can open it. (up to 100 items) |
+| `runsOn` | object | Where it runs: vercel is the cloud, and device one of the member's own machines, by its name or id, which must be online. list_machines lists them. Left out, the cloud. |
+| `sharedWith` | array of string | Limits its access: the account ids of the workspace members who can open it beside the member, as list_workspace_members answered them; empty for the member alone. Left out, everyone in the workspace can open it. (up to 100 items) |
 
 ### list_manager_members
 
-A Manager's owner and the people added to it by name, by account id. Only they can open a private Manager. Everyone in the workspace can open a public one.
+A Manager's owner and the people added to it by name, by account id. Only they can open a Manager with limited access. Everyone in the workspace can open any other.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -380,7 +385,7 @@ A Manager's owner and the people added to it by name, by account id. Only they c
 
 ### add_manager_member
 
-Adds someone in the workspace to a Manager you can open. They can open a private one's whole chat, its tasks, and their agents, including what was said before they joined, and they keep access to a public one if it's made private.
+Adds someone in the workspace to a Manager you can open. They can open the whole chat of one with limited access, its tasks, and their agents, including what was said before they joined. They keep access to one everyone can open if its access is limited later.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -389,16 +394,16 @@ Adds someone in the workspace to a Manager you can open. They can open a private
 
 ### remove_manager_member
 
-Removes someone added to a Manager you can open, or leaves it when you name yourself. On a private one, the turns of the agents they started under it stop. Only a private one's owner can remove the owner, by leaving. Another member then owns it, and it runs on their subscriptions and API keys. If nobody is left, it's archived and can't be opened again.
+Removes someone added to a Manager you can open, or leaves it when you name yourself. On one with limited access, the turns of the agents they started under it stop. Nobody can remove the owner. To leave, the owner first hands the Manager over in its Sharing settings.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 | `userId` | string, required | The account id to remove, as list_manager_members answered it; the member's own to leave. (1 to 200 characters) |
 
-### make_manager_private
+### limit_manager_access
 
-Makes a public Manager you can open private. Its Settings in the app make it public again. Only you, its owner, and the people added to it by name can open it and its tasks. A Manager whose owner left the workspace is refused.
+Limits who can open a Manager that everyone in the workspace can open. Its Settings in the app open it to everyone again. Only you, its owner, and the people added to it by name can open it and its tasks. A Manager whose owner left the workspace is refused.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -457,11 +462,12 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers, or
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 | `title` | string | The agent's title as its tab shows it: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; empty clears it, so the tab shows the model's name. (up to 80 characters) |
-| `model` | string | The model it runs on from its next step, by its catalog id as list_models answers it; given with the effort or not at all. (1 to 200 characters) |
+| `model` | string | The model it runs on from its next step, or from its next turn if it is another provider's, by its catalog id as list_models answers it; given with the effort or not at all. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
 | `contextWindow` | `standard` \| `long` | The context window it runs on, standard or long, as list_models' contextWindows lists the model's; required with a model that lists two, and refused with one whose list is empty. |
 | `pinned` | boolean | Whether the member keeps it pinned in their sidebar, the pin theirs alone. |
 | `disabledServers` | array of string | The MCP servers switched off for the agent, by connection name, the whole list, which replaces the one standing; empty switches every server back on. Its next turn reads it. (up to 32 items) |
+| `personalName` | string or null | A Manager's personal name, such as Ada, beside its title, which says its role; null or empty clears it. Refused for a coding agent. (up to 80 characters) |
 | `face` | object | A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent. |
 | `instructions` | string | A Manager's instructions, the whole text, which replaces what stands and which it follows from its next turn; read what stands first with read_agent (includeInstructions: true) before editing another Manager's instructions, and pass empty to clear them. Refused for a coding agent. (up to 20000 characters) |
 | `archived` | boolean | true to archive it, with reason; false to bring it back; named with no other change. |
@@ -478,7 +484,7 @@ Takes an agent back to the moment before one of its lines, deleting the workers 
 
 ### delete_agent
 
-Deletes an agent for good. Its branch and pull request stay on GitHub. A Manager's tasks stay, and everyone in the workspace can then open them, a private Manager's included. It stops nothing: an agent starting or running is refused, and `stop_agent` stops it first.
+Deletes an agent for good. Its branch and pull request stay on GitHub. A Manager's tasks stay, and everyone in the workspace can then open them, even those of one with limited access. It stops nothing: an agent starting or running is refused, and `stop_agent` stops it first.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -742,29 +748,6 @@ Marks files viewed or not viewed.
 | `paths` | array of string, required | The files, by their paths as read_pull_request's changes name them. (1 to 50 items) |
 | `viewed` | boolean, required | true to mark them viewed, false to unmark them. |
 
-### read_pull_request_chapters
-
-Reads a pull request's chapters.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
-| `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
-| `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
-
-### generate_pull_request_chapters
-
-Generates chapters on your own key of the provider you name, Anthropic or OpenAI, which you pay for.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
-| `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
-| `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
-| `provider` | `anthropic` \| `openai`, required | The provider whose API key the member saved to generate on, one of the chaptersProviders list_models answers. |
-
 ## Comments
 
 ### read_comments
@@ -883,21 +866,6 @@ Whether your GitHub is connected, and as whom.
 
 No inputs.
 
-### list_repository_pins
-
-The repositories you pinned.
-
-No inputs.
-
-### pin_repository
-
-Pins or unpins a repository.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `repository` | string, required | The repository, as owner/name. (up to 140 characters) |
-| `pinned` | boolean, required | true to pin it, false to unpin it. |
-
 ## Cloud environment
 
 ### read_sandbox_setup
@@ -967,7 +935,7 @@ The environment variables of a Manager you can open, by name. Never their values
 
 ### list_installed_skills
 
-The skills installed in the workspace that your agents load, as **Settings › Skills** lists them: the workspace's, then your personal ones.
+The skills installed in the workspace that your agents load, as **Settings › Skills** lists them: your own and the workspace's.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -1040,6 +1008,7 @@ Creates an automation on a schedule, or a GitHub, Sentry, or Slack event, or cha
 | `scope` | `personal` \| `workspace` | personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either. |
 | `archiveSuccessful` | boolean | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
 | `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the automation's creator's own devices (a Mac or a host) by its name, the member's for a new one, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
+| `fromMessage` | string | For a Manager: the id of the member's chat message or automation run this is done for, or "none" when acting on your own; required when your turn has several causes. |
 
 ### run_automation
 
@@ -1111,7 +1080,7 @@ Answers a link that connects an integration, for you to open in your browser. In
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `provider` | `executor` \| `github` \| `gmail` \| `google-calendar` \| `google-drive` \| `granola` \| `linear` \| `mercury` \| `neon` \| `notion` \| `posthog` \| `resend` \| `sentry` \| `slack` \| `stripe` \| `supabase` \| `vercel` \| `ycombinator`, required | The provider to sign in to. |
+| `provider` | `executor` \| `github` \| `gmail` \| `google-calendar` \| `google-drive` \| `granola` \| `linear` \| `luma` \| `mercury` \| `neon` \| `notion` \| `posthog` \| `resend` \| `sentry` \| `slack` \| `stripe` \| `supabase` \| `vercel` \| `ycombinator`, required | The provider to sign in to. |
 | `account` | object, required | Which account: &#123;connection&#125; to sign one in by its name, or &#123;add: true&#125; for a new one. |
 | `workspace` | string | The slug of the workspace whose integrations to act on; optional, the member's most recently active workspace where left out. Each workspace holds its own accounts. (1 to 48 characters) |
 
@@ -1210,3 +1179,4 @@ Sends product feedback to the people who make Vespin, signed with your name and 
 | Input | Type | Description |
 | --- | --- | --- |
 | `feedback` | string, required | What to tell the people who make Vespin, in plain words: what you were doing, which tool it was about, what got in the way, and what would have worked better. (1 to 8000 characters) |
+| `replyTo` | string | An address the member gave for replies, when their account's email cannot receive them, such as a self-hosted `.local` one. Never guess it. (up to 254 characters) |

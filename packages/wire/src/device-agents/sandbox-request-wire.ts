@@ -2,7 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { arrayReadingKnown, literalsReadingUnknown } from "../lenient-read.js";
 import { DEVICE_ARCH } from "../sandbox-provider.js";
 import { wireUuidSchema } from "../wire-uuid.js";
-import { deviceAgentObjectSchema } from "./device-agent-wire.js";
+import { deviceAgentObjectSchema, imageDigestSchema } from "./device-agent-wire.js";
 
 export const SANDBOX_REQUEST_BOUNDS = {
   NAME_CHARS: 200,
@@ -24,7 +24,7 @@ export const SANDBOX_FILE_ENCODING = {
   ZSTD: "zstd",
 } as const;
 
-export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
+export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/stageinc/agent-image";
 
 export const SANDBOX_SEED = {
   EMPTY_BASE: "vespin-seed-empty-v1.qcow2",
@@ -134,10 +134,6 @@ const seedBaseSchema = EffectSchema.String.check(
 const seedSchema = EffectSchema.Struct({ base: seedBaseSchema, mountPath: vmPath });
 
 const userNameSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[a-z_][a-z0-9_-]*$/u));
-
-const imageDigestSchema = EffectSchema.String.check(
-  EffectSchema.isPattern(/^sha256:[0-9a-f]{64}$/u),
-);
 
 const positiveInt = EffectSchema.Int.check(EffectSchema.isGreaterThan(0));
 

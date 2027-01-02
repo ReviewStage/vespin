@@ -13,10 +13,15 @@ import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { SettledTurnListener } from "@repo/database/models/writer";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  openAccount,
+  openWorkspace,
+  setAgentBoot,
+} from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
@@ -32,7 +37,6 @@ import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
   type DueCheckAnswer,
-  dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import {
@@ -190,14 +194,11 @@ const wokenAgainst = (refused: PlanRefused, until: number, booting = false) =>
     const agent = yield* openRunningAgent;
 
     if (booting) {
-      yield* Database.use((db) =>
-        db.insert(agentBootTable).values({
-          agentId: agent.id,
-          phase: BOOT_PHASE.HANDING_OFF,
-          phaseAt: new Date(T0),
-          deadlineAt: new Date(T0 + Duration.toMillis(Duration.hours(1))),
-        }),
-      );
+      yield* setAgentBoot(agent.id, {
+        phase: BOOT_PHASE.HANDING_OFF,
+        phaseAt: new Date(T0),
+        deadlineAt: new Date(T0 + Duration.toMillis(Duration.hours(1))),
+      });
     }
 
     const harness = harnessRefusing(refused, until);
@@ -262,7 +263,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
   "an agent's wakeup refused by its plan",
   (it) => {
     it.effect(
-      "moves to the limit's reset and reaches the agent then, tried only twice, another account's wakeup left alone",
+      "moves to the limit's reset and reaches the agent then, tried only twice though its old message comes again, another account's wakeup left alone",
       () =>
         Effect.gen(function* () {
           const resetsAt = T0 + Duration.toMillis(Duration.hours(3));
@@ -279,7 +280,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
               resetsAt,
             );
 
-          expect(first).toEqual(dueCheckMoved(resetsAt));
+          expect(first).toEqual(DUE_CHECK_SETTLED);
           expect(yield* agentTurns).toEqual([]);
 
           const dueAtReset = yield* overdueAgentWakeups(
@@ -289,9 +290,15 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           );
 
           expect(dueAtReset).toEqual([
-            { id: wakeupId, dueAt: new Date(resetsAt) },
+            { id: expect.not.stringMatching(wakeupId), dueAt: new Date(resetsAt) },
             { id: othersId, dueAt: new Date(othersDueAt) },
           ]);
+
+          const again = yield* DUE_CHECK_HANDLERS[DUE_CHECK_KIND.AGENT_WAKEUP]
+            .handle(wakeupId, T0)
+            .pipe(Effect.provide(reached));
+
+          expect(again).toEqual(DUE_CHECK_SETTLED);
 
           yield* minutesPass(30);
           expect(yield* reconciled.pipe(Effect.provide(reached))).toBe(0);
@@ -300,7 +307,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           yield* TestClock.setTime(resetsAt);
           expect(yield* Queue.take(handled)).toEqual(DUE_CHECK_ACTED);
           expect(harness.tries()).toBe(2);
-          expect(yield* standingAgentWakeup(wakeupId)).toEqual(Option.none());
+          expect(yield* standingAgentWakeup(dueAtReset[0]?.id ?? "")).toEqual(Option.none());
           expect(Option.isSome(yield* standingAgentWakeup(othersId))).toBe(true);
           expect(apns.sent).toEqual([]);
         }),

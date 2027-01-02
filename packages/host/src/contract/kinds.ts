@@ -21,8 +21,6 @@ export const ACCOUNT_ASK_ACT_KIND = {
   CHATGPT_DEVICE_START: "chatGpt.device.start",
   CHATGPT_DEVICE_WAIT: "chatGpt.device.wait",
   CHATGPT_DEVICE_CANCEL: "chatGpt.device.cancel",
-  CLAUDE_LOGIN_START: "claude.login.start",
-  CLAUDE_LOGIN_FINISH: "claude.login.finish",
   GEMINI_PLAN_START: "gemini.plan.start",
   GEMINI_PLAN_WAIT: "gemini.plan.wait",
   GEMINI_PLAN_CODE: "gemini.plan.code",
@@ -90,7 +88,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_MODELS_RETRY: "agents.modelsRetry",
   AGENTS_DEFAULT_WRITE: "agents.defaultWrite",
   AGENTS_SET_DEFAULT_MACHINE: "agents.setDefaultMachine",
-  AGENTS_CHAPTERS_PROVIDER_WRITE: "agents.chaptersProviderWrite",
   AGENTS_PREFERENCES_RETRY: "agents.preferencesRetry",
   HOSTS_FOLLOW: "hosts.follow",
   HOSTS_RETRY: "hosts.retry",
@@ -119,17 +116,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_TRANSCRIPT_RETRY: "agents.transcriptRetry",
   AGENTS_PART: "agents.part",
   AGENTS_TRANSCRIPT_OLDER: "agents.transcriptOlder",
-  AGENTS_MANAGER_CHAT_FOLLOW: "agents.managerChatFollow",
-  AGENTS_MANAGER_CHAT_RETRY: "agents.managerChatRetry",
-  AGENTS_MANAGER_CHAT_THREAD_FOLLOW: "agents.managerChatThreadFollow",
-  AGENTS_MANAGER_CHAT_THREAD_RETRY: "agents.managerChatThreadRetry",
-  AGENTS_MANAGER_CHAT_PINS_FOLLOW: "agents.managerChatPinsFollow",
-  AGENTS_MANAGER_CHAT_PINS_RETRY: "agents.managerChatPinsRetry",
-  AGENTS_MANAGER_THREADS_FOLLOW: "agents.managerThreadsFollow",
-  AGENTS_MANAGER_THREADS_RETRY: "agents.managerThreadsRetry",
-  AGENTS_MANAGER_THREADS_OLDER: "agents.managerThreadsOlder",
-  AGENTS_MANAGER_CHAT_OLDER: "agents.managerChatOlder",
-  AGENTS_MANAGER_CHAT_THREAD_OLDER: "agents.managerChatThreadOlder",
   AGENTS_MESSAGE: "agents.message",
   AGENTS_CHAT_SEND: "agents.chat.send",
   AGENTS_ATTACHMENT_UPLOAD: "agents.attachmentUpload",
@@ -185,7 +171,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_PIN: "agents.pin",
   AGENTS_MARK_READ: "agents.markRead",
   AGENTS_REMIND_THREAD: "agents.remindThread",
-  AGENTS_DONE_THREAD: "agents.doneThread",
   AGENTS_DELETE: "agents.delete",
   AGENTS_SHOWN: "agents.shown",
   AGENTS_SEEN: "agents.seen",
@@ -230,12 +215,6 @@ export const AGENT_INBOX_ACT_KIND = {
   AGENTS_PICTURE: "agents.picture",
 } as const;
 
-export const CHAPTERS_ACT_KIND = {
-  CHAPTERS_REPOSITORY_FOLLOW: "chapters.repositoryFollow",
-  CHAPTERS_REPOSITORY_RETRY: "chapters.repositoryRetry",
-  CHAPTERS_REPOSITORY_GENERATE: "chapters.repositoryGenerate",
-} as const;
-
 export const CLI_ACT_KIND = {
   CLI_INSTALL: "cli.install",
 } as const;
@@ -275,7 +254,6 @@ export const INTEGRATION_ACT_KIND = {
 
 export const SETTINGS_ACT_KIND = {
   SETTING_UPDATE: "setting.update",
-  EXPERIMENT_SET: "experiment.set",
   SETTINGS_WORKSPACE_SHOW: "settings.workspaceShow",
 } as const;
 
@@ -283,7 +261,6 @@ export const TASKS_ACT_KIND = {
   TASKS_REFRESH: "tasks.refresh",
   TASKS_SELECT: "tasks.select",
   TASKS_CLOSE: "tasks.close",
-  TASKS_OFFLINE_REFUSED_CLEAR: "tasks.offlineRefusedClear",
   TASKS_DESCRIPTION_DRAFT_SETTLE: "tasks.descriptionDraftSettle",
   TASKS_DESCRIPTION_DRAFT_KEEP: "tasks.descriptionDraftKeep",
   TASKS_START: "tasks.start",
@@ -291,7 +268,6 @@ export const TASKS_ACT_KIND = {
   TASKS_RENAME: "tasks.rename",
   TASKS_PIN: "tasks.pin",
   TASKS_MARK_READ: "tasks.markRead",
-  TASKS_PIN_REPOSITORY: "tasks.pinRepository",
   TASKS_WRITE_SECTION: "tasks.writeSection",
   TASKS_PERSON_PAGE_FOLLOW: "tasks.personPageFollow",
   TASKS_PERSON_PAGE_RETRY: "tasks.personPageRetry",
@@ -314,7 +290,6 @@ export const TASKS_ACT_KIND = {
   GITHUB_CONNECT: "github.connect",
   ADMIN_OPEN: "admin.open",
   ADMIN_READ: "admin.read",
-  ADMIN_FAVORITE: "admin.favorite",
   GITHUB_DISCONNECT: "github.disconnect",
   TASKS_SET_STANDING: "tasks.setStanding",
   TASKS_FILE_FOLLOW: "tasks.fileFollow",
@@ -404,6 +379,10 @@ const PORT_FORWARD_ACT_KIND = {
   PORT_SHARE_SET: "portForward.share",
 } as const;
 
+export const VIEW_ACT_KIND = {
+  VIEW_WARM: "view.warm",
+} as const;
+
 export const POOL_ACT_KIND = {
   POOL_ROWS_FOLLOW: "pool.rowsFollow",
   POOL_ROWS_OLDER: "pool.rowsOlder",
@@ -446,7 +425,6 @@ export const UPDATE_ACT_KIND = {
 export const WORKSPACE_ACT_KIND = {
   WORKSPACE_CREATE: "workspace.create",
   WORKSPACE_RENAME: "workspace.rename",
-  WORKSPACE_EXPERIMENT_SET: "workspace.experimentSet",
   WORKSPACE_PULL_REQUEST_FOOTER_SET: "workspace.pullRequestFooterSet",
   WORKSPACE_INVITE: "workspace.invite",
   WORKSPACE_INVITE_BATCH: "workspace.inviteBatch",
@@ -482,7 +460,6 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_TOKEN_REPOSITORIES_RETRY: "workspace.tokenRepositoriesRetry",
   WORKSPACE_TOKEN_REPOSITORIES_SET: "workspace.tokenRepositoriesSet",
   WORKSPACE_APP_REPOSITORIES_SET: "workspace.appRepositoriesSet",
-  WORKSPACE_ENVIRONMENT_LIST: "workspace.environmentList",
   WORKSPACE_ENVIRONMENT_PUT: "workspace.environmentPut",
   WORKSPACE_ENVIRONMENT_DELETE: "workspace.environmentDelete",
   WORKSPACE_ENVIRONMENT_SAVE: "workspace.environmentSave",
@@ -504,10 +481,6 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_BILLING_ACTIVITY: "workspace.billingActivity",
   WORKSPACE_BILLING_SETUP: "workspace.billingSetup",
   WORKSPACE_BILLING_PORTAL: "workspace.billingPortal",
-  WORKSPACE_BILLING_FOLLOW: "workspace.billingFollow",
-  WORKSPACE_BILLING_RETRY: "workspace.billingRetry",
-  WORKSPACE_BILLING_USAGE_FOLLOW: "workspace.billingUsageFollow",
-  WORKSPACE_BILLING_USAGE_RETRY: "workspace.billingUsageRetry",
   WORKSPACE_MACHINES_READ: "workspace.machinesRead",
 } as const;
 
@@ -547,7 +520,6 @@ export const PORT_ACT_KIND = {
   ...AGENT_INBOX_ACT_KIND,
   ...AUTOMATION_ACT_KIND,
   ...BROWSER_LIVE_ACT_KIND,
-  ...CHAPTERS_ACT_KIND,
   ...CLI_ACT_KIND,
   ...INSTALLED_SKILL_ACT_KIND,
   ...INTEGRATION_ACT_KIND,
@@ -558,6 +530,7 @@ export const PORT_ACT_KIND = {
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...POOL_ACT_KIND,
+  ...VIEW_ACT_KIND,
   ...PORT_FORWARD_ACT_KIND,
   ...PULL_REQUEST_ACT_KIND,
   ...SETTINGS_ACT_KIND,
@@ -599,8 +572,6 @@ export const PORT_ACT_USE = {
   CHATGPT_DEVICE_START: ACT_USE.WRITE,
   CHATGPT_DEVICE_WAIT: ACT_USE.WRITE,
   CHATGPT_DEVICE_CANCEL: ACT_USE.WRITE,
-  CLAUDE_LOGIN_START: ACT_USE.WRITE,
-  CLAUDE_LOGIN_FINISH: ACT_USE.WRITE,
   GEMINI_PLAN_START: ACT_USE.WRITE,
   GEMINI_PLAN_WAIT: ACT_USE.WRITE,
   GEMINI_PLAN_CODE: ACT_USE.WRITE,
@@ -645,7 +616,6 @@ export const PORT_ACT_USE = {
   AGENTS_MODELS_RETRY: ACT_USE.READ,
   AGENTS_DEFAULT_WRITE: ACT_USE.WRITE,
   AGENTS_SET_DEFAULT_MACHINE: ACT_USE.WRITE,
-  AGENTS_CHAPTERS_PROVIDER_WRITE: ACT_USE.WRITE,
   AGENTS_PREFERENCES_RETRY: ACT_USE.READ,
   HOSTS_FOLLOW: ACT_USE.READ,
   HOSTS_RETRY: ACT_USE.READ,
@@ -682,17 +652,6 @@ export const PORT_ACT_USE = {
   AGENTS_TRANSCRIPT_RETRY: ACT_USE.READ,
   AGENTS_PART: ACT_USE.FETCH,
   AGENTS_TRANSCRIPT_OLDER: ACT_USE.WRITE,
-  AGENTS_MANAGER_CHAT_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_THREAD_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_THREAD_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_PINS_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_PINS_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_CHAT_OLDER: ACT_USE.WRITE,
-  AGENTS_MANAGER_CHAT_THREAD_OLDER: ACT_USE.WRITE,
-  AGENTS_MANAGER_THREADS_FOLLOW: ACT_USE.READ,
-  AGENTS_MANAGER_THREADS_RETRY: ACT_USE.READ,
-  AGENTS_MANAGER_THREADS_OLDER: ACT_USE.WRITE,
   AGENTS_MESSAGE: ACT_USE.WRITE,
   AGENTS_CHAT_SEND: ACT_USE.WRITE,
   AGENTS_ATTACHMENT_UPLOAD: ACT_USE.FETCH,
@@ -748,7 +707,6 @@ export const PORT_ACT_USE = {
   AGENTS_PIN: ACT_USE.WRITE,
   AGENTS_MARK_READ: ACT_USE.WRITE,
   AGENTS_REMIND_THREAD: ACT_USE.WRITE,
-  AGENTS_DONE_THREAD: ACT_USE.WRITE,
   AGENTS_DELETE: ACT_USE.WRITE,
   AGENTS_SHOWN: ACT_USE.WRITE,
   AGENTS_SEEN: ACT_USE.WRITE,
@@ -804,11 +762,9 @@ export const PORT_ACT_USE = {
   BROWSER_LIVE_ATTACH: ACT_USE.WRITE,
   BROWSER_LIVE_DETACH: ACT_USE.WRITE,
 
-  CHAPTERS_REPOSITORY_FOLLOW: ACT_USE.READ,
-  CHAPTERS_REPOSITORY_RETRY: ACT_USE.READ,
-  CHAPTERS_REPOSITORY_GENERATE: ACT_USE.WRITE,
-
   CLI_INSTALL: ACT_USE.WRITE,
+
+  VIEW_WARM: ACT_USE.FETCH,
 
   POOL_ROWS_FOLLOW: ACT_USE.READ,
   POOL_ROWS_OLDER: ACT_USE.WRITE,
@@ -884,13 +840,11 @@ export const PORT_ACT_USE = {
   PULL_REQUESTS_ACTION: ACT_USE.WRITE,
 
   SETTING_UPDATE: ACT_USE.WRITE,
-  EXPERIMENT_SET: ACT_USE.WRITE,
   SETTINGS_WORKSPACE_SHOW: ACT_USE.WRITE,
 
   TASKS_REFRESH: ACT_USE.WRITE,
   TASKS_SELECT: ACT_USE.WRITE,
   TASKS_CLOSE: ACT_USE.WRITE,
-  TASKS_OFFLINE_REFUSED_CLEAR: ACT_USE.WRITE,
   TASKS_DESCRIPTION_DRAFT_SETTLE: ACT_USE.WRITE,
   TASKS_DESCRIPTION_DRAFT_KEEP: ACT_USE.WRITE,
   TASKS_START: ACT_USE.WRITE,
@@ -898,7 +852,6 @@ export const PORT_ACT_USE = {
   TASKS_RENAME: ACT_USE.WRITE,
   TASKS_PIN: ACT_USE.WRITE,
   TASKS_MARK_READ: ACT_USE.WRITE,
-  TASKS_PIN_REPOSITORY: ACT_USE.WRITE,
   TASKS_WRITE_SECTION: ACT_USE.WRITE,
   TASKS_PERSON_PAGE_FOLLOW: ACT_USE.READ,
   TASKS_PERSON_PAGE_RETRY: ACT_USE.READ,
@@ -921,7 +874,6 @@ export const PORT_ACT_USE = {
   GITHUB_CONNECT: ACT_USE.WRITE,
   ADMIN_OPEN: ACT_USE.WRITE,
   ADMIN_READ: ACT_USE.FETCH,
-  ADMIN_FAVORITE: ACT_USE.WRITE,
   GITHUB_DISCONNECT: ACT_USE.WRITE,
   TASKS_SET_STANDING: ACT_USE.WRITE,
   TASKS_FILE_FOLLOW: ACT_USE.READ,
@@ -1003,7 +955,6 @@ export const PORT_ACT_USE = {
 
   WORKSPACE_CREATE: ACT_USE.WRITE,
   WORKSPACE_RENAME: ACT_USE.WRITE,
-  WORKSPACE_EXPERIMENT_SET: ACT_USE.WRITE,
   WORKSPACE_PULL_REQUEST_FOOTER_SET: ACT_USE.WRITE,
   WORKSPACE_INVITE: ACT_USE.WRITE,
   WORKSPACE_INVITE_BATCH: ACT_USE.WRITE,
@@ -1038,7 +989,6 @@ export const PORT_ACT_USE = {
   WORKSPACE_TOKEN_REPOSITORIES_RETRY: ACT_USE.READ,
   WORKSPACE_TOKEN_REPOSITORIES_SET: ACT_USE.WRITE,
   WORKSPACE_APP_REPOSITORIES_SET: ACT_USE.WRITE,
-  WORKSPACE_ENVIRONMENT_LIST: ACT_USE.FETCH,
   WORKSPACE_ENVIRONMENT_PUT: ACT_USE.WRITE,
   WORKSPACE_ENVIRONMENT_DELETE: ACT_USE.WRITE,
   WORKSPACE_ENVIRONMENT_SAVE: ACT_USE.WRITE,
@@ -1061,10 +1011,6 @@ export const PORT_ACT_USE = {
   WORKSPACE_BILLING_ACTIVITY: ACT_USE.FETCH,
   WORKSPACE_BILLING_SETUP: ACT_USE.WRITE,
   WORKSPACE_BILLING_PORTAL: ACT_USE.WRITE,
-  WORKSPACE_BILLING_FOLLOW: ACT_USE.READ,
-  WORKSPACE_BILLING_RETRY: ACT_USE.READ,
-  WORKSPACE_BILLING_USAGE_FOLLOW: ACT_USE.READ,
-  WORKSPACE_BILLING_USAGE_RETRY: ACT_USE.READ,
   WORKSPACE_MACHINES_READ: ACT_USE.FETCH,
 } as const satisfies Record<keyof typeof PORT_ACT_KIND, ActUse>;
 
@@ -1095,31 +1041,3 @@ export const PLATFORM_PORT_ACT_KIND = {
 
 export type PlatformPortActKind =
   (typeof PLATFORM_PORT_ACT_KIND)[keyof typeof PLATFORM_PORT_ACT_KIND];
-
-export const ACT_PORT = {
-  REQUEST: "app:act-port",
-  CHANNEL: "app:act-port",
-} as const;
-
-export interface ActPortMessage<Port, Source> {
-  readonly data: unknown;
-  readonly source: Source | null;
-  readonly ports: readonly Port[];
-}
-
-export function actPortForwarder<Port, Source>(
-  self: Source,
-  forward: (port: Port) => void,
-  request: string = ACT_PORT.REQUEST,
-): (message: ActPortMessage<Port, Source>) => void {
-  let forwarded = false;
-
-  return (message) => {
-    if (forwarded || message.source !== self || message.data !== request) return;
-    const [port] = message.ports;
-
-    if (port === undefined) return;
-    forwarded = true;
-    forward(port);
-  };
-}

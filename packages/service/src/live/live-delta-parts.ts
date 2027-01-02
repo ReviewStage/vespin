@@ -11,23 +11,31 @@ import { managerEveryoneSync } from "@repo/database/sync/tables";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import {
   LIVE_FIRST_PAGE,
-  LIVE_POLL_URL,
   LIVE_READ_HOLD,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { Clock, Effect, Record as EffectRecord, Option, Predicate } from "effect";
+import { Effect, Record as EffectRecord, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
-import { heldOrStanding } from "../http/held-read.js";
+import { heldOrStanding, inLookLane, unheldLook } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
-import { countLook, LOOK_KIND, SyncTail, tailCovers, tailRowsFrom } from "../sync/tail.js";
+import {
+  countLook,
+  LOOK_KIND,
+  SyncTail,
+  type TailView,
+  tailCovers,
+  tailMayHold,
+  tailRowsFrom,
+} from "../sync/tail.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
+  emptyParts,
   LIVE_POLL_HOLD,
   PARTS_READ,
   type PartsRead,
@@ -56,6 +64,7 @@ const syncIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 interface DeltaStanding {
   readonly settled: number;
   readonly heldBack: boolean;
+  readonly unsettled: boolean;
   readonly window: Effect.Success<ReturnType<typeof readSyncWindow>>;
   readonly whole: boolean;
   readonly because: WholeReason | undefined;
@@ -67,7 +76,6 @@ function wholeBecause(standing: {
   readonly floor: number | undefined;
   readonly rows: number;
   readonly admissionMoved: boolean;
-  readonly moved: boolean;
   readonly withheldHealedAt: number | undefined;
 }): WholeReason | undefined {
   if (standing.from === undefined) return WHOLE_REASON.NO_SYNC;
@@ -79,8 +87,6 @@ function wholeBecause(standing: {
   if (standing.rows > SYNC_LOG.MOST) return WHOLE_REASON.TOO_FAR_BEHIND;
 
   if (standing.admissionMoved) return WHOLE_REASON.ADMISSION_MOVED;
-
-  if (standing.moved) return WHOLE_REASON.MOVED;
 
   const healedAt = standing.withheldHealedAt;
 
@@ -100,26 +106,6 @@ function syncedParts<Part extends string>(
     const ofPart = gone.get(part) ?? [];
 
     return { ...delta, sync, ...(ofPart.length !== 0 && { gone: ofPart }) };
-  });
-}
-
-function unmovedParts<Part extends string>(parts: readonly Part[]): Effect.Effect<ReadParts<Part>> {
-  return Effect.map(Clock.currentTimeMillis, (now) => {
-    const none: SealedLiveQueryWire = {
-      capability: LIVE_POLL_URL,
-      queryFingerprint: LIVE_POLL_URL,
-      expiresAt: now,
-      rows: [],
-    };
-
-    // SAFETY: every part named is answered, and no other.
-    return {
-      url: LIVE_POLL_URL,
-      queries: Object.fromEntries(parts.map((part) => [part, none])) as Record<
-        Part,
-        SealedLiveQueryWire
-      >,
-    };
   });
 }
 
@@ -208,32 +194,72 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   params: LiveReadParams<Read>,
   sync: string,
   paged: boolean,
+  unheld: boolean,
   client: string,
 ) {
   const delta = query.delta;
 
   if (delta === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const past = yield* syncIdOf(sync);
-  const topics = yield* topicsOf(query, params);
-  const reached = delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params));
+  const topics = yield* topicsOf(query, params, unheld);
+
+  const reached =
+    delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params), unheld);
+
   const accounts = new Set(reached.flatMap(([kind, id]) => (kind === TOPIC.ACCOUNT ? [id] : [])));
   const whole = new Set(delta.whole.map((table) => table.name));
   const withheldHealedAt = delta.withheld === undefined ? undefined : yield* WithheldHealedAt;
   let from = past;
   const passed = new Set<string>();
+  const { fresh: freshTail } = yield* SyncTail;
+  const waking = { tables: query.reads.map((table) => table.name), anyTopic: [], topics };
+
+  const reach = {
+    tables: waking.tables,
+    anyTopic: delta.anyTopic.map((table) => table.name),
+    topics: reached,
+  };
+
+  const tailMoves = (view: TailView, unsettled: boolean, ownWake: boolean) => {
+    if (from === undefined || !tailCovers(view, from)) return true;
+
+    if (!unsettled && tailMayHold(view, waking)) return true;
+    const { rows } = syncWindowOf(tailRowsFrom(view, from), ownWake ? reach : waking);
+
+    const because = wholeBecause({
+      from,
+      settled: view.settled,
+      floor: view.floor,
+      rows: rows.length,
+      admissionMoved: false,
+      withheldHealedAt,
+    });
+
+    return rows.length > 0 || because !== undefined;
+  };
+
+  const mayMove = Effect.fnUntraced(function* (
+    { standing: { unsettled } }: DeltaLook<PartOf<Read>>,
+    ownWake: boolean,
+  ) {
+    const view = yield* freshTail;
+
+    if (Option.isNone(view)) return ownWake;
+
+    if (unheld && view.value.behind === 0) return true;
+
+    if (tailMoves(view.value, unsettled, ownWake)) return true;
+    yield* countLook(query.name, LOOK_KIND.SKIPPED);
+
+    return false;
+  });
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
-      const reach = {
-        tables: query.reads.map((table) => table.name),
-        anyTopic: delta.anyTopic.map((table) => table.name),
-        topics: reached,
-      };
-
-      const fresh = yield* (yield* SyncTail).fresh;
+      const fresh = yield* freshTail;
       const tailed = Option.filter(fresh, (view) => from === undefined || tailCovers(view, from));
 
-      const { settled, behind, window } = Option.isSome(tailed)
+      const { settled, behind, window, unsettled } = Option.isSome(tailed)
         ? {
             settled: tailed.value.settled,
             behind: tailed.value.behind,
@@ -241,6 +267,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
               floor: tailed.value.floor,
               ...syncWindowOf(tailRowsFrom(tailed.value, from ?? tailed.value.settled), reach),
             },
+            unsettled: tailMayHold(tailed.value, waking),
           }
         : yield* hostedStoreOrUnavailable(
             Effect.gen(function* () {
@@ -252,7 +279,15 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
                 ...reach,
               });
 
-              return { settled: standing.settled, behind: standing.behind, window };
+              const unsettled = Option.isSome(fresh)
+                ? tailMayHold(fresh.value, waking)
+                : (yield* readSyncWindow({
+                    past: standing.settled,
+                    settled: Number.MAX_SAFE_INTEGER,
+                    ...waking,
+                  })).rows.length > 0;
+
+              return { settled: standing.settled, behind: standing.behind, window, unsettled };
             }),
           );
 
@@ -273,11 +308,17 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         floor: window.floor,
         rows: window.rows.length,
         admissionMoved,
-        moved: delta.wholeOnMove && window.rows.some((row) => row.reached),
         withheldHealedAt,
       });
 
-      return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
+      return {
+        settled,
+        heldBack: behind > 0,
+        unsettled,
+        window,
+        whole: because !== undefined,
+        because,
+      };
     },
   );
 
@@ -288,7 +329,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
       if (standing.whole) return { standing, narrowed: Option.none() };
 
       const narrowed =
-        standing.window.rows.length === 0 || delta.wholeOnMove
+        standing.window.rows.length === 0
           ? Option.none()
           : Option.some(yield* narrowedParts<Read>(delta, params, standing.window.rows));
 
@@ -305,67 +346,83 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const moved = ({ standing, narrowed }: DeltaLook<PartOf<Read>>) =>
     standing.whole || Option.exists(narrowed, carriesAny);
 
-  const { standing, narrowed } =
-    past === undefined
-      ? yield* look
-      : (yield* heldOrStanding(
-          look,
-          moved,
-          topics,
-          query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
-          LIVE_READ_HOLD,
-        )).read;
+  const poll = query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK;
+
+  const standingLook = unheld
+    ? unheldLook(look, topics, poll, {
+        holds: (at) => at.standing.heldBack && !moved(at),
+        mayMove,
+      })
+    : look;
+
+  const held =
+    past === undefined || unheld
+      ? { read: yield* standingLook, heardAt: Option.none<bigint>() }
+      : yield* heldOrStanding(look, moved, topics, poll, LIVE_READ_HOLD, undefined, {
+          holds: ({ standing: { unsettled } }) => unsettled,
+          mayMove,
+        });
+
+  const { standing, narrowed } = held.read;
 
   if (standing.because !== undefined) {
     yield* Effect.annotateCurrentSpan({
       [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: standing.because,
       [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-      [LIVE_ANSWER_ATTRIBUTE.HELD]: past !== undefined,
+      [LIVE_ANSWER_ATTRIBUTE.HELD]: past !== undefined && !unheld,
     });
   }
 
   const next = String(standing.settled);
   const heldBack = standing.heldBack ? ({ heldBack: true } as const) : undefined;
 
-  if (standing.whole && paged && delta.page !== undefined) {
-    return yield* pagedParts(
-      delta.page,
-      params,
-      standing.settled,
-      undefined,
-      partsReadOf(past === undefined),
-    );
-  }
+  const answering = Effect.gen(function* () {
+    if (standing.whole && paged && delta.page !== undefined) {
+      return yield* pagedParts(
+        delta.page,
+        params,
+        standing.settled,
+        undefined,
+        partsReadOf(past === undefined),
+      );
+    }
 
-  if (standing.whole) {
-    const statements = query.statements(params);
+    if (standing.whole) {
+      const statements = query.statements(params);
 
-    if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+      if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-    const read = yield* readParts(
-      statements.value,
-      (sealer) => sealer.rows,
-      partsReadOf(past === undefined),
-    );
+      const read = yield* readParts(
+        statements.value,
+        (sealer) => sealer.rows,
+        partsReadOf(past === undefined),
+      );
 
-    return { ...read, queries: syncedParts(read.queries, { next, ...heldBack }, new Map()) };
-  }
+      return { ...read, queries: syncedParts(read.queries, { next, ...heldBack }, new Map()) };
+    }
 
-  const { read, gone } = Option.isSome(narrowed)
-    ? narrowed.value
-    : delta.wholeOnMove
-      ? {
-          read: yield* unmovedParts<PartOf<Read>>(EffectRecord.keys(query.declaration.parts)),
+    const { read, gone } = Option.isSome(narrowed)
+      ? narrowed.value
+      : {
+          read: yield* emptyParts(query.declaration),
           gone: new Map<PartOf<Read>, readonly string[]>(),
-        }
-      : yield* narrowedParts<Read>(delta, params, standing.window.rows);
+        };
 
-  const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
+    const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
 
-  return {
-    ...read,
-    queries: wokenBy(queries, [...new Set([...passed, ...standing.window.txids])]),
-  };
+    return {
+      ...read,
+      queries: wokenBy(queries, [...new Set([...passed, ...standing.window.txids])]),
+    };
+  });
+
+  const answer = yield* unheld && standing.whole ? inLookLane(answering) : answering;
+
+  if (query.woken !== undefined && Option.isSome(held.heardAt)) {
+    yield* query.woken(held.heardAt.value);
+  }
+
+  return answer;
 });
 
 function atSnapshot(at: number): string {
@@ -406,7 +463,11 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
   function* <Read extends AnyLiveRead>(
     query: BoundLiveRead<Read>,
     params: LiveReadParams<Read>,
-    asked: { readonly sync: string | undefined; readonly page: string | undefined },
+    asked: {
+      readonly sync: string | undefined;
+      readonly page: string | undefined;
+      readonly unheld: boolean;
+    },
     client: string,
   ) {
     const page = query.delta?.page;
@@ -414,13 +475,15 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (asked.page === undefined || asked.page === LIVE_FIRST_PAGE) {
       const paged = asked.page === LIVE_FIRST_PAGE;
 
-      return yield* deltaParts(query, params, asked.sync ?? "", paged, client);
+      return yield* deltaParts(query, params, asked.sync ?? "", paged, asked.unheld, client);
     }
 
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const token = yield* pageTokenOf(asked.page);
 
-    return yield* pagedParts(page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
+    const next = pagedParts(page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
+
+    return yield* asked.unheld ? inLookLane(next) : next;
   },
   (effect, query) => Effect.withSpan(effect, `web/live/${query.name}`),
 );

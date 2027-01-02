@@ -1,5 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import type { SentListAnswerView } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import {
@@ -8,6 +10,7 @@ import {
   inboxOpening,
   type ListedComposerDraft,
   sentDestination,
+  type UnsentWorkspaceRows,
   unsentAgentId,
   unsentCanRetry,
   workspaceDrafts,
@@ -17,15 +20,11 @@ import { undeliveredRetryRevision } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
+import { keptFirst } from "@repo/features/kept-first";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import {
-  UNSENT_SEND_KIND,
-  type UnsentSend,
-  type UnsentSendsSummary,
-} from "@repo/features/unsent-sends";
+import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppInboxRead, AppStateSnapshot } from "@repo/host/app-state";
@@ -34,31 +33,36 @@ import {
   inboxItemsIn,
   openThreadAskIn,
   selectAccount,
-  selectManagerChat,
+  selectHeldChat,
 } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
+import {
+  experimental_streamedQuery as streamedQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { sendChatAgain } from "../agents/chat-sends.js";
 import {
-  discardAgentDraft,
+  discardDraft,
+  foldThreadAsks,
   heardDrafts,
   localAgentDrafts,
   useLocalAgentDrafts,
   useLocalDraftAgents,
   useLocalPicksHeld,
 } from "../agents/composer-drafts.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxRowsSource } from "../host/inbox-rows-context.js";
+import { appState, useAppState } from "../host/use-app-state.js";
 import {
   discardInboxDraft,
-  heardLocalInboxDrafts,
   localInboxDraftsNow,
-  placeThreadAsks,
   useLocalInboxDraftAgents,
   useLocalInboxDraftIds,
   useLocalInboxDrafts,
@@ -73,9 +77,10 @@ import {
 import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
-import { heldPictureOf } from "../use-attached-pictures.js";
+import { useAgentRowsOf, useHeldAgentOf, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
+
+const UNANSWERED: SentListAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const NO_SENT: readonly SentRow[] = [];
 
@@ -95,50 +100,40 @@ function inboxItemAgentId(
   return unsentAgentId(send, itemAgent);
 }
 
-export interface WorkspaceUnsentSends {
-  readonly all: readonly UnsentSend[];
-  readonly failedCount: number;
-  readonly totalCount: number;
-}
-
 export function useWorkspaceUnsentSends(
   workspaceId: string | undefined,
   inboxItems: AppInboxItems | undefined,
-  unsent: UnsentSendsSummary,
-): WorkspaceUnsentSends {
+  unsent: readonly UnsentSend[],
+): readonly UnsentSend[] {
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();
 
-    for (const send of unsent.all) {
+    for (const send of unsent) {
       const agentId = inboxItemAgentId(send, inboxItems);
 
       if (agentId !== undefined) ids.add(agentId);
     }
 
     return [...ids];
-  }, [unsent.all, inboxItems]);
+  }, [unsent, inboxItems]);
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
+  const tasks = useTaskRowsOf(
+    unsent.flatMap((send) =>
+      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.taskId !== null ? [send.taskId] : [],
+    ),
+  );
+
   return useMemo(() => {
-    const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
-
-    const workspaceOf = (send: UnsentSend): string | undefined => {
-      const agentId = inboxItemAgentId(send, inboxItems);
-
-      return agentId === undefined ? undefined : agentWorkspace.get(agentId);
+    const rows: UnsentWorkspaceRows = {
+      agentIdOf: (send) => inboxItemAgentId(send, inboxItems),
+      agentWorkspaces: new Map(agents.map((agent) => [agent.id, agent.workspaceId])),
+      taskWorkspaces: new Map(tasks.map((task) => [task.id, task.workspaceId])),
     };
 
-    const failed = workspaceUnsentSends(unsent.failed, workspaceId, workspaceOf);
-    const queued = workspaceUnsentSends(unsent.queued, workspaceId, workspaceOf);
-    const all = [...failed, ...queued];
-
-    return {
-      all,
-      failedCount: failed.length,
-      totalCount: all.length,
-    };
-  }, [unsent, agents, inboxItems, workspaceId]);
+    return workspaceUnsentSends(unsent, workspaceId, rows);
+  }, [unsent, agents, tasks, inboxItems, workspaceId]);
 }
 
 interface WorkspaceDraftsRead {
@@ -189,7 +184,7 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
-  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems), heldPictureOf), [inboxItems]);
+  useEffect(() => foldThreadAsks(inboxItemsIn(inboxItems)), [inboxItems]);
 
   return useMemo(() => ({ workspaceId, agents, inboxItems }), [workspaceId, agents, inboxItems]);
 }
@@ -207,20 +202,10 @@ export function useWorkspaceDrafts(
   );
 }
 
-function heardLocalDrafts(listener: () => void): () => void {
-  const agents = heardDrafts(listener);
-  const inbox = heardLocalInboxDrafts(listener);
-
-  return () => {
-    agents();
-    inbox();
-  };
-}
-
 export function useWorkspaceDraftsCount(workspaceId: string | undefined): number | undefined {
   const read = useWorkspaceDraftsRead(workspaceId);
 
-  return useSyncExternalStore(heardLocalDrafts, () =>
+  return useSyncExternalStore(heardDrafts, () =>
     read.workspaceId !== undefined
       ? workspaceDraftsOf(read, localAgentDrafts(), localInboxDraftsNow()).length
       : undefined,
@@ -239,14 +224,27 @@ export function useSentMessages(
   enabled: boolean,
 ): SentMessagesRead {
   const acts = useHostActs();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   const query = useQuery({
     queryKey: ["sent", accountId, workspaceId],
-    queryFn: () => acts[ACT_KIND.SENT_LIST]({ workspaceId: workspaceId ?? "" }),
+    queryFn: streamedQuery({
+      streamFn: () => {
+        const read = { workspaceId: workspaceId ?? "" };
+
+        return keptFirst({
+          kept: () => acts[ACT_KIND.SENT_LIST]({ ...read, kept: true }),
+          served: () => acts[ACT_KIND.SENT_LIST](read),
+        });
+      },
+      refetchMode: "replace",
+      reducer: (_held, answer) => answer,
+      initialValue: UNANSWERED,
+    }),
     enabled: enabled && workspaceId !== undefined && accountId !== undefined,
-    refetchOnMount: "always",
+    staleTime: 0,
+    retry: false,
   });
 
   const failed =
@@ -315,7 +313,7 @@ export function useDraftsSentInboxItems(
   ids: readonly string[],
   needsThreadAsks = false,
 ): AppInboxItems | undefined {
-  const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
+  const feed = useAppState(selectInboxFeed);
   const stored = feed?.stored === true;
   const kept = useInboxRows(stored && needsThreadAsks ? INBOX_WHOLE : undefined);
 
@@ -343,7 +341,7 @@ export function useDraftsSentActions(
   const agentOf = useHeldAgentOf();
   const write = useWrite();
   const queryClient = useQueryClient();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
   const [retryingKeys, setRetryingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const retryingRef = useRef<Set<string>>(new Set());
@@ -458,7 +456,7 @@ export function useDraftsSentActions(
     const { place } = draft;
 
     if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) discardInboxDraft(place);
-    else discardAgentDraft(place.agentId, place.thread);
+    else discardDraft(place);
 
     buzz(BUZZ.WARNING);
   }, []);
@@ -504,13 +502,13 @@ export function useDraftsSentActions(
 
   const sendAgain = useCallback(
     (send: UnsentSend): Promise<boolean> | undefined => {
-      const state = queryClient.getQueryData(appStateQuery.queryKey);
+      const state = appState.now();
 
       if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
         const line =
           state === undefined
             ? undefined
-            : selectManagerChat(send.agentId)(state)?.rows?.sending?.find(
+            : selectHeldChat(send.agentId)(state)?.rows?.sending?.find(
                 (each) => each.clientKey === send.key,
               );
 

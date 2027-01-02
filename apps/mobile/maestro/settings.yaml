@@ -16,7 +16,7 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Dean Stratakos"
-- assertVisible: "Personal"
+- assertVisible: "You"
 - takeScreenshot: settings
 - runFlow:
     when:
@@ -45,7 +45,7 @@ env:
 - inputText: "usage"
 - waitForAnimationToEnd
 - assertVisible:
-    id: "settings-billing"
+    id: "settings-plans-and-keys"
 - assertNotVisible:
     id: "settings-cloud-environment"
 - takeScreenshot: settings-search
@@ -61,23 +61,19 @@ env:
       - tapOn: "Clear text"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element:
-      id: "settings-billing"
-    centerElement: true
-- tapOn:
-    id: "settings-billing"
-- waitForAnimationToEnd
-- assertVisible: "Included usage left"
-- assertVisible: "Manage billing"
-- takeScreenshot: settings-billing
-- tapOn:
-    id: "BackButton"
-- waitForAnimationToEnd
-- scrollUntilVisible:
     element: "App"
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 40%"
+          duration: 800
+      - waitForAnimationToEnd
 - assertVisible:
     id: "settings-notifications"
     text: "Notifications.*"
@@ -101,26 +97,15 @@ env:
     id: "settings-notifications"
     text: "Notifications.*"
 - assertVisible: ".*Always"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "settings-about"
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "settings-about"
+- scrollUntilVisible:
+    element:
+      id: "settings-about"
 - tapOn:
     id: "settings-about"
 - waitForAnimationToEnd
 - assertVisible: "What's new"
 - assertVisible: "Send feedback"
+- assertVisible: "Star on GitHub"
 - takeScreenshot: settings-about
 - tapOn:
     id: "BackButton"
@@ -266,7 +251,8 @@ env:
 - assertVisible: "Follow-up behavior"
 - takeScreenshot: settings-agents
 - scrollUntilVisible:
-    element: "Play the voice"
+    element:
+      id: "settings-voice"
     centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: settings-agents-voice
@@ -316,7 +302,7 @@ env:
 - waitForAnimationToEnd
 - assertVisible:
     id: "settings-voice"
-    text: "Default voice.*"
+    text: "Voice.*"
 - assertVisible: ".*Vesper"
 - takeScreenshot: settings-voice-picked
 - tapOn:
@@ -356,39 +342,11 @@ env:
 - assertVisible: "Commit author"
 - assertVisible: "Wake agents on GitHub activity"
 - assertVisible: "Merges and closes"
-- assertVisible: "GitHub personal access token"
+- assertNotVisible: "GitHub personal access token"
 - takeScreenshot: settings-git
-- tapOn: "Add"
-- extendedWaitUntil:
-    visible:
-      id: "github-token-field"
-    timeout: 10000
-- waitForAnimationToEnd
-- assertVisible: "Create a classic token"
-- takeScreenshot: settings-github-token-paste
-- tapOn:
-    id: "github-token-field"
-- inputText: "synthetic-classic-token-0000wxyz"
-- tapOn: "Save"
-- extendedWaitUntil:
-    notVisible:
-      id: "github-token-field"
-    timeout: 10000
-- waitForAnimationToEnd
-- assertVisible: "Expires .*"
-- takeScreenshot: settings-github-token
-- tapOn: "More"
-- waitForAnimationToEnd
-- tapOn: "Disconnect"
-- waitForAnimationToEnd
-- assertVisible: "Disconnect your GitHub token\\?"
-- takeScreenshot: settings-github-token-disconnect
-- tapOn: "Disconnect token"
-- waitForAnimationToEnd
-- assertVisible: "Add"
 - tapOn:
     id: "github-wake-comment"
-    point: "84%, 50%"
+    point: "90%, 50%"
 - assertVisible:
     id: "github-wake-comment"
     checked: false
@@ -438,11 +396,20 @@ env:
     id: "settings-agents"
 - takeScreenshot: settings-search-git
 - eraseText
-- inputText: "invoices"
+- inputText: "codex"
 - waitForAnimationToEnd
 - assertVisible:
-    id: "settings-billing"
-- takeScreenshot: settings-search-invoices
+    id: "settings-plans-and-keys"
+- assertNotVisible:
+    id: "settings-agents"
+- takeScreenshot: settings-search-plans-and-keys
+- eraseText
+- inputText: "gateway"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-workspace-api-keys"
+- assertNotVisible:
+    id: "settings-plans-and-keys"
 - eraseText
 - inputText: "feedback"
 - waitForAnimationToEnd

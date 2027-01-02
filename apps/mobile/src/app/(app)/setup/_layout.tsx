@@ -11,6 +11,7 @@ export default function SetupLayout() {
     <Stack UNSTABLE_router={deduplicatePushRouter} screenOptions={options}>
       <Stack.Screen name="index" options={{ title: "" }} />
       <Stack.Screen name="[step]" />
+      <Stack.Screen name="provider" />
     </Stack>
   );
 }

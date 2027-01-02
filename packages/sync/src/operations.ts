@@ -2,7 +2,7 @@ import type { UnparsedWireValue } from "@repo/wire";
 import {
   type OPERATION_KIND,
   type Operation,
-  OperationMismatch,
+  type OperationMismatch,
   type OperationTransport,
   operationCall,
 } from "@repo/wire/operation";
@@ -78,13 +78,11 @@ const UNREAD = { status: QUERY_STATUS.FAILED, data: undefined } as const;
 
 export const MUTATION_STATUS = {
   DONE: "done",
-  QUEUED: "queued",
   REFUSED: "refused",
 } as const;
 
 export type MutationAnswer<Output, Failure> =
   | { readonly status: typeof MUTATION_STATUS.DONE; readonly output: Output }
-  | { readonly status: typeof MUTATION_STATUS.QUEUED }
   | {
       readonly status: typeof MUTATION_STATUS.REFUSED;
       readonly failure: Failure | OperationMismatch;
@@ -291,13 +289,7 @@ export function subscribeQuery<
   return stop;
 }
 
-export function mutationWrite<
-  Input,
-  Output,
-  Row extends object,
-  Change,
-  Failure extends TransportFailure,
->(
+function mutationWrite<Input, Output, Row extends object, Change, Failure extends TransportFailure>(
   transport: OperationTransport<Failure, never>,
   { operation, kind, keys, change, taken }: ReplicaMutation<Input, Output, Row, Change>,
 ): WriteDeclaration<Row, Change, Input, MutationAnswer<Output, Failure>> {
@@ -311,9 +303,6 @@ export function mutationWrite<
       Effect.match(call(input, { idempotencyKey: key }), {
         onFailure: (failure) => ({
           refused: { status: MUTATION_STATUS.REFUSED, failure },
-          ...(!(failure instanceof OperationMismatch) && failure.unanswered
-            ? { unanswered: true as const }
-            : undefined),
         }),
         onSuccess: (output): Written<Change, MutationAnswer<Output, Failure>> => ({
           answer: { status: MUTATION_STATUS.DONE, output },
@@ -321,11 +310,6 @@ export function mutationWrite<
           ...(taken === undefined ? undefined : { taken: taken(output) }),
         }),
       }),
-    queue: {
-      name: operation.name,
-      input: operation.input,
-      queued: () => ({ status: MUTATION_STATUS.QUEUED }),
-    },
   };
 }
 

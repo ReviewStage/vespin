@@ -1,8 +1,9 @@
 import type { FailureFacts } from "@repo/features/failure-facts";
+import type { LiveRead } from "@repo/features/live-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import type { ACT, DeclaredHandler } from "@repo/sync";
 import { Context, Data, type Effect, type Scope } from "effect";
-import type { AppState } from "./app-state.js";
+import type { HostReadSlice, LiveReadSlices } from "./app-state.js";
 import type {
   ActInput,
   ActOutput,
@@ -14,6 +15,7 @@ import type {
   HOST_ACTS,
 } from "./contract/index.js";
 import type { HostKernel } from "./host-kernel.js";
+import type { HeldKeyRead, KeptRead } from "./live-collection.js";
 
 export class ActRefused extends Data.TaggedError("ActRefused")<{
   readonly sentence?: string;
@@ -28,8 +30,14 @@ export type ActHandler<Declaration extends AnyHostActDeclaration> = (
   input: ActInput<Declaration>,
 ) => Effect.Effect<ActOutput<Declaration>, unknown>;
 
+export interface KeptNow extends KeptRead {
+  readonly slice?: LiveRead & HostReadSlice;
+}
+
 export type LiveFollowHandler<Follow extends AnyLiveFollowDeclaration> = {
   readonly hold: (key: FollowKey<Follow>) => Effect.Effect<void, never, Scope.Scope>;
+  readonly now?: (key: FollowKey<Follow>) => KeptNow;
+  readonly live?: (key: FollowKey<Follow>) => HeldKeyRead | undefined;
 } & ([NonNullable<Follow["retryName"]>] extends [never]
   ? { readonly retry?: never }
   : {
@@ -53,15 +61,15 @@ export type HostActTable<
 export function liveTold<Follow extends AnyLiveFollowDeclaration>(
   emit: HostKernel["emit"],
   follow: Follow,
-): (held: AppState[Follow["slice"]]) => void;
+): (held: LiveReadSlices[Follow["slice"]]) => void;
 export function liveTold<
   Follow extends AnyLiveFollowDeclaration,
   Slice extends Follow["told"][number],
->(emit: HostKernel["emit"], follow: Follow, slice: Slice): (held: AppState[Slice]) => void;
+>(emit: HostKernel["emit"], follow: Follow, slice: Slice): (held: LiveReadSlices[Slice]) => void;
 export function liveTold(
   emit: HostKernel["emit"],
   follow: AnyLiveFollowDeclaration,
   slice: AnyLiveFollowDeclaration["slice"] = follow.slice,
-): (held: AppState[AnyLiveFollowDeclaration["slice"]]) => void {
+): (held: LiveReadSlices[AnyLiveFollowDeclaration["slice"]]) => void {
   return (held) => emit(GATEWAY_EVENT.LIVE_READ_CHANGED, { read: slice, held });
 }

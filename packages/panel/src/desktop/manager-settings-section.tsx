@@ -7,7 +7,7 @@ import {
 } from "@repo/features/manager-members-view";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SettingsDialogSection } from "@repo/ui";
-import { CloudCogIcon, GLYPH, PlugIcon } from "@repo/ui/icons";
+import { ChartColumnIcon, CloudCogIcon, GLYPH, PlugIcon } from "@repo/ui/icons";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 
 export const MANAGER_SETTINGS_SECTION = {
@@ -17,6 +17,7 @@ export const MANAGER_SETTINGS_SECTION = {
   MEMORY: "memory",
   CONNECTIONS: "connections",
   CLOUD_ENVIRONMENT: "cloud-environment",
+  USAGE: "usage",
 } as const;
 
 export type ManagerSettingsSection =
@@ -45,6 +46,7 @@ const MANAGER_SETTINGS_SECTIONS: readonly SettingsDialogSection<ManagerSettingsS
     title: CLOUD_ENVIRONMENT_HEAD.PAGE,
     icon: <CloudCogIcon />,
   },
+  { id: MANAGER_SETTINGS_SECTION.USAGE, title: "Usage", icon: <ChartColumnIcon /> },
 ];
 
 const CHIEF_OF_STAFF_HIDES: readonly ManagerSettingsSection[] = [
@@ -63,4 +65,4 @@ export function managerSettingsSections(
   return isChiefOfStaff(agent) ? CHIEF_OF_STAFF_SETTINGS_SECTIONS : MANAGER_SETTINGS_SECTIONS;
 }
 
-export const MANAGER_SETTINGS_UNNAMED = "Manager settings";
+export const MANAGER_SETTINGS = "Manager settings";

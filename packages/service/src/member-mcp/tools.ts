@@ -33,15 +33,10 @@ import {
   descriptionCommentWordsSchema,
 } from "@repo/features/description-comment-wire";
 import { locatedPhrase } from "@repo/features/description-notes";
-import { agentFeedbackRequestSchema } from "@repo/features/feedback-wire";
 import {
   githubPullRequestNumberSchema,
   githubRepositoryFullNameSchema,
 } from "@repo/features/github-repositories-wire";
-import {
-  installedSkillInstallRequestSchema,
-  SKILL_PASTE_KIND,
-} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_MAIN_FILE,
   INSTALLED_SKILL_REFUSAL,
@@ -58,22 +53,15 @@ import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-m
 import { MEMORY_BOUNDS, memoryIdSchema } from "@repo/features/memory-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { contextWindowsOf } from "@repo/features/model-effort";
-import {
-  type ContextWindows,
-  type ModelProvider,
-  modelChoiceSchema,
-} from "@repo/features/models-wire";
+import { type ContextWindows, modelChoiceSchema } from "@repo/features/models-wire";
 import { READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { modelApiProviderSchema } from "@repo/features/provider-key-wire";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import {
   agentPullRequestActionRequestSchema,
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestWriteAnswer,
 } from "@repo/features/pull-request-write-wire";
-import { workspaceSentryDisconnectRequestSchema } from "@repo/features/sentry-install-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
@@ -82,21 +70,12 @@ import {
   DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionLine,
   descriptionRevisionSeqSchema,
-  REPOSITORY_PIN_BOUNDS,
-  type RepositoryPin,
-  repositoryPinRequestSchema,
   TASK_FILE_BOUNDS,
   TASK_FILE_REFUSAL,
   type TaskFileAnswer,
   type TaskFileRefusal,
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
-import {
-  WORKSPACE_ENVIRONMENT_BOUNDS,
-  type WorkspaceEnvironmentAnswer,
-  workspaceVariableNameSchema,
-  workspaceVariablePutRequestSchema,
-} from "@repo/features/workspace-environment-wire";
 import {
   workspaceInvitationCancelSchema,
   workspaceInviteRequestSchema,
@@ -117,13 +96,23 @@ import {
   workspacePhotoSetRequestSchema,
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
+import { agentFeedbackRequestSchema } from "@repo/wire/account";
 import { describeWire } from "@repo/wire/effect";
+import { installedSkillInstallRequestSchema, SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
+import {
+  WORKSPACE_ENVIRONMENT_BOUNDS,
+  type WorkspaceEnvironmentAnswer,
+  workspaceVariableNameSchema,
+  workspaceVariablePutRequestSchema,
+} from "@repo/wire/workspace-environment";
+import { workspaceSentryDisconnectRequestSchema } from "@repo/wire/workspace-sentry";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
 import { accountProcedureSeams } from "../accounts/account-seams.js";
 import {
   AGENT_FEEDBACK,
   AGENT_FEEDBACK_DOOR,
+  FEEDBACK_UNREPLYABLE_NOTE,
   sendAgentFeedback,
 } from "../accounts/agent-feedback.js";
 import { createdWorkspace, WorkspacePlugin } from "../accounts/workspace-create.js";
@@ -199,13 +188,6 @@ import {
 import { DESCRIPTION_TEXT_READ_CHARS, READ_TASK_REFUSAL } from "../agents/task-tools.js";
 import { writtenMention } from "../agents/written-mentions.js";
 import {
-  agentChaptersGenerate,
-  agentChaptersRead,
-  chaptersProvidersFor,
-  repositoryChaptersGenerate,
-  repositoryChaptersRead,
-} from "../chapters/pull-request-chapters-procedures.js";
-import {
   ACTION_RESULT_STATUS,
   HOSTED_API_ERROR,
   type HostedApiError,
@@ -213,7 +195,6 @@ import {
   wireUuidSchema,
 } from "../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
-import { pinRepository, readRepositoryPins } from "../github/repository-pins.js";
 import {
   listWorkspaceRepositories,
   readPlaceFile,
@@ -291,11 +272,11 @@ import {
   CHANGE_AGENT_QUEUE_TOOL,
   DELETE_AGENT_TOOL,
   HAND_BACK_AGENT_BROWSER_TAB_TOOL,
+  LIMIT_MANAGER_ACCESS_TOOL,
   LIST_AGENT_BROWSER_TABS_TOOL,
   LIST_AGENT_PORTS_TOOL,
   LIST_MANAGER_MEMBERS_TOOL,
   LIST_MANAGER_SERVERS_TOOL,
-  MAKE_MANAGER_PRIVATE_TOOL,
   ManagerInputSchema,
   MEMBER_CREATE_MANAGER_TOOL,
   MEMBER_LIST_AGENTS_TOOL,
@@ -395,6 +376,8 @@ const MERGED_MEMBER_MCP_TOOL = {
   LIST_TASK_FOLDER: "list_task_folder",
 } as const;
 
+const MAKE_MANAGER_PRIVATE = "make_manager_private";
+
 export { MEMBER_MCP_TOOL, type MemberMcpToolName };
 
 export const RENAMED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
@@ -417,6 +400,7 @@ export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, AliasedMemberMcpTool> 
     AGENT_TOOL.UNARCHIVE_AGENT,
     { tool: MEMBER_MCP_TOOL.UPDATE_AGENT, arguments: { archived: false } },
   ],
+  [MAKE_MANAGER_PRIVATE, { tool: MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS }],
 ]);
 
 const NoInputSchema = Schema.Struct({});
@@ -482,11 +466,9 @@ const MEMBER_LIST_MODELS_TOOL = memberMcpTool({
     "multiple of the standard price, or none where it runs on one window, and its payers, the " +
     "kinds of credential the member keeps that pay for it (subscription, api_key, both, or none " +
     "where nothing does), which a start never picks between, since each turn of a cloud agent " +
-    "takes the first with room; the member's default model, effort, and the window it runs on, which " +
+    "takes the first with room; and the member's default model, effort, and the window it runs on, which " +
     `the app's own Starts and a fresh cloud ${MEMBER_MCP_TOOL.START_AGENT} call without model run on, and ` +
-    "whether it is still offered; and chaptersProviders, " +
-    "the providers whose API key the member saved, which " +
-    `${MEMBER_MCP_TOOL.GENERATE_PULL_REQUEST_CHAPTERS} may run on, none where they saved none. ` +
+    "whether it is still offered. " +
     "The models are those of the member's most recently active workspace.",
   input: NoInputSchema,
   annotations: READ_ONLY,
@@ -501,14 +483,7 @@ const MEMBER_LIST_MODELS_TOOL = memberMcpTool({
           return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
         }
 
-        const listed = yield* runListMemberModels(member.userId, home.success);
-
-        if (listed.status !== ACTION_RESULT_STATUS.ACCEPTED) return listed;
-        const providers = yield* Effect.result(homeChaptersProvidersOf(member.userId));
-
-        if (Result.isFailure(providers)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
-
-        return { ...listed, chaptersProviders: [...providers.success] };
+        return yield* runListMemberModels(member.userId, home.success);
       }),
     ),
 });
@@ -881,7 +856,7 @@ const MEMBER_DELETE_SECTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DELETE_SECTION,
   description:
     "Delete one of the member's sidebar sections, by its id as " +
-    `${MEMBER_MCP_TOOL.LIST_TASKS} answered it, as their Delete section would: the tasks in it ` +
+    `${MEMBER_MCP_TOOL.LIST_TASKS} with include sections answered it, as their Delete section would: the tasks in it ` +
     "go back under Tasks, and none of them is deleted.",
   input: DELETE_SECTION_TOOL.inputSchema,
   annotations: DESTRUCTIVE,
@@ -1339,8 +1314,8 @@ const SetTokenRepositoryInputSchema = Schema.Struct({
 const SET_TOKEN_REPOSITORY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.SET_TOKEN_REPOSITORY,
   description:
-    "Add a GitHub repository to a workspace on the member's own GitHub token, as Settings › " +
-    "Workspace's Add repository does, so its tasks and agents may work in it where the " +
+    "Add a GitHub repository to a workspace on the member's own GitHub token, as Add " +
+    "repository in Settings › Integrations › GitHub does, so its tasks and agents may work in it where the " +
     "workspace's installation does not reach it; or remove one, which its adder or a " +
     "workspace owner or admin may. An add is refused where the member's token may not push " +
     "to the repository or they saved none; one the workspace's installation reaches is left " +
@@ -1813,198 +1788,6 @@ const MARK_PULL_REQUEST_FILES_VIEWED_TOOL = memberMcpTool({
           runMarkFilesViewed(userId, workspaceId, named, asked),
       },
     ),
-});
-
-const CHAPTERS_REFUSAL = {
-  NO_PULL_REQUEST:
-    "Not run: the member reaches no such pull request: the agent, the workspace, or the " +
-    "repository's pull request of that number is none of theirs.",
-  NOT_REACHABLE:
-    "Not run: the GitHub installation connected to the workspace no longer reaches that " +
-    "repository.",
-  NO_KEY:
-    "Not generated: the member saved no API key to generate chapters on, or the service could " +
-    `not run it just now. Chapters run on the member's own Anthropic or OpenAI key, saved in ` +
-    `${PRODUCT_NAME}'s settings.`,
-  UNANSWERED:
-    "Not run: GitHub or the service could not be reached just now. The call may be made again.",
-} as const;
-
-function chaptersRefusalWords(refusal: HostedRefusal, generates: boolean): string {
-  switch (refusal.error) {
-    case HOSTED_API_ERROR.NOT_FOUND:
-      return CHAPTERS_REFUSAL.NO_PULL_REQUEST;
-    case HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE:
-      return CHAPTERS_REFUSAL.NOT_REACHABLE;
-    case HOSTED_API_ERROR.UNAVAILABLE:
-      return generates ? CHAPTERS_REFUSAL.NO_KEY : CHAPTERS_REFUSAL.UNANSWERED;
-    default:
-      return CHAPTERS_REFUSAL.UNANSWERED;
-  }
-}
-
-const PullRequestChaptersInputSchema = Schema.Struct({
-  agentId: Schema.optionalKey(
-    describeWire(
-      wireUuidSchema,
-      `An agent whose repository the pull request is of, by its id as ` +
-        `${MEMBER_MCP_TOOL.LIST_AGENTS} answered it, with number; leave it out to name the ` +
-        "repository instead.",
-    ),
-  ),
-  repository: Schema.optionalKey(
-    describeWire(
-      githubRepositoryFullNameSchema,
-      "The repository whose pull request to read, as owner/name, with number; leave it out " +
-        "with agentId.",
-    ),
-  ),
-  number: describeWire(
-    githubPullRequestNumberSchema,
-    "The pull request's number, in the repository that repository or agentId names. For an " +
-      `agent's own pull request, pass the number ${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} answers.`,
-  ),
-  workspace: PULL_REQUEST_WORKSPACE,
-});
-
-type PullRequestChaptersInput = typeof PullRequestChaptersInputSchema.Type;
-
-const GeneratePullRequestChaptersInputSchema = Schema.Struct({
-  ...PullRequestChaptersInputSchema.fields,
-  provider: describeWire(
-    modelApiProviderSchema,
-    "The provider whose API key the member saved to generate on, one of the chaptersProviders " +
-      `${MEMBER_MCP_TOOL.LIST_MODELS} answers.`,
-  ),
-});
-
-const homeChaptersProvidersOf = (userId: string) =>
-  Effect.flatMap(homeWorkspaceOf(userId), (home) =>
-    home === undefined
-      ? Effect.succeed<readonly ModelProvider[]>([])
-      : chaptersProvidersFor(userId, home),
-  );
-
-function chaptersProviderRefusal(providers: readonly ModelProvider[]): string {
-  return providers.length === 0
-    ? CHAPTERS_REFUSAL.NO_KEY
-    : `Not generated: the member saved no API key of that provider; name one they did as ` +
-        `provider: ${providers.map((provider) => `\`${provider}\``).join(", ")}.`;
-}
-
-interface ChaptersCall<R> {
-  readonly generates: boolean;
-  readonly refused?: (
-    userId: string,
-    workspaceId: string,
-  ) => Effect.Effect<Option.Option<WireRecord>, never, R>;
-  readonly agent: (
-    userId: string,
-    agent: Agent,
-    number: number,
-  ) => Effect.Effect<PullRequestChaptersAnswer, HostedRefusal, R>;
-  readonly repository: (
-    userId: string,
-    query: { readonly workspaceId: string; readonly repository: string; readonly number: number },
-  ) => Effect.Effect<PullRequestChaptersAnswer, HostedRefusal, R>;
-}
-
-const chaptersAsMember = <R>(asked: PullRequestChaptersInput, call: ChaptersCall<R>) => {
-  const answered = (effect: Effect.Effect<PullRequestChaptersAnswer, HostedRefusal, R>) =>
-    effect.pipe(
-      Effect.map((answer): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answer })),
-      Effect.catch((refusal) =>
-        Effect.succeed(agentToolRejected(chaptersRefusalWords(refusal, call.generates))),
-      ),
-    );
-
-  const admitted = (
-    userId: string,
-    workspaceId: string,
-    effect: Effect.Effect<WireRecord, never, R>,
-  ) =>
-    call.refused === undefined
-      ? effect
-      : Effect.flatMap(call.refused(userId, workspaceId), (refusal) =>
-          Option.match(refusal, { onNone: () => effect, onSome: Effect.succeed }),
-        );
-
-  const { agentId, repository, number, workspace } = asked;
-
-  return pullRequestAsMember(
-    { agentId, repository, number, workspace },
-    {
-      agent: (userId, agent, other) =>
-        admitted(userId, agent.organizationId, answered(call.agent(userId, agent, other))),
-      repository: (userId, workspaceId, named) =>
-        admitted(userId, workspaceId, answered(call.repository(userId, { workspaceId, ...named }))),
-    },
-  );
-};
-
-const CHAPTERS_ANSWER_WORDS =
-  "Chapters told for a head older than the pull request's now are stale.";
-
-const READ_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.READ_PULL_REQUEST_CHAPTERS,
-  description:
-    "Read a pull request's chapters as its Pull request tab shows them: the story of its diff " +
-    "told as chapters a reviewer reads in order. Name the pull request by its number, of a " +
-    "coding agent's repository by the agent's id or of any repository the workspace's GitHub " +
-    "installation reaches by its repository. It only reads, and never generates: " +
-    `${MEMBER_MCP_TOOL.GENERATE_PULL_REQUEST_CHAPTERS} does, where none stand or they are stale. ` +
-    CHAPTERS_ANSWER_WORDS,
-  input: PullRequestChaptersInputSchema,
-  annotations: READ_ONLY,
-  run: (asked) =>
-    chaptersAsMember(asked, {
-      generates: false,
-      agent: (userId, agent, number) =>
-        Effect.flatMap(memberDb(userId), (db) => agentChaptersRead(db, agent, number)),
-      repository: (userId, query) =>
-        Effect.flatMap(memberDb(userId), (db) => repositoryChaptersRead(db, query)),
-    }),
-});
-
-const GENERATE_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.GENERATE_PULL_REQUEST_CHAPTERS,
-  description:
-    "Generate a pull request's chapters for its head now, as its Pull request tab's Generate " +
-    "does, then answer them as " +
-    `${MEMBER_MCP_TOOL.READ_PULL_REQUEST_CHAPTERS} does. It runs one model call on the member's ` +
-    "own API key, which costs them money, and is far slower than reading, often a minute or " +
-    `more: read first with ${MEMBER_MCP_TOOL.READ_PULL_REQUEST_CHAPTERS}, and generate only ` +
-    "where no chapters stand, they are stale, or they failed. Where another Generate of the " +
-    "same head is under way, it answers that one as generating rather than starting a second. " +
-    "A pull request too large to tell is answered as failed, too_large. It runs on the " +
-    "provider named, whose API key the member saved, as chaptersProviders in " +
-    `${MEMBER_MCP_TOOL.LIST_MODELS} lists them, and is refused where they saved none of it. ` +
-    "Name the pull request as the read does. " +
-    CHAPTERS_ANSWER_WORDS,
-  input: GeneratePullRequestChaptersInputSchema,
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-  run: ({ provider, ...asked }) =>
-    chaptersAsMember(asked, {
-      generates: true,
-      refused: (userId, workspaceId) =>
-        Effect.map(Effect.result(chaptersProvidersFor(userId, workspaceId)), (saved) => {
-          if (Result.isFailure(saved)) {
-            return Option.some(agentToolRejected(CHAPTERS_REFUSAL.UNANSWERED));
-          }
-
-          return saved.success.includes(provider)
-            ? Option.none()
-            : Option.some(agentToolRejected(chaptersProviderRefusal(saved.success)));
-        }),
-      agent: (userId, agent, number) =>
-        Effect.flatMap(memberDb(userId), (db) =>
-          agentChaptersGenerate({}, db, agent, String(number), provider),
-        ),
-      repository: (userId, query) =>
-        Effect.flatMap(memberDb(userId), (db) =>
-          repositoryChaptersGenerate({}, db, query, provider),
-        ),
-    }),
 });
 
 const MEMBER_NOTE_REFUSAL = {
@@ -2810,7 +2593,7 @@ const LIST_SENTRY_INSTALLATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_SENTRY_INSTALLATIONS,
   description:
     "List the Sentry organizations a workspace the member belongs to has linked through " +
-    `${PRODUCT_NAME}'s Sentry integration, as its Settings › Workspace shows them: whether ` +
+    `${PRODUCT_NAME}'s Sentry integration, as Settings › Integrations › Sentry shows them: whether ` +
     "this deployment offers the integration, and each installation by its id and the " +
     `organization it is on, where known. Linking one takes the member's ` +
     "browser, in the app.",
@@ -2831,7 +2614,7 @@ const DISCONNECT_SENTRY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DISCONNECT_SENTRY,
   description:
     "Disconnect one of a workspace's Sentry installations, by its id, as its Disconnect in " +
-    "Settings › Workspace does: its issues and alerts start no automation of the workspace " +
+    "Settings › Integrations › Sentry does: its issues and alerts start no automation of the workspace " +
     "from then on, though the integration stays installed on the Sentry organization until " +
     "it is uninstalled there. Only an owner or an admin of the workspace may.",
   input: DisconnectSentryInputSchema,
@@ -3259,8 +3042,8 @@ const LIST_INSTALLED_SKILLS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INSTALLED_SKILLS,
   description:
     "List the skills installed into a workspace the member belongs to that the member's " +
-    "agents load, as Settings › Skills lists them: the workspace's, then the member's own " +
-    "personal ones.",
+    "agents load, as Settings › Skills lists them: the member's own " +
+    "and the workspace's.",
   input: ListInstalledSkillsInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace }) =>
@@ -3384,7 +3167,6 @@ const SETTINGS_REFUSAL = {
   NOT_PERMITTED:
     "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
     "or disconnect it.",
-  TOO_MANY_PINS: `Not made: the member already holds ${REPOSITORY_PIN_BOUNDS.MAX_PINS} pins, the most there may be; unpin one first.`,
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
     "may be made again.",
@@ -3396,8 +3178,6 @@ function settingsRefusalWords(refusal: HostedRefusal): string {
       return SETTINGS_REFUSAL.NO_BOT;
     case HOSTED_API_ERROR.NOT_PERMITTED:
       return SETTINGS_REFUSAL.NOT_PERMITTED;
-    case HOSTED_API_ERROR.INVALID_REQUEST:
-      return SETTINGS_REFUSAL.TOO_MANY_PINS;
     default:
       return SETTINGS_REFUSAL.UNAVAILABLE;
   }
@@ -3488,60 +3268,6 @@ const DISCONNECT_SLACK_BOT_TOOL = memberMcpTool({
         Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
       ),
     ),
-});
-
-function pinsRecord({ pins }: { readonly pins: readonly RepositoryPin[] }): WireRecord {
-  return { pins: pins.map(({ repository, pinnedAt }) => ({ repository, pinnedAt })) };
-}
-
-const LIST_REPOSITORY_PINS_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.LIST_REPOSITORY_PINS,
-  description:
-    "List the repositories the member pinned in their sidebar, which groups their tasks by " +
-    "repository, newest pinned first: each as owner/name with when it was pinned, in " +
-    "milliseconds since the epoch. The pins are the member's own, in every workspace.",
-  input: NoInputSchema,
-  annotations: READ_ONLY,
-  run: () =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
-
-      return yield* readRepositoryPins(member.db).pipe(
-        Effect.map(pinsRecord),
-        Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
-      );
-    }),
-});
-
-const PinRepositoryInputSchema = Schema.Struct({
-  repository: describeWire(
-    repositoryPinRequestSchema.fields.repository,
-    "The repository, as owner/name.",
-  ),
-  pinned: describeWire(
-    repositoryPinRequestSchema.fields.pinned,
-    "true to pin it, false to unpin it.",
-  ),
-});
-
-const PIN_REPOSITORY_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.PIN_REPOSITORY,
-  description:
-    "Pin a repository in the member's sidebar, or unpin it, as their sidebar's Pin does: a " +
-    "pin names the repository alone and asks GitHub nothing, and pinning one already pinned, " +
-    `or unpinning one that is not, changes nothing. At most ${REPOSITORY_PIN_BOUNDS.MAX_PINS} ` +
-    "stand at once.",
-  input: PinRepositoryInputSchema,
-  annotations: IDEMPOTENT_CHANGE,
-  run: ({ repository, pinned }) =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
-
-      return yield* pinRepository(member.db, repository, pinned).pipe(
-        Effect.map((pins) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...pinsRecord(pins) })),
-        Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
-      );
-    }),
 });
 
 const ENVIRONMENT_REFUSAL = {
@@ -3729,6 +3455,13 @@ const SendFeedbackInputSchema = Schema.Struct({
     `What to tell the people who make ${PRODUCT_NAME}, in plain words: what you were doing, ` +
       "which tool it was about, what got in the way, and what would have worked better.",
   ),
+  replyTo: Schema.optionalKey(
+    describeWire(
+      agentFeedbackRequestSchema.fields.replyTo.schema,
+      "An address the member gave for replies, when their account's email cannot receive " +
+        "them, such as a self-hosted `.local` one. Never guess it.",
+    ),
+  ),
 });
 
 const SEND_FEEDBACK_REFUSAL = {
@@ -3746,10 +3479,10 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
     "include a credential or anything private of the member's.",
   input: SendFeedbackInputSchema,
   annotations: ADDITIVE,
-  run: ({ feedback }) =>
+  run: (note) =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
-      const answer = yield* sendAgentFeedback(member.userId, feedback, AGENT_FEEDBACK_DOOR.MCP);
+      const answer = yield* sendAgentFeedback(member.userId, note, AGENT_FEEDBACK_DOOR.MCP);
 
       switch (answer.kind) {
         case AGENT_FEEDBACK.NO_ACCOUNT:
@@ -3757,7 +3490,10 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
         case AGENT_FEEDBACK.UNDELIVERED:
           return agentToolRejected(SEND_FEEDBACK_REFUSAL.UNDELIVERED(answer.reason));
         case AGENT_FEEDBACK.SENT:
-          return { status: ACTION_RESULT_STATUS.ACCEPTED };
+          return {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            ...(answer.replyable ? undefined : { note: FEEDBACK_UNREPLYABLE_NOTE }),
+          };
       }
     }),
 });
@@ -3800,7 +3536,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   LIST_MANAGER_MEMBERS_TOOL,
   ADD_MANAGER_MEMBER_TOOL,
   REMOVE_MANAGER_MEMBER_TOOL,
-  MAKE_MANAGER_PRIVATE_TOOL,
+  LIMIT_MANAGER_ACCESS_TOOL,
   LIST_MANAGER_SERVERS_TOOL,
   SET_MANAGER_SERVERS_TOOL,
   MEMBER_MESSAGE_AGENT_TOOL,
@@ -3838,8 +3574,6 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   AGENT_PULL_REQUEST_ACTION_TOOL,
   READ_PULL_REQUEST_TOOL,
   MARK_PULL_REQUEST_FILES_VIEWED_TOOL,
-  READ_PULL_REQUEST_CHAPTERS_TOOL,
-  GENERATE_PULL_REQUEST_CHAPTERS_TOOL,
   MEMBER_READ_COMMENTS_TOOL,
   MEMBER_COMMENT_ON_DESCRIPTION_TOOL,
   MEMBER_REPLY_TO_COMMENT_TOOL,
@@ -3874,8 +3608,6 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   READ_SLACK_BOT_TOOL,
   UPDATE_SLACK_BOT_TOOL,
   DISCONNECT_SLACK_BOT_TOOL,
-  LIST_REPOSITORY_PINS_TOOL,
-  PIN_REPOSITORY_TOOL,
   LIST_ENVIRONMENT_VARIABLES_TOOL,
   SET_ENVIRONMENT_VARIABLE_TOOL,
   DELETE_ENVIRONMENT_VARIABLE_TOOL,

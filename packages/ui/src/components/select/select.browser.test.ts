@@ -53,3 +53,46 @@ test.each(["light", "dark"])("a Select's hint reads on its %s field", async (the
   box.remove();
   expect(reads).toBeGreaterThanOrEqual(SMALL_TEXT);
 });
+
+const FRUIT = ["Apple", "Banana", "Cherry"].map((label) => ({ value: label, label }));
+
+test.each([
+  {
+    where: "under its field, as wide as the field",
+    field: { left: 20, top: 40, width: 240 },
+    list: { left: 20, width: 240, up: false },
+  },
+  {
+    where: "at its least width, held off the window's right edge",
+    field: { right: 12, top: 40, width: 100 },
+    list: { right: 8, width: 180, up: false },
+  },
+  {
+    where: "over a field at the window's foot",
+    field: { left: 20, bottom: 20, width: 240 },
+    list: { left: 20, width: 240, up: true },
+  },
+])("a Select's list opens $where", async ({ field, list }) => {
+  const box = document.body.appendChild(document.createElement("div"));
+  box.style.position = "fixed";
+
+  for (const [edge, px] of Object.entries(field)) box.style.setProperty(edge, `${px}px`);
+  const root = createRoot(box);
+  root.render(createElement(Select, { "aria-label": "Fruit", options: FRUIT }));
+  await expect.poll(() => box.querySelector('[role="combobox"]')).not.toBeNull();
+  const trigger = box.querySelector<HTMLElement>('[role="combobox"]');
+  trigger?.click();
+  await expect
+    .poll(() => box.querySelector<HTMLElement>('[role="listbox"]')?.style.width)
+    .toBeTruthy();
+  const drawn = box.querySelector<HTMLElement>('[role="listbox"]');
+
+  if (!trigger || !drawn) throw new Error("The Select did not open");
+  const at = trigger.getBoundingClientRect();
+  const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = drawn;
+  root.unmount();
+  box.remove();
+  expect(width).toBe(list.width);
+  expect(left).toBe(list.left ?? window.innerWidth - list.right - list.width);
+  expect(list.up ? at.top - (top + height) : top - at.bottom).toBe(4);
+});

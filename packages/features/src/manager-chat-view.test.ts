@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
+import { EMOJI_SKIN_TONE, emojiInKeptTone, emojiToneOf } from "./emoji-model.js";
+import { EMOJI_DATA } from "./generated/emoji-data.js";
+import { SLACK_EMOJI_NAMES } from "./generated/slack-emoji-names.js";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
-import { chatRunOpens, inboxRunMark, threadButtonWords } from "./manager-chat-view.js";
+import { MANAGER_CHAT_REACTION, reactionOfEmoji } from "./manager-chat-live.js";
+import {
+  chatQuickReaction,
+  chatReactionCard,
+  chatReactionWords,
+  chatRunOpens,
+  EDIT_HISTORY_READ,
+  type EditVersion,
+  editHistoryRead,
+  inboxRunMark,
+  threadButtonWords,
+} from "./manager-chat-view.js";
+import { slackEmojiIndex } from "./slack-emoji.js";
 
 const CHARLES = { userId: "user-charles", name: "Charles" } as const;
 
@@ -117,4 +132,90 @@ describe("threadButtonWords", () => {
       expect(threadButtonWords(count, drafted, open)).toBe(words);
     },
   );
+});
+
+describe("chat reactions in a skin tone", () => {
+  const index = slackEmojiIndex(SLACK_EMOJI_NAMES, EMOJI_DATA);
+  const offered = Object.values(MANAGER_CHAT_REACTION);
+
+  it.each(Object.values(EMOJI_SKIN_TONE))(
+    "offers the quick reactions in the kept %s tone, under the name the picker gives them",
+    (tone) => {
+      const plain = offered.map((kind) => chatQuickReaction(kind, new Map()).emoji);
+      const tones = emojiToneOf(plain.map((emoji) => ({ emoji, tone })));
+
+      for (const [at, kind] of offered.entries()) {
+        const quick = chatQuickReaction(kind, tones);
+
+        const choice = EMOJI_DATA.flatMap((group) => group.emojis).find(
+          (one) => one.emoji === plain[at],
+        );
+
+        expect(quick.emoji).toBe(choice && emojiInKeptTone(choice, tones));
+        expect(reactionOfEmoji(index, quick.emoji)).toEqual({
+          emoji: quick.emoji,
+          name: quick.kind,
+        });
+      }
+    },
+  );
+
+  it("says who reacted without the tone's Slack suffix", () => {
+    const toned = { count: 1, reacted: true, by: [] };
+    const thumb = { ...toned, kind: "thumbsup::skin-tone-4", emoji: "👍🏽" };
+    const wave = { ...toned, kind: "wave::skin-tone-4", emoji: "👋🏽" };
+
+    expect(chatReactionWords(thumb)).toBe("You reacted with thumbs up");
+    expect(chatReactionCard(thumb).what).toBe("reacted with :thumbsup:");
+    expect(chatReactionWords(wave)).toBe("You reacted with :wave:");
+    expect(chatReactionCard(wave).what).toBe("reacted with :wave:");
+  });
+});
+
+describe("editHistoryRead", () => {
+  const EARLIER: readonly EditVersion[] = [{ text: "Earlier", writtenAt: 1_000 }];
+
+  it("stays reading during the initial fetch and while paused with no data", () => {
+    expect(
+      editHistoryRead({ isFetching: true, isError: false, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+  });
+
+  it("reads while any refetch runs, even over earlier versions, an error, or a refusal", () => {
+    expect(
+      editHistoryRead({ isFetching: true, isError: false, versions: EARLIER, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+
+    expect(
+      editHistoryRead({ isFetching: true, isError: true, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+
+    expect(
+      editHistoryRead({ isFetching: true, isError: false, versions: undefined, refused: true }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+  });
+
+  it("reports failed when idle after an error or refusal with no versions", () => {
+    expect(
+      editHistoryRead({ isFetching: false, isError: true, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.FAILED });
+
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: undefined, refused: true }),
+    ).toEqual({ state: EDIT_HISTORY_READ.FAILED });
+  });
+
+  it("returns the loaded versions once idle, including an empty history", () => {
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: EARLIER, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READ, versions: EARLIER });
+
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: [], refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READ, versions: [] });
+  });
 });

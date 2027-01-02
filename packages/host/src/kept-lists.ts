@@ -5,17 +5,16 @@ import {
   taskSectionEntrySchema,
   taskSectionSchema,
 } from "@repo/features/task-section-wire";
-import { repositoryPinSchema } from "@repo/features/task-wire";
 import { WORKSPACE_INVITATIONS_READ, WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { workspaceSchema } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
+import { INBOX_KEPT_READ } from "./device-stored.js";
 import { placedInboxItemSchema } from "./inbox-collections.js";
 
 export const KEPT_KIND = {
   PLAN: "plan",
   AGENT: "agent",
   TASK_SECTIONS: "taskSections",
-  REPOSITORY_PIN: "repositoryPin",
   WORKSPACE: "workspace",
   WORKSPACE_MEMBER: "workspaceMember",
   WORKSPACE_FORMER: "workspaceFormer",
@@ -33,7 +32,6 @@ export const keptRowSchemas = Schema.Struct({
     agentEntries: Schema.Array(agentSectionEntrySchema),
     ownerId: Schema.String,
   }),
-  [KEPT_KIND.REPOSITORY_PIN]: repositoryPinSchema,
   [KEPT_KIND.WORKSPACE]: workspaceSchema,
   [KEPT_KIND.WORKSPACE_MEMBER]: WORKSPACE_MEMBERS_READ.parts.members.row,
   [KEPT_KIND.WORKSPACE_FORMER]: WORKSPACE_MEMBERS_READ.parts.former.row,
@@ -61,11 +59,6 @@ export const KEPT_LIST = {
     kind: KEPT_KIND.TASK_SECTIONS,
     row: KEPT_ROW[KEPT_KIND.TASK_SECTIONS],
   },
-  SIDEBAR_PINS: {
-    name: "sidebar.pins",
-    kind: KEPT_KIND.REPOSITORY_PIN,
-    row: KEPT_ROW[KEPT_KIND.REPOSITORY_PIN],
-  },
   WORKSPACES: { name: "workspaces", kind: KEPT_KIND.WORKSPACE, row: KEPT_ROW[KEPT_KIND.WORKSPACE] },
   MEMBERS: {
     name: "workspaceMembers",
@@ -87,5 +80,5 @@ export const KEPT_LIST = {
     kind: KEPT_KIND.AUTOMATION,
     row: KEPT_ROW[KEPT_KIND.AUTOMATION],
   },
-  INBOX: { name: "inbox", kind: KEPT_KIND.INBOX_ITEM, row: KEPT_ROW[KEPT_KIND.INBOX_ITEM] },
+  INBOX: { name: INBOX_KEPT_READ, kind: KEPT_KIND.INBOX_ITEM, row: KEPT_ROW[KEPT_KIND.INBOX_ITEM] },
 } as const;

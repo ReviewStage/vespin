@@ -11,6 +11,8 @@ export const MCP_CLIENTS_WORDS = {
   READ_FAILED: "Couldn't load the connected apps.",
   NONE: noneYetWords(CONNECTED_APP),
   UNNAMED: "Unnamed app",
+  CONNECT_APP: "Connect an app",
+  SERVER: "Server URL",
   DISCONNECT: "Disconnect",
   DISCONNECTED: "Disconnected",
   THIS_COMPUTER: "This computer",
@@ -32,13 +34,13 @@ export function mcpClientRevokeQuestion(name: string) {
   return {
     title: `Disconnect ${name}?`,
     body: `${name} can no longer use your ${PRODUCT_NAME} account. Access it already holds stops working within ${MCP_ACCESS_TOKEN_MINUTES} minutes.`,
-    verb: "Disconnect agent",
+    verb: "Disconnect app",
     running: "Disconnecting",
   } as const;
 }
 
 export function mcpClientRevokeRefused(name: string): string {
-  return `Revoking ${name} didn't finish. Try again.`;
+  return `Disconnecting ${name} didn't finish. Try again.`;
 }
 
 export function listedMcpClients(clients: readonly McpClient[]): readonly McpClient[] {

@@ -1,3 +1,4 @@
+import { drawnCall } from "@repo/agent-runner/native-tool-calls";
 import {
   ACTION_RESULT_STATUS,
   isRecord,
@@ -51,7 +52,6 @@ import {
   type PartCut,
 } from "./agent-wire.js";
 import { type KeptPicture, keptPicturesOf } from "./conversation-picture-wire.js";
-import { drawnCall } from "./native-tool-calls.js";
 import { formatBytes } from "./number-format.js";
 import { type OutOfMemory, outOfMemoryOf } from "./out-of-memory-wire.js";
 import { cardTitle } from "./plain-words.js";

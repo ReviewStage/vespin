@@ -26,6 +26,12 @@ export function useInlineRefInWords(own: InlineRefFit | undefined): boolean {
   return own === undefined ? scoped.words : own === INLINE_REF_FIT.FLOW;
 }
 
+export function useWithinOneLine(): boolean {
+  const scoped = useContext(InlineRefFitContext);
+
+  return scoped.fit === INLINE_REF_FIT.LINE && scoped.words;
+}
+
 export function InlineRefFitScope({
   fit,
   words = fit === INLINE_REF_FIT.FLOW,

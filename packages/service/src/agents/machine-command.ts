@@ -1,19 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
-import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   claimMachineCommand,
   claimMachineCommands,
   machineCommandRecording,
   machineCommandResult,
   machineCommandsWaiting,
-  macListeningSince,
   markMachineListening,
   queueMachineCommand,
   withdrawMachineCommand,
 } from "@repo/database/models/machine-command-store";
+import { accountListening } from "@repo/database/models/machine-listeners";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -49,14 +48,11 @@ import {
   type RoutedMachine,
   routeOf,
 } from "./machine-routing.js";
-import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
-
-const MACHINE_LISTENER_FRESH = Duration.millis(MACHINE_LISTENER_FRESH_MS);
+import { heardSlackTeammateOrUnread, SLACK_TEAMMATE } from "./slack-teammate-turn.js";
 
 const MACHINE_COMMAND_SERVICE = {
   HOLD: Duration.seconds(20),
   POLL: Duration.millis(500),
-  LISTENER_FRESH: MACHINE_LISTENER_FRESH,
   CLAIM_WINDOW: Duration.seconds(60),
   ANSWER_GRACE: Duration.seconds(65),
 } as const;
@@ -86,9 +82,6 @@ const MACHINE_COMMAND_REFUSAL = {
     MACHINE_REFUSAL_NEXT.ACTION_UNHEARD,
   COMPUTER_UNREADABLE:
     "Not run: the action does not read; name the app, and only the fields its action takes.",
-  SLACK_TEAMMATE:
-    "Not run: someone with no account in this workspace wrote on this turn from Slack, and " +
-    "their words never reach a member's Mac. Ask the Manager's owner to run it on a turn of their own.",
 } as const;
 
 function commandTooLong(length: number): string {
@@ -98,7 +91,14 @@ function commandTooLong(length: number): string {
   );
 }
 
-export const SLACK_TEAMMATE_MACHINE_REFUSAL = MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE;
+export const SLACK_TEAMMATE_MACHINE_REFUSAL = {
+  [SLACK_TEAMMATE.NO_ACCOUNT]:
+    "Not run: someone with no account in this workspace wrote on this turn from Slack, and " +
+    "their words never reach a member's Mac. Ask the Manager's owner to run it on a turn of their own.",
+  [SLACK_TEAMMATE.COLLEAGUE]:
+    "Not run: a colleague of your owner wrote on this turn from Slack, and " +
+    "their words never reach a member's Mac. Ask your owner to run it on a turn of their own.",
+} as const;
 
 type AgentCommandKind = MachineCommandAsk["kind"];
 
@@ -222,15 +222,6 @@ export function machineCommandNotRun(reason: string): MachineCommandAnswer {
   return { status: MACHINE_COMMAND_STATUS.NOT_RUN, reason };
 }
 
-function macListening(userId: string): TaskStoreEffect<boolean> {
-  return Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    macListeningSince(
-      userId,
-      new Date(now - Duration.toMillis(MACHINE_COMMAND_SERVICE.LISTENER_FRESH)),
-    ),
-  );
-}
-
 function answered(result: MachineCommandResult): MachineCommandAnswer {
   if ("appIcon" in result) return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE);
 
@@ -279,7 +270,7 @@ export function askMacWithin(
   wait: Duration.Duration,
 ): Effect.Effect<Option.Option<MachineCommandResult>, never, DatabaseServices> {
   const run = Effect.gen(function* () {
-    if (!(yield* macListening(userId))) return Option.none();
+    if (!(yield* accountListening(yield* memberDb(userId)))) return Option.none();
 
     return yield* Effect.gen(function* () {
       if (!(yield* queueMachineCommand(userId, command))) return Option.none();
@@ -436,8 +427,10 @@ export function runOnMacTool(
       : { kind, command, timeoutSeconds: timeout_seconds };
 
   return Effect.gen(function* () {
-    if (yield* heardSlackTeammateOrUnread(target)) {
-      return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE);
+    const teammate = yield* heardSlackTeammateOrUnread(target);
+
+    if (teammate !== undefined) {
+      return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL[teammate]);
     }
 
     const route = yield* Effect.result(

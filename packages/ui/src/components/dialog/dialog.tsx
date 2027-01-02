@@ -52,6 +52,7 @@ export type DialogRole = (typeof DIALOG_ROLE)[keyof typeof DIALOG_ROLE];
 export const DIALOG_SIZE = {
   CONFIRM: "confirm",
   WIDE: "wide",
+  MESSAGE: "message",
   COMPOSER: "composer",
   MEDIA: "media",
   WINDOW: "window",
@@ -95,6 +96,7 @@ const DISMISSAL: ReadonlySet<DialogRoot.ChangeEventReason> = new Set([
 const CARD_LOOK = [
   "ui-dialog focus:outline-none",
   "data-[size=wide]:w-dialog-wide data-[size=wide]:gap-block-gap",
+  "data-[size=message]:w-dialog-message data-[size=message]:gap-block-gap",
   "data-[size=composer]:w-dialog-composer data-[size=composer]:gap-3",
   "room-narrow:data-[size=composer]:-ml-dialog-reach room-narrow:data-[size=composer]:-mr-dialog-reach room-narrow:data-[size=composer]:w-dialog-composer-reach room-narrow:data-[size=composer]:pt-card-inset-snug room-narrow:data-[size=composer]:pr-card-inset-snug room-narrow:data-[size=composer]:pb-card-inset-snug room-narrow:data-[size=composer]:pl-card-inset-snug",
   "data-[size=media]:w-auto data-[size=media]:min-w-dialog-media-min data-[size=media]:max-w-dialog-media-max data-[size=media]:gap-0 data-[size=media]:overflow-hidden data-[size=media]:p-0",
@@ -136,21 +138,14 @@ export function isDialogVeil(target: EventTarget | null): boolean {
   );
 }
 
-export function DialogCard({
-  hug = false,
-  children,
-}: {
-  hug?: boolean | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
+export function DialogCard({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <Card
       look={FRAME_LOOK.RAISED}
       corner={CARD_CORNER.DIALOG}
       shadow={CARD_SHADOW.DIALOG}
       padding={CARD_PADDING.FLUSH}
-      className={`ui-dialog-card flex min-h-0 min-w-0 flex-col text-popover-foreground ${hug ? "max-h-full max-w-full min-w-dialog-media-min" : "size-full"}`}
-      data-hug={hug}
+      className="ui-dialog-card flex size-full min-h-0 min-w-0 flex-col text-popover-foreground"
     >
       <EdgeClip>{children}</EdgeClip>
     </Card>
@@ -605,6 +600,7 @@ export function Dialog({
         className={CARD_LOOK}
         data-size={size}
         data-dropping={dropping}
+        data-leaving={!open}
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy ?? titleId}

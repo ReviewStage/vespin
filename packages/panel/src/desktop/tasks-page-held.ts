@@ -8,6 +8,7 @@ export class TasksPageHeld {
   readonly #chosen = new Map<TasksPageView, ChosenTasksStore>();
   readonly #measured = new Map<TasksPageView, Map<string, VirtualRowMeasurements>>();
   readonly column = new Store<string | undefined>(undefined);
+  readonly search = new Store<string | undefined>(undefined);
   readonly find: FindStore = new Store(NO_FIND);
 
   measuredIn(view: TasksPageView): Map<string, VirtualRowMeasurements> {

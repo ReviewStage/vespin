@@ -100,10 +100,10 @@ it.layer(getTestDB())("the message search read", (it) => {
           chatId,
           authorKind: MANAGER_CHAT_AUTHOR.PERSON,
           authorUserId: owner,
-          snippet: "flimbrook check passed 😀 flimbrook",
+          snippet: "The flimbrook check passed 😀 flimbrook",
           marks: [
-            [0, 9],
-            [26, 35],
+            [4, 13],
+            [30, 39],
           ],
           context: { before: "Ready when you are.", after: null },
           agentModel: manager.model,

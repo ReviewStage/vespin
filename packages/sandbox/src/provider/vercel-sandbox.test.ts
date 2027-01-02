@@ -11,6 +11,7 @@ import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
+import { overMovingClock } from "../testing/moving-clock.js";
 import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
 import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
@@ -268,7 +269,7 @@ it.effect.each([
   Effect.gen(function* () {
     vi.spyOn(VercelSandbox, "create").mockRejectedValue(refusal);
 
-    const failure = yield* Effect.flip((yield* vercelSandbox).create(ask));
+    const failure = yield* overMovingClock(Effect.flip((yield* vercelSandbox).create(ask)));
 
     assert.deepEqual(failed(failure), answer);
   }),

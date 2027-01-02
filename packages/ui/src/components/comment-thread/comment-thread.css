@@ -1,6 +1,7 @@
 @layer components {
   .ui-ct,
-  .ui-ct__fold {
+  .ui-ct__fold,
+  .ui-ct__msg {
     --ui-type-body-size: var(--ui-thread-text-size);
     --ui-type-body-leading: var(--ui-thread-text-leading);
     --ui-type-label-size: var(--ui-thread-text-size);
@@ -9,6 +10,10 @@
     --ui-type-caption-leading: var(--ui-thread-meta-leading);
     --ui-color-text: var(--ui-thread-ink);
     --ui-color-text-muted: var(--ui-thread-muted);
+  }
+
+  .ui-ct,
+  .ui-ct__fold {
     box-sizing: border-box;
     width: 100%;
     border-radius: var(--ui-thread-radius);
@@ -299,17 +304,10 @@
     flex: none;
     padding: var(--ui-space-4) var(--ui-space-10) var(--ui-space-10) var(--ui-thread-inset);
     caret-color: var(--ui-color-accent);
-    --ui-control-height: var(--ui-thread-control);
-    --ui-control-radius: var(--ui-thread-control-radius);
   }
 
   .ui-ct__head + .ui-ct__composer {
     padding-top: var(--ui-space-10);
-  }
-
-  .ui-ct__composer .ui-button[data-submit]:not(:disabled, [aria-disabled="true"]) {
-    --ui-button-fill: var(--ui-color-accent);
-    --ui-button-ink: var(--ui-color-on-accent);
   }
 
   @container comment-thread (width <= 340px) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
+import { INPUT_LINE, RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
@@ -23,18 +23,24 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { user } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openWorkspace,
+  setAgentBoot,
+  startTask,
+} from "@repo/database/testing";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -43,10 +49,14 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
+  ACTION_RESULT_STATUS,
+  isRecord,
+  isWireArray,
   MESSAGE_ROLE,
   SANDBOX_PROVIDER,
   TURN_ORIGIN,
   TURN_STATUS,
+  valueFromJsonText,
   type WireRecord,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -58,9 +68,15 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
-import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
+import { HOSTED_API_ERROR, type HostedApiError, TURN_FAILURE } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
+import {
+  modelCatalogOf,
+  type OfferedModel,
+  providerModelOf,
+} from "../../providers/model-catalog.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -76,6 +92,7 @@ import {
 } from "../../testing/runner-rig.js";
 import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
+import { AGENT_CALLER, runListModels, runUpdateAgent } from "../agent-tools.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { sendClaimed } from "./agent-queue.js";
@@ -99,6 +116,16 @@ const GEMINI = "google/gemini-4-neon";
 
 const PROMPT = "Fix the invitations.";
 const NEXT = "Start with the emails.";
+
+const SELF_OFFERED: readonly OfferedModel[] = [
+  {
+    id: CLAUDE,
+    name: "Claude Opus 5.5",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: ["low", "high"],
+  },
+  { id: GPT, name: "GPT-6.1 Sol", provider: MODEL_PROVIDER.OPENAI, efforts: ["high"] },
+];
 
 const clockMoving = TestClock.adjust(Duration.seconds(1)).pipe(
   Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
@@ -150,6 +177,7 @@ interface AccountAsked {
   readonly onMac?: boolean;
   readonly onHostVm?: boolean;
   readonly admin?: boolean;
+  readonly manager?: boolean;
   readonly permissionMode?: AgentPermissionMode;
   readonly runtime?: (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
 }
@@ -187,7 +215,9 @@ const accountWith = (asked: AccountAsked) =>
     const task = yield* startTask(userId, { name: "Teammate invitations" });
 
     const started = yield* createAgent(userId, {
-      taskId: task.id,
+      ...(asked.manager === true
+        ? { kind: AGENT_KIND.MANAGER, taskId: null, workspaceId }
+        : { taskId: task.id }),
       idempotencyKey: randomUUID(),
       model: asked.model,
       effort: "high",
@@ -352,6 +382,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
   const KEYS = [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI];
 
+  const KEYS_AND_CURSOR = [...KEYS, PROVIDER_KEY_PROVIDER.CURSOR];
+
   const REFUSED: readonly RefusedCase[] = [
     {
       name: "a mode the new harness does not take",
@@ -453,6 +485,121 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
   );
 
   const EVERY_KEY = Object.values(PROVIDER_KEY_PROVIDER);
+  const EVERY_MODEL = [CLAUDE, GPT, CURSOR, GEMINI];
+
+  const catalog = modelCatalogOf(
+    [CLAUDE, GPT, GEMINI].map((id) => {
+      const named = providerModelOf(id);
+      assert.ok(named !== undefined);
+
+      return { id, name: id, provider: named.provider, efforts: ["high"] };
+    }),
+  );
+
+  interface ListedCase {
+    readonly name: string;
+    readonly asked: AccountAsked;
+    readonly goal?: boolean;
+    readonly models: readonly string[];
+  }
+
+  const LISTED: readonly ListedCase[] = [
+    {
+      name: "a coding agent in the cloud with every provider paid for",
+      asked: { keys: EVERY_KEY, model: CLAUDE },
+      models: EVERY_MODEL,
+    },
+    {
+      name: "a Manager with every provider paid for",
+      asked: { keys: EVERY_KEY, model: CLAUDE, manager: true },
+      models: EVERY_MODEL,
+    },
+    {
+      name: "a Manager with two providers paid for",
+      asked: { keys: KEYS, model: GPT, manager: true },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent in a VM on a Mac with two providers paid for",
+      asked: { keys: KEYS, model: CLAUDE, onHostVm: true },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent on a Mac with Claude Code alone, whatever keys are saved",
+      asked: { keys: EVERY_KEY, model: CLAUDE, onMac: true },
+      models: [CLAUDE],
+    },
+    {
+      name: "a coding agent on a Mac with Claude Code alone, moved off Codex with no key saved",
+      asked: { keys: [], model: GPT, onMac: true },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent in a permission mode Cursor does not take",
+      asked: { keys: KEYS_AND_CURSOR, model: CLAUDE, permissionMode: AGENT_PERMISSION_MODE.ASK },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent whose goal runs",
+      asked: { keys: EVERY_KEY, model: GPT },
+      goal: true,
+      models: [GPT],
+    },
+  ];
+
+  it.effect.each(LISTED)("list_models names the models a pick moves to, for $name", (row) =>
+    Effect.gen(function* () {
+      const opened = Effect.gen(function* () {
+        const account = yield* accountWith(row.asked);
+
+        if (row.goal === true) {
+          yield* transcriptRow(account.agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]);
+        }
+
+        return { ...account, reached: (yield* harnessesOf(account.userId)).reached };
+      });
+
+      const { userId, agent, reached } = yield* opened;
+
+      const answer = yield* runListModels(
+        {
+          caller: {
+            kind: AGENT_CALLER.MEMBER,
+            userId,
+            workspaceId: agent.organizationId,
+            clientId: "client-1",
+          },
+        },
+        { agentId: agent.id },
+      ).pipe(Effect.provide(Layer.mergeAll(reached, catalog, NO_GITHUB)));
+
+      assert.ok(isWireArray(answer.models), JSON.stringify(answer));
+      const ids = answer.models.map((model) => (isRecord(model) ? model.id : undefined));
+
+      const taken = yield* Effect.filter(EVERY_MODEL, (model) =>
+        Effect.gen(function* () {
+          const picked = yield* opened;
+
+          const written = yield* Effect.result(
+            agentChoiceWritten(yield* memberDb(picked.userId), picked.agent, {
+              model,
+              effort: "high",
+            }).pipe(Effect.provide(picked.reached)),
+          );
+
+          return Result.isSuccess(written);
+        }),
+      );
+
+      assert.deepEqual(
+        {
+          listed: EVERY_MODEL.filter((id) => ids.includes(id)).toSorted(),
+          taken: taken.toSorted(),
+        },
+        { listed: row.models.toSorted(), taken: row.models.toSorted() },
+      );
+    }),
+  );
 
   it.effect.each([
     {
@@ -528,6 +675,175 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         row.kept,
       );
     }),
+  );
+
+  const SELF_NAMED = [
+    { name: "a coding agent leaving agentId out", manager: false, named: false },
+    { name: "a coding agent naming its own agentId", manager: false, named: true },
+    { name: "a Manager leaving agentId out", manager: true, named: false },
+    { name: "a Manager naming its own agentId", manager: true, named: true },
+  ];
+
+  const selfAtWork = (row: (typeof SELF_NAMED)[number]) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: EVERY_KEY,
+        model: CLAUDE,
+        manager: row.manager,
+      });
+
+      const harnesses = yield* harnessesOf(userId);
+      const post = yield* eventsRoute(harnesses.sessions);
+      const sent = yield* writtenLine(agent, PROMPT);
+      const opened = yield* harnesses.claude.open(sent);
+      assert.ok("sessionId" in opened, JSON.stringify(opened));
+      yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+      const [command] = harnesses.api.commands;
+      assert.ok(command !== undefined);
+      const launch = yield* sandboxLaunch(userId, command);
+
+      const started = numbered(launch.firstSequence, [
+        { type: RUNNER_EVENT.ACCEPTED, uuid: sent.lineId },
+        { type: "system", subtype: "init", ...CLAUDE_TOP },
+      ]);
+
+      harnesses.sequence.next = launch.firstSequence + started.length;
+      assert.equal(yield* post(launch, started), 200);
+
+      const kept = keptAfterResponse();
+      const agentSessions = yield* routedSessions(userId).pipe(Effect.provide(harnesses.reached));
+      const writer = storeWriter({ tools: CODER_TOOL_SET });
+
+      const updatesItself = (changes: WireRecord) =>
+        runUpdateAgent(
+          {
+            caller: { kind: AGENT_CALLER.AGENT, agent },
+            agentSessions,
+            agentSessionsAs: () => agentSessions,
+            writer,
+            clientKey: randomUUID(),
+          },
+          { ...(row.named ? { agentId: agent.id } : undefined), ...changes },
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              harnesses.reached,
+              kept.layer,
+              modelCatalogOf(SELF_OFFERED),
+              NO_GITHUB,
+              Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
+              Layer.succeed(SlackBot, slackBotOver(undefined)),
+            ),
+          ),
+          Effect.tap(() => Effect.repeat(kept.run, { times: 3 })),
+        );
+
+      const linesSince = Effect.map(
+        runnerLinesPast(userId, agent.id, { launch: launch.firstSequence, after: 0, limit: 50 }),
+        (lines) => lines.map((line) => valueFromJsonText(line.text)).filter(isRecord),
+      );
+
+      const latest = Effect.map(latestTurnsOfReached([agent.conversationId]), (read) =>
+        read.get(agent.conversationId),
+      );
+
+      const turnEnds = post(
+        launch,
+        numbered(launch.firstSequence + started.length, [
+          { type: "result", subtype: "success", is_error: false, ...CLAUDE_TOP },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+        ]),
+      );
+
+      const steered = Effect.flatMap(agentNow(agent), (now) =>
+        steerAgentWritten(agentSessions, writer, userId, now, {
+          text: NEXT,
+          clientKey: randomUUID(),
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+        }),
+      ).pipe(Effect.provide(harnesses.reached));
+
+      return { userId, agent, harnesses, updatesItself, linesSince, latest, turnEnds, steered };
+    });
+
+  it.effect.each(SELF_NAMED)(
+    "$name moves itself mid-turn to another effort of its provider, its runner told and its turn left running",
+    (row) =>
+      Effect.gen(function* () {
+        const self = yield* selfAtWork(row);
+        const before = yield* self.linesSince;
+
+        const answer = yield* self.updatesItself({ model: CLAUDE, effort: "low" });
+
+        const told = (yield* self.linesSince).slice(before.length);
+        const now = yield* agentNow(self.agent);
+        const turn = yield* self.latest;
+
+        assert.deepEqual(
+          {
+            status: answer.status,
+            note: answer.note,
+            chosen: [now.model, now.effort],
+            told: told.map(({ type, effort }) => ({ type, effort })),
+            turn: [turn?.status, turn?.settledAt],
+            launches: self.harnesses.api.commands.length,
+          },
+          {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            note: undefined,
+            chosen: [CLAUDE, "low"],
+            told: [{ type: INPUT_LINE.MODEL, effort: "low" }],
+            turn: [TURN_STATUS.RUNNING, null],
+            launches: 1,
+          },
+        );
+      }),
+  );
+
+  it.effect.each(SELF_NAMED)(
+    "$name moves itself mid-turn to another provider's model, told it starts next turn, its turn left to end on the old harness and the next opened on the new",
+    (row) =>
+      Effect.gen(function* () {
+        const self = yield* selfAtWork(row);
+        const { userId, agent } = self;
+        const before = yield* self.linesSince;
+
+        const answer = yield* self.updatesItself({ model: GPT, effort: "high", title: "Emails" });
+
+        const answered = isRecord(answer.agent) ? answer.agent : {};
+        const waiting = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+        const during = yield* self.latest;
+
+        assert.deepEqual(
+          {
+            answered: [answered.title, answered.model],
+            nextTurn: String(answer.note).includes("next turn"),
+            standing: [(yield* agentNow(agent)).model, waiting.runtime],
+            waits: waiting.pendingSwitch !== null,
+            told: (yield* self.linesSince).slice(before.length),
+            turn: [during?.status, during?.settledAt],
+          },
+          {
+            answered: ["Emails", GPT],
+            nextTurn: true,
+            standing: [CLAUDE, CONVERSATION_RUNTIME.CLAUDE_CODE],
+            waits: true,
+            told: [],
+            turn: [TURN_STATUS.RUNNING, null],
+          },
+        );
+
+        assert.equal(yield* self.turnEnds, 200);
+        const ended = yield* self.latest;
+        assert.equal(ended?.status, TURN_STATUS.SETTLED);
+        assert.equal((yield* self.steered).outcome, STEER_OUTCOME.SENT);
+        const moved = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+        assert.deepEqual(
+          [(yield* agentNow(agent)).model, moved.runtime, moved.pendingSwitch],
+          [GPT, CONVERSATION_RUNTIME.CODEX, null],
+        );
+      }),
   );
 
   it.effect.each([
@@ -713,14 +1029,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         const sentStraight = "The second worker is paused.";
         const notices = [heldInQueue, sentStraight];
 
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(agentBootTable).values({
-            agentId: agent.id,
-            phase: BOOT_PHASE.HANDING_OFF,
-            phaseAt: new Date(0),
-            deadlineAt: new Date(resetsAt),
-          }),
-        );
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.HANDING_OFF,
+          phaseAt: new Date(0),
+          deadlineAt: new Date(resetsAt),
+        });
 
         assert.equal((yield* messaged(heldInQueue, true)).outcome, STEER_OUTCOME.QUEUED);
         const queued = Option.getOrThrow(yield* claimQueueHead(agent.id));
@@ -810,6 +1123,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             .set({
               status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
               limitResetsAt: new Date(spentUntil),
+              usageHeardAt: new Date(now),
             })
             .where(eq(accountProviderKey.id, spent)),
         );
@@ -1015,6 +1329,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
               writer,
               agent.conversationId,
               yield* Clock.currentTimeMillis,
+              TURN_FAILURE.MODEL,
             );
             harnesses.api.exit(command, 0);
 

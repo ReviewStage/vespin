@@ -9,6 +9,7 @@ import {
 import {
   AGENT_BRIEF,
   AGENT_FAILURE,
+  AGENT_SENDER,
   AGENT_STATUS,
   type AgentMessageReaction,
   type AgentStatus,
@@ -16,6 +17,7 @@ import {
   type AgentTranscriptMessage,
   type MessageComment,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -26,9 +28,12 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { Effect } from "effect";
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { messageFormatted } from "../message-clipboard.js";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, type ListedAppState, stateWith } from "../testing/app-state.js";
@@ -44,6 +49,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
+import { ForwardProvider } from "./forward-message.js";
 import type { MessageSender } from "./use-agent-composer.js";
 
 function menuItem(label: string): HTMLElement {
@@ -111,6 +117,8 @@ let laid: HTMLStyleElement | undefined;
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
+let flagsOff: () => void = () => undefined;
+
 beforeEach(() => {
   installScrollIntoView();
   installEditorLayout();
@@ -121,6 +129,8 @@ afterEach(() => {
   laid = undefined;
 
   for (const root of roots.splice(0)) act(() => root.unmount());
+  flagsOff();
+  flagsOff = () => undefined;
   document.body.innerHTML = "";
   window.localStorage.clear();
   vi.restoreAllMocks();
@@ -133,6 +143,7 @@ async function drawnTab(
   state?: Partial<ListedAppState>,
   readOnly = false,
   reactions: readonly AgentMessageReaction[] = [],
+  around: (tab: ReactNode) => ReactNode = (tab) => tab,
 ) {
   fakeAppBridge({});
 
@@ -193,15 +204,17 @@ async function drawnTab(
             "div",
             null,
             open
-              ? createElement(AgentTab, {
-                  agent: drawn,
-                  control,
-                  shown: true,
-                  readOnly,
-                  onOpenSubagent: () => undefined,
-                  onOpenTarget: () => undefined,
-                  onHeld: () => undefined,
-                })
+              ? around(
+                  createElement(AgentTab, {
+                    agent: drawn,
+                    control,
+                    shown: true,
+                    readOnly,
+                    onOpenSubagent: () => undefined,
+                    onOpenTarget: () => undefined,
+                    onHeld: () => undefined,
+                  }),
+                )
               : null,
             createElement(ToastHost),
           ),
@@ -550,6 +563,31 @@ test("words copied from a line with a chip paste back into the box as that chip,
   ]);
 });
 
+test("pasting without formatting into the box takes the words and leaves their Markdown and links", async () => {
+  const task = "https://vespin.dev/stage/task/2f0d2c0e-8f0e-4a53-9a7e-0d6c1f3b5a11";
+  const tab = await drawnTab([]);
+  await tab.landRow();
+
+  const pastePlain = async (words: string, flavors?: ReadonlyMap<string, string>) => {
+    pressInComposer(tab.container, "v", { metaKey: true, shiftKey: true });
+    await tab.paste([], words, flavors);
+    expect(composerEditor(tab.container).querySelector("strong, [data-chip]")).toBeNull();
+    pressInComposer(tab.container, "Enter");
+    await settle();
+  };
+
+  await pastePlain(
+    "Ship main tonight",
+    new Map([
+      ["text/html", "<p>Ship <strong>main</strong> tonight</p>"],
+      ["application/x-vespin-markdown", "Ship **main** tonight"],
+    ]),
+  );
+  await pastePlain(task);
+
+  expect(tab.sent.map((each) => each.text)).toEqual(["Ship main tonight", task]);
+});
+
 test("a formatted message copied whole pastes back into the box as its Markdown, its file a chip again", async () => {
   const words = "## Plan\n\n- **Ship** `main`\n- See [File: notes.md]\n\n```ts\nrun();\n```";
   const notes = { mediaType: "text/markdown", data: btoa("# Notes") };
@@ -780,3 +818,147 @@ test("a message from another agent draws the reaction this agent gave it", async
 
   expect(reactions?.textContent).toBe("👍1");
 });
+
+async function forwardingTab() {
+  const typed: AgentTranscriptMessage = {
+    id: "row-typed",
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "Now the dark variant." }],
+    metadata: { channel: MESSAGE_CHANNEL.TYPED },
+    sentBy: { name: "Dean Stratakos", userId: "user-dean" },
+    sentAt: 90_000,
+  };
+
+  const wakeup: AgentTranscriptMessage = {
+    id: "row-wakeup",
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "Read the checks." }],
+    metadata: { channel: MESSAGE_CHANNEL.APP },
+    sentBy: { name: "Vespin", kind: AGENT_SENDER.APP },
+    sentAt: 91_000,
+  };
+
+  const tab = await drawnTab(
+    [typed, wakeup],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (drawn) =>
+      createElement(LinkWorkspaceProvider, {
+        value: "stage",
+        children: createElement(ForwardProvider, { readerId: undefined, children: drawn }),
+      }),
+  );
+
+  await tab.landRow();
+
+  const previewed: string[] = [];
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ messageId }) => {
+      previewed.push(messageId);
+
+      return Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+    },
+  });
+
+  const line = (id: string) =>
+    tab.container.querySelector<HTMLElement>(`[data-message-id="${id}"]`) ??
+    assert.fail(`${id} is drawn`);
+
+  const hover = (id: string) =>
+    act(async () => void line(id).dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+
+  const bar = async (id: string) => {
+    await hover(id);
+
+    expect(line(id).querySelector('button[aria-label="Forward"]')).toBeNull();
+
+    return line(id).querySelector<HTMLElement>('button[aria-label="Message actions"]') ?? undefined;
+  };
+
+  const rightClick = async (id: string) => {
+    await act(
+      async () =>
+        void line(id).dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+    );
+  };
+
+  const dialogOpen = () => document.querySelector("[role=dialog]") !== null;
+
+  const dismissed = async () => {
+    const cancel = [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find(
+      (button) => button.textContent === "Cancel",
+    );
+
+    await act(async () => cancel?.click());
+    await settle();
+  };
+
+  const pressF = async () => {
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true, cancelable: true }),
+      );
+    });
+    await settle();
+  };
+
+  return { previewed, hover, bar, rightClick, dialogOpen, dismissed, pressF };
+}
+
+test("the agent's reply and a member's message forward from the ⋯ menu, the right-click menu, and F, and a line the app wrote does not", async () => {
+  flagsOff = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MESSAGE_FORWARDING]));
+
+  const { previewed, hover, bar, rightClick, dialogOpen, dismissed, pressF } =
+    await forwardingTab();
+
+  expect(await bar("row-wakeup")).toBeUndefined();
+
+  for (const id of ["turn-1", "row-typed"]) {
+    previewed.length = 0;
+    const button = (await bar(id)) ?? assert.fail(`${id} has a ⋯ menu`);
+    await act(async () => button.click());
+    await act(async () => menuItem("Forward").click());
+    await settle();
+    expect({ open: dialogOpen(), previewed }).toEqual({ open: true, previewed: [id] });
+    await dismissed();
+
+    await rightClick(id);
+    await act(async () => menuItem("Forward").click());
+    await settle();
+    expect(dialogOpen()).toBe(true);
+    await dismissed();
+  }
+
+  await hover("turn-1");
+  await pressF();
+  expect(dialogOpen()).toBe(true);
+  await dismissed();
+
+  await rightClick("row-wakeup");
+  expect(document.querySelector('[role="menuitem"]')).toBeNull();
+});
+
+test.each([
+  { flag: "off", client: fixtureFlagClient() },
+  { flag: "not answered yet", client: undefined },
+])(
+  "with the message-forwarding flag $flag, a transcript message has no ⋯ menu and no right-click menu, and F opens nothing",
+  async ({ client }) => {
+    if (client !== undefined) flagsOff = installFlagClient(client);
+    const { previewed, bar, rightClick, dialogOpen, pressF } = await forwardingTab();
+
+    for (const id of ["turn-1", "row-typed"]) {
+      expect(await bar(id)).toBeUndefined();
+      await pressF();
+      await rightClick(id);
+      expect(document.querySelector('[role="menuitem"]')).toBeNull();
+    }
+
+    expect({ open: dialogOpen(), previewed }).toEqual({ open: false, previewed: [] });
+  },
+);

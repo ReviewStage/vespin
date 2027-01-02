@@ -1,9 +1,14 @@
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
+import { pruneRunnerLines } from "@repo/database/models/runner-line-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
-import { Cause, Clock, Data, Duration, Effect } from "effect";
+import { Cause, Clock, Data, Duration, Effect, type Layer } from "effect";
+import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
+import { pruneSandboxNamespaceRecords } from "../agents/sandbox-namespace-prune.js";
+import { reconcileSandboxPool } from "../agents/sandbox-pool.js";
 import { releaseDeletedSandboxes, releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import type { DueCheckServices } from "../due-checks/due-check-handler.js";
 import { republishOverdueDueChecks } from "../due-checks/due-checks.js";
@@ -20,10 +25,12 @@ import { reapVercelRetention } from "./vercel-retention.js";
 
 type ReconcileServices = DueCheckServices | SandboxRegistry | VercelSnapshots;
 
+type AgentImageLayer = Layer.Layer<AgentImage, never, DatabaseServices | SandboxRegistry>;
+
 interface ReconcileStep {
   readonly name: string;
   readonly budget?: Duration.Duration;
-  readonly caught: (now: number) => Effect.Effect<number, unknown, ReconcileServices>;
+  readonly caught: (now: number) => Effect.Effect<number, unknown, ReconcileServices | AgentImage>;
 }
 
 const STEP_FAILED = { failed: true } as const;
@@ -44,15 +51,17 @@ class ReconcileStepsFailed extends Data.TaggedError("ReconcileStepsFailed")<{
   readonly answer: ReconcileAnswer;
 }> {}
 
-const syncLogPruned = (now: number) =>
-  Effect.gen(function* () {
+const prunedInBatches = (
+  prune: (now: Date) => Effect.Effect<number, StoreFailure, DatabaseServices>,
+) =>
+  Effect.fnUntraced(function* (now: number) {
     const until =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(MAINTENANCE_RECONCILE.SYNC_LOG_BUDGET);
+      (yield* Clock.currentTimeMillis) + Duration.toMillis(MAINTENANCE_RECONCILE.PRUNE_BUDGET);
 
     let pruned = 0;
 
     while (true) {
-      const batch = yield* pruneSyncLog(new Date(now));
+      const batch = yield* prune(new Date(now));
       pruned += batch;
 
       if (batch === 0 || (yield* Clock.currentTimeMillis) >= until) return pruned;
@@ -69,7 +78,8 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
         MAINTENANCE_RECONCILE.OVERDUE_PER_KIND,
       ),
   },
-  { name: "pruneSyncLog", caught: syncLogPruned },
+  { name: "pruneSyncLog", caught: prunedInBatches(pruneSyncLog) },
+  { name: "pruneRunnerLines", caught: prunedInBatches(pruneRunnerLines) },
   {
     name: "republishTurns",
     caught: (now) => republishQueuedTurns(now, MAINTENANCE_RECONCILE.TURN_QUEUED_FOR),
@@ -80,6 +90,8 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "pruneSandboxRecords", caught: pruneSandboxNamespaceRecords },
+  { name: "sandboxPool", caught: reconcileSandboxPool },
   { name: "vercelRetention", budget: Duration.seconds(30), caught: reapVercelRetention },
 ];
 
@@ -100,7 +112,7 @@ const STEP_BUDGET = Duration.seconds(
 const stepRan = (
   step: ReconcileStep,
   now: number,
-): Effect.Effect<StepAnswer, unknown, ReconcileServices> =>
+): Effect.Effect<StepAnswer, unknown, ReconcileServices | AgentImage> =>
   step.caught(now).pipe(
     Effect.timeout(step.budget ?? STEP_BUDGET),
     Effect.tap((caught) =>
@@ -118,7 +130,7 @@ const stepRan = (
   );
 
 const reconciled = /* @__PURE__ */ Effect.fn("web/maintenanceReconcile")(
-  function* (): Effect.fn.Return<ReconcileAnswer, unknown, ReconcileServices> {
+  function* (): Effect.fn.Return<ReconcileAnswer, unknown, ReconcileServices | AgentImage> {
     const now = yield* Clock.currentTimeMillis;
     const answer: Record<string, StepAnswer> = {};
 
@@ -132,12 +144,14 @@ const reconciled = /* @__PURE__ */ Effect.fn("web/maintenanceReconcile")(
   },
 );
 
-export function maintenanceReconcileApp(): WebRoutes<ReconcileServices | HostedEnvironment> {
+export function maintenanceReconcileApp(
+  image: AgentImageLayer,
+): WebRoutes<ReconcileServices | HostedEnvironment> {
   const monitor = sentryCronCheckIns(RECONCILE_MONITOR);
 
   return scheduledCallApp(MAINTENANCE_RECONCILE_PATH, CRON_JOB.RECONCILE, () =>
     monitor
-      .run(reconciled())
+      .run(Effect.provide(reconciled(), image))
       .pipe(
         Effect.catch((failure) =>
           failure instanceof ReconcileStepsFailed

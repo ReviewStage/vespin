@@ -27,10 +27,9 @@ export interface ManagerMenuDoors {
   readonly agent: Pick<ListedAgent, "archivedAt" | "managerRole">;
   readonly archived?: boolean | undefined;
   readonly pinned: boolean;
-  readonly stopping?: boolean | undefined;
   readonly onSettings: () => void;
   readonly onPin: (() => void) | undefined;
-  readonly usage?: { readonly detail: string | undefined; readonly onOpen: () => void } | undefined;
+  readonly onUsage?: (() => void) | undefined;
   readonly onCopyLink: (() => void) | undefined;
   readonly onStop: (() => void) | undefined;
   readonly onArchive: (() => void) | undefined;
@@ -39,7 +38,7 @@ export interface ManagerMenuDoors {
 }
 
 export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowAction[])[] {
-  const { agent, pinned, onPin, usage, onCopyLink, onStop, onArchive, onDelete } = doors;
+  const { agent, pinned, onPin, onUsage, onCopyLink, onStop, onArchive, onDelete } = doors;
   const archived = doors.archived ?? agent.archivedAt !== undefined;
   const lasting = isChiefOfStaff(agent);
   const tone = ROW_ACTION_TONE.NEUTRAL;
@@ -64,15 +63,14 @@ export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowActi
             },
           ]),
     ],
-    usage === undefined
+    onUsage === undefined
       ? []
       : [
           {
             label: USAGE_WORDS.USAGE,
             symbol: GLYPH.USAGE,
-            detail: usage.detail,
             tone,
-            onPress: usage.onOpen,
+            onPress: onUsage,
           },
         ],
     onCopyLink === undefined
@@ -86,7 +84,6 @@ export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowActi
               label: WORDS.STOP,
               symbol: GLYPH.STOP,
               tone,
-              disabled: doors.stopping === true,
               onPress: onStop,
             },
           ]),
@@ -129,12 +126,22 @@ export function useOpenManagerUsage(): (agent: ListedAgent) => void {
   };
 }
 
-export function useOpenManagerSettings(): (agent: ListedAgent) => void {
+export const MANAGER_SETTINGS_FOCUS = { INSTRUCTIONS: "instructions" } as const;
+
+type ManagerSettingsFocus = (typeof MANAGER_SETTINGS_FOCUS)[keyof typeof MANAGER_SETTINGS_FOCUS];
+
+export function useOpenManagerSettings(): (
+  agent: ListedAgent,
+  focus?: ManagerSettingsFocus,
+) => void {
   const router = useRouter();
   const handAgent = useHandAgent();
 
-  return (agent) => {
+  return (agent, focus) => {
     handAgent(agent);
-    router.push({ pathname: "/manager-settings", params: { agent: agent.id } });
+    router.push({
+      pathname: "/manager-settings",
+      params: focus === undefined ? { agent: agent.id } : { agent: agent.id, focus },
+    });
   };
 }

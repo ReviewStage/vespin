@@ -36,6 +36,7 @@ export const RUNTIME_REFUSAL = {
   DEVICE_AWAY: "device_away",
   MODES_UNSUPPORTED: "modes_unsupported",
   MODE_REFUSED: "mode_refused",
+  HARNESS_MISSING: "harness_missing",
 } as const;
 
 export type RuntimeRefusal = (typeof RUNTIME_REFUSAL)[keyof typeof RUNTIME_REFUSAL];
@@ -110,6 +111,7 @@ export const MACHINE_UP = {
   READY: "ready",
   AWAITS_HOST: "awaits-host",
   AWAITS_IMAGE: "awaits-image",
+  BOOT_ENDED: "boot-ended",
 } as const;
 
 export type MachineUp = (typeof MACHINE_UP)[keyof typeof MACHINE_UP];

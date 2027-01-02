@@ -1,5 +1,5 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { sameSidebarAgents } from "@repo/features/sidebar-agents-model";
+import { sidebarAgentPlace } from "@repo/features/sidebar-agents-model";
 import { TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
 import {
   renamedTask,
@@ -7,8 +7,7 @@ import {
   sidebarTasks,
   type TaskNames,
 } from "@repo/features/tasks-model";
-import type { TaskListRowsWanted } from "@repo/host/app-state";
-import type { TaskListCollections } from "@repo/host/task-list-following";
+import { useTaskListCollections, useTaskListRow } from "@repo/host/react";
 import {
   type AskedRows,
   askedRows,
@@ -19,6 +18,7 @@ import {
 } from "@repo/host/task-list-row-readers";
 import { newestTaskFirst, parentOfTask } from "@repo/host/task-list-windows";
 import {
+  and,
   type ChangeMessage,
   type Collection,
   caseWhen,
@@ -28,22 +28,14 @@ import {
   gt,
   type InitialQueryBuilder,
   inArray,
+  isUndefined,
   or,
   type Ref,
   useLiveQuery,
 } from "@tanstack/react-db";
-import {
-  createContext,
-  type ReactNode,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
+
+export { useTaskListCollections, useTaskListRow } from "@repo/host/react";
 
 export const NAMED_ORDER = {
   STARTED: "started",
@@ -68,48 +60,17 @@ const RELEASED_QUERY_GC_MS = 1;
 
 const SETTLED_STATUSES: ReadonlySet<string | undefined> = new Set(TASK_SETTLED);
 
-const NO_IDS: readonly string[] = [];
+export function useTaskListLoaded(): boolean {
+  const { standing } = useTaskListCollections();
 
-interface RowsAsked {
-  readonly wanted: TaskListRowsWanted;
-  readonly ask: number;
-}
-
-function useRowsPending(wanted: TaskListRowsWanted, needed: boolean): boolean {
-  const { paging } = useTaskListCollections();
-  const [asked, setAsked] = useState<RowsAsked | undefined>(undefined);
-
-  useEffect(() => {
-    if (!needed || paging.complete()) return;
-    setAsked({ wanted, ask: paging.want(wanted) });
-  }, [paging, wanted, needed]);
-
-  const ask = asked !== undefined && asked.wanted === wanted ? asked.ask : undefined;
-
-  const read = (): boolean =>
-    needed && !paging.complete() && (ask === undefined || paging.answered() < ask);
-
-  return useSyncExternalStore(paging.listen, read, read);
-}
-
-export function useTaskListComplete(): boolean {
-  const { paging } = useTaskListCollections();
-
-  return useSyncExternalStore(paging.listen, paging.complete, paging.complete);
-}
-
-export function useAgentsPending(agentIds: readonly string[]): boolean {
-  const wanted = useMemo(() => ({ agentIds, agentsOfTasks: NO_IDS }), [agentIds]);
-
-  return useRowsPending(wanted, agentIds.length > 0);
+  return useSyncExternalStore(standing.listen, standing.loaded, standing.loaded);
 }
 
 export function useAgentPending(agentId: string | undefined): boolean {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
-  const agentIds = useMemo(() => (agentId === undefined ? NO_IDS : [agentId]), [agentId]);
-  const wanted = useMemo(() => ({ agentIds, agentsOfTasks: NO_IDS }), [agentIds]);
+  const loaded = useTaskListLoaded();
 
-  return useRowsPending(wanted, agentId !== undefined && listed === undefined);
+  return agentId !== undefined && listed === undefined && !loaded;
 }
 
 export function useTaskAgentsPending(taskId: string | undefined): boolean {
@@ -117,27 +78,9 @@ export function useTaskAgentsPending(taskId: string | undefined): boolean {
     SETTLED_STATUSES.has(task?.status),
   );
 
-  const wanted = useMemo(
-    () => ({ agentIds: NO_IDS, agentsOfTasks: taskId === undefined ? NO_IDS : [taskId] }),
-    [taskId],
-  );
+  const loaded = useTaskListLoaded();
 
-  return useRowsPending(wanted, settled);
-}
-
-export function useTaskListRow<Row extends object>(
-  collection: Collection<Row, string>,
-  key: string | undefined,
-): Row | undefined {
-  const subscribe = useCallback(
-    (heard: RowHeard) =>
-      key === undefined ? LISTEN_TO_NOTHING() : listenToRow(collection, key, heard),
-    [collection, key],
-  );
-
-  const read = (): Row | undefined => (key === undefined ? undefined : collection.get(key));
-
-  return useSyncExternalStore(subscribe, read, read);
+  return settled && !loaded;
 }
 
 export function useTaskListRowAs<Row extends object, Picked>(
@@ -336,131 +279,71 @@ export function useNamedTasksAtRest(
   );
 }
 
-function failedIn(agents: Iterable<ListedAgent>): readonly ListedAgent[] {
-  const failed: ListedAgent[] = [];
-
-  for (const agent of agents) if (agent.status === AGENT_STATUS.FAILED) failed.push(agent);
-
-  return failed;
-}
-
-function sameRows(a: readonly ListedAgent[], b: readonly ListedAgent[]): boolean {
-  return a.length === b.length && a.every((agent, index) => agent === b[index]);
-}
-
 export function useFailedAgents(): readonly ListedAgent[] {
-  return useAgentsDerived(failedIn, sameRows);
-}
-
-function managerWorkspacesIn(agents: Iterable<ListedAgent>): ReadonlyMap<string, string> {
-  const workspaces = new Map<string, string>();
-
-  for (const agent of agents) {
-    if (agent.kind === AGENT_KIND.MANAGER) workspaces.set(agent.id, agent.workspaceId);
-  }
-
-  return workspaces;
-}
-
-function sameWorkspaces(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
-  return a.size === b.size && [...a].every(([id, workspaceId]) => b.get(id) === workspaceId);
-}
-
-function useAgentsDerived<Value>(
-  derive: (agents: Iterable<ListedAgent>) => Value,
-  same: (a: Value, b: Value) => boolean,
-): Value {
   const { agents } = useTaskListCollections();
 
-  const kept = useRef<{ from: object; derive: object; moved: number; value: Value } | undefined>(
-    undefined,
-  );
-
-  const moved = useRef(0);
-  const heard = useRef(false);
-
-  const subscribe = useCallback(
-    (changed: RowHeard) => {
-      const subscription = agents.subscribeChanges(
-        () => {
-          moved.current += 1;
-          changed();
-        },
-        { includeInitialState: false },
-      );
-
-      moved.current += 1;
-      heard.current = true;
-
-      return () => {
-        heard.current = false;
-        subscription.unsubscribe();
-      };
-    },
-    [agents],
-  );
-
-  const read = useCallback(() => {
-    const held = kept.current;
-    const fresh = held !== undefined && held.from === agents && held.derive === derive;
-
-    if (fresh && heard.current && held.moved === moved.current) return held.value;
-    const now = derive(agents.values());
-    const value = fresh && same(held.value, now) ? held.value : now;
-    kept.current = { from: agents, derive, moved: moved.current, value };
-
-    return value;
-  }, [agents, derive, same]);
-
-  return useSyncExternalStore(subscribe, read, read);
+  return useLiveQuery((q) =>
+    q.from({ agent: agents }).where(({ agent }) => eq(agent.status, AGENT_STATUS.FAILED)),
+  ).data;
 }
 
-function unarchivedIn(agents: Iterable<ListedAgent>, workspaceId: string): readonly ListedAgent[] {
-  const unarchived: ListedAgent[] = [];
-
-  for (const agent of agents) {
-    if (agent.workspaceId === workspaceId && agent.archivedAt === undefined) unarchived.push(agent);
-  }
-
-  return unarchived;
+function sidebarPlacesLive(agents: Collection<ListedAgent, string>, workspaceId: string) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ agent: agents })
+        .where(({ agent }) =>
+          and(eq(agent.workspaceId, workspaceId), isUndefined(agent.archivedAt)),
+        )
+        .fn.select(({ agent }) => sidebarAgentPlace(agent)),
+    startSync: true,
+    gcTime: RELEASED_QUERY_GC_MS,
+  });
 }
 
 export function useSidebarAgentsOf(
   workspaceId: string | undefined,
 ): readonly ListedAgent[] | undefined {
-  const derive = useCallback(
-    (agents: Iterable<ListedAgent>) =>
-      workspaceId === undefined ? undefined : unarchivedIn(agents, workspaceId),
-    [workspaceId],
+  const { agents } = useTaskListCollections();
+
+  const places = useMemo(
+    () => (workspaceId === undefined ? undefined : sidebarPlacesLive(agents, workspaceId)),
+    [agents, workspaceId],
   );
 
-  return useAgentsDerived(derive, sameSidebarAgents);
-}
+  const { data } = useLiveQuery(() => places);
 
-function firstStartedAt(agents: Iterable<ListedAgent>, userId: string): number | undefined {
-  let first: number | undefined;
-
-  for (const agent of agents) {
-    if (agent.startedBy?.userId === userId && (first === undefined || agent.createdAt < first)) {
-      first = agent.createdAt;
-    }
-  }
-
-  return first;
+  return useMemo(() => data?.flatMap(({ id }) => agents.get(id) ?? []), [data, agents]);
 }
 
 export function useFirstAgentStartedAt(userId: string | undefined): number | undefined {
-  const derive = useCallback(
-    (agents: Iterable<ListedAgent>) =>
-      userId === undefined ? undefined : firstStartedAt(agents, userId),
-    [userId],
+  const { agents } = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    userId === undefined
+      ? undefined
+      : q
+          .from({ agent: agents })
+          .where(({ agent }) => eq(agent.startedBy?.userId, userId))
+          .orderBy(({ agent }) => agent.createdAt, "asc")
+          .limit(1)
+          .select(({ agent }) => ({ createdAt: agent.createdAt })),
   );
 
-  return useAgentsDerived(derive, Object.is);
+  return data?.[0]?.createdAt;
 }
 
 export function useManagerWorkspaces(): ReadonlyMap<string, string> {
-  return useAgentsDerived(managerWorkspacesIn, sameWorkspaces);
+  const { agents } = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    q
+      .from({ agent: agents })
+      .where(({ agent }) => eq(agent.kind, AGENT_KIND.MANAGER))
+      .select(({ agent }) => ({ id: agent.id, workspaceId: agent.workspaceId })),
+  );
+
+  return useMemo(() => new Map(data.map(({ id, workspaceId }) => [id, workspaceId])), [data]);
 }
 
 interface NumberIndex {
@@ -810,12 +693,28 @@ function namedAgentMoved(change: ChangeMessage<ListedAgent, string>): boolean {
   );
 }
 
-function useMovesOf<Row extends object>(rows: AskedRows<Row>): number {
+function useMovesOf<Row extends object>(rows: AskedRows<Row>, listening = true): number {
   const [moves, move] = useReducer(countMove, 0);
 
-  useEffect(() => rows.listen(move), [rows]);
+  useEffect(() => (listening ? rows.listen(move) : undefined), [rows, listening]);
 
   return moves;
+}
+
+interface KeyedRows<Row extends object> {
+  readonly read: (key: string) => Row | undefined;
+  readonly revision: number;
+}
+
+export function useTaskListRowsOf<Row extends object>(
+  collection: Collection<Row, string>,
+  moved: (change: ChangeMessage<Row, string>) => boolean,
+  listening: boolean,
+): KeyedRows<Row> {
+  const rows = useMemo(() => askedRows(collection, moved), [collection, moved]);
+  const revision = useMovesOf(rows, listening);
+
+  return useMemo(() => ({ read: rows.read, revision }), [rows, revision]);
 }
 
 export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskListRows {
@@ -836,26 +735,4 @@ export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskLis
     }),
     [taskRows, agentRows, typedNames, taskMoves, agentMoves],
   );
-}
-
-const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
-
-export function TaskListCollectionsProvider({
-  collections,
-  children,
-}: {
-  collections: TaskListCollections;
-  children: ReactNode;
-}) {
-  return <TaskListCollectionsContext value={collections}>{children}</TaskListCollectionsContext>;
-}
-
-export function useTaskListCollections(): TaskListCollections {
-  const collections = use(TaskListCollectionsContext);
-
-  if (collections === undefined) {
-    throw new Error("The task list's collections are read outside the root that mounts them.");
-  }
-
-  return collections;
 }

@@ -1,16 +1,11 @@
 import { refusedFacts } from "@repo/features/failure-facts";
 import { orderedLiveRows } from "@repo/features/live-read";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   WORKSPACE_ENVIRONMENT_READ,
   type WorkspaceEnvironmentLiveAnswer,
   workspaceVariablesOf,
 } from "@repo/features/workspace-environment-live";
-import type {
-  WorkspaceEnvironmentAnswer,
-  WorkspaceVariable,
-  WorkspaceVariablesSaveRequest,
-} from "@repo/features/workspace-environment-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -22,6 +17,11 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import type {
+  WorkspaceEnvironmentAnswer,
+  WorkspaceVariable,
+  WorkspaceVariablesSaveRequest,
+} from "@repo/wire/workspace-environment";
 import { Effect, Schema, type Scope, type Types } from "effect";
 import {
   type AppWorkspaceEnvironment,
@@ -327,6 +327,7 @@ export function workspaceEnvironmentReads(
     const answersNow = (workspaceId: string) => standing.get(workspaceId)?.answers() ?? 0;
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_ENVIRONMENT, string>({
+      slice: LIVE_READ.WORKSPACE_ENVIRONMENT,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate: dependencies.gate,

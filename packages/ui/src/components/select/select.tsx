@@ -2,7 +2,6 @@ import {
   type ComponentPropsWithRef,
   type KeyboardEvent,
   type ReactNode,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -11,6 +10,14 @@ import {
 import { cn } from "../../cn.js";
 import { joinRefs } from "../../join-refs.js";
 import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
+import {
+  POPOVER_ALIGN,
+  POPOVER_GAP,
+  POPOVER_SIDE,
+  popoverPlace,
+} from "../anchored-popover/popover-place.js";
+import { usePressAway } from "../anchored-popover/press-away.js";
+import { usePhoneSettingsRows } from "../settings-row/settings-rows-look.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 
@@ -134,7 +141,8 @@ export function Select({
 
   const message = shows(error) ? error : shows(hint) ? hint : null;
   const inert = disabled || locked !== undefined;
-  const wide = options.some((o) => o.description);
+  const phone = usePhoneSettingsRows();
+  const narrowest = options.some((o) => o.description) ? 280 : phone ? 220 : 180;
   const enabled = (i: number) => options[i] !== undefined && !options[i].disabled;
 
   const first = () => options.findIndex((o) => !o.disabled);
@@ -188,19 +196,31 @@ export function Select({
 
       if (!t) return;
       const r = t.getBoundingClientRect();
-      const gap = 4;
-      const edge = 8;
-      const below = window.innerHeight - r.bottom - gap - edge;
-      const above = r.top - gap - edge;
+      const width = Math.max(r.width, narrowest);
       const want = Math.min(list.current?.scrollHeight ?? 280, 288);
-      const up = below < Math.min(want, 160) && above > below;
-      const width = Math.max(r.width, wide ? 280 : 180);
-      const left = Math.min(Math.max(edge, r.left), window.innerWidth - width - edge);
-      setPlace({
-        top: up ? r.top - gap : r.bottom + gap,
-        left,
+
+      const fieldAsWideAsList = {
+        left: r.left,
+        top: r.top,
+        right: r.left + width,
+        bottom: r.bottom,
+      };
+
+      const next = popoverPlace({
+        anchor: fieldAsWideAsList,
+        room: { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight },
         width,
-        maxHeight: Math.max(120, Math.min(288, up ? above : below)),
+        height: Math.min(want, 160),
+        align: POPOVER_ALIGN.START,
+        side: POPOVER_SIDE.BELOW,
+      });
+
+      const up = next.side === POPOVER_SIDE.ABOVE;
+      setPlace({
+        top: up ? r.top - POPOVER_GAP : r.bottom + POPOVER_GAP,
+        left: r.left + next.inset,
+        width: next.width,
+        maxHeight: Math.max(120, Math.min(288, next.room)),
         up,
       });
     };
@@ -220,24 +240,9 @@ export function Select({
 
       if (el && "hidePopover" in el && el.matches(":popover-open")) el.hidePopover();
     };
-  }, [open, wide]);
+  }, [open, narrowest]);
 
-  useEffect(() => {
-    if (!open) return;
-
-    const down = (e: PointerEvent) => {
-      const { target } = e;
-
-      if (!(target instanceof Node)) return;
-
-      if (trigger.current?.contains(target) || list.current?.contains(target)) return;
-      hide(false);
-    };
-
-    document.addEventListener("pointerdown", down, true);
-
-    return () => document.removeEventListener("pointerdown", down, true);
-  }, [open]);
+  usePressAway(list, () => trigger.current, { onPressAway: open ? () => hide(false) : undefined });
 
   useLayoutEffect(() => {
     if (!open || active < 0) return;

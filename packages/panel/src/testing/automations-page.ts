@@ -16,7 +16,6 @@ import {
   type AutomationSummary,
   type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
-import { CHAPTERS_MODEL_DEFAULT } from "@repo/features/chapters-model-choice";
 import { readerZone } from "@repo/features/date-mention";
 import {
   INTEGRATION_PROVIDER,
@@ -33,7 +32,7 @@ import type { PortActPayload } from "@repo/host/contract";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
-import { act, createElement, Fragment } from "react";
+import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeAll, beforeEach, vi } from "vitest";
 import { useAutomationsRoute } from "../automations-route.js";
@@ -43,7 +42,7 @@ import { OpenFeedbackProvider } from "../open-feedback.js";
 import { usePlaceLeave } from "../places/place-leave.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import { ProposalEditProvider, useProposalEdit } from "../proposal-edit.js";
-import { SHELL_ROOM } from "../shell-room.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { ToastHost } from "../toast-host.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./app-bridge.js";
@@ -155,7 +154,6 @@ function holdChoices(): void {
     preferences: {
       rows: {
         agent: DEFAULT_CHOICE,
-        chaptersModel: CHAPTERS_MODEL_DEFAULT,
         sounds: { list: [], choices: { finish: undefined, ask: undefined } },
       },
     },
@@ -211,6 +209,7 @@ class AutomationsWorld {
   copied: string[] = [];
   windowPath: () => string = () => "";
   back: () => void = () => undefined;
+  resize: (room: ShellRoom) => void = () => undefined;
 }
 
 export const world = new AutomationsWorld();
@@ -456,6 +455,8 @@ function automationsAddress(place: AutomationsPlace): string {
         ? `${under}/automations/new`
         : `${under}/automations/new?target=${place.target}`;
     case AUTOMATIONS_PAGE.EDIT:
+      if (place.editor === true) return `${under}/automation/${place.automationId}/edit`;
+
       return place.runId === undefined
         ? `${under}/automation/${place.automationId}`
         : `${under}/automation/${place.automationId}/run/${place.runId}`;
@@ -468,13 +469,19 @@ function ProposalDoor(): null {
   return null;
 }
 
-export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
+export function mountPages(
+  start: AutomationsPlace,
+  workspace: Workspace = WORKSPACE,
+  startRoom: ShellRoom = SHELL_ROOM.WIDE,
+): HTMLElement {
   holdChoices();
   const pagesRouter = routerAt(start);
   world.back = () => pagesRouter.history.back();
 
   function Pages() {
-    useAutomationsRoute({ narrow: false });
+    const [room, setRoom] = useState(startRoom);
+    world.resize = setRoom;
+    const { onRuns } = useAutomationsRoute({ narrow: room === SHELL_ROOM.NARROW });
     const placeLeave = usePlaceLeave(() => undefined);
     const router = useRouter();
 
@@ -483,6 +490,7 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
 
     const tasks = tasksControl({
       placeLeave,
+      onAutomationRuns: onRuns,
       agentView: {
         agentId: undefined,
         onOpen: (agentId: string) =>
@@ -510,7 +518,7 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
           }),
         },
       },
-      room: SHELL_ROOM.WIDE,
+      room,
     });
 
     return createElement(ProposalEditProvider, {

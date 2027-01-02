@@ -85,11 +85,13 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "workspace",
+        "include",
         "nameContains",
         "repository",
         "manager",
         "status",
         "assignee",
+        "parentTaskId",
         "offset"
       ],
       "generatedInputs": [
@@ -424,27 +426,30 @@
       "operation": "agents.createManager",
       "byteEqual": false,
       "handWrittenInputs": [
-        "template"
+        "template",
+        "sharedWith"
       ],
       "generatedInputs": [
         "id",
         "idempotencyKey",
         "repositories",
-        "runsOn",
-        "proposal"
+        "proposal",
+        "privateTo"
       ],
       "changedInputs": [
         "name",
+        "personalName",
         "face",
         "instructions",
         "model",
         "effort",
-        "privateTo"
+        "runsOn"
       ],
       "changedRequired": [
         "name",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ]
     },
     "list_manager_members": {
@@ -484,7 +489,7 @@
         "userId"
       ]
     },
-    "make_manager_private": {
+    "limit_manager_access": {
       "operation": "managerMembers.makePrivate",
       "byteEqual": false,
       "handWrittenInputs": [
@@ -555,6 +560,7 @@
         "contextWindow",
         "pinned",
         "disabledServers",
+        "personalName",
         "face",
         "instructions",
         "archived",
@@ -575,6 +581,8 @@
         "body.face",
         "body.instructions",
         "body.credentialSource",
+        "body.personalName",
+        "body.background",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -925,6 +933,7 @@
         "at"
       ],
       "generatedInputs": [
+        "id",
         "subject",
         "remindAt"
       ],
@@ -986,23 +995,6 @@
       "byteEqual": false,
       "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
     },
-    "read_pull_request_chapters": {
-      "operation": "pullRequestChapters.repositoryRead",
-      "furtherOperations": [
-        "agentPullRequests.pullRequest",
-        "pullRequestChapters.read"
-      ],
-      "byteEqual": false,
-      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
-    },
-    "generate_pull_request_chapters": {
-      "operation": "pullRequestChapters.repositoryGenerate",
-      "furtherOperations": [
-        "pullRequestChapters.generate"
-      ],
-      "byteEqual": false,
-      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
-    },
     "read_comments": {
       "operation": "descriptionComments.read",
       "byteEqual": false,
@@ -1042,6 +1034,7 @@
         "body.text",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.page",
         "body.element",
         "body.held",
@@ -1066,10 +1059,13 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",
-        "body.keep"
+        "body.keep",
+        "body.kind",
+        "body.reacted"
       ],
       "changedInputs": []
     },
@@ -1389,20 +1385,6 @@
       "operation": "workspaceSlackBot.disconnect",
       "byteEqual": true
     },
-    "list_repository_pins": {
-      "operation": "repositoryPins.list",
-      "byteEqual": true
-    },
-    "pin_repository": {
-      "operation": "repositoryPins.set",
-      "byteEqual": false,
-      "handWrittenInputs": [],
-      "generatedInputs": [],
-      "changedInputs": [
-        "repository",
-        "pinned"
-      ]
-    },
     "list_environment_variables": {
       "operation": "workspaceEnvironment.list",
       "byteEqual": true
@@ -1452,7 +1434,8 @@
       "handWrittenInputs": [],
       "generatedInputs": [],
       "changedInputs": [
-        "feedback"
+        "feedback",
+        "replyTo"
       ]
     }
   },

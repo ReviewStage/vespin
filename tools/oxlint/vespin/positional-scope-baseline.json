@@ -66,10 +66,6 @@
     "readAgentRepositories",
     "recordAgentRepositoryHead"
   ],
-  "packages/database/src/models/agent-runner-lease.ts": [
-    "claimAgentRunnerLease",
-    "releaseAgentRunnerLease"
-  ],
   "packages/database/src/models/agent-runner-record.ts": [
     "forgetAgentRunnerRecord",
     "readAgentRunnerRecord",
@@ -180,7 +176,6 @@
   "packages/database/src/models/base-drive-repositories.ts": ["workspaceDriveOwner"],
   "packages/database/src/models/chief-of-staff-rounds.ts": [
     "advanceBookedRound",
-    "memberActiveSince",
     "readRoundState",
     "roundChangedSince",
     "roundOfAgent",
@@ -191,21 +186,6 @@
     "chiefsOfStaffServing",
     "hasChiefOfStaff",
     "workspacesWithoutChiefOfStaff"
-  ],
-  "packages/database/src/models/claude-session-entries.ts": [
-    "appendSessionEntries",
-    "deleteSessionEntries",
-    "holdsSession",
-    "listSessionEntrySessions",
-    "listSessionEntrySubkeys",
-    "loadSessionEntries",
-    "loadSessionEntryPage",
-    "markSessionBroken",
-    "readSessionEntryOfUuid"
-  ],
-  "packages/database/src/models/comment-thread-reads.ts": [
-    "commentThreadMarked",
-    "commentThreadWritten"
   ],
   "packages/database/src/models/conversation-usage.ts": ["conversationUsageOf"],
   "packages/database/src/models/description-attachments.ts": [
@@ -238,16 +218,6 @@
   "packages/database/src/models/from-message.ts": ["fromMessageReachedBy", "threadFromMessage"],
   "packages/database/src/models/gemini-plan-login-store.ts": ["dropGeminiPlanLogins"],
   "packages/database/src/models/github-approval-request-store.ts": ["clearGitHubApprovalRequest"],
-  "packages/database/src/models/github-mention-store.ts": [
-    "claimGitHubMentionTurn",
-    "githubMentionMember"
-  ],
-  "packages/database/src/models/held-push-store.ts": [
-    "holdReminderPush",
-    "holdThreadPush",
-    "holdTurnPush",
-    "takeAbsentHoldsOf"
-  ],
   "packages/database/src/models/home-workspace.ts": ["homeWorkspaceOf"],
   "packages/database/src/models/host-sandboxes.ts": [
     "hostAgentOf",
@@ -289,7 +259,6 @@
     "readMacAppIcon"
   ],
   "packages/database/src/models/machine-command-store.ts": [
-    "macListeningSince",
     "machineCommandRecording",
     "machineCommandResult",
     "queueMachineCommand",
@@ -331,10 +300,8 @@
     "readMessageQuote"
   ],
   "packages/database/src/models/message-reads.ts": [
-    "lastMessagedByReaderAt",
     "latestTurnOf",
     "latestTurnsOf",
-    "listCallLines",
     "listGitHubPullRequestWakes",
     "listMessagesBefore",
     "listMessagesFrom",
@@ -412,7 +379,6 @@
     "withdrawWaitingSandboxRequests"
   ],
   "packages/database/src/models/slack-installation-store.ts": [
-    "claimSlackThreadTurn",
     "currentSlackThread",
     "lockSlackMemberAs",
     "openSlackBot",
@@ -439,30 +405,13 @@
   "packages/database/src/models/task-block-store.ts": ["taskBlockIdsFor", "taskBlockedFor"],
   "packages/database/src/models/task-pages.ts": ["writePage"],
   "packages/database/src/models/task-section-store.ts": ["entryReadableBy", "sectionReadableBy"],
-  "packages/database/src/models/thread-reads.ts": [
-    "markThreadDone",
-    "markThreadRead",
-    "markThreadSeen",
-    "markThreadUnread",
-    "readThreadMarks"
-  ],
   "packages/database/src/models/tool-result-purge.ts": ["purgeToolResults"],
   "packages/database/src/models/turn-state.ts": [
     "releasePlanWaitedTurns",
     "turnsWaitingOnDevice",
     "workspaceTurnQueued"
   ],
-  "packages/database/src/models/usage-charges.ts": [
-    "workspaceMonthMemberTotals",
-    "workspaceMonthTotals"
-  ],
   "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
-  "packages/database/src/models/workspace-billing.ts": [
-    "recordMetronomeContract",
-    "recordMetronomeCustomer",
-    "recordStripeCustomer",
-    "workspaceBilling"
-  ],
   "packages/database/src/models/workspace-drive-repositories.ts": [
     "forgetWorkspaceDriveRepositories",
     "recordWorkspaceDriveFailures",
@@ -475,10 +424,7 @@
     "listWorkspaceVariables",
     "openWorkspaceEnvironmentNamingSecrets"
   ],
-  "packages/database/src/models/workspace-experiment-store.ts": [
-    "graduatedOnSince",
-    "workspaceExperimentOn"
-  ],
+  "packages/database/src/models/workspace-experiment-store.ts": ["graduatedOnSince"],
   "packages/database/src/models/workspace-repositories.ts": [
     "carryOverUnchecked",
     "checkedAppRepositoryIds",

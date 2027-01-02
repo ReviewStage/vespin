@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { Schema } from "effect";
 
 export const CONVERSATION_KIND = {
   MAIN: "main",
@@ -15,6 +16,14 @@ export const CONVERSATION_RUNTIME = {
 } as const;
 
 export type ConversationRuntime = (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
+
+export const ConversationDelegationSchema = Schema.Struct({
+  callId: Schema.NullOr(Schema.String),
+  model: Schema.String,
+  effort: Schema.String,
+});
+
+export type ConversationDelegation = typeof ConversationDelegationSchema.Type;
 
 export const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
   (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
@@ -42,7 +51,6 @@ export type ManagerMemberRole = (typeof MANAGER_MEMBER_ROLE)[keyof typeof MANAGE
 
 export const SLACK_THREAD_ORIGIN = {
   START: "start",
-  RUN_RESULT: "run_result",
   AGENT_POST: "agent_post",
   MANAGER_APP: "manager_app",
 } as const;
@@ -57,6 +65,14 @@ export const SLACK_MANAGER_APP_STATE = {
 export type SlackManagerAppState =
   (typeof SLACK_MANAGER_APP_STATE)[keyof typeof SLACK_MANAGER_APP_STATE];
 
+export const CLOSE_NOTICE = {
+  HELD: "held",
+  TELLING: "telling",
+  TOLD: "told",
+} as const;
+
+export type CloseNotice = (typeof CLOSE_NOTICE)[keyof typeof CLOSE_NOTICE];
+
 export const INBOX_ATTACHMENT_KIND = {
   IMAGE: "image",
   ANSWER: "answer",
@@ -65,3 +81,18 @@ export const INBOX_ATTACHMENT_KIND = {
 
 export type InboxAttachmentKind =
   (typeof INBOX_ATTACHMENT_KIND)[keyof typeof INBOX_ATTACHMENT_KIND];
+
+export const SECTION_ENTRY_TARGET = {
+  TASK: "task",
+  AGENT: "agent",
+} as const;
+
+export type SectionEntryTargetKind =
+  (typeof SECTION_ENTRY_TARGET)[keyof typeof SECTION_ENTRY_TARGET];
+
+export const FOLLOWER_TARGET = {
+  TASK: "task",
+  AGENT: "agent",
+} as const;
+
+export type FollowerTargetKind = (typeof FOLLOWER_TARGET)[keyof typeof FOLLOWER_TARGET];

@@ -1,13 +1,13 @@
 import {
   RUNNER_END,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_KEPT_PICTURE_KEY,
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import { AGENT_TOOL, WORKSPACE_MCP_WATCHED_META } from "@repo/features/agent-tools";
 import { type KeptPicture, keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
-import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
   TOOL_CALL_SETTLEMENT,
   type ToolCallSettlement,
@@ -142,15 +142,6 @@ const readSnapshot = Schema.decodeUnknownOption(
   }),
 );
 
-const readFiles = Schema.decodeUnknownOption(Schema.Struct({ files: TurnFilesSummarySchema }));
-
-function filesOf(message: WireValue): { readonly files?: TurnFilesSummaryView } {
-  return Option.match(readFiles(message), {
-    onSome: ({ files }) => ({ files }),
-    onNone: () => ({}),
-  });
-}
-
 const readConnectionLost = Schema.decodeUnknownOption(Schema.Struct({ host: Schema.String }));
 
 const readConnectionRestored = Schema.decodeUnknownOption(
@@ -166,6 +157,7 @@ const readOutOfMemory = Schema.decodeUnknownOption(
 const readEnd = Schema.decodeUnknownOption(
   Schema.Struct({
     reason: Schema.Literals(Object.values(RUNNER_END)),
+    failure: Schema.optionalKey(Schema.String),
     detail: Schema.optionalKey(Schema.String),
   }),
 );
@@ -188,7 +180,7 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
   const read = readEnd(message);
 
   if (Option.isNone(read)) return [];
-  const { reason, detail } = read.value;
+  const { reason, failure, detail } = read.value;
   const said = detail === undefined ? reason : `${reason} ${detail}`;
 
   return [
@@ -198,8 +190,12 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
       ...(QUIET_ENDS.has(reason)
         ? undefined
         : { detail: redactKeepingPlanCodes(said).slice(0, END_DETAIL_CHARS) }),
-      ...(reason === RUNNER_END.FAILED ? { launchFailed: true } : undefined),
-      ...filesOf(message),
+      ...(reason === RUNNER_END.FAILED
+        ? {
+            launchFailure:
+              failure === RUNNER_FAILURE.REFUSED ? RUNNER_FAILURE.REFUSED : RUNNER_FAILURE.CRASHED,
+          }
+        : undefined),
     },
   ];
 }
@@ -253,9 +249,7 @@ export function runnerMoments(message: WireValue): Option.Option<readonly Native
         carryOn,
       }));
     case RUNNER_EVENT.IDLE:
-      return Option.some([
-        { kind: NATIVE_MOMENT.ENDED, ending: NATIVE_ENDING.DONE, warm: true, ...filesOf(message) },
-      ]);
+      return Option.some([{ kind: NATIVE_MOMENT.ENDED, ending: NATIVE_ENDING.DONE, warm: true }]);
     case RUNNER_EVENT.END:
       return Option.some(endMoments(message));
     case RUNNER_EVENT.GOAL:

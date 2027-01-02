@@ -32,6 +32,7 @@ import type { NativeCommands } from "./native-commands.js";
 import { type NativeShare, nativelyShared } from "./provider/native-share.js";
 import type { SandboxService } from "./sandbox.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
+import { shortStartLimitsWaited } from "./start-limit.js";
 import {
   PUT_AWAY,
   type PutAway,
@@ -63,7 +64,7 @@ export interface DevicePlacement {
 
 export type SandboxPlacement = CloudPlacement | DevicePlacement;
 
-export interface SandboxProviderDeclared {
+interface SandboxProviderDeclared {
   readonly ports: readonly number[];
   readonly portAuth: SandboxPortAuth;
   readonly billed: boolean;
@@ -171,9 +172,11 @@ function openedOver(
     volumeStands: entry.volumeStands,
   });
 
-  return entry.native === undefined
-    ? wrapped
-    : nativelyShared(wrapped, entry.native.open(options.unextendedCap), entry.native.percent);
+  return shortStartLimitsWaited(
+    entry.native === undefined
+      ? wrapped
+      : nativelyShared(wrapped, entry.native.open(options.unextendedCap), entry.native.percent),
+  );
 }
 
 export const sandboxRegistry = Effect.fnUntraced(function* (

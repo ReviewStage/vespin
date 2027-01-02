@@ -9,21 +9,22 @@ const LIVE_SESSION = {
   MODEL: "gpt-live-1.2",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
-  ACKNOWLEDGMENT_DELAY_MS: 800,
-  WAKE_POLICY: "speech",
-  IDLE_TIMEOUT_S: 10,
-} as const;
-
-export const LIVE_INPUT = {
-  MAX_MESSAGES: 128,
-  MAX_TOKENS: 8_192,
-  MESSAGE_FRAME_TOKENS: 4,
 } as const;
 
 export const LIVE_INPUT_ROLE = {
   USER: "user",
   ASSISTANT: "assistant",
   DEVELOPER: "developer",
+} as const;
+
+export const LIVE_INPUT = {
+  MAX_MESSAGES: 128,
+  MAX_TOKENS: 8_192,
+  FRAME_TOKENS: {
+    [LIVE_INPUT_ROLE.USER]: 4,
+    [LIVE_INPUT_ROLE.ASSISTANT]: 4,
+    [LIVE_INPUT_ROLE.DEVELOPER]: 7,
+  },
 } as const;
 
 export type LiveInputRole = (typeof LIVE_INPUT_ROLE)[keyof typeof LIVE_INPUT_ROLE];
@@ -62,8 +63,17 @@ const LiveSessionAnswerSchema = Schema.Struct({
 const readLiveSessionAnswer = Schema.decodeUnknownOption(LiveSessionAnswerSchema);
 
 export class LiveSessionFailed extends Data.TaggedError("LiveSessionFailed")<{
-  readonly status: number | undefined;
+  readonly status?: number | undefined;
+  readonly code?: string | null | undefined;
+  readonly param?: string | null | undefined;
 }> {}
+
+function failedSession(cause: unknown): LiveSessionFailed {
+  if (!(cause instanceof OpenAI.APIError)) return new LiveSessionFailed({});
+  const { status, code, param } = cause;
+
+  return new LiveSessionFailed({ status, code, param });
+}
 
 export interface LiveSessionInput {
   readonly key: Redacted.Redacted;
@@ -97,12 +107,9 @@ function sessionParams(input: LiveSessionInput): LiveCreateParams {
       input: input.history.map(inputItem),
       delegation: {
         type: LIVE_SESSION.DELEGATION,
-        acknowledgement_delay_ms: LIVE_SESSION.ACKNOWLEDGMENT_DELAY_MS,
       },
       store: false,
       audio: { output: { voice: input.voice } },
-      wake_policy: { type: LIVE_SESSION.WAKE_POLICY },
-      idle_timeout_s: LIVE_SESSION.IDLE_TIMEOUT_S,
       client: {
         data_channel: {
           allowed_client_events: [...PANEL_DATA_CHANNEL.CLIENT_EVENTS],
@@ -126,20 +133,17 @@ export const createLiveSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const created = yield* Effect.tryPromise({
     try: (signal) => client.live.create(sessionParams(input), { signal }),
-    catch: (cause) =>
-      new LiveSessionFailed({
-        status: cause instanceof OpenAI.APIError ? cause.status : undefined,
-      }),
+    catch: failedSession,
   }).pipe(
     Effect.timeoutOrElse({
       duration: CREATE_TIMEOUT,
-      orElse: () => Effect.fail(new LiveSessionFailed({ status: undefined })),
+      orElse: () => Effect.fail(new LiveSessionFailed({})),
     }),
   );
 
   const read = readLiveSessionAnswer(created);
 
-  if (Option.isNone(read)) return yield* new LiveSessionFailed({ status: undefined });
+  if (Option.isNone(read)) return yield* new LiveSessionFailed({});
 
   return { sessionId: read.value.session.id, sdp: read.value.transport.sdp };
 });

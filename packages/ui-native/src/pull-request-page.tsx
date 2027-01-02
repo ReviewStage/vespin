@@ -48,27 +48,37 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
-import { PENDING_WORD } from "@repo/features/pending-review";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
-import { isGithubHost } from "@repo/wire";
-import { type ReactElement, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useContext, useEffect, useMemo, useState } from "react";
+import { View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FieldChip, type FieldMenu, LabelChip } from "./button.js";
 import { font } from "./font.js";
-import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { menuActContent } from "./glyph-label.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { Island } from "./island.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
+import {
+  FabricMarkRow,
+  FabricWriteNoteRow,
+  type MarkRowProps,
+  markRowHeard,
+  type RowCount,
+  type WriteNoteRowProps,
+} from "./mark-row.js";
 import { Avatar, FACE_KIND, type Face, ToneGlyph } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { REVIEW_LOOK } from "./pull-request-look.js";
 import { PULL_REQUEST_SKELETON } from "./pull-request-skeleton-words.js";
-import { GoesMark, PUSH_ROW_GOES } from "./settings-form.js";
+import { PUSH_ROW_GOES } from "./push-row-goes.js";
+import { InRowListContext } from "./row-open.js";
+import { GoesMark } from "./settings-form.js";
 import { Text } from "./text.js";
-import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
@@ -107,10 +117,6 @@ function QuietTag({ words }: { readonly words: string }) {
 
 function BotTag() {
   return <QuietTag words={BOT_TAG_WORDS} />;
-}
-
-export function PendingTag() {
-  return <QuietTag words={PENDING_WORD} />;
 }
 
 type Opened = {
@@ -399,140 +405,131 @@ export function PullRequestHead({
   const hasLabelsRow = labels.length > 0 || labelChip !== null;
 
   return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE_OFF_GRID.S2_5}
-      modifiers={[
-        listRowBackground("clear"),
-        listRowSeparator("hidden"),
-        listRowInsets({
-          leading: inset.lead,
-          trailing: inset.margin,
-          top: SPACE.S1,
-          bottom: SPACE.S1,
-        }),
-        ...(placeholder === undefined
-          ? []
-          : [redacted(), accessibilityElement("ignore"), accessibilityLabel(placeholder)]),
-      ]}
+    <View
+      style={{
+        paddingLeft: inset.lead,
+        paddingRight: inset.margin,
+        paddingVertical: SPACE.S1,
+      }}
     >
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          accessibilityAddTraits(titleEdit === undefined ? ["isHeader"] : ["isHeader", "isButton"]),
-          ...(titleEdit === undefined
-            ? []
-            : [onTapGesture(titleEdit.onPress), accessibilityHint(titleEdit.heard)]),
-        ]}
-      >
-        {title}
-      </Text>
-      {placeholder !== undefined ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE.S2}>
-          {chips}
-        </VStack>
-      ) : (
-        <HStack spacing={SPACE.S2}>{chips}</HStack>
-      )}
-      {!hasPeopleRight ? (
-        opened === undefined ? null : (
-          <OpenedLine opened={opened} wraps={large} />
-        )
-      ) : large || opened === undefined ? (
-        <>
-          {opened === undefined ? null : <OpenedLine opened={opened} wraps />}
-          {large ? (
+      <Island>
+        <VStack
+          alignment="leading"
+          spacing={SPACE_OFF_GRID.S2_5}
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            ...(placeholder === undefined
+              ? []
+              : [redacted(), accessibilityElement("ignore"), accessibilityLabel(placeholder)]),
+          ]}
+        >
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
+              foregroundStyle(colors.TEXT),
+              accessibilityAddTraits(
+                titleEdit === undefined ? ["isHeader"] : ["isHeader", "isButton"],
+              ),
+              ...(titleEdit === undefined
+                ? []
+                : [onTapGesture(titleEdit.onPress), accessibilityHint(titleEdit.heard)]),
+            ]}
+          >
+            {title}
+          </Text>
+          {placeholder !== undefined ? null : large ? (
             <VStack alignment="leading" spacing={SPACE.S2}>
-              {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
-              {reviewerChip}
+              {chips}
             </VStack>
           ) : (
+            <HStack spacing={SPACE.S2}>{chips}</HStack>
+          )}
+          {!hasPeopleRight ? (
+            opened === undefined ? null : (
+              <OpenedLine opened={opened} wraps={large} />
+            )
+          ) : large || opened === undefined ? (
+            <>
+              {opened === undefined ? null : <OpenedLine opened={opened} wraps />}
+              {large ? (
+                <VStack alignment="leading" spacing={SPACE.S2}>
+                  {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
+                  {reviewerChip}
+                </VStack>
+              ) : (
+                <HStack spacing={SPACE.S2}>
+                  {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
+                  {reviewerChip}
+                </HStack>
+              )}
+            </>
+          ) : (
             <HStack spacing={SPACE.S2}>
+              <HStack modifiers={[layoutPriority(-1)]}>
+                <OpenedLine opened={opened} wraps={false} />
+              </HStack>
               {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
               {reviewerChip}
             </HStack>
           )}
-        </>
-      ) : (
-        <HStack spacing={SPACE.S2}>
-          <HStack modifiers={[layoutPriority(-1)]}>
-            <OpenedLine opened={opened} wraps={false} />
-          </HStack>
-          {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
-          {reviewerChip}
-        </HStack>
-      )}
-      {!hasLabelsRow ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
-          {labelChips}
-          {labelChip}
-        </VStack>
-      ) : labels.length === 0 ? (
-        labelChip
-      ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>
-          <ScrollView axes="horizontal" showsIndicators={false}>
-            <HStack spacing={SPACE_OFF_GRID.S1_5}>{labelChips}</HStack>
-          </ScrollView>
-          {labelChip}
-        </HStack>
-      )}
-      {branches === undefined ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE.S1}>
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            {branchGlyph}
-            <BranchName name={branches.base} wraps />
-          </HStack>
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            {arrow}
-            <BranchName name={branches.head} wraps />
-          </HStack>
-          {lines === undefined ? null : (
-            <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
+          {!hasLabelsRow ? null : large ? (
+            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
+              {labelChips}
+              {labelChip}
+            </VStack>
+          ) : labels.length === 0 ? (
+            labelChip
+          ) : (
+            <HStack spacing={SPACE_OFF_GRID.S1_5}>
+              <ScrollView axes="horizontal" showsIndicators={false}>
+                <HStack spacing={SPACE_OFF_GRID.S1_5}>{labelChips}</HStack>
+              </ScrollView>
+              {labelChip}
+            </HStack>
+          )}
+          {branches === undefined ? null : large ? (
+            <VStack alignment="leading" spacing={SPACE.S1}>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
+                {branchGlyph}
+                <BranchName name={branches.base} wraps />
+              </HStack>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
+                {arrow}
+                <BranchName name={branches.head} wraps />
+              </HStack>
+              {lines === undefined ? null : (
+                <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
+              )}
+            </VStack>
+          ) : (
+            <HStack spacing={SPACE.S2}>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
+                {branchGlyph}
+                <BranchName name={branches.base} wraps={false} />
+                {arrow}
+                <BranchName name={branches.head} wraps={false} />
+              </HStack>
+              {lines === undefined ? null : (
+                <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
+              )}
+            </HStack>
+          )}
+          {sentence === undefined && !reading ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+                ...(sentence === undefined ? [redacted(), accessibilityHidden()] : []),
+              ]}
+            >
+              {sentence ?? PULL_REQUEST_SKELETON.SENTENCE}
+            </Text>
           )}
         </VStack>
-      ) : (
-        <HStack spacing={SPACE.S2}>
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            {branchGlyph}
-            <BranchName name={branches.base} wraps={false} />
-            {arrow}
-            <BranchName name={branches.head} wraps={false} />
-          </HStack>
-          {lines === undefined ? null : (
-            <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
-          )}
-        </HStack>
-      )}
-      {sentence === undefined && !reading ? null : (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_MUTED),
-            ...(sentence === undefined ? [redacted(), accessibilityHidden()] : []),
-          ]}
-        >
-          {sentence ?? PULL_REQUEST_SKELETON.SENTENCE}
-        </Text>
-      )}
-    </VStack>
+      </Island>
+    </View>
   );
 }
-
-type MarkRowProps = {
-  readonly id: string;
-  readonly mark: MarkLook;
-  readonly title: string;
-  readonly detail?: string | undefined;
-  readonly standing?: string | undefined;
-  readonly face?: Face | undefined;
-  readonly opens?: string | undefined;
-  readonly pushes?: boolean | undefined;
-  readonly count?: RowCount | undefined;
-  readonly onShown?: (() => void) | undefined;
-  readonly rule?: boolean | undefined;
-};
 
 function ShownRow({
   onShown,
@@ -551,13 +548,6 @@ function ShownRow({
 
   return <Group modifiers={modifiers}>{children}</Group>;
 }
-
-export type RowCount = {
-  readonly words: string;
-  readonly tone: StatusTone;
-  readonly glyph?: Glyph | undefined;
-  readonly heard: string;
-};
 
 function CountWords({ count }: { readonly count: RowCount }) {
   const colors = useColors();
@@ -584,30 +574,12 @@ function CountWords({ count }: { readonly count: RowCount }) {
   );
 }
 
-const OPENS_HEARD = {
-  GITHUB: "Opens on GitHub",
-  WEB: "Opens on the web",
-} as const;
-
-function opensHeard(address: string): string {
-  const host = URL.canParse(address) ? new URL(address).hostname : "";
-
-  return isGithubHost(host) ? OPENS_HEARD.GITHUB : OPENS_HEARD.WEB;
+export function MarkRow(props: MarkRowProps) {
+  return useContext(InRowListContext) ? <FabricMarkRow {...props} /> : <SwiftMarkRow {...props} />;
 }
 
-export function MarkRow({
-  id,
-  mark,
-  title,
-  detail,
-  standing,
-  face,
-  opens,
-  pushes,
-  count,
-  onShown,
-  rule,
-}: MarkRowProps) {
+function SwiftMarkRow(props: MarkRowProps) {
+  const { id, mark, title, detail, face, opens, pushes, count, onShown, rule } = props;
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const glyph = <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={TYPE_ROLE.ROW_TITLE} />;
@@ -651,34 +623,20 @@ export function MarkRow({
     />
   );
 
-  const framed = (
-    <RowFrame
-      id={id}
-      rule={rule}
-      row={row}
-      heard={{
-        label: title,
-        value: [
-          face?.bot === true && BOT_TAG_WORDS,
-          standing !== detail && standing,
-          detail,
-          count?.heard,
-          opens !== undefined && opensHeard(opens),
-        ],
-      }}
-    />
-  );
+  const framed = <RowFrame id={id} rule={rule} row={row} heard={markRowHeard(props)} />;
 
   return onShown === undefined ? framed : <ShownRow onShown={onShown}>{framed}</ShownRow>;
 }
 
-export function WriteNoteRow({
-  words,
-  said,
-}: {
-  readonly words: string;
-  readonly said?: string | undefined;
-}) {
+export function WriteNoteRow(props: WriteNoteRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricWriteNoteRow {...props} />
+  ) : (
+    <SwiftWriteNoteRow {...props} />
+  );
+}
+
+function SwiftWriteNoteRow({ words, said }: WriteNoteRowProps) {
   const colors = useColors();
   const inset = useRowInset();
 
@@ -763,32 +721,35 @@ export function MergeActRow({
     controlSize("regular"),
     tint(prominent ? colors.ACCENT : colors.TEXT),
     disabled(dimmed),
-    listRowBackground("clear"),
-    listRowSeparator("hidden"),
-    listRowInsets({
-      leading: inset.lead,
-      trailing: inset.margin,
-      top: SPACE.S1,
-      bottom: SPACE.S2,
-    }),
   ];
 
   const chooses = methods.length > 1;
 
   return (
-    <Menu
-      label={words}
-      onPrimaryAction={onPress}
-      modifiers={[...look, menuIndicator(chooses ? "visible" : "hidden")]}
+    <View
+      style={{
+        paddingLeft: inset.lead,
+        paddingRight: inset.margin,
+        paddingTop: SPACE.S1,
+        paddingBottom: SPACE.S2,
+      }}
     >
-      {(chooses ? methods : []).map((method) => (
-        <Toggle
-          key={method.label}
-          label={method.label}
-          isOn={method.on}
-          onIsOnChange={() => method.onPress()}
-        />
-      ))}
-    </Menu>
+      <Island>
+        <Menu
+          label={words}
+          onPrimaryAction={onPress}
+          modifiers={[...look, menuIndicator(chooses ? "visible" : "hidden")]}
+        >
+          {(chooses ? methods : []).map((method) => (
+            <Toggle
+              key={method.label}
+              label={method.label}
+              isOn={method.on}
+              onIsOnChange={() => method.onPress()}
+            />
+          ))}
+        </Menu>
+      </Island>
+    </View>
   );
 }

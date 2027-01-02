@@ -8,7 +8,7 @@ import {
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { createContext, type ReactNode, useContext } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { HostedRoomInset } from "./hosted-views.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
@@ -38,9 +38,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   padded: { padding: CARD_SIZE.PADDING },
+  inside: { margin: -CARD_SIZE.EDGE, padding: CARD_SIZE.PADDING, gap: CARD_SIZE.GAP },
 });
 
-export function cardLook(colors: BrandColors, surface?: CardSurface): readonly ModifierConfig[] {
+function cardLook(colors: BrandColors, surface?: CardSurface): readonly ModifierConfig[] {
   const fill = surface?.fill ?? colors.SURFACE;
   const edge = surface?.edge ?? colors.CHIP_EDGE;
 
@@ -102,4 +103,20 @@ export function useCardStyle(padded = false) {
       borderColor: surface?.edge ?? colors.CHIP_EDGE,
     },
   ] as const;
+}
+
+export function NativeCard({
+  testID,
+  children,
+}: {
+  readonly testID?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const card = useCardStyle();
+
+  return (
+    <View {...(testID === undefined ? undefined : { testID })} style={card}>
+      <View style={styles.inside}>{children}</View>
+    </View>
+  );
 }

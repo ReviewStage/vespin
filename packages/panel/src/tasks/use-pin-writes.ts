@@ -1,9 +1,7 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSections, TaskSectionWrite } from "@repo/features/task-section-wire";
-import { applySectionWrite } from "@repo/features/task-section-writes";
 import { NO_TASK_SECTIONS, SECTION_WRITE_FAILED_NOTE } from "@repo/features/task-sections-model";
-import type { RepositoryPin, TaskAgentPin } from "@repo/features/task-wire";
+import type { TaskAgentPin } from "@repo/features/task-wire";
 import {
   AGENT_PIN_FAILED_NOTES,
   MARK_FAILED_NOTES,
@@ -16,17 +14,13 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
-import { createTransaction } from "@tanstack/react-db";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { askKept, firstNotKept, type Kept } from "../act.js";
+import { askKept, firstNotKept } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useStagedSkip } from "../demo-invite.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { pressRows, ROW_WRITE } from "../undo-stack.js";
-import { appStateIn, drawAhead, selectListedTasks, useAppStateSlice } from "../use-app-state.js";
+import { selectListedTasks, useAppStateSlice } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const TASK_MARKED_NOTES = {
@@ -39,93 +33,22 @@ const AGENT_PINNED_NOTES = {
   UNPIN: "Agent unpinned",
 } as const;
 
-const NO_REPOSITORY_PINS: readonly RepositoryPin[] = [];
-
 const NO_TASK_AGENT_PINS: readonly TaskAgentPin[] = [];
-
-const agentPinFlights = new WeakMap<QueryClient, Map<string, Promise<unknown>>>();
-
-function flightsOf(client: QueryClient): Map<string, Promise<unknown>> {
-  const held = agentPinFlights.get(client);
-
-  if (held !== undefined) return held;
-  const flights = new Map<string, Promise<unknown>>();
-  agentPinFlights.set(client, flights);
-
-  return flights;
-}
-
-function accountIn(client: QueryClient): string | undefined {
-  const account = appStateIn(client)?.account;
-
-  return account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined;
-}
-
-function queuedAgentPin(
-  client: QueryClient,
-  agentId: string,
-  send: () => Promise<Kept>,
-): Promise<Kept | undefined> {
-  const flights = flightsOf(client);
-  const pressedBy = accountIn(client);
-
-  const flight = (flights.get(agentId) ?? Promise.resolve()).then(() =>
-    accountIn(client) === pressedBy ? send() : undefined,
-  );
-
-  flights.set(agentId, flight);
-
-  return flight.finally(() => {
-    if (flights.get(agentId) === flight) flights.delete(agentId);
-  });
-}
 
 const selectTaskSections = (state: AppStateSnapshot): TaskSections =>
   selectListedTasks(state).taskSections ?? NO_TASK_SECTIONS;
 
-const selectRepositoryPins = (state: AppStateSnapshot): readonly RepositoryPin[] =>
-  selectListedTasks(state).repositoryPins ?? NO_REPOSITORY_PINS;
-
 const selectTaskAgentPins = (state: AppStateSnapshot): readonly TaskAgentPin[] =>
   selectListedTasks(state).taskAgentPins ?? NO_TASK_AGENT_PINS;
-
-function withSectionWrites(
-  state: AppStateSnapshot,
-  writes: readonly TaskSectionWrite[],
-  now: number,
-): AppStateSnapshot {
-  const sections = writes.reduce(
-    (laid, write) => applySectionWrite(laid, write, now),
-    state.tasks.taskSections ?? NO_TASK_SECTIONS,
-  );
-
-  return { ...state, tasks: { ...state.tasks, taskSections: sections } };
-}
-
-function withAgentPinMoves(state: AppStateSnapshot, moves: readonly PinMove[]): AppStateSnapshot {
-  const placed = new Map(moves.flatMap((move) => (move.agent ? [[move.id, move.position]] : [])));
-  const pins = state.tasks.taskAgentPins;
-
-  if (placed.size === 0 || pins === undefined) return state;
-
-  const moved = pins.map((pin) => {
-    const position = placed.get(pin.agentId);
-
-    return position === undefined ? pin : { ...pin, pinPosition: position };
-  });
-
-  return { ...state, tasks: { ...state.tasks, taskAgentPins: moved } };
-}
 
 export interface PinWrites {
   onMarkTask: (taskId: string, mark: TaskMark) => Promise<boolean>;
   onPinAgent: (agentId: string, pinned: boolean) => void;
-  onMovePins: (moves: readonly PinMove[], putBack?: () => void) => void;
-  onWriteSections: (writes: readonly TaskSectionWrite[]) => void;
+  onMovePins: (moves: readonly PinMove[]) => Promise<void> | undefined;
+  onWriteSections: (writes: readonly TaskSectionWrite[]) => Promise<void> | undefined;
 }
 
 interface PinViews {
-  pinnedRepositories: readonly string[];
   taskAgentPins: readonly TaskAgentPin[];
   taskSections: TaskSections;
 }
@@ -139,32 +62,22 @@ export function useTaskSections(): TaskSections {
 function usePinViews(): PinViews {
   const taskSections = useTaskSections();
 
-  const repositoryPins = useAppStateSlice(selectRepositoryPins) ?? NO_REPOSITORY_PINS;
-
   const taskAgentPins = useAppStateSlice(selectTaskAgentPins) ?? NO_TASK_AGENT_PINS;
 
-  const pinnedRepositories = useMemo(
-    () => repositoryPins.map((pin) => pin.repository),
-    [repositoryPins],
-  );
-
-  return { pinnedRepositories, taskAgentPins, taskSections };
+  return { taskAgentPins, taskSections };
 }
 
 export function useSectionWrites(): PinWrites["onWriteSections"] {
   const toast = useToast();
-  const client = useQueryClient();
   const skipped = useStagedSkip();
   const { mutateAsync: sendSections } = useMutationCalls(actMutation(ACT_KIND.TASKS_WRITE_SECTION));
 
   return (writes) => {
     const [first, ...rest] = writes;
 
-    if (first === undefined || skipped()) return;
-    const asked = askKept(sendSections({ writes: [first, ...rest] }));
-    const now = Date.now();
-    drawAhead(client, (state) => withSectionWrites(state, writes, now), asked);
-    asked.then((changed) => {
+    if (first === undefined || skipped()) return undefined;
+
+    return askKept(sendSections({ writes: [first, ...rest] })).then((changed) => {
       if (changed.kept) return;
       toast({
         words: SECTION_WRITE_FAILED_NOTE,
@@ -176,7 +89,6 @@ export function useSectionWrites(): PinWrites["onWriteSections"] {
 }
 
 export function useAgentPinWrite(): PinWrites["onPinAgent"] {
-  const client = useQueryClient();
   const toast = useToast();
   const skipped = useStagedSkip();
   const agentPinDoors = useTaskRowDoors(ROW_WRITE.AGENT_PIN.kind);
@@ -187,11 +99,7 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
     const after = { pinned, position: null };
     const pressed = pressRows(ROW_WRITE.AGENT_PIN, agentPinDoors, [{ id: agentId, after }]);
 
-    queuedAgentPin(client, agentId, () =>
-      ROW_WRITE.AGENT_PIN.send(agentPinDoors.send, agentId, after),
-    ).then((changed) => {
-      if (changed === undefined) return;
-
+    ROW_WRITE.AGENT_PIN.send(agentPinDoors.send, agentId, after).then((changed) => {
       if (changed.kept) {
         pressed.keep(pinned ? AGENT_PINNED_NOTES.PIN : AGENT_PINNED_NOTES.UNPIN);
 
@@ -210,14 +118,12 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
 }
 
 export function usePinWrites(typedNames: () => TaskNames): PinWrites {
-  const client = useQueryClient();
   const toast = useToast();
   const skipped = useStagedSkip();
   const taskPinDoors = useTaskRowDoors(ROW_WRITE.TASK_PIN.kind, typedNames);
   const agentPinDoors = useTaskRowDoors(ROW_WRITE.AGENT_PIN.kind, typedNames);
   const sendTaskPin = taskPinDoors.send;
   const sendAgentPin = agentPinDoors.send;
-  const collections = useTaskListCollections();
 
   const writeSections = useSectionWrites();
   const pinAgent = useAgentPinWrite();
@@ -247,40 +153,21 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
     });
   };
 
-  const movePins = (moves: readonly PinMove[], putBack?: () => void) => {
-    if (moves.length === 0 || skipped()) return;
+  const movePins = (moves: readonly PinMove[]) => {
+    if (moves.length === 0 || skipped()) return undefined;
 
     const asked = moves.map(({ agent, id, position }) =>
       agent
-        ? queuedAgentPin(client, id, () =>
-            ROW_WRITE.AGENT_PIN.send(sendAgentPin, id, { pinned: true, position }),
-          )
+        ? ROW_WRITE.AGENT_PIN.send(sendAgentPin, id, { pinned: true, position })
         : askKept(sendTaskPin({ taskId: id, pinned: true, position })),
     );
 
-    const settled = Promise.all(asked);
-    drawAhead(client, (state) => withAgentPinMoves(state, moves), settled);
-    const plans = moves.filter((move) => !move.agent && collections.tasks.has(move.id));
-
-    if (plans.length > 0) {
-      createTransaction({ mutationFn: () => settled }).mutate(() => {
-        for (const { id, position } of plans) {
-          collections.tasks.update(id, (task) => {
-            task.pinPosition = position;
-          });
-        }
-      });
-    }
-
-    settled.then((answers) => {
-      const asked = answers.filter((answer) => answer !== undefined);
-
-      if (asked.every((answer) => answer.kept)) return;
-      putBack?.();
+    return Promise.all(asked).then((answers) => {
+      if (answers.every((answer) => answer.kept)) return;
       toast({
         words: PIN_MOVE_FAILED_NOTE,
         tone: STATUS_TONE.DANGER,
-        failure: { surface: FAILURE_SURFACE.PIN_MOVE, cause: firstNotKept(asked)?.cause },
+        failure: { surface: FAILURE_SURFACE.PIN_MOVE, cause: firstNotKept(answers)?.cause },
       });
     });
   };

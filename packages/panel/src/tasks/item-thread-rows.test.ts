@@ -18,10 +18,9 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -207,16 +206,7 @@ function Drawing({ itemId, draws }: { itemId: string; draws: ItemThreadRows[] })
 async function drawnFor(itemId: string, draws: ItemThreadRows[]): Promise<void> {
   root ??= createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(
-      withQueryClient(
-        createElement(
-          Fragment,
-          null,
-          createElement(LiveReadSubscription),
-          createElement(Drawing, { itemId, draws }),
-        ),
-      ),
-    );
+    root?.render(withQueryClient(createElement(Drawing, { itemId, draws })));
   });
   await settleQueries();
 }

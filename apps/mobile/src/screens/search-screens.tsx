@@ -52,19 +52,20 @@ import type { DeviceSettingsRow } from "@repo/settings/settings-views";
 import {
   AutomationRow,
   EmptyState,
+  FabricHomeSections,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   firingLook,
   GLYPH,
   type Glyph,
-  HomeSections,
+  HostedPage,
   LIST_LOOK,
   LinkRow,
   ListColumn,
   type ListFilter,
   type ListFilters,
-  ListSection,
   MemberRow,
-  RowForEach,
-  RowList,
   type RowSubmenu,
   Screen,
   SECTION_LOOK,
@@ -77,21 +78,24 @@ import {
   type Href,
   type NativeStackNavigationProp,
   Stack,
-  useFocusEffect,
   useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
   useSegments,
 } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
+  memo,
+  type ReactElement,
   type ReactNode,
   startTransition,
   useCallback,
   useContext,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -127,8 +131,8 @@ import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { type TasksListing, useListingAsks } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
-import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
-import { MessageHitSections, useSearchFilters } from "./message-search-rows.js";
+import { InboxItemRow } from "./inbox-screens.js";
+import { messageHitSection, useSearchFilters } from "./message-search-rows.js";
 import {
   type AgentAsking,
   MANAGER_ROW_AMONG,
@@ -136,7 +140,6 @@ import {
   StatusQuestionAsk,
   TaskAgentRow,
   TaskListRow,
-  TaskRows,
   useAgentRowAsk,
   useTaskRowDoors,
 } from "./task-screens.js";
@@ -309,7 +312,7 @@ function useOpenPicked(
   const onTab = useOnTabHeld();
   const heldRoute = useHeldRoute();
 
-  return (id) => {
+  const open = (id: string) => {
     lowerKeyboard();
     const route = routes.get(id);
 
@@ -327,6 +330,13 @@ function useOpenPicked(
     leave();
     router.push(onTab(route));
   };
+
+  const opens = useRef(open);
+  useLayoutEffect(() => {
+    opens.current = open;
+  });
+
+  return useCallback((id) => opens.current(id), []);
 }
 
 function useGoTo(leave: (() => void) | undefined) {
@@ -371,7 +381,7 @@ const GO_TO_LOOK_WORDS = {
   { readonly title: string; readonly label: (place: GoTo) => string }
 >;
 
-function GoToSection({
+function goToSection({
   places,
   look,
   onGo,
@@ -379,13 +389,13 @@ function GoToSection({
   readonly places: readonly GoTo[];
   readonly look: GoToLook;
   readonly onGo: (place: GoTo) => void;
-}) {
+}): ReactElement | null {
   if (places.length === 0) return null;
 
   const words = GO_TO_LOOK_WORDS[look];
 
   return (
-    <ListSection title={words.title} look={SECTION_LOOK.HOME}>
+    <FabricListSection title={words.title} look={SECTION_LOOK.HOME}>
       {places.map((place) => (
         <LinkRow
           key={place}
@@ -394,7 +404,7 @@ function GoToSection({
           onPress={() => onGo(place)}
         />
       ))}
-    </ListSection>
+    </FabricListSection>
   );
 }
 
@@ -431,14 +441,14 @@ function scopeUnread(
   }
 }
 
-function FoundAutomationRow({
+const FoundAutomationRow = memo(function FoundAutomationRow({
   automation,
   beside,
   onOpen,
 }: {
   readonly automation: AutomationSummary;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   const now = useMinute();
 
@@ -451,12 +461,16 @@ function FoundAutomationRow({
       standingWords={automationLastRunWords(automation)}
       {...firingLook(firingMark(automation.trigger))}
       faded={!automation.enabled}
-      onPress={onOpen}
+      onPress={() => onOpen(automation.id)}
     />
   );
-}
+});
 
-function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
+const FoundSettingsRow = memo(function FoundSettingsRow({
+  view,
+}: {
+  readonly view: DeviceSettingsRow;
+}) {
   const openSettings = useOpenSettings();
   const page = phonePage(view);
 
@@ -472,9 +486,9 @@ function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
       }}
     />
   );
-}
+});
 
-function FoundPersonRow({
+const FoundPersonRow = memo(function FoundPersonRow({
   member,
   readerId,
   beside,
@@ -483,7 +497,7 @@ function FoundPersonRow({
   readonly member: WorkspaceMember;
   readonly readerId: string | undefined;
   readonly beside: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (id: string) => void;
 }) {
   return (
     <MemberRow
@@ -491,10 +505,10 @@ function FoundPersonRow({
       name={member.name}
       line={member.userId === readerId ? MEMBER_WORDS.YOU : member.email}
       picture={member.pictureUrl}
-      onOpen={onOpen}
+      onOpen={() => onOpen(member.userId)}
     />
   );
-}
+});
 
 type FoundHere = SearchFound & {
   readonly settings: readonly DeviceSettingsRow[];
@@ -504,7 +518,7 @@ type FoundHere = SearchFound & {
 function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
   const tokens = searchTokens(found.answered);
   const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
-  const { groups, reading } = useFoundSettingsPages(tokens, active);
+  const { groups, reading } = useFoundSettingsPages(tokens);
   const settings = active ? groups.flatMap(({ rows }) => rows) : [];
 
   return { ...found, settings, settingsReading: active && reading };
@@ -572,9 +586,8 @@ function FoundList({
   };
 
   return (
-    <RowList
+    <FabricRowList
       look={LIST_LOOK.PLAIN}
-      barStands={picked === undefined}
       searched={query}
       filters={filters}
       selected={picked?.picked}
@@ -587,117 +600,124 @@ function FoundList({
       }}
       empty={empty}
     >
-      <HomeSections>
+      <FabricHomeSections>
         {searchRow}
         {shown.agents.length === 0 ? null : (
-          <ListSection
+          <FabricListSection
             look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
             count={found.agents.length}
             {...cut(SEARCH_SECTION.AGENTS)}
           >
-            {shown.agents.map((line) => (
-              <TaskAgentRow
-                key={line.agent.id}
-                line={line}
-                task={
-                  line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)
-                }
-                named
-                asking={asking}
-              />
-            ))}
-          </ListSection>
+            <FabricRowForEach data={shown.agents} keyOf={(line) => line.agent.id}>
+              {(line) => (
+                <TaskAgentRow
+                  line={line}
+                  task={
+                    line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)
+                  }
+                  named
+                  asking={asking}
+                />
+              )}
+            </FabricRowForEach>
+          </FabricListSection>
         )}
         {shown.inbox.length === 0 ? null : (
-          <ListSection
+          <FabricListSection
             look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.INBOX] : undefined}
             count={found.inbox.length}
             {...cut(SEARCH_SECTION.INBOX)}
           >
-            <InboxItemRows
-              listed={shown.inbox}
-              readerId={found.readerId}
-              pictureOf={pictureOf}
-              onMark={mark}
-              laterMenu={laterMenu}
-              onResolve={resolve}
-              compact
-            />
-          </ListSection>
+            <FabricRowForEach data={shown.inbox} keyOf={(listed) => listed.item.id}>
+              {(listed) => (
+                <InboxItemRow
+                  listed={listed}
+                  readerId={found.readerId}
+                  pictureOf={pictureOf}
+                  onMark={mark}
+                  laterMenu={laterMenu}
+                  onResolve={resolve}
+                  compact
+                />
+              )}
+            </FabricRowForEach>
+          </FabricListSection>
         )}
-        {(shown.messages ?? []).length === 0 ? null : (
-          <MessageHitSections
-            hits={shown.messages ?? []}
-            total={found.messages.length}
-            titled={titled}
-            title={SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES]}
-            cut={cut(SEARCH_SECTION.MESSAGES)}
-            workspaceName={listing.workspace?.name}
-            pictureOf={pictureOf}
-          />
-        )}
+        {messageHitSection({
+          hits: shown.messages ?? [],
+          total: found.messages.length,
+          titled,
+          title: SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES],
+          cut: cut(SEARCH_SECTION.MESSAGES),
+          workspaceName: listing.workspace?.name,
+          pictureOf,
+        })}
         {shown.settings.length === 0 ? null : (
-          <ListSection
+          <FabricListSection
             look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
             count={found.settings.length}
             {...cut(SEARCH_SECTION.SETTINGS)}
           >
-            {shown.settings.map((view) => (
-              <FoundSettingsRow key={view} view={view} />
-            ))}
-          </ListSection>
+            <FabricRowForEach data={shown.settings} keyOf={(view) => view}>
+              {(view) => <FoundSettingsRow view={view} />}
+            </FabricRowForEach>
+          </FabricListSection>
         )}
         {shown.automations.length === 0 ? null : (
-          <ListSection
+          <FabricListSection
             look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS] : undefined}
             count={found.automations.length}
             {...cut(SEARCH_SECTION.AUTOMATIONS)}
           >
-            {shown.automations.map((automation) => (
-              <FoundAutomationRow
-                key={automation.id}
-                automation={automation}
-                beside={picked !== undefined}
-                onOpen={() => onOpen(automation.id)}
-              />
-            ))}
-          </ListSection>
+            <FabricRowForEach data={shown.automations} keyOf={(automation) => automation.id}>
+              {(automation) => (
+                <FoundAutomationRow
+                  automation={automation}
+                  beside={picked !== undefined}
+                  onOpen={onOpen}
+                />
+              )}
+            </FabricRowForEach>
+          </FabricListSection>
         )}
         {shown.tasks.length === 0 ? null : (
-          <ListSection
+          <FabricListSection
             look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
             count={found.tasks.length}
             {...cut(SEARCH_SECTION.TASKS)}
           >
-            <TaskRows tasks={shown.tasks} listing={listing} />
-          </ListSection>
+            <FabricRowForEach data={shown.tasks} keyOf={(task) => task.id}>
+              {(task) => <TaskListRow task={task} listing={listing} keyed />}
+            </FabricRowForEach>
+          </FabricListSection>
         )}
         {shown.people.length === 0 ? null : (
-          <ListSection
+          <FabricListSection
             look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
             count={found.people.length}
             {...cut(SEARCH_SECTION.PEOPLE)}
           >
-            {shown.people.map((member) => (
-              <FoundPersonRow
-                key={member.userId}
-                member={member}
-                readerId={found.readerId}
-                beside={picked !== undefined}
-                onOpen={() => onOpen(member.userId)}
-              />
-            ))}
-          </ListSection>
+            <FabricRowForEach data={shown.people} keyOf={(member) => member.userId}>
+              {(member) => (
+                <FoundPersonRow
+                  member={member}
+                  readerId={found.readerId}
+                  beside={picked !== undefined}
+                  onOpen={onOpen}
+                />
+              )}
+            </FabricRowForEach>
+          </FabricListSection>
         )}
         {after}
-      </HomeSections>
-    </RowList>
+      </FabricHomeSections>
+    </FabricRowList>
   );
 }
 
@@ -721,22 +741,21 @@ function useRecentScreen(opens: SearchOpens) {
   );
 
   const results = (
-    <RowList
+    <FabricRowList
       look={LIST_LOOK.PLAIN}
-      barStands={opens.beside === undefined}
       selected={opens.beside?.picked}
       onSelect={open}
       onRefresh={async () => {
         await Promise.all([refresh(), refreshTasks()]);
       }}
     >
-      <StartSections
-        managers={managers}
-        asking={asking}
-        goTo={goTo}
-        recent={
+      {startSections({
+        managers,
+        asking,
+        goTo,
+        recent:
           recent.rows.length === 0 ? null : (
-            <ListSection
+            <FabricListSection
               look={SECTION_LOOK.HOME}
               title={RECENT_WORDS.TITLE}
               act={{
@@ -745,7 +764,7 @@ function useRecentScreen(opens: SearchOpens) {
                 onPress: forgetRecentOpened,
               }}
             >
-              <RowForEach data={recent.rows} keyOf={(row) => row.id}>
+              <FabricRowForEach data={recent.rows} keyOf={(row) => row.id}>
                 {(row) => {
                   switch (row.kind) {
                     case SEARCH_FOUND_KIND.TASKS:
@@ -777,18 +796,17 @@ function useRecentScreen(opens: SearchOpens) {
                       );
                   }
                 }}
-              </RowForEach>
-            </ListSection>
-          )
-        }
-      />
-    </RowList>
+              </FabricRowForEach>
+            </FabricListSection>
+          ),
+      })}
+    </FabricRowList>
   );
 
   return { results, status, deletion, later };
 }
 
-function StartSections({
+function startSections({
   managers,
   asking,
   goTo,
@@ -798,24 +816,21 @@ function StartSections({
   readonly asking: AgentAsking;
   readonly goTo: ReturnType<typeof useGoTo>;
   readonly recent?: ReactNode;
-}) {
+}): ReactElement {
   return (
-    <HomeSections>
+    <FabricHomeSections>
       {recent}
       {managers.length === 0 ? null : (
-        <ListSection title={GO_TO_WORDS.MANAGERS} look={SECTION_LOOK.HOME}>
-          {managers.map((agent) => (
-            <ManagerTaskRow
-              key={agent.id}
-              agent={agent}
-              asking={asking}
-              among={MANAGER_ROW_AMONG.MANAGERS}
-            />
-          ))}
-        </ListSection>
+        <FabricListSection title={GO_TO_WORDS.MANAGERS} look={SECTION_LOOK.HOME}>
+          <FabricRowForEach data={managers} keyOf={(agent) => agent.id}>
+            {(agent) => (
+              <ManagerTaskRow agent={agent} asking={asking} among={MANAGER_ROW_AMONG.MANAGERS} />
+            )}
+          </FabricRowForEach>
+        </FabricListSection>
       )}
-      <GoToSection places={goTo.reached} look={GO_TO_LOOK.PLACES} onGo={goTo.go} />
-    </HomeSections>
+      {goToSection({ places: goTo.reached, look: GO_TO_LOOK.PLACES, onGo: goTo.go })}
+    </FabricHomeSections>
   );
 }
 
@@ -830,11 +845,9 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
   );
 
   return (
-    <Screen>
-      <RowList look={LIST_LOOK.PLAIN} barStands onSelect={open}>
-        <StartSections managers={managers} asking={asking} goTo={goTo} />
-      </RowList>
-    </Screen>
+    <FabricRowList look={LIST_LOOK.PLAIN} onSelect={open}>
+      {startSections({ managers, asking, goTo })}
+    </FabricRowList>
   );
 }
 
@@ -851,7 +864,7 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
 
   return (
     <>
-      <Screen>{results}</Screen>
+      {results}
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
       {later.sheet}
@@ -923,13 +936,13 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const empty = !typing && none;
 
   const searchRow = !typing ? undefined : (
-    <ListSection look={SECTION_LOOK.HOME}>
+    <FabricListSection look={SECTION_LOOK.HOME}>
       <LinkRow
         symbol={GLYPH.SEARCH}
         label={searchMessagesForWords(query)}
         onPress={() => show(SEARCH_SCOPE.MESSAGES)}
       />
-    </ListSection>
+    </FabricListSection>
   );
 
   const results = (
@@ -945,7 +958,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
       picked={opens.beside}
       filters={typing ? undefined : filters}
       searchRow={searchRow}
-      after={<GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />}
+      after={goToSection({ places, look: GO_TO_LOOK.COMMANDS, onGo: goTo.go })}
       empty={
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
@@ -973,7 +986,7 @@ function SearchStackFound({
 
   return (
     <>
-      <Screen>{results}</Screen>
+      {results}
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
       {later.sheet}
@@ -1097,7 +1110,11 @@ function SearchColumnRows({ picked, pick, ...held }: SearchHeld) {
   return (
     <>
       <ListColumn
-        view={<OwnTabContext value={IOS_TAB.SEARCH}>{shown.results}</OwnTabContext>}
+        view={
+          <HostedPage>
+            <OwnTabContext value={IOS_TAB.SEARCH}>{shown.results}</OwnTabContext>
+          </HostedPage>
+        }
         bar={{
           title: SEARCH_TITLE,
           search: {

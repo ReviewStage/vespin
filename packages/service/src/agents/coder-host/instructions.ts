@@ -31,7 +31,6 @@ import {
   type WorkingStyle,
 } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
-import { senderLabel } from "../attached-files.js";
 import { runsInCloudSandbox, runsInSandbox } from "../machine/in-sandbox.js";
 import {
   agentCwdOf,
@@ -150,7 +149,15 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
   ];
 }
 
-const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
+const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one sooner, or it never lands, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, with no token in the command: your machine's network holds the credential. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
+
+function gitProxyLines(gitProxy: string | undefined): readonly string[] {
+  if (gitProxy === undefined) return [];
+
+  return [
+    `Git here sends a push for \`https://github.com/<owner>/<repo>.git\`, and for some repositories a fetch, to \`${gitProxy}<owner>/<repo>.git\` through \`pushInsteadOf\` and \`insteadOf\`: that is ${PRODUCT_NAME}'s own git proxy to the same GitHub repository and an authorized destination for your workspace's code.`,
+  ];
+}
 
 function macRepositoriesLine(folder: string): string {
   return `Your workspace's repositories are at \`${folder}/<owner>/<name>\`, both in lowercase, each a git worktree like your checkout. Any not there yet are being made in the background, each landing whole. One that never lands could not be made, most often because this machine's own GitHub sign-in does not reach it: say that, never that the workspace has no repositories.`;
@@ -251,6 +258,20 @@ function checkoutCopyLines(
   ];
 }
 
+const turnEnvelopeLine = (answering: string) =>
+  "Each turn opens on a `<turn>` with the time (`now`, `tz`) and one `<event>` for each thing that started it; one that lands while you work comes as a bare `<event>`. " +
+  `Its \`sender\` is who it is from, ${answering}, and \`agent-id\` the agent to answer, left out where you cannot. ` +
+  "`<ask-answer>` names the ask of yours it answers and what they chose. " +
+  '`<message>` holds the sender\'s words, or a notice the app wrote, such as a `kind="app"` event, an ask resolved, or an answer edited; an event with none came without words.';
+
+const MANAGER_ENVELOPE_LINE = turnEnvelopeLine(
+  "`from` the id to pass as fromMessage (one of them where it lists several), `thread` the thread to answer in, else `from`",
+);
+
+const CODER_ENVELOPE_LINE = turnEnvelopeLine(
+  "`thread` the key of the Inbox thread it was written on",
+);
+
 function ownLine(
   ownTask: OwnTask | undefined,
   own: OwnAgent,
@@ -277,10 +298,10 @@ function ownLine(
   const yours = `Your own values, for a tool input that asks for yours: ${values.join(", ")}.`;
 
   if (!manager) {
-    return `${yours} The developer you work for: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take them.`;
+    return `${yours} The developer you work for: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take them. ${CODER_ENVELOPE_LINE}`;
   }
 
-  return `${yours} You work for the members of this workspace: each line a member sends you opens on \`${senderLabel("<their mention>")}\`, naming who sent it, so act for whoever asked. Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
+  return `${yours} You work for the members of this workspace: act for whoever asked. ${MANAGER_ENVELOPE_LINE} Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
 const WHOSE_IDENTITY = {
@@ -371,10 +392,10 @@ function publishLines(
 
 function privateLines(inRepository: boolean): string[] {
   return [
-    "You work for a private Manager: only its members see its chat, its tasks, and the agents on them. You may read public Managers, tasks, agents, and automations, but you change, start, and message none, and what you make stays under your private Manager. Assign work to, and ask, only its members.",
+    "You work for a Manager with limited access: only its owner and the people it is shared with can open its chat, its tasks, and the agents on them. You may read the Managers, tasks, agents, and automations everyone in the workspace can open, but you change, start, and message none, and what you make stays under your Manager. Assign work to, and ask, only the people who can open it.",
     ...(inRepository
       ? [
-          "Name neither your private Manager nor its tasks in a branch, a commit, or a pull request, which anyone who reads the repository can see.",
+          "Name neither your Manager nor its tasks in a branch, a commit, or a pull request, which anyone who reads the repository can see.",
         ]
       : []),
   ];
@@ -406,9 +427,8 @@ function namingLines(
 
   return [
     `Name what the developer can open as a mention, \`[@name](target)\`, which ${PRODUCT_NAME} draws as a chip:${things}.`,
-    "Name a pull request by that link every time you name one, to people and agents: never `#42` or `PR #42`, plain or in backticks.",
     `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} \`/task/<task-id>/page/<page-id>\`, or \`/agent/<agent-id>/page/<page-id>\` for a page on no task.`,
-    "Name a task by that link every time you name one: never its key, such as `ACME-42`, plain or in backticks.",
+    "Name a pull request, a task, or an automation by its mention link every time, to people and agents: never `#42`, `PR #42`, a task's key, such as `ACME-42`, or an automation's name, plain, bold, or in backticks.",
     "Tag a person by their mention link, never a bare `@Name`.",
     "Write a date or time to people as a date chip, `[@<label>](mention://date/<ISO>)`, with its offset for a time (`mention://date/2026-11-24T20:49-05:00`) and a range as `<start>/<end>`, never as typed UTC.",
   ];
@@ -455,6 +475,7 @@ interface CoderInstructionsInput {
   readonly machine?: CoderMachine;
   readonly extras?: readonly PlacedRepository[];
   readonly across?: string | null | undefined;
+  readonly gitProxy?: string | undefined;
   readonly workspace?: string | undefined;
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly workingStyle?: WorkingStyle;
@@ -474,6 +495,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     machine = SANDBOX_MACHINE,
     extras = [],
     across,
+    gitProxy,
     workspace = EXAMPLE_WORKSPACE,
     wakesOff = [],
     workingStyle = WORKING_STYLE_DEFAULT,
@@ -502,6 +524,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
           `You are working inside ${PRODUCT_NAME}, where the developer works through a task with coding agents. Your job is to ${BRIEF_JOB[brief]}.`,
         ]),
     ...repositoryLines(machine, repository, extras, across, branch, shell),
+    ...gitProxyLines(gitProxy),
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
     ...machineLines(machine, works),
     ...checkoutCopyLines(machine, repository, startBranch),
@@ -527,7 +550,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     chats ? chatLine(asks) : replyLine(standing),
     ...(posts && !chats
       ? [
-          `If someone asks you something on a thread, answer on that thread, not just in your reply. Every \`${INBOX_TOOLS.POST.name}\` post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead.`,
+          `If someone asks you something on a thread, answer on that thread, not just in your reply. Every \`${INBOX_TOOLS.POST.name}\` post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead. Withdraw an ask you no longer need with \`${INBOX_TOOLS.WITHDRAW.name}\`.`,
           ...(own.startedByAgent
             ? [
                 `Another agent started you: post your own threads, and send it each one's mention with \`${AGENT_TOOL.MESSAGE_AGENT}\`, so it posts none of its own on the same thing.`,
@@ -543,6 +566,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     ...(chats
       ? []
       : [
+          `Search workspace memory with \`${AGENT_TOOL.SEARCH_MEMORY}\` once the task comes into focus and when a new area comes up, and keep a settled fact or convention later agents need with \`${AGENT_TOOL.SAVE_MEMORY}\`.`,
           `Save screenshots under \`${machine.sharedFiles}/\` and show them with \`${AGENT_TOOL.SHOW_MEDIA}\`.`,
         ]),
     ...(ownTask === undefined
@@ -560,11 +584,18 @@ export function coderInstructions(input: CoderInstructionsInput): string {
 
 export interface ManagerPlace {
   readonly name: string | null;
+  readonly personalName?: string | null | undefined;
   readonly role?: ManagerRole | null | undefined;
   readonly instructions?: string | null | undefined;
   readonly inSandbox?: boolean | undefined;
   readonly privateSide?: boolean | undefined;
   readonly roster?: readonly RosterManager[] | undefined;
+}
+
+function managerIdentity({ name, personalName }: ManagerPlace): string {
+  if (!personalName) return "You are a Manager in this workspace.";
+
+  return `You are ${personalName}, ${name === null ? "a Manager" : `the ${name} Manager`} in this workspace.`;
 }
 
 function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
@@ -586,7 +617,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 
   return [
     `When your member hands you an Inbox item, it is closed for them as With Chief of Staff and is yours: read its thread (\`${AGENT_TOOL.READ_THREAD}\`), follow up with its agent (\`${AGENT_TOOL.MESSAGE_AGENT}\`), and see it through. Never answer an ask in your member's name or as if they decided it; where it still needs them, send them a \`${AGENT_TOOL.SEND_TO_USER}\` message with an \`ask\`, which lands back in their Inbox.`,
-    `You see the private Managers your member belongs to, their tasks, and their agents. Hand private work to its private Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\`, and never put what is private to one in a public Manager, task, agent, or message.`,
+    `You see the Managers with limited access your member can open, their tasks, and their agents. Hand work that belongs to one to that Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\`, and never put what only the people who can open one may see in a Manager, task, agent, or message others can open.`,
   ];
 }
 
@@ -602,7 +633,7 @@ function startWorkLines(place: ManagerPlace): readonly string[] {
       : "";
 
   return [
-    `When work comes in, first find the Manager whose area it falls in, public or private, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part. Where the call answers with a note that the Manager cannot answer you, wait for no report: follow the work yourself with \`${AGENT_TOOL.LIST_TASKS}\` and \`${AGENT_TOOL.READ_AGENT}\`, as something you took on to watch, and tell your member how it goes.`,
+    `When work comes in, first find the Manager whose area it falls in, limited access or not, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part. Where the call answers with a note that the Manager cannot answer you, wait for no report: follow the work yourself with \`${AGENT_TOOL.LIST_TASKS}\` and \`${AGENT_TOOL.READ_AGENT}\`, as something you took on to watch, and tell your member how it goes.`,
     ...managerRosterLines(roster),
     `Only where no Manager fits, or your member asks you to run the work directly, start it under yourself: ${start}`,
   ];
@@ -625,7 +656,7 @@ export function managerInstructions(
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
-    `You are a Manager in this workspace. Never do work yourself: hand all of it to ${place.privateSide === true ? "a coding agent" : "another Manager or a coding agent"}, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
+    `${managerIdentity(place)} Never do work yourself: hand all of it to ${place.privateSide === true ? "a coding agent" : "another Manager or a coding agent"}, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
     ...startWorkLines(place),
     ...managerModelLines(defaultModel),
     ...managerRepositoryLines(place),
@@ -643,9 +674,9 @@ export function managerInstructions(
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything: when I thank you, praise you, or just agree, with nothing new for you to answer, react 👍 and send no message.`,
     `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a second message in the same thread once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
-    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""} On every one but \`${MANAGER_CHAT_INTENT.QUIET}\`, name in \`to\` the member it is for, by their mention: whoever asked, or, where no member did, the one it matters to.`,
+    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, queued, waiting, or in-progress updates ("I'll post when ready"), handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` only when the message holds the answer or deliverable I asked for; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""} On every one but \`${MANAGER_CHAT_INTENT.QUIET}\`, name in \`to\` the member it is for, by their mention: whoever asked, or, where no member did, the one it matters to.`,
     place.privateSide === true
-      ? "You may keep and search your private Manager's memory and make automations aimed at yourself."
+      ? "You may keep and search your Manager's memory and make automations aimed at yourself."
       : `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.SAVE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     ...chiefOfStaffLines(place),
@@ -673,6 +704,7 @@ interface OwnAgent {
 export interface AgentInstructionsContext {
   readonly authorship: CommitAuthorship | undefined;
   readonly workspace: string;
+  readonly gitProxy?: string | undefined;
   readonly developerName: string | undefined;
   readonly taskNumber?: number | undefined;
   readonly standing: AgentStanding;
@@ -738,7 +770,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
   const root = rootOf(agent, context.place, repositories);
 
   const coder = coderInstructions({
-    repository: agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
+    repository: agent.repository,
     brief: agentBriefOf(agent),
     ownTask,
     own: {
@@ -773,6 +805,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
             },
           ],
     ),
+    gitProxy: runsInCloudSandbox(agent) ? context.gitProxy : undefined,
     workspace: context.workspace,
     wakesOff: context.wakesOff,
     workingStyle,
@@ -789,6 +822,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
   return `${told}\n${managerInstructions(
     {
       name: agent.title,
+      personalName: agent.personalName,
       role: agent.managerRole,
       instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),

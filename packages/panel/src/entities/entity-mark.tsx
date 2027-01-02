@@ -25,14 +25,14 @@ import { useComputerApps } from "../tasks/agent-pictures.js";
 import { FileTypeIcon } from "../tasks/file-type-icon.js";
 import { IssueMark } from "../tasks/issue-mark.js";
 import { LinkDirectory, WorkspaceDirectory } from "../tasks/link-workspace.js";
-import { useMacAppIconAddress } from "../tasks/mac-app-card.js";
-import { ReadAgentModel } from "../tasks/mentioned-agent-card.js";
+import { useMacAppIconAddress } from "../tasks/mac-app-icon-address.js";
 import { usePreviewPerson } from "../tasks/message-author.js";
 import { LINKED_PREVIEW, useChipPreview } from "../tasks/message-preview-read.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
+import { ReadAgentModel } from "../tasks/read-agent-model.js";
 import { SkillMark } from "../tasks/skill-ref.js";
 import { AgentGlyph, AgentMark, PlanGlyph } from "../tasks/tab-look.js";
-import { useAgentFace, useAgentStatus, useTaskStatus } from "../tasks/use-known-names.js";
+import { useAgentFace, useAgentStanding, useTaskStatus } from "../tasks/use-known-names.js";
 import { useTaskReadIn } from "../tasks/use-task-outside.js";
 import { MachineMark } from "../tasks/workspace-machines.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
@@ -66,9 +66,11 @@ function harnessMark(model: string | undefined): ReactNode {
 
 function KnownAgentMark({ agentId, at }: { agentId: string; at: EntityMarkAt }): ReactNode {
   const model = at.known.agentModels.get(agentId);
-  const status = useAgentStatus(agentId);
+  const standing = useAgentStanding(agentId);
 
-  if (model !== undefined && status !== undefined) return <AgentGlyph agent={{ model, status }} />;
+  if (model !== undefined && standing !== undefined) {
+    return <AgentGlyph agent={{ model, status: standing.status, turn: standing.turn }} />;
+  }
 
   if (model !== undefined) return harnessMark(model);
 

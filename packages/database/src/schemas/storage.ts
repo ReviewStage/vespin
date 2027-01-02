@@ -1,5 +1,4 @@
 import type { AgentPayer } from "@repo/features/agent-wire";
-import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunModelUsage, RunUsage } from "@repo/features/turn-run";
 import {
   MESSAGE_ROLE,
@@ -9,6 +8,7 @@ import {
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
+import type { TurnFilesSummaryView } from "@repo/wire/messages";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {
@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   CONVERSATION_KIND,
+  type ConversationDelegation,
   type ConversationKind,
   type ConversationRuntime,
   type MessageSender,
@@ -37,9 +38,7 @@ export const conversations = pgTable(
   "conversations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     kind: text("kind").$type<ConversationKind>().notNull(),
     title: text("title"),
     parentConversationId: uuid("parent_conversation_id").references(
@@ -62,6 +61,8 @@ export const conversations = pgTable(
     dispatchClaim: uuid("dispatch_claim"),
     dispatchClaimedAt: timestamptz("dispatch_claimed_at"),
     dispatchLine: uuid("dispatch_line"),
+    delegation: jsonb("delegation").$type<ConversationDelegation>(),
+    brokenSessions: text("broken_sessions").array().notNull().default([]),
   },
   (table) => [
     uniqueIndex("conversations_standing_main")
@@ -103,14 +104,12 @@ export const messages = pgTable(
   "messages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
     seq: bigint("seq", { mode: "number" }).notNull(),
-    turnId: uuid("turn_id").references((): AnyPgColumn => turns.id),
+    turnId: uuid("turn_id").references((): AnyPgColumn => turns.id, { onDelete: "set null" }),
     clientId: text("client_id").notNull(),
     role: text("role").$type<MessageRole>().notNull(),
     parts: jsonb("parts").$type<StoredUIMessage["parts"]>().notNull(),
@@ -151,9 +150,7 @@ export const turns = pgTable(
   "turns",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
@@ -199,16 +196,4 @@ export const turns = pgTable(
         sql`${table.status} in (${sql.raw(TURN_UNFINISHED.map((status) => `'${status}'`).join(", "))})`,
       ),
   ],
-);
-
-export const dispatchWaiters = pgTable(
-  "dispatch_waiters",
-  {
-    place: bigint("place", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => conversations.id, { onDelete: "cascade" }),
-    seenAt: timestamptz("seen_at").notNull().defaultNow(),
-  },
-  (table) => [index("dispatch_waiters_conversation_place").on(table.conversationId, table.place)],
 );

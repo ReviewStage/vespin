@@ -1,3 +1,4 @@
+import { madeOnUse } from "./made-on-use.js";
 import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 
@@ -40,6 +41,11 @@ export const TERM = {
   UPDATE: { one: "update", many: "updates" },
 } as const satisfies Record<string, Noun>;
 
+export const MOVE_WORDS = {
+  UP: "Move up",
+  DOWN: "Move down",
+} as const;
+
 export const VERB = {
   SIGN_OUT: "Sign out",
   TRY_AGAIN: "Try again",
@@ -68,14 +74,14 @@ export const FIELD_WORDS = {
 
 export const IRREVERSIBLE_WORDS = "This cannot be undone.";
 
-const PLURAL = new Intl.PluralRules("en-US");
+const PLURAL = madeOnUse(() => new Intl.PluralRules("en-US"));
 
-const AND = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
+const AND = madeOnUse(() => new Intl.ListFormat("en-US", { style: "long", type: "conjunction" }));
 
-const OR = new Intl.ListFormat("en-US", { style: "long", type: "disjunction" });
+const OR = madeOnUse(() => new Intl.ListFormat("en-US", { style: "long", type: "disjunction" }));
 
 function nounFor(count: number, noun: Noun): string {
-  return PLURAL.select(count) === "one" ? noun.one : noun.many;
+  return PLURAL().select(count) === "one" ? noun.one : noun.many;
 }
 
 export function countWords(
@@ -87,11 +93,11 @@ export function countWords(
 }
 
 export function andList(names: readonly string[]): string {
-  return AND.format(names);
+  return AND().format(names);
 }
 
 export function orList(names: readonly string[]): string {
-  return OR.format(names);
+  return OR().format(names);
 }
 
 type ListPart = { readonly item: number } | { readonly words: string };
@@ -107,11 +113,11 @@ function listParts(format: Intl.ListFormat, count: number): readonly ListPart[] 
 }
 
 export function andListParts(count: number): readonly ListPart[] {
-  return listParts(AND, count);
+  return listParts(AND(), count);
 }
 
 export function orListParts(count: number): readonly ListPart[] {
-  return listParts(OR, count);
+  return listParts(OR(), count);
 }
 
 export const SIGNED_OUT_WORDS = "Sign in to use this page.";
@@ -170,6 +176,11 @@ export const SELECTION_WORDS = {
   SELECT_ITEMS: "Select items",
 } as const;
 
+export const DISCARD_CHANGES_WORDS = {
+  QUESTION: "Discard changes?",
+  DISCARD: "Discard changes",
+} as const;
+
 const NEW_INBOX_ITEM: Noun = {
   one: `new ${TERM.INBOX_ITEM.one}`,
   many: `new ${TERM.INBOX_ITEM.many}`,
@@ -188,10 +199,6 @@ export function replyFromWords(agent: string, lead?: string): string {
 }
 
 export const REFRESH_FAILED_WORDS = "Could not refresh";
-
-export function offlineRefusedWords(count: number): string {
-  return `Could not save ${countWords(count, { one: "change", many: "changes" })} you made offline.`;
-}
 
 export const ACT_UNREACHED_WORDS =
   "Could not connect. Check your internet connection and try again.";

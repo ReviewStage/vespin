@@ -6,6 +6,7 @@ import { AGENT_ATTACHMENT_TYPE, AGENT_STATUS, type AgentSummary } from "@repo/fe
 import { INBOX_STATUS, INBOX_WIRE_VERSION, type InboxItem } from "@repo/features/inbox-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { keepDraftFiles, readDraftFiles } from "@repo/host/browser-drafts";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import { Clock, Context, Effect, Schema } from "effect";
@@ -14,6 +15,7 @@ import { act, createElement, Fragment, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
+  type AccountLines,
   DRAFT_PLACE,
   type DraftControl,
   type DraftPlace,
@@ -25,7 +27,6 @@ import {
 } from "./composer-drafts.js";
 import { DesktopTasks } from "./desktop/desktop-tasks.js";
 import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
-import { keepDraftFiles, readDraftFiles } from "./draft-files.js";
 
 import { inboxBoard } from "./tasks/inbox-model.js";
 import type { MessageSender } from "./tasks/use-agent-composer.js";
@@ -397,17 +398,20 @@ test("lines a window holds for an account are drawn for no other signing in to i
   assert.deepEqual(lines.store.state, [{ id: "refused-1" }]);
 });
 
-test("a window that read kept lines before another let them go never writes them back as it adds its own", () => {
-  const key = "app.testKeptLinesStale";
-
-  const lines = keptLines<{ readonly id: string }, { readonly id: string }>({
+function keptIds(key: string): AccountLines<{ readonly id: string }> {
+  return keptLines<{ readonly id: string }, { readonly id: string }>({
     key,
     kept: Schema.Struct({ id: Schema.String }),
     toKept: (line) => line,
     fromKept: (kept) => kept,
     idOf: (kept) => kept.id,
   });
+}
 
+test("a window that read kept lines before another let them go never writes them back as it adds its own", () => {
+  const key = "app.testKeptLinesStale";
+
+  const lines = keptIds(key);
   const ada = { id: "account-ada", email: "ada@acme.test" };
   signedIn(ada);
   lines.set(() => [{ id: "sent" }]);
@@ -418,6 +422,39 @@ test("a window that read kept lines before another let them go never writes them
 
   signedIn(ada);
   assert.deepEqual(lines.store.state, [{ id: "new" }]);
+});
+
+test("kept lines are parsed again only once another window changes them, and a refused write leaves the stored ones", () => {
+  const key = "app.testKeptLinesParsed";
+  const lines = keptIds(key);
+  signedIn({ id: "account-ada", email: "ada@acme.test" });
+
+  const parse = vi.spyOn(JSON, "parse");
+  const parsed = () => parse.mock.calls.filter(([text]) => text.includes("account-ada")).length;
+
+  lines.set(() => [{ id: "one" }]);
+  lines.set((now) => [...now, { id: "two" }]);
+  assert.deepEqual(lines.store.state, [{ id: "one" }, { id: "two" }]);
+  assert.equal(parsed(), 0);
+
+  const elsewhere = JSON.stringify([{ accountId: "account-ada", line: { id: "elsewhere" } }]);
+  window.localStorage.setItem(key, elsewhere);
+  window.dispatchEvent(new StorageEvent("storage", { key }));
+  assert.deepEqual(lines.store.state, [{ id: "elsewhere" }]);
+  assert.equal(parsed(), 1);
+
+  const refused = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Full", "QuotaExceededError");
+  });
+
+  lines.set((now) => [...now, { id: "refused" }]);
+  assert.deepEqual(lines.store.state, [{ id: "elsewhere" }]);
+  assert.equal(window.localStorage.getItem(key), elsewhere);
+
+  refused.mockRestore();
+  lines.set((now) => [...now, { id: "three" }]);
+  assert.deepEqual(lines.store.state, [{ id: "elsewhere" }, { id: "three" }]);
+  assert.equal(parsed(), 1);
 });
 
 test("a draft is its account's: another signing in on the same Mac meets none of it, and its writer finds it again", async () => {

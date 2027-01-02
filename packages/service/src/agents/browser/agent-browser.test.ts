@@ -45,6 +45,11 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       reason: BROWSER_UNREACHABLE.SANDBOX_REFUSED,
     },
     {
+      said: "its provider locked is unreachable as refused",
+      failure: new SandboxUnavailable({ retryable: false, locked: true }),
+      reason: BROWSER_UNREACHABLE.SANDBOX_REFUSED,
+    },
+    {
       said: "a reopen says is never worth taking again is unreachable as unavailable",
       failure: new SandboxUnavailable({ retryable: false, detail: "no base image" }),
       reason: BROWSER_UNREACHABLE.SANDBOX_UNAVAILABLE,
@@ -160,7 +165,12 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
         );
 
         const connecting = yield* Effect.forkChild(Effect.scoped(browser.connect(RETRIED_SESSION)));
-        yield* TestClock.adjust(Duration.seconds(5));
+
+        while (connecting.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.seconds(1));
+          yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
+        }
+
         yield* Fiber.join(connecting);
 
         const browserStart = startBrowser().args.join(" ");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { writePage } from "@repo/database/models/task-pages";
 import {
   deleteTask,
@@ -16,8 +17,8 @@ import {
 import { hostedPageFramePath } from "@repo/features/hosted-page-frame";
 import { linkOf as appLinkOf, LINK_DESTINATION } from "@repo/features/link-grammar";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
-import { PAGE_FRAME_STATUS } from "@repo/features/page-frame-answer";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { PAGE_FRAME_STATUS } from "@repo/wire/task-files";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -67,6 +68,7 @@ const standing = (sandbox: PageSandbox | undefined) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(PageLinks, { sandbox }),

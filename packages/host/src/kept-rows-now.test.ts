@@ -1,17 +1,22 @@
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { MESSAGES_PAGE, type MessageRow } from "@repo/features/messages-live";
 import { PAGE_OWNER } from "@repo/features/page-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import type { RowCollection } from "@repo/sync";
+import { type RowCollection, SyncTelemetry } from "@repo/sync";
+import { recordingTelemetry } from "@repo/sync/testing";
 import { Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import type { AppState } from "./app-state.js";
 import { selectMessageSlice } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
+import { HOST_ACTS } from "./contract/index.js";
 import { NOT_STORED } from "./held-kept.js";
+import type { HostActTable } from "./host-acts.js";
+import { keptNowOf } from "./kept-now.js";
 import type { KeptReadNow } from "./local-database.js";
 import { MESSAGE, messagesPool } from "./messages-pool.js";
 import { PAGE, pooledPages } from "./pages-kept.js";
@@ -57,7 +62,6 @@ function openedOn(file: string, readsNow?: ReadsNow) {
 
     const messages = yield* messagesPool({
       pool: opened.pool,
-      on: () => true,
       seal: () => Effect.never,
     });
 
@@ -162,6 +166,50 @@ it.effect(
 
       yield* held.until((state) => selectMessageSlice({ agentId: AGENT })(state).hasOlder);
       expect(idsOf(selectMessageSlice({ agentId: AGENT })(held.state()).items)).toEqual(newestTop);
+      yield* opened.close;
+    }),
+);
+
+it.effect.each([
+  {
+    name: "are drawn",
+    readsNow: AT_ONCE,
+    chatIds: newestTop,
+    threadIds: ["reply-3", "reply-2", "root"],
+  },
+  { name: "are left out while the store is closed", readsNow: PARKED, chatIds: [], threadIds: [] },
+])(
+  "before anything is held, a chat's and a thread's kept rows $name in a frame's own copy of the state, and nothing is told",
+  ({ readsNow, chatIds, threadIds }) =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      yield* seeded(file);
+      const opened = yield* openedOn(file, readsNow);
+      const held = yield* heldIn(opened);
+
+      const follows: Pick<HostActTable, "POOL_ROWS_FOLLOW" | "POOL_THREAD_FOLLOW"> = {
+        POOL_ROWS_FOLLOW: held.rows,
+        POOL_THREAD_FOLLOW: held.threads,
+      };
+
+      // SAFETY: the two follows asked below are the only handlers this table is read for.
+      const acts = {
+        ...Object.fromEntries(Object.keys(HOST_ACTS).map((name) => [name, {}])),
+        ...follows,
+      } as HostActTable;
+
+      const keptNow = keptNowOf(acts, yield* Effect.context<never>());
+      const before = held.state();
+
+      const frame = keptNow({ ...before, window: { fullScreen: false } }, [
+        { kind: HOST_ACTS.POOL_ROWS_FOLLOW.kind, key: CHAT },
+        { kind: HOST_ACTS.POOL_THREAD_FOLLOW.kind, key: THREAD },
+      ]);
+
+      expect(idsOf(selectMessageSlice({ agentId: AGENT })(frame).items)).toEqual(chatIds);
+      expect(idsOf(selectMessageSlice(THREAD)(frame).items)).toEqual(threadIds);
+      expect(held.state()).toBe(before);
+      expect(held.states).toEqual([]);
       yield* opened.close;
     }),
 );
@@ -336,3 +384,56 @@ it.effect("a task's kept pages load with no live query where the store reads at 
     yield* close;
   }),
 );
+
+it.effect(
+  "a chat over a store written under another version of the rows opens without them and draws the service's answer",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      yield* seeded(file);
+      const database = new DatabaseSync(file);
+      database.exec("UPDATE collection_registry SET schema_version = schema_version + 1");
+      database.close();
+
+      const opened = yield* openedOn(file, AT_ONCE);
+      const held = yield* heldIn(opened);
+      yield* held.rows.hold(CHAT);
+      expect(selectMessageSlice({ agentId: AGENT })(held.state()).items).toEqual([]);
+
+      yield* opened.laid([root, ...topLevel]);
+      yield* held.until((state) => selectMessageSlice({ agentId: AGENT })(state).items.length > 0);
+      expect(idsOf(selectMessageSlice({ agentId: AGENT })(held.state()).items)).toEqual(newestTop);
+      yield* opened.close;
+    }),
+);
+
+it.effect("a kept read that takes over 50ms at once is reported, and a quicker one is not", () => {
+  const telemetry = recordingTelemetry();
+  let now = 0;
+  let readMs = 0;
+
+  return Effect.gen(function* () {
+    const file = join(yield* folder, "collections.sqlite");
+
+    const opened = yield* openedOn(file, (readNow) => (sql, parameters) => {
+      now += readMs;
+
+      return readNow(sql, parameters);
+    });
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.spyOn(performance, "now").mockImplementation(() => now)),
+      (clock) => Effect.sync(() => clock.mockRestore()),
+    );
+
+    const read = () => opened.pool.rowsNow(MESSAGE, { where: { text: "a member's words" } });
+    readMs = 50;
+    read();
+    expect(telemetry.of("host.delivery.slow")).toEqual([]);
+    readMs = 60;
+    read();
+    expect(telemetry.of("host.delivery.slow")).toEqual([
+      { name: "host.delivery.slow", value: 60, attributes: { phase: "read_now" } },
+    ]);
+  }).pipe(Effect.scoped, Effect.provideService(SyncTelemetry, telemetry.sink));
+});

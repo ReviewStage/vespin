@@ -5,6 +5,9 @@ import {
   type SlackUnsent,
 } from "@repo/features/manager-chat-live";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SLACK_APP_PAGE_WORDS } from "@repo/features/slack-app-page-view";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import {
   BUTTON_SIZE,
   DIALOG_SIZE,
@@ -20,15 +23,9 @@ import {
   Text,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { refusedShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery } from "../live-reads.js";
-import {
-  ManagerSlackSetupRow,
-  SLACK_ASK_TO_CONNECT,
-  useManagerSlackSetup,
-} from "../settings/manager-slack-app-row.js";
+import { ManagerSlackSetupRow, useManagerSlackSetup } from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { useSlackMemberConnect } from "../settings/slack-member-token-row.js";
 import { ConnectButton } from "../settings/workspace-integrations.js";
@@ -55,7 +52,9 @@ function UnsentLine({
       <Inline>
         <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} size={PROVIDER_MARK_SIZE.CAPTION} />
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {onConnect === undefined ? `${WORDS.UNSENT}. ${SLACK_ASK_TO_CONNECT}` : WORDS.UNSENT}
+          {onConnect === undefined
+            ? `${WORDS.UNSENT}. ${SLACK_APP_PAGE_WORDS.ASK_TO_CONNECT}`
+            : WORDS.UNSENT}
         </Text>
         {onConnect === undefined ? null : (
           <ConnectButton
@@ -148,7 +147,7 @@ function ManagerUnsentLine({
 }
 
 function MemberUnsentLine({ workspaceId }: { workspaceId: string }): ReactNode {
-  const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+  const slack = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)))?.slack;
   const { connected, opening, connect } = useSlackMemberConnect(workspaceId);
 
   if (slack?.configured !== true || slack.team === undefined || connected !== false) return null;

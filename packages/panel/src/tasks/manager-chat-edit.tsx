@@ -1,7 +1,6 @@
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
-import { withEditPress } from "@repo/features/manager-chat-live";
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -15,13 +14,11 @@ import {
   useDraftWriter,
 } from "../composer-drafts.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { drawAhead } from "../use-app-state.js";
 import { useHandedWords } from "./box-words.js";
 import { EditInPlaceComposer } from "./edit-in-place-composer.js";
 import { AskControls, DraftQuestion, sendFromPane } from "./inbox-ask-controls.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { useChatAsks } from "./manager-chat-ask.js";
-import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 import type { HeldUpdate } from "./refused-send.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
@@ -37,6 +34,8 @@ export interface ChatEdit {
 export function useChatEdit(box: ChatEditBox): ChatEdit {
   const { agentId } = box;
   const client = useQueryClient();
+  const writer = useDraftWriter();
+  const newestSave = useRef(new Map<string, string>());
 
   const { mutateAsync: edit } = useMutation(
     pressMutation(ACT_KIND.AGENTS_CHAT_EDIT, { words: () => CHAT_EDIT_WORDS.REFUSED }),
@@ -50,26 +49,27 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
       setEditing(undefined);
 
       if (answers === undefined && (text === "" || text === was)) return;
-      const { promise: settled, resolve } = Promise.withResolvers<void>();
       const picked = answers === undefined ? undefined : { answers };
-      drawAhead(
-        client,
-        (state) =>
-          withChatMessagesDrawn(state, agentId, (messages) =>
-            withEditPress(messages, { messageId, text, ...picked, editedAt: Date.now() }),
-          ),
-        settled,
-      );
+      const clientKey = crypto.randomUUID();
+      newestSave.current.set(messageId, clientKey);
+      edit({ agentId, messageId, text, ...picked, clientKey }).then(
+        (answer) => {
+          if ("failure" in answer) {
+            if (newestSave.current.get(messageId) !== clientKey) return undefined;
 
-      edit({ agentId, messageId, text, ...picked, clientKey: crypto.randomUUID() }).then(
-        () => {
-          void client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] });
-          resolve();
+            writer.update({ kind: DRAFT_PLACE.EDIT, agentId, messageId }, (was) =>
+              was === EMPTY_DRAFT && text !== "" ? { ...was, text: typed } : was,
+            );
+
+            return undefined;
+          }
+
+          return client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] });
         },
-        () => resolve(),
+        () => undefined,
       );
     },
-    [agentId, client, edit],
+    [agentId, client, edit, writer],
   );
 
   return useMemo(

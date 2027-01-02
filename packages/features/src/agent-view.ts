@@ -1,4 +1,14 @@
 import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import {
+  billingRequiredDataSchema,
+  MANAGER_PHOTO_REFUSAL,
+  managerPhotoRequestSchema,
+  managerPhotoUploadRequestSchema,
+} from "@repo/wire/agents";
+import { dictationRequestSchema } from "@repo/wire/dictation";
+import { attachmentUploadAnswerSchema, attachmentUploadRequestSchema } from "@repo/wire/messages";
+import { sentRequestSchema } from "@repo/wire/sent";
+import { slackMemberTokenRequestSchema } from "@repo/wire/slack-member-token";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -11,6 +21,7 @@ import {
   AGENT_BOUNDS,
   agentAnswerSchema,
   agentArchiveRequestSchema,
+  agentBackgroundRequestSchema,
   agentBeforeSchema,
   agentCallIdSchema,
   agentChatHoldSchema,
@@ -20,6 +31,7 @@ import {
   agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentMessagesAnswerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -30,9 +42,7 @@ import {
   type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
-import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { operationsContract } from "./contract/operations.js";
-import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
 import { githubTokenSaveRequestSchema } from "./github-token-wire.js";
@@ -45,6 +55,7 @@ import {
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
+  inboxReadStateSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
 } from "./inbox-wire.js";
@@ -54,6 +65,7 @@ import {
 } from "./live-activity-wire.js";
 import { machineAskAnswerRequestSchema } from "./machine-ask-wire.js";
 import {
+  MANAGER_CHAT_AUTHOR,
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
@@ -69,12 +81,10 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
-  claudeLoginFinishRequestSchema,
   GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
-  modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
   providerKeyKindSchema,
@@ -94,7 +104,6 @@ import {
 } from "./push-device-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
-import { sentRequestSchema } from "./sent-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   slackConfigTokenRequestSchema,
@@ -105,7 +114,6 @@ import {
   slackManagerAppListRequestSchema,
   slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
-import { slackMemberTokenRequestSchema } from "./slack-member-token-wire.js";
 import {
   soundAddRequestSchema,
   soundChoiceRequestSchema,
@@ -160,8 +168,6 @@ const AGENT_ACCOUNT_CALLS = {
     startChatGptDeviceLogin: accountContract.startChatGptDeviceLogin,
     pollChatGptDeviceLogin: accountContract.pollChatGptDeviceLogin,
     cancelChatGptDeviceLogin: accountContract.cancelChatGptDeviceLogin,
-    startClaudeLogin: accountContract.startClaudeLogin,
-    finishClaudeLogin: accountContract.finishClaudeLogin,
     startGeminiPlanLogin: accountContract.startGeminiPlanLogin,
     pollGeminiPlanLogin: accountContract.pollGeminiPlanLogin,
     sendGeminiPlanLoginCode: accountContract.sendGeminiPlanLoginCode,
@@ -296,7 +302,6 @@ const AGENT_MESSAGE_CALLS = {
   },
   agents: {
     remindThread: operationsContract.agents.remindThread,
-    doneThread: operationsContract.agents.doneThread,
   },
 };
 
@@ -306,6 +311,7 @@ export const AGENT_CALL_FAILURE = {
   ...failureSetOf(AGENT_ROW_CALLS, { as: AGENT_ROW_RENAMES }),
   ...failureSetOf(AGENT_MESSAGE_CALLS, { as: AGENT_INBOX_WRITE_RENAMES }),
   ...failureSetOf(AGENT_PAGE_CALLS, { as: AGENT_NOT_FOUND_RENAMES }),
+  PHOTO_REFUSED: HOSTED_API_ERROR.PHOTO_REFUSED,
 } as const;
 
 export type AgentCallFailure = (typeof AGENT_CALL_FAILURE)[keyof typeof AGENT_CALL_FAILURE];
@@ -325,6 +331,7 @@ const failedReaching = EffectSchema.Struct({
   provider: EffectSchema.optionalKey(modelProviderSchema),
   localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
+  photoRefusal: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_PHOTO_REFUSAL))),
   ...billingRequiredDataSchema.fields,
 });
 
@@ -358,16 +365,6 @@ export const agentDefaultAnswerViewSchema = EffectSchema.Union([
 ]);
 
 export type AgentDefaultAnswer = typeof agentDefaultAnswerViewSchema.Type;
-
-export const chaptersProviderAnswerViewSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    provider: modelProviderSchema,
-    txid: EffectSchema.optionalKey(EffectSchema.String),
-  }),
-  failed,
-]);
-
-export type ChaptersProviderAnswer = typeof chaptersProviderAnswerViewSchema.Type;
 
 const hostsAnswerViewSchema = answerView(operationsContract.hosts.list);
 
@@ -456,14 +453,6 @@ export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startG
 export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
 
 const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
-
-export const claudeLoginStartAnswerViewSchema = answerView(accountContract.startClaudeLogin);
-
-export type ClaudeLoginStartAnswerView = typeof claudeLoginStartAnswerViewSchema.Type;
-
-export const claudeLoginFinishParamsSchema = inWorkspace(claudeLoginFinishRequestSchema);
-
-export type ClaudeLoginFinishParams = typeof claudeLoginFinishParamsSchema.Type;
 
 export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
 
@@ -578,7 +567,10 @@ export const sentListAnswerViewSchema = answerView(sentContract.list);
 
 export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
 
-export const sentListParamsSchema = sentRequestSchema;
+export const sentListParamsSchema = EffectSchema.Struct({
+  ...sentRequestSchema.fields,
+  kept: EffectSchema.optionalKey(EffectSchema.Boolean),
+});
 
 export type SentListParams = typeof sentListParamsSchema.Type;
 
@@ -688,12 +680,6 @@ export type AllowedCommandsAnswerView = typeof allowedCommandsAnswerViewSchema.T
 
 export const agentDefaultWriteParamsSchema = modelChoiceSchema;
 
-export const chaptersProviderWriteParamsSchema = EffectSchema.Struct({
-  provider: modelApiProviderSchema,
-});
-
-export type ChaptersProviderWriteParams = typeof chaptersProviderWriteParamsSchema.Type;
-
 export const agentListParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   includeArchived: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -755,7 +741,22 @@ const agentMessageAnswerViewSchema = answerView(messagesContract.send);
 
 export type AgentMessageAnswerView = typeof agentMessageAnswerViewSchema.Type;
 
-export const attachmentUploadAnswerViewSchema = answerView(messagesContract.attachmentUpload);
+const managerPhotoUploadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  ...managerPhotoUploadRequestSchema.fields,
+});
+
+export type ManagerPhotoUploadParams = typeof managerPhotoUploadParamsSchema.Type;
+
+export const attachmentUploadParamsSchema = EffectSchema.Union([
+  managerPhotoUploadParamsSchema,
+  attachmentUploadRequestSchema,
+]);
+
+export const attachmentUploadAnswerViewSchema = EffectSchema.Union([
+  attachmentUploadAnswerSchema,
+  failedReaching,
+]);
 
 export type AttachmentUploadAnswerView = typeof attachmentUploadAnswerViewSchema.Type;
 
@@ -831,9 +832,19 @@ export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.c
 export const chatSentParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
+  author: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR))),
 });
 
-export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+
+const chatCreatingCallAnswerViewSchema = answerView(messagesContract.chatCreatingCall);
+
+export const chatSentOrCalledAnswerViewSchema = EffectSchema.Union([
+  chatSentAnswerViewSchema,
+  chatCreatingCallAnswerViewSchema,
+]);
+
+export type ChatCreatingCallAnswerView = typeof chatCreatingCallAnswerViewSchema.Type;
 
 export const managerChatSuggestAnswerViewSchema = answerView(messagesContract.chatSuggest);
 
@@ -980,21 +991,6 @@ export const agentTranscriptOlderAnswerSchema = EffectSchema.Union([
 
 export type AgentTranscriptOlderAnswer = typeof agentTranscriptOlderAnswerSchema.Type;
 
-export const managerChatOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerChatThreadOlderParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
-  before: countedNumber,
-});
-
-export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
-  before: countedNumber,
-});
-
 export const agentMessageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentMessageRequestSchema.fields,
@@ -1055,6 +1051,9 @@ const managerNamed = { agentId: EffectSchema.NonEmptyString };
 export const managerChangeParamsSchema = EffectSchema.Union([
   EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
   EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentPersonalNameRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentBackgroundRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, photo: managerPhotoRequestSchema }),
 ]);
 
 export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;
@@ -1064,6 +1063,8 @@ export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   approvalId: EffectSchema.NonEmptyString,
   ...approvalAnswerRequestSchema.fields,
 });
+
+export type AgentApprovalAnswerParams = typeof agentApprovalAnswerParamsSchema.Type;
 
 export const agentArchiveParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
@@ -1108,20 +1109,6 @@ export const agentRemindThreadViewSchema = answerView(operationsContract.agents.
 
 export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
 
-export const agentDoneThreadParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  thread: EffectSchema.NonEmptyString,
-  done: EffectSchema.Boolean,
-});
-
-export type AgentDoneThreadParams = typeof agentDoneThreadParamsSchema.Type;
-
-export const agentDoneThreadViewSchema = answerView(operationsContract.agents.doneThread, {
-  as: AGENT_INBOX_WRITE_RENAMES,
-});
-
-export type AgentDoneThreadView = typeof agentDoneThreadViewSchema.Type;
-
 export const agentStopParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
 });
@@ -1149,11 +1136,6 @@ export type AgentUnsendParams = typeof agentUnsendParamsSchema.Type;
 
 export const agentPageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
-});
-
-export const managerChatThreadParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  root: EffectSchema.NonEmptyString,
 });
 
 export const agentPageAnswerViewSchema = EffectSchema.toType(
@@ -1341,7 +1323,7 @@ export const agentInboxMessagedViewSchema = factsUnheard(answerView(inboxContrac
 
 export type AgentInboxMessagedView = typeof agentInboxMessagedViewSchema.Type;
 
-export const agentInboxStartFromSchema = EffectSchema.Struct({
+const agentInboxStartFromSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   workspaceId: EffectSchema.NonEmptyString,
   taskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -1381,9 +1363,14 @@ export const agentInboxRemindParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;
 
-export const agentInboxReadStateViewSchema = answerView(inboxContract.markItemRead, {
+const [, readStateFailed] = answerView(inboxContract.markItemRead, {
   as: AGENT_INBOX_WRITE_RENAMES,
-});
+}).members;
+
+export const agentInboxReadStateViewSchema = EffectSchema.Union([
+  inboxReadStateSchema,
+  readStateFailed,
+]);
 
 export type AgentInboxReadStateView = typeof agentInboxReadStateViewSchema.Type;
 
@@ -1464,6 +1451,7 @@ export const agentPictureParamsSchema = EffectSchema.Struct({
   pictureId: EffectSchema.NonEmptyString,
   callId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   playable: EffectSchema.optionalKey(playableVideoTypeSchema),
+  background: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export const agentPartParamsSchema = EffectSchema.Struct({

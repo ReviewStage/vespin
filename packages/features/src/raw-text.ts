@@ -1,0 +1,187 @@
+import type { CreatingCall } from "@repo/wire/messages";
+import {
+  SENT_BLOCK,
+  SENT_TURN_HARNESS,
+  SENT_TURN_SOURCE,
+  type SentImageBlock,
+  type SentTurn,
+  type SentTurnHarness,
+  type SentTurnSource,
+} from "@repo/wire/messages";
+import { markedPictures, wordsWithPictures } from "./chat-picture-places.js";
+import { HARNESS_SPEC } from "./harness-spec.js";
+import { inboxAskingThread } from "./inbox-digest.js";
+import type { InboxItem, InboxMessage } from "./inbox-wire.js";
+import type { ManagerChatAttachment } from "./manager-chat-live.js";
+import type { EditVersion } from "./manager-chat-view.js";
+import { formatBytes } from "./number-format.js";
+
+export const RAW_TEXT_WORDS = {
+  VIEW: "View raw text",
+  TITLE: "Raw text",
+  TEXT: "Text",
+  ASK: "Ask",
+  VERSIONS_UNREAD: "Couldn't load earlier versions.",
+  SENT: "Sent to the model",
+  SENT_UNREAD: "Couldn't read what was sent to the model. Only the agent's owner can see it.",
+  READING_CALL: "Reading the tool call",
+  UNREAD_CALL: "Couldn't read the tool call that created this message.",
+  UNCALLED: "No tool call found for this message.",
+  UNSENT: "This message didn't reach the model as a turn.",
+  INSTRUCTIONS: "Instructions",
+  NOT_KEPT: "Not kept as an attachment, so it can't be drawn here.",
+  INLINE: "sent inline as base64",
+} as const;
+
+const SOURCE_WORDS = {
+  [SENT_TURN_SOURCE.TRANSCRIPT]: "Read from Claude Code's transcript of this turn.",
+  [SENT_TURN_SOURCE.REBUILT]:
+    "Rebuilt now, may differ from what was sent. The time and the message are rebuilt; notes about the task, memories, and changed rules that the turn may have opened with are not.",
+} as const satisfies Record<SentTurnSource, string>;
+
+const INSTRUCTIONS_REBUILT = "Rebuilt now, may differ from what was sent.";
+
+function instructionsWords(harness: SentTurnHarness): string {
+  return harness === SENT_TURN_HARNESS.UNKNOWN
+    ? INSTRUCTIONS_REBUILT
+    : `${INSTRUCTIONS_REBUILT} ${HARNESS_SPEC[harness].instructionsGo}`;
+}
+
+const INSTRUCTIONS_LEFT_OUT =
+  "Leaves out the commit author and the connected apps, which are read at launch.";
+
+export const SENT_ROW = {
+  TEXT: "text",
+  IMAGE: "image",
+} as const;
+
+export type SentRow =
+  | { readonly kind: typeof SENT_ROW.TEXT; readonly key: string; readonly block: RawBlock }
+  | {
+      readonly kind: typeof SENT_ROW.IMAGE;
+      readonly key: string;
+      readonly title: string;
+      readonly caption: string;
+      readonly image: SentImageBlock;
+    };
+
+export interface SentView {
+  readonly source: string;
+  readonly rows: readonly SentRow[];
+  readonly instructions: RawBlock | undefined;
+  readonly instructionsNote: string;
+}
+
+function blockTitle(at: number, kind: string): string {
+  return `Block ${at + 1} · ${kind}`;
+}
+
+function imageCaption(image: SentImageBlock): string {
+  const size =
+    image.width === undefined || image.height === undefined
+      ? []
+      : [`${image.width} × ${image.height}`];
+
+  return [
+    image.mediaType,
+    ...size,
+    `${formatBytes(image.byteCount)} (${image.byteCount} bytes)`,
+    RAW_TEXT_WORDS.INLINE,
+  ].join(" · ");
+}
+
+export function sentView(turn: SentTurn): SentView {
+  const rows = turn.blocks.map((block, at): SentRow => {
+    const key = String(at);
+
+    if (block.type === SENT_BLOCK.TEXT) {
+      return {
+        kind: SENT_ROW.TEXT,
+        key,
+        block: { title: blockTitle(at, SENT_BLOCK.TEXT), text: block.text },
+      };
+    }
+
+    return {
+      kind: SENT_ROW.IMAGE,
+      key,
+      title: blockTitle(at, SENT_BLOCK.IMAGE),
+      caption: imageCaption(block),
+      image: block,
+    };
+  });
+
+  return {
+    source: SOURCE_WORDS[turn.source],
+    rows,
+    instructions:
+      turn.instructions === ""
+        ? undefined
+        : { title: RAW_TEXT_WORDS.INSTRUCTIONS, text: turn.instructions },
+    instructionsNote: `${instructionsWords(turn.harness)} ${INSTRUCTIONS_LEFT_OUT}`,
+  };
+}
+
+export interface RawBlock {
+  readonly title: string;
+  readonly text: string;
+}
+
+function creatingCallBlock({ tool, input }: CreatingCall): RawBlock {
+  return { title: `Tool call · ${tool}`, text: JSON.stringify(input, null, 2) };
+}
+
+export type RawAsk = Pick<InboxMessage, "ask" | "addressedTo">;
+
+export interface RawSource {
+  readonly text: string;
+  readonly pictures?: readonly ManagerChatAttachment[] | undefined;
+  readonly ask?: RawAsk | undefined;
+}
+
+export function itemAsk(item: InboxItem): RawAsk | undefined {
+  return inboxAskingThread(item).findLast((message) => message.ask !== undefined);
+}
+
+function versionTitle(number: number): string {
+  return `Version ${number}`;
+}
+
+export function rawVersionBlocks(earlier: readonly EditVersion[]): readonly RawBlock[] {
+  return earlier.map(
+    (version, at): RawBlock => ({ title: versionTitle(earlier.length - at), text: version.text }),
+  );
+}
+
+function sentText({ text, pictures = [] }: RawSource): string {
+  const marked = markedPictures(pictures);
+
+  return marked.length === 0 ? text : wordsWithPictures(text, marked).markdown;
+}
+
+export function calledBlocks(
+  source: RawSource,
+  call: CreatingCall | undefined,
+  edited: boolean,
+): readonly RawBlock[] {
+  if (call === undefined) return rawTextBlocks(source);
+  const created = creatingCallBlock(call);
+
+  return edited ? [{ title: RAW_TEXT_WORDS.TEXT, text: sentText(source) }, created] : [created];
+}
+
+export function rawTextBlocks(source: RawSource): readonly RawBlock[] {
+  const text: RawBlock = { title: RAW_TEXT_WORDS.TEXT, text: sentText(source) };
+  const ask = source.ask?.ask;
+
+  if (ask === undefined) return [text];
+  const { addressedTo } = source.ask ?? {};
+
+  return [
+    text,
+    {
+      title: RAW_TEXT_WORDS.ASK,
+      text: JSON.stringify(addressedTo === undefined ? { ask } : { addressedTo, ask }, null, 2),
+    },
+  ];
+}

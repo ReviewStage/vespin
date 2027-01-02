@@ -71,15 +71,23 @@ export interface MenuRow {
   detail?: React.ReactNode;
   detailUnder?: boolean | undefined;
   section?: string | undefined;
+  ruled?: boolean | undefined;
   keys?: ShortcutKeys | undefined;
   disabled?: string | undefined;
   why?: MenuRowWhy | undefined;
   searchOnly?: boolean | undefined;
   submenu?: Submenu | undefined;
+  page?: RowPage | undefined;
   actions?: RowActions | undefined;
   card?: React.ReactNode;
   end?: React.ReactNode;
   replayMasked?: boolean | undefined;
+}
+
+export interface RowPage {
+  readonly label: string;
+  readonly placeholder?: string | undefined;
+  readonly rows: readonly MenuRow[];
 }
 
 export interface RowWords {
@@ -253,7 +261,8 @@ function sectionsOf<Row extends MenuRow>(rows: readonly Row[]): Section<Row>[] {
   rows.forEach((row, index) => {
     const last = sections.at(-1);
 
-    if (last !== undefined && last.heading === row.section) last.rows.push({ row, index });
+    if (last !== undefined && last.heading === row.section && row.ruled !== true)
+      last.rows.push({ row, index });
     else sections.push({ heading: row.section, rows: [{ row, index }] });
   });
 
@@ -301,6 +310,31 @@ function markedLabel(row: MenuRow, query: string, search: RowSearch): React.Reac
   if (from < row.label.length) parts.push(row.label.slice(from));
 
   return parts;
+}
+
+function pagesAlong(rows: readonly MenuRow[], trail: readonly string[]): readonly RowPage[] {
+  const pages: RowPage[] = [];
+  let level = rows;
+
+  for (const id of trail) {
+    const page = level.find((row) => row.id === id)?.page;
+
+    if (page === undefined) break;
+    pages.push(page);
+    level = page.rows;
+  }
+
+  return pages;
+}
+
+function listedRows(
+  rows: readonly MenuRow[],
+  query: string,
+  search: RowSearch,
+): readonly MenuRow[] {
+  const searched = query.trim() === "" ? rows : rows.filter((row) => row.page === undefined);
+
+  return matchingRows(searched, query, search);
 }
 
 const NOWHERE = -1;
@@ -362,6 +396,7 @@ export function menuOptionGroups(
 ): ComboboxGroup[] {
   return sectionsOf(rows).map((section) => ({
     label: section.heading,
+    ruled: section.rows[0]?.row.ruled,
     labelReplayMasked: !unmasked,
     options: section.rows.map(({ row, index }) => ({
       id: row.id,
@@ -376,7 +411,7 @@ export function menuOptionGroups(
       hint: rowWords(row, unmasked, rowHint(row)),
       replayMasked: row.replayMasked,
       disabled: row.disabled !== undefined,
-      opens: row.submenu !== undefined,
+      opens: row.submenu !== undefined || row.page !== undefined,
       current:
         checkboxes || (value === undefined && checked === undefined)
           ? undefined
@@ -506,15 +541,23 @@ export function SearchableMenu(
     replayUnmasked?: boolean | undefined;
   } & SearchableMenuPlace,
 ): React.JSX.Element {
-  const { rows, value, onPick } = props;
+  const { value, onPick } = props;
+  const [turned, setTrail] = useState<readonly string[]>([]);
+  const pages = pagesAlong(props.rows, turned);
+  const trail = turned.slice(0, pages.length);
+  const trailKey = trail.join("/");
+  const page = pages.at(-1);
+  const rows = page?.rows ?? props.rows;
+  const label = page?.label ?? props.label;
+  const placeholder = page === undefined ? props.placeholder : page.placeholder;
   const unmasked = props.replayUnmasked === true;
   const leaving = props.leaving === true;
   const sheeted = () => props.layer !== SEARCHABLE_MENU_LAYER.EMBEDDED && inNarrowRoom();
   const [sheet, setSheet] = useState(sheeted);
   const [query, setQuery] = useState("");
   const answered = props.onSearch !== undefined;
-  const matches = answered ? rows : matchingRows(rows, query, props.search);
-  const foot = props.foot ?? [];
+  const matches = answered ? rows : listedRows(rows, query, props.search);
+  const foot = page === undefined ? (props.foot ?? []) : [];
   const [highlight, setHighlightAt] = useState<{ index: number; id: string | undefined }>();
 
   const setHighlight = (index: number | undefined) =>
@@ -547,27 +590,28 @@ export function SearchableMenu(
   const branch = lit.pinned ? lit.row?.submenu : besideOf(lit.row);
   const [submenu, setSubmenu] = useState<{ moved: number | undefined } | undefined>(undefined);
   const [place, setPlace] = useState<SubmenuPlace>(SUBMENU_FIRST_PLACE);
-  const [page, setPage] = useState<SheetPage | undefined>(undefined);
+  const [sheetPage, setSheetPage] = useState<SheetPage | undefined>(undefined);
   const [wasLeaving, setWasLeaving] = useState(leaving);
 
   if (wasLeaving !== leaving) {
     setWasLeaving(leaving);
 
     if (!leaving) {
+      setTrail([]);
       setQuery("");
       setHighlightAt(undefined);
       setSubmenu(undefined);
-      setPage(undefined);
+      setSheetPage(undefined);
       setSheet(sheeted());
     }
   }
 
   const paged =
-    page === undefined
+    sheetPage === undefined
       ? undefined
-      : page.pinned
-        ? foot.find((row) => row.id === page.id)?.submenu
-        : besideOf(rows.find((row) => row.id === page.id));
+      : sheetPage.pinned
+        ? foot.find((row) => row.id === sheetPage.id)?.submenu
+        : besideOf(rows.find((row) => row.id === sheetPage.id));
 
   const open = sheet ? paged : branch !== undefined && submenu !== undefined ? branch : undefined;
   const subChosen = open?.rows.findIndex((row) => row.id === open.value) ?? -1;
@@ -587,7 +631,7 @@ export function SearchableMenu(
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLElement | null>(null);
-  const searching = props.placeholder !== undefined;
+  const searching = placeholder !== undefined;
   const ownerRef = props.ref;
 
   const holdSurface = useCallback(
@@ -603,9 +647,9 @@ export function SearchableMenu(
   useEffect(() => {
     if (leaving) return;
 
-    if (sheet) list.current?.focus({ preventScroll: true });
-    else (field.current ?? list.current)?.focus();
-  }, [leaving, sheet, page]);
+    const holder = sheet ? list.current : (field.current ?? list.current);
+    holder?.focus({ preventScroll: true });
+  }, [leaving, sheet, sheetPage, trailKey]);
 
   const openAt = sheet || open === undefined ? undefined : at;
   const listedAt = !sheet && open !== undefined && !lit.pinned ? at : undefined;
@@ -663,16 +707,35 @@ export function SearchableMenu(
     setSubmenu({ moved: undefined });
     const { pinned, row } = rowAt(index);
 
-    if (sheet && row !== undefined) setPage({ pinned, id: row.id });
+    if (sheet && row !== undefined) setSheetPage({ pinned, id: row.id });
   };
 
   const closeSubmenu = () => {
     setSubmenu(undefined);
-    setPage(undefined);
+    setSheetPage(undefined);
   };
+
+  const turnTo = (next: readonly string[], lit: string | undefined) => {
+    setTrail(next);
+    setQuery("");
+    setHighlightAt(lit === undefined ? undefined : { index: 0, id: lit });
+    closeSubmenu();
+  };
+
+  const turnBack = () => turnTo(trail.slice(0, -1), trail.at(-1));
+
+  const head: MenuHead | undefined =
+    page === undefined
+      ? props.head
+      : {
+          words: page.label,
+          back: { label: pages.at(-2)?.label ?? props.label, onBack: turnBack },
+        };
 
   const chooseRow = (row: MenuRow, index: number) => {
     if (row.disabled !== undefined) return;
+
+    if (row.page !== undefined) return turnTo([...trail, row.id], undefined);
 
     if (row.submenu === undefined) return onPick(row.id);
     setHighlight(index);
@@ -697,7 +760,7 @@ export function SearchableMenu(
   };
 
   const pickIn = (shown: Submenu, id: string) => {
-    if (sheet && shown.stays === true) setPage(undefined);
+    if (sheet && shown.stays === true) setSheetPage(undefined);
     else if (sheet) props.onClose();
     shown.onPick(id);
   };
@@ -754,6 +817,7 @@ export function SearchableMenu(
     onEnter: () => pick(steered),
     onEscape: () => {
       if (open !== undefined && !sheet) closeSubmenu();
+      else if (page !== undefined) turnBack();
       else props.onClose();
     },
     onKey: (event) => {
@@ -763,6 +827,12 @@ export function SearchableMenu(
       } else if (event.key === "ArrowRight" && branch !== undefined && open === undefined) {
         event.preventDefault();
         openSubmenu(at);
+      } else if (event.key === "ArrowLeft" && page !== undefined && query === "") {
+        event.preventDefault();
+        turnBack();
+      } else if (event.key === "ArrowRight" && matches[at]?.page !== undefined) {
+        event.preventDefault();
+        pick(at);
       }
     },
   });
@@ -852,15 +922,15 @@ export function SearchableMenu(
     <SearchField
       ref={field}
       look={sheet ? SEARCH_FIELD_LOOK.WELL : SEARCH_FIELD_LOOK.MENU}
-      label={props.placeholder ?? props.label}
-      placeholder={props.placeholder}
+      label={placeholder ?? label}
+      placeholder={placeholder}
       value={query}
       combobox={keys}
       onChange={(typed) => {
         setQuery(typed);
         props.onSearch?.(typed);
         props.onQuery?.(typed);
-        const first = answered ? NOWHERE : firstOpen(matchingRows(rows, typed, props.search));
+        const first = answered ? NOWHERE : firstOpen(listedRows(rows, typed, props.search));
         moveTo(first === NOWHERE ? undefined : first);
       }}
     />
@@ -868,9 +938,10 @@ export function SearchableMenu(
 
   const rowList = (
     <ComboboxList
+      key={trailKey}
       ref={list}
       id={listId}
-      label={props.label}
+      label={label}
       groups={menuOptionGroups(
         matches,
         value,
@@ -897,7 +968,10 @@ export function SearchableMenu(
     />
   );
 
-  const lead = props.lead === undefined ? null : <div className={LEAD}>{props.lead}</div>;
+  const lead =
+    page !== undefined || props.lead === undefined ? null : (
+      <div className={LEAD}>{props.lead}</div>
+    );
 
   const beside = sheet ? undefined : open;
 
@@ -949,7 +1023,9 @@ export function SearchableMenu(
   const footRows = (
     <>
       {pinnedRows}
-      {props.lastLine === undefined ? null : <LastLine line={props.lastLine} unmasked={unmasked} />}
+      {page !== undefined || props.lastLine === undefined ? null : (
+        <LastLine line={props.lastLine} unmasked={unmasked} />
+      )}
     </>
   );
 
@@ -960,10 +1036,10 @@ export function SearchableMenu(
         open={!leaving}
         initialFocus={list}
         hold={ownerRef}
-        name={open?.label ?? props.head?.words ?? props.label}
-        detail={open === undefined ? undefined : props.label}
+        name={open?.label ?? head?.words ?? label}
+        detail={open === undefined ? undefined : label}
         replayUnmasked={unmasked}
-        back={open === undefined ? props.head?.back : { label: props.label, onBack: closeSubmenu }}
+        back={open === undefined ? head?.back : { label, onBack: closeSubmenu }}
         field={open === undefined ? searchField : undefined}
         onAway={props.onClose}
         onKeyDown={onKey}
@@ -988,13 +1064,13 @@ export function SearchableMenu(
       className={MENU}
       inset={MENU_SURFACE_INSET.NONE}
       role="dialog"
-      aria-label={props.label}
+      aria-label={label}
       leaving={leaving}
       onKeyDown={onKey}
       onMouseMove={hoverOff}
       onBlur={(event) => props.onLeave(event.relatedTarget)}
     >
-      {props.head === undefined ? null : <Head head={props.head} unmasked={unmasked} />}
+      {head === undefined ? null : <Head head={head} unmasked={unmasked} />}
       {lead}
       {searchField}
       {rowList}

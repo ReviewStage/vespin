@@ -1,5 +1,5 @@
 import { AGENT_KIND, AGENT_MACHINE, type AgentKind, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { and, asc, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNotNull, not, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -12,18 +12,18 @@ import {
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { conversationUsage } from "../schemas/conversation-usage.js";
+import { follower } from "../schemas/follower.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { nativeCallKey } from "../schemas/native-call-key.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
-import { taskFollower } from "../schemas/task-follower.js";
-import { MANAGER_MEMBER_ROLE } from "../storage-vocabulary.js";
+import { FOLLOWER_TARGET, MANAGER_MEMBER_ROLE } from "../storage-vocabulary.js";
+import { followerOf } from "./follower-rows.js";
 import { closeToEveryone, openToEveryone } from "./manager-everyone-store.js";
 import {
   agentReachableBy,
@@ -58,7 +58,7 @@ export const SHARED_MANAGER = and(
 
 const PUBLIC_MANAGER = and(SHARED_MANAGER, everyoneOpens(agentTable.id));
 
-const PRIVATE_MANAGER = and(SHARED_MANAGER, not(everyoneOpens(agentTable.id)));
+export const PRIVATE_MANAGER = and(SHARED_MANAGER, not(everyoneOpens(agentTable.id)));
 
 const lockReachedManager = SqlSchema.findOneOption({
   Request: MemberKeySchema,
@@ -81,6 +81,7 @@ const lockReachedManager = SqlSchema.findOneOption({
 
 const findPublicOwner = findRowOption({
   Request: Schema.String,
+  decode: { userId: Schema.String },
   execute: (managerId) =>
     Database.use((db) =>
       db
@@ -139,7 +140,7 @@ const findPublicManager = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({
     organizationId: Schema.String,
-    starterId: Schema.String,
+    starterId: Schema.NullOr(Schema.String),
   }),
   execute: (managerId) =>
     Database.use((db) =>
@@ -319,10 +320,7 @@ function tasksUnder(managerId: string) {
   return queryBuilder.select({ id: task.id }).from(task).where(eq(task.managerAgentId, managerId));
 }
 
-function outsider(
-  managerId: string,
-  userId: typeof agentFollower.userId | typeof taskFollower.userId | typeof task.assigneeId,
-): SQL {
+function outsider(managerId: string, userId: typeof follower.userId | typeof task.assigneeId): SQL {
   return not(
     exists(
       queryBuilder
@@ -338,9 +336,9 @@ const deleteOutsideFollowers = SqlSchema.void({
   execute: (managerId) =>
     Database.use((db) =>
       db
-        .delete(agentFollower)
+        .delete(follower)
         .where(
-          and(eq(agentFollower.agentId, managerId), outsider(managerId, agentFollower.userId)),
+          and(followerOf(FOLLOWER_TARGET.AGENT, managerId), outsider(managerId, follower.userId)),
         ),
     ),
 });
@@ -350,11 +348,12 @@ const deleteOutsideTaskFollowers = SqlSchema.void({
   execute: (managerId) =>
     Database.use((db) =>
       db
-        .delete(taskFollower)
+        .delete(follower)
         .where(
           and(
-            inArray(taskFollower.taskId, tasksUnder(managerId)),
-            outsider(managerId, taskFollower.userId),
+            eq(follower.targetKind, FOLLOWER_TARGET.TASK),
+            inArray(follower.targetId, tasksUnder(managerId)),
+            outsider(managerId, follower.userId),
           ),
         ),
     ),
@@ -458,7 +457,7 @@ const findManagerServers = SqlSchema.findOneOption({
           ownerId: agentTable.userId,
         })
         .from(agentTable)
-        .where(and(eq(agentTable.id, managerId), SHARED_MANAGER)),
+        .where(and(eq(agentTable.id, managerId), SHARED_MANAGER, isNotNull(agentTable.userId))),
     ),
 });
 
@@ -474,7 +473,7 @@ const findTaskManagerServers = SqlSchema.findOneOption({
         })
         .from(task)
         .innerJoin(agentTable, eq(agentTable.id, task.managerAgentId))
-        .where(and(eq(task.id, taskId), SHARED_MANAGER)),
+        .where(and(eq(task.id, taskId), SHARED_MANAGER, isNotNull(agentTable.userId))),
     ),
 });
 
@@ -663,7 +662,7 @@ export function managerToMakePrivate(
     if (Option.isNone(found)) return yield* new ManagerNotMadePrivate();
     const { organizationId, starterId } = found.value;
 
-    if (!(yield* isWorkspaceMember(starterId, organizationId))) {
+    if (starterId === null || !(yield* isWorkspaceMember(starterId, organizationId))) {
       return yield* new ManagerNotMadePrivate();
     }
 

@@ -3,13 +3,13 @@ import {
   agentVariablesRefusedWords,
   MANAGER_VARIABLES_WORDS,
 } from "@repo/features/agent-environment-view";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { BUZZ } from "@repo/ui-native";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useWrite } from "../use-write.js";
 import type { SectionRead, VariableWrites } from "../variables-section.js";
 
@@ -57,7 +57,7 @@ export function useManagerVariableWrites(agentId: string): VariableWrites {
 
 export function useManagerEnvironment(agentId: string): SectionRead<WorkspaceEnvironmentAnswer> {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const read = useQuery({
     queryKey: [MANAGER_ENVIRONMENT_QUERY, agentId, accountId ?? ""],

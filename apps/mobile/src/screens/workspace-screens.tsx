@@ -1,7 +1,6 @@
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   FOOTER_TONE,
   ListSection,
@@ -11,12 +10,12 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useCloseSheet } from "../close-sheet.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useWrite } from "../use-write.js";
 
@@ -104,7 +103,7 @@ export function NewWorkspaceSection({
 
 export function NewWorkspaceScreen() {
   const leave = useCloseSheet();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { choose } = useChosenWorkspace(workspaces);
   const open = useRef(true);
   const [closing, setClosing] = useState(false);

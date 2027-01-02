@@ -1,3 +1,4 @@
+import { HELD_MARK, type KeepCollection, type StoredKind } from "@repo/sync";
 import {
   createSQLiteCorePersistenceAdapter,
   DEFAULT_APPLIED_TX_PRUNE_MAX_ROWS,
@@ -8,6 +9,18 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
+import {
+  CHECKPOINT_OUTCOME,
+  type KeptFileSizes,
+  type KeptFilesMeasured,
+  SQLITE_TURN,
+  type SqliteTurn,
+  type StorageTelemetry,
+  timed,
+  type WalCheckpoint,
+} from "./storage-telemetry.js";
+
+export type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
 
 const MEBIBYTE = 1024 * 1024;
 
@@ -42,11 +55,20 @@ INSERT OR REPLACE INTO kind_opened (name, at)
 VALUES (?, (SELECT COALESCE(MAX(at), 0) + 1 FROM kind_opened))
 `;
 
+const CARRIED_KIND = `
+SELECT registry.collection_id AS id
+FROM cache_generation AS generation
+JOIN collection_registry AS registry ON registry.collection_id = generation.physical_id
+WHERE generation.logical_id = ? AND generation.retired = 0
+  AND registry.schema_version >= ? AND registry.schema_version < ?
+`;
+
 export type SqliteValue = null | number | string;
 
 export type SqliteRow = Readonly<Record<string, SqliteValue>>;
 
 export interface SqlitePrimitives {
+  readonly telemetry?: StorageTelemetry | undefined;
   readonly exec: (sql: string) => Promise<void>;
   readonly all: (sql: string, params: readonly SqliteValue[]) => Promise<readonly SqliteRow[]>;
   readonly run: (sql: string, params: readonly SqliteValue[]) => Promise<void>;
@@ -84,13 +106,68 @@ function requeued(opening: Set<string>, recorded: readonly string[]): void {
   }
 }
 
-function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
+async function undoneUnlessSqliteDid(held: SqlitePrimitives, undo: string): Promise<void> {
+  await held.exec(undo).catch(() => undefined);
+}
+
+interface QueuedSqliteDriver extends SQLiteDriver {
+  readonly filesMeasured: (sized: () => KeptFileSizes) => Promise<KeptFilesMeasured>;
+}
+
+interface CheckpointRow {
+  readonly busy?: number;
+  readonly log?: number;
+  readonly checkpointed?: number;
+}
+
+async function walCheckpointed(held: SqlitePrimitives): Promise<WalCheckpoint> {
+  let milliseconds = 0;
+
+  try {
+    const [row]: readonly CheckpointRow[] = await timed(
+      () => held.all("PRAGMA wal_checkpoint(PASSIVE)", []),
+      (timing) => {
+        milliseconds = timing.milliseconds;
+      },
+    );
+
+    const whole = row?.busy === 0 && row.checkpointed === row.log;
+
+    return {
+      milliseconds,
+      outcome: whole ? CHECKPOINT_OUTCOME.COMPLETE : CHECKPOINT_OUTCOME.PARTIAL,
+    };
+  } catch {
+    return { milliseconds, outcome: CHECKPOINT_OUTCOME.FAILED };
+  }
+}
+
+function queuedSqliteDriver(
+  primitives: SqlitePrimitives,
+  opening: Set<string>,
+): QueuedSqliteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
   const holding = primitives.held ?? ((step) => step(primitives));
 
-  const inTurn = <T>(step: (held: SqlitePrimitives) => Promise<T>): Promise<T> => {
-    const turn = () => holding(step);
+  const { telemetry } = primitives;
+
+  const inTurn = <T>(
+    operation: SqliteTurn,
+    step: (held: SqlitePrimitives) => Promise<T>,
+  ): Promise<T> => {
+    const asked = performance.now();
+
+    const turn = () =>
+      holding((held) => {
+        telemetry?.queueWaited(operation, performance.now() - asked);
+
+        return timed(
+          () => step(held),
+          ({ milliseconds }) => telemetry?.queueRan(operation, milliseconds),
+        );
+      });
+
     const next = queue.then(turn, turn);
     queue = next.catch(() => undefined);
 
@@ -115,8 +192,10 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
 
           return result;
         } catch (cause) {
-          await held.exec(`ROLLBACK TO SAVEPOINT ${name}`);
-          await held.exec(`RELEASE SAVEPOINT ${name}`);
+          await undoneUnlessSqliteDid(
+            held,
+            `ROLLBACK TO SAVEPOINT ${name}; RELEASE SAVEPOINT ${name}`,
+          );
           throw cause;
         }
       },
@@ -126,11 +205,17 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
   };
 
   return {
-    exec: (sql) => inTurn((held) => held.exec(sql)),
-    query: (sql, params) => inTurn((held) => directOver(held).query(sql, params)),
-    run: (sql, params) => inTurn((held) => directOver(held).run(sql, params)),
+    exec: (sql) => inTurn(SQLITE_TURN.EXEC, (held) => held.exec(sql)),
+    query: (sql, params) =>
+      inTurn(SQLITE_TURN.QUERY, (held) => directOver(held).query(sql, params)),
+    filesMeasured: (sized) =>
+      inTurn(SQLITE_TURN.QUERY, async (held) => ({
+        ...sized(),
+        checkpoint: await walCheckpointed(held),
+      })),
+    run: (sql, params) => inTurn(SQLITE_TURN.RUN, (held) => directOver(held).run(sql, params)),
     readTransaction: (fn) =>
-      inTurn(async (held) => {
+      inTurn(SQLITE_TURN.READ_TRANSACTION, async (held) => {
         await held.exec("BEGIN");
 
         try {
@@ -139,12 +224,12 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
 
           return result;
         } catch (cause) {
-          await held.exec("ROLLBACK");
+          await undoneUnlessSqliteDid(held, "ROLLBACK");
           throw cause;
         }
       }),
     transaction: (fn) =>
-      inTurn(async (held) => {
+      inTurn(SQLITE_TURN.TRANSACTION, async (held) => {
         await held.exec("BEGIN IMMEDIATE");
         const recorded = [...opening];
         opening.clear();
@@ -157,7 +242,7 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
           return result;
         } catch (cause) {
           requeued(opening, recorded);
-          await held.exec("ROLLBACK");
+          await undoneUnlessSqliteDid(held, "ROLLBACK");
           throw cause;
         }
       }),
@@ -179,7 +264,7 @@ async function fileBytes(driver: SQLiteDriver): Promise<number> {
   return (pages?.page_count ?? 0) * (size?.page_size ?? 0);
 }
 
-async function shrunk(driver: SQLiteDriver): Promise<void> {
+async function shrunk(driver: SQLiteDriver, telemetry?: StorageTelemetry): Promise<void> {
   const [mode] = await driver.query<SizeRow>("PRAGMA auto_vacuum");
 
   if (mode?.auto_vacuum !== AUTO_VACUUM_INCREMENTAL) return;
@@ -193,22 +278,33 @@ async function shrunk(driver: SQLiteDriver): Promise<void> {
 
   const steps = Math.ceil((free?.freelist_count ?? 0) / stepPages);
 
-  for (let step = 0; step < steps; step += 1) {
-    await driver.exec(`PRAGMA incremental_vacuum(${stepPages})`);
-  }
+  if (steps === 0) return;
+
+  await timed(
+    async () => {
+      for (let step = 0; step < steps; step += 1) {
+        await driver.exec(`PRAGMA incremental_vacuum(${stepPages})`);
+      }
+    },
+    (timing) => telemetry?.vacuumed(timing),
+  );
 }
 
 async function evictedOverBudget(
   driver: SQLiteDriver,
   generations: CacheGenerations,
   budgetBytes: number,
+  inUse: ReadonlySet<string>,
 ): Promise<number> {
   const oldestFirst = await driver.query<OpenedRow>("SELECT name FROM kind_opened ORDER BY at");
   let evictedKinds = 0;
 
   for (const { name } of oldestFirst) {
     if ((await usedBytes(driver)) <= budgetBytes) break;
-    await generationDropped(generations, name);
+    const opened = () => inUse.has(name);
+
+    if (opened() || !(await generationDropped(generations, name, opened))) continue;
+
     await driver.run("DELETE FROM kind_opened WHERE name = ?", [name]);
     evictedKinds += 1;
   }
@@ -221,33 +317,65 @@ async function madeFresh(driver: SQLiteDriver, sizes: KeptSqliteSizes): Promise<
   await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
 }
 
-async function prepared(
-  driver: SQLiteDriver,
-  generations: CacheGenerations,
-  sizes: KeptSqliteSizes,
-): Promise<number> {
+async function pragmasSet(driver: SQLiteDriver, sizes: KeptSqliteSizes): Promise<void> {
   const [pages] = await driver.query<SizeRow>("PRAGMA page_count");
 
   if (pages?.page_count === 0) await madeFresh(driver, sizes);
   await driver.exec("PRAGMA journal_mode = WAL");
   await driver.exec("PRAGMA synchronous = NORMAL");
-  await driver.exec(OPENED_TABLE);
+}
 
-  return evictedOverBudget(driver, generations, sizes.budgetBytes);
+export async function databaseMade(
+  primitives: SqlitePrimitives,
+  sizes: KeptSqliteSizes,
+): Promise<void> {
+  await pragmasSet(queuedSqliteDriver(primitives, new Set()), sizes);
+  await primitives.exec("PRAGMA temp_store = MEMORY");
 }
 
 export interface KeptSqliteSizes {
   readonly budgetBytes: number;
   readonly pageBytes?: number;
+  readonly filesSized?: (() => KeptFileSizes) | undefined;
 }
 
 export interface KeptSqliteStore {
   readonly adapterAt: (version: number) => PersistenceAdapter;
   readonly generations: CacheGenerations;
   readonly sized?: (() => Promise<KeptStoreSize>) | undefined;
-  readonly opened: (name: string) => Promise<void>;
+  readonly opened: (stored: StoredKind) => Promise<void>;
   readonly close: () => Promise<void>;
   readonly words?: (file: string) => Promise<SqlitePrimitives>;
+}
+
+async function carriedToVersion(
+  driver: SQLiteDriver,
+  name: string,
+  readsFrom: number,
+  version: number,
+): Promise<void> {
+  await driver.transaction(async (held) => {
+    const made = await held.query(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'collection_registry'",
+    );
+
+    if (made.length === 0) return;
+
+    for (const { id } of await held.query<{ readonly id: string }>(CARRIED_KIND, [
+      name,
+      readsFrom,
+      version,
+    ])) {
+      await held.run("DELETE FROM collection_metadata WHERE collection_id = ? AND key <> ?", [
+        id,
+        HELD_MARK,
+      ]);
+      await held.run("UPDATE collection_registry SET schema_version = ? WHERE collection_id = ?", [
+        version,
+        id,
+      ]);
+    }
+  });
 }
 
 function versionedAdapters(
@@ -294,38 +422,75 @@ export async function keptSqliteStore(
   primitives: SqlitePrimitives,
   sizes: KeptSqliteSizes,
 ): Promise<KeptSqliteStore> {
+  try {
+    await pragmasSet(queuedSqliteDriver(primitives, new Set()), sizes);
+
+    return await keptStoreInMade(primitives, sizes);
+  } catch (cause) {
+    await primitives.close();
+    throw cause;
+  }
+}
+
+export async function keptStoreInMade(
+  primitives: SqlitePrimitives,
+  sizes: KeptSqliteSizes,
+): Promise<KeptSqliteStore> {
   const opening = new Set<string>();
+  const inUse = new Set<string>();
   const driver = queuedSqliteDriver(primitives, opening);
 
   const { adapterAt, generations } = versionedAdapters(driver);
 
-  const evictedKinds = await prepared(driver, generations, sizes).catch(async (cause: unknown) => {
-    await primitives.close();
-    throw cause;
-  });
+  await driver.exec(OPENED_TABLE);
+
+  const evicting = evictedOverBudget(driver, generations, sizes.budgetBytes, inUse);
+  const openingsRecorded = () => driver.transaction(() => Promise.resolve());
+
+  evicting.catch(() => undefined);
 
   return {
     adapterAt,
     generations,
     sized: async () => {
-      if ((await fileBytes(driver)) > sizes.budgetBytes) await shrunk(driver);
+      const evictedKinds = await evicting;
 
-      return { fileBytes: await fileBytes(driver), evictedKinds };
+      if ((await fileBytes(driver)) > sizes.budgetBytes) await shrunk(driver, primitives.telemetry);
+
+      await driver.exec("PRAGMA optimize");
+
+      const size = { fileBytes: await fileBytes(driver), evictedKinds };
+
+      return sizes.filesSized === undefined
+        ? size
+        : { ...size, files: await driver.filesMeasured(sizes.filesSized) };
     },
-    opened: (name) => {
+    opened: ({ name, version, readsFrom }) => {
+      inUse.add(name);
       opening.delete(name);
       opening.add(name);
 
-      return Promise.resolve();
+      return readsFrom === undefined
+        ? Promise.resolve()
+        : carriedToVersion(driver, name, readsFrom, version);
     },
     close: () =>
-      driver
-        .exec("PRAGMA optimize")
-        .finally(() =>
-          opening.size === 0 ? undefined : driver.transaction(() => Promise.resolve()),
-        )
-        .then(primitives.close, primitives.close),
+      evicting.then(openingsRecorded, openingsRecorded).then(primitives.close, primitives.close),
   };
+}
+
+export function collectionKeptOn(
+  { name }: StoredKind,
+  adapter: PersistenceAdapter,
+  coordinator: SingleProcessCoordinator = new SingleProcessCoordinator(),
+): KeepCollection {
+  return (config) =>
+    persistedCollectionOptions({
+      ...config,
+      id: name,
+      persistence: { adapter, coordinator },
+      syncMode: "on-demand",
+    });
 }
 
 export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsDatabase {
@@ -333,14 +498,9 @@ export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsData
 
   return {
     keep: (stored) => (config) => {
-      store.opened(stored.name).catch(() => undefined);
+      store.opened(stored).catch(() => undefined);
 
-      return persistedCollectionOptions({
-        ...config,
-        id: stored.name,
-        persistence: { adapter: store.adapterAt(stored.version), coordinator },
-        syncMode: "on-demand",
-      });
+      return collectionKeptOn(stored, store.adapterAt(stored.version), coordinator)(config);
     },
     close: store.close,
     generations: store.generations,

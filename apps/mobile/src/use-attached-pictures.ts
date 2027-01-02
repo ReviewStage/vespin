@@ -8,11 +8,14 @@ import {
 } from "@repo/features/agent-wire";
 import {
   ATTACHMENT_REFUSAL,
+  ATTACHMENT_REFUSAL_REASON,
   type AttachmentBounds,
+  type AttachmentRefused,
   takeWithinBounds,
 } from "@repo/features/attachment-bounds";
 import { chipSize } from "@repo/features/attachment-model";
 import { cameraRefusal } from "@repo/features/camera-refusal";
+import { isVideoType } from "@repo/features/conversation-picture-wire";
 import {
   isPictureName,
   nextPictureName,
@@ -29,7 +32,6 @@ import {
   type TakeDroppedPictures,
   takeDropped,
 } from "@repo/ui-native";
-import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
@@ -37,14 +39,20 @@ import {
   type ImagePickerAsset,
   launchCameraAsync,
   launchImageLibraryAsync,
+  type MediaType,
   requestCameraPermissionsAsync,
+  VideoExportPreset,
 } from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { attachmentTelemetry } from "./attachment-reports.js";
 import { cameraAvailable, type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
+import { readPickedBytes, readPickedVideo, unreadableFile } from "./picked-file.js";
 
 const PICTURE_QUALITY = 0.8;
 
-const PICKER_FAILED = "Photos couldn't be opened. Try again.";
+const LIBRARY_VIDEO_PRESET = VideoExportPreset.H264_640x480;
+
+export const PICKER_FAILED = "Photos couldn't be opened. Try again.";
 const CAMERA_FAILED = "The camera couldn't be opened. Try again.";
 const FILES_FAILED = "Files couldn't be opened. Try again.";
 
@@ -54,6 +62,7 @@ export interface PictureBounds {
   readonly totalBytes: number;
   readonly quality: number;
   readonly full: string;
+  readonly mediaTypes: MediaType[];
 }
 
 export const MESSAGE_PICTURES: PictureBounds = {
@@ -62,6 +71,7 @@ export const MESSAGE_PICTURES: PictureBounds = {
   totalBytes: AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
   quality: PICTURE_QUALITY,
   full: ATTACHMENT_REFUSAL.FULL(AGENT_BOUNDS.MAX_ATTACHMENTS),
+  mediaTypes: ["images", "videos"],
 };
 
 export interface HeldPicture {
@@ -70,12 +80,14 @@ export interface HeldPicture {
   readonly address?: string | undefined;
 }
 
-export interface ReadPicture {
+interface ReadPicture {
   readonly data: string;
   readonly mediaType: AgentAttachmentType;
   readonly previewUri?: string | undefined;
   readonly name?: string | undefined;
 }
+
+export type FileRead = ReadPicture | AttachmentRefused | undefined;
 
 function isImageType(mediaType: AgentAttachmentType): boolean {
   return (
@@ -107,8 +119,12 @@ export function attachedFiles(files: readonly AgentAttachment[]): readonly Attac
           name: file.name,
           address: attachmentPreviews.get(file) ?? `data:${file.mediaType};base64,${file.data}`,
         }
-      : { id: file.name, name: file.name, detail: fileDetail(file) },
+      : { id: file.name, name: file.name, detail: fileDetail(file), video: videoAddress(file) },
   );
+}
+
+function videoAddress({ mediaType, data }: AgentAttachment): string | undefined {
+  return isVideoType(mediaType) ? `data:${mediaType};base64,${data}` : undefined;
 }
 
 function fileDetail(file: AgentAttachment): string {
@@ -125,7 +141,15 @@ export function deleteSaved(uri: string) {
   }
 }
 
-async function readPicture(
+function readPicture(
+  uri: string,
+  bounds: PictureBounds,
+  keepSaved: boolean,
+): Promise<EncodedPicture> {
+  return attachmentTelemetry.compressing(() => compressedPicture(uri, bounds, keepSaved));
+}
+
+async function compressedPicture(
   uri: string,
   bounds: PictureBounds,
   keepSaved: boolean,
@@ -230,34 +254,29 @@ function jpgNameOf(name: string): string {
   return dot > 0 ? `${name.slice(0, dot)}.jpg` : `${name}.jpg`;
 }
 
-async function pickedAsset(
-  asset: ImagePickerAsset,
-  bounds: PictureBounds,
-): Promise<ReadPicture | undefined> {
+function videoNameOf(asset: ImagePickerAsset): string | undefined {
+  return asset.type === "video" ? (asset.fileName ?? undefined) : undefined;
+}
+
+async function pickedAsset(asset: ImagePickerAsset, bounds: PictureBounds): Promise<FileRead> {
   if (asset.type === "video") {
-    const mediaType = agentAttachmentTypeOf(asset.mimeType ?? AGENT_ATTACHMENT_TYPE.MP4);
     const file = new File(asset.uri);
-    const size = asset.fileSize ?? file.size;
 
-    if (size <= 0 || size > maxBytesFor(mediaType, bounds)) return undefined;
-    const data = await file.base64().catch(() => undefined);
-
-    if (data === undefined || data.length === 0) return undefined;
-
-    return {
-      data,
-      mediaType,
-      name: asset.fileName ?? undefined,
-    };
+    return readPickedVideo(
+      {
+        name: videoNameOf(asset),
+        mimeType: asset.mimeType,
+        size: asset.fileSize ?? file.size,
+        base64: () => file.base64(),
+      },
+      AGENT_BOUNDS.MAX_FILE_BYTES,
+    ).finally(() => deleteSaved(asset.uri));
   }
 
   return pickedPicture(asset, bounds);
 }
 
-async function readPickedFile(
-  picked: PickedNativeFile,
-  bounds: PictureBounds,
-): Promise<ReadPicture | undefined> {
+async function readPickedFile(picked: PickedNativeFile, bounds: PictureBounds): Promise<FileRead> {
   try {
     const mediaType = agentAttachmentTypeOf(picked.mimeType);
     const file = new File(picked.uri);
@@ -279,18 +298,19 @@ async function readPickedFile(
       return converted === undefined ? undefined : { ...converted, name: jpgNameOf(picked.name) };
     }
 
-    if (size > maxBytesFor(mediaType, bounds)) return undefined;
+    const read = await readPickedBytes(
+      { name: picked.name, size, base64: () => file.base64() },
+      maxBytesFor(mediaType, bounds),
+    );
 
-    const data = await file.base64().catch(() => undefined);
-
-    if (data === undefined || data.length === 0) return undefined;
+    if ("refusal" in read) return read;
 
     const resolvedType =
       mediaType === AGENT_ATTACHMENT_TYPE.TEXT && !spellsText(await file.bytes())
         ? AGENT_ATTACHMENT_TYPE.OTHER
         : mediaType;
 
-    return { data, mediaType: resolvedType, name: picked.name };
+    return { data: read.data, mediaType: resolvedType, name: picked.name };
   } finally {
     deleteSaved(picked.uri);
   }
@@ -350,7 +370,7 @@ export interface AttachedPictures {
   readonly refusal: string | undefined;
   readonly attach: AttachPresses;
   readonly drop: TakeDroppedPictures;
-  readonly adopt: (contents: readonly (ReadPicture | undefined)[]) => void;
+  readonly adopt: (contents: readonly FileRead[]) => void;
   readonly opening: boolean;
   readonly reading: boolean;
   readonly detach: (id: string) => void;
@@ -361,8 +381,9 @@ export interface AttachedPictures {
 }
 
 interface ChosenFile {
+  readonly name?: string | undefined;
   readonly address?: string | undefined;
-  readonly read: () => Promise<ReadPicture | undefined>;
+  readonly read: () => Promise<FileRead>;
 }
 
 interface AttachSource {
@@ -378,15 +399,16 @@ const ATTACH_SOURCE = {
     failed: PICKER_FAILED,
     choose: async (room, bounds) => {
       const picked = await launchImageLibraryAsync({
-        mediaTypes: ["images"],
+        mediaTypes: bounds.mediaTypes,
         allowsMultipleSelection: true,
         selectionLimit: room,
+        videoExportPreset: LIBRARY_VIDEO_PRESET,
       });
 
       return {
         files: (picked.assets ?? []).map((asset) => ({
-          address: asset.uri,
-          read: () => pickedPicture(asset, bounds),
+          ...(asset.type === "video" ? { name: videoNameOf(asset) } : { address: asset.uri }),
+          read: () => pickedAsset(asset, bounds),
         })),
       };
     },
@@ -399,12 +421,15 @@ const ATTACH_SOURCE = {
       if (refusal !== undefined) return { files: [], refusal };
 
       const picked = await launchCameraAsync({
-        mediaTypes: ["images", "videos"],
+        mediaTypes: bounds.mediaTypes,
         quality: bounds.quality,
       });
 
       return {
-        files: (picked.assets ?? []).map((asset) => ({ read: () => pickedAsset(asset, bounds) })),
+        files: (picked.assets ?? []).map((asset) => ({
+          name: videoNameOf(asset),
+          read: () => pickedAsset(asset, bounds),
+        })),
       };
     },
   },
@@ -416,7 +441,10 @@ const ATTACH_SOURCE = {
       for (const extra of picked.slice(room)) deleteSaved(extra.uri);
 
       return {
-        files: picked.slice(0, room).map((file) => ({ read: () => readPickedFile(file, bounds) })),
+        files: picked.slice(0, room).map((file) => ({
+          name: isImageType(agentAttachmentTypeOf(file.mimeType)) ? undefined : file.name,
+          read: () => readPickedFile(file, bounds),
+        })),
       };
     },
   },
@@ -424,47 +452,54 @@ const ATTACH_SOURCE = {
 
 interface FilesTaken {
   readonly taken: readonly HeldPicture[];
-  readonly note: string | undefined;
+  readonly refused: AttachmentRefused | undefined;
 }
 
 function takeRead(
   held: readonly AgentAttachment[],
   waiting: readonly PendingPicture[],
   reserved: readonly PendingPicture[],
-  contents: readonly (ReadPicture | undefined)[],
+  contents: readonly FileRead[],
   unreadable: number,
   bounds: PictureBounds,
 ): FilesTaken {
   const still = new Set(waiting.map(({ id }) => id));
-  const usedNames = new Set([...held, ...waiting].map(({ name }) => name));
+  const heldNames = new Set(held.map(({ name }) => name));
+  const usedNames = new Set([...heldNames, ...waiting.map(({ name }) => name)]);
 
-  const read = reserved.flatMap(({ id, name }, index): readonly (HeldPicture | string)[] => {
-    const picture = contents[index];
+  const read = reserved.flatMap(
+    ({ id, name }, index): readonly (HeldPicture | AttachmentRefused)[] => {
+      const picture = contents[index];
 
-    if (!still.has(id)) return [];
+      if (!still.has(id)) return [];
 
-    if (picture === undefined) return [ATTACHMENT_REFUSAL.UNREADABLE(name)];
+      if (picture === undefined) return [unreadableFile(name)];
 
-    const finalName =
-      picture.name !== undefined && picture.name.trim() !== ""
-        ? uniqueAttachmentName(picture.name, usedNames)
-        : name;
+      if ("refusal" in picture) return [picture];
 
-    usedNames.add(finalName);
-    const file = { name: finalName, mediaType: picture.mediaType, data: picture.data };
+      const finalName =
+        (isPictureName(name) || heldNames.has(name)) &&
+        picture.name !== undefined &&
+        picture.name.trim() !== ""
+          ? uniqueAttachmentName(picture.name, usedNames)
+          : name;
 
-    if (picture.previewUri !== undefined) attachmentPreviews.set(file, picture.previewUri);
+      usedNames.add(finalName);
+      const file = { name: finalName, mediaType: picture.mediaType, data: picture.data };
 
-    return [{ ...heldPictureOf(file), id }];
-  });
+      if (picture.previewUri !== undefined) attachmentPreviews.set(file, picture.previewUri);
+
+      return [{ ...heldPictureOf(file), id }];
+    },
+  );
 
   const unread =
-    read.find((each): each is string => Predicate.isString(each)) ??
-    (unreadable > 0 ? ATTACHMENT_REFUSAL.UNREADABLE(nextPictureName(usedNames)) : undefined);
+    read.find((each): each is AttachmentRefused => "refusal" in each) ??
+    (unreadable > 0 ? unreadableFile(nextPictureName(usedNames)) : undefined);
 
-  const readable = read.filter((each): each is HeldPicture => !Predicate.isString(each));
+  const readable = read.filter((each): each is HeldPicture => !("refusal" in each));
 
-  const { attachments, refusal } = takeWithin(
+  const { attachments, refusal, reason } = takeWithin(
     held,
     readable.map(({ file }) => file),
     bounds,
@@ -472,7 +507,9 @@ function takeRead(
 
   const kept = new Set(attachments);
 
-  return { taken: readable.filter(({ file }) => kept.has(file)), note: unread ?? refusal };
+  const over = refusal === undefined || reason === undefined ? undefined : { refusal, reason };
+
+  return { taken: readable.filter(({ file }) => kept.has(file)), refused: unread ?? over };
 }
 
 export function heldPictureOf(file: AgentAttachment): HeldPicture {
@@ -490,7 +527,7 @@ export async function readDroppedItems(
   files: readonly PickedNativeFile[],
   unreadable: number,
   bounds: PictureBounds = MESSAGE_PICTURES,
-): Promise<readonly (ReadPicture | undefined)[]> {
+): Promise<readonly FileRead[]> {
   const [pictures, read] = await Promise.all([
     readDropped(uris, bounds),
     Promise.all(files.map((file) => readPickedFile(file, bounds))),
@@ -517,8 +554,7 @@ interface PendingPictures {
   readonly waiting: () => readonly PendingPicture[];
   readonly reserve: (
     taken: readonly string[],
-    count: number,
-    addresses?: readonly (string | undefined)[],
+    chosen: readonly Pick<ChosenFile, "name" | "address">[],
   ) => readonly PendingPicture[];
   readonly settle: (ids: readonly string[]) => void;
 }
@@ -553,13 +589,23 @@ function usePendingPictures(scope?: string): PendingPictures {
   return {
     pending,
     waiting: () => waiting.current,
-    reserve: (taken, count, addresses) => {
-      const ids = Array.from({ length: count }, () => randomUUID());
+    reserve: (taken, chosen) => {
+      const used = new Set([...taken, ...waiting.current.map(({ name }) => name)]);
+      const names = [...used];
+
+      const ownNames = chosen.map(({ name }) => {
+        if (name === undefined || name.trim() === "") return undefined;
+        const own = uniqueAttachmentName(name, used);
+        used.add(own);
+
+        return own;
+      });
 
       const reserved = reservedPictures(
-        [...taken, ...waiting.current.map(({ name }) => name)],
-        ids,
-        addresses,
+        names,
+        chosen.map(() => randomUUID()),
+        chosen.map(({ address }) => address),
+        ownNames,
       );
 
       hold([...waiting.current, ...reserved.map((each) => ({ ...each, scope }))]);
@@ -574,7 +620,7 @@ function usePendingPictures(scope?: string): PendingPictures {
   };
 }
 
-type ReadContents = readonly (ReadPicture | undefined)[];
+type ReadContents = readonly FileRead[];
 
 export interface Attaching {
   readonly pending: readonly PendingPicture[];
@@ -596,25 +642,31 @@ export function useAttaching(input: {
   const reservations = usePendingPictures(scope);
   const [reads, setReads] = useState(0);
 
-  const reserve = (count: number, addresses?: readonly (string | undefined)[]) =>
+  const reserve = (chosen: readonly Pick<ChosenFile, "name" | "address">[]) =>
     reservations.reserve(
       held().map(({ name }) => name),
-      count,
-      addresses,
+      chosen,
     );
 
+  const refuse = ({ refusal, reason }: AttachmentRefused) => {
+    attachmentTelemetry.refused(reason);
+    onNote(refusal);
+  };
+
   const add = (contents: ReadContents, reserved: readonly PendingPicture[], unreadable = 0) => {
-    let note: string | undefined;
+    let refused: AttachmentRefused | undefined;
 
     hold((now) => {
       const read = takeRead(now, reservations.waiting(), reserved, contents, unreadable, bounds);
 
-      note = read.note;
+      refused = read.refused;
 
       return read.taken;
     });
     reservations.settle(reserved.map(({ id }) => id));
-    onNote(note);
+
+    if (refused === undefined) onNote(undefined);
+    else refuse(refused);
   };
 
   const readInto = async (
@@ -636,10 +688,12 @@ export function useAttaching(input: {
     const room = bounds.most - held().length - reservations.waiting().length;
 
     if (room <= 0) {
-      onNote(bounds.full);
+      refuse({ refusal: bounds.full, reason: ATTACHMENT_REFUSAL_REASON.FULL });
 
       return;
     }
+
+    setReads((count) => count + 1);
 
     source
       .choose(room, bounds)
@@ -648,17 +702,13 @@ export function useAttaching(input: {
 
         if (files.length === 0) return;
 
-        const reserved = reserve(
-          files.length,
-          files.map(({ address }) => address),
-        );
-
-        return readInto(Promise.all(files.map(({ read }) => read())), reserved);
+        return readInto(Promise.all(files.map(({ read }) => read())), reserve(files));
       })
       .catch((cause: unknown) => {
         console.error(source.failed, cause);
         onNote(source.failed);
-      });
+      })
+      .finally(() => setReads((count) => count - 1));
   };
 
   return {
@@ -671,9 +721,13 @@ export function useAttaching(input: {
     },
     drop: (dropped) =>
       takeDropped(dropped, setReads, ({ uris, unreadable }) =>
-        readInto(readDropped(uris, bounds), reserve(uris.length, uris), unreadable),
+        readInto(
+          readDropped(uris, bounds),
+          reserve(uris.map((address) => ({ address }))),
+          unreadable,
+        ),
       ).catch((cause: unknown) => console.error("The dropped pictures were not read.", cause)),
-    adopt: (contents) => add(contents, reserve(contents.length)),
+    adopt: (contents) => add(contents, reserve(contents.map(() => ({})))),
     letGo: (id) => reservations.settle([id]),
   };
 }
@@ -746,7 +800,7 @@ export function useAttachedPictures(
       pictures.map(({ id, file, address }) =>
         isImageType(file.mediaType)
           ? { id, name: file.name, address }
-          : { id, name: file.name, detail: fileDetail(file) },
+          : { id, name: file.name, detail: fileDetail(file), video: videoAddress(file) },
       ),
     [pictures],
   );

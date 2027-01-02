@@ -15,7 +15,14 @@ const PANEL_PLACES = {
 
 const PANEL_WORK_COLUMN = {
   "font-weight": ["ui-medium", "ui-regular", "ui-semibold"],
-  spacing: ["attention-mark", "call-window-card", "column-inset", "find-field", "ring-reach"],
+  spacing: [
+    "attention-mark",
+    "call-window-card",
+    "column-inset",
+    "find-field",
+    "message-search-field",
+    "ring-reach",
+  ],
   radius: ["disc"],
   animate: ["edit-composer-in", "edit-composer-out", "call-card-in", "call-card-out"],
 } as const;
@@ -63,6 +70,7 @@ const FEEDBACK_DISPLAY = {
     "chip-compact-inset",
     "chip-field",
     "chip-field-half",
+    "chip-field-wide",
     "chip-inset",
     "chip-inset-wide",
     "chip-min-field",
@@ -205,14 +213,7 @@ const PANEL_INBOX = {
 const CHIPS_MEDIA = {
   text: ["label-inline"],
   spacing: [
-    "attachment-chip",
-    "attachment-chip-check",
-    "attachment-chip-lead",
-    "attachment-chip-max",
-    "attachment-chip-meter",
-    "attachment-chip-remove",
-    "attachment-chip-remove-out",
-    "attachment-chip-thumb",
+    "attachment-max",
     "icon-12",
     "icon-16",
     "page-thumb-row",
@@ -221,10 +222,10 @@ const CHIPS_MEDIA = {
     "provider-gate",
     "provider-gate-touch",
     "stage",
+    "upload-meter",
     "video-player",
   ],
-  radius: ["attachment-chip-face"],
-  shadow: ["attachment-chip-disc", "composer", "provider-gate"],
+  shadow: ["composer", "provider-gate"],
   aspect: ["picture"],
 } as const;
 
@@ -244,8 +245,8 @@ const TASK_SURFACES = {
     "file-tree",
     "crumb-tree",
     "popover-narrow",
+    "popover-regular",
     "popover-wide",
-    "resource-nest",
     "image-diff-side",
     "snippet-pending",
     "pull-request-page",
@@ -309,6 +310,7 @@ const PAGE_PATTERNS = {
     "settings-row-list",
     "settings-row-list-block",
     "settings-row-mark",
+    "settings-row-waiting-outdent",
     "settings-row-words-inset",
     "state-row-inset",
   ],
@@ -471,7 +473,6 @@ const merge = extendTailwindMerge({
         ...CONTENT_TEXT.radius,
         ...ROWS_NAVIGATION.radius,
         ...PANEL_SHELL.radius,
-        ...CHIPS_MEDIA.radius,
       ],
       shadow: [
         "dialog",
@@ -492,6 +493,7 @@ const merge = extendTailwindMerge({
       container: [
         "dialog-confirm",
         "dialog-wide",
+        "dialog-message",
         "dialog-composer",
         "dialog-composer-reach",
         "dialog-sections",

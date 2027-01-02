@@ -6,7 +6,7 @@ import type {
   LaterRemovedView,
   LaterWrittenView,
 } from "@repo/features/later-view";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
   type FieldChange,
@@ -17,11 +17,15 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import { LATER_BOUNDS, LATER_SUBJECT, type LaterSubject } from "@repo/wire/later";
 import { Effect, Equal, Predicate, Schema, type Scope } from "effect";
 import { type AppLater, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
+import { INBOX_ITEM, INBOX_THREAD } from "./inbox-collections.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
+import { chatMessage, MESSAGE, type PooledMessage } from "./messages-pool.js";
+import { AGENT } from "./task-list-collections.js";
 
 const KEPT_ACCOUNTS = 1;
 
@@ -32,7 +36,7 @@ type LaterSend<Params, Answer> = (params: Params, key: string | undefined) => Ef
 function keptLater(store: HeldKeptStore | undefined): HeldKeeping<string, readonly LaterLiveRow[]> {
   return keptAsIs(store, {
     read: "later",
-    version: 1,
+    version: 2,
     entries: KEPT_ACCOUNTS,
     keyOf: (userId: string) => userId,
     schema: keptLaterSchema,
@@ -70,7 +74,8 @@ export interface LaterFollowDependencies {
   readonly seal: (
     userId: string,
     poll: boolean,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<LaterLiveAnswer | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -83,15 +88,16 @@ export function heldLater(
   dependencies: LaterFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.LATER, string>({
+    slice: LIVE_READ.LATER,
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed(LIVE_SIGNED_OUT),
           rows: LATER_READ.rows,
           part: "items",
@@ -109,25 +115,108 @@ export function heldLater(
   });
 }
 
+export interface LaterSaved {
+  readonly put: LaterPutParams;
+  readonly drawn: LaterLiveRow | undefined;
+}
+
+export interface LaterDrawing {
+  readonly pool: EntityPool;
+  readonly createId: () => string;
+  readonly now: () => number;
+}
+
+function laterMessage(pool: EntityPool, subject: LaterSubject) {
+  if ("chatId" in subject) return chatMessage(pool, subject.agentId, subject.chatId);
+
+  return Effect.sync(() => {
+    const message = pool.row(MESSAGE, subject.messageId);
+
+    return message?.itemId === subject.itemId ? message : undefined;
+  });
+}
+
+function savedOn(
+  pool: EntityPool,
+  subject: LaterSubject,
+  message: PooledMessage,
+): Pick<LaterLiveRow, "workspaceId" | "subject"> | undefined {
+  const itemId = "itemId" in subject ? subject.itemId : message.itemId;
+
+  const item =
+    itemId === null ? undefined : (pool.row(INBOX_THREAD, itemId) ?? pool.row(INBOX_ITEM, itemId));
+
+  const agentId = message.agentId ?? item?.agentId ?? null;
+  const agent = agentId === null ? undefined : pool.row(AGENT, agentId);
+
+  if (agent === undefined) return undefined;
+
+  return {
+    workspaceId: agent.workspaceId,
+    subject: {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: message.id,
+      agentId,
+      chatId: message.chatId,
+      threadRoot: message.threadRoot,
+      itemId,
+      taskId: item?.taskId ?? null,
+      title: item?.title ?? agent.title,
+      authorUserId: message.userId,
+      authorName: message.name ?? agent.title,
+      preview: message.text.slice(0, LATER_BOUNDS.PREVIEW_CHARS),
+      sentAt: message.createdAt,
+    },
+  };
+}
+
+export function laterSaved(
+  { pool, createId, now }: LaterDrawing,
+  { subject, remindAt }: LaterPutParams,
+): Effect.Effect<LaterSaved> {
+  return Effect.map(laterMessage(pool, subject), (message) => {
+    const id = createId();
+    const on = message === undefined ? undefined : savedOn(pool, subject, message);
+
+    return {
+      put: { id, subject, remindAt },
+      drawn:
+        on === undefined ? undefined : { id, ...on, savedAt: now(), remindAt, completedAt: null },
+    };
+  });
+}
+
 export function laterPut(
   pool: EntityPool,
   send: LaterSend<LaterPutParams, LaterWrittenView>,
-): WriteDeclaration<LaterLiveRow, FieldChange<LaterLiveRow>, LaterPutParams, LaterWrittenView> {
+): WriteDeclaration<LaterLiveRow, FieldChange<LaterLiveRow>, LaterSaved, LaterWrittenView> {
   return {
     kind: LATER_ROW,
-    keys: () => [],
-    change: () => () => ({}),
-    send: (put, sent) =>
+    keys: ({ drawn }) => (drawn === undefined ? [] : [drawn.id]),
+    change: ({ drawn }) => (drawn === undefined ? () => ({}) : { made: drawn }),
+    send: ({ put, drawn }, sent) =>
       Effect.flatMap(
         send(put, sent.key),
         (
           answer,
         ): Effect.Effect<
           Written<FieldChange<LaterLiveRow>, LaterWrittenView> | Refused<LaterWrittenView>
-        > =>
-          "failure" in answer
-            ? Effect.succeed({ refused: answer })
-            : Effect.as(pool.write(LATER_LANDED, answer), { answer, txid: undefined }),
+        > => {
+          if ("failure" in answer) return Effect.succeed({ refused: answer });
+          const { item, txid } = answer;
+
+          if (item.id === drawn?.id) {
+            const landed = { made: item };
+
+            return Effect.succeed({ answer, txid, standsAs: landed, taken: landed });
+          }
+
+          return Effect.as(pool.write(LATER_LANDED, answer), {
+            answer,
+            txid: undefined,
+            settled: true as const,
+          });
+        },
       ),
   };
 }

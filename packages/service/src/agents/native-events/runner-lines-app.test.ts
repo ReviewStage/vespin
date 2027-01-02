@@ -3,27 +3,36 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_LINES } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
+import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
+import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { queueRunnerLine } from "@repo/database/models/runner-line-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { Viewer } from "@repo/wire";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Queue } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
+import { syncHub } from "../../sync/hub.js";
+import { Sync, type SyncService } from "../../sync/watch.js";
+import { announcingClock, driven } from "../../testing/clock-driven.js";
 import { admitRunnerRequest, launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { RUNNER_LINES_PATH, runnerLinesApp } from "./runner-lines-app.js";
 
 const ORIGIN = "https://app.test";
 const LAUNCH = 3;
 const RECORDED_LAUNCH = 1;
+const COALESCE = Duration.millis(100);
 
-const standing = Effect.gen(function* () {
+const routeOn = Effect.fnUntraced(function* (clock: Clock.Clock, sync: SyncService) {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
-    Layer.succeed(Clock.Clock, yield* Clock.Clock),
+    Layer.succeed(Clock.Clock, clock),
+    Layer.succeed(Sync, sync),
   );
 
   const web = HttpRouter.toWebHandler(runnerLinesApp().pipe(HttpRouter.provideRequest(services)), {
@@ -44,6 +53,26 @@ const standing = Effect.gen(function* () {
 
       return { status: response.status, body: await response.json() };
     });
+});
+
+const standing = Effect.gen(function* () {
+  return yield* routeOn(yield* Clock.Clock, yield* Sync);
+});
+
+const standingOnHub = Effect.gen(function* () {
+  const { clock, asleep } = yield* announcingClock;
+  const looking = yield* Queue.unbounded<void>();
+  const hub = Context.get(yield* Layer.build(syncHub), Sync);
+
+  const announcing: SyncService = {
+    watch: (topics, fallback) =>
+      Effect.map(hub.watch(topics, fallback), (watch) => ({
+        ...watch,
+        next: Effect.andThen(Queue.offer(looking, undefined), watch.next),
+      })),
+  };
+
+  return { ask: yield* routeOn(clock, announcing), asleep, looking };
 });
 
 const agentWithLines = Effect.gen(function* () {
@@ -106,6 +135,39 @@ it.layer(getTestDB())("the runner lines route", (it) => {
       yield* recordAgentRunnerToken(retired.userId, retired.agentId, null);
       const read = yield* ask(retired.bearer, 0);
       assert.equal(read.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
+    }),
+  );
+
+  it.effect("a poll held while its runner is launched is answered once the runner is running", () =>
+    Effect.gen(function* () {
+      const { ask, asleep, looking } = yield* standingOnHub;
+      const { userId, agentId, conversationId, bearer, first } = yield* agentWithLines;
+      const sessionId = randomUUID();
+      yield* claimRuntimeSession({ userId, conversationId }, sessionId, new Date(0));
+
+      const recorded = (sandboxSessionId: string | null) =>
+        writeAgentRunnerRecord(userId, sessionId, {
+          agentId,
+          sandboxName: "sandbox",
+          firstSequence: LAUNCH,
+          fingerprint: null,
+          permissionMode: null,
+          sandboxSessionId,
+        });
+
+      yield* recorded(null);
+      const fiber = yield* Effect.forkChild(ask(bearer, first), { startImmediately: true });
+      yield* Queue.take(looking);
+      yield* Queue.clear(asleep);
+      const from = yield* Clock.currentTimeMillis;
+      yield* recorded("sbs_woken");
+      const read = yield* driven({ fiber, asleep }, COALESCE);
+
+      assert.deepEqual(
+        read.body.lines.map((line: { text: string }) => line.text),
+        ["two"],
+      );
+      assert.ok((yield* Clock.currentTimeMillis) - from <= Duration.toMillis(COALESCE));
     }),
   );
 });

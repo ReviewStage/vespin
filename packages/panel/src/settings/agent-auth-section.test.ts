@@ -4,6 +4,7 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   CREDENTIAL_SAVE_KIND,
+  GEMINI_PLAN_LOGIN,
   KEY_REJECTION_STAGE,
   PASTED_KEY_REJECTION,
   PROVIDER_KEY_KIND,
@@ -16,6 +17,7 @@ import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETUP_WORDS } from "@repo/settings";
 import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import { act, createElement, Fragment } from "react";
@@ -110,19 +112,6 @@ const availableConnections = [
   },
 ] as const;
 
-async function pasteSetupToken(container: HTMLElement): Promise<void> {
-  const paste = await vi.waitFor(() =>
-    requireElement(
-      [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Or paste a setup token",
-      ),
-      "setup token toggle",
-    ),
-  );
-
-  act(() => paste.click());
-}
-
 async function openCursorSettings() {
   handState(
     {},
@@ -209,6 +198,9 @@ test("a connection chosen from Settings' Add menu is copied alone and keeps a ke
   const { container, field } = await openCursorSettings();
   act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
 
+  expect(container.textContent).toContain(
+    "Create a key in Grok Build's dashboard. Use a personal User API key, not a Team or Admin key.",
+  );
   expect(container.textContent).not.toContain("Add all");
 
   expect(container.textContent).not.toContain("Builds");
@@ -358,7 +350,6 @@ test("pasting full claude setup-token terminal output extracts the token and sen
   );
 
   act(() => planOption.click());
-  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -452,7 +443,6 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   );
 
   act(() => planOption.click());
-  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -801,6 +791,95 @@ test("a Gemini plan refreshes its usage from its menu and offers no usage cap", 
     }),
   );
 });
+
+test.each([
+  { place: "Settings", section: createElement(AgentAuthSection, { signedIn: true }) },
+  { place: "onboarding", section: createElement(AgentConnectSection) },
+])(
+  "an expired Gemini plan in $place drops its expired line while it signs in again, and shows it once canceled",
+  async ({ section }) => {
+    const plan = {
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+      id: "gemini-plan",
+      position: 0,
+      hint: "Google AI",
+      addedAt: 1,
+      status: PROVIDER_KEY_STATUS.INVALID,
+      statusAt: 1,
+    };
+
+    const login = { loginId: "login-1", intervalSeconds: 3, expiresAt: Date.now() + 600_000 };
+    fakeActs({
+      act: ({ kind }: AnyAct): Promise<FakeActAnswer> => {
+        switch (kind) {
+          case ACT_KIND.GEMINI_PLAN_START:
+            return Promise.resolve({
+              status: FAKE_ANSWER.DONE,
+              value: { ...login, loginUrl: "https://accounts.google.com/o/oauth2/auth?state=abc" },
+            });
+          case ACT_KIND.GEMINI_PLAN_CODE:
+            return Promise.resolve({
+              status: FAKE_ANSWER.DONE,
+              value: { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN },
+            });
+          case ACT_KIND.GEMINI_PLAN_WAIT:
+            return new Promise(() => {});
+          default:
+            return Promise.resolve({ status: FAKE_ANSWER.UNKNOWN_ACT });
+        }
+      },
+    });
+    handState(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions: [plan] } }),
+        },
+      },
+    );
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    act(() => root.render(withQueryClient(inShownWorkspace(section))));
+
+    const press = async (words: string) => {
+      const button = await vi.waitFor(() =>
+        requireElement(
+          [...container.querySelectorAll("button")].find((each) => each.textContent === words),
+          words,
+        ),
+      );
+
+      act(() => button.click());
+    };
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Sign-in expired"));
+    await press("Reconnect");
+
+    const code = await act(() =>
+      vi.waitFor(() =>
+        requireElement(container.querySelector<HTMLInputElement>("input"), "the code field"),
+      ),
+    );
+
+    expect(container.textContent).not.toContain("Sign-in expired");
+    act(() => typeInto(code, "4/code"));
+    act(() => code.form?.requestSubmit());
+
+    await act(() =>
+      vi.waitFor(() => expect(container.textContent).toContain("Waiting for Gemini to sign in")),
+    );
+    expect(container.textContent).not.toContain("Sign-in expired");
+
+    await press("Cancel");
+    expect(container.textContent).toContain("Sign-in expired");
+    expect(container.textContent).not.toContain("Waiting for Gemini to sign in");
+  },
+);
 
 test("choosing Disconnect again after canceling removes the credential chosen last", async () => {
   const sent: AnyAct[] = [];
@@ -1239,7 +1318,7 @@ test.each([
       ),
     );
     expect(button("Skip").disabled).toBe(false);
-    expect(container.textContent).not.toContain("Connect another provider");
+    expect(container.textContent).not.toContain("Connect another agent");
 
     await chooseAdd(container, "Claude");
 
@@ -1289,7 +1368,7 @@ test.each([
       }),
     );
     expect(refused).toBe(!complete);
-    expect(container.textContent).toContain("Connect agents");
+    expect(container.textContent).toContain(SETUP_WORDS.AGENT);
     expect(addPlan()).toHaveLength(0);
     expect(container.querySelector('[aria-label="Add Builds from Stage"]')).not.toBeNull();
 
@@ -1353,7 +1432,7 @@ test("a workspace key being typed is dropped when Settings moves to another work
     ),
   );
 
-  act(() => add.click());
+  await chooseFrom(add, "Claude");
 
   const field = requireElement(
     container.querySelector<HTMLInputElement>('input[type="password"]'),
@@ -1364,7 +1443,7 @@ test("a workspace key being typed is dropped when Settings moves to another work
   draw(other);
 
   expect(container.querySelector('input[type="password"]')).toBeNull();
-  expect(container.textContent).toContain("Workspace API keys");
+  expect(container.textContent).toContain("API keys");
 });
 
 test("replacing a workspace key starts over when another admin replaces it first", async () => {
@@ -1431,4 +1510,92 @@ test("replacing a workspace key starts over when another admin replaces it first
 
   act(() => hand(writeExperiments, 2, "https://two.example.com"));
   await vi.waitFor(() => expect(typed()).toEqual(["https://two.example.com", ""]));
+});
+
+function drawWorkspaceKeys(
+  workspace: Partial<Workspace>,
+  providers: readonly (typeof PROVIDER_KEY_PROVIDER)[keyof typeof PROVIDER_KEY_PROVIDER][] = [],
+): HTMLElement {
+  const workspaceKeys = providers.map((provider) => ({
+    id: `shared-${provider}`,
+    provider,
+    hint: "…1234",
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  }));
+
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      tasks: {
+        ...IDLE_TASKS_VIEW,
+        workspaces: [{ ...sharedWorkspace(SHOWN_WORKSPACE), name: "Acme", ...workspace }],
+      },
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({ rows: { keys: [], workspaceKeys } }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(WorkspaceApiKeysSection, { signedIn: true }))),
+    ),
+  );
+
+  return container;
+}
+
+const addKeyPress = (container: HTMLElement) =>
+  [...container.querySelectorAll("button")].find((each) => each.textContent === "Add API key");
+
+test("a team workspace with no keys draws one row, and Add API key opens the provider picked", async () => {
+  const container = drawWorkspaceKeys({});
+
+  await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
+  expect(container.textContent).toContain(
+    "Shared with everyone in Acme. Fallback for coding agents, and used by managers switched to workspace keys.",
+  );
+  expect(container.textContent).not.toMatch(/Claude|Codex|Gemini|Grok Build/);
+
+  await chooseFrom(requireElement(addKeyPress(container), "Add API key"), "Gemini");
+
+  expect(container.textContent).toContain("Gemini");
+  expect(container.textContent).not.toContain("No keys yet");
+  expect(container.querySelector('input[type="password"]')).not.toBeNull();
+});
+
+test("a member sees that a team workspace has no keys, and no way to add one", async () => {
+  const container = drawWorkspaceKeys({ role: WORKSPACE_ROLE.MEMBER });
+
+  await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
+  expect(addKeyPress(container)).toBeUndefined();
+});
+
+test("a keyed team workspace draws only its keys, and Add API key offers the other providers", async () => {
+  const container = drawWorkspaceKeys({}, [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Claude"));
+  expect(container.textContent).not.toMatch(/Codex|Gemini|Grok Build|No keys yet/);
+
+  act(() => requireElement(addKeyPress(container), "Add API key").click());
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll("[role=menuitem]")].map((each) => each.textContent).toSorted(),
+    ).toEqual(["Codex", "Gemini", "Grok Build"]),
+  );
+});
+
+test("a personal workspace hides workspace keys until it holds one", async () => {
+  expect(drawWorkspaceKeys({ personal: true }).textContent).toBe("");
+
+  const keyed = drawWorkspaceKeys({ personal: true }, [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
+
+  await vi.waitFor(() => expect(keyed.textContent).toContain("API keys"));
 });

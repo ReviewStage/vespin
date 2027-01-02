@@ -1,4 +1,9 @@
-import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
+import {
+  liveKeysBound,
+  liveKeysIn,
+  livePageKeysIn,
+  liveStatementOf,
+} from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { itemScope } from "@repo/database/core/scope";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -25,7 +30,6 @@ import {
   slackAgentThreadSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -57,13 +61,14 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
+  filesStatement,
+  filesWhere,
   itemWindowMessages,
-  NOT_A_PAIRED_BEFORE,
   WAITS_ON,
   WAITS_ON_NAME,
 } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
-import { answerSpanAnnotated } from "../answer-span.js";
+import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE, type LiveHome, type LiveHomeScope } from "../live-scope.js";
 import {
@@ -138,16 +143,30 @@ function shownPinned(agentId: string, narrowed?: SQL): SQL | undefined {
   );
 }
 
-function chosenOf({ kind, id, root }: ThreadKey): SQL | undefined {
-  switch (kind) {
+const NAMED_MESSAGE = alias(inboxMessage, "named_message");
+
+function threadRootOf({ id, root }: ThreadKey): SQL {
+  const named = queryBuilder
+    .select({ root: sql`coalesce(${NAMED_MESSAGE.threadRoot}, ${NAMED_MESSAGE.chatId})` })
+    .from(NAMED_MESSAGE)
+    .where(and(eq(NAMED_MESSAGE.agentId, id), eq(NAMED_MESSAGE.chatId, root)));
+
+  return sql`coalesce((${named}), ${root})`;
+}
+
+function chosenOf(key: ThreadKey): SQL | undefined {
+  switch (key.kind) {
     case THREAD_KEY.ITEM:
       return undefined;
     case THREAD_KEY.PINNED:
-      return shownPinned(id);
-    case THREAD_KEY.CHAT:
-      return root === ""
-        ? or(isNull(inboxMessage.threadRoot), eq(inboxMessage.broadcast, true))
-        : or(eq(inboxMessage.chatId, root), eq(inboxMessage.threadRoot, root));
+      return shownPinned(key.id);
+    case THREAD_KEY.CHAT: {
+      if (key.root === "")
+        return or(isNull(inboxMessage.threadRoot), eq(inboxMessage.broadcast, true));
+      const root = threadRootOf(key);
+
+      return or(eq(inboxMessage.chatId, root), eq(inboxMessage.threadRoot, root));
+    }
   }
 }
 
@@ -159,10 +178,16 @@ function keyRows(key: ReachedKey): SQL {
   return and(homeOf(key), chosenOf(key), beforeOf(key)) ?? sql`true`;
 }
 
-function anchorsOf({ kind, id, root, before }: ThreadKey): SQL | undefined {
+function anchorsOf(key: ThreadKey): SQL | undefined {
+  const { kind, id, root, before } = key;
+
   if (before !== "") return undefined;
 
-  if (kind === THREAD_KEY.CHAT) return root === "" ? undefined : eq(inboxMessage.chatId, root);
+  if (kind === THREAD_KEY.CHAT) {
+    return root === ""
+      ? undefined
+      : or(eq(inboxMessage.chatId, root), eq(inboxMessage.chatId, threadRootOf(key)));
+  }
 
   if (kind === THREAD_KEY.PINNED) return undefined;
 
@@ -311,40 +336,6 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
       },
     },
     (selection) => queryBuilder.select(selection).from(inboxMessage).where(where),
-  );
-}
-
-export function filesStatement(where: SQL, moved?: SQL) {
-  return liveRowsStatement(
-    SCOPE_INBOX_PARTS.files,
-    {
-      ordered: false,
-      columns: {
-        attachmentId: attachment.id,
-        messageId: attachment.inboxMessageId,
-        name: columnAs<string>(attachment.name),
-        mediaType: attachment.contentType,
-        width: attachment.width,
-        height: attachment.height,
-        marks: attachment.marks,
-        comparison: attachment.comparison,
-        position: attachment.position,
-      },
-    },
-    (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(attachment)
-        .where(
-          and(
-            inArray(
-              attachment.inboxMessageId,
-              queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
-            ),
-            NOT_A_PAIRED_BEFORE,
-            moved,
-          ),
-        ),
   );
 }
 
@@ -502,28 +493,46 @@ function markedByIdOf(moved: SyncMoved): SQL {
   ]);
 }
 
-export function movedMessages(moved: SyncMoved): SQL {
-  const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
-
+export function movedMessageWays(moved: SyncMoved): readonly SQL[] {
   const marked = [
     ...moved.keys(managerChatReactionSync, managerChatReaction.messageId),
     ...moved.keys(managerChatPinSync, managerChatPin.messageId),
     ...moved.keys(slackAgentThreadSync, slackAgentThread.chatRoot),
   ];
 
-  return (
-    or(
-      messages,
-      markedByIdOf(moved),
-      liveKeysIn(inboxMessage.chatId, marked),
-      markedByManagerOf(renamedManagersOf(moved)),
-      namedMemberOf(moved.keys(userSync, user.id)),
-    ) ?? sql`false`
-  );
+  return [
+    liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    markedByIdOf(moved),
+    liveKeysIn(inboxMessage.chatId, marked),
+    markedByManagerOf(renamedManagersOf(moved)),
+    namedMemberOf(moved.keys(userSync, user.id)),
+  ].filter((way) => way !== undefined);
 }
 
-function movedIdsOf(where: SQL) {
-  return queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where);
+function movedMessages(moved: SyncMoved): SQL {
+  return or(...movedMessageWays(moved)) ?? sql`false`;
+}
+
+function byMessageIndex(where: SQL | undefined): SQL {
+  const ids = queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where);
+
+  return sql`${attachment.inboxMessageId} = any(array${ids})`;
+}
+
+function movedFilesOf(shown: SQL | undefined, moved: SyncMoved): SQL | undefined {
+  const keys = moved.keys(attachmentSync, attachment.id);
+
+  if (keys.length === 0) return undefined;
+
+  const holders = queryBuilder
+    .select({ id: attachment.inboxMessageId })
+    .from(attachment)
+    .where(liveKeysIn(attachment.id, keys));
+
+  return and(
+    livePageKeysIn(attachment.id, keys),
+    byMessageIndex(and(inArray(inboxMessage.id, holders), shown)),
+  );
 }
 
 function closedByRenamedOf(renamed: readonly string[]) {
@@ -541,10 +550,16 @@ function pinMovedOf({ kind, id }: ThreadKey, moved: SyncMoved): SQL | undefined 
     : undefined;
 }
 
-function deltaOf(key: ReachedKey, moved: SyncMoved) {
+function deltaHomeOf(key: ReachedKey): SQL {
   const home = homeOf(key);
+  const inOneThread = key.kind === THREAD_KEY.CHAT && key.root !== "";
+
+  return inOneThread ? sql`(${home} and ${chosenOf(key)})` : home;
+}
+
+function deltaOf(key: ReachedKey, moved: SyncMoved) {
+  const home = deltaHomeOf(key);
   const messages = sql`(${home} and ${or(movedMessages(moved), pinMovedOf(key, moved))})`;
-  const files = liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id));
 
   const asked = askedOf(key, keyRows({ ...key, before: "" }));
 
@@ -566,9 +581,9 @@ function deltaOf(key: ReachedKey, moved: SyncMoved) {
     messages: messagesStatement(key.userId, messages),
     asks: messagesStatement(key.userId, asks, ASKED_ITEM),
     replies: messagesStatement(key.userId, sql`false`),
-    files: filesStatement(
-      or(home, asked) ?? home,
-      or(files, inArray(attachment.inboxMessageId, movedIdsOf(or(messages, asks) ?? messages))),
+    files: filesWhere(
+      or(byMessageIndex(messages), byMessageIndex(asks), movedFilesOf(or(home, asked), moved)) ??
+        sql`false`,
     ),
   };
 }
@@ -636,7 +651,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     return partsOf(key, newestOf(key));
   },
   admit: (params) => admitKey(keyOf(params)),
-  answered: answerSpanAnnotated,
+  ...answerMeasured(MEASURED_READ.MESSAGES),
   delta: {
     anyTopic: [],
     own: {

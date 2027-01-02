@@ -1,4 +1,5 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { type InboxRow, inboxRowsOf } from "@repo/features/inbox-digest";
 import { linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -12,7 +13,6 @@ import {
   type WorkspaceMentionsRead,
   workspaceMentionsBuilder,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -24,7 +24,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useWorkspaceAutomations } from "./automations/use-automations.js";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useFeatureFlag } from "./early-access.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
@@ -48,10 +49,8 @@ const NO_TASKS: WorkspaceMentionReads["tasks"] = [];
 
 const NO_AUTOMATIONS: WorkspaceMentionReads["automations"] = [];
 
-const NO_MACHINES: WorkspaceMentionReads["machines"] = [];
-
 function useMentionWorkspace(workspaceId: string | undefined) {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const workspaces = useAppState(selectWorkspaces);
 
   return {
     step: workspaces === undefined ? undefined : linkWorkspaceStep(workspaceId, workspaces),
@@ -65,9 +64,12 @@ export function usePeopleAndManagerMentions(
   const { step, workspaceName } = useMentionWorkspace(workspaceId);
   const members = useListedMembers(workspaceId);
 
+  const machines = useMemberMachines(workspaceId);
+
   const managers = windowRows(useManagersRead(workspaceId));
 
   const models = useModelCatalog()?.models;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
 
   return useMemo(
     () =>
@@ -82,11 +84,12 @@ export function usePeopleAndManagerMentions(
             tasks: NO_TASKS,
             threads: undefined,
             automations: NO_AUTOMATIONS,
-            machines: NO_MACHINES,
+            machines,
             models,
+            personalNames,
             now: 0,
           }),
-    [workspaceId, step, workspaceName, members, managers, models],
+    [workspaceId, step, workspaceName, members, managers, machines, models, personalNames],
   );
 }
 
@@ -102,12 +105,9 @@ function useWorkspaceMentionReads(
 
   const tasks = useWorkspaceTasks(workspaceId);
 
-  const held = useQuery({
-    ...appStateQuery,
-    select: workspaceId === undefined ? selectNoThreads : selectThreads,
-  }).data;
+  const held = useAppState(workspaceId === undefined ? selectNoThreads : selectThreads);
 
-  const told = useQuery({ ...appStateQuery, select: selectInboxHoldings }).data;
+  const told = useAppState(selectInboxHoldings);
 
   const keptRows = useInboxRows(
     workspaceId !== undefined && told?.stored === true ? INBOX_WHOLE : undefined,
@@ -126,6 +126,7 @@ function useWorkspaceMentionReads(
   );
 
   const models = useModelCatalog()?.models;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
   const today = useToday();
 
   return useMemo(
@@ -143,6 +144,7 @@ function useWorkspaceMentionReads(
             automations,
             machines,
             models,
+            personalNames,
             now: today,
           },
     [
@@ -156,6 +158,7 @@ function useWorkspaceMentionReads(
       automations,
       machines,
       models,
+      personalNames,
       today,
     ],
   );

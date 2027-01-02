@@ -17,6 +17,8 @@ export const LINK_PAGE = {
   PRIVACY: `${LINK_ORIGIN}/privacy`,
 } as const;
 
+export const REPOSITORY_PAGE = "https://github.com/stageinc/vespin";
+
 const APP_LINK_PROTOCOL = `${LINK_HOME.APP_SCHEME}:`;
 
 export const APP_HOME_LINK = `${APP_LINK_PROTOCOL}//${LINK_HOME.HOST}/`;
@@ -71,6 +73,7 @@ export const RESERVED_WORKSPACE_SLUGS: ReadonlySet<string> = new Set([
   "dashboard",
   "demo",
   "desktop-session",
+  "discord",
   "docs",
   "download",
   "downloads",
@@ -87,6 +90,7 @@ export const RESERVED_WORKSPACE_SLUGS: ReadonlySet<string> = new Set([
   "join",
   "k7x2",
   "legal",
+  "llm-info",
   "login",
   "logout",
   "mac",

@@ -1,0 +1,48 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    file: account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-about"
+- tapOn:
+    id: "settings-about"
+- extendedWaitUntil:
+    visible: "Developer mode"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn:
+    id: "setting-developerMode"
+    point: "90%, 50%"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${ON == 'true'}
+    commands:
+      - assertVisible:
+          id: "setting-developerMode"
+          checked: true
+- runFlow:
+    when:
+      true: ${ON != 'true'}
+    commands:
+      - assertVisible:
+          id: "setting-developerMode"
+          checked: false
+- takeScreenshot: ${SHOT}
+- runFlow:
+    file: close-sheet.yaml
+- extendedWaitUntil:
+    notVisible: "Developer mode"
+    timeout: 5000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      visible: "Hide Sidebar"
+    commands:
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd

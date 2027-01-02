@@ -1,5 +1,5 @@
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
-import type { LinkDestination } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   CHAT_THREAD_DELETE_WORDS,
@@ -7,6 +7,7 @@ import {
   chatThreadDeleteBody,
   chatWorkWords,
 } from "@repo/features/manager-chat-view";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { ContextMenuProps, DialogQuestion, MenuPlacement } from "@repo/ui";
 import {
@@ -31,6 +32,7 @@ import { confirmFailure } from "../failure-report.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
+import { ForwardMark, forwardItem, useForward } from "./forward-message.js";
 import { laterEntry, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
@@ -87,10 +89,12 @@ export interface MessageOffers {
   readonly onThread?: (() => void) | undefined;
   readonly pin?: MenuAction | undefined;
   readonly link?: LinkDestination | undefined;
+  readonly forwards?: LinkedMessageKey | undefined;
   readonly onEdit?: (() => void) | undefined;
   readonly onMarkUnread?: (() => void) | undefined;
   readonly work?: ChatWorkToggle | undefined;
   readonly resolve?: MenuAction | undefined;
+  readonly resolveThread?: MenuAction | undefined;
   readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
   readonly deleteThread?: ThreadDeleteOffer | undefined;
@@ -102,6 +106,7 @@ export interface MessageOffers {
 export interface ChatMessageActions {
   readonly bar: ReactNode;
   readonly contextMenu: ContextMenuProps | undefined;
+  readonly forwards: boolean;
   readonly held: boolean;
   readonly menu: ReactNode;
 }
@@ -113,10 +118,12 @@ export function useMessageActions({
   onThread,
   pin,
   link,
+  forwards = link?.kind === LINK_DESTINATION.MESSAGE ? link : undefined,
   onEdit,
   onMarkUnread,
   work,
   resolve,
+  resolveThread,
   later,
   removeDue,
   deleteThread,
@@ -143,6 +150,8 @@ export function useMessageActions({
           onSelect: onThread,
           chord: MESSAGE_MENU_CHORD.THREAD,
         };
+
+  const forward = useForward(forwards);
 
   const copyItem: MenuAction | undefined =
     words === ""
@@ -229,7 +238,7 @@ export function useMessageActions({
       [...present(pinItem, copyItem), ...linkItems, ...present(rawText.item)],
       present(send, editItem),
       present(readItem),
-      present(resolveItem),
+      present(resolveItem, resolveThread),
       later === undefined
         ? removeDueEntries(removeDue)
         : [{ ...laterEntry(later, pickFrom(placement)), chord: MESSAGE_MENU_CHORD.LATER }],
@@ -237,31 +246,38 @@ export function useMessageActions({
       present(discard, deleteItem),
     ].filter((group) => group.length > 0);
 
-  const contextLeading = [...addReaction, ...present(threadItem)];
+  const forwarding = forwardItem(forward);
+
+  const contextLeading = [...addReaction, ...present(threadItem, forwarding)];
 
   const groups = () => sections(menu.open?.placement, contextLeading, present(workItem));
 
-  const moreGroups = () => sections(more.open?.placement, [], []);
+  const moreGroups = () => sections(more.open?.placement, present(forwarding), []);
 
-  const offered = sections(undefined, contextLeading, present(workItem)).length > 0;
+  const offered =
+    later !== undefined || sections(undefined, contextLeading, present(workItem)).length > 0;
 
-  const moreOffered = sections(undefined, [], []).length > 0;
+  const moreOffered =
+    later !== undefined || sections(undefined, present(forwarding), []).length > 0;
 
   const barItems = (
     [
-      ["thread", threadItem],
       ["work", workItem],
       ["discard", discard],
       ["edit", editItem],
       ["send", send],
+      ["resolveThread", resolveThread],
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
-  const barred = reactions !== undefined || barItems.length > 0 || moreOffered;
+  const barred =
+    reactions !== undefined || threadItem !== undefined || barItems.length > 0 || moreOffered;
 
   const bar = !barred ? null : (
     <>
       {reactions?.bar}
+      {threadItem === undefined ? null : <BarItem item={threadItem} />}
+      <ForwardMark forward={forward} />
       {barItems.map(({ key, item }) => (
         <BarItem key={key} item={item} />
       ))}
@@ -278,6 +294,7 @@ export function useMessageActions({
   return {
     bar,
     contextMenu: offered ? menu.contextMenu() : undefined,
+    forwards: forward !== undefined,
     held: menu.open !== undefined || more.open !== undefined || reactions?.picking === true,
     menu: (
       <>

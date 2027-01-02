@@ -1,59 +1,51 @@
-import type { DatabaseServices } from "@repo/database/core/query";
-import { readAgentQueue } from "@repo/database/models/agent-queue-store";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
-  latestTurnOf,
-  listCallLines,
-  listMessagesPast,
-  type MessageCursor,
-  messageCursorNow,
+  openTurnIdsOf,
   readMessageByClientId,
   type StoredMessageRecord,
+  turnDelegationOf,
+  turnsFollowedFrom,
 } from "@repo/database/models/message-reads";
-import { saveVoiceCallState, type VoiceCallRow } from "@repo/database/models/voice-calls";
+import { hasTurnAtWork } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { AGENT_PART, type AgentPart, agentPart } from "@repo/features/agent-parts";
-import { QUEUE_CHANGE, VOICE_SPEAKER } from "@repo/features/agent-wire";
+import { VOICE_SPEAKER } from "@repo/features/agent-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { callDescription, toolCallView } from "@repo/features/tool-call-model";
-import { callLine } from "@repo/features/turn-rows";
+import { CALL_WORDS, moreFiles } from "@repo/features/turn-rows";
 import { failureKind } from "@repo/runtime/effect";
-import type { AwaitingLineMetadata } from "@repo/wire";
 import { hostMintedId } from "@repo/wire/host-ids";
-import { Effect, Option, Queue, Result, Stream } from "effect";
+import { type Cause, Deferred, Effect, Fiber, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { spokenLineChat } from "../agents/coder-host/manager-chat-line.js";
-import { changeAgentQueue } from "../agents/coder-host/queue-change.js";
 import { spokenLineMetadata } from "../agents/coder-host/spoken-line.js";
 import { steerMemberWords } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { titleNativeAgent } from "../agents/native-events/native-title.js";
 import {
-  MESSAGE_AUTHOR,
+  isSettledToolPartState,
   MESSAGE_CHANNEL,
-  MESSAGE_ROLE,
-  type StoredMessageMetadata,
+  TURN_STATUS,
   TURN_UNFINISHED,
+  type TurnStatus,
   type WireValue,
 } from "../core.js";
 import { Sync } from "../sync/watch.js";
-import type { VoiceCallHolder, VoiceCallObserver } from "./voice-call-holder.js";
+import type { VoiceCallHolder, VoiceCallObserver } from "./voice-call-hold.js";
 import {
   AGENT_TURN,
   type AgentTurnEvent,
-  type StoredVoiceLine,
   VOICE_INPUT,
   VOICE_OUTPUT,
-  type VoiceCallStart,
   type VoiceInput,
   type VoiceOutput,
   voiceDelegations,
 } from "./voice-delegation.js";
 
 const VOICE_LINE_KIND = "voice-line";
-
-const PAGE_ROWS = 200;
 
 interface AgentTarget {
   readonly userId: string;
@@ -64,83 +56,9 @@ function callLineKey(callId: string, eventId: string): string {
   return hostMintedId([VOICE_LINE_KIND, callId, eventId]);
 }
 
-function metadataOf(record: StoredMessageRecord): StoredMessageMetadata | undefined {
-  return "metadata" in record.message ? record.message.metadata : undefined;
-}
-
-function lineFieldsOf(metadata: StoredMessageMetadata | undefined) {
-  return metadata !== undefined && "line_key" in metadata ? metadata : undefined;
-}
-
-function delegationOf(metadata: StoredMessageMetadata | AwaitingLineMetadata | undefined) {
-  return metadata !== undefined && "delegation_id" in metadata ? metadata.delegation_id : undefined;
-}
-
 function partOf(part: StoredMessageRecord["message"]["parts"][number]): AgentPart {
   // SAFETY: the store read the row back through its vocabulary (`readStoredUIMessages`), so each of its parts is JSON.
   return agentPart(part as WireValue);
-}
-
-function spokenOnCall(record: StoredMessageRecord): boolean {
-  const metadata = metadataOf(record);
-
-  return (
-    metadata !== undefined && "channel" in metadata && metadata.channel === MESSAGE_CHANNEL.VOICE
-  );
-}
-
-function wordsOf(record: StoredMessageRecord): string {
-  return record.message.parts
-    .flatMap((part) => {
-      const read = partOf(part);
-
-      return read.kind === AGENT_PART.TEXT ? [read.text] : [];
-    })
-    .join("");
-}
-
-function storedLineOf(
-  record: StoredMessageRecord,
-  queuedLines: ReadonlySet<string>,
-): StoredVoiceLine | undefined {
-  const fields = lineFieldsOf(metadataOf(record));
-  const key = fields?.line_key;
-
-  if (fields === undefined || key === undefined) return undefined;
-
-  return {
-    speaker: record.message.role === MESSAGE_ROLE.USER ? VOICE_SPEAKER.CALLER : VOICE_SPEAKER.VOICE,
-    id: key,
-    text: wordsOf(record),
-    fromMs: fields.from_ms,
-    toMs: fields.to_ms,
-    eventId: fields.event_id,
-    delegated: fields.delegation_id !== undefined || queuedLines.has(key),
-  };
-}
-
-function journalOf(record: StoredMessageRecord): string | undefined {
-  const metadata = metadataOf(record);
-
-  const byModel =
-    record.message.role === MESSAGE_ROLE.ASSISTANT &&
-    metadata !== undefined &&
-    "author" in metadata &&
-    metadata.author === MESSAGE_AUTHOR.MODEL;
-
-  return byModel ? record.turnId : undefined;
-}
-
-function toolCallsOf(record: StoredMessageRecord): readonly { id: string; step: string }[] {
-  return record.message.parts.flatMap((part) => {
-    const read = partOf(part);
-
-    if (read.kind !== AGENT_PART.TOOL) return [];
-    const view = toolCallView({ tool: read.tool, input: read.input, output: read.output });
-    const line = callLine(view.kind, view.subject, callDescription(view));
-
-    return [{ id: read.callId, step: [line.verb, line.subject].filter(Boolean).join(" ") }];
-  });
 }
 
 function replyOf(record: StoredMessageRecord): string {
@@ -157,158 +75,159 @@ function replyOf(record: StoredMessageRecord): string {
     .trim();
 }
 
-function standsOpen(status: string | undefined): boolean {
-  return TURN_UNFINISHED.some((open) => open === status);
+interface Followed {
+  readonly since: Date;
+  readonly open: readonly string[];
 }
 
-const agentWorking = (target: AgentTarget) =>
-  Effect.map(latestTurnOf(target.userId, target.conversationId), (turn) =>
-    standsOpen(turn?.status),
-  );
+function turnEnded(status: TurnStatus): boolean {
+  return !TURN_UNFINISHED.some((open) => open === status);
+}
 
-const callStart = Effect.fnUntraced(function* (call: VoiceCallRow, target: AgentTarget) {
-  const read = yield* listCallLines(target.userId, target.conversationId, call.id, CODER_TOOL_SET);
+const followedFrom = Effect.fnUntraced(function* (target: AgentTarget, since: Date) {
+  const turns = yield* turnsFollowedFrom(target, { since, open: yield* openTurnIdsOf(target) });
+  const open = turns.filter((turn) => !turnEnded(turn.status)).map((turn) => turn.id);
 
-  if (!read.ok)
-    yield* Effect.logWarning("a voice call's stored lines did not read; the loop starts afresh");
-  const queue = yield* readAgentQueue(call.callerId, call.agentId);
-  const queued = Option.match(queue, { onNone: () => [], onSome: (standing) => standing.messages });
-  const queuedLines = new Set(queued.flatMap((message) => message.line?.adopts ?? []));
-
-  const queuedDelegations = queued.flatMap((message) => {
-    const delegationId = delegationOf(message.line?.metadata);
-
-    return delegationId === undefined ? [] : [delegationId];
-  });
-
-  const records = read.ok ? read.value : [];
-  const lines = records.flatMap((record) => storedLineOf(record, queuedLines) ?? []);
-
-  const handedOn = records.flatMap((record) => {
-    const delegationId = delegationOf(metadataOf(record));
-
-    return delegationId === undefined ? [] : [delegationId];
-  });
-
-  const working = yield* agentWorking(target);
-
-  const start: VoiceCallStart = {
-    agentWorking: working,
-    answering: working ? (handedOn.at(-1) ?? null) : null,
-    lineId: (eventId) => callLineKey(call.id, eventId),
-    lines,
-    delegations: new Set([...handedOn, ...queuedDelegations]),
-  };
-
-  return start;
+  return { since, open } satisfies Followed;
 });
 
-const toldFrom = Effect.fnUntraced(function* (holder: VoiceCallHolder, target: AgentTarget) {
-  const { call } = holder;
+const turnReply = Effect.fnUntraced(function* (target: AgentTarget, turnId: string) {
+  const read = yield* readMessageByClientId(
+    target.userId,
+    target.conversationId,
+    CODER_TOOL_SET,
+    turnId,
+  );
 
-  if (call.toldSeq !== null) return Option.some(call.toldSeq);
-  const turn = yield* latestTurnOf(target.userId, target.conversationId);
-  const now = yield* messageCursorNow(target.userId, target.conversationId);
-  let told = now.seq;
+  if (!read.ok) {
+    yield* Effect.logWarning(`a voice call's reply could not be read: ${read.refusal}`);
 
-  if (turn !== undefined && standsOpen(turn.status)) {
-    const journal = yield* readMessageByClientId(
-      target.userId,
-      target.conversationId,
-      CODER_TOOL_SET,
-      turn.id,
-    );
-
-    const [row] = journal.ok ? journal.value : [];
-
-    if (row !== undefined) told = row.seq - 1;
+    return "";
   }
 
-  const kept = yield* saveVoiceCallState(call.id, call.leaseEpoch, { toldSeq: told });
+  const [journal] = read.value;
 
-  return kept ? Option.some(told) : Option.none<number>();
+  return journal === undefined ? "" : replyOf(journal);
+});
+
+type ToolCall = Extract<AgentPart, { readonly kind: typeof AGENT_PART.TOOL }>;
+
+function callWords({ tool, input }: ToolCall): string {
+  const view = toolCallView({ tool, input, output: undefined });
+
+  if ("files" in view) {
+    return [CALL_WORDS[view.kind].verb, view.files[0], moreFiles(view.files)]
+      .filter((words) => words !== undefined)
+      .join(" ");
+  }
+
+  return callDescription(view) ?? `Used the ${tool} tool`;
+}
+
+function stepWords(call: ToolCall): string {
+  const words = redactCredentialsKeepingPaths(callWords(call));
+
+  return isSettledToolPartState(call.state) ? words : `${words} (running)`;
+}
+
+const latestStep = Effect.fnUntraced(function* (target: AgentTarget, turnId: string) {
+  const read = yield* readMessageByClientId(
+    target.userId,
+    target.conversationId,
+    CODER_TOOL_SET,
+    turnId,
+  );
+
+  const parts = read.ok ? (read.value[0]?.message.parts ?? []) : [];
+  const call = parts.map(partOf).findLast((part) => part.kind === AGENT_PART.TOOL);
+
+  return call === undefined ? undefined : stepWords(call);
+});
+
+const steppedTurn = Effect.fnUntraced(function* (
+  target: AgentTarget,
+  callId: string,
+  turnId: string,
+  seen: Map<string, string | undefined>,
+): Effect.fn.Return<AgentTurnEvent | undefined, StoreFailure, DatabaseServices> {
+  const delegationId = Option.getOrUndefined(yield* turnDelegationOf(target, turnId, callId));
+
+  if (delegationId === undefined) return undefined;
+  const step = yield* latestStep(target, turnId);
+
+  const changed = seen.has(turnId) && seen.get(turnId) !== step;
+  seen.set(turnId, step);
+
+  return changed && step !== undefined
+    ? { kind: AGENT_TURN.PROGRESS, step, delegationId }
+    : undefined;
+});
+
+const endedTurn = Effect.fnUntraced(function* (
+  target: AgentTarget,
+  callId: string,
+  turn: { readonly id: string; readonly status: TurnStatus },
+): Effect.fn.Return<AgentTurnEvent | undefined, StoreFailure, DatabaseServices> {
+  const delegationId = Option.getOrUndefined(yield* turnDelegationOf(target, turn.id, callId));
+
+  if (turn.status === TURN_STATUS.SETTLED) {
+    const text = yield* turnReply(target, turn.id);
+
+    if (text !== "") return { kind: AGENT_TURN.REPLY, text, delegationId };
+  }
+
+  if (delegationId === undefined) return undefined;
+
+  switch (turn.status) {
+    case TURN_STATUS.FAILED:
+      return { kind: AGENT_TURN.FAILED, delegationId };
+    case TURN_STATUS.CANCELED:
+      return { kind: AGENT_TURN.STOPPED, delegationId };
+    default:
+      return { kind: AGENT_TURN.EMPTY, delegationId };
+  }
 });
 
 const followed = Effect.fnUntraced(function* (
-  holder: VoiceCallHolder,
   target: AgentTarget,
-  from: number,
+  callId: string,
+  from: Followed,
   offer: (event: AgentTurnEvent) => Effect.Effect<void>,
+  working: VoiceCallHolder["agentWorking"],
 ) {
-  let told = from;
-
   const watch = yield* (yield* Sync).watch(
     [[TOPIC.CONVERSATION, target.conversationId]],
     CODER.MESSAGES_POLL,
   );
 
-  const now = yield* messageCursorNow(target.userId, target.conversationId);
-  let cursor: MessageCursor = { seq: told, revision: now.revision };
-  const started = new Set<string>();
-  const stepped = new Set<string>();
-  const delegationOfTurn = new Map<string, string>();
-  let first = true;
+  const told = new Set<string>();
+  const steps = new Map<string, string | undefined>();
 
   while (true) {
-    const page = yield* listMessagesPast(
-      target.userId,
-      target.conversationId,
-      CODER_TOOL_SET,
-      cursor,
-    );
+    for (const turn of yield* turnsFollowedFrom(target, from)) {
+      if (turn.status === TURN_STATUS.RUNNING) {
+        const progress = yield* steppedTurn(target, callId, turn.id, steps).pipe(
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning(`a voice call's progress was not read: ${failureKind(failure)}`),
+              undefined,
+            ),
+          ),
+        );
 
-    cursor = page.cursor;
-    const records = page.read.ok ? page.read.value : [];
-
-    for (const record of records) {
-      if (spokenOnCall(record)) {
-        const delegationId = delegationOf(metadataOf(record));
-
-        if (record.turnId !== undefined && delegationId !== undefined) {
-          delegationOfTurn.set(record.turnId, delegationId);
-        }
-
-        continue;
+        if (progress !== undefined) yield* offer(progress);
       }
 
-      const turnId = journalOf(record);
+      if (!turnEnded(turn.status) || told.has(turn.id)) continue;
+      told.add(turn.id);
+      const event = yield* endedTurn(target, callId, turn);
 
-      if (turnId === undefined) continue;
-
-      if (record.finishedAt === undefined && !started.has(record.id)) {
-        started.add(record.id);
-        const delegationId = delegationOfTurn.get(turnId);
-        yield* offer({
-          kind: AGENT_TURN.STARTED,
-          ...(delegationId === undefined ? undefined : { delegationId }),
-        });
-      }
-
-      for (const call of toolCallsOf(record)) {
-        if (stepped.has(call.id)) continue;
-        stepped.add(call.id);
-
-        if (!first && record.finishedAt === undefined) {
-          yield* offer({ kind: AGENT_TURN.PROGRESS, step: call.step });
-        }
-      }
-
-      if (record.finishedAt === undefined || record.seq <= told) continue;
-      told = record.seq;
-
-      if (!(yield* saveVoiceCallState(holder.call.id, holder.call.leaseEpoch, { toldSeq: told }))) {
-        return;
-      }
-
-      const reply = replyOf(record);
-
-      if (reply !== "") yield* offer({ kind: AGENT_TURN.REPLY, text: reply });
-      yield* offer({ kind: AGENT_TURN.ENDED });
+      if (event !== undefined) yield* offer(event);
     }
 
-    first = false;
+    yield* working(yield* hasTurnAtWork(target.conversationId));
 
-    if (records.length < PAGE_ROWS) yield* watch.next;
+    yield* watch.next;
   }
 }, Effect.scoped);
 
@@ -344,56 +263,69 @@ const namedAgent = (target: AgentTarget, callerId: string, agentId: string) =>
     ),
   );
 
-const carriedOut = Effect.fnUntraced(function* (
+type RecordOutput = Extract<VoiceOutput, { readonly kind: typeof VOICE_OUTPUT.RECORD }>;
+
+const persistRecord = Effect.fnUntraced(function* (
   holder: VoiceCallHolder,
   agent: Agent,
   target: AgentTarget,
-  output: VoiceOutput,
+  output: RecordOutput,
   naming: CallNaming,
+) {
+  const { call } = holder;
+  const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+  const written = yield* write.recordVoiceLine(target, {
+    key: output.id,
+    callId: call.id,
+    speaker: output.speaker,
+    text: output.text,
+    sender: { kind: MESSAGE_SENDER.MEMBER, userId: call.callerId },
+    fromMs: output.fromMs,
+    toMs: output.toMs,
+  });
+
+  if (Result.isFailure(written)) {
+    yield* Effect.logWarning(`a voice call's line was refused: ${written.failure.refusal}`);
+  }
+
+  if (output.speaker === VOICE_SPEAKER.CALLER) naming.heard = true;
+
+  if (
+    output.speaker === VOICE_SPEAKER.VOICE &&
+    agent.title === null &&
+    naming.heard &&
+    naming.asks < CODER.TITLE_TURNS
+  ) {
+    naming.heard = false;
+    naming.asks += 1;
+    yield* Effect.forkDetach(namedAgent(target, call.callerId, call.agentId));
+  }
+});
+
+interface RecordBuffer {
+  readonly enqueue: (output: RecordOutput) => Effect.Effect<void>;
+  readonly flush: Effect.Effect<void>;
+  readonly end: Effect.Effect<void>;
+}
+
+const carriedOut = Effect.fnUntraced(function* (
+  holder: VoiceCallHolder,
+  agent: Agent,
+  output: VoiceOutput,
+  records: RecordBuffer,
   refused: (delegationId: string) => Effect.Effect<void>,
 ) {
   const { call } = holder;
 
   if (output.kind === VOICE_OUTPUT.TELL) return yield* holder.send(output.event);
 
-  if (!(yield* holder.holds)) return false;
-
   switch (output.kind) {
-    case VOICE_OUTPUT.RECORD: {
-      const write = yield* storeWriter({ tools: CODER_TOOL_SET });
-
-      const written = yield* write.recordVoiceLine(target, {
-        key: output.id,
-        callId: call.id,
-        speaker: output.speaker,
-        text: output.text,
-        sender: { kind: MESSAGE_SENDER.MEMBER, userId: call.callerId },
-        fromMs: output.fromMs,
-        toMs: output.toMs,
-        eventId: output.eventId,
-      });
-
-      if (Result.isFailure(written)) {
-        yield* Effect.logWarning(`a voice call's line was refused: ${written.failure.refusal}`);
-      }
-
-      if (output.speaker === VOICE_SPEAKER.CALLER) naming.heard = true;
-
-      if (
-        output.speaker === VOICE_SPEAKER.VOICE &&
-        agent.title === null &&
-        naming.heard &&
-        naming.asks < CODER.TITLE_TURNS
-      ) {
-        naming.heard = false;
-        naming.asks += 1;
-        yield* Effect.forkDetach(namedAgent(target, call.callerId, call.agentId));
-      }
-
-      return true;
-    }
+    case VOICE_OUTPUT.RECORD:
+      return yield* records.enqueue(output);
 
     case VOICE_OUTPUT.SEND: {
+      yield* records.flush;
       const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
 
       yield* handedOver(
@@ -411,38 +343,16 @@ const carriedOut = Effect.fnUntraced(function* (
         refused(output.delegationId),
       );
 
-      return true;
-    }
-
-    case VOICE_OUTPUT.QUEUE: {
-      const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
-
-      yield* handedOver(
-        "queued request",
-        changeAgentQueue(
-          call.callerId,
-          agent,
-          {
-            change: QUEUE_CHANGE.ADD,
-            id: output.lines.at(-1) ?? callLineKey(call.id, output.delegationId),
-            text: output.text,
-            channel: MESSAGE_CHANNEL.VOICE,
-            delegationId: output.delegationId,
-            lines: output.lines,
-          },
-          chat,
-        ),
-        refused(output.delegationId),
-      );
-
-      return true;
+      return;
     }
   }
 });
 
 export const voiceCallDelegations: VoiceCallObserver<
-  Effect.Services<ReturnType<typeof carriedOut>> | DatabaseServices
-> = (holder) =>
+  | Effect.Services<ReturnType<typeof carriedOut>>
+  | Effect.Services<ReturnType<typeof persistRecord>>
+  | DatabaseServices
+> = (holder, events) =>
   Effect.gen(function* () {
     const { call } = holder;
     const found = yield* readAgent(call.callerId, call.agentId);
@@ -450,38 +360,93 @@ export const voiceCallDelegations: VoiceCallObserver<
     if (Option.isNone(found)) {
       yield* Effect.logWarning("a voice call's agent is gone; nothing it says is delegated");
 
-      return { observe: () => Effect.void, beside: Effect.never };
+      return yield* Effect.never;
     }
 
     const agent = found.value;
     const target: AgentTarget = { userId: agent.userId, conversationId: agent.conversationId };
-    const start = yield* callStart(call, target);
-    const told = yield* toldFrom(holder, target);
-    const inputs = yield* Queue.unbounded<VoiceInput>();
-    const offer = (input: VoiceInput) => Effect.asVoid(Queue.offer(inputs, input));
+    const from = yield* followedFrom(target, call.startedAt);
+    const turns = yield* Queue.unbounded<AgentTurnEvent>();
+    const offer = (event: AgentTurnEvent) => Effect.asVoid(Queue.offer(turns, event));
 
-    const naming: CallNaming = { heard: false, asks: 0 };
-
-    const carried = Stream.runForEachWhile(
-      voiceDelegations(Stream.fromQueue(inputs), start),
-      (output) =>
-        carriedOut(holder, agent, target, output, naming, (delegationId) =>
-          offer({
-            from: VOICE_INPUT.AGENT,
-            event: { kind: AGENT_TURN.REFUSED, delegationId },
-          }),
-        ),
+    const inputs: Stream.Stream<VoiceInput> = Stream.merge(
+      Stream.map(events, (event) => ({ from: VOICE_INPUT.LIVE, body: event.body })),
+      Stream.map(Stream.fromQueue(turns), (event) => ({ from: VOICE_INPUT.AGENT, event })),
+      { haltStrategy: "left" },
     );
 
-    return {
-      observe: (event) => offer({ from: VOICE_INPUT.LIVE, body: event.body }),
-      beside: Option.match(told, {
-        onNone: () => Effect.void,
-        onSome: (from) =>
-          Effect.raceFirst(
-            followed(holder, target, from, (event) => offer({ from: VOICE_INPUT.AGENT, event })),
-            carried,
+    const naming: CallNaming = { heard: false, asks: 0 };
+    const pending = new Map<string, RecordOutput>();
+    const signals = yield* Queue.unbounded<void, Cause.Done>();
+    const flushers: Deferred.Deferred<void>[] = [];
+    let writing = false;
+
+    const resolveFlushers = Effect.gen(function* () {
+      const waiting = flushers.splice(0, flushers.length);
+
+      for (const done of waiting) yield* Deferred.succeed(done, undefined);
+    });
+
+    const drainPending = Effect.gen(function* () {
+      writing = true;
+
+      while (pending.size > 0) {
+        const next = pending.entries().next().value;
+
+        if (next === undefined) break;
+        const [id, output] = next;
+        pending.delete(id);
+
+        yield* persistRecord(holder, agent, target, output, naming).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`a voice call's line was not saved: ${failureKind(failure)}`),
           ),
+        );
+      }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          writing = false;
+        }).pipe(Effect.andThen(resolveFlushers)),
+      ),
+    );
+
+    const recording = yield* Effect.forkChild(
+      Stream.fromQueue(signals).pipe(
+        Stream.runForEach(() => drainPending),
+        Effect.ensuring(drainPending),
+      ),
+    );
+
+    const records: RecordBuffer = {
+      enqueue: (output) =>
+        Effect.suspend(() => {
+          pending.set(output.id, output);
+
+          return Effect.asVoid(Queue.offer(signals, undefined));
+        }),
+      flush: Effect.gen(function* () {
+        if (pending.size === 0 && !writing) return;
+        const done = yield* Deferred.make<void>();
+        flushers.push(done);
+        yield* Queue.offer(signals, undefined);
+        yield* Deferred.await(done);
       }),
+      end: Effect.andThen(Queue.end(signals), Fiber.join(recording)),
     };
+
+    const carried = Stream.runForEach(
+      voiceDelegations(inputs, {
+        lineId: (eventId) => callLineKey(call.id, eventId),
+      }),
+      (output) =>
+        carriedOut(holder, agent, output, records, (delegationId) =>
+          offer({ kind: AGENT_TURN.REFUSED, delegationId }),
+        ),
+    ).pipe(Effect.ensuring(records.end));
+
+    return yield* Effect.raceFirst(
+      followed(target, call.id, from, offer, holder.agentWorking),
+      carried,
+    );
   });

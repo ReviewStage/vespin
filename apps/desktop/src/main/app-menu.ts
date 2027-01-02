@@ -183,6 +183,18 @@ function roleItem(
   return { role, accelerator: shortcutAccelerator(APP_SHORTCUTS[command].chord) };
 }
 
+function pastePlainItems(): MenuItemConstructorOptions[] {
+  return [
+    { role: "pasteAndMatchStyle", accelerator: "CommandOrControl+Alt+Shift+V" },
+    {
+      role: "pasteAndMatchStyle",
+      accelerator: "CommandOrControl+Shift+V",
+      visible: false,
+      acceleratorWorksWhenHidden: true,
+    },
+  ];
+}
+
 function opening(item: MenuItemConstructorOptions): MenuItemConstructorOptions {
   return { ...item, label: `${item.label}…` };
 }
@@ -311,10 +323,15 @@ export type MenuBarChange =
   | { readonly buildLabel: BuildLabelMenu }
   | { readonly offered: readonly AppCommand[] | undefined };
 
+export interface MenuBarDrawer {
+  show: (change?: MenuBarChange) => void;
+  cancel: () => void;
+}
+
 export function menuBarDrawer(
   build: { readonly appName: string; readonly packaged: boolean },
   draw: (template: MenuItemConstructorOptions[]) => void,
-): (change?: MenuBarChange) => void {
+): MenuBarDrawer {
   let state: MenuBarState = {
     update: undefined,
     capabilities: [],
@@ -325,9 +342,28 @@ export function menuBarDrawer(
     offered: undefined,
   };
 
-  let drawn = false;
+  let asked = false;
+  let pending: NodeJS.Immediate | undefined;
 
-  return (change) => {
+  const drawNow = () => {
+    pending = undefined;
+    draw(
+      gated(
+        fullMenuTemplate(
+          build.appName,
+          state.update,
+          !build.packaged && state.developerTools,
+          state.panel,
+          state.reload,
+          state.buildLabel,
+        ),
+        (command) => shortcutShown(command, state.capabilities),
+        offeredBy(state.offered),
+      ),
+    );
+  };
+
+  const show = (change?: MenuBarChange) => {
     const next = change === undefined ? state : { ...state, ...change };
 
     const moved =
@@ -339,23 +375,18 @@ export function menuBarDrawer(
       next.offered?.join() !== state.offered?.join() ||
       JSON.stringify(next.capabilities) !== JSON.stringify(state.capabilities);
 
-    if (drawn && !moved) return;
+    if (asked && !moved) return;
     state = next;
-    drawn = true;
-    draw(
-      gated(
-        fullMenuTemplate(
-          build.appName,
-          state.update,
-          !build.packaged && state.developerTools,
-          state.panel,
-          state.reload,
-          state.buildLabel,
-        ),
-        (command) => shortcutShown(command, next.capabilities),
-        offeredBy(state.offered),
-      ),
-    );
+    asked = true;
+    pending ??= setImmediate(drawNow);
+  };
+
+  return {
+    show,
+    cancel: () => {
+      clearImmediate(pending);
+      pending = undefined;
+    },
   };
 }
 
@@ -415,6 +446,7 @@ function fullMenuTemplate(
         { role: "cut" },
         { role: "copy" },
         { role: "paste" },
+        ...pastePlainItems(),
         { role: "selectAll" },
         SEPARATOR,
         {

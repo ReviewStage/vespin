@@ -88,8 +88,8 @@ export const WORKSPACE_READ_FAILED = {
   CONNECTIONS: "Couldn't load the workspace's Slack and Sentry.",
   MEMBERS: "Couldn't load the members.",
   INVITATIONS: "Couldn't load the invitations.",
-  LINEAR: "Couldn't load the workspace's Linear.",
-  SENTRY: "Couldn't load the workspace's Sentry.",
+  LINEAR: "Couldn't load the Linear workspace.",
+  SENTRY: "Couldn't load the Sentry organization.",
   SLACK_BOT: "Couldn't load the workspace's Slack bot.",
 } as const;
 

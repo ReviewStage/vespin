@@ -1,7 +1,6 @@
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
-import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
+import { PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SkillForm } from "@repo/features/skill-form";
 import { startingScope } from "@repo/features/skill-form-model";
@@ -21,6 +20,12 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
+  installedSkillsQuery,
+  useRead,
+  useTransportLiveRead,
+  workspaceMembersQuery,
+} from "@repo/host/react";
+import {
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
@@ -29,6 +34,7 @@ import {
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
+  SettingsGroup,
   SettingsPageAction,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
@@ -43,16 +49,15 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
-import { installedSkillsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import { useWithPendingSkills } from "./pending-skills.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SkillFileDialog } from "./skill-file-dialog.js";
@@ -248,7 +253,7 @@ function ShownSkills({
   workspace: Workspace;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const { held, retry } = useLiveRead(installedSkillsQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(installedSkillsQuery(workspace.id));
   const [adding, setAdding] = useState(false);
   const [opening, setOpening] = useState(0);
 
@@ -258,9 +263,9 @@ function ShownSkills({
 
   const added = useDrawnThroughExit(adding);
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
-  const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
+  const members = heldValue(useRead(workspaceMembersQuery(workspace.id)))?.members;
 
-  const skills = useWithPendingSkills(readerId, workspace.id, heldValue(held));
+  const skills = heldValue(held);
 
   const created = useCallback((made: InstalledSkillSummary) => {
     setLanded(new Set([made.id]));
@@ -285,7 +290,7 @@ function ShownSkills({
       <SettingsRowsSkeleton label={loadingWords("your skills")} rows={SKILL_GROUP_SKELETON.rows} />
     ) : (
       shown.map((row) =>
-        isPendingSkill(row.skill) ? (
+        row.skill.pending === true ? (
           <PendingSkillRowView key={row.skill.id} row={row} />
         ) : (
           <SkillRowView
@@ -314,7 +319,7 @@ function ShownSkills({
         </Button>
       </SettingsPageAction>
       {skills === undefined && held.standing === HELD_STANDING.NEVER_FAILED ? (
-        <SettingsSection {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}>
+        <SettingsSection anchor={settingsSectionHead(SECTION.SKILLS_FIRST).anchor}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
@@ -324,22 +329,18 @@ function ShownSkills({
         </SettingsSection>
       ) : (
         <>
-          {workspace.personal === true ? null : (
-            <SettingsSection
-              {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
-              empty={emptyOf(groups?.workspace)}
-            >
-              {rows(groups?.workspace)}
+          <SettingsGroup {...settingsSectionHead(SECTION.SKILLS_FIRST)}>
+            <SettingsSection empty={emptyOf(groups?.personal)}>
+              {rows(groups?.personal)}
             </SettingsSection>
+          </SettingsGroup>
+          {workspace.personal === true ? null : (
+            <SettingsGroup {...settingsSectionHead(SECTION.SKILLS_WORKSPACE)}>
+              <SettingsSection empty={emptyOf(groups?.workspace)}>
+                {rows(groups?.workspace)}
+              </SettingsSection>
+            </SettingsGroup>
           )}
-          <SettingsSection
-            {...(workspace.personal === true
-              ? settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })
-              : settingsSectionHead(SECTION.SKILLS_PERSONAL))}
-            empty={emptyOf(groups?.personal)}
-          >
-            {rows(groups?.personal)}
-          </SettingsSection>
         </>
       )}
       {added.drawn ? (
@@ -347,7 +348,6 @@ function ShownSkills({
           key={opening}
           open={adding}
           workspace={workspace}
-          readerId={readerId}
           subject={addingFor}
           onWritten={created}
           onEditAgain={editAgain}

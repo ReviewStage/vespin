@@ -19,6 +19,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { createRateBrake, type RateBrake } from "../http/rate-brake.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { CODER_REFUSAL } from "./coder-host/bounds.js";
 import {
@@ -59,6 +60,7 @@ const GIT_SERVICE = {
 const ALLOWED_SERVICES: ReadonlySet<string> = new Set(Object.values(GIT_SERVICE));
 
 const GIT_PROXY_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.GIT_PROXY,
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 600,
   maxTrackedUsers: 10_000,
@@ -391,7 +393,7 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   }
 
   if (inspection.kind === "refused") {
-    yield* Effect.logWarning(`a sandbox's push was refused: ${inspection.refusal}`);
+    yield* Effect.logWarning("a sandbox's push to pr-assets was refused");
 
     return HttpServerResponse.fromWeb(inspection.response);
   }

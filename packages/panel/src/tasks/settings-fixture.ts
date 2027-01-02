@@ -1,29 +1,19 @@
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import { LIVED_IN_ME, LIVED_IN_MEMBERS, LIVED_IN_PEOPLE, refOf } from "@repo/demo/people";
+import { LIVED_IN_MANAGER_KEY, LIVED_IN_MANAGERS, livedInManagerId } from "@repo/demo/stories";
 import {
   LIVED_IN_ORG,
   LIVED_IN_PERSONAL_WORKSPACE,
   LIVED_IN_WORKSPACE_ID,
 } from "@repo/demo/workspace";
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import {
   BILLING_TOKEN_SOURCE,
   type BillingActivityAnswer,
-  type BillingDailyUsageAnswer,
-  type BillingStatusAnswer,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
-import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
-import type { CustomMcpAddView, CustomMcpUpdateView } from "@repo/features/custom-mcp-view";
-import {
-  CUSTOM_MCP_ADD_FAILURE,
-  CUSTOM_MCP_AUTH,
-  CUSTOM_MCP_STATUS,
-  type CustomMcpAddRequest,
-  type CustomMcpServersAnswer,
-  type CustomMcpUpdateRequest,
-} from "@repo/features/custom-mcp-wire";
 import {
   type DayRange,
   dayOf,
@@ -33,14 +23,6 @@ import {
 } from "@repo/features/day-range";
 import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device-agent-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
-import {
-  type InstalledSkillDraft,
-  type InstalledSkillPreview,
-  type InstalledSkillSummary,
-  SKILL_DRAFT_KIND,
-  SKILL_PASTE_KIND,
-  UNSUPPORTED_PREVIEW,
-} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import {
@@ -53,13 +35,17 @@ import {
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import {
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace,
+} from "@repo/features/manager-face";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
-import { SENT_PLACE } from "@repo/features/sent-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot, WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import {
@@ -68,7 +54,6 @@ import {
   type SlackManagerAppRow,
 } from "@repo/features/slack-manager-app-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
-import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import {
   RUN_ACTION_AVAILABILITY,
   type RunActionPut,
@@ -97,13 +82,13 @@ import {
   type AppProviderKeyList,
   type AppProviderKeys,
   type AppRepositoryLists,
-  type AppStateSnapshot,
   type AppTokenRepositories,
   type AppWorkspaceIntegrations,
   type AppWorkspaceInvitations,
   type AppWorkspaceMembers,
   EVERY_WORKSPACE,
   RUN_PROFILE,
+  type StagedAppState,
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
 import {
@@ -116,6 +101,16 @@ import { computerUseAppsStored, HOST_CAPABILITY } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
+import {
+  type InstalledSkillDraft,
+  type InstalledSkillPreview,
+  type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+  UNSUPPORTED_PREVIEW,
+} from "@repo/wire/installed-skills";
+import { SENT_PLACE } from "@repo/wire/sent";
+import type { WorkspaceVariable } from "@repo/wire/workspace-environment";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
 
@@ -201,6 +196,12 @@ const STAGED_SENT = [
   },
 ] as const;
 
+const SLACK_MANAGER_ID = {
+  DOCS: "6b1f0c2d-4e3a-4b5c-9d6e-000000000003",
+  TRIAGE: "6b1f0c2d-4e3a-4b5c-9d6e-000000000004",
+  ALERTS: "6b1f0c2d-4e3a-4b5c-9d6e-000000000005",
+} as const;
+
 let stagedSlackManagers: readonly SlackManagerAppRow[] = [
   {
     agentId: FIXTURE_MANAGER_ID.RELEASE,
@@ -212,6 +213,24 @@ let stagedSlackManagers: readonly SlackManagerAppRow[] = [
   {
     agentId: FIXTURE_MANAGER_ID.REVIEW,
     title: "Review manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.NONE,
+  },
+  {
+    agentId: SLACK_MANAGER_ID.DOCS,
+    title: "Docs manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+    handle: "Docs manager",
+    slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE3&team=T0FIXTURE1",
+  },
+  {
+    agentId: SLACK_MANAGER_ID.TRIAGE,
+    title: "Triage manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.CREATED,
+    handle: "Triage manager",
+  },
+  {
+    agentId: SLACK_MANAGER_ID.ALERTS,
+    title: "Alerts manager",
     state: SLACK_MANAGER_APP_ROW_STATE.NONE,
   },
 ];
@@ -245,7 +264,6 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_GIT, { page: SETTINGS_VIEW.GIT }],
   [RUN_PROFILE.SETTINGS_WORKSPACE, { page: SETTINGS_VIEW.WORKSPACE, workspaceId: WORKSPACE.STAGE }],
   [RUN_PROFILE.SETTINGS_USAGE, { page: SETTINGS_VIEW.USAGE, workspaceId: WORKSPACE.STAGE }],
-  [RUN_PROFILE.SETTINGS_BILLING, { page: SETTINGS_VIEW.BILLING, workspaceId: WORKSPACE.STAGE }],
   [RUN_PROFILE.SETTINGS_AGENTS, { page: SETTINGS_VIEW.AGENTS }],
   [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS }],
   [RUN_PROFILE.SETTINGS_THIS_MAC, { page: SETTINGS_VIEW.THIS_MAC }],
@@ -311,6 +329,7 @@ export function settingsTasksView(
     ...(profile === RUN_PROFILE.SETTINGS_MEMORY || profile === RUN_PROFILE.SETTINGS_AGENTS
       ? { taskAgents: [...(list.taskAgents ?? []), ...MEMORY_AGENTS] }
       : undefined),
+    ...(profile === RUN_PROFILE.SETTINGS_INTEGRATIONS ? { taskAgents: SLACK_MANAGERS } : undefined),
     workspaces: list.workspaces.map((workspace) => ({
       ...workspace,
       memberCount: MEMBERS.get(workspace.id)?.length ?? 1,
@@ -363,7 +382,7 @@ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
     INTEGRATION_STATUS.CONNECTED,
     "reviewstage",
   ),
-  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Stage"),
+  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.CONNECTED, "Stage"),
 ];
 
 function integrationAccount(
@@ -396,14 +415,14 @@ const TOOLS = [
 
 const MODELS: readonly CatalogModel[] = [
   {
-    id: "anthropic/claude-opus-5.5",
-    name: "Claude Opus 5.5",
+    id: "anthropic/claude-opus-5.6",
+    name: "Claude Opus 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high", "max"],
   },
   {
-    id: "anthropic/claude-sonnet-5.5",
-    name: "Claude Sonnet 5.5",
+    id: "anthropic/claude-sonnet-5.6",
+    name: "Claude Sonnet 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high"],
   },
@@ -646,7 +665,7 @@ function memoryAgent(id: string, title: string, model: string, agoDays: number):
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
     workspaceId: WORKSPACE.STAGE,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     settledAt: NOW - agoDays * DAY + HOUR,
   };
 }
@@ -655,7 +674,7 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
   memoryAgent(
     MEMORY_AGENT.CLAUDE,
     "feat(service): usage alerts at 80%",
-    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5.6",
     2,
   ),
   memoryAgent(
@@ -665,6 +684,40 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
     10,
   ),
 ];
+
+const SLACK_MANAGER_FACES: ReadonlyMap<string, ManagerFace> = new Map([
+  [
+    FIXTURE_MANAGER_ID.RELEASE,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.ORANGE },
+  ],
+  [
+    FIXTURE_MANAGER_ID.REVIEW,
+    { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
+  ],
+  [
+    SLACK_MANAGER_ID.DOCS,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.GREEN },
+  ],
+  [
+    SLACK_MANAGER_ID.TRIAGE,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
+  ],
+  [
+    SLACK_MANAGER_ID.ALERTS,
+    { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.YELLOW },
+  ],
+]);
+
+const SLACK_MANAGERS: readonly ListedAgent[] = stagedSlackManagers.map(({ agentId, title }) => {
+  const face = SLACK_MANAGER_FACES.get(agentId);
+
+  return {
+    ...memoryAgent(agentId, title ?? "Manager", "anthropic/claude-opus-5.6", 24),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    ...(face === undefined ? undefined : { face }),
+  };
+});
 
 const MEMORIES: readonly MemorySummary[] = [
   memory(
@@ -769,8 +822,6 @@ const ACME_REPOSITORIES = [
 
 const ACME_UNCHECKED = [acmeRepository("docs", 3), acmeRepository("infra", 4)];
 
-let slackMemberConnected = true;
-
 const acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0STAGE", name: "Stage" },
@@ -855,65 +906,13 @@ function spread(total: number, weights: readonly number[], days: number): number
   return amounts;
 }
 
-function stagedDailyUsage(month: string, through: number, scale: number) {
-  const first = Date.parse(`${month}-01T00:00:00Z`);
-  const days = Math.floor((through - first) / DAY) + 1;
-
-  return STAGED_USAGE_SHARES.flatMap(({ userId, amountMicroUsd, weights }) => {
-    const total = Math.round(amountMicroUsd * scale);
-
-    return spread(total, weights, days).flatMap((amount, at) =>
-      amount === 0
-        ? []
-        : [
-            {
-              day: new Date(first + at * DAY).toISOString().slice(0, 10),
-              userId,
-              amountMicroUsd: amount,
-            },
-          ],
-    );
-  });
-}
-
-const STAGED_BILLING_STATUS: BillingStatusAnswer = {
-  live: true,
-  setUp: false,
-  blocked: false,
-  usage: [{ kind: "sandbox_session", amountMicroUsd: 12_400_000 }],
-  includedMicroUsd: 10_000_000,
-  owedMicroUsd: 2_400_000,
-};
-
-function stagedBillingDaily(month: string): BillingDailyUsageAnswer {
+function privateWorkAgent(person: Person) {
   return {
-    live: true,
-    month,
-    months: ["2026-10", "2026-09", "2026-08"],
-    generatedAt: NOW,
-    days:
-      month === "2026-10"
-        ? stagedDailyUsage(month, NOW, 1)
-        : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
-  };
-}
-
-function stagedAgent(
-  index: number,
-  title: string,
-  repository: string,
-  person: Person,
-  amountMicroUsd: number,
-) {
-  return {
-    agentId: `7a1c0e00-0000-4000-8000-00000000000${index}`,
-    title,
-    taskId: null,
-    repository,
+    agentId: `private-work:${person.userId}`,
+    title: PRIVATE_WORK,
+    repository: null,
+    privateWork: true,
     userId: person.userId,
-    amountMicroUsd,
-    sessions: Math.round(amountMicroUsd / 260_000),
-    billedMinutes: Math.round(amountMicroUsd / 5_600),
   };
 }
 
@@ -953,7 +952,7 @@ const STAGED_USAGE_MONTHS = [...STAGED_USAGE_SCALE.keys()];
 const STAGED_TOKEN_ROWS = [
   stagedTokens(
     FIXTURE_PERSON.CHARLES,
-    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5.6",
     214,
     48_200_000,
     41_300_000,
@@ -971,7 +970,7 @@ const STAGED_TOKEN_ROWS = [
   ),
   stagedTokens(
     FIXTURE_PERSON.DEAN,
-    "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-5.6",
     158,
     22_400_000,
     19_800_000,
@@ -982,9 +981,10 @@ const STAGED_TOKEN_ROWS = [
 ];
 
 const STAGED_TOKEN_REPOSITORY_SHARES = [
-  { repository: "ReviewStage/vespin", share: 0.53 },
-  { repository: "ReviewStage/web", share: 0.3 },
-  { repository: "ReviewStage/api", share: 0.16 },
+  { repository: "stageinc/vespin", share: 0.53 },
+  { repository: "stageinc/web", share: 0.3 },
+  { repository: "stageinc/api", share: 0.1 },
+  { repository: PRIVATE_WORK, privateWork: true, share: 0.06 },
   { repository: null, share: 0.01 },
 ] as const;
 
@@ -1002,35 +1002,125 @@ const STAGED_SANDBOX_MINUTES = [
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.234,
   },
   {
     title: "Usage alerts",
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     person: FIXTURE_PERSON.DEAN,
     share: 0.14,
   },
   {
     title: "Move checkout to the new pricing table",
-    repository: "ReviewStage/web",
+    repository: "stageinc/web",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.127,
   },
   {
     title: "Flaky export test",
-    repository: "ReviewStage/api",
+    repository: "stageinc/api",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.087,
   },
   {
     title: "Dark mode for the dashboard",
-    repository: "ReviewStage/web",
+    repository: "stageinc/web",
     person: FIXTURE_PERSON.DEAN,
     share: 0.069,
   },
 ] as const;
+
+const STAGED_TOKEN_MANAGERS = [
+  { key: LIVED_IN_MANAGER_KEY.PRODUCT, share: 0.31, agents: 12, unpriced: 0 },
+  { key: LIVED_IN_MANAGER_KEY.BUG_FIXER, share: 0.18, agents: 8, unpriced: 0.1 },
+  { key: LIVED_IN_MANAGER_KEY.INFRA, share: 0.09, agents: 4, unpriced: 0 },
+  { key: LIVED_IN_MANAGER_KEY.RELEASES, share: 0.06, agents: 3, unpriced: 1 },
+] as const;
+
+const STAGED_PRIVATE_MANAGER_SHARE = 0.04;
+
+type StagedManager = NonNullable<BillingTokensAnswer["managers"]>[number];
+
+type ManagerCounts = Pick<
+  StagedManager,
+  "inputTokens" | "outputTokens" | "cachedInputTokens" | "listPriceMicroUsd"
+>;
+
+function managerUsage(total: ManagerCounts, share: number, unpricedShare: number) {
+  const counts = scaledCounts(total, share);
+  const price = total.listPriceMicroUsd;
+  const unpriced = price === null ? 1 : unpricedShare;
+
+  return {
+    ...counts,
+    unpricedTokens: Math.round((counts.inputTokens + counts.outputTokens) * unpriced),
+    listPriceMicroUsd:
+      price === null || unpriced === 1 ? null : Math.round(price * share * (1 - unpriced)),
+  };
+}
+
+const STAGED_MANAGERS = STAGED_TOKEN_MANAGERS.flatMap(({ key, ...usage }) =>
+  LIVED_IN_MANAGERS.flatMap((manager) =>
+    manager.key !== key
+      ? []
+      : [
+          {
+            ...usage,
+            agentId: livedInManagerId(manager),
+            title: manager.title,
+            userId: refOf(manager.owner).userId,
+          },
+        ],
+  ),
+);
+
+const STAGED_CHAT_SHARE = 0.22;
+
+function managerShare(managerAgentId: string | undefined, includeAgents: boolean): number {
+  if (managerAgentId === undefined) return 1;
+  const share = STAGED_MANAGERS.find((manager) => manager.agentId === managerAgentId)?.share ?? 0;
+
+  return includeAgents ? share : share * STAGED_CHAT_SHARE;
+}
+
+function stagedManagers(
+  total: ManagerCounts,
+  member: string | undefined,
+  managerAgentId: string | undefined,
+  includeAgents: boolean,
+): readonly StagedManager[] {
+  const counted = includeAgents ? 1 : STAGED_CHAT_SHARE;
+
+  const listed = STAGED_MANAGERS.flatMap(({ share, unpriced, ...manager }) =>
+    managerAgentId !== undefined && manager.agentId !== managerAgentId
+      ? []
+      : [
+          {
+            ...manager,
+            ...(includeAgents ? undefined : { agents: 1 }),
+            ...managerUsage(total, managerAgentId === undefined ? share * counted : 1, unpriced),
+          },
+        ],
+  );
+
+  const { userId } = FIXTURE_PERSON.CHARLES;
+
+  if (managerAgentId !== undefined || (member !== undefined && member !== userId)) return listed;
+
+  return [
+    ...listed,
+    {
+      agentId: `private-work:${userId}`,
+      title: PRIVATE_WORK,
+      privateWork: true,
+      userId,
+      agents: includeAgents ? 2 : 1,
+      ...managerUsage(total, STAGED_PRIVATE_MANAGER_SHARE * counted, 0),
+    },
+  ];
+}
 
 const CALENDAR_DAYS = 371;
 
@@ -1113,9 +1203,11 @@ function stagedTokensAnswer(
   range: DayRange,
   member: string | undefined,
   provider: ModelProvider | undefined,
+  managerAgentId: string | undefined,
+  includeAgents = true,
 ): BillingTokensAnswer {
   const days = rangeDays(range);
-  const scale = rangeScale(days);
+  const scale = rangeScale(days) * managerShare(managerAgentId, includeAgents);
 
   const allRows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
@@ -1139,6 +1231,12 @@ function stagedTokensAnswer(
 
   const allTotal = sumRows(allRows);
   const total = sumRows(rows);
+
+  const listPriceMicroUsd = rows.reduce<number | null>(
+    (sum, row) => (row.listPriceMicroUsd === null ? sum : (sum ?? 0) + row.listPriceMicroUsd),
+    null,
+  );
+
   const hasTokens = total.inputTokens + total.outputTokens > 0;
   const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
   const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
@@ -1158,8 +1256,8 @@ function stagedTokensAnswer(
     days: stagedTokenDays(days, rows),
     sandboxDays: stagedSandboxDays(days, scale, member),
     repositories: hasTokens
-      ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
-          repository,
+      ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ share, ...row }) => ({
+          ...row,
           ...scaledCounts(total, share),
         }))
       : [],
@@ -1173,19 +1271,33 @@ function stagedTokensAnswer(
       : [],
     agents: !hasTokens
       ? []
-      : STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
-          (member !== undefined && person.userId !== member) || !activeUsers.has(person.userId)
-            ? []
-            : [
+      : [
+          ...STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
+            (member !== undefined && person.userId !== member) || !activeUsers.has(person.userId)
+              ? []
+              : [
+                  {
+                    agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+                    title,
+                    repository,
+                    userId: person.userId,
+                    ...scaledCounts(agentBase, share),
+                  },
+                ],
+          ),
+          ...((member === undefined || member === FIXTURE_PERSON.DEAN.userId) &&
+          activeUsers.has(FIXTURE_PERSON.DEAN.userId)
+            ? [
                 {
-                  agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
-                  title,
-                  repository,
-                  userId: person.userId,
-                  ...scaledCounts(agentBase, share),
+                  ...privateWorkAgent(FIXTURE_PERSON.DEAN),
+                  ...scaledCounts(agentBase, 0.06),
                 },
-              ],
-        ),
+              ]
+            : []),
+        ],
+    managers: hasTokens
+      ? stagedManagers({ ...total, listPriceMicroUsd }, member, managerAgentId, includeAgents)
+      : [],
     rows,
   };
 }
@@ -1212,8 +1324,16 @@ function stagedCalendar(seed: number): BillingActivityAnswer["calendar"] {
   });
 }
 
-function stagedActivityAnswer(range: DayRange, member: string | undefined): BillingActivityAnswer {
-  const scale = rangeScale(rangeDays(range));
+function stagedActivityAnswer(
+  range: DayRange,
+  member: string | undefined,
+  managerAgentId: string | undefined,
+  includeAgents = true,
+): BillingActivityAnswer {
+  const share =
+    managerAgentId !== undefined && !includeAgents ? 0 : managerShare(managerAgentId, true);
+
+  const scale = rangeScale(rangeDays(range)) * share;
   const scaled = (count: number) => Math.round(count * scale);
 
   const counts = (agentsStarted: number, pullRequestsMerged: number) => ({
@@ -1255,15 +1375,19 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
     calendar:
       member !== undefined && theirs === undefined
         ? stagedCalendar(0).map((each) => ({ ...each, agentsStarted: 0 }))
-        : stagedCalendar(at + 1),
+        : stagedCalendar(at + 1).map((each) => ({
+            ...each,
+            agentsStarted: Math.round(each.agentsStarted * share),
+          })),
     members: member === undefined ? members : theirs === undefined ? [] : [theirs],
     repositories:
       repoScale === 0
         ? []
         : [
-            { repository: "ReviewStage/vespin", ...repoCounts(19, 12) },
-            { repository: "ReviewStage/web", ...repoCounts(11, 6) },
-            { repository: "ReviewStage/api", ...repoCounts(7, 3) },
+            { repository: "stageinc/vespin", ...repoCounts(19, 12) },
+            { repository: "stageinc/web", ...repoCounts(11, 6) },
+            { repository: "stageinc/api", ...repoCounts(5, 2) },
+            { repository: PRIVATE_WORK, privateWork: true, ...repoCounts(2, 1) },
             { repository: null, ...repoCounts(1, 0) },
           ],
   };
@@ -1329,13 +1453,13 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   },
   setups: [
     {
-      repository: "ReviewStage/api",
+      repository: "stageinc/api",
       script: "uv sync\ndocker compose pull",
       updatedAt: NOW - DAY,
       lastRun: { ranAt: NOW - 2 * HOUR, exitCode: 1, agent: SETUP_RUN_AGENT.LOGIN },
     },
     {
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       script: "pnpm install\ncp .env.example .env\ndocker compose up -d --wait",
       updatedAt: NOW - 2 * HOUR,
       lastRun: { ranAt: NOW - 3 * DAY, exitCode: 0, agent: SETUP_RUN_AGENT.RELAY },
@@ -1344,7 +1468,7 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   archives: [],
   runActions: [
     {
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       actions: [
         { id: "5b7c1e1a-3f0d-4c55-9a52-0d7f2b9e6a01", label: "Dev server", command: "pnpm dev" },
         {
@@ -1426,91 +1550,6 @@ function sandboxSetupAnswer(repository: string | undefined, script: string) {
   return acmeSandboxSetup;
 }
 
-const STAGED_SERVER_ADDED = Date.parse("2026-12-03T17:00:00Z");
-
-let customMcpServers: CustomMcpServersAnswer["servers"] = [
-  {
-    name: "docs-search",
-    url: "https://mcp.example.com/mcp",
-    auth: CUSTOM_MCP_AUTH.HEADER,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    tools: 12,
-    createdAt: STAGED_SERVER_ADDED,
-    headerName: "x-api-key",
-  },
-  {
-    name: "release-notes",
-    url: "https://notes.example.dev/mcp",
-    auth: CUSTOM_MCP_AUTH.NONE,
-    status: CUSTOM_MCP_STATUS.DRAFT,
-    tools: 0,
-    createdAt: STAGED_SERVER_ADDED,
-  },
-  {
-    name: "staging-tools",
-    url: "https://tools.example.net/mcp",
-    auth: CUSTOM_MCP_AUTH.OAUTH,
-    status: CUSTOM_MCP_STATUS.SIGN_IN,
-    tools: 0,
-    createdAt: STAGED_SERVER_ADDED,
-  },
-  {
-    name: "team-wiki",
-    url: "https://mcp.example.org/mcp",
-    auth: CUSTOM_MCP_AUTH.OAUTH,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    tools: 8,
-    createdAt: STAGED_SERVER_ADDED,
-    client: { id: "team-wiki-client", secretSaved: true },
-  },
-];
-
-const STAGED_SERVER_TOOLS = 12;
-
-function stagedCustomMcpAdd(request: CustomMcpAddRequest): CustomMcpAddView {
-  const taken = (server: CustomMcpServersAnswer["servers"][number]) =>
-    server.name === request.name && server.status !== CUSTOM_MCP_STATUS.DRAFT;
-
-  if (customMcpServers.some(taken)) {
-    return { added: false, reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN };
-  }
-
-  if (new URL(request.url).hostname.endsWith(".invalid")) {
-    return { added: false, reason: CUSTOM_MCP_ADD_FAILURE.UNREACHABLE };
-  }
-
-  const oauth = request.auth === CUSTOM_MCP_AUTH.OAUTH;
-
-  customMcpServers = [
-    ...customMcpServers.filter((server) => server.name !== request.name),
-    {
-      name: request.name,
-      url: request.url,
-      auth: request.auth,
-      status: oauth ? CUSTOM_MCP_STATUS.SIGN_IN : CUSTOM_MCP_STATUS.CONNECTED,
-      tools: oauth ? 0 : STAGED_SERVER_TOOLS,
-      createdAt: STAGED_SERVER_ADDED,
-    },
-  ].toSorted((one, other) => one.name.localeCompare(other.name, "en"));
-
-  return { added: true, servers: customMcpServers };
-}
-
-function stagedCustomMcpUpdate(request: CustomMcpUpdateRequest): CustomMcpUpdateView {
-  const { server, name } = request;
-  const connection = "auth" in request ? { url: request.url, auth: request.auth } : undefined;
-
-  if (name !== server && customMcpServers.some((each) => each.name === name)) {
-    return { updated: false, reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN };
-  }
-
-  customMcpServers = customMcpServers
-    .map((each) => (each.name === server ? { ...each, name, ...connection } : each))
-    .toSorted((one, other) => one.name.localeCompare(other.name, "en"));
-
-  return { updated: true, servers: customMcpServers };
-}
-
 type StagedAnswer<Kind extends PortActKind> = (
   payload: PortActPayload<Kind>,
 ) => PortActResult<Kind>;
@@ -1531,10 +1570,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.COMPUTER_USE_STATUS]: () => ({
     permissions: { screenRecording: true, accessibility: false, fullDiskAccess: false },
   }),
-  [ACT_KIND.CLAUDE_LOGIN_START]: () => ({
-    authorizeUrl: "https://claude.com/cai/oauth/authorize?state=fixture",
-    challengeToken: "fixture-claude-challenge",
-  }),
   [ACT_KIND.HOSTS_PAIRING_READ]: () => ({
     name: "fra-02",
     platform: DEVICE_PLATFORM.LINUX,
@@ -1543,18 +1578,9 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
-  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }: { readonly workspaceId: string }) =>
-    workspaceId === WORKSPACE.PERSONAL
-      ? { connected: true, throughAgents: true as const }
-      : { connected: slackMemberConnected },
-  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => {
-    slackMemberConnected = true;
-  },
-  [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => {
-    slackMemberConnected = false;
-
-    return { connected: false };
-  },
+  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => ({ connected: true, throughAgents: true as const }),
+  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => undefined,
+  [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => ({ connected: false }),
   [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
     managers: stagedSlackManagers,
@@ -1571,7 +1597,6 @@ const ANSWERS: StagedAnswers = {
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
-  [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
     variablesAnswer([
       ...acmeVariables.filter((variable) => variable.name !== name),
@@ -1594,69 +1619,21 @@ const ANSWERS: StagedAnswers = {
     ),
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => acmeSandboxSetup,
-  [ACT_KIND.WORKSPACE_BILLING_STATUS]: () => STAGED_BILLING_STATUS,
-  [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
-    live: true,
-    members: [
-      { userId: FIXTURE_PERSON.CHARLES.userId, amountMicroUsd: 6_100_000 },
-      { userId: FIXTURE_PERSON.DEAN.userId, amountMicroUsd: 4_250_000 },
-      { userId: null, amountMicroUsd: 250_000 },
-    ],
-  }),
-  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => stagedBillingDaily(month),
-  [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
-    month,
-    repositories: [
-      {
-        repository: "ReviewStage/vespin",
-        amountMicroUsd: 6_850_000,
-        sessions: 41,
-        billedMinutes: 1_212,
-      },
-      {
-        repository: "ReviewStage/web",
-        amountMicroUsd: 3_300_000,
-        sessions: 23,
-        billedMinutes: 604,
-      },
-      {
-        repository: "ReviewStage/api",
-        amountMicroUsd: 2_000_000,
-        sessions: 12,
-        billedMinutes: 361,
-      },
-      { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
-    ],
-    agents: [
-      stagedAgent(
-        0,
-        "Fix the relay's reconnect backoff",
-        "ReviewStage/vespin",
-        FIXTURE_PERSON.CHARLES,
-        2_400_000,
-      ),
-      stagedAgent(1, "Usage alerts", "ReviewStage/vespin", FIXTURE_PERSON.DEAN, 1_900_000),
-      stagedAgent(
-        2,
-        "Move checkout to the new pricing table",
-        "ReviewStage/web",
-        FIXTURE_PERSON.CHARLES,
-        1_550_000,
-      ),
-      stagedAgent(3, "Flaky export test", "ReviewStage/api", FIXTURE_PERSON.CHARLES, 1_200_000),
-      stagedAgent(
-        4,
-        "Dark mode for the dashboard",
-        "ReviewStage/web",
-        FIXTURE_PERSON.DEAN,
-        980_000,
-      ),
-    ],
-  }),
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
-    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
+    stagedTokensAnswer(
+      stagedRange(asked),
+      asked.userId,
+      asked.provider,
+      asked.managerAgentId,
+      asked.includeAgents,
+    ),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
-    stagedActivityAnswer(stagedRange(asked), asked.userId),
+    stagedActivityAnswer(
+      stagedRange(asked),
+      asked.userId,
+      asked.managerAgentId,
+      asked.includeAgents,
+    ),
   [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
   [ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: () => undefined,
   [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,
@@ -1695,36 +1672,6 @@ const ANSWERS: StagedAnswers = {
   }),
   [ACT_KIND.ADMIN_READ]: fixtureAdminRead,
 };
-
-const CUSTOM_MCP_ANSWERS: StagedAnswers = {
-  [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => ({ servers: customMcpServers }),
-  [ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: stagedCustomMcpAdd,
-  [ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: stagedCustomMcpUpdate,
-  [ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: ({ name }) => {
-    customMcpServers = customMcpServers.map((server) =>
-      server.name === name
-        ? { ...server, status: CUSTOM_MCP_STATUS.CONNECTED, tools: STAGED_SERVER_TOOLS }
-        : server,
-    );
-
-    return { started: true };
-  },
-  [ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: ({ name }) => {
-    customMcpServers = customMcpServers.filter((server) => server.name !== name);
-
-    return { servers: customMcpServers };
-  },
-};
-
-export function customMcpActAnswer(
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
-): { readonly answer: PortActResult<PortActKind> } | undefined {
-  // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
-  const answer = CUSTOM_MCP_ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
-
-  return answer === undefined ? undefined : { answer: answer(payload) };
-}
 
 export function settingsLaunchLink(profile: string): SettingsLink | undefined {
   return SETTINGS_LINKS.get(profile);
@@ -1868,8 +1815,7 @@ const STAGED_MODELS: AppModels = {
 
 const STAGED_PREFERENCE_ROWS = {
   rows: {
-    agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
-    chaptersModel: CHAPTERS_MODEL.SONNET,
+    agent: { model: "anthropic/claude-opus-5.6", effort: "high" },
     sounds: { list: [], choices: { finish: undefined, ask: undefined } },
   },
 } as const;
@@ -2097,6 +2043,7 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
         configured: acmeSlackBot.configured,
         ...(acmeSlackBot.team === undefined ? undefined : { team: acmeSlackBot.team }),
       },
+      discordConnected: true,
     },
   },
   [WORKSPACE.PERSONAL]: {
@@ -2137,7 +2084,7 @@ const STAGED_INTEGRATIONS: AppIntegrations = Object.fromEntries(
   Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_INTEGRATIONS_READ]),
 );
 
-export function settingsAppState(profile: string, state: AppStateSnapshot): AppStateSnapshot {
+export function settingsAppState(profile: string, state: StagedAppState): StagedAppState {
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
@@ -2170,17 +2117,13 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.TOKEN_REPOSITORIES]: STAGED_TOKEN_REPOSITORIES,
     [LIVE_READ.MCP_CLIENTS]: STAGED_MCP_CLIENTS,
     [LIVE_READ.REPOSITORY_LISTS]: STAGED_REPOSITORIES,
-    [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.STAGE]: { rows: STAGED_BILLING_STATUS } },
     [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { [WORKSPACE.STAGE]: { rows: acmeSandboxSize } },
     [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { [WORKSPACE.STAGE]: { rows: acmeSandboxSetup } },
     [LIVE_READ.WORKSPACE_ENVIRONMENT]: { [WORKSPACE.STAGE]: { rows: acmeVariables } },
-    [LIVE_READ.WORKSPACE_BILLING_USAGE]: {
-      [WORKSPACE.STAGE]: { rows: stagedBillingDaily("2026-10") },
-    },
   };
 }
 
-function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
+function thisMacStaged(state: StagedAppState): Partial<StagedAppState> {
   const settings = state.settings;
 
   return {

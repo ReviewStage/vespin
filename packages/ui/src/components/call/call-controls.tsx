@@ -112,14 +112,19 @@ export interface CallMuteState {
 
 export function CallButton({
   disabled = false,
+  inSendPlace = false,
   onPress,
 }: {
   disabled?: boolean | undefined;
+  inSendPlace?: boolean | undefined;
   onPress: () => void;
 }): React.JSX.Element {
   return (
     <Tooltip label={CALL_CONTROL_LABEL.CALL} fixedCopy>
       <IconButton
+        {...(inSendPlace
+          ? { variant: BUTTON_VARIANT.INK, corners: BUTTON_CORNERS.ROUND }
+          : undefined)}
         icon={<GLYPH.CALL />}
         label={CALL_CONTROL_LABEL.CALL}
         disabled={disabled}

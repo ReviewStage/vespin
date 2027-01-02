@@ -11,7 +11,6 @@ import {
   PICTURE_COMMENTS_SANDBOX_SETUP,
 } from "@repo/demo/picture-comments";
 import {
-  PICTURE_COMMENTS_CHAPTERS,
   PICTURE_COMMENTS_CHECKS,
   PICTURE_COMMENTS_CONVERSATION,
   PICTURE_COMMENTS_EDITS,
@@ -27,7 +26,6 @@ import {
   type AgentBrowserTab,
   BROWSER_TABS_PLACE,
 } from "@repo/features/agent-browser-tab-wire";
-import { SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_CALL_FAILURE, type AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_AUTHOR,
@@ -52,7 +50,6 @@ import {
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import type {
   RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
@@ -82,18 +79,20 @@ import {
   type AppRepositoryFiles,
   type AppRepositoryPullRequestHeld,
   type AppSandboxSetups,
-  type AppStateSnapshot,
   type AppTranscript,
   type AppTranscripts,
   type AppWorkspaceTools,
   AT_HEAD,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
+  type StagedAppState,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_MANAGER_PAGE, FIXTURE_PAGE } from "@repo/host/fixture-stage";
 import { agentTab, changesTab, cloudBrowserTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { SANDBOX_STATE } from "@repo/wire/agents";
+import { LINK_PREVIEW_REFUSAL } from "@repo/wire/link-previews";
 import { Predicate } from "effect";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";
@@ -240,11 +239,6 @@ const WORK: AgentTranscriptMessage = {
   ],
   startedAt: STARTED_AT,
   finishedAt: STARTED_AT + 6 * MINUTE,
-  changedFiles: {
-    total: PULL_REQUEST.files.length,
-    additions: PULL_REQUEST.additions,
-    deletions: PULL_REQUEST.deletions,
-  },
 };
 
 const REVIEW_URL = `${PULL_REQUEST.url}#pullrequestreview-2001`;
@@ -403,6 +397,13 @@ const TRIAGE_AGENT = {
 
 const TRIAGE_MESSAGE_ID = "fixture-triage-message-line";
 
+const BOX_DOCS = {
+  url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
+  title: "Element: getBoundingClientRect() method - Web APIs | MDN",
+  description:
+    "Returns a DOMRect object with the size of an element and its position relative to the viewport.",
+} as const;
+
 const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
   ASK,
   WORK,
@@ -469,9 +470,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       toolPart(
         "read_web_page",
         "fixture-race-docs",
-        {
-          url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
-        },
+        { url: BOX_DOCS.url },
         {
           text: "The Element.getBoundingClientRect() method returns a DOMRect object providing information about the size of an element and its position relative to the viewport.",
         },
@@ -487,7 +486,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       testsRun("fixture-race-test", 98),
       {
         type: "text",
-        text: "The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against the picture's own box, as https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect describes.",
+        text: `The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against the picture's own box, which already includes any scaling ([developer.mozilla.org](${BOX_DOCS.url})). The box is read again when the picture resizes, since a stored one goes stale ([ResizeObserver](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver)).`,
       },
     ],
   }),
@@ -520,7 +519,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         "bash",
         "fixture-label-push",
         { command: "git push", description: "Push the branch" },
-        { stdout: "", stderr: "To github.com:ReviewStage/vespin.git", exitCode: 0 },
+        { stdout: "", stderr: "To github.com:stageinc/vespin.git", exitCode: 0 },
       ),
       {
         type: "text",
@@ -787,7 +786,6 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
   [RUN_PROFILE.AGENT_CHECKS, { view: PULL_REQUEST_VIEW.CHECKS }],
   [RUN_PROFILE.AGENT_APPROVAL, { view: PULL_REQUEST_VIEW.CONVERSATION, held: true }],
   [RUN_PROFILE.AGENT_FILES, { view: PULL_REQUEST_VIEW.FILES }],
-  [RUN_PROFILE.AGENT_CHAPTERS, { view: PULL_REQUEST_VIEW.CHAPTERS }],
   [RUN_PROFILE.AGENT_FILE, { file: PICTURE_COMMENTS_PATH.REGION }],
   [
     RUN_PROFILE.AGENT_PAGE,
@@ -869,6 +867,8 @@ const ANSWERS: StagedAnswers = {
       }),
     ),
   }),
+  [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
+    url === BOX_DOCS.url ? { preview: BOX_DOCS } : { refused: LINK_PREVIEW_REFUSAL.UNREAD },
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
   [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
     PICTURE_COMMENTS_EDITS.get(subject) ?? { edits: [] },
@@ -1007,7 +1007,7 @@ const BRANCH = {
   paths: { rows: listedAt("", everyPath()) },
 } as const;
 
-function stagedBranch(state: AppStateSnapshot): Partial<AppStateSnapshot> {
+function stagedBranch(state: StagedAppState): Partial<StagedAppState> {
   return {
     [LIVE_READ.REPOSITORY_FILE]: {
       ...state[LIVE_READ.REPOSITORY_FILE],
@@ -1177,8 +1177,6 @@ const STAGED_PARTS = {
     outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
     files: [{ path: PICTURE_COMMENTS_PATH.WIRE, state: FILE_VIEWED_STATE.VIEWED }],
   }),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]:
-    stagedPart<PullRequestChaptersAnswer>(PICTURE_COMMENTS_CHAPTERS),
 };
 
 const STAGED_SETUPS = new WeakMap<AppSandboxSetups, AppSandboxSetups>();
@@ -1194,7 +1192,7 @@ function stagedSetup(held: AppSandboxSetups): AppSandboxSetups {
   return laid;
 }
 
-export function agentAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function agentAppState(state: StagedAppState): StagedAppState {
   const stage = AGENT_STAGES.get(state.run.profile);
 
   if (stage === undefined) return state;
@@ -1250,9 +1248,6 @@ export function agentAppState(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED
     ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED], LIVED_IN_WORKSPACE_ID),
-    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: STAGED_PARTS[
-      LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS
-    ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS], LIVED_IN_WORKSPACE_ID),
   };
 }
 
@@ -1274,7 +1269,7 @@ export function agentSidePanel(
       ...panel,
       tasks: { [TASK_ID]: { opened: [], closed: [], changes: [pullRequest] } },
       tab: pullRequest,
-      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, stage.view),
+      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, { view: stage.view }),
     };
   }
 

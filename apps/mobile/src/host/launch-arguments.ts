@@ -23,11 +23,13 @@ const LAUNCH_ARGUMENT = {
   FLIP_MARKS: "flipMarks",
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
+  PROVIDER_ACCOUNTS: "providerAccounts",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   PULL_REQUEST_CHIPS: "pullRequestChips",
   MACHINE_CHIPS: "machineChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
+  ARRANGED_SIDEBAR: "arrangedSidebar",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   OFFLINE: "offline",
@@ -37,13 +39,16 @@ const LAUNCH_ARGUMENT = {
   PILL_FIELD: "pillField",
   SWIPE_CARD: "swipeCard",
   CATCH_UP: "catchUp",
-  QUEUED_ANSWERS: "queuedAnswers",
   STREAM_TURN: "streamTurn",
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
   SHARE_TO: "shareTo",
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
+  MEDIA_COMMENTS: "mediaComments",
+  FLAG: "flag",
+  MANAGER_PHOTO: "managerPhoto",
+  MANAGER_PHOTO_ORIGINAL: "managerPhotoOriginal",
 } as const;
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
@@ -87,6 +92,7 @@ export interface FixtureScenario {
   readonly setupOwed: boolean;
   readonly emptyTasks: boolean;
   readonly noChiefOfStaff: boolean;
+  readonly arrangedSidebar: boolean;
   readonly dueReminder: boolean;
   readonly pullRequestChips: boolean;
   readonly machineChips: boolean;
@@ -97,14 +103,17 @@ export interface FixtureScenario {
   readonly flipMarks: boolean;
   readonly inboxStored: boolean;
   readonly inboxLate: boolean;
-  readonly queuedAnswers: boolean;
   readonly unsentSends: boolean;
   readonly holdTasksRead: boolean;
   readonly resetCredits: boolean;
+  readonly providerAccounts: boolean;
   readonly descriptionDiagram: boolean;
   readonly refusesWrites: boolean;
+  readonly offline: boolean;
   readonly mediaOrigin: string | undefined;
   readonly streamTurn: number | undefined;
+  readonly managerPhoto: boolean;
+  readonly managerPhotoOriginal: boolean;
 }
 
 const STUB_AUTH_SERVER = "stub";
@@ -191,6 +200,10 @@ function launchSaysTrue(name: LaunchArgument): boolean {
   return named === true || named === "true" || named === 1;
 }
 
+export function launchFlagOn(flag: string): boolean {
+  return launchFixtureProfile() !== undefined && LAUNCH[LAUNCH_ARGUMENT.FLAG] === flag;
+}
+
 export function launchLiveActivity(): LaunchLiveActivity | undefined {
   const named: unknown = LAUNCH[LAUNCH_ARGUMENT.LIVE_ACTIVITY];
 
@@ -216,6 +229,14 @@ export function launchBusyRender(): number | undefined {
   const ms = Predicate.isNumber(named) ? named : Number(named);
 
   return launchFixtureProfile() !== undefined && Number.isInteger(ms) && ms > 0 ? ms : undefined;
+}
+
+export function launchMediaComments(): number | undefined {
+  if (launchFixtureProfile() === undefined) return undefined;
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.MEDIA_COMMENTS];
+  const count = Predicate.isString(named) && named !== "" ? Number(named) : named;
+
+  return Predicate.isNumber(count) && Number.isInteger(count) && count >= 0 ? count : undefined;
 }
 
 export function launchPillField(): boolean {
@@ -281,6 +302,7 @@ export function launchFixtureScenario(): FixtureScenario {
     setupOwed: launchSaysTrue(LAUNCH_ARGUMENT.SETUP_OWED),
     emptyTasks: launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS),
     noChiefOfStaff: launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF),
+    arrangedSidebar: launchSaysTrue(LAUNCH_ARGUMENT.ARRANGED_SIDEBAR),
     dueReminder: launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER),
     pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
     machineChips: launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_CHIPS),
@@ -291,14 +313,17 @@ export function launchFixtureScenario(): FixtureScenario {
     flipMarks: launchSaysTrue(LAUNCH_ARGUMENT.FLIP_MARKS),
     inboxStored: inboxLate || (onFixture && launchSaysTrue(LAUNCH_ARGUMENT.INBOX_STORED)),
     inboxLate,
-    queuedAnswers: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.QUEUED_ANSWERS),
     unsentSends: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS),
     holdTasksRead: launchHoldsTasksRead(),
     resetCredits: launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS),
+    providerAccounts: launchSaysTrue(LAUNCH_ARGUMENT.PROVIDER_ACCOUNTS),
     descriptionDiagram: launchSaysTrue(LAUNCH_ARGUMENT.DESCRIPTION_DIAGRAM),
     refusesWrites: launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES),
+    offline: launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE),
     mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),
     streamTurn: launchStreamTurn(),
+    managerPhoto: launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_PHOTO),
+    managerPhotoOriginal: launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_PHOTO_ORIGINAL),
   };
 }
 

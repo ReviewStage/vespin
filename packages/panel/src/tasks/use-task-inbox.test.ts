@@ -27,12 +27,11 @@ import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "@repo/host/pool-rows";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { DRAFT_PLACE, useDraft, useDraftsOwner } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
-import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
 import { handHostReads, signedInAs } from "../testing/app-state.js";
 import {
@@ -408,11 +407,7 @@ async function ownKeptInbox(
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   await act(async () => {
-    root.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Card)),
-      ),
-    );
+    root.render(withQueryClient(createElement(Card)));
   });
   await settle();
 
@@ -941,3 +936,85 @@ test("with messages drawn from the service, Retry on a failed reply saved withou
     { text: WORDS, revision: ITEM.revision },
   ]);
 });
+
+test.each([
+  { from: "the service", unsent: undefined },
+  { from: "the device", unsent: [] },
+])(
+  "with messages drawn from $from, a refused reply is noted and kept as not delivered, and lands once on Retry",
+  async ({ unsent }) => {
+    const sent: AgentInboxMessageParams[] = [];
+    const settled: boolean[] = [];
+
+    const inbox = await ownKeptInbox(
+      agentsControl({
+        agentIds: [AGENT],
+        messageInbox: (params) => {
+          sent.push(params);
+
+          if (sent.length === 1)
+            return Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+
+          return Promise.resolve({
+            item: {
+              ...ITEM,
+              updatedAt: 5_000,
+              thread: [
+                ...(ITEM.thread ?? []),
+                {
+                  id: "e1b2c3d4-0000-4000-8000-000000000048",
+                  author: INBOX_MESSAGE_AUTHOR.MEMBER,
+                  member: READER,
+                  text: WORDS,
+                  clientKey: params.clientKey,
+                  createdAt: 5_000,
+                },
+              ],
+            },
+          });
+        },
+      }),
+      [ITEM],
+      unsent,
+    );
+
+    const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+    act(() =>
+      inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }, (taken) =>
+        settled.push(taken),
+      ),
+    );
+    await settle();
+    const noted = inbox().notes.get(ITEM.id)?.failure;
+    const line = undeliveredRepliesOn(inbox(), drawn)[0] ?? assert.fail("the refused reply");
+
+    act(() => inbox().onRetryUndelivered(drawn, line));
+    await settle();
+    const landed = drawnWords(inbox());
+    act(() =>
+      inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: "Next" }, (taken) =>
+        settled.push(taken),
+      ),
+    );
+    await settle();
+
+    assert.deepEqual(
+      {
+        settled,
+        noted,
+        refused: line.text,
+        again: sent[1]?.clientKey === sent[0]?.clientKey,
+        left: undeliveredReplies.store.state,
+        landed,
+      },
+      {
+        settled: [false, true],
+        noted: AGENT_CALL_FAILURE.NOT_PERMITTED,
+        refused: WORDS,
+        again: true,
+        left: [],
+        landed: [ITEM.thread?.[0]?.text, WORDS],
+      },
+    );
+  },
+);

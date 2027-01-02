@@ -8,8 +8,10 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentFile,
   type DescriptionCommentMediaCount,
+  type DescriptionCommentReaction,
   type DescriptionCommentThread,
   descriptionCommentActorSchema,
+  descriptionCommentReactionSchema,
   mediaRegionSchema,
 } from "@repo/features/description-comment-wire";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
@@ -18,7 +20,8 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
+import { readState } from "../schemas/read-state.js";
 import { InstantColumnSchema } from "./columns.js";
 import { READER_MARKED_UNREAD, READER_READ_THROUGH, readerMarkOn } from "./comment-thread-reads.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -147,11 +150,29 @@ const EntryRowSchema = Schema.Struct({
   words: Schema.NullOr(Schema.String),
   askedActor: Schema.NullOr(descriptionCommentActorSchema),
   askedAgentId: Schema.NullOr(Schema.String),
+  reactions: Schema.Array(descriptionCommentReactionSchema),
   createdAt: InstantColumnSchema,
   editedAt: Schema.NullOr(InstantColumnSchema),
 });
 
 export type EntryRow = typeof EntryRowSchema.Type;
+
+export const COMMENT_REACTIONS = sql<readonly DescriptionCommentReaction[]>`(
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'kind', ${descriptionCommentReaction.kind},
+        'emoji', ${descriptionCommentReaction.emoji},
+        'by', jsonb_build_object('userId', reactor.id, 'name', reactor.name)
+      )
+      order by ${descriptionCommentReaction.createdAt}, ${descriptionCommentReaction.kind}, reactor.id
+    ),
+    '[]'::jsonb
+  )
+  from ${descriptionCommentReaction}
+  inner join ${user} as reactor on reactor.id = ${descriptionCommentReaction.userId}
+  where ${descriptionCommentReaction.commentId} = ${descriptionComment.id}
+)`;
 
 const ENTRY_COLUMNS = {
   id: descriptionComment.id,
@@ -164,6 +185,7 @@ const ENTRY_COLUMNS = {
   words: descriptionComment.words,
   askedActor: descriptionComment.askedActor,
   askedAgentId: descriptionComment.askedAgentId,
+  reactions: COMMENT_REACTIONS,
   createdAt: descriptionComment.createdAt,
   editedAt: descriptionComment.editedAt,
 };
@@ -184,7 +206,7 @@ export const findThreads = SqlSchema.findAll({
           : db
               .select({ ...THREAD_COLUMNS, ...READER_MARK_COLUMNS })
               .from(descriptionCommentThread)
-              .leftJoin(commentThreadRead, readerMarkOn(readerId));
+              .leftJoin(readState, readerMarkOn(readerId));
 
       return threads
         .where(
@@ -289,6 +311,7 @@ function entryOf(row: EntryRow, files: readonly FileRow[]): DescriptionCommentEn
     ...(row.words === null ? undefined : { words: row.words }),
     ...filesOf(row.id, files),
     ...(asked === undefined ? undefined : { asked }),
+    ...(row.reactions.length === 0 ? undefined : { reactions: row.reactions }),
     at: row.createdAt.getTime(),
     ...(row.editedAt === null ? undefined : { editedAt: row.editedAt.getTime() }),
   };

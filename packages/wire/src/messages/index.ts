@@ -10,6 +10,8 @@ export {
   WIRE_BOOT_PHASES,
 } from "./agent-boot.js";
 
+export type { CreatingCall } from "./creating-call-wire.js";
+
 export {
   type ManagerChatReadingAnswer,
   type ManagerChatReadingMessage,
@@ -125,4 +127,4 @@ export {
   turnRecordFields,
 } from "./transcript-wire.js";
 
-export { TurnFilesSummarySchema, type TurnFilesSummaryView } from "./turn-files-wire.js";
+export type { TurnFilesSummaryView } from "./turn-files-wire.js";

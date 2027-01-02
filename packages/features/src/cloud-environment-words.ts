@@ -1,11 +1,11 @@
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
-import { Schema } from "effect";
-import { PRODUCT_NAME } from "./product-name.js";
-import { type Noun, noMatchWords, noneYetWords } from "./words.js";
 import {
   type WorkspaceVariable,
   workspaceVariableNameSchema,
-} from "./workspace-environment-wire.js";
+} from "@repo/wire/workspace-environment";
+import { Schema } from "effect";
+import { PRODUCT_NAME } from "./product-name.js";
+import { type Noun, noMatchWords, noneYetWords } from "./words.js";
 import type { CloudSetupScriptRun } from "./workspace-sandbox-setup-wire.js";
 
 export const CLOUD_ENVIRONMENT_HEAD = {
@@ -74,7 +74,7 @@ export function variableKind(variable: WorkspaceVariable): VariableKind {
 }
 
 export const CLOUD_SCRIPT_WORDS = {
-  INSTALL_CAPTION: "Install tools in every new cloud sandbox, runs with sudo.",
+  INSTALL_CAPTION: "Runs with sudo in every new cloud sandbox.",
   INSTALL_NONE: "No install script yet",
   SETUP_NONE: "No setup scripts yet",
   REPOSITORY_SETUP_NONE: "No setup script yet",

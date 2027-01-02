@@ -74,11 +74,13 @@ export interface HarnessSpec {
   readonly instructionsGo: string;
   readonly upfrontTools: { readonly ours: UpfrontTools; readonly gateway: boolean };
   readonly compactsAt: CompactsAt;
+  readonly takesCompactWindow: boolean;
   readonly flattensTurn: boolean;
   readonly checksPickup: boolean;
   readonly missingOnMac: LocalAgentRefusal;
   readonly planNeedsOrganization: boolean;
   readonly modelNotInPlan: string | undefined;
+  readonly keyRule: string | undefined;
 }
 
 const EVERY_MODE = [
@@ -118,11 +120,13 @@ export const HARNESS_SPEC = {
     instructionsGo: "Appended to Claude Code's own system prompt, which isn't shown.",
     upfrontTools: { ours: UPFRONT_TOOLS.LOADED_FIRST, gateway: true },
     compactsAt: COMPACTS_AT.RESERVE,
+    takesCompactWindow: true,
     flattensTurn: false,
     checksPickup: false,
     missingOnMac: LOCAL_AGENT_REFUSAL.NO_HARNESS,
     planNeedsOrganization: true,
     modelNotInPlan: undefined,
+    keyRule: undefined,
   },
   [RUNNER_HARNESS.CODEX]: {
     name: "Codex",
@@ -152,11 +156,13 @@ export const HARNESS_SPEC = {
     instructionsGo: "Given to Codex as its developer instructions.",
     upfrontTools: { ours: UPFRONT_TOOLS.NONE, gateway: false },
     compactsAt: COMPACTS_AT.SHARE,
+    takesCompactWindow: false,
     flattensTurn: false,
     checksPickup: false,
     missingOnMac: LOCAL_AGENT_REFUSAL.CODEX,
     planNeedsOrganization: false,
     modelNotInPlan: undefined,
+    keyRule: undefined,
   },
   [RUNNER_HARNESS.CURSOR]: {
     name: "Grok Build",
@@ -180,11 +186,13 @@ export const HARNESS_SPEC = {
     instructionsGo: BEFORE_FIRST_MESSAGE,
     upfrontTools: { ours: UPFRONT_TOOLS.EVERY, gateway: true },
     compactsAt: COMPACTS_AT.SHARE,
+    takesCompactWindow: false,
     flattensTurn: true,
     checksPickup: false,
     missingOnMac: LOCAL_AGENT_REFUSAL.CURSOR,
     planNeedsOrganization: false,
     modelNotInPlan: undefined,
+    keyRule: "Grok Build takes only a personal User API key on a paid plan",
   },
   [RUNNER_HARNESS.GEMINI]: {
     name: "Gemini",
@@ -208,12 +216,14 @@ export const HARNESS_SPEC = {
     instructionsGo: BEFORE_FIRST_MESSAGE,
     upfrontTools: { ours: UPFRONT_TOOLS.AGY_EAGER, gateway: false },
     compactsAt: COMPACTS_AT.SHARE,
+    takesCompactWindow: false,
     flattensTurn: true,
     checksPickup: true,
     missingOnMac: LOCAL_AGENT_REFUSAL.NO_HARNESS,
     planNeedsOrganization: false,
     modelNotInPlan:
       "the Google plan or key this agent runs on doesn't include its model; choose another model",
+    keyRule: undefined,
   },
 } as const satisfies Record<Harness, HarnessSpec>;
 

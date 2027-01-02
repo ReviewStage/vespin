@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   type DescriptionRevisionsAnswer,
   HISTORY_READ,
@@ -6,15 +5,11 @@ import {
 } from "@repo/features/task-wire";
 import type { TasksRevisionAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectTaskHistory } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import { taskHistoryQuery, useAppState, useHeld, useHostActs, useLiveRead } from "@repo/host/react";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 type HistoryRead = (typeof HISTORY_READ)[keyof typeof HISTORY_READ];
 
@@ -32,7 +27,7 @@ export interface NewestVersion {
 }
 
 export function useNewestVersion(taskId: string): NewestVersion {
-  const read = useHeld(useMemo(() => selectTaskHistory(taskId), [taskId]));
+  const read = useHeld(taskHistoryQuery(taskId, { rests: true }));
 
   return { seq: heldValue(read)?.revisions[0]?.seq, kept: read.standing === HELD_STANDING.KEPT };
 }
@@ -40,14 +35,9 @@ export function useNewestVersion(taskId: string): NewestVersion {
 export function useTaskHistory(taskId: string): TaskHistory {
   const acts = useHostActs();
   const [older, setOlder] = useState<HistoryRead | undefined>(undefined);
-  useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HISTORY_FOLLOW]({ taskId: id }));
+  const { held: read, retry } = useLiveRead(taskHistoryQuery(taskId));
 
-  const read = useHeld(useMemo(() => selectTaskHistory(taskId), [taskId]));
-
-  const { data: readerId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const readerId = useAppState(selectAccountId);
 
   const page = heldValue(read);
 
@@ -88,10 +78,7 @@ export function useTaskHistory(taskId: string): TaskHistory {
 
   return {
     read,
-    retry: () =>
-      void acts[ACT_KIND.TASKS_HISTORY_RETRY]({ taskId }).catch(
-        logRefused("Reading the version history again"),
-      ),
+    retry,
     older,
     onAtEnd,
     readerId,

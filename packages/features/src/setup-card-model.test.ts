@@ -18,7 +18,7 @@ import {
   setupAskCard,
   setupManagerFace,
   setupManagerId,
-  setupManagerPrivate,
+  setupManagerLock,
   setupResultCard,
 } from "./setup-card-model.js";
 import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "./setup-proposal-wire.js";
@@ -236,18 +236,18 @@ describe("a card that names someone or something", () => {
       undefined,
     );
 
-    const pinned = setupResultCard({
+    const added = setupResultCard({
       kind: SETUP_RESULT.DONE,
-      key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
+      key: WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY,
       title: "acme/storefront",
       subject: "acme/storefront",
-      change: { from: "not pinned", to: "pinned" },
+      change: { from: "not on the token", to: "added to the token" },
     });
 
-    expect([removing.title, removing.named, pinned.title, pinned.named]).toEqual([
+    expect([removing.title, removing.named, added.title, added.named]).toEqual([
       "Remove Grace Hopper",
       { kind: SETUP_NAMED.PERSON, id: "user-grace", name: "Grace Hopper" },
-      "acme/storefront pinned",
+      "acme/storefront added to the token",
       { kind: SETUP_NAMED.REPOSITORY, id: "acme/storefront", name: "acme/storefront" },
     ]);
   });
@@ -307,7 +307,7 @@ describe("a proposal card", () => {
     });
   });
 
-  it("says a Manager is private only where its proposal is, one for the member alone included", () => {
+  it("locks a proposed Manager only where not everyone can open it, and says when only the member can", () => {
     const privateTo = (members: readonly string[]) => ({
       ...proposed(false),
       proposal: { ...proposal, request: { ...proposal.request, privateTo: members } },
@@ -315,9 +315,9 @@ describe("a proposal card", () => {
 
     expect(
       [proposed(false), privateTo([]), privateTo(["user-grace"])].map((ask) =>
-        setupManagerPrivate(setupAskCard(ask, undefined)),
+        setupManagerLock(setupAskCard(ask, undefined)),
       ),
-    ).toEqual([false, true, true]);
+    ).toEqual([undefined, "Only you", "Limited access"]);
   });
 
   it("wears the created Manager's face, else the proposed one, else none", () => {

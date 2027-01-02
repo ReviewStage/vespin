@@ -138,7 +138,7 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
   return { askItems: items, askMessages: messages, askFiles: files };
 }
 
-export const CHAT_READS = [
+const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
   managerChatPinSync,
@@ -157,6 +157,7 @@ export function managerChatTopics(
       onSome: ({ workspaceId }): readonly SyncTopic[] => [[TOPIC.WORKSPACE_PEOPLE, workspaceId]],
     }),
     [TOPIC.ACCOUNT, userId],
+    [TOPIC.ACCOUNT_THREAD_READ, userId],
   ];
 }
 

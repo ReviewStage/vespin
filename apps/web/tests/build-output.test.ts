@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { REDIS_ENVIRONMENT } from "@repo/database/core/redis";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { build, type Metafile } from "esbuild";
 import { afterAll, test } from "vitest";
@@ -15,7 +16,12 @@ import {
   functionDirectory,
   functionEntryPath,
 } from "../server/build-output";
-import { bundledFunction, functionBundlePlan, nativeBinaryFiles } from "../server/function-bundles";
+import {
+  bundledFunction,
+  functionBundlePlan,
+  nativeBinaryFiles,
+  sharpPackageFiles,
+} from "../server/function-bundles";
 import {
   bundlePath,
   FUNCTION_BUNDLE_DIRECTORY,
@@ -79,6 +85,7 @@ async function emitTree(): Promise<EmittedTree> {
   const outdir = mkdtempSync(join(tmpdir(), "function-bundles-"));
   const { metafile } = await build({ ...task.options, outdir, write: true });
   const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
+  const sharpFiles = await sharpPackageFiles(metafile, WEB);
   const outputDirectory = mkdtempSync(join(tmpdir(), "build-output-"));
 
   const functions: EmittedFunction[] = [
@@ -90,7 +97,7 @@ async function emitTree(): Promise<EmittedTree> {
         ...(await bundledFunction(
           { metafile, web: WEB, outdir },
           join(outdir, relative(FUNCTION_BUNDLE_DIRECTORY, bundlePath(definition))),
-          (output) => nativeBinaries.get(output) ?? [],
+          (output) => [...(nativeBinaries.get(output) ?? []), ...sharpFiles(output)],
         )),
       })),
     )),
@@ -196,6 +203,16 @@ test("each .func loads with nothing above it available", { timeout: 180_000 }, a
   await Promise.all(Array.from({ length: LOAD_CONCURRENCY }, worker));
 });
 
+test("only the photo .func carries sharp", { timeout: 180_000 }, async () => {
+  const { functions } = await emitFromTask();
+
+  const carrying = functions
+    .filter((fn) => fn.files?.some((file) => file.name.includes("node_modules/sharp/")))
+    .map((fn) => fn.path);
+
+  assert.deepEqual(carrying, ["api/manager-photo.js"]);
+});
+
 test("the default .func, loaded alone, lands the fallback's requests on the hosted oRPC router", {
   timeout: 180_000,
 }, async () => {
@@ -219,7 +236,12 @@ test("the default .func, loaded alone, lands the fallback's requests on the host
       {
         cwd: functionDirectory(outputDirectory, path),
         encoding: "utf8",
-        env: { ...LOAD_ENVIRONMENT, DATABASE_URL: PLACEHOLDER_DATABASE_URL },
+        env: {
+          ...LOAD_ENVIRONMENT,
+          DATABASE_URL: PLACEHOLDER_DATABASE_URL,
+          [REDIS_ENVIRONMENT.URL]: "http://127.0.0.1:6379",
+          [REDIS_ENVIRONMENT.TOKEN]: "redis-placeholder",
+        },
       },
     );
 

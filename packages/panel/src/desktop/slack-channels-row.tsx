@@ -9,6 +9,7 @@ import {
   ErrorState,
   type FootRow,
   POPOVER_WIDTH,
+  SETTINGS_ROW_REACH,
   SettingsRow,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -138,6 +139,7 @@ export function SlackChannelsRow({
       label={SLACK_WORDS.CHANNELS}
       description={SLACK_WORDS.CHANNELS_PICKED_DETAIL}
       error={inputProblem(problem)}
+      reach={SETTINGS_ROW_REACH.VALUE}
     >
       {(control) => (
         <Picker

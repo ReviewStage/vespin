@@ -1,13 +1,5 @@
 import { serveTaskCode } from "@repo/host/task-code-worker";
 import { Effect } from "effect";
+import { scriptPort } from "./script-port";
 
-const { parentPort } = process;
-
-Effect.runFork(
-  serveTaskCode({
-    onMessage: (listener) => {
-      parentPort.on("message", (event) => listener(event.data));
-    },
-    postMessage: (message) => parentPort.postMessage(message),
-  }),
-);
+Effect.runFork(serveTaskCode(scriptPort()));

@@ -1,5 +1,5 @@
+import { SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { Schema } from "effect";
-import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
 import { SKILL_SETUP_KEY } from "./installed-skill-wire.js";
 import { parseSkillPaste } from "./skill-paste.js";
 

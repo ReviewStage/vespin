@@ -30,7 +30,7 @@ import {
   type ManagerFace,
 } from "@repo/features/manager-face";
 import type { ListedTasksView } from "@repo/features/tasks-view";
-import { type AppAutomationReads, type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
+import { type AppAutomationReads, RUN_PROFILE, type StagedAppState } from "@repo/host/app-state";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -88,7 +88,7 @@ function manager(
     runStartedAt: NOW - agoDays * DAY,
     startedBy: refOf("DEAN"),
     runtime: AGENT_RUNTIME.CLAUDE_CODE,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     settledAt: NOW - agoDays * DAY,
   };
 }
@@ -159,7 +159,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
     {
       kind: AUTOMATION_FIRING.GITHUB,
       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       number: 118,
       title: "Accept an invite from its link",
     },
@@ -177,7 +177,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
     {
       kind: AUTOMATION_FIRING.GITHUB,
       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-      repository: "ReviewStage/ledger",
+      repository: "stageinc/ledger",
       number: 64,
       title: "Export invoices as CSV",
     },
@@ -296,7 +296,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: DEPLOY_RUNS[0] ?? null,
       createdAt: NOW - 9 * DAY,
       scope: AUTOMATION_SCOPE.PERSONAL,
-      repositories: ["ReviewStage/vespin"],
+      repositories: ["stageinc/vespin"],
       webhookUrl: `https://vespin.dev/api/automations/webhook?id=${AUTOMATION_ID.DEPLOY}`,
       mine: true,
       creatorId: ACCOUNT_ID,
@@ -320,7 +320,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.REVIEW },
       createdAt: NOW - 16 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ReviewStage/vespin", "ReviewStage/ledger"],
+      repositories: ["stageinc/vespin", "stageinc/ledger"],
       mine: true,
       creatorId: ACCOUNT_ID,
     },
@@ -343,7 +343,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       createdAt: NOW - 30 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ReviewStage/vespin"],
+      repositories: ["stageinc/vespin"],
       mine: false,
       creatorId: refOf("CHARLES").userId,
     },
@@ -362,7 +362,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: SMOKE_RUNS[0] ?? null,
       createdAt: NOW - 6 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ReviewStage/vespin"],
+      repositories: ["stageinc/vespin"],
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       mine: true,
       creatorId: ACCOUNT_ID,
@@ -382,7 +382,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: CUTOVER_RUNS[0] ?? null,
       createdAt: NOW - 11 * DAY,
       scope: AUTOMATION_SCOPE.PERSONAL,
-      repositories: ["ReviewStage/vespin"],
+      repositories: ["stageinc/vespin"],
       mine: true,
       creatorId: ACCOUNT_ID,
     },
@@ -631,9 +631,9 @@ function laidOver<Read extends keyof AppAutomationReads>(
 }
 
 export function automationsAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   workspaceIds: readonly string[],
-): AppStateSnapshot {
+): StagedAppState {
   if (!AUTOMATIONS_PLACES.has(state.run.profile)) return state;
   let staged = STAGED_READS.get(workspaceIds);
 

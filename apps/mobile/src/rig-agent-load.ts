@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { AgentPart } from "./dev/agent-load.js";
 import { launchStreamTurn } from "./host/launch-arguments.js";
@@ -21,7 +20,5 @@ export function rigAgentDrawn(part: AgentPart): void {
 }
 
 export function useRigAgentLoad(): void {
-  const client = useQueryClient();
-
-  useEffect(() => agentLoad?.measureAgentLoad(client), [client]);
+  useEffect(() => agentLoad?.measureAgentLoad(), []);
 }

@@ -414,6 +414,8 @@ export function composeMirrors(
 
         if (last?.step === dropped.step && last.failure === dropped.failure) return;
         mirror.counted = dropped;
+
+        if (dropped.failure === MIRROR_FAILURE.NOT_RUNNING) return;
         const now = yield* Clock.currentTimeMillis;
         recordProductEvent(PRODUCT_EVENT.MIRROR_FAIL, {
           mirror_step: dropped.step,

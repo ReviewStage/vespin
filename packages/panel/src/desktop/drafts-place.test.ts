@@ -21,7 +21,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import {
   WORKSPACE_ROLE,
@@ -31,6 +30,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { loadMarkdown } from "@repo/ui/markdown-load";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -43,12 +43,12 @@ import {
   useDraftsOwner,
   useDraftWriter,
 } from "../composer-drafts.js";
+import { PanelHostData } from "../host-data.js";
 import { SHELL_ROOM } from "../shell-room.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { OpenLinkProvider } from "../tasks/use-open-link.js";
 import { type AnyAct, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { tasksControl } from "../testing/tasks-control.js";
 import { windowRouter } from "../testing/window-router.js";
@@ -375,8 +375,9 @@ async function mountDrafts(
     root.render(
       router.provide(
         withQueryClient(
-          createElement(TaskListCollectionsProvider, {
-            collections: following.collections,
+          createElement(PanelHostData, {
+            client: testQueryClientNow(),
+            taskList: following.collections,
             children: createElement(
               OpenLinkProvider,
               { value: (link) => openedLinks.push(link) },

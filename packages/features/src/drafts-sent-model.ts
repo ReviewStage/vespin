@@ -1,3 +1,4 @@
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import type { AgentSummary } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftPlace } from "./composer-draft-wire.js";
 import { type DraftPicks, draftHoldsPicks } from "./inbox-draft.js";
@@ -10,8 +11,7 @@ import {
 } from "./inbox-wire.js";
 import { agentPlace, inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
-import { SENT_PLACE, type SentRow } from "./sent-wire.js";
-import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
+import { UNSENT_SEND_KIND, type UnsentSend } from "./unsent-sends.js";
 import { countWords, IRREVERSIBLE_WORDS } from "./words.js";
 import { isManager } from "./workspace-managers-model.js";
 
@@ -40,7 +40,7 @@ export const DRAFTS_SENT_WORDS = {
   NO_DRAFTS: "No drafts",
   NO_DRAFTS_LINE: "A message you start and leave unsent waits here.",
   NO_UNSENT: "Nothing unsent",
-  NO_UNSENT_LINE: "Messages waiting for a connection or that could not be sent show here.",
+  NO_UNSENT_LINE: "Messages that could not be sent show here.",
   NO_SENT: "Nothing sent yet",
   NO_SENT_LINE: "Your messages to agents and Managers in this workspace show here.",
   SENT_UNREAD: "Couldn't load your sent messages.",
@@ -199,21 +199,16 @@ export function unsentPreviewText(send: UnsentSend): string {
   return "";
 }
 
-export function unsentStatusLine(send: UnsentSend): string | undefined {
-  if (send.state === UNSENT_SEND_STATE.QUEUED) return undefined;
-
+export function unsentStatusLine(send: UnsentSend): string {
   if (send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.filesLost) {
     return UNDELIVERED_FILES_LOST;
   }
 
-  return UNDELIVERED_WORDS.NOT_DELIVERED;
+  return send.why || UNDELIVERED_WORDS.NOT_DELIVERED;
 }
 
 export function unsentCanRetry(send: UnsentSend): boolean {
-  return (
-    send.state === UNSENT_SEND_STATE.FAILED &&
-    !(send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.filesLost)
-  );
+  return !(send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.filesLost);
 }
 
 export function unsentAgentId(
@@ -223,15 +218,38 @@ export function unsentAgentId(
   return send.kind === UNSENT_SEND_KIND.CHAT_SEND ? send.agentId : itemAgentId;
 }
 
+export interface UnsentWorkspaceRows {
+  readonly agentIdOf: (send: UnsentSend) => string | undefined;
+  readonly agentWorkspaces: ReadonlyMap<string, string | undefined>;
+  readonly taskWorkspaces: ReadonlyMap<string, string>;
+}
+
+function unsentWorkspaceId(
+  send: UnsentSend,
+  { agentIdOf, agentWorkspaces, taskWorkspaces }: UnsentWorkspaceRows,
+): string | undefined {
+  if (send.workspaceId !== undefined) return send.workspaceId;
+
+  const taskWorkspace =
+    send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.taskId !== null
+      ? taskWorkspaces.get(send.taskId)
+      : undefined;
+
+  if (taskWorkspace !== undefined) return taskWorkspace;
+  const agentId = agentIdOf(send);
+
+  return agentId === undefined ? undefined : agentWorkspaces.get(agentId);
+}
+
 export function workspaceUnsentSends(
   sends: readonly UnsentSend[],
   workspaceId: string | undefined,
-  workspaceOf: (send: UnsentSend) => string | undefined,
+  rows: UnsentWorkspaceRows,
 ): readonly UnsentSend[] {
   if (workspaceId === undefined || sends.length === 0) return sends;
 
   return sends.filter((send) => {
-    const known = workspaceOf(send);
+    const known = unsentWorkspaceId(send, rows);
 
     return known === undefined || known === workspaceId;
   });
@@ -286,9 +304,11 @@ type AskStanding = Pick<InboxItem, "revision" | "status">;
 
 function draftWithoutLapsedPicks(
   draft: ListedComposerDraft,
-  item: AskStanding | undefined,
+  askOf: (place: ListedComposerDraft["place"]) => AskStanding | undefined,
 ): ListedComposerDraft {
   if (!draftHoldsPicks(draft)) return draft;
+
+  const item = askOf(draft.place);
 
   const standing =
     item !== undefined && item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
@@ -314,11 +334,10 @@ export function workspaceDrafts(input: {
 }): readonly ListedComposerDraft[] {
   const kept = input.drafts
     .map((draft) =>
-      draftWithoutLapsedPicks(
-        draft,
-        draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-          ? input.inboxItemOf(draft.place)
-          : input.threadAskOf(draft.place),
+      draftWithoutLapsedPicks(draft, (place) =>
+        place.kind === COMPOSER_DRAFT_PLACE.INBOX
+          ? input.inboxItemOf(place)
+          : input.threadAskOf(place),
       ),
     )
     .filter((draft) => draftHasContent(draft) && input.agentIds.has(draft.place.agentId));

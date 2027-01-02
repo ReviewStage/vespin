@@ -21,8 +21,11 @@ import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { memberDb } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
+import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
 import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
@@ -45,6 +48,7 @@ import {
   threadOf,
   threadsOf,
 } from "./comment-thread-rows.js";
+import { deleteReadStateForTargets } from "./read-state.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export const DESCRIPTION_COMMENT_OUTCOME = {
@@ -195,8 +199,22 @@ export type StoredDescriptionCommentStart = WithStoredFiles<
   AgentAttachment["mediaType"]
 >;
 
+type DescriptionCommentReactRequest = Extract<
+  DescriptionCommentActionRequest,
+  { readonly action: typeof DESCRIPTION_COMMENT_ACTION.REACT }
+>;
+
+type DescriptionCommentReactWrite = DescriptionCommentReactRequest & {
+  readonly emoji: string;
+};
+
+export type DescriptionCommentActionWrite =
+  | Exclude<DescriptionCommentActionRequest, DescriptionCommentReactRequest>
+  | DescriptionCommentReactWrite
+  | DescriptionCommentAskRequest;
+
 export type StoredDescriptionCommentAction = WithStoredFiles<
-  DescriptionCommentActionRequest | DescriptionCommentAskRequest,
+  DescriptionCommentActionWrite,
   AgentAttachment["mediaType"]
 >;
 
@@ -258,7 +276,7 @@ function writeEntry(
     if (files.length > 0) yield* Database.use((db) => db.insert(attachment).values(files));
 
     if (writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER) {
-      yield* commentThreadWritten(writer.userId, threadId, now);
+      yield* commentThreadWritten(yield* memberDb(writer.userId), threadId, now);
     }
 
     return txid;
@@ -580,11 +598,14 @@ function askedOf(
 function deletedThread(threadId: string): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.map(
     deletingAttachments(
-      Database.use((db) =>
-        db
-          .delete(descriptionCommentThread)
-          .where(eq(descriptionCommentThread.id, threadId))
-          .returning({ txid: CURRENT_TXID }),
+      Effect.tap(
+        Database.use((db) =>
+          db
+            .delete(descriptionCommentThread)
+            .where(eq(descriptionCommentThread.id, threadId))
+            .returning({ txid: CURRENT_TXID }),
+        ),
+        () => deleteReadStateForTargets(READ_STATE_TARGET.COMMENT_THREAD, [threadId]),
       ),
     ),
     ([row]) => ({
@@ -649,6 +670,35 @@ function commentVersionKept(entry: EntryRow, words: string, now: Date): TaskStor
   );
 }
 
+function reacted(
+  threadId: string,
+  userId: string,
+  { entry: commentId, kind, emoji, reacted: gives }: DescriptionCommentReactWrite,
+  now: Date,
+): TaskStoreEffect<string | undefined> {
+  return Effect.map(
+    Database.use((db) =>
+      gives
+        ? db
+            .insert(descriptionCommentReaction)
+            .values({ commentId, threadId, userId, kind, emoji, createdAt: now })
+            .onConflictDoNothing()
+            .returning({ txid: CURRENT_TXID })
+        : db
+            .delete(descriptionCommentReaction)
+            .where(
+              and(
+                eq(descriptionCommentReaction.commentId, commentId),
+                eq(descriptionCommentReaction.userId, userId),
+                eq(descriptionCommentReaction.kind, kind),
+              ),
+            )
+            .returning({ txid: CURRENT_TXID }),
+    ),
+    ([row]) => row?.txid,
+  );
+}
+
 export function actedOn(
   place: EntryPlace,
   writer: DescriptionCommentWriterRef,
@@ -683,6 +733,18 @@ export function actedOn(
 
       case DESCRIPTION_COMMENT_ACTION.ASK:
         return yield* askedOf(place, thread, writer, request, now);
+      case DESCRIPTION_COMMENT_ACTION.REACT: {
+        const entry = entries.find((each) => each.id === request.entry);
+
+        if (entry === undefined || entry.kind !== DESCRIPTION_COMMENT_ENTRY.COMMENT) {
+          return refused(DESCRIPTION_COMMENT_REFUSAL.NO_ENTRY);
+        }
+
+        const txid = yield* reacted(threadId, writer.userId, request, now);
+
+        return yield* answered(writer, home, threadId, txid);
+      }
+
       case DESCRIPTION_COMMENT_ACTION.EDIT:
       case DESCRIPTION_COMMENT_ACTION.DELETE: {
         const entry = entries.find((each) => each.id === request.entry);

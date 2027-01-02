@@ -18,12 +18,13 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { declareReader } from "@repo/wire/effect";
-import { Data, Effect, Exit, Option, Result, Schema, Semaphore, type Types } from "effect";
+import { Data, Effect, Exit, Option, Result, Schema, Semaphore, Struct, type Types } from "effect";
 import { Base64 } from "effect/encoding";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import { readSettingsFileText, writeSettingsFileAtomic } from "./effect/settings-store-io.js";
+import { WholeFileWrites } from "./effect/whole-file-writes.js";
 
 export type { StoredAccount } from "@repo/credentials";
 
@@ -61,11 +62,9 @@ const SETTINGS_FIELD = {
 const STORED_API_KEYS_FIELD = "apiKeys";
 
 export interface SecretCipher {
-  isAvailable(): boolean;
-  encrypt(plainText: string): Uint8Array;
-  decrypt(cipherText: Uint8Array): string;
-  sealText?(plainText: string): string;
-  openText?(sealedText: string): string;
+  readonly isAvailable: Effect.Effect<boolean>;
+  readonly encrypt: (plainText: string) => Effect.Effect<Uint8Array, EncryptedStorageUnavailable>;
+  readonly decrypt: (cipherText: Uint8Array) => Effect.Effect<string, EncryptedStorageUnavailable>;
 }
 
 export interface TokenVault {
@@ -85,7 +84,8 @@ export interface SettingsStoreOptions {
   sessionAccountEmail?: () => Effect.Effect<string | undefined>;
   fileSystem: FileSystem.FileSystem;
   path: Path.Path;
-  writer?: string;
+  wholeFileWrites?: boolean;
+  sharedWithTabs?: boolean;
 }
 
 const SETTINGS_FIELD_NODE = {
@@ -108,6 +108,17 @@ interface PersistedAccount {
   name?: string;
   pictureUrl?: string;
   provider: AccountProvider;
+}
+
+function accountTokens(account: StoredAccount): AccountTokens {
+  const { accessToken, accessTokenExpiresAt, refreshToken, sessionToken } = account;
+
+  return {
+    accessToken,
+    ...(accessTokenExpiresAt === undefined ? undefined : { accessTokenExpiresAt }),
+    refreshToken,
+    ...(sessionToken ? { sessionToken } : undefined),
+  };
 }
 
 function storedAccount(value: UnparsedWireValue): PersistedAccount | undefined {
@@ -168,10 +179,7 @@ function storedSettingCodecs<
 const storedSettingFields = storedSettingCodecs(APP_SETTING_SCHEMA);
 
 function storedSettingsFromPersisted(persisted: PersistedSettings): StoredAppSettings {
-  const entries = Object.fromEntries(APP_SETTING_FIELDS.map((field) => [field, persisted[field]]));
-
-  // SAFETY: APP_SETTING_FIELDS copies every StoredAppSettings member and no persistence metadata.
-  return entries as StoredAppSettings;
+  return Struct.pick(persisted, APP_SETTING_FIELDS);
 }
 
 function sameAccountPreferenceValue(current: UnparsedWireValue, next: UnparsedWireValue): boolean {
@@ -262,12 +270,7 @@ function baselineOver(
 
   for (const field of uncovered) delete synced[field];
 
-  // SAFETY: each entry is this device's own value of an account preference, read by its guard.
-  const own = Object.fromEntries(
-    uncovered.flatMap((field) => (local[field] === undefined ? [] : [[field, local[field]]])),
-  ) as AccountPreferences;
-
-  return { ...synced, ...own };
+  return { ...synced, ...Struct.pick(local, uncovered) };
 }
 
 interface PersistedWorkspacePreferences {
@@ -277,26 +280,17 @@ interface PersistedWorkspacePreferences {
 }
 
 function workspacePreferencesOf(preferences: AccountPreferences): AccountPreferences {
-  // SAFETY: each entry is one of the record's own workspace-scoped values, kept as read.
-  return Object.fromEntries(
-    WORKSPACE_PREFERENCE_FIELDS.flatMap((field) =>
-      preferences[field] === undefined ? [] : [[field, preferences[field]]],
-    ),
-  ) as AccountPreferences;
+  return Struct.pick(preferences, WORKSPACE_PREFERENCE_FIELDS);
 }
 
 function withWorkspacePreferences(
   preferences: AccountPreferences,
   scoped: AccountPreferences,
 ): AccountPreferences {
-  const accountWide = Object.fromEntries(
-    Object.entries(preferences).filter(
-      ([field]) => !WORKSPACE_PREFERENCE_FIELDS.some((scopedField) => scopedField === field),
-    ),
-  );
-
-  // SAFETY: the account-wide entries are kept as read and the scoped ones come from a parsed record.
-  return { ...accountWide, ...workspacePreferencesOf(scoped) } as AccountPreferences;
+  return {
+    ...Struct.omit(preferences, WORKSPACE_PREFERENCE_FIELDS),
+    ...workspacePreferencesOf(scoped),
+  };
 }
 
 function storedWorkspacePreferences(
@@ -456,6 +450,7 @@ const encodePersistedSettings = Schema.encodeSync(PersistedSettingsSchema);
 
 const AccountTokensSchema = Schema.Struct({
   accessToken: Schema.String,
+  accessTokenExpiresAt: Schema.optional(Schema.Number),
   refreshToken: Schema.String,
   sessionToken: Schema.optionalKey(Schema.String),
 });
@@ -599,8 +594,10 @@ export class SettingsStore {
   readonly #sessionAccountEmail: (() => Effect.Effect<string | undefined>) | undefined;
   readonly #fileSystem: FileSystem.FileSystem;
   readonly #path: Path.Path;
-  readonly #writer: string | undefined;
+  readonly #wholeFileWrites: boolean;
+  readonly #sharedWithTabs: boolean;
   #held: PersistedSettings | undefined;
+  #opened: { readonly cipherText: string; readonly tokens: AccountTokens } | undefined;
   readonly #reads = Semaphore.makeUnsafe(1);
   #carried: WireRecord = {};
   readonly #writes = Semaphore.makeUnsafe(1);
@@ -926,7 +923,8 @@ export class SettingsStore {
     this.#sessionAccountEmail = options.sessionAccountEmail;
     this.#fileSystem = options.fileSystem;
     this.#path = options.path;
-    this.#writer = options.writer;
+    this.#wholeFileWrites = options.wholeFileWrites ?? false;
+    this.#sharedWithTabs = options.sharedWithTabs ?? false;
   }
 
   snapshot(): Effect.Effect<AppSettings, PlatformError> {
@@ -967,6 +965,10 @@ export class SettingsStore {
 
       const tokens = yield* this.#tokensOf(account);
 
+      const keptSinceOpening = (yield* this.#load()).account;
+
+      if (keptSinceOpening?.tokenCipher !== account.tokenCipher) return yield* this.readAccount();
+
       if (tokens === undefined) return undefined;
 
       return {
@@ -990,7 +992,7 @@ export class SettingsStore {
         return text === undefined ? undefined : vaultTokensFor(text, account.email);
       }
 
-      const tokens = this.#decryptTokens(account.tokenCipher);
+      const tokens = yield* this.#decryptTokens(account.tokenCipher);
 
       if (tokens !== undefined && vault !== undefined)
         yield* this.#moveIntoVault(vault, account, tokens);
@@ -1057,16 +1059,11 @@ export class SettingsStore {
     write?: AccountWrite,
   ): Effect.Effect<AccountSnapshot, PlatformError | EncryptedStorageUnavailable> {
     return Effect.gen({ self: this }, function* () {
-      const cipher = this.#cipher;
       const vault = this.#vault;
 
-      const held: AccountTokens = {
-        accessToken: account.accessToken,
-        refreshToken: account.refreshToken,
-        ...(account.sessionToken ? { sessionToken: account.sessionToken } : undefined),
-      };
+      const held = accountTokens(account);
 
-      if (vault === undefined && (!cipher || !this.#secretStorageUsable())) {
+      if (vault === undefined && !(yield* this.#secretStorageUsable())) {
         return yield* new EncryptedStorageUnavailable();
       }
 
@@ -1104,13 +1101,7 @@ export class SettingsStore {
         const account = this.#unwritten;
 
         if (account === undefined) return Effect.succeed(undefined);
-        const { accessToken, refreshToken, sessionToken } = account;
-
-        const held: AccountTokens = {
-          accessToken,
-          refreshToken,
-          ...(sessionToken ? { sessionToken } : undefined),
-        };
+        const held = accountTokens(account);
 
         return Effect.as(
           Effect.ignore(
@@ -1136,10 +1127,7 @@ export class SettingsStore {
     const sealed =
       vault !== undefined || cipher === undefined
         ? Effect.succeed(TOKENS_IN_VAULT)
-        : Effect.try({
-            try: () => Base64.encode(cipher.encrypt(JSON.stringify(held))),
-            catch: () => new EncryptedStorageUnavailable(),
-          });
+        : Effect.map(cipher.encrypt(JSON.stringify(held)), Base64.encode);
 
     const kept = (tokenCipher: string) =>
       this.#mutate((persisted) => {
@@ -1165,8 +1153,16 @@ export class SettingsStore {
         return next;
       });
 
+    const heldOpen = (cipherText: string) =>
+      Effect.sync(() => {
+        if (this.#held?.account?.tokenCipher === cipherText)
+          this.#opened = { cipherText, tokens: held };
+      });
+
     return vault === undefined
-      ? Effect.flatMap(sealed, kept)
+      ? Effect.flatMap(sealed, (cipherText) =>
+          Effect.andThen(kept(cipherText), heldOpen(cipherText)),
+        )
       : Effect.andThen(vault.write(vaultText(held, account.email)), Effect.flatMap(sealed, kept));
   }
 
@@ -1256,39 +1252,50 @@ export class SettingsStore {
         if (!mutated) return;
         const next: PersistedSettings = { ...mutated, version: SETTINGS_FILE_VERSION };
         yield* this.#write(next);
-        this.#held = next;
+        this.#hold(next);
       }),
     );
   }
 
-  #secretStorageUsable(): boolean {
-    if (this.#secretStorageAvailable === undefined) {
-      let available = false;
-
-      try {
-        available = this.#cipher?.isAvailable() ?? false;
-      } catch {
-        available = false;
+  #secretStorageUsable(): Effect.Effect<boolean> {
+    return Effect.suspend(() => {
+      if (this.#secretStorageAvailable !== undefined) {
+        return Effect.succeed(this.#secretStorageAvailable);
       }
 
-      this.#secretStorageAvailable = available;
-    }
-
-    return this.#secretStorageAvailable;
+      return Effect.tap(this.#cipher?.isAvailable ?? Effect.succeed(false), (available) =>
+        Effect.sync(() => {
+          this.#secretStorageAvailable = available;
+        }),
+      );
+    });
   }
 
-  #decryptTokens(cipherText: string): AccountTokens | undefined {
+  #hold(persisted: PersistedSettings): void {
+    this.#held = persisted;
+
+    if (persisted.account?.tokenCipher !== this.#opened?.cipherText) this.#opened = undefined;
+  }
+
+  #decryptTokens(cipherText: string): Effect.Effect<AccountTokens | undefined> {
+    if (this.#opened?.cipherText === cipherText) return Effect.succeed(this.#opened.tokens);
     const cipher = this.#cipher;
+    const sealed = Base64.decode(cipherText);
 
-    if (!cipher) return undefined;
+    if (cipher === undefined || Result.isFailure(sealed)) return Effect.succeed(undefined);
 
-    const plain = Result.flatMap(Base64.decode(cipherText), (bytes) =>
-      Result.try(() => cipher.decrypt(bytes)),
-    );
+    return Effect.match(cipher.decrypt(sealed.success), {
+      onFailure: () => undefined,
+      onSuccess: (plain) => {
+        const tokens = Result.getOrUndefined(decodeAccountTokens(plain));
 
-    if (Result.isFailure(plain)) return undefined;
+        if (tokens !== undefined && this.#held?.account?.tokenCipher === cipherText) {
+          this.#opened = { cipherText, tokens };
+        }
 
-    return Result.getOrUndefined(decodeAccountTokens(plain.success));
+        return tokens;
+      },
+    });
   }
 
   #load(): Effect.Effect<PersistedSettings, PlatformError> {
@@ -1298,7 +1305,7 @@ export class SettingsStore {
           ? Effect.succeed(this.#held)
           : Effect.tap(this.#readPersisted(), (persisted) =>
               Effect.sync(() => {
-                this.#held = persisted;
+                this.#hold(persisted);
               }),
             ),
       ),
@@ -1310,7 +1317,7 @@ export class SettingsStore {
   }
 
   #rereadForWrite(): Effect.Effect<PersistedSettings, PlatformError> {
-    if (this.#writer !== undefined) return this.#reread();
+    if (this.#sharedWithTabs) return this.#reread();
 
     return Effect.catch(this.#reread(), (error) => {
       const held = this.#held;
@@ -1323,7 +1330,7 @@ export class SettingsStore {
     return this.#reads.withPermits(1)(
       Effect.tap(this.#readPersisted(), (persisted) =>
         Effect.sync(() => {
-          this.#held = persisted;
+          this.#hold(persisted);
         }),
       ),
     );
@@ -1347,11 +1354,7 @@ export class SettingsStore {
     const written = { ...encodePersistedSettings(persisted), ...this.#carried };
 
     return this.#onFileSystem(
-      writeSettingsFileAtomic(
-        this.#directory(),
-        `${JSON.stringify(written, undefined, 2)}\n`,
-        this.#writer,
-      ),
+      writeSettingsFileAtomic(this.#directory(), `${JSON.stringify(written, undefined, 2)}\n`),
     );
   }
 
@@ -1361,6 +1364,7 @@ export class SettingsStore {
     return effect.pipe(
       Effect.provideService(FileSystem.FileSystem, this.#fileSystem),
       Effect.provideService(Path.Path, this.#path),
+      Effect.provideService(WholeFileWrites, this.#wholeFileWrites),
     );
   }
 }

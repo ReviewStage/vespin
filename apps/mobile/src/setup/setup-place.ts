@@ -4,6 +4,8 @@ import { createSetupPlaceStore, type SetupPlaceRead } from "./setup-place-store.
 
 export const SETUP_STEP_ROUTE = "/setup/[step]";
 
+export const SETUP_PROVIDER_ROUTE = "/setup/provider";
+
 const SETUP_PLACE_KEY = "setupPlace";
 
 const store = createSetupPlaceStore({

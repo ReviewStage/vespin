@@ -11,6 +11,7 @@ import {
   serversOnWords,
   switchedServers,
 } from "@repo/features/agent-servers-model";
+import { CUSTOM_MCP_WORDS } from "@repo/features/custom-mcp-form";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { connectionHealth } from "@repo/features/integration-health";
 import { SIGN_IN_ACTION } from "@repo/features/integration-sign-in";
@@ -76,7 +77,6 @@ import { useIntegrationGrant } from "../integration-grant.js";
 import type { IntegrationStatuses } from "../integration-statuses.js";
 import { useIntegrationTools } from "../integration-tools.js";
 import { revealWithin } from "../scroll-within.js";
-import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
 import {
   type CustomServerSwitch,
   customServersFound,

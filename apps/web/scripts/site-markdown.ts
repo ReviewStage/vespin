@@ -73,7 +73,7 @@ async function sourcesOf(document: SiteDocument): Promise<readonly SiteSource[]>
 
 const RESOLVED_PREFIX = "\0";
 
-export async function drawnBySite<Drawn>(draw: (site: SiteMarkdown) => Drawn): Promise<Drawn> {
+async function drawnBySite<Drawn>(draw: (site: SiteMarkdown) => Drawn): Promise<Drawn> {
   const server = await createServer({
     configFile: false,
     root: resolveFile(".."),

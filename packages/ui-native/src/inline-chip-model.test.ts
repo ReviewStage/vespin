@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { inlineChipDrop } from "./inline-chip-model.js";
+import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
+import { heardLine, MARKDOWN_BLOCK, MARKDOWN_RUN, markdownBlocks } from "./markdown-model.js";
 
 describe("inlineChipDrop", () => {
   const message = { lineSize: 17, labelSize: 15, edge: 0, pixelRatio: 3 };
@@ -12,5 +13,50 @@ describe("inlineChipDrop", () => {
     const chip = { ...message, lineHeight, fontScale, markSide: 15 * fontScale };
 
     expect(inlineChipDrop(chip)).toBeCloseTo(drop, 1);
+  });
+});
+
+describe("inlineChipMaxWidth", () => {
+  it.each([
+    { where: "a phone's line", lineWidth: 350, widest: 273 },
+    { where: "a narrow column", lineWidth: 140, widest: 120 },
+    { where: "a column under the least width", lineWidth: 90, widest: 90 },
+  ])("caps a chip in $where", ({ lineWidth, widest }) => {
+    expect(inlineChipMaxWidth(lineWidth)).toBeCloseTo(widest);
+  });
+});
+
+describe("wordsBesideChips", () => {
+  const TASK = "[@Inbox tab flow](https://vespin.dev/stage/task/14910)";
+
+  function lineOf(markdown: string) {
+    const [block] = markdownBlocks(markdown, { repository: null, now: 0, zone: "UTC" });
+
+    if (block?.kind !== MARKDOWN_BLOCK.PARAGRAPH) throw new Error("The line is no paragraph.");
+
+    return block.runs;
+  }
+
+  function drawn(markdown: string): string {
+    return lineOf(markdown)
+      .map((run, at, runs) =>
+        run.kind === MARKDOWN_RUN.WORDS
+          ? wordsBesideChips(run.text, runs[at - 1], runs[at + 1]).replaceAll("\u2060", "~")
+          : "@",
+      )
+      .join("");
+  }
+
+  it.each([
+    [`Cancel (${TASK}, ${TASK}): ${TASK}.`, "Cancel (~@~, @~): @~."],
+    [`“${TASK}” and '${TASK}'!`, "“~@~” and '~@~'!"],
+    [`See ${TASK} now, (then) rest`, "See @ now, (then) rest"],
+    ["Plain (words), alone.", "Plain (words), alone."],
+  ])("keeps the punctuation touching a chip on its line in %j", (markdown, words) => {
+    expect(drawn(markdown)).toBe(words);
+  });
+
+  it("leaves what VoiceOver reads as written", () => {
+    expect(heardLine(lineOf(`Cancel (${TASK}).`))).not.toContain("\u2060");
   });
 });

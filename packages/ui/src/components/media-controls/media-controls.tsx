@@ -1,6 +1,7 @@
 import type { KeyPress } from "../../shortcut-keys.js";
 import { isTypingKey } from "../../typing-target.js";
 import { BUTTON_SIZE, Button, type ButtonVariant } from "../button/button.js";
+import { Menu, riseAboveEnd, type useMenu } from "../menu/menu.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const SPEED_LABEL = {
@@ -26,12 +27,7 @@ const END_KEYS = { START: "Home", END: "End" } as const;
 
 export const NORMAL_SPEED = 1;
 
-export const MEDIA_SPEEDS = {
-  VIDEO: [0.25, 0.5, NORMAL_SPEED, 1.5, 2],
-  CLIP: [NORMAL_SPEED, 1.5, 2],
-} as const satisfies Record<string, readonly number[]>;
-
-type MediaSpeeds = (typeof MEDIA_SPEEDS)[keyof typeof MEDIA_SPEEDS];
+const MEDIA_SPEEDS: readonly number[] = [0.5, 0.75, NORMAL_SPEED, 1.25, 1.5, 1.75, 2];
 
 export const MEDIA_KEY_ACT = {
   JUMP: "jump",
@@ -56,15 +52,11 @@ export function endOf(media: HTMLMediaElement): number {
   return Number.isFinite(media.duration) ? media.duration : media.currentTime;
 }
 
-function speedBy(speeds: readonly number[], speed: number, by: number): number {
-  const at = speeds.indexOf(speed);
-  const from = at === -1 ? speeds.indexOf(NORMAL_SPEED) : at;
+function speedBy(speed: number, by: number): number {
+  const at = MEDIA_SPEEDS.indexOf(speed);
+  const from = at === -1 ? MEDIA_SPEEDS.indexOf(NORMAL_SPEED) : at;
 
-  return speeds[Math.min(speeds.length - 1, Math.max(0, from + by))] ?? NORMAL_SPEED;
-}
-
-export function nextSpeed(speeds: readonly number[], speed: number): number {
-  return speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? NORMAL_SPEED;
+  return MEDIA_SPEEDS[Math.min(MEDIA_SPEEDS.length - 1, Math.max(0, from + by))] ?? NORMAL_SPEED;
 }
 
 export function setSpeed(media: HTMLMediaElement | null, speed: number): void {
@@ -86,13 +78,20 @@ export function modifiedKey(event: Pick<KeyPress, "altKey" | "ctrlKey" | "metaKe
   return event.metaKey || event.ctrlKey || event.altKey;
 }
 
+export function keyElsewhere(event: React.KeyboardEvent<HTMLElement>): boolean {
+  return (
+    isTypingKey(event) ||
+    (event.target instanceof Node && !event.currentTarget.contains(event.target)) ||
+    (event.target instanceof Element && event.target.closest('[role="menu"]') !== null)
+  );
+}
+
 export function mediaKey(
   event: React.KeyboardEvent<HTMLElement>,
   media: HTMLMediaElement | null,
-  speeds: MediaSpeeds,
   onAct?: ((act: MediaKeyAct) => void) | undefined,
 ): void {
-  if (media === null || modifiedKey(event) || isTypingKey(event)) return;
+  if (media === null || modifiedKey(event) || keyElsewhere(event)) return;
   const onButton = event.target instanceof HTMLButtonElement;
   const seek = SEEK_KEYS.get(event.key);
   const speed = SPEED_KEYS.get(event.key);
@@ -107,7 +106,7 @@ export function mediaKey(
   } else if (event.key === END_KEYS.START || event.key === END_KEYS.END) {
     media.currentTime = event.key === END_KEYS.START ? 0 : endOf(media);
   } else if (speed !== undefined) {
-    const next = speedBy(speeds, media.playbackRate, speed);
+    const next = speedBy(media.playbackRate, speed);
 
     if (next !== media.playbackRate) onAct?.({ kind: MEDIA_KEY_ACT.SPEED, speed: next });
     setSpeed(media, next);
@@ -118,25 +117,44 @@ export function mediaKey(
   claimKey(event);
 }
 
-export function SpeedButton({
+export function SpeedMenu({
+  menu,
   speed,
   variant,
-  onPress,
+  onChoose,
 }: {
+  menu: ReturnType<typeof useMenu>;
   speed: number;
   variant: ButtonVariant;
-  onPress: () => void;
+  onChoose: (speed: number) => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={SPEED_LABEL.SPEED_HINT} fixedCopy>
-      <Button
-        label={`${SPEED_LABEL.SPEED}: ${speedText(speed)}`}
-        variant={variant}
-        size={BUTTON_SIZE.COMPACT}
-        onClick={onPress}
-      >
-        {speedText(speed)}
-      </Button>
-    </Tooltip>
+    <>
+      <Tooltip label={SPEED_LABEL.SPEED_HINT} fixedCopy>
+        <Button
+          label={`${SPEED_LABEL.SPEED}: ${speedText(speed)}`}
+          variant={variant}
+          size={BUTTON_SIZE.COMPACT}
+          {...menu.trigger(riseAboveEnd)}
+        >
+          {speedText(speed)}
+        </Button>
+      </Tooltip>
+      {menu.drawn === undefined ? null : (
+        <Menu
+          label={SPEED_LABEL.SPEED}
+          menu={menu.drawn}
+          openOnChecked
+          groups={[
+            MEDIA_SPEEDS.toReversed().map((each) => ({
+              label: speedText(each),
+              checked: each === speed,
+              onSelect: () => onChoose(each),
+            })),
+          ]}
+          onClose={menu.close}
+        />
+      )}
+    </>
   );
 }

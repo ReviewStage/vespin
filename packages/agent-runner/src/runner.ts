@@ -13,7 +13,7 @@ import {
   Stream,
 } from "effect";
 import { checkoutRefresher } from "./checkout-refresh.js";
-import { attachRunner, type EventSink, openEventSink } from "./events.js";
+import { attachRunner, type EventSink, openEventSink, undeliveredFailure } from "./events.js";
 import { claudeCodeAdapter } from "./harness/claude-code-adapter.js";
 import { codexAdapter } from "./harness/codex-adapter.js";
 import {
@@ -26,15 +26,23 @@ import { cursorAdapter } from "./harness/cursor-adapter.js";
 import { geminiAdapter } from "./harness/gemini-adapter.js";
 import { type HarnessAdapter, type HarnessOpening, openingOf } from "./harness/harness-adapter.js";
 import { takeConfig } from "./harness/input-queue.js";
-import { type LaunchContext, RunnerFailed, RunnerUnconfigured, runsOnHost } from "./launch.js";
-import { ended } from "./launch-loop.js";
+import {
+  type LaunchContext,
+  type LaunchEnd,
+  RunnerFailed,
+  RunnerUnconfigured,
+  runsOnHost,
+} from "./launch.js";
+import { failed } from "./launch-loop.js";
 import { readLines } from "./lines.js";
 import {
   checkoutOf,
+  type LaunchFailure,
   RUNNER_CONFIG,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_HARNESS,
   type RunnerConfig,
   type RunnerEndEvent,
@@ -50,7 +58,7 @@ export interface RunnerInput {
 export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: RunnerInput) {
   const { bearer, secrets } = yield* launchCredentials(input.env);
   const incoming = yield* Queue.unbounded<string, Cause.Done>();
-  const refused = yield* Deferred.make<string>();
+  const refused = yield* Deferred.make<LaunchFailure>();
   const pulled = input.env[RUNNER_ENV.LINES_URL];
 
   if (pulled === undefined || pulled === "") {
@@ -58,13 +66,16 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
   } else {
     yield* readLines({ url: pulled, bearer }, incoming).pipe(
       Effect.catch((unread) =>
-        Deferred.succeed(refused, `the service refused the launch's lines: ${unread.detail}`),
+        Deferred.succeed(refused, {
+          failure: RUNNER_FAILURE.CRASHED,
+          detail: `the service refused the launch's lines: ${unread.detail}`,
+        }),
       ),
       Effect.forkScoped,
     );
   }
 
-  const refusedBeforeConfig = Effect.flatMap(Deferred.await(refused), (detail) =>
+  const refusedBeforeConfig = Effect.flatMap(Deferred.await(refused), ({ detail }) =>
     Effect.fail(new RunnerFailed({ detail })),
   );
 
@@ -102,7 +113,7 @@ const runAdapter = Effect.fn("agent-runner/runAdapter")(function* <Config, Servi
     .launch({ config, lines, env, bearer, trace, opening, withhold: sink.withhold })
     .pipe(Effect.result);
 
-  if (Result.isFailure(launched)) return ended(RUNNER_END.FAILED, launched.failure.detail);
+  if (Result.isFailure(launched)) return failed(launched.failure);
   const session = launched.success;
   const posting = yield* Effect.forkScoped(Stream.runForEach(session.events, sink.emit));
 
@@ -132,7 +143,7 @@ function runHarness(config: RunnerConfig, context: Omit<LaunchContext<RunnerConf
 interface ReadLaunch {
   readonly config: RunnerConfig;
   readonly lines: Queue.Queue<string, Cause.Done>;
-  readonly refused: Deferred.Deferred<string>;
+  readonly refused: Deferred.Deferred<LaunchFailure>;
   readonly bearer: Redacted.Redacted;
   readonly secrets: readonly Redacted.Redacted[];
   readonly trace: LaunchTrace;
@@ -178,7 +189,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
   yield* refreshCheckouts;
 
   const cutOff = Effect.race(
-    Effect.map(sink.undelivered, (undelivered) => undelivered.detail),
+    Effect.map(sink.undelivered, undeliveredFailure),
     Deferred.await(refused),
   );
 
@@ -199,13 +210,15 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     );
   }
 
-  const { end, failure, files } = yield* runHarness(config, context);
+  const outcome: LaunchEnd = yield* runHarness(config, context);
+  const { end } = outcome;
 
   const last: RunnerEndEvent = {
     type: RUNNER_EVENT.END,
     reason: end,
-    ...(failure === "" ? undefined : { detail: failure }),
-    ...(files === undefined ? undefined : { files }),
+    ...(outcome.end === RUNNER_END.FAILED
+      ? { failure: outcome.failure, detail: outcome.detail }
+      : undefined),
   };
 
   yield* sink.emit(last);
