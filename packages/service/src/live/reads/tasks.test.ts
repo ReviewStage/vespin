@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import { memberDb, memberQueries } from "@repo/database/core/scoped-db";
 import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
 import { stampManagerNotice } from "@repo/database/models/agent-chat-reads";
 import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
@@ -124,7 +124,7 @@ import { TURN_FAILURE } from "../../core.js";
 import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
 import { taskListTopics } from "../../sync/reader-topics.js";
 import { personPageRead } from "./person-page.js";
-import { TASK_LIST_TABLES } from "./task-list-statements.js";
+import { TASK_LIST_TABLES, tasksStatement } from "./task-list-statements.js";
 import { taskPageRead } from "./task-page.js";
 import { taskRelationsRead, taskRowsRead } from "./task-rows.js";
 import { taskSearchRead } from "./task-search.js";
@@ -480,6 +480,18 @@ const PUBLISHED = {
   queued: true,
   author: "octo-dev",
 } as const;
+
+interface RanNode {
+  readonly Alias?: string;
+  readonly "Relation Name"?: string;
+  readonly "Actual Loops": number;
+  readonly Plans?: readonly RanNode[];
+}
+
+const nodesWithin = (node: RanNode): readonly RanNode[] => [
+  node,
+  ...(node.Plans ?? []).flatMap(nodesWithin),
+];
 
 it.layer(getTestDB())("the plan list's live statements", (it) => {
   it.effect(
@@ -1171,6 +1183,45 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           "the child and both its parents are sent, each counted anew",
         );
       }),
+  );
+
+  it.effect("count sub-tasks and read followers only on the tasks the reader reaches", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+      const reader = yield* openUser;
+      const outsider = yield* openUser;
+      yield* openWorkspace(outsider);
+      const own = yield* startTask(reader, { name: "Teammate invitations" });
+      yield* Effect.forEach(["Billing export", "Invoice audit", "Login page"], (name) =>
+        startTask(outsider, { name }),
+      );
+
+      const { sql: statement, params } = Option.getOrThrow(
+        tasksStatement(memberQueries(reader), reader),
+      );
+
+      const rows = yield* client.unsafe<{ readonly id: string }>(statement, params);
+      assert.deepEqual(
+        rows.map(({ id }) => id),
+        [own.id],
+      );
+
+      const [explained] = yield* client.unsafe<{
+        readonly "QUERY PLAN": readonly { readonly Plan: RanNode }[];
+      }>(`explain (analyze, format json) ${statement}`, params);
+
+      const plan = explained?.["QUERY PLAN"][0]?.Plan ?? assert.fail("nothing was explained");
+
+      const perTask = nodesWithin(plan).filter(
+        (node) => node.Alias === "sub_task" || node["Relation Name"] === "follower",
+      );
+
+      assert.ok(perTask.length > 0, "the plan reads sub-tasks and followers");
+      assert.deepEqual(
+        perTask.filter((node) => node["Actual Loops"] > rows.length),
+        [],
+      );
+    }),
   );
 
   it.effect(
