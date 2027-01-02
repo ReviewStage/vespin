@@ -1,7 +1,7 @@
 import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
 import type { PlanUsageRow } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
-import { meterPercent, meterWords } from "@repo/features/usage-display";
+import { meterPercent, meterWords, USAGE_DISPLAY_MODE } from "@repo/features/usage-display";
 import { type MeterPin, MeterRow } from "@repo/ui-native";
 import { useUsageDisplayMode } from "./usage-preferences.js";
 
@@ -25,6 +25,7 @@ export function PlanMeterRows({
       value={meterWords(usedPercent, mode)}
       share={meterPercent(usedPercent, mode) / 100}
       full={full === true}
+      spent={mode === USAGE_DISPLAY_MODE.REMAINING && meterPercent(usedPercent, mode) === 0}
       mark={
         stopAtPercent === undefined
           ? undefined
