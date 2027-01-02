@@ -42,7 +42,7 @@ import { LinesChanged, PUBLISHED_META_CLASS } from "./lines-changed.js";
 import { MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { chipWhere, useLinkStanding } from "./use-link-standing.js";
 
 export interface PublishedDoors {

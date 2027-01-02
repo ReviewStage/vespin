@@ -33,7 +33,7 @@ import { MentionNodeChip } from "./tasks/mention-chip.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./tasks/mention-picker.js";
 import { MentionedServers } from "./tasks/server-card.js";
 import type { SkillSource } from "./tasks/skill-picker.js";
-import { useTaskMentions } from "./tasks/task-mentions.js";
+import { useTaskMentions } from "./tasks/task-mentions-context.js";
 import { useWritingPickers, type WritingServers } from "./tasks/use-writing-pickers.js";
 
 const DEFAULT_ROWS = 4;
