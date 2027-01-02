@@ -41,6 +41,7 @@ import { onAppActiveChanged } from "./app-active.js";
 import {
   deviceSeams,
   followNetworkContext,
+  followPowerContext,
   hostStateRoot,
   onNetworkChanged,
 } from "./device-seams.js";
@@ -251,6 +252,7 @@ function indexWhenAnswered(following: FollowedAppStateInto): () => void {
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followOnline(onNetworkChanged), []);
   useEffect(followNetworkContext, []);
+  useEffect(followPowerContext, []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [startCounts] = useState(failureCounts.hostStarts);
