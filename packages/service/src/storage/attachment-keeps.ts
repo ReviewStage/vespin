@@ -38,6 +38,7 @@ import { type MeasuredMedia, measuredMedia, sniffMediaType } from "@repo/feature
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
+import { FAN_OUT } from "../fan-out.js";
 import {
   type AttachmentUploads,
   type LandedUpload,
@@ -100,8 +101,9 @@ export function keepPictureBytes(
   DatabaseServices
 > {
   return withAttachmentUploads(
-    Effect.flatMap(Effect.forEach(pictures, pictureToKeep), (toKeep) =>
-      keepConversationPictures(target, toKeep),
+    Effect.flatMap(
+      Effect.forEach(pictures, pictureToKeep, { concurrency: FAN_OUT.STORAGE }),
+      (toKeep) => keepConversationPictures(target, toKeep),
     ),
   );
 }
@@ -120,33 +122,67 @@ export function keepPictureBytesOne(
   );
 }
 
+interface OmittedPicture {
+  readonly omitted: PictureOmission;
+  readonly byteCount: number;
+}
+
 export type KeptPictureNote =
   | { readonly picture: { readonly [Key in keyof KeptPicture]: KeptPicture[Key] } }
-  | { readonly omitted: PictureOmission; readonly byteCount: number };
+  | OmittedPicture;
 
-export function keepPictureNote(
-  target: ConversationTarget,
-  bytes: Uint8Array,
-): Effect.Effect<KeptPictureNote, TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
+function measuredPicture(bytes: Uint8Array): PictureBytes | OmittedPicture {
   const byteCount = bytes.byteLength;
 
   if (byteCount > CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES) {
-    return Effect.succeed({ omitted: PICTURE_OMISSION.TOO_LARGE, byteCount });
+    return { omitted: PICTURE_OMISSION.TOO_LARGE, byteCount };
   }
 
   const contentType = sniffImageType(bytes);
   const dimensions = contentType === undefined ? undefined : imageDimensions(bytes, contentType);
 
-  if (contentType === undefined || dimensions === undefined) {
-    return Effect.succeed({ omitted: PICTURE_OMISSION.UNSUPPORTED, byteCount });
-  }
+  return contentType === undefined || dimensions === undefined
+    ? { omitted: PICTURE_OMISSION.UNSUPPORTED, byteCount }
+    : { bytes, contentType, ...dimensions };
+}
 
+export function keepPictureNotes(
+  target: ConversationTarget,
+  files: readonly Uint8Array[],
+): Effect.Effect<
+  readonly KeptPictureNote[],
+  TaskStoreFailure | BlobStoreFailure,
+  DatabaseServices
+> {
+  const measured = files.map(measuredPicture);
+  const pictures = measured.filter((picture) => "bytes" in picture);
+
+  const kept =
+    pictures.length === 0
+      ? Effect.succeed(Option.some<readonly KeptPicture[]>([]))
+      : keepPictureBytes(target, pictures);
+
+  return Effect.map(kept, (answered) => {
+    const rows = Option.getOrElse(answered, (): readonly KeptPicture[] => []).values();
+
+    return measured.map((picture): KeptPictureNote => {
+      if ("omitted" in picture) return picture;
+      const row = rows.next().value;
+
+      return row === undefined
+        ? { omitted: PICTURE_OMISSION.LIMIT, byteCount: picture.bytes.byteLength }
+        : { picture: { ...row } };
+    });
+  });
+}
+
+export function keepPictureNote(
+  target: ConversationTarget,
+  bytes: Uint8Array,
+): Effect.Effect<KeptPictureNote, TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.map(
-    keepPictureBytesOne(target, { bytes, contentType, ...dimensions }),
-    Option.match({
-      onNone: (): KeptPictureNote => ({ omitted: PICTURE_OMISSION.LIMIT, byteCount }),
-      onSome: (picture): KeptPictureNote => ({ picture: { ...picture } }),
-    }),
+    keepPictureNotes(target, [bytes]),
+    ([note]) => note ?? { omitted: PICTURE_OMISSION.LIMIT, byteCount: bytes.byteLength },
   );
 }
 
