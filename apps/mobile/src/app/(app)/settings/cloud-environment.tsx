@@ -174,6 +174,7 @@ function CloudEnvironmentPage({
                     <PushRow
                       key={each.repository}
                       label={each.repository}
+                      repository={each.repository}
                       goes={PUSH_ROW_GOES.PAGE}
                       onPress={() => openScript(each.repository)}
                     />
