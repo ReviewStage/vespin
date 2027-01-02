@@ -1615,6 +1615,7 @@ function HarnessCredentials({
           : undefined)}
         controls={SETTINGS_ROW_CONTROLS.BESIDE}
         reach={folded ? SETTINGS_ROW_REACH.MENU : SETTINGS_ROW_REACH.NONE}
+        headsGutter={folds || aligned.gutter}
         below={
           replacing !== undefined
             ? () =>
