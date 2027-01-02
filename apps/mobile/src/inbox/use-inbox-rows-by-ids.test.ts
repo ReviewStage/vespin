@@ -36,6 +36,7 @@ it("reads only requested Inbox rows, updating missing rows when they arrive", as
 
   const source: InboxRowsSource = {
     standing: () => undefined,
+    whole: () => undefined,
     messages: () => undefined,
     moves: () => 0,
     threadsSaying: async () => new Map(),
@@ -103,6 +104,7 @@ it("renders a reader of the kept Inbox once, unless the rows moved before it was
 
   const source: InboxRowsSource = {
     standing: () => undefined,
+    whole: () => undefined,
     messages: () => undefined,
     moves: () => moves,
     threadsSaying: async () => new Map(),

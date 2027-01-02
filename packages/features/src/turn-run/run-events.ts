@@ -17,7 +17,6 @@ import type {
 import type { UIMessage } from "ai";
 import type { KeptPicture } from "../conversation-picture-wire.js";
 import type { OutOfMemory } from "../out-of-memory-wire.js";
-import type { TurnFilesSummaryView } from "../turn-files-wire.js";
 import type { RunModelUsage, RunStatus, RunUsage, TurnFailure } from "./requests.js";
 import { spokenProse } from "./spoken-prose.js";
 import type { TurnTrigger } from "./turn.js";
@@ -143,7 +142,6 @@ export type RunEventBody =
       readonly usage?: RunUsage;
       readonly usageByModel?: readonly RunModelUsage[];
       readonly responseIds: readonly string[];
-      readonly files?: TurnFilesSummaryView;
       readonly at: number;
       readonly attempt?: number;
       readonly lapsedAt?: number;

@@ -109,3 +109,19 @@ it("records no native breadcrumbs, which carry screen and button titles, from an
     expect.objectContaining({ options: expect.objectContaining(withoutNativeBreadcrumbs) }),
   ]);
 });
+
+it("tags the power state again once Sentry is ready after a runtime opt-in, then follows it", () => {
+  const native = nativeSentry();
+  const start = sentryStart(native.sentry, { buildNumber: undefined, otaUpdateId: undefined });
+
+  start.atLaunch({ enabled: false });
+  start.tagPower({ thermal_state: "serious", low_power_mode: true });
+  start.onOptIn({ enabled: true }, () => "dana");
+  expect(native.tags).toEqual({});
+
+  native.finishInit();
+  expect(native.tags).toEqual({ thermal_state: "serious", low_power_mode: "true" });
+
+  start.tagPower({ thermal_state: null, low_power_mode: false });
+  expect(native.tags).toEqual({ thermal_state: null, low_power_mode: "false" });
+});

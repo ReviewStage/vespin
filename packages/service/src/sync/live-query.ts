@@ -8,8 +8,13 @@ import type { Effect } from "effect";
 
 export type LiveReadName = keyof (typeof hostedContract)["live"];
 
+interface MovedWhere {
+  readonly column: PgColumn;
+  readonly is: string;
+}
+
 export interface SyncMoved {
-  keys(table: SyncTable, column: PgColumn): readonly string[];
+  keys(table: SyncTable, column: PgColumn, where?: MovedWhere): readonly string[];
   topics(table: SyncTable, kind: TopicKind): readonly string[];
   named(
     table: SyncTable,
@@ -75,7 +80,11 @@ export function syncMovedOf(rows: readonly SyncWindowRow[]): SyncMoved {
   const of = (table: SyncTable) => rows.filter((row) => row.table === table.name);
 
   return {
-    keys: (table, column) => [...new Set(of(table).flatMap((row) => keyValues(row, column.name)))],
+    keys: (table, column, where) => {
+      const named = where && { column: where.column.name, is: where.is };
+
+      return [...new Set(of(table).flatMap((row) => keyValues(row, column.name, named)))];
+    },
     topics: (table, kind) => [
       ...new Set(
         of(table).flatMap((row) =>

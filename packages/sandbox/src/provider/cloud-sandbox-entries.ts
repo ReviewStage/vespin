@@ -130,7 +130,7 @@ function instaboxOpened(): Provider {
 
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
-  pausedSavedAfter: Duration.hours(1),
+  pausedSavedAfter: Duration.minutes(30),
   open: instaboxOpened,
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: SANDBOX_VCPUS.FOUR,

@@ -454,7 +454,7 @@ function deleted(kind: EntityKind, { sql, params }: Condition, takenAt: bigint |
 }
 
 function keyed(keys: readonly string[]): Condition {
-  return { sql: `id IN ${listed(keys)}`, params: keys };
+  return { sql: "id IN (SELECT value FROM json_each(?))", params: [JSON.stringify(keys)] };
 }
 
 function cursorMoved(kind: EntityKind, cursor: SyncCursor | undefined): readonly SqlStatement[] {

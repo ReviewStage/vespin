@@ -18,6 +18,7 @@ import {
   taskInboxItems,
   taskInboxStamps,
 } from "../../inbox/inbox-store.js";
+import { inboxMarkTopics } from "../../sync/reader-topics.js";
 import { CODER } from "./bounds.js";
 
 const FAILED_RUN_WINDOW = Duration.millis(FAILED_RUN_WINDOW_MILLIS);
@@ -131,7 +132,7 @@ export function accountInboxPast(
   return heldUntilMoved(
     accountStamps(db),
     after,
-    [[TOPIC.ACCOUNT, db.userId]],
+    [[TOPIC.ACCOUNT, db.userId], ...inboxMarkTopics(db.userId)],
     CODER.ACCOUNT_INBOX_POLL,
   ).pipe(Effect.andThen(read));
 }

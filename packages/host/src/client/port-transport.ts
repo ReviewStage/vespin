@@ -47,7 +47,7 @@ export function portTransport({
   return Effect.gen(function* () {
     const fibers = yield* FiberSet.make<void>();
     const run = yield* FiberSet.runtime(fibers)();
-    const { rows, shell, taskList, whenMoved, window } = yield* stateReads(state, report);
+    const { rows, shell, staged, taskList, whenMoved, window } = yield* stateReads(state, report);
 
     const streamed = new Map<string, unknown>();
 
@@ -74,10 +74,9 @@ export function portTransport({
       };
 
       const readNow = (): AppHostRead<AppHostReads[Read]> | undefined => {
-        const laidInDocumentAlone = window.snapshot()?.run.fixtureMode === true;
         const key = followKey();
 
-        if (followed === undefined || key === undefined || laidInDocumentAlone) {
+        if (followed === undefined || key === undefined || staged()) {
           return stored.snapshot();
         }
 

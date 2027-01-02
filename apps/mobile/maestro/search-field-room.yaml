@@ -18,7 +18,7 @@ env:
       - tapOn: "Search Vespin"
       - inputText: "rounding"
       - extendedWaitUntil:
-          visible: "Ledger rounding"
+          visible: "(.*, )?Ledger rounding(, .*)?"
           timeout: 10000
       - assertVisible: "space"
       - takeScreenshot: search-field-room-typed

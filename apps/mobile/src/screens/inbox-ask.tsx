@@ -598,7 +598,7 @@ export function undeliveredItemWords(line: UndeliveredReply, item: InboxItem): s
   });
 }
 
-export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
 
 export function InPlaceAsk({
   listed,
@@ -712,21 +712,6 @@ const CARD_TEST_IDS = {
 
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
-export function afterSent(
-  send: (typed: string) => boolean | Promise<boolean>,
-  onSent: (() => void) | undefined,
-): (typed: string) => boolean | Promise<boolean> {
-  if (onSent === undefined) return send;
-
-  return async (typed) => {
-    const sent = await send(typed);
-
-    if (sent) onSent();
-
-    return sent;
-  };
-}
-
 export function ThreadComposer({
   item,
   answer,
@@ -740,7 +725,6 @@ export function ThreadComposer({
   replies,
   sendable,
   onSend,
-  onSent,
   focusAsk,
   onFocusChange,
   onDictatingChange,
@@ -762,7 +746,6 @@ export function ThreadComposer({
   readonly replies?: ReactNode | undefined;
   readonly sendable?: boolean | undefined;
   readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
-  readonly onSent?: (() => void) | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onDictatingChange?: ((dictating: boolean) => void) | undefined;
@@ -873,7 +856,7 @@ export function ThreadComposer({
     },
   };
 
-  const sendWith = afterSent(onSend ?? sendTyped, onSent);
+  const sendWith = onSend ?? sendTyped;
 
   const props = {
     placeholder,

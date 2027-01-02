@@ -564,8 +564,12 @@ export const runnerIdled = Effect.fn("web/runnerIdled")(function* (
   if (launch !== undefined && idle.sequence < launch.firstSequence) return false;
 
   if (found.value.machine === AGENT_MACHINE.VERCEL) {
-    if (yield* keptWarmForMember(idle.target, idle.sessionId, agentId, found.value.name))
+    if (
+      found.value.pauseKeepsRunner !== true &&
+      (yield* keptWarmForMember(idle.target, idle.sessionId, agentId, found.value.name))
+    ) {
       return false;
+    }
 
     return yield* sandboxStoppedIfUnheld({
       userId: idle.target.userId,

@@ -1,7 +1,8 @@
 import { type NativeModule, requireNativeModule } from "expo";
+import type { TapPoint } from "./repeat-taps.js";
 
 type NativeInteractionsEvents = {
-  onTapped: (tap: { readonly at: number }) => void;
+  onTapped: (tap: TapPoint & { readonly at: number }) => void;
   onMenuShown: (menu: { readonly ms: number }) => void;
 };
 
@@ -32,7 +33,10 @@ export function pickFiles(allowMultiple: boolean): Promise<readonly PickedNative
   return nativeInteractionsModule.pickFiles(allowMultiple);
 }
 
-export function hearInputs(tapped: (at: number) => void, menuShown: (ms: number) => void): void {
-  nativeInteractionsModule.addListener("onTapped", ({ at }) => tapped(at));
+export function hearInputs(
+  tapped: (at: number, point: TapPoint) => void,
+  menuShown: (ms: number) => void,
+): void {
+  nativeInteractionsModule.addListener("onTapped", ({ at, x, y }) => tapped(at, { x, y }));
   nativeInteractionsModule.addListener("onMenuShown", ({ ms }) => menuShown(ms));
 }

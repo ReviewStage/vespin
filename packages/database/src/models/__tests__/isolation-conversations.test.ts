@@ -15,6 +15,7 @@ import { sessionKey } from "@repo/runtime/vocabulary";
 import {
   CARRY_ON_REASON,
   GITHUB_LINE_EVENT,
+  MESSAGE_AUTHOR,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   TURN_ORIGIN,
@@ -83,9 +84,11 @@ import {
   messageStandingNow,
   openTurnIdsOf,
   readMessageById,
+  turnDelegationOf,
   turnPeopleOf,
   turnSendersOf,
   turnSlackWritersOf,
+  turnsFollowedFrom,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
 import {
@@ -379,6 +382,40 @@ it.layer(getTestDB())(
             [],
           );
           assert.deepEqual(yield* openTurnIdsOf(owner), [open]);
+          const from = { since: new Date(Date.UTC(2100, 0)), open: [open] };
+          assert.deepEqual(
+            yield* turnsFollowedFrom(
+              { userId: other.userId, conversationId: owner.conversationId },
+              from,
+            ),
+            [],
+          );
+          assert.deepEqual(yield* turnsFollowedFrom(owner, from), [
+            { id: open, status: TURN_STATUS.RUNNING },
+          ]);
+          const callId = randomUUID();
+          yield* Database.use((db) =>
+            db
+              .update(messages)
+              .set({
+                metadata: {
+                  author: MESSAGE_AUTHOR.DEVELOPER,
+                  channel: MESSAGE_CHANNEL.VOICE,
+                  voice_session_id: callId,
+                  delegation_id: "item_1",
+                },
+              })
+              .where(eq(messages.awaitsTurnId, turnId)),
+          );
+          assert.deepEqual(
+            yield* turnDelegationOf(
+              { userId: other.userId, conversationId: owner.conversationId },
+              turnId,
+              callId,
+            ),
+            Option.none(),
+          );
+          assert.deepEqual(yield* turnDelegationOf(owner, turnId, callId), Option.some("item_1"));
           assert.deepEqual([...(yield* turnPeopleOf(owner, turnId))], [null]);
         }),
       );

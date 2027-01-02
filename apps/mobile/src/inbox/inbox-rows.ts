@@ -3,7 +3,6 @@ import {
   INBOX_REACH,
   type InboxReach,
   type InboxRowsSource,
-  inboxKeptSlices,
   inboxRowsMerged,
   inboxRowsWhere,
   type PlacedInboxRow,
@@ -64,23 +63,22 @@ function useStanding(source: InboxRowsSource) {
   return standing;
 }
 
-type KeptCollection = NonNullable<ReturnType<InboxRowsSource["standing"]>>["collection"];
-
-function useKeptSlices(
-  collection: KeptCollection | undefined,
+function useWholeRows(
+  source: InboxRowsSource,
+  collection: Collection<PlacedInboxRow, string> | undefined,
   onDisk: boolean,
 ): readonly PlacedInboxRow[] | undefined {
-  const slices = useMemo(
-    () => (collection === undefined ? undefined : inboxKeptSlices(collection, Date.now())),
-    [collection],
+  const whole = useMemo(
+    () => (collection === undefined ? undefined : source.whole()),
+    [source, collection],
   );
 
   const subscribe = useCallback(
-    (heard: () => void) => (slices === undefined ? NOTHING_TO_HEAR : slices.watch(heard)),
-    [slices],
+    (heard: () => void) => (whole === undefined ? NOTHING_TO_HEAR : whole.watch(heard)),
+    [whole],
   );
 
-  const read = useSyncExternalStore(subscribe, () => slices?.read());
+  const read = useSyncExternalStore(subscribe, () => whole?.read());
 
   useEffect(() => {
     if (onDisk && read?.whole === true) noteInboxThreadsKept(read.rows.length);
@@ -94,24 +92,29 @@ export function useInboxRowsPlace(): number {
 }
 
 export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInboxRow[] | undefined {
-  const standing = useStanding(useInboxRowsSource());
+  const source = useInboxRowsSource();
+  const standing = useStanding(source);
   const collection = standing?.collection;
   const pending = standing?.pending ?? NONE_PENDING;
 
-  const sliced = reach?.kind === INBOX_REACH.WHOLE;
+  const readsWhole = reach?.kind === INBOX_REACH.WHOLE;
 
   const kept = useWindow((q) =>
-    reach === undefined || sliced || collection === undefined
+    reach === undefined || readsWhole || collection === undefined
       ? undefined
       : rowsQuery(q, collection, reach),
   );
 
-  const keptSlices = useKeptSlices(sliced ? collection : undefined, standing?.onDisk === true);
+  const wholeRows = useWholeRows(
+    source,
+    readsWhole ? collection : undefined,
+    standing?.onDisk === true,
+  );
 
   const holdsLast = reach?.kind !== INBOX_REACH.THREAD;
 
-  const keptRows = sliced
-    ? keptSlices
+  const keptRows = readsWhole
+    ? wholeRows
     : kept.status === WINDOW_READ.ROWS && (kept.settled || holdsLast)
       ? kept.rows
       : undefined;

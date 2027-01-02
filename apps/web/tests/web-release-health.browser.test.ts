@@ -11,6 +11,14 @@ const SLOW_RUNNER = { timeout: 10_000 };
 
 const BUILD = { dsn: "https://key@sentry.test/1", environment: "test", release: "abc123" };
 
+const idleWithoutDrawnFrames = (work: () => void) => {
+  work();
+
+  return 0;
+};
+
+vi.stubGlobal("requestIdleCallback", idleWithoutDrawnFrames);
+
 test("a tab's session reaches Sentry only while the member shares usage data", async ({
   onTestFinished,
 }) => {

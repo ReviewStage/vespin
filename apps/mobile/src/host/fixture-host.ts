@@ -29,7 +29,6 @@ import {
   type GitHubTokenSummary,
   pastedTokenHint,
 } from "@repo/features/github-token-wire";
-import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -63,12 +62,12 @@ import {
   type AppMessageSends,
   type AppProviderKeyList,
   type AppSending,
-  type AppStateSnapshot,
-  NO_MESSAGE_SENDS,
+  type LiveReadSlices,
+  MESSAGE_SEND_KIND,
   OWN_TRANSCRIPT,
-  QUEUED_MESSAGE_SEND_KIND,
   RUN_PROFILE,
   type RunProfile,
+  type StagedAppState,
 } from "@repo/host/app-state";
 import { selectHeldChat } from "@repo/host/app-state-reads";
 import type { AppStateStore } from "@repo/host/client";
@@ -208,7 +207,7 @@ const ARRANGED_SIDEBAR = new WeakSet<object>();
 
 function sidebarTasksView(
   state: FixtureState,
-  held: AppStateSnapshot,
+  held: StagedAppState,
   view: ListedTasksView,
 ): ListedTasksView {
   const staged = inboxTasksView(held.run.profile, view);
@@ -265,7 +264,7 @@ function stoodTasksView(list: ListedTasksView, standings: KeptStandings): Listed
 
 function stagedTasks(
   state: FixtureState,
-  held: AppStateSnapshot,
+  held: StagedAppState,
   lists: TaskListParts,
   choices: AgentChoices,
   marks: KeptReadMarks,
@@ -395,13 +394,13 @@ function diagramThread(body: string): DescriptionCommentThread {
 }
 
 const THREADED = new WeakMap<
-  AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
-  AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS]
+  LiveReadSlices[typeof LIVE_READ.DESCRIPTION_COMMENTS],
+  LiveReadSlices[typeof LIVE_READ.DESCRIPTION_COMMENTS]
 >();
 
 const DIAGRAMMED = new WeakMap<
-  AppStateSnapshot[typeof LIVE_READ.HELD_TASK],
-  AppStateSnapshot[typeof LIVE_READ.HELD_TASK]
+  LiveReadSlices[typeof LIVE_READ.HELD_TASK],
+  LiveReadSlices[typeof LIVE_READ.HELD_TASK]
 >();
 
 const SETUP_START = setupPlaceStored({ audience: SETUP_AUDIENCE.ME, at: 0 });
@@ -457,7 +456,7 @@ const NO_STANDINGS: KeptStandings = new Map();
 
 type StorePatch = Parameters<AppStateStore["update"]>[0];
 
-function stagedPatch(held: AppStateSnapshot, staged: AppStateSnapshot): StorePatch {
+function stagedPatch(held: StagedAppState, staged: StagedAppState): StorePatch {
   const names = Struct.keys(staged);
 
   // SAFETY: each entry carries a slice's own name with the staged value of that slice.
@@ -468,7 +467,7 @@ function stagedPatch(held: AppStateSnapshot, staged: AppStateSnapshot): StorePat
   ) as StorePatch;
 }
 
-function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnapshot {
+function withSetupOwed(held: StagedAppState, setupOwed: boolean): StagedAppState {
   const { settings } = held;
 
   if (!setupOwed || settings === undefined) return held;
@@ -482,7 +481,7 @@ function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnap
   };
 }
 
-function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
+function withSetupFinished(held: StagedAppState): StagedAppState {
   const { settings } = held;
 
   if (settings === undefined || settings.stored.setupFinished === true) return held;
@@ -527,7 +526,7 @@ function withManagerPhoto(lists: TaskListParts, photo: ManagerPhotoBackground): 
   };
 }
 
-function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
+function withLongLists(held: StagedAppState, longLists: boolean): StagedAppState {
   const automations = held[LIVE_READ.AUTOMATIONS];
   const listed = automations?.[FIXTURE_IDS.WORKSPACE];
   const rows = listed?.rows;
@@ -570,15 +569,13 @@ const STAGED_UNSENT = new WeakMap<object, AppMessageSends>();
 const FIXTURE_UNSENT_KEYS = {
   FAILED_CHAT: "fixture-unsent-failed-chat",
   FAILED_INBOX: "fixture-unsent-failed-inbox",
-  QUEUED_CHAT: "fixture-unsent-queued-chat",
 } as const;
 
 const FIXTURE_UNSENT_AGENTS = {
   CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
-  MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
 } as const;
 
-function firstFixtureInboxItem(held: AppStateSnapshot) {
+function firstFixtureInboxItem(held: StagedAppState) {
   const rows = held[LIVE_READ.INBOX_ITEMS].rows;
 
   if (rows === undefined || rows === null) return undefined;
@@ -598,7 +595,7 @@ function firstFixtureInboxItem(held: AppStateSnapshot) {
   return undefined;
 }
 
-function withUnsentSends(state: FixtureState, held: AppStateSnapshot): AppStateSnapshot {
+function withUnsentSends(state: FixtureState, held: StagedAppState): StagedAppState {
   if (!UNSENT_SENDS.has(state)) return held;
   const cached = STAGED_UNSENT.get(state);
 
@@ -611,25 +608,11 @@ function withUnsentSends(state: FixtureState, held: AppStateSnapshot): AppStateS
   const found = firstFixtureInboxItem(held);
   const now = Date.now();
 
-  const queued: AppMessageSends["queued"] = [
-    ...(kept(FIXTURE_UNSENT_KEYS.QUEUED_CHAT)
-      ? [
-          {
-            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
-            key: FIXTURE_UNSENT_KEYS.QUEUED_CHAT,
-            agentId: FIXTURE_UNSENT_AGENTS.MANAGER,
-            text: "Hold off on the rollout until the train is out of the tunnel.",
-            at: now - 45_000,
-          },
-        ]
-      : []),
-  ];
-
-  const refused: NonNullable<AppMessageSends["refused"]> = [
+  const refused: AppMessageSends["refused"] = [
     ...(kept(FIXTURE_UNSENT_KEYS.FAILED_CHAT)
       ? [
           {
-            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
+            kind: MESSAGE_SEND_KIND.CHAT_SEND,
             key: FIXTURE_UNSENT_KEYS.FAILED_CHAT,
             agentId: FIXTURE_UNSENT_AGENTS.CHIEF_OF_STAFF,
             text: "Please post the release notes once the checks are green.",
@@ -641,7 +624,7 @@ function withUnsentSends(state: FixtureState, held: AppStateSnapshot): AppStateS
     ...(found !== undefined && kept(FIXTURE_UNSENT_KEYS.FAILED_INBOX)
       ? [
           {
-            kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+            kind: MESSAGE_SEND_KIND.INBOX_MESSAGE,
             key: FIXTURE_UNSENT_KEYS.FAILED_INBOX,
             itemId: found.item.id,
             taskId: found.taskId,
@@ -653,10 +636,7 @@ function withUnsentSends(state: FixtureState, held: AppStateSnapshot): AppStateS
       : []),
   ];
 
-  const messageSends: AppMessageSends = {
-    queued,
-    ...(refused.length === 0 ? undefined : { refused }),
-  };
+  const messageSends: AppMessageSends = { refused };
 
   STAGED_UNSENT.set(state, messageSends);
 
@@ -679,7 +659,7 @@ function clearFixtureUnsent(state: FixtureState, key: string): boolean {
   return true;
 }
 
-function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppStateSnapshot {
+function withDescriptionDiagram(held: StagedAppState, diagram: boolean): StagedAppState {
   const tasks = held[LIVE_READ.HELD_TASK];
   const invites = tasks[FIXTURE_IDS.TASK]?.rows;
 
@@ -717,13 +697,13 @@ const MERGED_FOLLOW_UP = {
 } as const;
 
 const MERGED = new WeakMap<
-  AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
-  AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS]
+  LiveReadSlices[typeof LIVE_READ.LINK_STANDINGS],
+  LiveReadSlices[typeof LIVE_READ.LINK_STANDINGS]
 >();
 
 function withMergedFollowUp(
-  standings: AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
-): AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS] {
+  standings: LiveReadSlices[typeof LIVE_READ.LINK_STANDINGS],
+): LiveReadSlices[typeof LIVE_READ.LINK_STANDINGS] {
   const laid = MERGED.get(standings);
 
   if (laid !== undefined) return laid;
@@ -744,9 +724,9 @@ function withMergedFollowUp(
 }
 
 function withDiagramThread(
-  comments: AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
+  comments: LiveReadSlices[typeof LIVE_READ.DESCRIPTION_COMMENTS],
   body: string,
-): AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS] {
+): LiveReadSlices[typeof LIVE_READ.DESCRIPTION_COMMENTS] {
   const laid = THREADED.get(comments);
 
   if (laid !== undefined) return laid;
@@ -770,7 +750,7 @@ function withDiagramThread(
   return threaded;
 }
 
-function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateSnapshot["network"] {
+function stagedNetwork(held: StagedAppState, updateNeeded: boolean): StagedAppState["network"] {
   if (!updateNeeded || held.network.updateNeeded === true) return held.network;
 
   return { ...held.network, updateNeeded: true };
@@ -779,9 +759,9 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
 const MANAGER_PLAN = fixtureManagerPlan(Date.now());
 
 function stagedKeys(
-  held: AppStateSnapshot,
+  held: StagedAppState,
   state: FixtureState,
-): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
+): LiveReadSlices[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
@@ -806,9 +786,9 @@ function stagedKeys(
 }
 
 function stagedModels(
-  held: AppStateSnapshot,
+  held: StagedAppState,
   state: FixtureState,
-): AppStateSnapshot[typeof LIVE_READ.MODELS] {
+): LiveReadSlices[typeof LIVE_READ.MODELS] {
   const accountId = signedInAccountId(held.account);
   const read = held[LIVE_READ.MODELS];
 
@@ -903,8 +883,8 @@ const FIXTURE_TOKEN_LIFE_MS = 60 * 86_400_000;
 
 function stagedGitHubToken(
   state: FixtureState,
-  held: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.GITHUB_TOKEN] {
+  held: StagedAppState,
+): LiveReadSlices[typeof LIVE_READ.GITHUB_TOKEN] {
   const accountId = signedInAccountId(held.account);
 
   return accountId === undefined
@@ -1014,7 +994,7 @@ const SENT_CHAT_SEQ = 1_000_000;
 
 const CHATS_HELD = new WeakSet<object>();
 
-function withoutChats(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.POOL_ROWS] {
+function withoutChats(state: StagedAppState): LiveReadSlices[typeof LIVE_READ.POOL_ROWS] {
   const pooled = state[LIVE_READ.POOL_ROWS];
 
   return {
@@ -1092,9 +1072,9 @@ function holdChatSend(state: FixtureState, act: PortActCall, refused: boolean): 
 }
 
 function chatUnsentAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   refused: ReadonlyMap<string, readonly ManagerChatSending[]>,
-): AppStateSnapshot {
+): StagedAppState {
   return [...refused].reduce(
     (laid, [agentId, sending]) => withChatSending(laid, agentId, sending),
     state,
@@ -1102,9 +1082,9 @@ function chatUnsentAppState(
 }
 
 function chatSentAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   sent: ReadonlyMap<string, readonly ManagerChatLiveMessage[]>,
-): AppStateSnapshot {
+): StagedAppState {
   return [...sent].reduce(
     (laid, [agentId, rows]) => withChatMessages(laid, agentId, rows.toReversed()),
     state,
@@ -1112,9 +1092,9 @@ function chatSentAppState(
 }
 
 function sendsAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   sends: ReadonlyMap<string, readonly SendingMessage[]>,
-): AppStateSnapshot {
+): StagedAppState {
   if (sends.size === 0) return state;
   const held = state[LIVE_READ.TRANSCRIPT];
   const laid = { ...held };
@@ -1180,71 +1160,12 @@ function streamTurn(state: FixtureState, act: PortActCall, every: number | undef
   }, every);
 }
 
-const QUEUED_ANSWERS = new WeakSet<object>();
-
-const QUEUED_ANSWER_SENDS: AppMessageSends = {
-  queued: [
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
-      key: "5d1e7a40-2b6c-4f3e-9a8d-1c0b2e3f4a51",
-      itemId: "queued-answer-item-1",
-      taskId: null,
-      text: "Ship it",
-      answers: {
-        ask: "6e2f8b51-3c7d-4a4f-8b9e-2d1c3f4a5b62",
-        reply: INBOX_REPLY.CHOSE,
-        choices: ["Ship it"],
-      },
-      at: 1,
-    },
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
-      key: "7f3a9c62-4d8e-4b5a-9caf-3e2d4a5b6c73",
-      itemId: "queued-answer-item-2",
-      taskId: null,
-      text: "Yes",
-      answers: {
-        ask: "8a4bad73-5e9f-4c6b-8db0-4f3e5b6c7d84",
-        reply: INBOX_REPLY.APPROVED,
-        choices: [],
-      },
-      at: 2,
-    },
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
-      key: "9b5cbe84-6fa0-4d7c-9ec1-5a4f6c7d8e95",
-      itemId: "queued-answer-item-3",
-      taskId: null,
-      text: "Wait until Monday",
-      answers: {
-        ask: "ac6dcf95-7ab1-4e8d-8fd2-6b5a7d8e9fa6",
-        reply: INBOX_REPLY.ANSWERED,
-        choices: [],
-      },
-      at: 3,
-    },
-  ],
-};
-
-function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppStateSnapshot {
-  if (!queuedAnswers) return held;
-  const sends = held.messageSends ?? NO_MESSAGE_SENDS;
-  const kept = new Set(sends.queued.map((send) => send.key));
-  const missing = QUEUED_ANSWER_SENDS.queued.filter((send) => !kept.has(send.key));
-
-  if (missing.length === 0) return held;
-
-  return { ...held, messageSends: { ...sends, queued: [...missing, ...sends.queued] } };
-}
-
 export function stageFixture(state: FixtureState, scenario: Partial<FixtureScenario> = {}): void {
   if (scenario.pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
   if (scenario.machineChips) MACHINE_CHIPS.add(state);
 
   if (scenario.inboxStored) INBOX_STORED.add(state);
-
-  if (scenario.queuedAnswers) QUEUED_ANSWERS.add(state);
 
   if (scenario.emptyTasks) EMPTY_TASKS.add(state);
 
@@ -1280,7 +1201,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   const snapshot = state.snapshot();
 
   if (!snapshot.run.fixtureMode || snapshot.run.profile === RUN_PROFILE.IDLE) return;
-  const held: AppStateSnapshot = { ...snapshot, window: { fullScreen: false } };
+  const held: StagedAppState = { ...snapshot, window: { fullScreen: false } };
   const stagedInbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
 
   if (stagedInbox === held) return;
@@ -1376,12 +1297,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const laid = {
-    ...withQueuedAnswers(
-      withDescriptionDiagram(
-        withLongLists(withSetupOwed(chosen, SETUP_OWED.has(state)), LONG_LISTS.has(state)),
-        DESCRIPTION_DIAGRAM.has(state),
-      ),
-      QUEUED_ANSWERS.has(state),
+    ...withDescriptionDiagram(
+      withLongLists(withSetupOwed(chosen, SETUP_OWED.has(state)), LONG_LISTS.has(state)),
+      DESCRIPTION_DIAGRAM.has(state),
     ),
     ...(CHATS_HELD.has(state) ? { [LIVE_READ.POOL_ROWS]: withoutChats(chosen) } : undefined),
     tasks: heldTasksView(listed.tasks, reading),
@@ -1422,9 +1340,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
 function storedInbox(
   state: FixtureState,
-  held: AppStateSnapshot,
-  staged: AppStateSnapshot,
-): AppStateSnapshot {
+  held: StagedAppState,
+  staged: StagedAppState,
+): StagedAppState {
   if (!INBOX_STORED.has(state)) return staged;
   const { rows } = staged[LIVE_READ.INBOX_ITEMS];
 
@@ -1512,10 +1430,7 @@ function landedTasksList(lists: TaskListParts, landedAt: readonly number[]): Tas
   return { ...lists, tasks: [...landed, ...kept] };
 }
 
-function landedRunsAppState(
-  state: AppStateSnapshot,
-  landedAt: readonly number[],
-): AppStateSnapshot {
+function landedRunsAppState(state: StagedAppState, landedAt: readonly number[]): StagedAppState {
   const held = state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS];
   const runs = held[FIXTURE_IDS.WORKSPACE]?.rows;
   const newest = runs?.[0];

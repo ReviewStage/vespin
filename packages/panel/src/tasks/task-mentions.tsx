@@ -47,7 +47,6 @@ import type { MentionNode } from "../description-editor/contract.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import {
-  useAgentPending,
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
@@ -416,7 +415,6 @@ export function PagePlaceMentions({
   const task = useTaskListRow(tasks, shared && "taskId" in place ? place.taskId : undefined);
   const agentId = shared && "agentId" in place ? place.agentId : undefined;
   const agent = useTaskListRow(agents, agentId);
-  useAgentPending(agentId);
 
   if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
 

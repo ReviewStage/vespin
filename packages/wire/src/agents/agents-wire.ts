@@ -212,7 +212,6 @@ const agentPageSchema = EffectSchema.Struct({
   origin: EffectSchema.optionalKey(agentOriginSchema),
   workspaceId: EffectSchema.String,
   repository: nullWhereAbsent(EffectSchema.NullOr(EffectSchema.String)),
-  repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   repositoryBranches: EffectSchema.optionalKey(EffectSchema.Array(agentRepositorySchema)),
   instructions: EffectSchema.optionalKey(EffectSchema.String),
   branch: EffectSchema.optionalKey(EffectSchema.String),

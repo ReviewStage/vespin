@@ -3,6 +3,7 @@ import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { type ChaptersPick, chaptersModelFrom } from "@repo/features/chapters-model-choice";
 import type { LinkOpen } from "@repo/features/link-open";
 import type { ModelChoice } from "@repo/features/models-wire";
+import type { UsageDisplayMode } from "@repo/features/usage-display";
 import type { LiveVoice } from "@repo/features/voices";
 import {
   type AccountPreferences,
@@ -86,6 +87,10 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   githubWakesOff?: string;
   newAgentServersOff?: string;
   workspaceOrder?: string;
+  usageInSidebar?: boolean;
+  usageDisplayMode?: UsageDisplayMode;
+  pinnedUsageWindows?: string;
+  usageProviderOrder?: string;
   inbox?: boolean;
   developerMode?: boolean;
   agent?: ModelChoice;

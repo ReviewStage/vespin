@@ -17,7 +17,9 @@ import {
   keepRelayStep,
   sqliteTold,
   tagNetwork,
+  tagPower,
 } from "../crash-reports.js";
+import { crashReportsModule } from "../crash-reports-module.js";
 import {
   protectedDataAvailable,
   protectionOf,
@@ -29,10 +31,11 @@ import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
-import { noteNetwork, onNetworkContextChanged } from "../network-context.js";
+import { onNetworkContextChanged } from "../network-context.js";
 import { networkTransitions } from "../network-transitions.js";
+import { onPowerContextChanged } from "../power-context.js";
 import { sessionContext } from "../session-context.js";
-import { captureAppEvent, flagOnAtLaunch, showNetwork } from "../session-replay.js";
+import { captureAppEvent, flagOnAtLaunch, showNetwork, showPower } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
 import { keepAuthEvent } from "./auth-crumbs.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
@@ -106,7 +109,6 @@ export function followNetworkContext(): () => void {
   const stopContext = onNetworkContextChanged(
     (listener) => NetInfo.addEventListener(listener),
     (context) => {
-      noteNetwork(context);
       tagNetwork(context);
       showNetwork(context);
       transitions.moved(context);
@@ -117,6 +119,13 @@ export function followNetworkContext(): () => void {
     stopContext();
     stopTransitions();
   };
+}
+
+export function followPowerContext(): () => void {
+  return onPowerContextChanged(crashReportsModule, (context) => {
+    tagPower(context);
+    showPower(context);
+  });
 }
 
 function relayStepTold(told: RelayStep): void {

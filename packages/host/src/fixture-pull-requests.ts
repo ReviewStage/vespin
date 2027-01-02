@@ -35,7 +35,7 @@ import {
   type PullRequestActionRequest,
   REACTION,
 } from "@repo/features/pull-request-write-wire";
-import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state.js";
+import type { AppRepositoryPullRequestHeld, StagedAppState } from "./app-state.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
 const REPOSITORY = "stageinc/vespin";
@@ -692,11 +692,11 @@ function laid<Part>(
 }
 
 export function pullRequestPartsAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   moves: PullRequestMoves,
   resolves: ThreadResolves = NO_RESOLVES,
   comments: PostedComments = NO_COMMENTS,
-): AppStateSnapshot {
+): StagedAppState {
   const pullRequests = () =>
     new Map<number, RepositoryOverviewPullRequestAnswerView>(
       [READY, FAILING, QUEUED].map((each) => [

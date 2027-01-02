@@ -565,8 +565,7 @@ env:
       BESIDE: ${FLOATING_TABS}
 - assertNotVisible: "Fix ledger rounding"
 - tapOn:
-    text: "Archived"
-    childOf: "Archived, [0-9]+"
+    text: "Archived, [0-9]+"
 - assertVisible: "Fix ledger rounding"
 - waitForAnimationToEnd
 - takeScreenshot: task-agents-archived

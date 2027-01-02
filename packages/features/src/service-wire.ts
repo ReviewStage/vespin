@@ -1,5 +1,4 @@
 import { DAY_MS } from "@repo/runtime/vocabulary";
-import { QUEUED_WRITE_REPLAYED_FOR_MS } from "@repo/sync/replay-age";
 import {
   countedNumber,
   EXCESS_KEYS,
@@ -26,8 +25,7 @@ export {
 export const IDEMPOTENCY_KEY = {
   HEADER: "idempotency-key",
   MAX_LENGTH: 255,
-  REPLAYED_FOR_MS: QUEUED_WRITE_REPLAYED_FOR_MS,
-  RECEIPT_KEPT_MS: Math.max(30 * DAY_MS, 4 * QUEUED_WRITE_REPLAYED_FOR_MS),
+  RECEIPT_KEPT_MS: 30 * DAY_MS,
 } as const;
 
 const HOSTED_API_ERROR_NAMES = Object.values(HOSTED_API_ERROR);

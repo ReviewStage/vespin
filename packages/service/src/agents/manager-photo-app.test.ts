@@ -169,13 +169,14 @@ it.layer(getTestDB())("a manager's photo background, over HTTP", (it) => {
       const read = yield* at.ask(request(AGENT, owner, { id: manager.id }));
       expect(read.body).toMatchObject({ agent: { background: shared } });
 
-      for (const picture of [shared.dark, shared.light]) {
-        expect(yield* at.serves(owner, manager.id, picture)).toEqual([200, "image/webp"]);
-        expect(yield* at.serves(member, manager.id, picture)).toEqual([200, "image/webp"]);
-        expect((yield* at.serves(stranger, manager.id, picture))[0]).toBe(404);
-        expect((yield* at.serves(undefined, manager.id, picture))[0]).toBe(401);
-        expect((yield* at.serves(owner, other.id, picture))[0]).toBe(404);
-      }
+      const picture = shared.dark;
+      expect(shared.light).toBe(picture);
+      expect(yield* at.filesOf(manager.id)).toEqual([picture]);
+      expect(yield* at.serves(owner, manager.id, picture)).toEqual([200, "image/webp"]);
+      expect(yield* at.serves(member, manager.id, picture)).toEqual([200, "image/webp"]);
+      expect((yield* at.serves(stranger, manager.id, picture))[0]).toBe(404);
+      expect((yield* at.serves(undefined, manager.id, picture))[0]).toBe(401);
+      expect((yield* at.serves(owner, other.id, picture))[0]).toBe(404);
 
       expect((yield* at.serves(owner, closed.id, hidden.dark))[0]).toBe(200);
       expect((yield* at.serves(member, closed.id, hidden.dark))[0]).toBe(404);
@@ -231,7 +232,7 @@ it.layer(getTestDB())("a manager's photo background, over HTTP", (it) => {
     }),
   );
 
-  it.effect("replacing or removing it queues the old files for purge", () =>
+  it.effect("replacing or removing it queues the old file for purge", () =>
     Effect.gen(function* () {
       const { owner, workspaceId, ...at } = yield* opened;
       const manager = yield* openManagerAgent(owner, workspaceId);
@@ -240,8 +241,7 @@ it.layer(getTestDB())("a manager's photo background, over HTTP", (it) => {
         rows.map(({ key }) => key),
       );
 
-      const keysOf = (photo: { dark: string; light: string }) =>
-        [photo.dark, photo.light].map((id) => `attachments/${id}`);
+      const keyOf = (photo: { dark: string }) => `attachments/${photo.dark}`;
 
       const change = (background: { kind: string; dark?: string; light?: string } | null) =>
         at.ask(
@@ -251,18 +251,18 @@ it.layer(getTestDB())("a manager's photo background, over HTTP", (it) => {
       const first = yield* at.sets(owner, manager.id, "#3366cc");
       const second = yield* at.sets(owner, manager.id, "#cc6633");
 
-      expect(yield* at.filesOf(manager.id)).toEqual([second.dark, second.light].sort());
-      expect(yield* queued).toEqual(expect.arrayContaining(keysOf(first)));
+      expect(yield* at.filesOf(manager.id)).toEqual([second.dark]);
+      expect(yield* queued).toEqual(expect.arrayContaining([keyOf(first)]));
       expect((yield* change({ ...first })).status).toBe(400);
 
       expect((yield* change({ kind: MANAGER_BACKGROUND_KIND.WASH })).status).toBe(200);
       expect(yield* at.filesOf(manager.id)).toEqual([]);
-      expect(yield* queued).toEqual(expect.arrayContaining(keysOf(second)));
+      expect(yield* queued).toEqual(expect.arrayContaining([keyOf(second)]));
 
       const third = yield* at.sets(owner, manager.id, "#33cc66");
       expect((yield* change(null)).status).toBe(200);
       expect(yield* at.filesOf(manager.id)).toEqual([]);
-      expect(yield* queued).toEqual(expect.arrayContaining(keysOf(third)));
+      expect(yield* queued).toEqual(expect.arrayContaining([keyOf(third)]));
     }),
   );
 
@@ -300,9 +300,7 @@ it.layer(getTestDB())("a manager's photo background, over HTTP", (it) => {
           },
         });
         expect(at.blobs.objects.has(original)).toBe(false);
-        expect(yield* at.filesOf(manager.id)).toEqual(
-          [standingPhoto.dark, standingPhoto.light].sort(),
-        );
+        expect(yield* at.filesOf(manager.id)).toEqual([standingPhoto.dark]);
       }),
   );
 });

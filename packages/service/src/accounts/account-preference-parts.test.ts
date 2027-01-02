@@ -6,6 +6,7 @@ import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { FAST_ACCESS } from "@repo/features/provider-key-wire";
+import { USAGE_DISPLAY_MODE } from "@repo/features/usage-display";
 import { LIVE_VOICE } from "@repo/features/voices";
 import {
   AGENT_ENTER,
@@ -239,6 +240,36 @@ it.layer(getTestDB())("the workspace order a member places", (it) => {
   );
 });
 
+it.layer(getTestDB())("how a member has their plan usage drawn", (it) => {
+  it.effect("is kept apart for each account, which neither reads nor changes the other's", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+
+      const owned = {
+        usageInSidebar: false,
+        usageDisplayMode: USAGE_DISPLAY_MODE.REMAINING,
+        pinnedUsageWindows: JSON.stringify([]),
+        usageProviderOrder: JSON.stringify(["openai", "anthropic"]),
+      };
+
+      yield* ask(request(owner, owned));
+      const unset = yield* ask(request(other));
+
+      for (const field of Object.keys(owned)) assert.equal(partOf(unset, field), undefined, field);
+
+      yield* ask(
+        request(other, {
+          usageInSidebar: true,
+          usageDisplayMode: USAGE_DISPLAY_MODE.USED,
+          pinnedUsageWindows: JSON.stringify(["anthropic:300"]),
+          usageProviderOrder: JSON.stringify(["google"]),
+        }),
+      );
+      expect((yield* ask(request(owner))).body).toMatchObject(owned);
+    }),
+  );
+});
+
 it.layer(getTestDB())("the tips a member dismissed", (it) => {
   it.effect("keeps two devices' full lists readable to the member and to no other account", () =>
     Effect.gen(function* () {
@@ -331,6 +362,10 @@ it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
     githubWakesOff: JSON.stringify(["review"]),
     newAgentServersOff: JSON.stringify(["linear"]),
     workspaceOrder: JSON.stringify(["workspace-a"]),
+    usageInSidebar: false,
+    usageDisplayMode: USAGE_DISPLAY_MODE.REMAINING,
+    pinnedUsageWindows: JSON.stringify([]),
+    usageProviderOrder: JSON.stringify(["openai", "anthropic"]),
     inbox: true,
     developerMode: true,
     lineNumbers: false,

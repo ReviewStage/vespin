@@ -29,7 +29,6 @@ import {
   toldWord,
 } from "./caret-at-word.js";
 import type { TakenWords } from "./composer-press.js";
-import { FieldRowContext } from "./field-row.js";
 import type { DroppedPictures } from "./interactions.js";
 import { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 import { lentFocus } from "./lent-focus.js";
@@ -188,21 +187,6 @@ export function PillField({
   const focusHeard = useContext(FocusHeardContext);
 
   useEffect(() => () => focusHeard?.(false, performance.now(), keyField), [focusHeard, keyField]);
-
-  const fieldRow = useContext(FieldRowContext);
-  const heldRow = useRef(fieldRow);
-
-  useLayoutEffect(() => {
-    heldRow.current = fieldRow;
-  });
-
-  useEffect(() => () => heldRow.current?.heard(false), []);
-
-  const letGo = fieldRow?.letGo === true;
-
-  useEffect(() => {
-    if (letGo) void native.current?.blur();
-  }, [letGo]);
 
   const focusFirst = useCallback(() => {
     if (autoFocus !== true || !laidOut.current || focusedFirst.current) return;
@@ -365,7 +349,6 @@ export function PillField({
         focusHeard?.(nativeEvent.focused, timeStamp, keyField);
 
         if (!focus.tells(nativeEvent.focused)) return;
-        fieldRow?.heard(nativeEvent.focused);
         onFocusChange?.(nativeEvent.focused);
       }}
       onPillPress={onPillPress}

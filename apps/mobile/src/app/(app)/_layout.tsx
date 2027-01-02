@@ -32,11 +32,7 @@ import {
 } from "../../host/launch-arguments.js";
 import { useAppState } from "../../host/use-app-state.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import {
-  useInboxDraftsSignOut,
-  useRefusedMessagesKept,
-  useRefusedStartsKept,
-} from "../../inbox/use-thread-answer.js";
+import { useInboxDraftsSignOut, useRefusedMessagesKept } from "../../inbox/use-thread-answer.js";
 import { InboxWidgetKeeper } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
@@ -45,6 +41,7 @@ import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { useFootprintCount } from "../../memory-footprint.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNotificationPrompt } from "../../notification-permission.js";
+import { useNotificationServiceCount } from "../../notification-service-count.js";
 import { useInboxNotifications } from "../../notifications.js";
 import { useOtaStepCount } from "../../ota-step-count.js";
 import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
@@ -152,6 +149,7 @@ function RootKept({
   useKeptOpenCount();
   useDroppedPushCount();
   useScrollHitchCount();
+  useNotificationServiceCount(signedIn);
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
@@ -172,7 +170,6 @@ function RootKept({
   useNoticeForAccount();
   useOfflineNotice();
   useShakeUndo();
-  useRefusedStartsKept();
   useRefusedMessagesKept();
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
