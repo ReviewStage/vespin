@@ -14,6 +14,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { AGENT_PART, type AgentPart, agentPart } from "@repo/features/agent-parts";
 import { VOICE_SPEAKER } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
+import { TURN_OPEN } from "@repo/wire";
 import { hostMintedId } from "@repo/wire/host-ids";
 import { type Cause, Deferred, Effect, Fiber, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
@@ -106,6 +107,11 @@ function standsOpen(status: string | undefined): boolean {
   return TURN_UNFINISHED.some((open) => open === status);
 }
 
+const agentWorking = (target: AgentTarget) =>
+  Effect.map(latestTurnOf(target.userId, target.conversationId), (turn) =>
+    TURN_OPEN.some((open) => open === turn?.status),
+  );
+
 const toldFrom = Effect.fnUntraced(function* (target: AgentTarget) {
   const turn = yield* latestTurnOf(target.userId, target.conversationId);
   const now = yield* messageCursorNow(target.userId, target.conversationId);
@@ -128,6 +134,7 @@ const followed = Effect.fnUntraced(function* (
   target: AgentTarget,
   from: number,
   offer: (event: AgentTurnEvent) => Effect.Effect<void>,
+  working: VoiceCallHolder["agentWorking"],
 ) {
   let told = from;
 
@@ -177,6 +184,8 @@ const followed = Effect.fnUntraced(function* (
         delegationId: delegationOfTurn.get(turnId),
       });
     }
+
+    yield* working(yield* agentWorking(target));
 
     if (records.length < PAGE_ROWS) yield* watch.next;
   }
@@ -396,5 +405,5 @@ export const voiceCallDelegations: VoiceCallObserver<
         ),
     ).pipe(Effect.ensuring(records.end));
 
-    return yield* Effect.raceFirst(followed(target, told, offer), carried);
+    return yield* Effect.raceFirst(followed(target, told, offer, holder.agentWorking), carried);
   });
