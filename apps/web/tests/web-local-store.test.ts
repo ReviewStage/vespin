@@ -41,17 +41,7 @@ import {
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
-import {
-  Context,
-  Deferred,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Fiber,
-  Layer,
-  Scope,
-  Stream,
-} from "effect";
+import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBDatabase, IDBFactory, IDBIndex, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -884,7 +874,7 @@ const openingsOf = (store: LocalStoreBackendSeam) =>
     const local = yield* localCopy(store);
 
     yield* local
-      .open(ACCOUNT, { kept: () => [], moves: Stream.empty, restored: () => Effect.void })
+      .open(ACCOUNT)
       .pipe(Effect.provideService(KeptOpenings, (opening) => void openings.push(opening)));
 
     yield* local.store.settled ?? Effect.void;
