@@ -17,9 +17,6 @@ import {
 
 export const MACHINE_COMMAND_CALL_FAILURE = failureSetOf(machineCommandsContract);
 
-export type MachineCommandCallFailure =
-  (typeof MACHINE_COMMAND_CALL_FAILURE)[keyof typeof MACHINE_COMMAND_CALL_FAILURE];
-
 export const MACHINE_COMMAND_NOT_CLAIMED = {
   failure: MACHINE_COMMAND_CALL_FAILURE.NOT_FOUND,
 } as const;
