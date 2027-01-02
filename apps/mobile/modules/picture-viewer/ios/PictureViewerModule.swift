@@ -128,6 +128,8 @@ private let captionGap: CGFloat = 8
 
 private let captionMostWidth: CGFloat = 560
 
+private let pictureLeastRoom: CGFloat = 160
+
 private let playbackHeight: CGFloat = 44
 
 private let playbackMostWidth: CGFloat = 560
@@ -453,7 +455,7 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
   private let onTap: () -> Void
   private let onDecoded: ((UIImage) -> Void)?
   private let hasFullImage: Bool
-  private var chromeRoom: CGFloat = 0
+  private var chrome: UIEdgeInsets = .zero
 
   init(entry: PictureEntry, index: Int, initial: UIImage? = nil, chromeHidden: Bool = false, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)? = nil) {
     self.entry = entry
@@ -485,15 +487,32 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
     liveText.setSupplementaryInterfaceHidden(hidden, animated: true)
   }
 
-  func keepLiveText(above room: CGFloat) {
-    guard room != chromeRoom else { return }
-    chromeRoom = room
-    if isViewLoaded { placeLiveText() }
+  func keepClear(of chrome: UIEdgeInsets) {
+    guard chrome != self.chrome else { return }
+    let rested = !zoomedIn
+    self.chrome = chrome
+    guard isViewLoaded else { return }
+    scroll.minimumZoomScale = restingScale
+    if rested || scroll.zoomScale < restingScale { scroll.zoomScale = restingScale }
+    centerPicture()
+  }
+
+  private var fullFrame: CGRect { fitted(imageView.image?.size ?? view.bounds.size, in: view.bounds) }
+
+  private var restingFrame: CGRect {
+    let full = fullFrame
+    let room = view.bounds.inset(by: chrome)
+    return full.minY < room.minY || full.maxY > room.maxY ? fitted(full.size, in: room) : full
+  }
+
+  private var restingScale: CGFloat {
+    let full = fullFrame
+    return full.width > 0 ? restingFrame.width / full.width : 1
   }
 
   private func placeLiveText() {
     let below = max(0, view.bounds.height - scroll.convert(imageView.frame, to: view).maxY)
-    liveText.supplementaryInterfaceContentInsets.bottom = max(0, chromeRoom - below)
+    liveText.supplementaryInterfaceContentInsets.bottom = max(0, chrome.bottom - below)
   }
 
   func carry(_ transform: CGAffineTransform) { scroll.transform = transform }
@@ -539,16 +558,19 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
   }
 
   private func fitPicture() {
-    scroll.zoomScale = scroll.minimumZoomScale
-    let size = imageView.image.map { fitted($0.size, in: scroll.bounds).size } ?? scroll.bounds.size
+    scroll.minimumZoomScale = restingScale
+    scroll.zoomScale = 1
+    let size = fullFrame.size
     imageView.frame = CGRect(origin: .zero, size: size)
     scroll.contentSize = size
+    scroll.zoomScale = restingScale
     centerPicture()
   }
 
   private func centerPicture() {
     let x = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
-    let y = max(0, (scroll.bounds.height - scroll.contentSize.height) / 2)
+    let spare = max(0, scroll.bounds.height - scroll.contentSize.height)
+    let y = min(spare, max(0, restingFrame.midY - scroll.contentSize.height / 2))
     imageView.center = CGPoint(x: scroll.contentSize.width / 2 + x, y: scroll.contentSize.height / 2 + y)
     placeLiveText()
   }
@@ -1601,16 +1623,39 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    (shown as? PicturePage)?.keepLiveText(above: chromeRoom)
     let wraps = min(view.layoutMarginsGuide.layoutFrame.width, captionMostWidth) - captionPadding * 2
-    guard wraps > 0, captionLabel.preferredMaxLayoutWidth != wraps else { return }
-    captionLabel.preferredMaxLayoutWidth = wraps
-    view.setNeedsLayout()
+    if wraps > 0, captionLabel.preferredMaxLayoutWidth != wraps {
+      captionLabel.preferredMaxLayoutWidth = wraps
+      view.setNeedsLayout()
+    }
+    fitPictures()
   }
 
-  private var chromeRoom: CGFloat {
-    let top: UIView = shown?.entry.caption == nil ? bottomBar : captionBox
-    return view.bounds.height - top.frame.minY
+  private func fitPictures() {
+    for case let page as PicturePage in children + (viewControllers ?? []) {
+      page.keepClear(of: chrome(around: page.entry))
+    }
+  }
+
+  private func chrome(around entry: PictureEntry) -> UIEdgeInsets {
+    guard !barsHidden else { return .zero }
+    topBar.layoutIfNeeded()
+    let pill = titlePill.isHidden ? 0 : titlePill.convert(titlePill.bounds, to: view).maxY
+    let top = max(topBar.frame.maxY, pill)
+    let toolbarTop = bottomBar.frame.maxY - (toolbarHeightConstraint?.constant ?? toolbarHeight)
+    let bottom = view.bounds.height - toolbarTop + captionRoom(entry.caption)
+    return UIEdgeInsets(top: top, left: 0, bottom: min(bottom, view.bounds.height - top - pictureLeastRoom), right: 0)
+  }
+
+  private func captionRoom(_ caption: String?) -> CGFloat {
+    guard let caption, let font = captionLabel.font else { return 0 }
+    let words = (caption as NSString).boundingRect(
+      with: CGSize(width: captionLabel.preferredMaxLayoutWidth, height: .greatestFiniteMagnitude),
+      options: [.usesLineFragmentOrigin, .usesFontLeading],
+      attributes: [.font: font],
+      context: nil
+    )
+    return ceil(words.height) + captionPadding * 2 + captionGap
   }
 
   private func placeCaption() {
@@ -1755,7 +1800,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
     for case let pending as ViewerPage in pendingViewControllers {
       pending.setChromeHidden(barsHidden)
-      (pending as? PicturePage)?.keepLiveText(above: chromeRoom)
+      (pending as? PicturePage)?.keepClear(of: chrome(around: pending.entry))
     }
   }
 
@@ -1769,6 +1814,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   }
 
   private func toggleBars() {
+    view.layoutIfNeeded()
     barsHidden.toggle()
     let hiding = barsHidden
     let captioned = shown?.entry.caption != nil
@@ -1783,13 +1829,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       captionBox.isHidden = !captioned
       bottomBar.alpha = 0
       bottomBar.isHidden = false
-      view.layoutIfNeeded()
     }
     UIView.animate(withDuration: barFadeSeconds, animations: {
       self.topBar.alpha = hiding ? 0 : 1
       self.captionBox.alpha = hiding ? 0 : 1
       self.bottomBar.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
+      self.fitPictures()
       self.setNeedsStatusBarAppearanceUpdate()
       self.setNeedsUpdateOfHomeIndicatorAutoHidden()
     }, completion: { _ in
@@ -1952,7 +1998,7 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
     }
     let picture = viewer?.image ?? drawn?.image
     let from = drawn.map { $0.view.convert($0.picture, to: container) }
-    let to = opening ? picture.map { fitted($0.size, in: container.bounds) } : viewer?.pictureFrame(in: container)
+    let to = viewer?.pictureFrame(in: container) ?? (opening ? picture.map { fitted($0.size, in: container.bounds) } : nil)
     let flying = UIImageView(image: picture)
     flying.contentMode = .scaleAspectFill
     flying.clipsToBounds = true
