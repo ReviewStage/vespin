@@ -282,8 +282,8 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    startHost().then(
-      (host) => {
+    startHost()
+      .then((host) => {
         if (!live) {
           void host.close();
 
@@ -322,9 +322,8 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           keptNow: host.keptNow,
           begin: host.begin,
         });
-      },
-      (cause: unknown) => failed("The app's host could not start.", cause),
-    );
+      })
+      .catch((cause: unknown) => failed("The app's host could not start.", cause));
 
     return () => {
       live = false;
