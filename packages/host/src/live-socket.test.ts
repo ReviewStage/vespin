@@ -33,9 +33,32 @@ import { liveSocketClient } from "./live-socket.js";
 import { recordingTelemetry } from "./testing/recording-telemetry.js";
 
 const SERVICE = "https://app.test";
-const TASKS_POLL = `${SERVICE}/api/live/tasks?userId=user-1&poll=true&after=d1`;
+const TASKS_PATH = "/api/live/tasks?userId=user-1&poll=true&after=d1";
+const TASKS_POLL = `${SERVICE}${TASKS_PATH}`;
+const TASKS_ASKED = `${TASKS_PATH}&hold=false`;
 const HTTP_BODY = JSON.stringify({ over: "http" });
 const INBOX_READ = `${SERVICE}${HOSTED_SERVICE_PATH.INBOX_READ}`;
+
+function queryBody(part: {
+  readonly rows?: readonly unknown[];
+  readonly cursor?: { readonly past: string; readonly next: string };
+}) {
+  const { rows, cursor } = part;
+
+  return JSON.stringify({
+    url: "vespin-poll:",
+    queries: {
+      tasks: {
+        capability: "",
+        queryFingerprint: "",
+        expiresAt: 0,
+        digest: rows === undefined ? "d1" : "d2",
+        rows: rows === undefined ? undefined : JSON.stringify(rows),
+        cursor,
+      },
+    },
+  });
+}
 
 const scriptedSocket = Effect.gen(function* () {
   const arrivals = yield* Queue.unbounded<TerminalSocketArrival, Cause.Done>();
@@ -194,7 +217,7 @@ it.effect(
 
         const polled = yield* poll;
         const ask = yield* socket.asked;
-        expect(ask.path).toBe("/api/live/tasks?userId=user-1&poll=true&after=d1");
+        expect(ask.path).toBe(TASKS_ASKED);
         yield* socket.answer(ask.id, 200, JSON.stringify({ rows: [] }));
         expect(yield* Fiber.join(polled)).toStrictEqual({
           status: 200,
@@ -338,6 +361,7 @@ it.effect(
 
         const held = yield* poll;
         const ask = yield* socket.asked;
+        yield* socket.answer(ask.id, 200, queryBody({}));
         const slow = yield* open;
         yield* socket.asked;
         yield* TestClock.adjust("8 seconds");
@@ -345,7 +369,9 @@ it.effect(
         expect(http.asked).toStrictEqual([`GET ${TASKS_POLL}`, `GET ${unheld}`]);
         expect(socket.state.closed, "a slow read is no dead socket").toBe(false);
         expect(held.pollUnsafe(), "a held read still waits").toBeUndefined();
-        yield* socket.answer(ask.id, 200, "{}");
+        yield* socket.wake(0);
+        const again = yield* socket.asked;
+        yield* socket.answer(again.id, 200, "{}");
         expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: "{}" });
         expect(counted).toEqual([]);
 
@@ -394,11 +420,12 @@ it.effect(
         expect(telemetry.of("sync.socket.http_fallbacks")).toEqual([{ value: 1 }]);
         expect(telemetry.of("sync.socket.http_fallback_duration")).toEqual([{ value: 72_000 }]);
 
+        yield* TestClock.adjust(LIVE_READ_HOLD);
         const stalled = yield* poll;
         yield* first.asked;
-        yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)));
+        yield* TestClock.adjust("8 seconds");
         expect(yield* Fiber.join(stalled)).toStrictEqual({ status: 200, text: HTTP_BODY });
-        expect(telemetry.of("sync.socket.stalls")).toEqual([{ value: 1, held: true }]);
+        expect(telemetry.of("sync.socket.stalls")).toEqual([{ value: 1, held: false }]);
 
         yield* Fiber.join(yield* poll);
         const second = yield* relay.opened;
@@ -446,8 +473,9 @@ it.effect(
         yield* Fiber.join(pressed);
         expect(JSON.parse(socket.frames[0] ?? "")).toStrictEqual({
           id: ask.id,
-          path: "/api/live/tasks?userId=user-1&poll=true&after=d1",
+          path: TASKS_ASKED,
           trace: sent,
+          watch: 0,
         });
 
         const reading = yield* Effect.forkChild(
@@ -534,9 +562,10 @@ it.effect("a stalled socket is an outage, and one closed here to rotate or reope
       yield* settled;
       expect(counted).toEqual([]);
 
+      yield* TestClock.adjust(LIVE_READ_HOLD);
       const stalled = yield* poll;
       yield* third.asked;
-      yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)));
+      yield* TestClock.adjust("8 seconds");
       yield* Fiber.await(stalled);
       yield* Fiber.join(yield* poll);
       const fourth = yield* relay.opened;
@@ -653,6 +682,41 @@ it.effect(
     ),
 );
 
+it.effect.each([
+  ["query", TASKS_PATH, queryBody({}), queryBody({ rows: [{ id: "task-1" }] })],
+  ["query emptied of its rows", TASKS_PATH, queryBody({}), queryBody({ rows: [] })],
+  [
+    "cursor",
+    "/api/live/agent-transcript?id=agent-1&after=d1&cursor=c1",
+    queryBody({ cursor: { past: "c1", next: "c1" } }),
+    queryBody({ rows: [{ id: "message-1" }], cursor: { past: "c1", next: "c2" } }),
+  ],
+] as const)(
+  "an unmoved %s read past a digest waits for its slot's wake, and is asked again until it carries rows",
+  ([, path, unmoved, moved]) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { http, get, socket } = yield* openSubject;
+        const asked = { path: `${path}&hold=false`, watch: 0 };
+        const held = yield* get(`${SERVICE}${path}`);
+        const first = yield* socket.asked;
+        expect(first).toMatchObject(asked);
+        yield* socket.answer(first.id, 200, unmoved);
+        yield* settled;
+        expect(held.pollUnsafe()).toBeUndefined();
+        expect(socket.unwatched).toEqual([]);
+
+        yield* socket.wake(0);
+        const second = yield* socket.asked;
+        expect(second).toMatchObject(asked);
+        yield* socket.answer(second.id, 200, moved);
+        expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: moved });
+        expect(socket.unwatched).toEqual([0]);
+        expect(http.asked).toHaveLength(1);
+      }),
+    ),
+);
+
 it.effect("a wake that lands before its answer is not lost", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -743,7 +807,7 @@ it.effect("a delta read whose socket closes as it waits answers as it last stood
 );
 
 it.effect(
-  "a delta read past the socket's 64 slots, a later page, and a digest read are held by the service",
+  "a delta read past the socket's 64 slots, a later page, and a cursor read past no digest are asked without a watch",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -766,7 +830,10 @@ it.effect(
         yield* settled;
         expect(socket.unwatched).toEqual([63]);
 
-        for (const path of [`${DELTA_PATH}&page=token`, "/api/live/tasks?userId=user-1&after=d1"]) {
+        for (const path of [
+          `${DELTA_PATH}&page=token`,
+          "/api/live/agent-transcript?id=agent-1&cursor=c1",
+        ]) {
           yield* get(`${SERVICE}${path}`);
           const ask = yield* socket.asked;
           expect(ask.path).toBe(path);
