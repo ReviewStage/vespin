@@ -4,14 +4,20 @@ import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { it } from "@effect/vitest";
 import type { Database } from "@repo/database/core/query";
+import { SyncListener } from "@repo/database/sync/listener";
+import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { fakeWorkspaceSeams, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import {
+  LIVE_POLL,
   LIVE_READ_HOLD,
   LIVE_SOCKET,
   LIVE_USER_QUERY,
   type LiveSocketAnswer,
   type LiveSocketAsk,
+  type LiveSocketClientFrame,
+  type LiveSocketWake,
   liveSocketAnswerSchema,
+  liveSocketWakeSchema,
 } from "@repo/features/live-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import {
@@ -20,6 +26,7 @@ import {
   Context,
   Duration,
   Effect,
+  Layer,
   Logger,
   Option,
   Queue,
@@ -38,6 +45,8 @@ import type { VoiceFrame, VoiceSocket } from "../http/socket.js";
 import { sentryLogger } from "../observability/sentry.js";
 import type { HostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { syncHub } from "../sync/hub.js";
+import { Sync } from "../sync/watch.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
 import { liveProcedures } from "./live-procedures.js";
@@ -78,12 +87,89 @@ const hostSocket = Effect.gen(function* () {
 
   return {
     socket,
-    ask: (ask: LiveSocketAsk) => Queue.offer(inbound, { text: JSON.stringify(ask) }),
+    ask: (ask: LiveSocketClientFrame) => Queue.offer(inbound, { text: JSON.stringify(ask) }),
+    wake: Effect.map(
+      Queue.take(sent),
+      (text): LiveSocketWake => Schema.decodeUnknownSync(liveSocketWakeSchema)(JSON.parse(text)),
+    ),
     answer: Effect.map(
       Queue.take(sent),
       (text): LiveSocketAnswer =>
         Schema.decodeUnknownSync(liveSocketAnswerSchema)(JSON.parse(text)),
     ),
+  };
+});
+
+const UNHELD = { [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD };
+
+const pushingService = Effect.gen(function* () {
+  const payloads = yield* Queue.unbounded<string>();
+
+  const listener = Layer.succeed(SyncListener, {
+    listen: Effect.succeed({
+      payloads: Stream.fromQueue(payloads),
+      notify: (payload: string) => Effect.as(Queue.offer(payloads, payload), 0),
+    }),
+  });
+
+  const sync = Context.get(yield* Layer.build(Layer.provide(syncHub, listener)), Sync);
+  const context = yield* Effect.context<SqlClient.SqlClient | Database>();
+
+  const live = hostedFetchAsClient({
+    live: liveProcedures({
+      resolveUserId: bearerUserId,
+      workspaces: yield* fakeWorkspaceSeams,
+    }),
+  });
+
+  let whileAnswering = Effect.void;
+
+  const fetch: HostedFetch = async (request, services) => {
+    const response = await live(request, services);
+    await Effect.runPromise(whileAnswering);
+
+    return response;
+  };
+
+  const notify = (topics: readonly SyncTopic[], x: string) =>
+    Effect.asVoid(Queue.offer(payloads, JSON.stringify({ t: topics, x })));
+
+  const connected = Effect.fnUntraced(function* (userId: string) {
+    const host = yield* hostSocket;
+
+    yield* Effect.forkScoped(
+      answerLiveSocket(
+        host.socket,
+        { bearer: `Bearer ${userId}` },
+        {
+          fetch,
+          // SAFETY: the live procedures read only the store and the hub of the web runtime's services.
+          services: Context.add(context, Sync, sync) as Context.Context<WebServices>,
+          origin: ORIGIN,
+          flush: Effect.void,
+        },
+      ),
+    );
+
+    const statusOf = Effect.fnUntraced(function* (ask: LiveSocketAsk) {
+      yield* host.ask(ask);
+      const answer = yield* host.answer;
+      assert.equal(answer.id, ask.id);
+
+      return answer.status;
+    });
+
+    return { ...host, statusOf };
+  });
+
+  return {
+    connected,
+    notified: (topics: readonly SyncTopic[], x: string) =>
+      Effect.andThen(notify(topics, x), TestClock.adjust("200 millis")),
+    notifyWhileAnswering: (topics: readonly SyncTopic[], x: string) =>
+      Effect.sync(() => {
+        whileAnswering = notify(topics, x);
+      }),
   };
 });
 
@@ -171,6 +257,120 @@ it.layer(getTestDB())("the live socket", (it) => {
           );
         }),
       ),
+  );
+
+  it.effect(
+    "a watched one-shot read is pushed one wake for its topics, unless it is unwatched first",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dana = yield* openAccount;
+          const task = yield* startTask(dana, { name: "Teammate invitations" });
+          const { connected, notified, notifyWhileAnswering } = yield* pushingService;
+          const host = yield* connected(dana);
+          const unwatching = yield* connected(dana);
+          const record = readOf("/api/live/task-record", dana, { ...UNHELD, id: task.id });
+          const tasks = readOf("/api/live/tasks", dana, { ...UNHELD, [LIVE_POLL.SYNC]: "" });
+
+          assert.equal(yield* host.statusOf({ id: 1, path: record, watch: 4 }), 200);
+          assert.equal(yield* host.statusOf({ id: 2, path: tasks, watch: 5 }), 200);
+          assert.equal(yield* unwatching.statusOf({ id: 1, path: record }), 200);
+
+          yield* notified([[TOPIC.TASK, task.id]], "9");
+          assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
+          assert.equal(yield* host.statusOf({ id: 3, path: record, watch: 4 }), 200);
+
+          yield* notified([[TOPIC.ACCOUNT, dana]], "10");
+          const both = yield* host.wake;
+          assert.deepEqual(
+            [both.wake.toSorted(), both.x],
+            [[4, 5], "10"],
+            "what moves the reader's own access wakes every watch, in one frame",
+          );
+
+          yield* notified(
+            [
+              [TOPIC.TASK, task.id],
+              [TOPIC.WORKSPACE, task.workspaceId],
+            ],
+            "11",
+          );
+          assert.equal(
+            yield* host.statusOf({ id: 4, path: record, watch: 4 }),
+            200,
+            "a woken watch hears nothing more until its read is admitted again",
+          );
+          assert.equal(yield* host.statusOf({ id: 5, path: tasks, watch: 5 }), 200);
+
+          yield* host.ask({ unwatch: 4 });
+          yield* notified([[TOPIC.ACCOUNT, dana]], "12");
+          assert.deepEqual(yield* host.wake, { wake: [5], x: "12" });
+
+          assert.equal(
+            yield* unwatching.statusOf({ id: 2, path: record }),
+            200,
+            "a socket that watches nothing is sent its answers alone",
+          );
+
+          yield* notifyWhileAnswering([[TOPIC.TASK, task.id]], "13");
+          assert.equal(yield* host.statusOf({ id: 6, path: record, watch: 4 }), 200);
+          yield* TestClock.adjust("200 millis");
+          assert.deepEqual(
+            yield* host.wake,
+            { wake: [4], x: "13" },
+            "a write that lands while the read is answered is not missed",
+          );
+        }),
+      ),
+  );
+
+  it.effect("a read refused or of another's workspace is never woken by it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dana = yield* openAccount;
+        const eli = yield* openAccount;
+        const danaTask = yield* startTask(dana, { name: "Payroll" });
+        const eliTask = yield* startTask(eli, { name: "Billing export" });
+        const { connected, notified } = yield* pushingService;
+        const host = yield* connected(eli);
+
+        const recordOf = (id: string) => readOf("/api/live/task-record", eli, { ...UNHELD, id });
+
+        const refusals = [
+          { path: recordOf(danaTask.id), status: HOSTED_HTTP_STATUS.NOT_FOUND },
+          {
+            path: readOf("/api/live/tasks", dana, UNHELD),
+            status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+          },
+        ];
+
+        for (const { path, status } of refusals) {
+          assert.equal(yield* host.statusOf({ id: 1, path: recordOf(eliTask.id), watch: 1 }), 200);
+          assert.equal(yield* host.statusOf({ id: 2, path, watch: 1 }), status);
+        }
+
+        for (const path of ["/api/live/automations", "/api/live/automation-workspace-runs"]) {
+          const query = { ...UNHELD, workspaceId: danaTask.workspaceId };
+          assert.equal(
+            yield* host.statusOf({ id: 3, path: readOf(path, eli, query), watch: 2 }),
+            200,
+          );
+          yield* notified(
+            [
+              [TOPIC.TASK, danaTask.id],
+              [TOPIC.TASK, eliTask.id],
+              [TOPIC.ACCOUNT, dana],
+              [TOPIC.WORKSPACE, danaTask.workspaceId],
+              [TOPIC.WORKSPACE_AUTOMATIONS, danaTask.workspaceId],
+            ],
+            "20",
+          );
+        }
+
+        yield* notified([[TOPIC.ACCOUNT, eli]], "21");
+        assert.deepEqual(yield* host.wake, { wake: [2], x: "21" });
+      }),
+    ),
   );
 });
 
@@ -541,13 +741,23 @@ it.effect("a socket closed for its policy warns with the reason and never the fr
         for (let id = 0; id <= 128; id += 1) greedy.send(asked(id, `?q=${PRIVATE}`));
 
         yield* waited(() => expect(lines).toHaveLength(4));
+
+        const watchful = yield* dialed(url);
+
+        for (let id = 0; id <= 64; id += 1) {
+          const ask: LiveSocketAsk = { id, path: `/api/live/tasks?q=${PRIVATE}`, watch: id };
+          watchful.send(JSON.stringify(ask));
+        }
+
+        yield* waited(() => expect(lines).toHaveLength(6));
       }),
     );
 
-    expect(seen.tagged("policy_violations", "reason")).toEqual(["invalid_ask", "too_many_asks"]);
-    expect(seen.tagged("disconnects", "code")).toEqual(["1008", "1008"]);
+    const reasons = ["invalid_ask", "too_many_asks", "too_many_watches"];
+    expect(seen.tagged("policy_violations", "reason")).toEqual(reasons);
+    expect(seen.tagged("disconnects", "code")).toEqual(["1008", "1008", "1008"]);
     expect(seen.lines.filter(({ level }) => level === "Warn")).toEqual(
-      ["invalid_ask", "too_many_asks"].map((reason) => ({
+      reasons.map((reason) => ({
         level: "Warn",
         message: "a live socket broke its policy",
         fields: { code: 1008, reason },
