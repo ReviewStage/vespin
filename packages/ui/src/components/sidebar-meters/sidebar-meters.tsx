@@ -72,7 +72,15 @@ const MARKED_LINES = [
   },
 ] as const satisfies readonly BarRoom[];
 
+const UNIT_CHARS_BESIDE_BAR = 5;
+
 function barRoom(lines: readonly SidebarMeterLine[]): BarRoom {
+  const named = lines.some(({ meters }) =>
+    meters.some(({ unit }) => unit.length > UNIT_CHARS_BESIDE_BAR),
+  );
+
+  if (named) return NO_ROOM;
+
   const most = Math.max(...lines.map(({ meters }) => meters.length));
   const rooms = lines.some(({ mark }) => mark !== undefined) ? MARKED_LINES : MARKED_METERS;
 
@@ -89,7 +97,9 @@ function Mark({ children, start }: { children: ReactNode; start?: boolean }): Re
 
 function Meter({ meter, room }: { meter: SidebarMeter; room: BarRoom }): React.JSX.Element {
   return (
-    <span className={cn("group/meter flex flex-none items-center gap-x-ui-4", room.line)}>
+    <span
+      className={cn("group/meter flex max-w-full flex-none items-center gap-x-ui-4", room.line)}
+    >
       {meter.mark === undefined ? null : <Mark>{meter.mark}</Mark>}
       <span className={cn("hidden", room.bar)} data-meter-bar="">
         <Progress
@@ -99,7 +109,7 @@ function Meter({ meter, room }: { meter: SidebarMeter; room: BarRoom }): React.J
           width={PROGRESS_WIDTH.FILL}
         />
       </span>
-      <span className={cn("flex-none whitespace-nowrap tabular-nums", room.words)}>
+      <span className={cn("min-w-0 truncate tabular-nums", room.words)}>
         {meter.words} <span className="text-muted-foreground">{meter.unit}</span>
       </span>
     </span>

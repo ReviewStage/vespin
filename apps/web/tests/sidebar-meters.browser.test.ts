@@ -33,6 +33,18 @@ const TWO_LINES: readonly SidebarMeterLine[] = [
   { key: "second", mark, meters: [meter("c", 38, false), meter("d", 61, false)] },
 ];
 
+const NAMED: readonly SidebarMeterLine[] = [
+  {
+    key: "models",
+    mark,
+    meters: [
+      { ...meter("other", 100, false), unit: "Other models 5h" },
+      meter("own", 38, false),
+      { ...meter("long", 100, false), unit: "A model with a very long name of its own wk" },
+    ],
+  },
+];
+
 function drawn(lines: readonly SidebarMeterLine[], sidebar: number) {
   const column = document.body.appendChild(document.createElement("div"));
   column.style.width = `${String(sidebar - SIDEBAR_INSET)}px`;
@@ -55,11 +67,19 @@ function drawn(lines: readonly SidebarMeterLine[], sidebar: number) {
   });
 
   const button = column.querySelector("button");
+  const edge = column.querySelector("[data-meter-line]")?.getBoundingClientRect().right ?? 0;
+
+  const past = Math.max(
+    ...[...column.querySelectorAll("[data-meter-line] > span")].map((part) =>
+      Math.floor(part.getBoundingClientRect().right - edge),
+    ),
+  );
 
   return {
     bars,
     height: button?.clientHeight ?? 0,
     over: (button?.scrollWidth ?? 0) - column.clientWidth,
+    past,
   };
 }
 
@@ -82,3 +102,14 @@ test.each([
   if (lines.length === 1) expect(height).toBe(line);
   else expect(height).toBeGreaterThan(line);
 });
+
+test.each(Object.values(SIDEBAR))(
+  "limits named for a model stay inside a %i px sidebar",
+  (sidebar) => {
+    const { bars, over, past } = drawn(NAMED, sidebar);
+
+    expect(bars).toEqual([]);
+    expect(over).toBeLessThanOrEqual(0);
+    expect(past).toBeLessThanOrEqual(0);
+  },
+);
