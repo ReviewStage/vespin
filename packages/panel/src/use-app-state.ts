@@ -215,9 +215,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
     read: (read, lists) => {
       if (fixtureRun === undefined) heardRun(read.run.fixtureMode);
 
-      if (!fixtureRun) {
-        taskList.write(read.version, lists, !taskListPending(read.tasks.listStatus));
-      }
+      if (!fixtureRun) taskList.write(read.version, lists, false);
     },
   };
 
