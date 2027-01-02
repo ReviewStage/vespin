@@ -9,7 +9,7 @@ import {
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
 import { type Duration, Effect, Record as EffectRecord, Hash, Option } from "effect";
-import { heldOrStanding } from "../http/held-read.js";
+import { heldOrStanding, inLookLane } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -74,7 +74,8 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
     moved(standing) ? standing : withoutRows(standing),
   );
 
-  if (unheld) return yield* looked;
+  if (unheld) return yield* inLookLane(looked);
+
   const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_READ_HOLD, gated);
 
   if (!held.moved) return held.read;
@@ -135,7 +136,7 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
   yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined && !unheld);
 
-  if (after === undefined) return yield* read;
+  if (after === undefined) return yield* unheld ? inLookLane(read) : read;
   const topics = yield* topicsOf(query, params);
   const held = heldLookOf(query, topics);
 
@@ -228,7 +229,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
   yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined && !unheld);
 
-  if (after === undefined) return yield* read;
+  if (after === undefined) return yield* unheld ? inLookLane(read) : read;
   const topics = yield* topicsOf(query, params);
   const held = heldLookOf(query, topics);
 
