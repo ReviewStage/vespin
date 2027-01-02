@@ -17,12 +17,12 @@ env:
     commands:
       - extendedWaitUntil:
           visible:
-            id: "home-tile-usage"
+            id: "home-usage-strip"
           timeout: 30000
       - waitForAnimationToEnd
-      - takeScreenshot: home-usage-rings
+      - takeScreenshot: home-usage-strip
       - tapOn:
-          id: "home-tile-usage"
+          id: "home-usage-strip"
       - extendedWaitUntil:
           visible: "Claude plan 1"
           timeout: 15000

@@ -7,6 +7,7 @@ import {
   percentWords,
   planWindowRow,
   planWindows,
+  windowLengthWords,
 } from "./plan-usage-model.js";
 import type { PlanUsage, ProviderKeysAnswer, SubscriptionKeySummary } from "./provider-key-wire.js";
 import { planInUse } from "./provider-room-model.js";
@@ -60,12 +61,13 @@ export interface StoredUsagePreferences {
   readonly usageProviderOrder?: string | undefined;
 }
 
-interface UsageWindow {
+export interface UsageWindow {
   readonly id: string;
   readonly provider: CredentialProvider;
   readonly planId: string;
   readonly windowMins: number | undefined;
   readonly pinned: boolean;
+  readonly shortLabel: string;
   readonly row: PlanUsageRow;
 }
 
@@ -101,6 +103,7 @@ function providerWindows(
 
   return windows.map((window) => {
     const id = windowId(provider, window);
+    const row = planWindowRow(plan, window);
 
     return {
       id,
@@ -108,7 +111,8 @@ function providerWindows(
       planId: plan.id,
       windowMins: window.windowMins,
       pinned: pins === undefined ? window === pinnedByDefault : pins.includes(id),
-      row: planWindowRow(plan, window),
+      shortLabel: countsForPlan(plan, window) ? windowLengthWords(window.windowMins) : row.label,
+      row,
     };
   });
 }

@@ -23,7 +23,7 @@ onFlowComplete:
       - assertVisible:
           id: "home-tile-catch-up"
       - assertVisible:
-          id: "home-tile-usage"
+          id: "home-usage-strip"
       - assertNotVisible:
           id: "BackButton"
       - assertVisible: "Search"

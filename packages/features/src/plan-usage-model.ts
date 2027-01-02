@@ -23,7 +23,7 @@ const JUST_NOW_MS = 60 * 1000;
 
 const FULL_PERCENT = 100;
 
-function lengthLabel(windowMins: number | undefined): string {
+export function windowLengthWords(windowMins: number | undefined): string {
   if (windowMins === undefined) return "Limit";
 
   if (windowMins === MINUTES.WEEK) return "Weekly";
@@ -38,7 +38,7 @@ function lengthLabel(windowMins: number | undefined): string {
 }
 
 function windowLabel(window: PlanUsage): string {
-  const length = lengthLabel(window.windowMins);
+  const length = windowLengthWords(window.windowMins);
 
   return window.model === undefined ? length : `${length} (${window.model})`;
 }
@@ -87,12 +87,17 @@ export function countsForPlan(plan: SubscriptionKeySummary, window: PlanUsage): 
     : window.model === undefined;
 }
 
+export function usedPercentAt(
+  { resetsAt, usedPercent }: Pick<PlanUsageRow, "resetsAt" | "usedPercent">,
+  now: number,
+): number {
+  return resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent;
+}
+
 export function fullestPercent(plan: SubscriptionKeySummary, now: number): number | undefined {
   const used = planWindows(plan)
     .filter((window) => countsForPlan(plan, window))
-    .map(({ resetsAt, usedPercent }) =>
-      resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent,
-    );
+    .map((window) => usedPercentAt(window, now));
 
   return used.length === 0 ? undefined : Math.max(...used);
 }

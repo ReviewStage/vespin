@@ -84,6 +84,14 @@ describe("usageDisplay", () => {
     ).toEqual(["anthropic:10080"]);
   });
 
+  it("leaves a model group's name out of the short label where the provider's mark says it", () => {
+    expect(
+      shown({}).windows.flatMap(({ provider, shortLabel }) =>
+        provider === MODEL_PROVIDER.GOOGLE ? [shortLabel] : [],
+      ),
+    ).toEqual(["5-hour (Other models)", "5-hour"]);
+  });
+
   it("puts placed providers first, skips ones it does not know, and keeps the rest in order", () => {
     const { providers, windows } = shown({
       usageProviderOrder: JSON.stringify(["google", "unknown", "google"]),
