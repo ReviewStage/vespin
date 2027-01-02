@@ -467,13 +467,23 @@ type PushRowProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly provider?: IntegrationProvider | undefined;
+  readonly repository?: string | undefined;
   readonly detail?: string | undefined;
   readonly goes: PushRowGoes;
   readonly onPress: () => void;
   readonly testId?: string | undefined;
 };
 
-export function PushRow({ label, symbol, provider, detail, goes, onPress, testId }: PushRowProps) {
+export function PushRow({
+  label,
+  symbol,
+  provider,
+  repository,
+  detail,
+  goes,
+  onPress,
+  testId,
+}: PushRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
@@ -486,6 +496,10 @@ export function PushRow({ label, symbol, provider, detail, goes, onPress, testId
         {provider !== undefined ? (
           <RowLead>
             <IntegrationMark provider={provider} size={leadSize} ink={colors.TEXT_MUTED} />
+          </RowLead>
+        ) : repository !== undefined ? (
+          <RowLead>
+            <RepositoryPicture repository={repository} size={leadSize} />
           </RowLead>
         ) : symbol === undefined ? null : (
           <RowLead>
