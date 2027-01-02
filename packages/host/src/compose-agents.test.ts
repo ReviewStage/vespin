@@ -4615,3 +4615,73 @@ it.effect(
       expect(told()).toEqual([1, 1, 2]);
     }),
 );
+
+it.effect.each([
+  { root: "in flight", unanswered: false },
+  { root: "queued after the service never answered it", unanswered: true },
+])("a reply in the thread of a send still $root reaches the service after it", ({ unanswered }) =>
+  Effect.gen(function* () {
+    let minted = 0;
+
+    const pool = yield* entityPool({
+      mintKey: () => {
+        minted += 1;
+
+        return `thread-write-${minted}`;
+      },
+      replayedForMs: Number.POSITIVE_INFINITY,
+      replayRefused: Effect.void,
+    });
+
+    const harness = yield* subject({ pool });
+    yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
+    yield* settled;
+
+    const chatSend = vi.spyOn(harness.client, "chatSend");
+    const delivered = { agent: AGENT, messageId: SENT_KEY };
+    const landing = yield* Deferred.make<typeof delivered>();
+
+    chatSend.mockReturnValueOnce(
+      unanswered
+        ? Effect.succeed({
+            failure: AGENT_CALL_FAILURE.UNANSWERED,
+            cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+          })
+        : Deferred.await(landing),
+    );
+    chatSend.mockReturnValue(Deferred.await(landing));
+
+    const root = yield* Effect.forkChild(
+      harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        text: "Status update?",
+        clientKey: SENT_KEY,
+      }),
+    );
+
+    yield* settled;
+
+    const reply = yield* Effect.forkChild(
+      harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        text: "For the release",
+        clientKey: DELIVERED_KEY,
+        threadRoot: SENT_KEY,
+      }),
+    );
+
+    yield* settled;
+
+    const asked = () => chatSend.mock.calls.map(([, { clientKey }]) => clientKey);
+    expect(new Set(asked())).toEqual(new Set([SENT_KEY]));
+
+    yield* Deferred.succeed(landing, delivered);
+    yield* pool.resend;
+    yield* Fiber.join(root);
+    yield* Fiber.join(reply);
+
+    expect(asked().at(-1)).toBe(DELIVERED_KEY);
+    expect(asked().filter((key) => key === DELIVERED_KEY)).toHaveLength(1);
+    expect(chatSend.mock.lastCall?.[1]).toMatchObject({ threadRoot: SENT_KEY });
+  }),
+);
