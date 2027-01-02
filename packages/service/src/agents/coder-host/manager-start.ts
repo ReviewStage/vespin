@@ -3,7 +3,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { managerTemplateMatchingInstructions } from "@repo/features/manager-templates";
-import type { ManagerCreateRequest } from "@repo/features/manager-wire";
+import type { ManagerCreateRequest } from "@repo/wire/agents";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {

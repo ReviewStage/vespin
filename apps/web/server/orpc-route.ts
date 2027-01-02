@@ -28,7 +28,7 @@ import { Effect, Layer } from "effect";
 import { agentImage, nativeAgents } from "./native-agents.js";
 import { routeFromWebServices } from "./route-effect.js";
 
-export function routeFromHostedFetch(
+function routeFromHostedFetch(
   answer: HostedFetch,
   beside?: Layer.Layer<NativeAgentSessions, never, WebServices>,
 ): Route {

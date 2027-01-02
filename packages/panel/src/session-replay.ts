@@ -7,7 +7,11 @@ import {
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { opensWithheldSheet, REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { isRecord, isWireArray, text, type UnparsedWireValue, type WireValue } from "@repo/wire";
-import type { PostHog, Properties } from "posthog-js/dist/module.no-external";
+import type {
+  PostHog,
+  Properties,
+  SessionRecordingRemoteConfig,
+} from "posthog-js/dist/module.no-external";
 import type { BundleImporter } from "./bundle-loader.js";
 import {
   explainFlagClientAbsence,
@@ -123,7 +127,10 @@ const WEB_VITALS_ONLY = {
 
 declare global {
   interface Window {
-    _POSTHOG_REMOTE_CONFIG?: Record<string, { config: { sessionRecording: object } }>;
+    _POSTHOG_REMOTE_CONFIG?: Record<
+      string,
+      { config: { sessionRecording: SessionRecordingRemoteConfig } }
+    >;
   }
 }
 

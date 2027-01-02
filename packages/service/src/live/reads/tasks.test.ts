@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import { memberDb, memberQueries } from "@repo/database/core/scoped-db";
 import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
 import { stampManagerNotice } from "@repo/database/models/agent-chat-reads";
 import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
@@ -111,7 +111,7 @@ import {
   type TurnStatus,
 } from "@repo/wire";
 import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { Clock, Effect, Record as EffectRecord, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { agentSummary, summaryAccounts, summaryDevices } from "../../agents/coder-host/status.js";
@@ -124,7 +124,11 @@ import { TURN_FAILURE } from "../../core.js";
 import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
 import { taskListTopics } from "../../sync/reader-topics.js";
 import { personPageRead } from "./person-page.js";
-import { TASK_LIST_TABLES } from "./task-list-statements.js";
+import {
+  inboxOutsideStatements,
+  TASK_LIST_TABLES,
+  tasksStatement,
+} from "./task-list-statements.js";
 import { taskPageRead } from "./task-page.js";
 import { taskRelationsRead, taskRowsRead } from "./task-rows.js";
 import { taskSearchRead } from "./task-search.js";
@@ -237,7 +241,9 @@ const pinsIn = ({ agents }: typeof TASK_LIST_READ.rows.Type) =>
   agents.flatMap((row) => agentPinOf(row) ?? []);
 
 const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql.unsafe<{ readonly id: string }>(statement.sql, [...statement.params]),
+  );
 
 const liveRowsOf = (userId: string, liveSince = EVERY_TASK) =>
   Effect.gen(function* () {
@@ -481,6 +487,30 @@ const PUBLISHED = {
   author: "octo-dev",
 } as const;
 
+interface RanNode {
+  readonly "Subplan Name"?: string;
+  readonly Alias?: string;
+  readonly "Relation Name"?: string;
+  readonly "Actual Loops": number;
+  readonly Plans?: readonly RanNode[];
+}
+
+const nodesWithin = (node: RanNode): readonly RanNode[] => [
+  node,
+  ...(node.Plans ?? []).flatMap(nodesWithin),
+];
+
+const ranNodesOf = ({ sql: statement, params }: LiveStatement) =>
+  Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+
+    const [explained] = yield* client.unsafe<{
+      readonly "QUERY PLAN": readonly { readonly Plan: RanNode }[];
+    }>(`explain (analyze, format json) ${statement}`, [...params]);
+
+    return nodesWithin(explained?.["QUERY PLAN"][0]?.Plan ?? assert.fail("nothing was explained"));
+  });
+
 it.layer(getTestDB())("the plan list's live statements", (it) => {
   it.effect(
     "deliver a pin of an agent on a plan to the member who pinned it and to no one else",
@@ -526,7 +556,8 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const agent = yield* openAgent(owner, { taskId: plan.id }, 600_000);
         yield* turnOf(agent, TURN_STATUS.SETTLED, 500_000, { settled: true });
         yield* turnOf(agent, TURN_STATUS.FAILED, 400_000, { settled: true });
-        yield* turnOf(agent, TURN_STATUS.RUNNING, 300_000);
+        yield* turnOf(agent, TURN_STATUS.FAILED, 300_000, { settled: true });
+        yield* turnOf(agent, TURN_STATUS.RUNNING, 200_000);
 
         const milestonesOf = (reader: string) =>
           Effect.map(liveRowsOf(reader), ({ agents }) => agents.map((row) => row.milestones));
@@ -536,10 +567,76 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             { kind: AGENT_MILESTONE.STARTED, at: NOW - 600_000 },
             { kind: AGENT_MILESTONE.FAILED, at: NOW - 340_000 },
             { kind: AGENT_MILESTONE.CONTINUED, at: NOW - 300_000 },
+            { kind: AGENT_MILESTONE.FAILED, at: NOW - 240_000 },
+            { kind: AGENT_MILESTONE.CONTINUED, at: NOW - 200_000 },
           ],
         ]);
         expect(yield* milestonesOf(outsider)).toEqual([]);
       }),
+  );
+
+  it.effect("read turns only of the agents the reader reaches, once each for their steps", () =>
+    Effect.gen(function* () {
+      const reader = yield* openUser;
+      const outsider = yield* openUser;
+      yield* openWorkspace(outsider);
+      const own = yield* startTask(reader, { name: "Teammate invitations" });
+      const ownAgent = yield* openAgent(reader, { taskId: own.id }, 600_000);
+      yield* turnOf(ownAgent, TURN_STATUS.FAILED, 400_000, { settled: true });
+
+      const others = yield* Effect.forEach(
+        ["Billing export", "Invoice audit", "Login page"],
+        (name) =>
+          Effect.gen(function* () {
+            const other = yield* startTask(outsider, { name });
+            const agent = yield* openAgent(outsider, { taskId: other.id }, 600_000);
+            yield* turnOf(agent, TURN_STATUS.FAILED, 400_000, { settled: true });
+
+            return other.id;
+          }),
+      );
+
+      const db = yield* Database;
+      yield* db
+        .update(task)
+        .set({ status: TASK_STATUS.DONE, updatedAt: new Date(NOW) })
+        .where(inArray(task.id, [own.id, ...others]));
+
+      const { agents } = Option.getOrThrow(
+        tasksRead.statements({ userId: reader, liveSince: EVERY_TASK }),
+      );
+
+      const { outsideAgents } = inboxOutsideStatements(
+        reader,
+        sql`select ${task.id} from ${task}`,
+        new Date(NOW + 60_000),
+        true,
+      );
+
+      for (const statement of [agents, Option.getOrThrow(outsideAgents)]) {
+        const rows = yield* runLive(statement);
+        assert.deepEqual(
+          rows.map(({ id }) => id),
+          [ownAgent.id],
+        );
+
+        const ran = yield* ranNodesOf(statement);
+        const turnScans = ran.filter((node) => node["Relation Name"] === "turns");
+        assert.ok(turnScans.length > 0, "the plan reads turns");
+        assert.deepEqual(
+          turnScans.filter((node) => node["Actual Loops"] > rows.length),
+          [],
+        );
+
+        const stepScans = ran
+          .filter((node) => node["Subplan Name"] !== undefined)
+          .map((node) => nodesWithin(node).map((inner) => inner["Relation Name"]))
+          .filter((relations) => relations.includes("agent_milestone"))
+          .map((relations) => relations.filter((relation) => relation === "turns"));
+
+        assert.deepEqual(stepScans, [["turns"]]);
+      }
+    }),
   );
 
   it.effect.each([
@@ -1171,6 +1268,35 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           "the child and both its parents are sent, each counted anew",
         );
       }),
+  );
+
+  it.effect("count sub-tasks and read followers only on the tasks the reader reaches", () =>
+    Effect.gen(function* () {
+      const reader = yield* openUser;
+      const outsider = yield* openUser;
+      yield* openWorkspace(outsider);
+      const own = yield* startTask(reader, { name: "Teammate invitations" });
+      yield* Effect.forEach(["Billing export", "Invoice audit", "Login page"], (name) =>
+        startTask(outsider, { name }),
+      );
+
+      const statement = Option.getOrThrow(tasksStatement(memberQueries(reader), reader));
+      const rows = yield* runLive(statement);
+      assert.deepEqual(
+        rows.map(({ id }) => id),
+        [own.id],
+      );
+
+      const perTask = (yield* ranNodesOf(statement)).filter(
+        (node) => node.Alias === "sub_task" || node["Relation Name"] === "follower",
+      );
+
+      assert.ok(perTask.length > 0, "the plan reads sub-tasks and followers");
+      assert.deepEqual(
+        perTask.filter((node) => node["Actual Loops"] > rows.length),
+        [],
+      );
+    }),
   );
 
   it.effect(

@@ -3,7 +3,7 @@ import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import {
   type WorkspaceEnvironmentAnswer,
   workspaceVariableNameSchema,
-} from "@repo/features/workspace-environment-wire";
+} from "@repo/wire/workspace-environment";
 import { Effect, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
 import { yesFlag } from "../flags.js";

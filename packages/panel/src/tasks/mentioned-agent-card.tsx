@@ -11,7 +11,7 @@ import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
 import { listedPullRequestOf } from "./pull-request-link.js";
 import { TAB_KIND } from "./tab-look.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useListedPullRequest } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKnownNames } from "./use-known-names.js";
@@ -22,22 +22,6 @@ const TASK_WORDS = {
 } as const;
 
 const NO_PULL_REQUESTS: AgentsControl["pullRequests"] = new Map();
-
-function useListedModel(agentId: string): string | undefined {
-  return useTaskListRow(useTaskListCollections().agents, agentId)?.model;
-}
-
-type ModelDrawer = (model: string | undefined) => ReactNode;
-
-export function ReadAgentModel({
-  agentId,
-  children,
-}: {
-  agentId: string;
-  children: ModelDrawer;
-}): ReactNode {
-  return children(useListedModel(agentId));
-}
 
 const TASK_LEAD = "On";
 

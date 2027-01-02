@@ -19,11 +19,9 @@ const CLOSED = { item: { title: SECRET }, taken: true };
 const STARTED = { taskId: ID };
 
 let captured: ProductEvent[] = [];
-let online = true;
 
 beforeEach(() => {
   captured = [];
-  online = true;
   vi.spyOn(performance, "now").mockReturnValue(0);
 });
 
@@ -38,7 +36,6 @@ afterEach(() => {
 function act<Input, Answer>(kind: string, input: Input, answer: () => Promise<Answer>) {
   const watch = watchJourneysOver({
     capture: (event) => captured.push(event),
-    connected: () => online,
     build: { app_build: "412" },
   });
 
@@ -58,33 +55,17 @@ function ended(journey: string, outcome: string, ms = 0) {
 }
 
 const JOURNEYS = [
-  [
-    "item_read",
-    ACT_KIND.AGENTS_INBOX_READ_STATE,
-    READ,
-    { landed: MARKED, kept: { ...MARKED, waiting: true } },
-  ],
-  [
-    "item_resolve",
-    ACT_KIND.AGENTS_INBOX_CLOSE,
-    RESOLVE,
-    { landed: { ...CLOSED, txid: "1" }, kept: CLOSED },
-  ],
-  [
-    "task_create",
-    ACT_KIND.TASKS_START,
-    CREATE,
-    { landed: STARTED, kept: { ...STARTED, waiting: true } },
-  ],
+  ["item_read", ACT_KIND.AGENTS_INBOX_READ_STATE, READ, MARKED],
+  ["item_resolve", ACT_KIND.AGENTS_INBOX_CLOSE, RESOLVE, { ...CLOSED, txid: "1" }],
+  ["task_create", ACT_KIND.TASKS_START, CREATE, STARTED],
 ] as const;
 
 it.each(JOURNEYS)(
   "counts %s by what the host answered, on a rung",
-  async (journey, kind, input, { landed, kept }) => {
+  async (journey, kind, input, landed) => {
     vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValueOnce(1_340);
 
     expect(await act(kind, input, async () => landed)).toBe(landed);
-    await act(kind, input, async () => kept);
     await act(kind, input, async () => ({ failure: "unanswered", cause: UNANSWERED }));
     await act(kind, input, async () => ({
       failure: "unanswered",
@@ -95,7 +76,6 @@ it.each(JOURNEYS)(
 
     expect(told()).toEqual([
       ended(journey, "ok", 1_000),
-      ended(journey, "offline_queued"),
       ended(journey, "network"),
       ended(journey, "timeout"),
       ended(journey, "network"),
@@ -109,21 +89,6 @@ it("counts a resolve another answer beat as refused", async () => {
 
   expect(told()).toEqual([ended("item_resolve", "refused")]);
 });
-
-it.each(JOURNEYS)(
-  "counts %s pressed offline once, while it still waits",
-  async (journey, kind, input, { landed }) => {
-    online = false;
-    let deliver: (answer: typeof landed) => void = () => undefined;
-
-    const waiting = act(kind, input, () => new Promise((resolve) => (deliver = resolve)));
-    expect(told()).toEqual([ended(journey, "offline_queued")]);
-
-    deliver(landed);
-    await waiting;
-    expect(told()).toHaveLength(1);
-  },
-);
 
 it("passes a thrown error through and tells a refusal from a lost answer", async () => {
   const refusal = new ORPCError("REFUSED", { message: SECRET });

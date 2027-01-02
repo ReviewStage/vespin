@@ -1,7 +1,7 @@
+import { managerCreateRequestSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema, Option, Struct } from "effect";
 import { agentRunsOnRequestSchema } from "./agent-wire.js";
 import { automationCreateRequestSchema } from "./automation-wire.js";
-import { managerCreateRequestSchema } from "./manager-wire.js";
 
 export const PROPOSAL_SETUP_KEY = {
   AUTOMATION: "automation-create",

@@ -1,7 +1,7 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { Fragment, type ReactNode } from "react";
 import { CheckIcon, XIcon } from "../../icons/icons.js";
 import { countText } from "../../number-text.js";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 
 const CHECK_SUMMARY = {

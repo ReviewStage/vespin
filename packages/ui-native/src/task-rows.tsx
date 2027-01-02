@@ -22,7 +22,6 @@ import {
   listRowInsets,
   listRowSeparator,
   monospacedDigit,
-  onGeometryChange,
   padding,
   redacted,
 } from "@expo/ui/swift-ui/modifiers";
@@ -31,8 +30,7 @@ import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { STARTED_STANDING, startedShown } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
-import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import { type ReactElement, type ReactNode, useContext, useState } from "react";
+import { type ReactElement, type ReactNode, useContext } from "react";
 import { View } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, ReactionPills } from "./button.js";
@@ -64,10 +62,9 @@ import {
 } from "./list-row.js";
 import { ShownOnceOver, useLoadingGraceOver } from "./loading-grace.js";
 import { LongPressMenu } from "./long-press-menu.js";
-import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
+import { AgentTile, Avatar, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
-import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
@@ -231,63 +228,6 @@ function RowLine({
       {children}
       <Spacer />
     </HStack>
-  );
-}
-
-type TaskHeadProps = {
-  readonly name: string;
-  readonly status: TaskStatus | undefined;
-  readonly priority: TaskPriority | undefined;
-  readonly assignee: Face & { readonly nobody: boolean };
-  readonly following?: PageFollowing | undefined;
-  readonly menus?: StandingMenus | undefined;
-  readonly onUnderBar?: ((under: boolean) => void) | undefined;
-};
-
-function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
-  const [seen] = useState<{ rest: number | undefined; under: boolean }>(() => ({
-    rest: undefined,
-    under: false,
-  }));
-
-  if (onUnderBar === undefined) return [];
-
-  return [
-    onGeometryChange(({ y, height }) => {
-      seen.rest ??= y;
-      const now = y + height <= seen.rest;
-
-      if (now === seen.under) return;
-      seen.under = now;
-      onUnderBar(now);
-    }),
-  ];
-}
-
-export function TaskHead(props: TaskHeadProps) {
-  const { name, status, priority, assignee, following, menus } = props;
-  const watched = useUnderBar(props.onUnderBar);
-
-  return (
-    <VStack
-      alignment="leading"
-      modifiers={[
-        listRowBackground("clear"),
-        listRowSeparator("hidden"),
-        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ...watched,
-      ]}
-    >
-      <PageHeader
-        title={name}
-        status={status}
-        priority={priority}
-        assignee={assignee}
-        following={following}
-        menus={menus}
-      />
-    </VStack>
   );
 }
 

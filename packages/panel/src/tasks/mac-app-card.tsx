@@ -4,10 +4,9 @@ import type { CallMachine } from "@repo/features/tool-call-model";
 import { heldValue } from "@repo/host/held-read";
 import { machinesQuery, useRead } from "@repo/host/react";
 import { MacAppCard } from "@repo/ui";
-import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { useComputerApps, useKeptPicture } from "./agent-pictures.js";
-import { useAllowedAppIcon, useAskedAppIcon, useMacAppIcon } from "./mac-apps.js";
+import { useComputerApps } from "./agent-pictures.js";
+import { useMacAppIconAddress } from "./mac-app-icon-address.js";
 import { OnMachine } from "./on-machine.js";
 import { useWorkspaceMachines } from "./workspace-machines.js";
 
@@ -30,17 +29,6 @@ function useAlwaysAllowed(
   return spellings.some(
     (spelled) => spelled !== undefined && settings.alwaysAllowedApps.includes(spelled),
   );
-}
-
-export function useMacAppIconAddress(app: string, kept: string | undefined): string | undefined {
-  const onMac = useMacAppIcon(app);
-  const posted = useAllowedAppIcon(app);
-  const own = onMac ?? posted;
-  const keptState = useKeptPicture(own === undefined ? kept : undefined);
-  const keptUrl = keptState.kind === PICTURE_STATE.READY ? keptState.url : undefined;
-  const asked = useAskedAppIcon(app, own === undefined && kept === undefined);
-
-  return own ?? keptUrl ?? asked;
 }
 
 export function MacAppChipCard({

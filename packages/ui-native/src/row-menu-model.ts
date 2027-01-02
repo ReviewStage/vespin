@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
@@ -36,7 +37,6 @@ import {
   STATUS_MARK_SYMBOL,
 } from "./status-mark-model.js";
 import { MARK_SIZE } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 
 export const ROW_ACTION_TONE = {

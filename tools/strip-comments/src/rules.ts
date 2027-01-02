@@ -1,6 +1,6 @@
 import { matchesGlob } from "node:path/posix";
 
-export const KEPT_COMMENT_MARKERS: readonly RegExp[] = [
+const KEPT_COMMENT_MARKERS: readonly RegExp[] = [
   /^#!/,
   /^\/\/\/\s*<reference\b/,
   /@ts-(expect-error|ignore|nocheck|check)\b/,
@@ -31,7 +31,7 @@ export const JSDOC_TYPE_TAG =
 
 export const KNIP_TAG = /@(public|internal|beta|alpha)\b/;
 
-export const EXCLUDED_PATHS: readonly string[] = [
+const EXCLUDED_PATHS: readonly string[] = [
   "**/node_modules/**",
   "tools/oxlint/anti-slop/**",
   "patches/**",

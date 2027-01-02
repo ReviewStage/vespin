@@ -39,7 +39,6 @@ const LAUNCH_ARGUMENT = {
   PILL_FIELD: "pillField",
   SWIPE_CARD: "swipeCard",
   CATCH_UP: "catchUp",
-  QUEUED_ANSWERS: "queuedAnswers",
   STREAM_TURN: "streamTurn",
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
@@ -104,7 +103,6 @@ export interface FixtureScenario {
   readonly flipMarks: boolean;
   readonly inboxStored: boolean;
   readonly inboxLate: boolean;
-  readonly queuedAnswers: boolean;
   readonly unsentSends: boolean;
   readonly holdTasksRead: boolean;
   readonly resetCredits: boolean;
@@ -315,7 +313,6 @@ export function launchFixtureScenario(): FixtureScenario {
     flipMarks: launchSaysTrue(LAUNCH_ARGUMENT.FLIP_MARKS),
     inboxStored: inboxLate || (onFixture && launchSaysTrue(LAUNCH_ARGUMENT.INBOX_STORED)),
     inboxLate,
-    queuedAnswers: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.QUEUED_ANSWERS),
     unsentSends: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS),
     holdTasksRead: launchHoldsTasksRead(),
     resetCredits: launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS),

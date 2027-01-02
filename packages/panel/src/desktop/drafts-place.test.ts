@@ -21,7 +21,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import {
   WORKSPACE_ROLE,
@@ -31,6 +30,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { loadMarkdown } from "@repo/ui/markdown-load";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";

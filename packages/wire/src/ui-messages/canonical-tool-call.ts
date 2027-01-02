@@ -20,7 +20,7 @@ export const CANONICAL_TOOL = {
 
 export type CanonicalTool = (typeof CANONICAL_TOOL)[keyof typeof CANONICAL_TOOL];
 
-export const CanonicalToolCallSchema = Schema.Struct({
+const CanonicalToolCallSchema = Schema.Struct({
   tool: literalsReadingUnknown(Object.values(CANONICAL_TOOL), CANONICAL_TOOL.OTHER),
   input: WireValueSchema,
   output: Schema.optionalKey(WireValueSchema),

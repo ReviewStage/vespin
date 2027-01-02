@@ -458,12 +458,17 @@ const nextOf = (
 
 const watchOn =
   (hub: Hub, listener: RcRef.RcRef<Listening>): SyncService["watch"] =>
-  (topics, fallback) =>
+  (topics, fallback, { awaitListener = true } = {}) =>
     Effect.gen(function* () {
       if (topics.length === 0) return clockWatch(fallback);
       const listening = yield* RcRef.get(listener);
-      yield* confirmed(listening);
-      yield* Effect.timeoutOption(listening.settled.await, fallback);
+
+      if (awaitListener) {
+        yield* confirmed(listening);
+        yield* Effect.timeoutOption(listening.settled.await, fallback);
+      } else {
+        yield* Effect.forkDetach(confirmed(listening));
+      }
 
       const watcher: Watcher = {
         txids: new Set(),

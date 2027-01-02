@@ -1,7 +1,7 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { Context, Effect, Path, RcMap, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { accountCollections, chatTablesOpened } from "./account-database.js";
+import { accountCollections, accountTablesOpened } from "./account-database.js";
 import { openAccountFile } from "./account-files.js";
 import { localHeldKept } from "./held-kept.js";
 import { keepsInboxOf, type LocalStoreBackendSeam, type LocalStoreOpened } from "./local-copy.js";
@@ -14,7 +14,7 @@ import {
   openKeptCollections,
   openLocalDatabase,
 } from "./local-database.js";
-import { localDrafts, localOutbox, localRefused } from "./local-queues.js";
+import { localDrafts } from "./local-drafts.js";
 import { localRows } from "./local-rows.js";
 import { storageTelemetry } from "./storage-telemetry.js";
 
@@ -61,13 +61,13 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
   const localReplacedOpened = (files: NonNullable<typeof accountFiles>, accountId: string) =>
     Effect.map(
       RcMap.get(files, accountId),
-      ({ rows, queues, held, chat, collectionsLeft, parking }) => ({
+      ({ rows, drafts, held, tables: openTables, collectionsLeft, parking }) => ({
         rows,
-        queues,
+        drafts,
         held,
         collections: Effect.gen(function* () {
           const left = yield* Effect.promise(collectionsLeft);
-          const tables = yield* chatTablesOpened(chat, accountId, left);
+          const tables = yield* accountTablesOpened(openTables, accountId, left);
           const kept = yield* openKeptCollections(stateRoot, accountId, parking);
 
           return kept === undefined || tables === undefined ? kept : keptBesideTables(kept, tables);
@@ -78,11 +78,7 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
   const separateFilesOpened = (accountId: string) =>
     Effect.map(openLocalDatabase(stateRoot, accountId), (connection) => ({
       rows: localRows(connection),
-      queues: {
-        outbox: localOutbox(connection),
-        refused: localRefused(connection),
-        drafts: localDrafts(connection),
-      },
+      drafts: localDrafts(connection),
       held: localHeldKept(connection, telemetry),
       collections: openKeptCollections(stateRoot, accountId).pipe(Effect.provideContext(context)),
     }));

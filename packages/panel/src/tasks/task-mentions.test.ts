@@ -10,14 +10,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { PanelHostData } from "../host-data.js";
+import { PagePlaceMentions, SharedMentionsProvider, TaskMentions } from "./task-mentions.js";
 import {
-  PagePlaceMentions,
-  SharedMentionsProvider,
-  TaskMentions,
   type TaskMentionsValue,
   useMentionDoors,
   useTaskMentions,
-} from "./task-mentions.js";
+} from "./task-mentions-context.js";
 
 const WORKSPACE = { id: "workspace-personal", slug: "ada" } as const;
 

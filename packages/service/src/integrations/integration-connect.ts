@@ -32,6 +32,7 @@ import {
   Data,
   Duration,
   Effect,
+  Record as EffectRecord,
   Layer,
   Option,
   Redacted,
@@ -486,13 +487,9 @@ export const accountIntegrationConnect = /* @__PURE__ */ Effect.fn("web/accountI
     if (!restricted) return connect;
     const email = (yield* readAccountPerson(userId))?.email;
 
-    // SAFETY: one entry per provider of INTEGRATION_PROVIDER_LIST, which is every provider.
-    return Object.fromEntries(
-      INTEGRATION_PROVIDER_LIST.map((provider) => [
-        provider,
-        offeredTo(connect[provider], email) ? connect[provider] : UNCONFIGURED_CONNECTOR,
-      ]),
-    ) as IntegrationConnectService;
+    return EffectRecord.map(connect, (connector) =>
+      offeredTo(connector, email) ? connector : UNCONFIGURED_CONNECTOR,
+    );
   },
 );
 
@@ -570,16 +567,11 @@ export const integrationConnectFromEnvironment: Layer.Layer<
   Config.ConfigError
 > = Layer.effect(
   IntegrationConnect,
-  Effect.map(
-    Effect.flatMap(tokenCacheFromEnvironment, (cache) =>
-      Effect.forEach(INTEGRATION_PROVIDER_LIST, (provider) =>
-        Effect.map(
-          connectorFromEnvironment(provider, cache),
-          (connector) => [provider, connector] as const,
-        ),
+  Effect.flatMap(tokenCacheFromEnvironment, (cache) =>
+    Effect.all(
+      EffectRecord.map(INTEGRATION, (_definition, provider) =>
+        connectorFromEnvironment(provider, cache),
       ),
     ),
-    // SAFETY: the entries are one per provider of INTEGRATION_PROVIDER_LIST, which is every provider.
-    (entries) => Object.fromEntries(entries) as IntegrationConnectService,
   ),
 );

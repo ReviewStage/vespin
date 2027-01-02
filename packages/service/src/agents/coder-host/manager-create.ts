@@ -16,11 +16,11 @@ import {
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
-import { MANAGER_BOUNDS, managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { isRecord, type WireRecord } from "@repo/wire";
+import { MANAGER_BOUNDS, managerCreateRequestSchema } from "@repo/wire/agents";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { API_KEY_LOOKUP } from "../../accounts/own-api-key.js";

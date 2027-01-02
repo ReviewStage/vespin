@@ -1,7 +1,5 @@
 import { FAILURE_KIND, refusedAnswer, writeFailureReport } from "@repo/features/shown-failure";
-import { ACT_UNREACHED_WORDS, offlineRefusedWords } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import {
   LIVE_MARK,
   LIVE_MARK_WORDS,
@@ -26,9 +24,7 @@ import {
 import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { reportShownFailure } from "./failure-reports.js";
-import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
-import { countOfflineRefused } from "./offline-refused-count.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
 import { noteTapAnswered } from "./repeat-taps.js";
 import { clearShakeUndo } from "./shake-undo/shake-undo.js";
@@ -73,29 +69,13 @@ export const OFFLINE_MARKS: ReadonlySet<LiveMark | undefined> = new Set([
 const offlineAlert = createOfflineAlertGate();
 let sessionGeneration = 0;
 
-const selectOfflineRefused = (state: AppStateSnapshot) => state.network.offlineRefused ?? 0;
-
 export function useOfflineNotice(): void {
-  const acts = useHostActs();
   const mark = useAppState(selectLiveMark);
-
-  const refused = useAppState(selectOfflineRefused) ?? 0;
-
   const accountId = useAppState(selectAccountId);
 
   useEffect(() => {
     if (mark === undefined || !OFFLINE_MARKS.has(mark)) offlineAlert.reset();
   }, [mark, accountId]);
-  useEffect(() => {
-    countOfflineRefused(refused);
-
-    if (refused === 0) return;
-    buzz(BUZZ.ERROR);
-    alertFailure({ message: offlineRefusedWords(refused) });
-    acts[ACT_KIND.TASKS_OFFLINE_REFUSED_CLEAR]().catch((cause: unknown) =>
-      console.error("The count of changes refused offline was not cleared.", cause),
-    );
-  }, [refused, acts]);
 }
 
 export function useNoticeForAccount(): void {

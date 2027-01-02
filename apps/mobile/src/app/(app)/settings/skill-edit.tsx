@@ -1,8 +1,4 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type {
-  InstalledSkillContent,
-  InstalledSkillSummary,
-} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillDraftView,
@@ -51,6 +47,7 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
+import type { InstalledSkillContent, InstalledSkillSummary } from "@repo/wire/installed-skills";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";

@@ -6,13 +6,12 @@ import {
   productLoadMilliseconds,
 } from "@repo/features/analytics";
 import { ACT_KIND } from "@repo/host/acts";
-import { answeredOutcome, rowWriteOutcome, sendKindOf } from "@repo/host/send-outcome";
+import { answeredOutcome, sendKindOf } from "@repo/host/send-outcome";
 import { Predicate } from "effect";
 import { watchedActs } from "./watched-acts.js";
 
 interface JourneySeams {
   readonly capture: (event: ProductEvent) => void;
-  readonly connected: () => boolean;
   readonly build: { readonly app_build: string } | undefined;
 }
 
@@ -31,8 +30,8 @@ function journeyOf<Input>(kind: string, input: Input): ProductJourney | undefine
   }
 }
 
-export function watchJourneysOver({ capture, connected, build }: JourneySeams) {
-  return watchedActs(connected, (kind, input) => {
+export function watchJourneysOver({ capture, build }: JourneySeams) {
+  return watchedActs((kind, input) => {
     if (kind === undefined) return undefined;
     const startedAt = performance.now();
     const waited = () => productLoadMilliseconds(performance.now() - startedAt);
@@ -52,7 +51,6 @@ export function watchJourneysOver({ capture, connected, build }: JourneySeams) {
             },
           }),
         outcomeOf: answeredOutcome,
-        keptOffline: true,
       };
     }
 
@@ -72,8 +70,7 @@ export function watchJourneysOver({ capture, connected, build }: JourneySeams) {
             ...build,
           },
         }),
-      outcomeOf: rowWriteOutcome,
-      keptOffline: true,
+      outcomeOf: answeredOutcome,
     };
   });
 }

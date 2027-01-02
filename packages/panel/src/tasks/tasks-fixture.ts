@@ -40,9 +40,9 @@ import {
   type AppHeldTasks,
   type AppHistories,
   type AppRepositoryLists,
-  type AppStateSnapshot,
   EVERY_WORKSPACE,
   RUN_PROFILE,
+  type StagedAppState,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { customMcpActAnswer } from "@repo/host/fixture-custom-mcp";
@@ -321,7 +321,7 @@ const FIXTURE_REPOSITORY_LISTS: AppRepositoryLists = Object.fromEntries(
 
 const STAGED_LISTS = new WeakMap<AppRepositoryLists, AppRepositoryLists>();
 
-function repositoriesAppState(state: AppStateSnapshot): AppStateSnapshot {
+function repositoriesAppState(state: StagedAppState): StagedAppState {
   const held = state[LIVE_READ.REPOSITORY_LISTS];
   const staged = STAGED_LISTS.get(held) ?? { ...FIXTURE_REPOSITORY_LISTS, ...held };
   STAGED_LISTS.set(held, staged);
@@ -601,7 +601,7 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
 
 const STAGED_COMMENTS = new WeakMap<AppDescriptionComments, AppDescriptionComments>();
 
-function commentsAppState(state: AppStateSnapshot): AppStateSnapshot {
+function commentsAppState(state: StagedAppState): StagedAppState {
   if (state.run.profile !== RUN_PROFILE.TASKS_COMMENTS) return state;
   const held = state[LIVE_READ.DESCRIPTION_COMMENTS];
   let staged = STAGED_COMMENTS.get(held);
@@ -714,7 +714,7 @@ function stagedOn<Rows>(
   return laid;
 }
 
-function plannedAppState(state: AppStateSnapshot): AppStateSnapshot {
+function plannedAppState(state: StagedAppState): StagedAppState {
   if (fixtureTasksView(state.run)?.activeTaskId !== FIXTURE_TASK_ID) return state;
 
   return {
@@ -733,7 +733,7 @@ function plannedAppState(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
-export function fixtureAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function fixtureAppState(state: StagedAppState): StagedAppState {
   return workspacesAppState(
     repositoriesAppState(
       commentsAppState(
@@ -750,7 +750,7 @@ export function fixtureAppState(state: AppStateSnapshot): AppStateSnapshot {
 
 const STAGED_WORKSPACES = new WeakMap<TasksView, TasksView>();
 
-function workspacesAppState(state: AppStateSnapshot): AppStateSnapshot {
+function workspacesAppState(state: StagedAppState): StagedAppState {
   const fixture = fixtureTasksView(state.run);
 
   if (fixture === undefined) return state;

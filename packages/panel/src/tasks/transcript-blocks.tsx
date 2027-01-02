@@ -251,7 +251,7 @@ import { OnMachine } from "./on-machine.js";
 import { ServerCard } from "./server-card.js";
 import { useNamedEmoji } from "./slack-emoji-read.js";
 import { SubagentMark } from "./tab-look.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import {
   TRANSCRIPT_CODE_AND_TABLE_COMPONENTS,
   TranscriptMarkdownSource,

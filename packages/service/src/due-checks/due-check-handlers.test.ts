@@ -36,12 +36,12 @@ import {
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer } from "effect";

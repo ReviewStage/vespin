@@ -53,7 +53,7 @@ import { ChipOrLink, glyphLinkChip, linkChip, type MentionDoors } from "./mentio
 import { CheckList, CheckRow } from "./pull-request-check-rows.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
 

@@ -66,12 +66,17 @@ import {
   Predicate,
   Schema,
   Scope,
-  Stream,
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
-import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
+import {
+  type AppDescriptionComments,
+  type AppState,
+  AT_HEAD,
+  type LiveReadSlices,
+  NO_REPOSITORY,
+} from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import type { DraftStore } from "./description-drafts.js";
 import { DESCRIPTION_DRAFT } from "./description-drafts.js";
@@ -93,6 +98,7 @@ import {
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 import { PLAN } from "./task-list-collections.js";
+import { earlierOutboxLaid } from "./testing/earlier-outbox.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
 import { agentListRow } from "./testing/task-list-rows.js";
@@ -243,18 +249,12 @@ const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]
 
     const pool = yield* entityPool({
       mintKey: () => keys[Math.min(minted++, keys.length - 1)] ?? keys[0],
-      replayRefused: Effect.void,
       store: copy.store,
     });
 
-    const waiting =
-      (yield* copy.open("user-dana", {
-        kept: () => [],
-        moves: Stream.empty,
-        restored: () => Effect.void,
-      })) ?? [];
+    yield* copy.open("user-dana");
 
-    return { pool, waiting, held: copy.held, drafts: copy.drafts };
+    return { pool, held: copy.held, drafts: copy.drafts };
   });
 
 function toldLast<Read extends LiveRead & keyof AppState>(
@@ -264,47 +264,32 @@ function toldLast<Read extends LiveRead & keyof AppState>(
   const told = launch.pushed.findLast(([kind]) => kind === read)?.[1];
 
   // SAFETY: the host tells a held read whole under its read's name (`liveTold`).
-  return told as AppState[Read] | undefined;
+  return told as LiveReadSlices[Read] | undefined;
 }
 
-it.effect.each(PLATFORMS)(
-  "a rename the service did not answer stays drawn through a relaunch on the same disk, and is sent once more under its key, %s",
-  ([, platform]) =>
+it.effect(
+  "a rename the service did not answer is undrawn, and sent once more only when asked",
+  () =>
     Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("tasks-queue-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const { call, listed, last, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+      const names = () => last()?.tasks.map((each) => each.name);
+
       service.renameUntaken = WRITE_UNTAKEN.UNANSWERED;
-      const launched = launchedOver(directory, "rename-key");
+      const answered = yield* call("TASKS_RENAME", { taskId: INVITES, name: "Invitations" });
+      yield* settled;
+      assert.equal(answered, false);
+      assert.deepEqual(names(), ["Teammate invitations"]);
+      assert.equal(service.renameKeys.length, 1);
 
-      const quit = yield* Scope.make();
-      const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
-      yield* first.call("TASKS_REFRESH", undefined);
-      yield* first.listed();
-
-      const answered = yield* first.call("TASKS_RENAME", {
-        taskId: INVITES,
-        name: "Invitations",
-      });
-
-      yield* Scope.close(quit, Exit.void);
-
-      const { pool, waiting } = yield* launched;
-      const relaunched = yield* subject(service, { pool });
-      yield* pool.requeue(waiting, relaunched.tasks.queueable);
       service.renameUntaken = undefined;
-      yield* relaunched.call("TASKS_REFRESH", undefined);
-      yield* relaunched.listed();
-      yield* relaunched.settled;
-
-      assert.deepEqual(answered, true);
-      assert.deepEqual(
-        relaunched.last()?.tasks.map((each) => each.name),
-        ["Invitations"],
-      );
-      assert.deepEqual(service.renameKeys, ["rename-key", "rename-key"]);
-      assert.deepEqual(pool.queued(), []);
-    }).pipe(Effect.provide(platform)),
+      assert.equal(yield* call("TASKS_RENAME", { taskId: INVITES, name: "Invitations" }), true);
+      yield* settled;
+      assert.deepEqual(names(), ["Invitations"]);
+      assert.equal(service.renameKeys.length, 2);
+    }),
 );
 
 function onForegroundClock<A, E, R>(
@@ -776,11 +761,7 @@ it.effect(
       const keptAgents = Effect.scoped(
         Effect.gen(function* () {
           const copy = yield* localCopy(yield* sqliteBackend(directory));
-          yield* copy.open("user-dana", {
-            kept: () => [],
-            moves: Stream.empty,
-            restored: () => Effect.void,
-          });
+          yield* copy.open("user-dana");
           const { name, kind } = KEPT_LIST.TASK_LIST_AGENTS;
 
           return yield* copy.store.rows?.loaded({ read: name, kind, workspace: undefined }) ??
@@ -843,97 +824,34 @@ it.effect("with nothing kept, a list the service answers empty is said drawn", (
   }),
 );
 
-it.effect.each(PLATFORMS)(
-  "a read mark the service did not answer is let go at a relaunch, never sent late, and leaves nothing kept, %s",
-  ([, platform]) =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("tasks-queue-");
-      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      service.markUntaken = WRITE_UNTAKEN.UNANSWERED;
-      const launched = launchedOver(directory, "read-key");
+it.effect("a start the service did not answer is undrawn and closed, and says so", () =>
+  Effect.gen(function* () {
+    const billing = task(BILLING, "Billing export", "# Billing", 20);
+    const service = fakeService([billing]);
+    service.createAnswer = {
+      ok: false,
+      failure: TASK_CALL_FAILURE.UNANSWERED,
+      untaken: WRITE_UNTAKEN.UNANSWERED,
+    };
+    const { call, listed, last, settled } = yield* subject(service);
+    yield* call("TASKS_REFRESH", undefined);
+    yield* listed();
 
-      const quit = yield* Scope.make();
-      const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
-      yield* first.call("TASKS_REFRESH", undefined);
-      yield* first.listed();
-      yield* first.call("TASKS_MARK_READ", { taskId: INVITES, readMark: READ_MARK.READ });
-      yield* Scope.close(quit, Exit.void);
+    const answered = yield* call("TASKS_START", {
+      name: "Invitation expiry",
+      workspaceId: billing.workspaceId,
+    });
 
-      const again = yield* Scope.make();
-      const { pool, waiting } = yield* Scope.provide(again)(launched);
-      const relaunched = yield* Scope.provide(again)(subject(service, { pool }));
-      yield* pool.requeue(waiting, relaunched.tasks.queueable);
-      service.markUntaken = undefined;
-      yield* relaunched.call("TASKS_REFRESH", undefined);
-      yield* relaunched.listed();
-      yield* relaunched.settled;
-      yield* Scope.close(again, Exit.void);
+    yield* settled;
 
-      const { waiting: kept } = yield* launched;
-
-      assert.deepEqual(
-        service.markKeys,
-        ["read-key"],
-        "a late mark would read through what landed since",
-      );
-      assert.deepEqual(kept, []);
-    }).pipe(Effect.provide(platform)),
-);
-
-it.effect.each(PLATFORMS)(
-  "a start the service did not answer stays drawn and open through a relaunch, and is sent once more under its key, opening nothing, %s",
-  ([, platform]) =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("tasks-queue-");
-      const billing = task(BILLING, "Billing export", "# Billing", 20);
-      const service = fakeService([billing]);
-      service.createAnswer = {
-        ok: false,
-        failure: TASK_CALL_FAILURE.UNANSWERED,
-        untaken: WRITE_UNTAKEN.UNANSWERED,
-      };
-      const launched = launchedOver(directory, "start-key");
-
-      const quit = yield* Scope.make();
-      const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
-      yield* first.call("TASKS_REFRESH", undefined);
-      yield* first.listed();
-
-      const answered = yield* first.call("TASKS_START", {
-        name: "Invitation expiry",
-        workspaceId: billing.workspaceId,
-      });
-
-      const waiting = first.last();
-      yield* Scope.close(quit, Exit.void);
-
-      const { pool, waiting: kept } = yield* launched;
-      const relaunched = yield* subject(service, { pool });
-      yield* pool.requeue(kept, relaunched.tasks.queueable);
-      const made = { ...task(INVITES, "Invitation expiry", "", 30), createdAt: 3_000 };
-      service.tasks = [...service.tasks, made];
-      service.createAnswer = { ok: true, answer: { task: made } };
-      yield* relaunched.call("TASKS_REFRESH", undefined);
-      yield* relaunched.listed();
-      yield* relaunched.settled;
-
-      assert.deepEqual(answered, { taskId: INVITES, waiting: true });
-      assert.equal(waiting?.activeTaskId, INVITES, "the task stands open while it waits");
-      assert.equal(
-        waiting?.tasks.some((row) => row.id === INVITES),
-        true,
-        "its row is drawn",
-      );
-      assert.deepEqual(service.createKeys, ["start-key", "start-key"]);
-      assert.equal(relaunched.last()?.activeTaskId, undefined, "sent again, it opens nothing");
-      assert.deepEqual(
-        relaunched.last()?.tasks.map((row) => row.id),
-        [INVITES, BILLING],
-      );
-      assert.deepEqual(pool.queued(), []);
-    }).pipe(Effect.provide(platform)),
+    assert.deepEqual(answered, { failure: TASK_CALL_FAILURE.UNANSWERED });
+    assert.equal(last()?.activeTaskId, undefined);
+    assert.deepEqual(
+      last()?.tasks.map((row) => row.id),
+      [BILLING],
+    );
+    assert.equal(service.createKeys.length, 1);
+  }),
 );
 
 it.effect(
@@ -981,22 +899,21 @@ it.effect.each(PLATFORMS)(
       };
 
       const service = fakeService([billing]);
-      service.createAnswer = {
-        ok: false,
-        failure: TASK_CALL_FAILURE.UNANSWERED,
-        untaken: WRITE_UNTAKEN.UNANSWERED,
-      };
+      service.createAnswered = Effect.never;
       const directory = yield* temporaryDirectoryScoped("tasks-start-");
       const { pool } = yield* launchedOver(directory, "start-key");
-      const { call, listed, last } = yield* subject(service, { pool });
+      const { call, listed, last, settled } = yield* subject(service, { pool });
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
 
-      yield* call("TASKS_START", {
-        name: "Invoice totals",
-        workspaceId: billing.workspaceId,
-        parentTaskId: BILLING,
-      });
+      yield* Effect.forkChild(
+        call("TASKS_START", {
+          name: "Invoice totals",
+          workspaceId: billing.workspaceId,
+          parentTaskId: BILLING,
+        }),
+      );
+      yield* settled;
 
       const drawn = last()?.tasks.find((row) => row.id === INVITES);
       assert.deepEqual(drawn?.assignee, { userId: "user-ada", name: "Ada Lovelace" });
@@ -1089,27 +1006,26 @@ it.effect.each(PLATFORMS)(
   ([, platform]) =>
     Effect.gen(function* () {
       const service = fakeService([task(BILLING, "Billing export", "# Billing", 20)]);
-      service.createAnswer = {
-        ok: false,
-        failure: TASK_CALL_FAILURE.UNANSWERED,
-        untaken: WRITE_UNTAKEN.UNANSWERED,
-      };
+      service.createAnswered = Effect.never;
       const directory = yield* temporaryDirectoryScoped("tasks-start-blocked-");
       const { pool } = yield* launchedOver(directory, "start-blocked-key");
-      const { call, listed, last } = yield* subject(service, { pool });
+      const { call, listed, last, settled } = yield* subject(service, { pool });
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
 
-      yield* call("TASKS_START", {
-        name: "Invoice totals",
-        workspaceId: PERSONAL.id,
-        relations: [
-          {
-            kind: TASK_CREATE_RELATION_KIND.BLOCKED_BY,
-            taskId: "0c8b1d52-7e43-4a9f-b6d1-3f2e5a7c9b04",
-          },
-        ],
-      });
+      yield* Effect.forkChild(
+        call("TASKS_START", {
+          name: "Invoice totals",
+          workspaceId: PERSONAL.id,
+          relations: [
+            {
+              kind: TASK_CREATE_RELATION_KIND.BLOCKED_BY,
+              taskId: "0c8b1d52-7e43-4a9f-b6d1-3f2e5a7c9b04",
+            },
+          ],
+        }),
+      );
+      yield* settled;
 
       const drawn = last()?.tasks.find((row) => row.id === INVITES);
       assert.deepEqual(
@@ -1127,7 +1043,6 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
-      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 
       const quit = yield* Scope.make();
       const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
@@ -1145,7 +1060,7 @@ it.effect(
 
       const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
 
-      yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
+      yield* local.open("user-dana").pipe(Scope.provide(quit));
       yield* harness.call("TASKS_REFRESH", undefined);
       yield* harness.listed();
       yield* harness.holdDescription(INVITES);
@@ -1169,7 +1084,7 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const next = yield* localCopy(yield* sqliteBackend(root));
-      yield* next.open("user-dana", opened);
+      yield* next.open("user-dana");
       const kept = (read: string, key = INVITES) => next.held.loaded({ read, version: 1, key });
       assert.equal(yield* kept("taskDescription"), undefined);
       assert.equal(yield* kept("taskHistory"), undefined);
@@ -1230,7 +1145,6 @@ it.effect(
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("tasks-paths-kept-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 
       const listing = {
         folder: {
@@ -1248,7 +1162,7 @@ it.effect(
 
           const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(scope));
 
-          yield* local.open("user-dana", opened).pipe(Scope.provide(scope));
+          yield* local.open("user-dana").pipe(Scope.provide(scope));
           yield* harness.call("TASKS_REFRESH", undefined);
           yield* harness.listed();
           yield* harness.follow("TASKS_PATHS_FOLLOW", { taskId: INVITES });
@@ -1362,9 +1276,9 @@ function openedForEdits({
 } = {}) {
   return Effect.gen(function* () {
     const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-    const pool = yield* entityPool({ mintKey, replayRefused: Effect.void });
+    const pool = yield* entityPool({ mintKey });
 
-    const { call, openTask, description } = yield* subject(service, {
+    const { call, openTask, description, tasks } = yield* subject(service, {
       pool,
       ...(drafts === undefined ? undefined : { drafts }),
     });
@@ -1372,87 +1286,255 @@ function openedForEdits({
     yield* openTask(INVITES);
     yield* followSettled;
 
-    return { service, pool, call, description, base: description(INVITES)?.description.body ?? "" };
+    return {
+      service,
+      pool,
+      tasks,
+      call,
+      description,
+      base: description(INVITES)?.description.body ?? "",
+    };
   });
 }
 
+const typedOver = (base: string, value: string) => ({
+  taskId: INVITES,
+  edit: { description: { base, value } },
+});
+
 it.effect(
-  "an edit the service did not answer waits in the outbox and is sent once more under its key, and an answer that it was already written draws the saved description",
+  "an edit the service did not answer fails at once with its words kept as the draft, and sending it again saves them and lets the draft go",
   () =>
     Effect.gen(function* () {
       const { service, pool, call, description, base } = yield* openedForEdits();
       const mine = `${base}\n\nInvites expire.`;
       service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
 
-      const answered = yield* Effect.forkChild(
-        call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
-      );
-
+      assert.deepEqual(yield* call("TASKS_EDIT", typedOver(base, mine)), {
+        failure: TASK_CALL_FAILURE.UNANSWERED,
+      });
       yield* followSettled;
-      service.tasks = service.tasks.map((each) =>
-        each.id === INVITES ? { ...each, description: { ...each.description, body: mine } } : each,
-      );
-      service.editUntaken = WRITE_UNTAKEN.ALREADY_WRITTEN;
-      yield* pool.resend;
+      assert.equal(description(INVITES)?.description.body, base);
+      assert.deepEqual(pool.row(DESCRIPTION_DRAFT, INVITES), {
+        id: INVITES,
+        draft: mine,
+        base,
+        current: base,
+      });
 
-      assert.deepEqual(yield* Fiber.join(answered), { saved: true });
+      service.editUntaken = undefined;
+      assert.deepEqual(yield* call("TASKS_EDIT", typedOver(base, mine)), { saved: true });
       yield* followSettled;
-      assert.deepEqual(service.editKeys, ["edit-key", "edit-key"]);
-      assert.deepEqual(pool.queued(), []);
       assert.equal(description(INVITES)?.description.body, mine);
+      assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES), undefined);
     }),
 );
 
-it.effect(
-  "typing after an edit the service did not answer waits behind it as one save through a relaunch, and both land in order once sent",
-  () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("tasks-edit-");
-      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-      const launched = launchedOver(directory, "edit-key", "typing-key");
+it.effect("a later save from the same words lets the draft of the one before it go", () =>
+  Effect.gen(function* () {
+    const { service, pool, call, base } = yield* openedForEdits();
+    const typed = `${base}\n\nInvites expire.`;
+    service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+    yield* call("TASKS_EDIT", typedOver(base, typed));
+    service.editUntaken = undefined;
+    yield* call("TASKS_EDIT", typedOver(base, `${typed}\n\nAdmins can resend them.`));
+    yield* followSettled;
+    assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES), undefined);
+  }),
+);
 
-      const quit = yield* Scope.make();
-      const before = yield* Scope.provide(quit)(launched);
-      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
-      yield* first.openTask(INVITES);
+it.effect.each([
+  "still on its way",
+  "typed while another was on its way",
+  "left in an earlier build's outbox",
+] as const)("an edit %s when the app quit is saved on relaunch", (left) =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("tasks-edit-");
+    const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+    const quit = yield* Scope.make();
+    const before = yield* Scope.provide(quit)(launchedOver(directory, "edit-key"));
+
+    const first = yield* Scope.provide(quit)(
+      subject(service, { pool: before.pool, drafts: before.drafts }),
+    );
+
+    yield* first.openTask(INVITES);
+    yield* followSettled;
+    const base = first.description(INVITES)?.description.body ?? "";
+    const typed = `${base}\n\nInvites expire.`;
+    const typedMore = `${typed}\n\nAdmins can resend them.`;
+
+    if (left === "still on its way") {
+      service.editAnswered = Effect.never;
+      yield* Effect.forkIn(first.call("TASKS_EDIT", typedOver(base, typedMore)), quit);
       yield* followSettled;
-      const base = first.description(INVITES)?.description.body ?? "";
-      const typed = `${base}\n\nInvites expire.`;
-      const typedAfter = `${typed}\n\nAdmins can resend them.`;
-      const typedLast = `${typedAfter}\n\nA resend starts the week again.`;
-      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+    }
 
-      for (const [from, value] of [
-        [base, typed],
-        [typed, typedAfter],
-        [typedAfter, typedLast],
-      ] as const) {
-        yield* Effect.forkIn(
-          first.call("TASKS_EDIT", {
-            taskId: INVITES,
-            edit: { description: { base: from, value } },
+    if (left === "typed while another was on its way") {
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      service.editAnswered = Effect.never;
+      yield* Effect.forkIn(first.call("TASKS_EDIT", typedOver(base, typed)), quit);
+      yield* followSettled;
+      yield* first.call("TASKS_DESCRIPTION_DRAFT_KEEP", typedOver(typed, typedMore));
+    }
+
+    yield* Scope.close(quit, Exit.void);
+
+    if (left === "left in an earlier build's outbox") {
+      earlierOutboxLaid(join(directory, "accounts", "user-dana", "local.sqlite"), [
+        { name: "tasks.editDescription", input: typedOver(base, typed) },
+        { name: "tasks.editDescription", input: typedOver(typed, typedMore) },
+      ]);
+    }
+
+    service.editAnswered = Effect.void;
+    service.editUntaken = undefined;
+    const relaunch = yield* launchedOver(directory, "draft-key");
+
+    const relaunched = yield* subject(service, {
+      pool: relaunch.pool,
+      drafts: relaunch.drafts,
+    });
+
+    yield* relaunched.tasks.draftsOpened;
+    yield* relaunched.tasks.draftsResent;
+    yield* followSettled;
+
+    assert.equal(service.tasks.find((each) => each.id === INVITES)?.description.body, typedMore);
+    assert.equal(relaunch.pool.row(DESCRIPTION_DRAFT, INVITES), undefined);
+    assert.deepEqual(yield* relaunch.drafts?.restored ?? Effect.succeed([]), []);
+  }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect("words typed while an edit is sent again stay as the draft once that edit saves", () =>
+  Effect.gen(function* () {
+    const { service, pool, call, base } = yield* openedForEdits();
+    const typed = `${base}\n\nInvites expire.`;
+    const typedMore = `${typed}\n\nAdmins can resend them.`;
+    service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+    yield* call("TASKS_EDIT", typedOver(base, typed));
+    service.editUntaken = undefined;
+    const answers = yield* Deferred.make<void>();
+    service.editAnswered = Deferred.await(answers);
+    const sending = yield* Effect.forkChild(call("TASKS_EDIT", typedOver(base, typed)));
+    yield* followSettled;
+    yield* call("TASKS_DESCRIPTION_DRAFT_KEEP", typedOver(typed, typedMore));
+    yield* Deferred.succeed(answers, undefined);
+    assert.deepEqual(yield* Fiber.join(sending), { saved: true });
+
+    assert.deepEqual(pool.row(DESCRIPTION_DRAFT, INVITES), {
+      id: INVITES,
+      draft: typedMore,
+      base: typed,
+      current: typed,
+    });
+
+    yield* call("TASKS_EDIT", typedOver(typed, typedMore));
+    yield* followSettled;
+    assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES), undefined);
+  }),
+);
+
+it.effect.each(["no answer came", "its answer was still to come"] as const)(
+  "an edit made before the device's drafts open is stored once they do, beside the drafts already there, when %s",
+  (left) =>
+    Effect.gen(function* () {
+      const other = { id: BILLING, draft: "Mine.", base: "", current: "" };
+      const stored = new Map<string, unknown>([[BILLING, other]]);
+      let open = false;
+
+      const drafts: DraftStore = {
+        kept: (draft) =>
+          Effect.sync(() => {
+            if (open) stored.set(draft.id, draft);
+
+            return true;
           }),
-          quit,
-        );
-        yield* followSettled;
+        settled: (taskId) => Effect.sync(() => !open || stored.delete(taskId)),
+        restored: Effect.sync(() => [...stored.values()]),
+      };
+
+      const { service, pool, tasks, call, base } = yield* openedForEdits({ drafts });
+      const typed = `${base}\n\nInvites expire.`;
+      const edited = { id: INVITES, draft: typed, base, current: base };
+      const answers = yield* Deferred.make<void>();
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      service.editAnswered = Deferred.await(answers);
+
+      const sending = yield* Effect.forkChild(call("TASKS_EDIT", typedOver(base, typed)));
+      yield* followSettled;
+
+      if (left === "no answer came") {
+        yield* Deferred.succeed(answers, undefined);
+        yield* Fiber.join(sending);
       }
 
-      yield* Scope.close(quit, Exit.void);
+      open = true;
+      yield* tasks.draftsOpened;
+      assert.deepEqual([...stored.values()], [other, edited]);
 
-      const again = yield* Scope.make();
-      const { pool, waiting } = yield* Scope.provide(again)(launched);
-      const relaunched = yield* Scope.provide(again)(subject(service, { pool }));
-      yield* pool.requeue(waiting, relaunched.tasks.queueable);
-      service.editUntaken = undefined;
-      service.editKeys = [];
-      yield* pool.resend;
-      yield* followSettled;
+      yield* Deferred.succeed(answers, undefined);
+      yield* Fiber.join(sending);
+      assert.deepEqual(pool.row(DESCRIPTION_DRAFT, INVITES), edited);
+      assert.deepEqual(pool.row(DESCRIPTION_DRAFT, BILLING), other);
+      assert.deepEqual([...stored.values()], [other, edited]);
+    }),
+);
 
-      assert.deepEqual(service.editKeys, ["edit-key", "typing-key"]);
-      assert.equal(service.tasks.find((each) => each.id === INVITES)?.description.body, typedLast);
-      assert.deepEqual(pool.queued(), []);
-      yield* Scope.close(again, Exit.void);
-    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+it.effect("typing back to the edit on its way keeps only that edit stored", () =>
+  Effect.gen(function* () {
+    const stored = new Map<string, string>();
+
+    const drafts: DraftStore = {
+      kept: (draft) => Effect.sync(() => stored.set(draft.id, draft.draft).size > 0),
+      settled: (taskId) => Effect.sync(() => stored.delete(taskId)),
+      restored: Effect.succeed([]),
+    };
+
+    const { service, call, base } = yield* openedForEdits({ drafts });
+    const typed = `${base}\n\nInvites expire.`;
+    const typedMore = `${typed}\n\nAdmins can resend them.`;
+    const answers = yield* Deferred.make<void>();
+    service.editAnswered = Deferred.await(answers);
+    const sending = yield* Effect.forkChild(call("TASKS_EDIT", typedOver(base, typed)));
+    yield* followSettled;
+    yield* call("TASKS_DESCRIPTION_DRAFT_KEEP", typedOver(typed, typedMore));
+    assert.equal(stored.get(INVITES), typedMore);
+    yield* call("TASKS_DESCRIPTION_DRAFT_SETTLE", { taskId: INVITES, draft: typedMore });
+    assert.equal(stored.get(INVITES), typed);
+    yield* Deferred.succeed(answers, undefined);
+    yield* Fiber.join(sending);
+    assert.equal(stored.size, 0);
+  }),
+);
+
+it.effect("an edit that fails after the account changed keeps nothing for the next account", () =>
+  Effect.gen(function* () {
+    const asked: string[] = [];
+
+    const drafts: DraftStore = {
+      kept: (draft) => Effect.sync(() => asked.push(draft.draft) > 0),
+      settled: (taskId) => Effect.sync(() => asked.push(taskId) > 0),
+      restored: Effect.succeed([]),
+    };
+
+    const { service, pool, tasks, call, base } = yield* openedForEdits({ drafts });
+    const answers = yield* Deferred.make<void>();
+    service.editAnswered = Deferred.await(answers);
+    service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+    const sending = yield* Effect.forkChild(
+      call("TASKS_EDIT", typedOver(base, `${base}\n\nInvites expire.`)),
+    );
+
+    yield* followSettled;
+    yield* tasks.draftsForgotten;
+    yield* Deferred.succeed(answers, undefined);
+    yield* Fiber.join(sending);
+
+    assert.deepEqual(asked, [`${base}\n\nInvites expire.`]);
+    assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES), undefined);
+  }),
 );
 
 it.effect.each([
@@ -1467,7 +1549,7 @@ it.effect.each([
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
 
       const quit = yield* Scope.make();
-      const before = yield* Scope.provide(quit)(launchedOver(directory, "edit-key", "follow-key"));
+      const before = yield* Scope.provide(quit)(launchedOver(directory, "edit-key"));
 
       const first = yield* Scope.provide(quit)(
         subject(service, { pool: before.pool, drafts: before.drafts }),
@@ -1520,9 +1602,7 @@ it.effect.each([
 
       if (edited) service.editAnswer = { conflict: { current: theirs } };
       yield* relaunched.tasks.draftsOpened;
-      yield* relaunch.pool.requeue(relaunch.waiting, relaunched.tasks.queueable);
       yield* relaunched.tasks.draftsResent;
-      yield* relaunch.pool.resend;
       yield* followSettled;
 
       assert.deepEqual(
@@ -1626,10 +1706,10 @@ it.effect(
         subject(service, { pool: relaunch.pool, drafts: relaunch.drafts }),
       );
 
-      yield* relaunch.pool.requeue(relaunch.waiting, relaunched.tasks.queueable);
+      yield* relaunched.tasks.draftsOpened;
       service.editUntaken = undefined;
       service.editAnswer = { conflict: { current: theirs } };
-      yield* relaunch.pool.resend;
+      yield* relaunched.tasks.draftsResent;
       yield* followSettled;
       yield* Scope.close(again, Exit.void);
 
@@ -1643,77 +1723,25 @@ it.effect(
         base,
         current: theirs,
       });
-      assert.deepEqual(last.waiting, []);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
 it.effect(
-  "an edit that conflicts once sent stays queued when its draft could not be kept on the device",
+  "two edits neither of which was answered leave one draft, from the first edit's base to the newest words",
   () =>
     Effect.gen(function* () {
-      const unkept = {
-        kept: () => Effect.succeed(false),
-        settled: () => Effect.succeed(true),
-        restored: Effect.succeed([]),
-      };
-
-      const { service, pool, call, base } = yield* openedForEdits({ drafts: unkept });
-      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
-
-      yield* Effect.forkChild(
-        call("TASKS_EDIT", {
-          taskId: INVITES,
-          edit: { description: { base, value: `${base}\n\nInvites expire.` } },
-        }),
-      );
-      yield* followSettled;
-      service.editUntaken = undefined;
-      service.editAnswer = { conflict: { current: `${base}\n\nOnly owners invite.` } };
-      yield* pool.resend;
-      yield* followSettled;
-
-      assert.deepEqual(
-        pool.queued().map((entry) => entry.key),
-        ["edit-key"],
-      );
-    }),
-);
-
-it.effect(
-  "two queued edits that both conflict once sent leave one draft, from the first edit's base to the newest words",
-  () =>
-    Effect.gen(function* () {
-      let minted = 0;
-
-      const { service, pool, call, base } = yield* openedForEdits({
-        mintKey: () => `edit-key-${++minted}`,
-      });
-
+      const { service, pool, call, base } = yield* openedForEdits();
       const typed = `${base}\n\nInvites expire.`;
       const typedAfter = `${typed}\n\nAdmins can resend them.`;
-      const theirs = `${base}\n\nOnly owners invite.`;
       service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
-
-      for (const [from, value] of [
-        [base, typed],
-        [typed, typedAfter],
-      ] as const) {
-        yield* Effect.forkChild(
-          call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base: from, value } } }),
-        );
-        yield* followSettled;
-      }
-
-      service.editUntaken = undefined;
-      service.editAnswer = { conflict: { current: theirs } };
-      yield* pool.resend;
-      yield* followSettled;
+      yield* call("TASKS_EDIT", typedOver(base, typed));
+      yield* call("TASKS_EDIT", typedOver(typed, typedAfter));
 
       assert.deepEqual(pool.row(DESCRIPTION_DRAFT, INVITES), {
         id: INVITES,
         draft: typedAfter,
         base,
-        current: theirs,
+        current: base,
       });
     }),
 );
@@ -1722,7 +1750,7 @@ it.effect(
   "a draft stands through a save of other words and is settled by the save that lands its own",
   () =>
     Effect.gen(function* () {
-      const { service, pool, call, description, base } = yield* openedForEdits();
+      const { service, pool, tasks, call, description, base } = yield* openedForEdits();
       const mine = `${base}\n\nInvites expire.`;
       const theirs = `${base}\n\nOnly owners invite.`;
       service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
@@ -1732,7 +1760,7 @@ it.effect(
       yield* followSettled;
       service.editUntaken = undefined;
       service.editAnswer = { conflict: { current: theirs } };
-      yield* pool.resend;
+      yield* tasks.draftsResent;
       yield* followSettled;
       service.editAnswer = undefined;
 
@@ -1759,7 +1787,7 @@ it.effect(
         restored: Effect.succeed([]),
       };
 
-      const { service, pool, call, base } = yield* openedForEdits({ drafts });
+      const { service, pool, tasks, call, base } = yield* openedForEdits({ drafts });
       const mine = `${base}\n\nInvites expire.`;
       service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
       yield* Effect.forkChild(
@@ -1768,7 +1796,7 @@ it.effect(
       yield* followSettled;
       service.editUntaken = undefined;
       service.editAnswer = { conflict: { current: `${base}\n\nOnly owners invite.` } };
-      yield* pool.resend;
+      yield* tasks.draftsResent;
       yield* followSettled;
 
       for (const [draft, deleted] of [
@@ -1788,20 +1816,12 @@ it.effect(
   "an edit answered as already written keeps its body on the open description when its read back gets no answer",
   () =>
     Effect.gen(function* () {
-      const { service, pool, call, description, base } = yield* openedForEdits();
+      const { service, call, description, base } = yield* openedForEdits();
       const mine = `${base}\n\nInvites expire.`;
-      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
-
-      const answered = yield* Effect.forkChild(
-        call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
-      );
-
-      yield* followSettled;
       service.editUntaken = WRITE_UNTAKEN.ALREADY_WRITTEN;
       service.opensUnanswered = 1;
-      yield* pool.resend;
 
-      assert.deepEqual(yield* Fiber.join(answered), { saved: true });
+      assert.deepEqual(yield* call("TASKS_EDIT", typedOver(base, mine)), { saved: true });
       assert.equal(description(INVITES)?.description.body, mine);
     }),
 );
@@ -1816,8 +1836,6 @@ it.effect(
 
       const pool = yield* entityPool({
         mintKey: () => "edit-key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
       });
 
       const { call, openTask, description } = yield* subject(service, { pool });
@@ -1825,7 +1843,9 @@ it.effect(
       yield* followSettled;
       const base = description(INVITES)?.description.body ?? "";
       const theirs = `${base}\n\nOnly admins invite.`;
-      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      const answers = yield* Deferred.make<void>();
+      service.editAnswered = Deferred.await(answers);
+      service.editAnswer = { refused: DESCRIPTION_EDIT_REFUSAL.TOO_LONG };
 
       const answered = yield* Effect.forkChild(
         call("TASKS_EDIT", {
@@ -1847,9 +1867,7 @@ it.effect(
       record.move();
       yield* TestClock.adjust(Duration.seconds(1));
       yield* followSettled;
-      service.editUntaken = undefined;
-      service.editAnswer = { refused: DESCRIPTION_EDIT_REFUSAL.TOO_LONG };
-      yield* pool.resend;
+      yield* Deferred.succeed(answers, undefined);
 
       assert.deepEqual(yield* Fiber.join(answered), { failure: DESCRIPTION_EDIT_REFUSAL.TOO_LONG });
       yield* followSettled;
@@ -1857,14 +1875,12 @@ it.effect(
     }),
 );
 
-it.effect("an edit the service refuses outright answers at once and waits in no outbox", () =>
+it.effect("an edit the service refuses outright answers at once and keeps no draft", () =>
   Effect.gen(function* () {
     const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
 
     const pool = yield* entityPool({
       mintKey: () => "edit-key",
-      replayedForMs: Number.POSITIVE_INFINITY,
-      replayRefused: Effect.void,
     });
 
     const { call } = yield* subject(service, { pool });
@@ -1880,7 +1896,7 @@ it.effect("an edit the service refuses outright answers at once and waits in no 
     });
 
     assert.deepEqual(answered, { failure: TASK_CALL_FAILURE.UNANSWERED });
-    assert.deepEqual(pool.queued(), []);
+    assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES), undefined);
   }),
 );
 
@@ -1888,10 +1904,12 @@ it.effect(
   "an edit waiting on the service shows on the open description from the press, and gives way to the service's body once refused",
   () =>
     Effect.gen(function* () {
-      const { service, pool, call, description, base } = yield* openedForEdits();
+      const { service, call, description, base } = yield* openedForEdits();
       const mine = `${base}\n\nInvites expire.`;
       const theirs = `${base}\n\nOnly admins invite.`;
-      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      const answers = yield* Deferred.make<void>();
+      service.editAnswered = Deferred.await(answers);
+      service.editAnswer = { conflict: { current: theirs } };
 
       const answered = yield* Effect.forkChild(
         call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
@@ -1900,9 +1918,7 @@ it.effect(
       yield* followSettled;
       const shown = description(INVITES)?.description.body;
 
-      service.editUntaken = undefined;
-      service.editAnswer = { conflict: { current: theirs } };
-      yield* pool.resend;
+      yield* Deferred.succeed(answers, undefined);
 
       assert.equal(shown, mine);
       assert.deepEqual(yield* Fiber.join(answered), { conflict: { current: theirs } });
@@ -2675,6 +2691,40 @@ it.effect.each(
       yield* Deferred.succeed(unanswered, undefined);
       yield* again.settled;
       yield* again.quit;
+    }).pipe(Effect.provide(platform)),
+);
+
+it.effect.each(PLATFORMS)(
+  "a settled task the kept Inbox stands on draws after a relaunch without asking the service, and is let go once the service says the reader can no longer reach it, %s",
+  ([, platform]) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      service.taskRowAgents = [BILLING_AGENT];
+
+      const before = yield* coldLaunch(directory, service);
+      yield* before.tasks.inboxNamed([BILLING]);
+      yield* before.settled;
+      assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
+      yield* before.quit;
+
+      service.tasks = [OPEN_TASK];
+      service.taskRowAgents = [];
+      const reads = () => service.reads.filter((read) => read === `task-rows:${BILLING}`).length;
+      const readBefore = reads();
+      const after = yield* coldLaunch(directory, service);
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+
+      yield* after.tasks.inboxKeptNamed([BILLING]);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
+      assert.equal(reads(), readBefore, "it is drawn from the device alone");
+
+      yield* after.tasks.inboxNamed([]);
+      yield* after.settled;
+      assert.equal(reads(), readBefore + 1);
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+      yield* after.quit;
     }).pipe(Effect.provide(platform)),
 );
 
@@ -3609,7 +3659,7 @@ function historyLaunch(service: FakeService, held: HeldKeptStore) {
 }
 
 it.effect(
-  "a restore the service has not answered draws the kept version on the open description from the press, and stays queued under its key",
+  "a restore the service has not answered draws the kept version on the open description from the press, and the body before it once it fails",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
@@ -3618,8 +3668,6 @@ it.effect(
 
       const pool = yield* entityPool({
         mintKey: () => "restore-key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
       });
 
       const harness = yield* subject(service, { held: memoryKept(), pool });
@@ -3634,12 +3682,20 @@ it.effect(
       yield* followSettled;
       service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
 
-      yield* Effect.forkChild(harness.call("TASKS_RESTORE", { taskId: INVITES, seq: 1 }));
+      const answers = yield* Deferred.make<void>();
+      service.editAnswered = Deferred.await(answers);
+
+      const restoring = yield* Effect.forkChild(
+        harness.call("TASKS_RESTORE", { taskId: INVITES, seq: 1 }),
+      );
+
       yield* followSettled;
 
       assert.equal(harness.description(INVITES)?.description.body, "# Invites\n\nAnyone invites.");
-      assert.deepEqual(service.editKeys, ["restore-key"]);
-      assert.equal(pool.queued().length, 1);
+      yield* Deferred.succeed(answers, undefined);
+      assert.deepEqual(yield* Fiber.join(restoring), { restored: false });
+      yield* followSettled;
+      assert.equal(harness.description(INVITES)?.description.body, "# Invites");
     }),
 );
 

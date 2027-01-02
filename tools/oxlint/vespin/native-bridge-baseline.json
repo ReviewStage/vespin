@@ -6,7 +6,6 @@
   "packages/ui-native/src/index.ts": 1,
   "packages/ui-native/src/markdown-page.tsx": 1,
   "packages/ui-native/src/marks.tsx": 1,
-  "packages/ui-native/src/origin-section.tsx": 1,
   "packages/ui-native/src/row-list.tsx": 1,
   "packages/ui-native/src/task-rows.tsx": 1
 }

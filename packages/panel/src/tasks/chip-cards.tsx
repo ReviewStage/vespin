@@ -85,7 +85,7 @@ import { agentOf, useListedAgent } from "./listed-agent.js";
 import { useMentionedReader } from "./mentioned-place.js";
 import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
 import { PageCard } from "./page-card.js";
-import { useTaskMentions } from "./task-mentions.js";
+import { useTaskMentions } from "./task-mentions-context.js";
 import { useAgentFace, useKnownNames } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 

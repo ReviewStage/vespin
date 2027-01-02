@@ -2,12 +2,12 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import { CheckboxGroup } from "@base-ui/react/checkbox-group";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import type { ReactNode } from "react";
 import { cn } from "../../cn.js";
 import { ICON_STROKE_WIDTH } from "../../icons/icon-size.js";
 import { Check } from "../../icons/icons.js";
 import { ignoredByReplay, REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import {
   ROVING_ORIENTATION,
   ROVING_STOP,

@@ -62,7 +62,6 @@ it.effect(
 
         const pool = yield* entityPool({
           mintKey: () => "write-1",
-          replayRefused: Effect.void,
         });
 
         const preferences = yield* heldAccountPreferences({
@@ -99,7 +98,6 @@ it.effect(
 
         const pool = yield* entityPool({
           mintKey: () => "write-1",
-          replayRefused: Effect.void,
         });
 
         const preferences = yield* heldAccountPreferences({
@@ -185,7 +183,6 @@ it.effect(
 
         const pool = yield* entityPool({
           mintKey: () => "write-1",
-          replayRefused: Effect.void,
         });
 
         const write = agentDefaultWrite(

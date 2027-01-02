@@ -34,12 +34,6 @@ import { SqlClient } from "effect/sql";
 import { listWorkspaces, workspacesRead } from "../live/reads/workspaces.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 
-const GRADUATED_SERVED = [
-  { experiment: "custom-mcp-servers", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
-  { experiment: "gemini", on: true, changedBy: null, changedAt: 1_796_428_800_000 },
-  { experiment: "harness-switch", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
-];
-
 const openUser = (name: string) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -187,16 +181,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             on,
             changedBy: changedBy?.name,
           })),
-          [
-            { experiment: "custom-mcp-servers", on: true, changedBy: undefined },
-            { experiment: "gemini", on: true, changedBy: undefined },
-            {
-              experiment: "harness-switch",
-              on: true,
-              changedBy: undefined,
-            },
-            { experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: false, changedBy: "Teammate" },
-          ],
+          [{ experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: false, changedBy: "Teammate" }],
         );
         yield* connectInstallation(beta.id, 903, GITHUB_INSTALLATION_STATUS.ACTIVE, now);
         yield* connectInstallation(beta.id, 904, GITHUB_INSTALLATION_STATUS.DELETED, later);
@@ -253,7 +238,6 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           githubInstallations: [],
           memberCount: 1,
           personal: true,
-          experiments: GRADUATED_SERVED,
           pullRequestFooter: true,
         },
       ]);
@@ -420,7 +404,6 @@ it.effect(
             githubInstallations: [],
             memberCount: 1,
             personal: true,
-            experiments: GRADUATED_SERVED,
             pullRequestFooter: true,
           },
         ]);

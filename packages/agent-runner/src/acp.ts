@@ -37,7 +37,7 @@ import {
   JsonRpcRequestFailed,
   spawnJsonRpc,
 } from "./json-rpc.js";
-import type { LaunchContext, LaunchOutcome } from "./launch.js";
+import type { LaunchContext, LaunchEnd } from "./launch.js";
 import {
   awaitCancel,
   cancelUnanswered,
@@ -74,7 +74,6 @@ import {
   RUNNER_FAILURE,
   type RunnerFailure,
   type RunnerMessage,
-  type TurnFilesSummary,
 } from "./protocol.js";
 import { RUNNER_SPAN } from "./trace.js";
 
@@ -421,8 +420,6 @@ interface AcpLaunch {
   conversed: boolean;
   open: boolean;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
-  opening: string | undefined;
-  readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
 }
 
 function configOptionsOf(result: Schema.Json): readonly ConfigOption[] | undefined {
@@ -868,8 +865,6 @@ const sendPrompt = Effect.fn("agent-runner/acp/sendPrompt")(function* (
   const snapshot =
     compact || launch.open || first === undefined ? undefined : yield* launch.snapshot(first);
 
-  if (!compact && !launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
-
   if (!compact) launch.open = true;
   yield* launch.queue.accept(outgoing.lines, snapshot);
 
@@ -1019,7 +1014,7 @@ function isWarm({ state }: AcpLaunch): boolean {
 }
 
 function takeLine(launch: AcpLaunch, text: string) {
-  return takeInputLine<LaunchOutcome, AcpFailed, Scope.Scope>(text, {
+  return takeInputLine<LaunchEnd, AcpFailed, Scope.Scope>(text, {
     firstSequence: launch.context.config.firstSequence,
     message: (line) => takeMessage(launch, line),
     stop: takeStop(launch),
@@ -1057,21 +1052,10 @@ const turnOver = Effect.fn("agent-runner/acp/turnOver")(function* (launch: AcpLa
   }
 
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
-  const files = yield* turnFilesOf(launch);
-  yield* launch.context.sink.emit({
-    type: RUNNER_EVENT.IDLE,
-    ...(files === undefined ? undefined : { files }),
-  });
+  yield* launch.context.sink.emit({ type: RUNNER_EVENT.IDLE });
 
   return undefined;
 });
-
-function turnFilesOf(launch: AcpLaunch): Effect.Effect<TurnFilesSummary | undefined> {
-  const from = launch.opening;
-  launch.opening = undefined;
-
-  return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
-}
 
 const announceEnded = Effect.fn("agent-runner/acp/announceEnded")(function* (
   launch: AcpLaunch,
@@ -1206,7 +1190,7 @@ function turnOf(launch: AcpLaunch, prompt: Prompt) {
 function takeSignal(
   launch: AcpLaunch,
   signal: Signal,
-): Effect.Effect<LaunchOutcome | undefined, AcpFailed, Scope.Scope> {
+): Effect.Effect<LaunchEnd | undefined, AcpFailed, Scope.Scope> {
   switch (signal.kind) {
     case SIGNAL.LINE:
       return takeLine(launch, signal.text);
@@ -1327,8 +1311,6 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
       config.agentId === undefined
         ? Effect.succeed(undefined)
         : snapshots.take(checkoutOf(config), config.agentId, lineId),
-    opening: undefined,
-    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
   };
 
   yield* harness.applyMode(session);
@@ -1373,10 +1355,7 @@ function promptAnswered(launch: AcpLaunch, prompt: Prompt): Effect.Effect<void> 
   );
 }
 
-const closeLaunch = Effect.fn("agent-runner/acp/closeLaunch")(function* (
-  launch: AcpLaunch,
-  outcome: LaunchOutcome,
-) {
+const closeLaunch = Effect.fn("agent-runner/acp/closeLaunch")(function* (launch: AcpLaunch) {
   const { state } = launch;
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
@@ -1386,10 +1365,6 @@ const closeLaunch = Effect.fn("agent-runner/acp/closeLaunch")(function* (
       Effect.timeoutOption(Duration.millis(RUNNER_CONTROL.ANSWER_MS)),
     );
   }
-
-  const files = yield* turnFilesOf(launch);
-
-  return files === undefined ? outcome : { ...outcome, files };
 });
 
 export const runAcp = Effect.fn("agent-runner/runAcp")(function* <R>(
@@ -1403,8 +1378,9 @@ export const runAcp = Effect.fn("agent-runner/runAcp")(function* <R>(
 
     if (Result.isFailure(opened)) return failed(opened.failure);
     const done = yield* control(opened.success);
+    yield* closeLaunch(opened.success);
 
-    return yield* closeLaunch(opened.success, done);
+    return done;
   });
 
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);

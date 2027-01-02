@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { AGENT_STATUS, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
@@ -35,7 +36,6 @@ import {
 } from "./row-preview-model.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { RADIUS } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 
 const PAGE = "https://github.com/ada/relay/pull/131";
 

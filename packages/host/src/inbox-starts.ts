@@ -3,23 +3,17 @@ import {
   type AgentInboxMessagedView,
   type AgentInboxStartFrom,
   type AgentInboxStartParams,
-  agentInboxStartFromSchema,
-  agentInboxStartParamsSchema,
 } from "@repo/features/agent-view";
-import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import {
-  type AnyWrite,
-  anyWrite,
   type EntityPool,
   type FieldChange,
   fieldKind,
-  type QueuedWriteName,
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Deferred, Effect, Option, Schema, type Scope, Stream } from "effect";
-import type { AppInboxStartOut, AppInboxStartRefused } from "./app-state.js";
-import { drawnSend, isChosenId, type MessageSender, senderSchema } from "./message-writes.js";
+import { Deferred, Effect } from "effect";
+import type { AppInboxStartOut, AppInboxStarts } from "./app-state.js";
+import { drawnSend, isChosenId, type MessageSender } from "./message-writes.js";
 import {
   MESSAGE,
   type MessageChange,
@@ -27,46 +21,25 @@ import {
   type PooledMessage,
 } from "./messages-pool.js";
 
-const INBOX_START_QUEUED = {
-  OUT: "agents.inboxStart",
-  ROW: "agents.inboxStartRow",
-} as const satisfies Readonly<Record<string, QueuedWriteName>>;
-
-const QUEUED_NAMES: ReadonlySet<string> = new Set(Object.values(INBOX_START_QUEUED));
-
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-const startOutSchema = Schema.Struct({
-  ...agentInboxStartParamsSchema.fields,
-  from: agentInboxStartFromSchema,
-  at: Schema.Number,
-});
+type StartAsked = AgentInboxStartParams & {
+  readonly from: AgentInboxStartFrom;
+  readonly at: number;
+};
 
-type StartAsked = typeof startOutSchema.Type;
-
-const startRowSchema = Schema.Struct({ ...startOutSchema.fields, sender: senderSchema });
-
-type StartRowAsked = typeof startRowSchema.Type;
+type StartRowAsked = StartAsked & { readonly sender: MessageSender | null };
 
 const START_LANDED: MessageChange = (row) => (row.startedFrom === undefined ? {} : ROW_GONE);
 
-const decodeStart = Schema.decodeUnknownOption(startOutSchema);
-
 const NO_ROW = fieldKind((row: { readonly id: string }) => row.id);
-
-type InboxStartOut = AppInboxStartOut;
-
-interface AppInboxStartsTold {
-  readonly starts: readonly InboxStartOut[];
-  readonly refused: readonly AppInboxStartRefused[];
-}
 
 export interface InboxStartsDependencies {
   readonly pool: EntityPool;
   readonly send: (request: AgentInboxStartParams) => Effect.Effect<AgentInboxMessagedView>;
   readonly confirm: (txid: string | undefined) => Effect.Effect<void>;
   readonly held: (itemId: string) => Effect.Effect<void>;
-  readonly tell: (starts: AppInboxStartsTold) => void;
+  readonly tell: (starts: AppInboxStarts) => void;
   readonly now: () => number;
   readonly sender: () => MessageSender | undefined;
   readonly stood?: Effect.Effect<void>;
@@ -76,13 +49,10 @@ export interface InboxStarts {
   readonly start: (
     params: AgentInboxStartParams & { readonly from: AgentInboxStartFrom },
   ) => Effect.Effect<AgentInboxMessagedView>;
-  readonly queueable: readonly AnyWrite[];
-  readonly watch: Effect.Effect<void, never, Scope.Scope>;
   readonly reset: Effect.Effect<void>;
-  readonly letGo: (clientKey: string) => Effect.Effect<void>;
 }
 
-function outOf(asked: StartAsked): InboxStartOut {
+function outOf(asked: StartAsked): AppInboxStartOut {
   return {
     key: asked.clientKey,
     itemId: asked.from.itemId,
@@ -123,41 +93,15 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
 
   const asked = new Map<
     string,
-    { readonly out: InboxStartOut; readonly answer: Deferred.Deferred<AgentInboxMessagedView> }
+    { readonly out: AppInboxStartOut; readonly answer: Deferred.Deferred<AgentInboxMessagedView> }
   >();
-
-  const refused = new Map<string, AppInboxStartRefused>();
 
   const sentOut = new Set<string>();
 
-  let told = "";
-
-  const tellNow = () => {
-    const out = new Map([...asked].map(([key, each]) => [key, each.out]));
-
-    for (const entry of pool.queued()) {
-      if (!QUEUED_NAMES.has(entry.name)) continue;
-      const kept = decodeStart(entry.input);
-
-      if (Option.isSome(kept) && !out.has(kept.value.clientKey)) {
-        out.set(kept.value.clientKey, outOf(kept.value));
-      }
-    }
-
-    const starts = [...out.values()].toSorted((one, other) => one.at - other.at);
-    const refusedNow = [...refused.values()];
-    const keys = JSON.stringify([starts.map((each) => each.key), [...refused.keys()]]);
-
-    if (keys === told) return;
-    told = keys;
-    dependencies.tell({ starts, refused: refusedNow });
-  };
-
-  const refusedOutside = (input: StartAsked, failure: AppInboxStartRefused["failure"]) => {
-    if (asked.has(input.clientKey)) return;
-    refused.set(input.clientKey, { ...outOf(input), failure });
-    tellNow();
-  };
+  const tellNow = () =>
+    dependencies.tell({
+      starts: [...asked.values()].map(({ out }) => out).toSorted((one, other) => one.at - other.at),
+    });
 
   const rowDeclaration: WriteDeclaration<
     PooledMessage,
@@ -183,33 +127,10 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
           };
         }
 
-        const taken = { sent: startRow(input, answer) };
-
-        if (writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED) {
-          return { refused: answer, unanswered: true as const, taken };
-        }
-
-        refusedOutside(input, answer.failure);
-
-        return { refused: answer, taken };
+        return { refused: answer, taken: { sent: startRow(input, answer) } };
       });
     },
-    queue: {
-      name: INBOX_START_QUEUED.ROW,
-      input: startRowSchema,
-      queued: () => UNANSWERED,
-      holds: () => true,
-    },
   };
-
-  const sentBefore = (clientKey: string) =>
-    sentOut.has(clientKey) ||
-    pool.queued().some((entry) => {
-      if (entry.name !== INBOX_START_QUEUED.OUT) return false;
-      const kept = decodeStart(entry.input);
-
-      return Option.isSome(kept) && kept.value.clientKey === clientKey;
-    });
 
   const ownKey = (clientKey: string) => {
     const held = pool.row(MESSAGE, clientKey);
@@ -221,7 +142,7 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     isChosenId(input.clientKey) &&
     (input.id === undefined || input.id === input.clientKey) &&
     ownKey(input.clientKey) &&
-    !sentBefore(input.clientKey)
+    !sentOut.has(input.clientKey)
       ? Effect.andThen(
           stood,
           pool.write(rowDeclaration, { ...input, sender: dependencies.sender() ?? null }),
@@ -241,23 +162,9 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
       const { from: _from, at: _at, ...request } = input;
       sentOut.add(input.clientKey);
 
-      return Effect.map(dependencies.send(request), (answer) => {
-        if (!("failure" in answer)) return { answer, txid: answer.txid };
-
-        if (writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED) {
-          return { refused: answer, unanswered: true as const };
-        }
-
-        refusedOutside(input, answer.failure);
-
-        return { refused: answer };
-      });
-    },
-    queue: {
-      name: INBOX_START_QUEUED.OUT,
-      input: startOutSchema,
-      queued: () => UNANSWERED,
-      holds: () => true,
+      return Effect.map(dependencies.send(request), (answer) =>
+        "failure" in answer ? { refused: answer } : { answer, txid: answer.txid },
+      );
     },
   };
 
@@ -267,7 +174,6 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
       const standing = asked.get(key);
 
       if (standing !== undefined) return yield* Deferred.await(standing.answer);
-      refused.delete(key);
       const input: StartAsked = { ...params, at: dependencies.now() };
       const answer = yield* Deferred.make<AgentInboxMessagedView>();
       asked.set(key, { out: outOf(input), answer });
@@ -290,26 +196,14 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
       );
     });
 
-  const watch = Effect.asVoid(
-    Effect.forkScoped(Stream.runForEach(pool.queueMoves, () => Effect.sync(tellNow))),
-  );
-
   const reset = Effect.sync(() => {
-    refused.clear();
+    asked.clear();
     sentOut.clear();
     tellNow();
   });
 
-  const letGo = (clientKey: string) =>
-    Effect.sync(() => {
-      if (refused.delete(clientKey)) tellNow();
-    });
-
   return {
     start,
-    queueable: [anyWrite(declaration), anyWrite(rowDeclaration)],
-    watch,
     reset,
-    letGo,
   };
 }

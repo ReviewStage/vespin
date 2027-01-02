@@ -6,12 +6,12 @@ import {
   type DescriptionEditRequest,
 } from "@repo/features/description-edit";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
-import { descriptionRevisionSeqSchema, type Task } from "@repo/features/task-wire";
+import type { Task } from "@repo/features/task-wire";
 import {
   TASK_CALL_FAILURE,
   type TasksEditAnswer,
   type TasksRestoreAnswer,
-  tasksEditParamsSchema,
+  type tasksEditParamsSchema,
 } from "@repo/features/tasks-view";
 import {
   type FieldChange,
@@ -20,9 +20,13 @@ import {
   type Written,
   wholeChange,
 } from "@repo/sync";
-import { Effect, Schema } from "effect";
-import type { DescriptionDraft } from "./description-drafts.js";
-import { TASK_QUEUED_WRITE } from "./queued-writes.js";
+import { Effect } from "effect";
+import {
+  type DescriptionDraft,
+  type DescriptionDrafts,
+  DRAFT_SENT,
+  type WaitingDraft,
+} from "./description-drafts.js";
 import { TASK_RECORD } from "./task-record-kept.js";
 
 type EditParams = typeof tasksEditParamsSchema.Type;
@@ -36,13 +40,11 @@ type EditWritten = Written<FieldChange<Task>, TasksEditAnswer> | Refused<TasksEd
 
 type RestoreWritten = Written<FieldChange<Task>, TasksRestoreAnswer> | Refused<TasksRestoreAnswer>;
 
-const restoreInputSchema = Schema.Struct({
-  taskId: Schema.NonEmptyString,
-  seq: descriptionRevisionSeqSchema,
-  body: Schema.optionalKey(Schema.String),
-});
-
-type RestoreInput = typeof restoreInputSchema.Type;
+interface RestoreInput {
+  readonly taskId: string;
+  readonly seq: number;
+  readonly body?: string;
+}
 
 export interface DescriptionWritesDependencies {
   readonly edit: (
@@ -51,7 +53,7 @@ export interface DescriptionWritesDependencies {
     key: string | undefined,
   ) => Effect.Effect<TaskCallResult<DescriptionEditAnswer, EditFailure>>;
   readonly saved: (task: Task, txid: string | undefined) => Effect.Effect<void>;
-  readonly conflicted: (draft: DescriptionDraft) => Effect.Effect<boolean>;
+  readonly drafts: Pick<DescriptionDrafts, "whileSending">;
   readonly reread: (taskId: string) => Effect.Effect<Task | undefined>;
   readonly restore: (
     taskId: string,
@@ -83,21 +85,11 @@ function editedBody(edit: DescriptionEditRequest): FieldChange<Task> {
   };
 }
 
-function editsCoalesced(
-  queued: EditParams,
-  next: EditParams,
-  { sent }: { readonly sent: boolean },
-): EditParams | undefined {
-  if (sent || queued.edit.comments !== undefined || next.edit.comments !== undefined) {
-    return undefined;
-  }
+export function waitingDraftOf({ taskId, edit }: EditParams): WaitingDraft {
+  const { base, value } = edit.description;
+  const draft = { id: taskId, draft: value, base };
 
-  const outcome = applyDocumentEdit(queued.edit.description.value, next.edit);
-
-  if ("conflict" in outcome) return undefined;
-  const { base } = queued.edit.description;
-
-  return { ...queued, edit: { description: { base, value: outcome.applied }, exactBase: true } };
+  return edit.comments === undefined ? draft : { ...draft, anchors: edit.comments };
 }
 
 export function draftOf(
@@ -105,23 +97,21 @@ export function draftOf(
   edit: DescriptionEditRequest,
   conflict: DescriptionEditConflict,
 ): DescriptionDraft {
-  const { base, value } = edit.description;
   const { current, by } = conflict;
-  const draft = { id: taskId, draft: value, base, current };
-  const anchored = edit.comments === undefined ? draft : { ...draft, anchors: edit.comments };
+  const draft = { ...waitingDraftOf({ taskId, edit }), current };
 
-  return by === undefined ? anchored : { ...anchored, by };
+  return by === undefined ? draft : { ...draft, by };
 }
 
-function untakenEdit(
-  failed: Exclude<TaskCallResult<DescriptionEditAnswer, EditFailure>, { readonly ok: true }>,
-): EditWritten {
-  if (failed.failure === TASK_CALL_FAILURE.NOT_FOUND)
-    return { refused: { failure: failed.failure } };
+function sentAs(written: TaskCallResult<DescriptionEditAnswer, EditFailure>) {
+  if (written.ok) return "task" in written.answer ? DRAFT_SENT.SAVED : DRAFT_SENT.REFUSED;
 
-  return writeUntakenOf(failed.cause) === WRITE_UNTAKEN.UNANSWERED
-    ? { refused: UNANSWERED, unanswered: true }
-    : { refused: UNANSWERED };
+  if (written.failure === WRITE_UNTAKEN.ALREADY_WRITTEN) return DRAFT_SENT.SAVED;
+
+  return written.failure !== TASK_CALL_FAILURE.NOT_FOUND &&
+    writeUntakenOf(written.cause) === WRITE_UNTAKEN.UNANSWERED
+    ? DRAFT_SENT.UNANSWERED
+    : DRAFT_SENT.REFUSED;
 }
 
 export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
@@ -146,26 +136,30 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
     kind: TASK_RECORD,
     keys: ({ taskId }) => [taskId],
     change: ({ edit }) => editedBody(edit),
-    send: ({ taskId, edit }, { key, waited }) =>
+    send: ({ taskId, edit }, { key }) =>
       Effect.flatMap(
-        dependencies.edit(taskId, edit, key),
+        dependencies.drafts.whileSending(
+          waitingDraftOf({ taskId, edit }),
+          dependencies.edit(taskId, edit, key),
+          sentAs,
+        ),
         (written): Effect.Effect<EditWritten> => {
           if (!written.ok && written.failure === WRITE_UNTAKEN.ALREADY_WRITTEN) {
             return alreadyWritten(taskId, SAVED);
           }
 
-          if (!written.ok) return Effect.succeed(untakenEdit(written));
+          if (!written.ok) {
+            const { failure } = written;
+
+            return Effect.succeed({
+              refused: failure === TASK_CALL_FAILURE.NOT_FOUND ? { failure } : UNANSWERED,
+            });
+          }
+
           const { answer } = written;
 
           if ("conflict" in answer) {
-            const refused = { refused: { conflict: answer.conflict } };
-
-            if (!waited) return Effect.succeed(refused);
-
-            return Effect.map(
-              dependencies.conflicted(draftOf(taskId, edit, answer.conflict)),
-              (kept): EditWritten => (kept ? refused : { refused: UNANSWERED, unanswered: true }),
-            );
+            return Effect.succeed({ refused: { conflict: answer.conflict } });
           }
 
           if ("refused" in answer) return Effect.succeed({ refused: { failure: answer.refused } });
@@ -177,13 +171,6 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
           });
         },
       ),
-    queue: {
-      name: TASK_QUEUED_WRITE.EDIT_DESCRIPTION,
-      input: tasksEditParamsSchema,
-      queued: () => UNANSWERED,
-      holds: () => true,
-      coalesced: editsCoalesced,
-    },
   };
 
   const restored: WriteDeclaration<Task, FieldChange<Task>, RestoreInput, TasksRestoreAnswer> = {
@@ -210,23 +197,12 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
           }
 
           if (written.failure !== WRITE_UNTAKEN.ALREADY_WRITTEN) {
-            return Effect.succeed(
-              written.failure !== TASK_CALL_FAILURE.NOT_FOUND &&
-                writeUntakenOf(written.cause) === WRITE_UNTAKEN.UNANSWERED
-                ? { refused: NOT_RESTORED, unanswered: true }
-                : { refused: NOT_RESTORED },
-            );
+            return Effect.succeed({ refused: NOT_RESTORED });
           }
 
           return alreadyWritten(taskId, RESTORED);
         },
       ),
-    queue: {
-      name: TASK_QUEUED_WRITE.RESTORE_DESCRIPTION,
-      input: restoreInputSchema,
-      queued: () => NOT_RESTORED,
-      holds: () => true,
-    },
   };
 
   return { edited, restored };

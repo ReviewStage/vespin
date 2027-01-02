@@ -7,10 +7,10 @@ import type {
 } from "../contract/index.js";
 import { useHostActs } from "./host-data.js";
 
-export type ActVariables<Kind extends PortActKind> =
+type ActVariables<Kind extends PortActKind> =
   PortActPayload<Kind> extends undefined ? void : PortActPayload<Kind>;
 
-export function actMutation<Kind extends PortActKind>(acts: ActPortClient, kind: Kind) {
+function actMutation<Kind extends PortActKind>(acts: ActPortClient, kind: Kind) {
   return mutationOptions<PortActResult<Kind>, Error, ActVariables<Kind>>({
     mutationKey: [kind],
     mutationFn: (variables) => {

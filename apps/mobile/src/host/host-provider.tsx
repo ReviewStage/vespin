@@ -42,6 +42,7 @@ import { onAppActiveChanged } from "./app-active.js";
 import {
   deviceSeams,
   followNetworkContext,
+  followPowerContext,
   hostStateRoot,
   onNetworkChanged,
 } from "./device-seams.js";
@@ -252,6 +253,7 @@ function indexWhenAnswered(following: FollowedAppStateInto): () => void {
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followOnline(onNetworkChanged), []);
   useEffect(followNetworkContext, []);
+  useEffect(followPowerContext, []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [startCounts] = useState(failureCounts.hostStarts);
@@ -282,8 +284,8 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    startHost().then(
-      async (host) => {
+    startHost()
+      .then((host) => {
         if (!live) {
           void host.close();
 
@@ -303,7 +305,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         );
 
         const client = appQueryClient();
-        const following = followAppStateInto(host.bridge, client);
+        const following = followAppStateInto(host.state, client);
         const stopIndexing = indexWhenAnswered(following);
 
         stopFollowing = () => {
@@ -311,35 +313,19 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           following.stop();
         };
 
-        try {
-          await following.written;
-        } catch (error) {
-          console.error(
-            "The host's document could not be read; the next delivery asks again.",
-            error,
-          );
-        }
-
-        if (live) {
-          noteHostStood();
-          setStanding((held) =>
-            held !== undefined && "failed" in held
-              ? held
-              : {
-                  client,
-                  taskList: following.taskList,
-                  acts: host.acts,
-                  follow: host.follow,
-                  count: host.count,
-                  inboxRows: host.inboxRows,
-                  keptNow: host.keptNow,
-                  begin: host.begin,
-                },
-          );
-        } else void host.close();
-      },
-      (cause: unknown) => failed("The app's host could not start.", cause),
-    );
+        noteHostStood();
+        setStanding({
+          client,
+          taskList: following.taskList,
+          acts: host.acts,
+          follow: host.follow,
+          count: host.count,
+          inboxRows: host.inboxRows,
+          keptNow: host.keptNow,
+          begin: host.begin,
+        });
+      })
+      .catch((cause: unknown) => failed("The app's host could not start.", cause));
 
     return () => {
       live = false;

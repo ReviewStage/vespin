@@ -17,7 +17,7 @@ import {
   type SentTurnAnswer,
   type SentTurnHarness,
   type SentTurnSource,
-} from "@repo/features/sent-turn-wire";
+} from "@repo/wire/messages";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { readSessionEntryOfUuid } from "../../storage/session-segments.js";

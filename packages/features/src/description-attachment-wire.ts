@@ -1,5 +1,10 @@
-import { DESCRIPTION_FILE_TYPE, type DescriptionFile, pdfOfDataUrl } from "@repo/wire/task-files";
-import { type Picture, pictureOfDataUrl } from "./picture-wire.js";
+import {
+  DESCRIPTION_FILE_TYPE,
+  type DescriptionFile,
+  type Picture,
+  pdfOfDataUrl,
+  pictureOfDataUrl,
+} from "@repo/wire/task-files";
 
 export {
   DESCRIPTION_ATTACHMENT_REFUSAL,

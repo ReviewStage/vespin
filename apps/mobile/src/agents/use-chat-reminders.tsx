@@ -1,10 +1,10 @@
-import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import {
   type LongPressGroup,
   type MessageItem,
   type MessageReminded,
   TRANSCRIPT_ITEM,
 } from "@repo/ui-native";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/wire/later";
 import { type ReactNode, useMemo } from "react";
 import { useLater } from "../later/use-later.js";
 

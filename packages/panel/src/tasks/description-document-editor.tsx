@@ -43,7 +43,7 @@ import { UNIT_ATTRIBUTED_CLASS } from "./description-unit-look.js";
 import { useEditorPictures } from "./editor-pictures.js";
 import { EDITOR_NOTE_CLASS, MarkdownEditor } from "./markdown-editor.js";
 import { type MentionDoors, retargetedMention } from "./mention-chip.js";
-import { useTaskMentions } from "./task-mentions.js";
+import { useTaskMentions } from "./task-mentions-context.js";
 import {
   type DescriptionEditing,
   EDITOR_PLACE,

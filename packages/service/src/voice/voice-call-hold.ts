@@ -35,6 +35,7 @@ const MS_PER_SECOND = 1_000;
 export interface VoiceCallHolder {
   readonly call: VoiceCallRow;
   readonly send: (event: ConnectClientEvent) => Effect.Effect<void>;
+  readonly agentWorking: (working: boolean) => Effect.Effect<void>;
 }
 
 export type VoiceCallObserver<R> = (
@@ -87,17 +88,26 @@ const ACTIVE: ReadonlySet<string> = new Set([
   LIVE_SIDEBAND_EVENT.DELEGATION_CREATED,
 ]);
 
-type LastActive = SubscriptionRef.SubscriptionRef<number>;
+interface LineActivity {
+  readonly since: number;
+  readonly agentWorking: boolean;
+}
+
+type LastActive = SubscriptionRef.SubscriptionRef<LineActivity>;
 
 const activeAfter = Effect.fnUntraced(function* (lastActive: LastActive, type: string) {
   if (!ACTIVE.has(type)) return;
-  yield* SubscriptionRef.set(lastActive, yield* Clock.currentTimeMillis);
+  const since = yield* Clock.currentTimeMillis;
+
+  yield* SubscriptionRef.update(lastActive, (line) => ({ ...line, since }));
 });
 
 const idleFrom = (lastActive: LastActive) =>
   SubscriptionRef.changes(lastActive).pipe(
-    Stream.switchMap((since) =>
-      Stream.fromEffect(sleepUntil(since + Duration.toMillis(VOICE_CALL_LIMIT.IDLE))),
+    Stream.switchMap(({ since, agentWorking }) =>
+      agentWorking
+        ? Stream.never
+        : Stream.fromEffect(sleepUntil(since + Duration.toMillis(VOICE_CALL_LIMIT.IDLE))),
     ),
     Stream.runHead,
   );
@@ -109,7 +119,12 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices | R> {
   const sidebands = yield* LiveSidebands;
   const attached = yield* SubscriptionRef.make(Option.none<LiveSideband>());
-  const lastActive: LastActive = yield* SubscriptionRef.make(yield* Clock.currentTimeMillis);
+
+  const lastActive: LastActive = yield* SubscriptionRef.make({
+    since: yield* Clock.currentTimeMillis,
+    agentWorking: false,
+  });
+
   const events = yield* Queue.unbounded<LiveEvent, Cause.Done>();
   const heard = new Set<string>();
 
@@ -121,6 +136,15 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
       Stream.runHead,
       Effect.flatMap(
         Option.match({ onNone: () => Effect.void, onSome: (live) => live.send(event) }),
+      ),
+    );
+
+  const agentWorking: VoiceCallHolder["agentWorking"] = (working) =>
+    Effect.flatMap(Clock.currentTimeMillis, (since) =>
+      SubscriptionRef.updateSome(lastActive, (line) =>
+        line.agentWorking === working
+          ? Option.none()
+          : Option.some({ since, agentWorking: working }),
       ),
     );
 
@@ -207,7 +231,9 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
     Effect.andThen(closed),
   );
 
-  const observing = yield* Effect.forkChild(observe({ call, send }, Stream.fromQueue(events)));
+  const observing = yield* Effect.forkChild(
+    observe({ call, send, agentWorking }, Stream.fromQueue(events)),
+  );
 
   const observed = Fiber.join(observing).pipe(
     Effect.catchCause((cause) =>

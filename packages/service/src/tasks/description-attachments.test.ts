@@ -23,7 +23,7 @@ import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_SCOPE,
 } from "@repo/features/description-comment-wire";
-import { PICTURE_TYPE } from "@repo/features/picture-wire";
+import { PICTURE_TYPE } from "@repo/wire/task-files";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";

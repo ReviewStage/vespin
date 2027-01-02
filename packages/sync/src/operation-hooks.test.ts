@@ -13,12 +13,11 @@ import { Data, Deferred, Effect, Exit, PubSub, Schema, Scope, Stream } from "eff
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
-import { anyWrite, entityPool, type FieldChange, fieldKind } from "./entity-pool.js";
+import { entityPool, type FieldChange, fieldKind } from "./entity-pool.js";
 import { OperationReplicaContext, useMutation, useQuery } from "./operation-hooks.js";
 import {
   MUTATION_STATUS,
   type MutationAnswer,
-  mutationWrite,
   type OperationReplica,
   operationReplica,
   QUERY_STATUS,
@@ -116,13 +115,7 @@ async function staged() {
       return Deferred.await(save);
     });
 
-  const pool = await Effect.runPromise(
-    Scope.provide(scope)(
-      entityPool({
-        replayRefused: Effect.void,
-      }),
-    ),
-  );
+  const pool = await Effect.runPromise(Scope.provide(scope)(entityPool()));
 
   const replica = await Effect.runPromise(
     Scope.provide(scope)(
@@ -250,28 +243,6 @@ test("a refused mutation is taken back, a made row with it", async () => {
   const refused = { status: MUTATION_STATUS.REFUSED, failure };
   assert.deepEqual(await answered, [refused, refused]);
   assert.deepEqual(states[0]?.data, [TRIAGE]);
-});
-
-test("an unanswered mutation waits in the queue, and a later pool sends it again under its key", async () => {
-  const before = await staged();
-  const sent = Effect.runPromise(sendMutation(before.replica, SAVE, RENAMED));
-  await before.settle();
-  assert.ok(before.saves[0]);
-  Effect.runSync(Deferred.fail(before.saves[0], new Failed({ unanswered: true })));
-  assert.deepEqual(await sent, { status: MUTATION_STATUS.QUEUED });
-
-  const after = await staged();
-  await Effect.runPromise(
-    after.pool.requeue(before.pool.queued(), [anyWrite(mutationWrite(after.transport, SAVE))]),
-  );
-  const resent = Effect.runPromise(after.pool.resend);
-  await after.settle();
-  assert.equal(before.keys.length, 1);
-  assert.deepEqual(after.keys, before.keys);
-  assert.ok(after.saves[0]);
-  Effect.runSync(Deferred.succeed(after.saves[0], RENAMED));
-  await resent;
-  assert.deepEqual(after.pool.queued(), []);
 });
 
 test("each mutation is sent under a UUIDv7 of its own, which sort in the order they were made", async () => {

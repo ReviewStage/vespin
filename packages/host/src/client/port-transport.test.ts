@@ -436,6 +436,118 @@ it.effect("another account opens a mounted follow again and drops what the last 
   }).pipe(Effect.scoped),
 );
 
+it.effect("a read closed in the window opens on its last rows, kept until its stream answers", () =>
+  Effect.gen(function* () {
+    const { state, tells, transport } = yield* standing;
+    state.update(signedIn("ada"));
+    yield* settled;
+    const open = () => transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const stop = open().subscribe(() => undefined);
+    yield* settled;
+    tells.get("a")?.(suggestedEvent(SUGGESTED));
+    yield* settled;
+    stop();
+
+    const again = open();
+    expect(again.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+    const openOnNothing = Effect.gen(function* () {
+      const stopOpened = again.subscribe(() => undefined);
+      yield* settled;
+      tells.get("a")?.(suggestedEvent(undefined));
+      yield* settled;
+      expect(again.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+      return stopOpened;
+    });
+
+    (yield* openOnNothing)();
+    expect(open().snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+    const stopAgain = yield* openOnNothing;
+    tells.get("a")?.(suggestedEvent(RESUGGESTED));
+    yield* settled;
+    expect(again.snapshot()).toEqual({ rows: RESUGGESTED });
+
+    tells.get("a")?.(suggestedEvent(undefined));
+    yield* settled;
+    expect(again.snapshot()).toBeUndefined();
+    stopAgain();
+    expect(open().snapshot()).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a reopened read the host refuses shows the refusal in place of its last rows", () =>
+  Effect.gen(function* () {
+    const { tells, transport } = yield* standing;
+    const read = transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const stop = read.subscribe(() => undefined);
+    yield* settled;
+    tells.get("a")?.(suggestedEvent(SUGGESTED));
+    yield* settled;
+    stop();
+
+    read.subscribe(() => undefined);
+    yield* settled;
+    tells.get("a")?.({ slice: LIVE_READ.AGENT_SUGGESTION, read: { failed: true } });
+    yield* settled;
+    expect(read.snapshot()).toEqual({ failed: true });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a window keeps its last 32 closed reads, for the account that read them alone", () =>
+  Effect.gen(function* () {
+    const { state, tells, transport } = yield* standing;
+    state.update(signedIn("ada"));
+    yield* settled;
+    const open = (id: string) => transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf(id));
+    const ids = Array.from({ length: 33 }, (_, at) => `agent-${at}`);
+
+    const closeWithRows = (id: string) =>
+      Effect.gen(function* () {
+        const stop = open(id).subscribe(() => undefined);
+        yield* settled;
+        tells.get(id)?.(suggestedEvent(SUGGESTED));
+        yield* settled;
+        stop();
+      });
+
+    for (const id of ids) yield* closeWithRows(id);
+
+    const gone = () => ids.filter((id) => open(id).snapshot() === undefined);
+    expect(gone()).toEqual(["agent-0"]);
+
+    const reopened = open("agent-1");
+    const stopReopened = reopened.subscribe(() => undefined);
+    yield* closeWithRows("agent-0");
+    yield* closeWithRows("agent-33");
+    expect(reopened.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+    stopReopened();
+    expect(gone()).toEqual(["agent-2", "agent-3"]);
+
+    state.update(signedIn("grace"));
+    yield* settled;
+    state.update(signedIn("ada"));
+    yield* settled;
+    expect(open("agent-32").snapshot()).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a read closed after it failed over its rows opens on that failure", () =>
+  Effect.gen(function* () {
+    const { tells, transport } = yield* standing;
+    const open = () => transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const stop = open().subscribe(() => undefined);
+    yield* settled;
+    const read = { rows: SUGGESTED, kept: true, failed: true } as const;
+    tells.get("a")?.({ slice: LIVE_READ.AGENT_SUGGESTION, read });
+    yield* settled;
+    stop();
+    expect(open().snapshot()).toEqual(read);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("a window's own state and task list serve every read", () =>
   Effect.gen(function* () {
     let held = { ...initialAppState(TEST_RUN, false, []), version: 0 };
@@ -459,6 +571,7 @@ it.effect("a window's own state and task list serve every read", () =>
     });
 
     expect(transport.taskList).toBe(collections);
+    const hearingUnread = hearing.size;
     const shell = counted();
     const stopShell = transport.shell.subscribe(shell.hear);
     const read = transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
@@ -482,7 +595,7 @@ it.effect("a window's own state and task list serve every read", () =>
 
     stop();
     stopShell();
-    expect(hearing.size).toBe(0);
+    expect(hearing.size).toBe(hearingUnread);
   }).pipe(Effect.scoped),
 );
 

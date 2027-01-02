@@ -18,6 +18,7 @@ import { OTA_CHANNEL, OTA_UPDATE_ID } from "./installed-build.js";
 import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import { LAUNCH_PHASE, launchPhaseReached } from "./launch-phases.js";
 import type { NetworkContext } from "./network-context.js";
+import type { PowerContext } from "./power-context.js";
 import {
   type FollowedAccount,
   recordsReplay,
@@ -130,6 +131,10 @@ export function captureAppEvent(event: ProductEvent): void {
 
 export function showNetwork(context: NetworkContext): void {
   follower?.showNetwork(context);
+}
+
+export function showPower(context: PowerContext): void {
+  follower?.showPower(context);
 }
 
 export function enrollInFeature(flag: string, on: boolean): void {

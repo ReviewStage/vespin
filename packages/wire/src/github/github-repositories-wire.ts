@@ -11,7 +11,7 @@ export const GITHUB_ACCESS = {
 
 export type GitHubAccess = (typeof GITHUB_ACCESS)[keyof typeof GITHUB_ACCESS];
 
-export const githubRepositorySchema = EffectSchema.Struct({
+const githubRepositorySchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(EffectSchema.Number),
   owner: EffectSchema.String,
   name: EffectSchema.String,
@@ -79,7 +79,7 @@ export const githubPullRequestNumberSchema = EffectSchema.Int.check(
   EffectSchema.isGreaterThanOrEqualTo(1),
 );
 
-export const githubPullRequestSummarySchema = EffectSchema.Struct({
+const githubPullRequestSummarySchema = EffectSchema.Struct({
   number: githubPullRequestNumberSchema,
   title: EffectSchema.String,
   url: EffectSchema.String,
@@ -121,7 +121,7 @@ export const ISSUE_STATE = {
 
 export type IssueState = (typeof ISSUE_STATE)[keyof typeof ISSUE_STATE];
 
-export const githubIssueSummarySchema = EffectSchema.Struct({
+const githubIssueSummarySchema = EffectSchema.Struct({
   number: githubPullRequestNumberSchema,
   title: EffectSchema.String,
   url: EffectSchema.String,

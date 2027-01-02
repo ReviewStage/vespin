@@ -34,6 +34,8 @@ export interface ChatEdit {
 export function useChatEdit(box: ChatEditBox): ChatEdit {
   const { agentId } = box;
   const client = useQueryClient();
+  const writer = useDraftWriter();
+  const newestSave = useRef(new Map<string, string>());
 
   const { mutateAsync: edit } = useMutation(
     pressMutation(ACT_KIND.AGENTS_CHAT_EDIT, { words: () => CHAT_EDIT_WORDS.REFUSED }),
@@ -48,12 +50,26 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
 
       if (answers === undefined && (text === "" || text === was)) return;
       const picked = answers === undefined ? undefined : { answers };
-      edit({ agentId, messageId, text, ...picked, clientKey: crypto.randomUUID() }).then(
-        () => client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] }),
+      const clientKey = crypto.randomUUID();
+      newestSave.current.set(messageId, clientKey);
+      edit({ agentId, messageId, text, ...picked, clientKey }).then(
+        (answer) => {
+          if ("failure" in answer) {
+            if (newestSave.current.get(messageId) !== clientKey) return undefined;
+
+            writer.update({ kind: DRAFT_PLACE.EDIT, agentId, messageId }, (was) =>
+              was === EMPTY_DRAFT && text !== "" ? { ...was, text: typed } : was,
+            );
+
+            return undefined;
+          }
+
+          return client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] });
+        },
         () => undefined,
       );
     },
-    [agentId, client, edit],
+    [agentId, client, edit, writer],
   );
 
   return useMemo(

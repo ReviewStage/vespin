@@ -1594,7 +1594,7 @@ it.effect(
         yield* Database.use((db) =>
           db.insert(workspaceExperiment).values({
             organizationId: acme,
-            experiment: RETIRED_WORKSPACE_EXPERIMENT.REPLY_BUTTONS,
+            experiment: RETIRED_WORKSPACE_EXPERIMENT.GEMINI,
             on: true,
             changedBy: ada,
             changedAt: new Date(0),
@@ -1651,13 +1651,6 @@ it.effect(
           }));
 
         const expected = [
-          { experiment: "custom-mcp-servers", on: true, changedBy: undefined },
-          { experiment: "gemini", on: true, changedBy: undefined },
-          {
-            experiment: "harness-switch",
-            on: true,
-            changedBy: undefined,
-          },
           { experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: true, changedBy: "Grace Hopper" },
         ];
 

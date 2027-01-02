@@ -53,6 +53,7 @@ import { Effect, Option } from "effect";
 import { CARRY_ON } from "../../agents/coder-host/carry-on.js";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { workspaceAutomationTopics } from "../../sync/reader-topics.js";
 import { LATEST_TURN_COLUMNS, sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
@@ -268,7 +269,7 @@ export const automationsServed = serve(
     scope: { of: LIVE_SCOPE.AUTOMATIONS },
     reads: AUTOMATION_READS,
     look: QUIET_LOOK,
-    topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
+    topics: ({ userId, workspaceId }) => workspaceAutomationTopics(userId, workspaceId),
     admit: ({ workspaceId }) =>
       workspaceId === "" ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST) : Effect.void,
     input: ({ workspaceId }) => ({ workspaceId }),
@@ -282,7 +283,7 @@ export const automationsRead = automationsServed.live;
 export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUNS_READ, {
   scope: { of: LIVE_SCOPE.AUTOMATIONS },
   reads: AUTOMATION_READS,
-  topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
+  topics: ({ userId, workspaceId }) => workspaceAutomationTopics(userId, workspaceId),
   statements: ({ userId, workspaceId }, reached) => {
     const readable = and(reached, eq(automation.organizationId, workspaceId));
 

@@ -3,7 +3,7 @@ import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import type { ReactNode } from "react";
 import { useThisMac } from "../machine-name.js";
 import { linkChip } from "./mention-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 
 export interface NamedMachine {
   readonly id: string;

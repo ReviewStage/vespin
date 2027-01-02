@@ -17,12 +17,13 @@ import type { WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { TurnWorkRows } from "./agent-tab.js";
-import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
+import { TaskMentions } from "./task-mentions.js";
+import type { TaskMentionsValue } from "./task-mentions-context.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 
 const MANAGER_ID = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -62,7 +63,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  fakeAppBridge({ wantTaskListRows: () => () => undefined });
   handState(
     {},
     {

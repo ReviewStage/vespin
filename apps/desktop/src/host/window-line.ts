@@ -56,8 +56,6 @@ export function serveWindowLine(
 
   servePortTable<WindowLineAnswers>(asked, {
     requestAppState: guarded("requestAppState", answers.requestAppState),
-    pageTaskList: guarded("pageTaskList", answers.pageTaskList),
-    wantTaskListRows: guarded("wantTaskListRows", answers.wantTaskListRows),
   });
 
   openings.on("message", ({ data, ports: [opened] }) => {

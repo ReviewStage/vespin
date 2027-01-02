@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
+import { AGENT_VIEWING } from "@repo/wire/agent-viewers";
 import { Duration } from "effect";
 import { act, createElement, type FunctionComponent, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";

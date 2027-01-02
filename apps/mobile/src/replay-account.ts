@@ -9,6 +9,7 @@ import type { PostHog, PostHogOptions, PostHogSessionReplayConfig } from "postho
 import { type EventBuild, keptEvents } from "./kept-events.js";
 import { keepFlags } from "./kept-flags.js";
 import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
+import { NO_POWER_CONTEXT, type PowerContext } from "./power-context.js";
 
 export type ReplayClient = Pick<
   PostHog,
@@ -44,6 +45,7 @@ export interface ReplayFollower {
   readonly showScreen: (name: string) => Promise<void>;
   readonly showWorkspace: (workspaceId: string | undefined) => Promise<void>;
   readonly showNetwork: (context: NetworkContext) => void;
+  readonly showPower: (context: PowerContext) => void;
   readonly capture: (event: ProductEvent) => void;
   readonly dropWaiting: () => void;
 }
@@ -80,7 +82,7 @@ export function replayClientOptions(sharesUsage: () => boolean) {
     before_send: sharedWithoutLaunchLink(sharesUsage),
     disableSurveys: true,
     personProfiles: "always",
-    enableSessionReplay: true,
+    enableSessionReplay: false,
     sessionReplayConfig: SESSION_REPLAY_CONFIG,
   } as const satisfies PostHogOptions;
 }
@@ -157,6 +159,7 @@ export function replayFollower(
   let sentScreen: string | undefined;
   let workspace: string | undefined;
   let network = NO_NETWORK_CONTEXT;
+  let power = NO_POWER_CONTEXT;
 
   const after = (step: (client: ReplayClient) => Promise<void>) => {
     following = following.then(async () => step(await opening)).catch(reportFailure);
@@ -177,7 +180,7 @@ export function replayFollower(
   const send = (
     client: ReplayClient,
     { name, at, properties }: ProductEvent,
-    sentFrom: EventBuild & Partial<NetworkContext>,
+    sentFrom: EventBuild & Partial<NetworkContext & PowerContext>,
   ) => {
     client.capture(
       name,
@@ -197,8 +200,12 @@ export function replayFollower(
 
     if (events.length === 0) return;
 
-    for (const { event, build: keptBy, network: keptOn = NO_NETWORK_CONTEXT } of events) {
-      send(client, event, { ...keptBy, ...keptOn });
+    for (const kept of events) {
+      send(client, kept.event, {
+        ...kept.build,
+        ...(kept.network ?? NO_NETWORK_CONTEXT),
+        ...(kept.power ?? NO_POWER_CONTEXT),
+      });
     }
 
     client.flush().catch(reportFailure);
@@ -224,7 +231,9 @@ export function replayFollower(
 
         if (followed === undefined || !isLatest()) return;
         optedIn = followed ? client : undefined;
-        client.registerForSession(followed ? network : NO_NETWORK_CONTEXT);
+        client.registerForSession(
+          followed ? { ...network, ...power } : { ...NO_NETWORK_CONTEXT, ...NO_POWER_CONTEXT },
+        );
         await sendWorkspace();
 
         if (followed) sendWaiting(client);
@@ -259,9 +268,13 @@ export function replayFollower(
       network = context;
       optedIn?.registerForSession(context);
     },
+    showPower: (context) => {
+      power = context;
+      optedIn?.registerForSession(context);
+    },
     capture: (event) => {
       if (optedIn !== undefined) send(optedIn, event, build);
-      else if (!refused && sharesUsage()) waiting.add({ event, build, network });
+      else if (!refused && sharesUsage()) waiting.add({ event, build, network, power });
     },
     dropWaiting: waiting.clear,
   };

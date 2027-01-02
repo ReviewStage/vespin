@@ -46,6 +46,7 @@ import {
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
 import { afterResponse } from "../http/after-response.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import {
   agentThreadMembers,
   inboxItemWaitsOn,
@@ -902,6 +903,7 @@ export function refreshItemWaitersAfterResponse(
       refreshedMembers(
         inboxItemWaitsOn(itemId).pipe(
           Effect.map((waiter) => [waitedOn, Option.getOrNull(waiter)]),
+          Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => [waitedOn]),
         ),
       ),

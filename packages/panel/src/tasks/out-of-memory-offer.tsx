@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { actFailureWords } from "../act.js";
 import { sandboxSizeReadQuery, useChooseSandboxSize } from "../workspace-sandbox-size.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { chipWhere, useWordsWorkspace } from "./use-link-standing.js";
 
 const OUT_OF_MEMORY_WORDS = {

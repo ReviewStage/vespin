@@ -8,6 +8,14 @@ function readerWorkspaceTopics(userId: string) {
   );
 }
 
+export function workspaceAutomationTopics(userId: string, workspaceId: string) {
+  return Effect.map(memberWorkspaceIds(userId), (workspaceIds): readonly SyncTopic[] =>
+    workspaceIds.includes(workspaceId)
+      ? [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]]
+      : [[TOPIC.ACCOUNT, userId]],
+  );
+}
+
 export function inboxMarkTopics(userId: string): readonly SyncTopic[] {
   return [
     [TOPIC.ACCOUNT_INBOX, userId],

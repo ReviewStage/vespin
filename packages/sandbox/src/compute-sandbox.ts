@@ -251,7 +251,7 @@ export type SandboxSessionReader = (
 
 export type SandboxEndsByReader = (instance: ProviderInstance) => number | undefined;
 
-export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
+type TakenSnapshot = typeof TakenSnapshotSchema.Type;
 
 export interface SandboxFileBytes {
   readonly write: (

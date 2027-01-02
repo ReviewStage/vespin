@@ -30,7 +30,7 @@ import {
   openWorkspace,
 } from "../testing/index.js";
 import {
-  confirmProductionBranch,
+  confirmDeploymentBranch,
   PREVIEW_FORK_SCRUB_OUTCOME,
   PREVIEW_FORK_SCRUB_REFUSAL,
   PRODUCTION_NEON_BRANCH,
@@ -283,19 +283,19 @@ it.layer(getTestDB())("a production build", (it) => {
     Effect.gen(function* () {
       const production = { VERCEL_ENV: "production" };
 
-      expect((yield* Effect.flip(confirmProductionBranch(production)))._tag).toBe(
+      expect((yield* Effect.flip(confirmDeploymentBranch(production)))._tag).toBe(
         "ProductionBranchMoved",
       );
 
       yield* connectedTo(FORK_BRANCH);
 
-      expect((yield* Effect.flip(confirmProductionBranch(production)))._tag).toBe(
+      expect((yield* Effect.flip(confirmDeploymentBranch(production)))._tag).toBe(
         "ProductionBranchMoved",
       );
 
-      yield* confirmProductionBranch(PREVIEW);
+      yield* confirmDeploymentBranch(PREVIEW);
       yield* connectedTo(PRODUCTION_NEON_BRANCH);
-      yield* confirmProductionBranch(production);
+      yield* confirmDeploymentBranch(production);
     }),
   );
 });

@@ -1,12 +1,12 @@
 import { HOSTED_API_ERROR } from "@repo/features";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
+import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   type InstalledSkillPreview,
   type InstalledSkillSummary,
   SKILL_PASTE_KIND,
-} from "@repo/features/installed-skill-route-wire";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
+} from "@repo/wire/installed-skills";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { answer, columns, confirmOrYes, note, readInput, usage } from "../output.js";

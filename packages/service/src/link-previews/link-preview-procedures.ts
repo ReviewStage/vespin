@@ -1,6 +1,6 @@
 import { hostedOperations } from "@repo/features/contract";
 import { linkPreviewRouteOf } from "@repo/features/link-preview-route";
-import { LINK_PREVIEW_REFUSAL, type LinkPreviewAnswer } from "@repo/features/link-preview-wire";
+import { LINK_PREVIEW_REFUSAL, type LinkPreviewAnswer } from "@repo/wire/link-previews";
 import { Cache, Duration, Effect, Exit, Option, Semaphore } from "effect";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";

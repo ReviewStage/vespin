@@ -1,4 +1,4 @@
-import { STATUS_TONE } from "../../status-tone.js";
+import { STATUS_TONE } from "@repo/brand/status-tone";
 
 export type MetaReasonTone = typeof STATUS_TONE.ATTENTION | typeof STATUS_TONE.NEUTRAL;
 

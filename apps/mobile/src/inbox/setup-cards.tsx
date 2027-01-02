@@ -195,7 +195,7 @@ function DrawnSetupCard({
   const edit: SetupCardAct | undefined =
     act === undefined || onEdit === undefined
       ? undefined
-      : { label: SETUP_CARD_WORDS.EDIT, quiet: true, disabled: pending === true, onPress: onEdit };
+      : { label: SETUP_CARD_WORDS.EDIT, disabled: pending === true, onPress: onEdit };
 
   return (
     <SetupCard

@@ -79,7 +79,7 @@ import { ForkProvider } from "./fork-action.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, ORIGIN_CHIP } from "./mention-chip.js";
 import { RewindProvider } from "./rewind-action.js";
 import { SentMessage } from "./skill-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { TranscriptTool, TranscriptWords } from "./transcript-blocks.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";

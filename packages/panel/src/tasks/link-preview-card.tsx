@@ -1,5 +1,4 @@
 import { linkPreviewRouteOf } from "@repo/features/link-preview-route";
-import type { LinkPreview, LinkPreviewPicture } from "@repo/features/link-preview-wire";
 import { siteName } from "@repo/features/turn-rows";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -15,6 +14,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { cutText } from "@repo/wire";
+import type { LinkPreview, LinkPreviewPicture } from "@repo/wire/link-previews";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { askAct } from "../act.js";

@@ -5,11 +5,10 @@ import {
   optionalReadingUnknown,
   readingUnknownAs,
 } from "@repo/wire";
-import { managerBackgroundSchema } from "@repo/wire/agents";
+import { agentSandboxSchema, managerBackgroundSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
 import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
-import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
   agentAtWork,
   agentStatusOf,

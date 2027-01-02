@@ -6,6 +6,7 @@ import {
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { GITHUB_REPOSITORY_TREE_RECURSIVE } from "@repo/wire/github";
+import { LINK_PREVIEW_QUERY } from "@repo/wire/link-previews";
 import { TASK_FILE_QUERY_FLAG } from "@repo/wire/task-files";
 import { Effect, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -56,7 +57,6 @@ import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.
 import { imageBodyOf, imageBodyUnread } from "./image-body.js";
 import { WRITE_UNTAKEN, type WriteUntaken, writeUntakenOf } from "./keyed-write.js";
 import type { LinkPreviewView } from "./link-preview-view.js";
-import { LINK_PREVIEW_QUERY } from "./link-preview-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import type { PagePlace, PageVersion } from "./page-wire.js";
 import type { ReadMark } from "./read-mark.js";

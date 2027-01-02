@@ -26,7 +26,6 @@ import {
   type AgentBrowserTab,
   BROWSER_TABS_PLACE,
 } from "@repo/features/agent-browser-tab-wire";
-import { SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_CALL_FAILURE, type AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_AUTHOR,
@@ -49,7 +48,6 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type {
@@ -81,18 +79,20 @@ import {
   type AppRepositoryFiles,
   type AppRepositoryPullRequestHeld,
   type AppSandboxSetups,
-  type AppStateSnapshot,
   type AppTranscript,
   type AppTranscripts,
   type AppWorkspaceTools,
   AT_HEAD,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
+  type StagedAppState,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_MANAGER_PAGE, FIXTURE_PAGE } from "@repo/host/fixture-stage";
 import { agentTab, changesTab, cloudBrowserTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { SANDBOX_STATE } from "@repo/wire/agents";
+import { LINK_PREVIEW_REFUSAL } from "@repo/wire/link-previews";
 import { Predicate } from "effect";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";
@@ -239,11 +239,6 @@ const WORK: AgentTranscriptMessage = {
   ],
   startedAt: STARTED_AT,
   finishedAt: STARTED_AT + 6 * MINUTE,
-  changedFiles: {
-    total: PULL_REQUEST.files.length,
-    additions: PULL_REQUEST.additions,
-    deletions: PULL_REQUEST.deletions,
-  },
 };
 
 const REVIEW_URL = `${PULL_REQUEST.url}#pullrequestreview-2001`;
@@ -1012,7 +1007,7 @@ const BRANCH = {
   paths: { rows: listedAt("", everyPath()) },
 } as const;
 
-function stagedBranch(state: AppStateSnapshot): Partial<AppStateSnapshot> {
+function stagedBranch(state: StagedAppState): Partial<StagedAppState> {
   return {
     [LIVE_READ.REPOSITORY_FILE]: {
       ...state[LIVE_READ.REPOSITORY_FILE],
@@ -1197,7 +1192,7 @@ function stagedSetup(held: AppSandboxSetups): AppSandboxSetups {
   return laid;
 }
 
-export function agentAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function agentAppState(state: StagedAppState): StagedAppState {
   const stage = AGENT_STAGES.get(state.run.profile);
 
   if (stage === undefined) return state;

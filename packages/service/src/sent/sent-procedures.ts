@@ -1,6 +1,6 @@
 import { listSentMessages } from "@repo/database/models/sent-messages";
 import { hostedOperations } from "@repo/features/contract";
-import { SENT_LISTED_MAX } from "@repo/features/sent-wire";
+import { SENT_LISTED_MAX } from "@repo/wire/sent";
 import { Effect } from "effect";
 import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";

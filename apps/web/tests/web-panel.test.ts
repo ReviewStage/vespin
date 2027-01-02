@@ -68,8 +68,6 @@ test("the tab's panel counts a boot not ready, then ready, its launch's load, an
     onVoiceCallPress: quiet,
     onSharePicker: quiet,
     notifyReady: () => undefined,
-    pageTaskList: () => undefined,
-    wantTaskListRows: () => undefined,
   };
 
   const panel = startWebPanel(

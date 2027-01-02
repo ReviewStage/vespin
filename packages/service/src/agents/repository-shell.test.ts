@@ -3,11 +3,7 @@ import { lstat, mkdir, readFile, readlink, stat, writeFile } from "node:fs/promi
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
-import {
-  CHECKOUT_DIFF_FORMAT,
-  CHECKOUT_DIFF_SCRIPT,
-  checkoutDiffEnv,
-} from "@repo/agent-runner/checkout-diff";
+import { CHECKOUT_DIFF_SCRIPT, checkoutDiffEnv } from "@repo/agent-runner/checkout-diff";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Exit } from "effect";
 import { expect } from "vitest";
@@ -166,11 +162,13 @@ it.effect(
       const listed = yield* Effect.promise(() =>
         run("sh", ["-c", CHECKOUT_DIFF_SCRIPT], {
           cwd: checkout,
-          env: { ...env, ...checkoutDiffEnv({ from, to: null }, CHECKOUT_DIFF_FORMAT.NUMSTAT) },
+          env: { ...env, ...checkoutDiffEnv({ from, to: null }) },
         }),
       );
 
-      expect(listed.stdout.split("\0").filter((field) => field !== "")).toEqual(["1\t0\tmine.txt"]);
+      expect(listed.stdout.match(/^diff --git .*$/gmu)).toEqual([
+        "diff --git a/mine.txt b/mine.txt",
+      ]);
     }),
 );
 

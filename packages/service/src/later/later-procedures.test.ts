@@ -13,14 +13,14 @@ import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/datab
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { INBOX_ASK, INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LATER_READ } from "@repo/features/later-live";
+import { HOSTED_API_ERROR, HTTP_METHOD, type WireRecord } from "@repo/wire";
 import {
   LATER_SUBJECT,
   type LaterRow,
   laterListedSchema,
   laterRemovedSchema,
   laterWrittenSchema,
-} from "@repo/features/later-wire";
-import { HOSTED_API_ERROR, HTTP_METHOD, type WireRecord } from "@repo/wire";
+} from "@repo/wire/later";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";

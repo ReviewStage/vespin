@@ -8,7 +8,6 @@ import {
   type TurnTokens,
 } from "./agent-wire.js";
 import { catalogIdOf } from "./model-label.js";
-import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "./turn-files-wire.js";
 import { TURN_FAILURE } from "./turn-run/requests.js";
 
 export interface RecordedTurn {
@@ -18,7 +17,6 @@ export interface RecordedTurn {
   readonly usage: unknown;
   readonly failure: string | null;
   readonly fastRefused: boolean;
-  readonly files?: unknown;
 }
 
 const RecordedUsageSchema = Schema.Struct({
@@ -29,8 +27,6 @@ const RecordedUsageSchema = Schema.Struct({
 });
 
 const decodeUsage = Schema.decodeUnknownOption(RecordedUsageSchema);
-
-const decodeFiles = Schema.decodeUnknownOption(TurnFilesSummarySchema);
 
 function choiceOf(recorded: string | null): string | undefined {
   return recorded === null || recorded === "" || recorded.length > AGENT_BOUNDS.MAX_CHOICE_CHARS
@@ -61,18 +57,11 @@ function tokensOf(turn: RecordedTurn): TurnTokens | undefined {
   };
 }
 
-function changedFilesOf(turn: RecordedTurn): TurnFilesSummaryView | undefined {
-  return turn.files === undefined || turn.files === null
-    ? undefined
-    : Option.getOrUndefined(decodeFiles(turn.files));
-}
-
 export function turnRecordOf(turn: RecordedTurn): TurnRecord {
   const model = choiceOf(turn.model === null ? null : catalogIdOf(turn.model));
   const effort = choiceOf(turn.reasoningEffort);
   const tokens = tokensOf(turn);
   const ending = endingOf(turn);
-  const changedFiles = changedFilesOf(turn);
 
   return {
     ...(model === undefined ? undefined : { model }),
@@ -80,6 +69,5 @@ export function turnRecordOf(turn: RecordedTurn): TurnRecord {
     ...(tokens === undefined ? undefined : { tokens }),
     ...(ending === undefined ? undefined : { ending }),
     ...(turn.fastRefused ? { fastRefused: true } : undefined),
-    ...(changedFiles === undefined ? undefined : { changedFiles }),
   };
 }

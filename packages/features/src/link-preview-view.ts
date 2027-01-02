@@ -1,7 +1,7 @@
+import { linkPreviewAnswerSchema, linkPreviewUrlSchema } from "@repo/wire/link-previews";
 import { Schema as EffectSchema } from "effect";
 import { failureFactsSchema } from "./failure-facts.js";
 import { HOSTED_CALL_FAILURE } from "./hosted-failure.js";
-import { linkPreviewAnswerSchema, linkPreviewUrlSchema } from "./link-preview-wire.js";
 
 export const linkPreviewParamsSchema = EffectSchema.Struct({
   url: linkPreviewUrlSchema,

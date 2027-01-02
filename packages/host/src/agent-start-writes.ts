@@ -1,15 +1,9 @@
 import { BOOT_PHASE } from "@repo/features/agent-boot";
-import {
-  AGENT_CALL_FAILURE,
-  type AgentAgentAnswer,
-  type AgentStartParams,
-  agentStartParamsSchema,
-} from "@repo/features/agent-view";
+import type { AgentAgentAnswer, AgentStartParams } from "@repo/features/agent-view";
 import { AGENT_BRIEF, AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
 import type { InboxReader } from "@repo/features/inbox-writes";
-import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
-import type { ManagerCreateRequest } from "@repo/features/manager-wire";
-import type { EntityPool, FieldChange, QueuedWrite, WriteDeclaration } from "@repo/sync";
+import type { EntityPool, FieldChange, WriteDeclaration } from "@repo/sync";
+import type { ManagerCreateRequest } from "@repo/wire/agents";
 import { Effect } from "effect";
 import { isChosenId } from "./message-writes.js";
 import { AGENT, PLAN } from "./task-list-collections.js";
@@ -102,7 +96,6 @@ function landedRow({ pending: _pending, ...row }: AgentRow, agent: AgentSummary)
 function startWrite<Input extends Minted>(
   rowOf: (input: Input) => AgentRow | undefined,
   send: (input: Input) => Effect.Effect<AgentAgentAnswer>,
-  queue?: QueuedWrite<Input, AgentAgentAnswer>,
 ): AgentWrite<Input> {
   return {
     kind: AGENT,
@@ -119,9 +112,7 @@ function startWrite<Input extends Minted>(
     send: (input) =>
       Effect.map(send(withMintedId(input)), (answered) => {
         if (!("agent" in answered)) {
-          return writeUntakenOf(answered.cause) === WRITE_UNTAKEN.UNANSWERED
-            ? { refused: answered, unanswered: true as const }
-            : { refused: answered };
+          return { refused: answered };
         }
 
         const { agent, txid } = answered;
@@ -134,56 +125,45 @@ function startWrite<Input extends Minted>(
 
         return { answer: answered, txid, standsAs: landed, taken: landed };
       }),
-    ...(queue === undefined ? undefined : { queue }),
   };
 }
 
 export function agentStarted(
   { agentListed, pool, reader, now }: AgentStartDependencies,
-  name: string,
   send: (start: AgentStartParams) => Effect.Effect<AgentAgentAnswer>,
 ): AgentWrite<AgentStartParams> {
-  return startWrite(
-    (start) => {
-      const id = mintedId(start);
-      const source = start.from === undefined ? undefined : agentListed(start.from.agentId);
-      const taskId = start.taskId ?? source?.taskId ?? null;
+  return startWrite((start) => {
+    const id = mintedId(start);
+    const source = start.from === undefined ? undefined : agentListed(start.from.agentId);
+    const taskId = start.taskId ?? source?.taskId ?? null;
 
-      const task =
-        taskId === null ? undefined : (pool.row(PLAN, taskId) ?? pool.row(TASK_RECORD, taskId));
+    const task =
+      taskId === null ? undefined : (pool.row(PLAN, taskId) ?? pool.row(TASK_RECORD, taskId));
 
-      const workspaceId = task?.workspaceId ?? source?.workspaceId;
+    const workspaceId = task?.workspaceId ?? source?.workspaceId;
 
-      if (id === undefined || workspaceId === undefined) return undefined;
+    if (id === undefined || workspaceId === undefined) return undefined;
 
-      return startingRow(
-        {
-          id,
-          taskId,
-          workspaceId,
-          repository: source?.repository ?? task?.repository ?? null,
-          model: start.model ?? source?.model ?? "",
-          effort: start.effort ?? source?.effort ?? "",
-          contextWindow: start.contextWindow ?? null,
-          title: start.title ?? null,
-          brief: start.blank === true ? AGENT_BRIEF.BLANK : AGENT_BRIEF.PROMPT,
-          disabledServers: start.disabledServers ?? null,
-          ...(start.permissionMode === undefined
-            ? undefined
-            : { permissionMode: start.permissionMode }),
-        },
-        reader(),
-        now(),
-      );
-    },
-    send,
-    {
-      name,
-      input: agentStartParamsSchema,
-      queued: () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-      holds: () => true,
-    },
-  );
+    return startingRow(
+      {
+        id,
+        taskId,
+        workspaceId,
+        repository: source?.repository ?? task?.repository ?? null,
+        model: start.model ?? source?.model ?? "",
+        effort: start.effort ?? source?.effort ?? "",
+        contextWindow: start.contextWindow ?? null,
+        title: start.title ?? null,
+        brief: start.blank === true ? AGENT_BRIEF.BLANK : AGENT_BRIEF.PROMPT,
+        disabledServers: start.disabledServers ?? null,
+        ...(start.permissionMode === undefined
+          ? undefined
+          : { permissionMode: start.permissionMode }),
+      },
+      reader(),
+      now(),
+    );
+  }, send);
 }
 
 export function managerCreated(

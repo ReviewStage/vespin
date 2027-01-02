@@ -1,4 +1,5 @@
 import { identityLetter } from "@repo/brand/identity";
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import {
   AGENT_STATUS,
@@ -78,7 +79,6 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
 import { tileHue } from "./workspace-tile-model.js";

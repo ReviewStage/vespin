@@ -84,6 +84,7 @@ import type { NotificationServiceCrumb } from "./notification-service-runs.js";
 import type { PermissionStep } from "./permission-funnel.js";
 import { pictureLossReporter } from "./picture-losses.js";
 import { playbackReporter } from "./playback-reports.js";
+import type { PowerContext } from "./power-context.js";
 import type { PushOpenEnd } from "./push-open.js";
 import type { PushFailure } from "./push-step.js";
 import { RESUME_OUTCOME, type ResumeEnd } from "./resume-trace.js";
@@ -331,6 +332,10 @@ function shareCrashReports(shares: boolean): void {
 
 export function tagNetwork(context: NetworkContext): void {
   sentry.tagNetwork(context);
+}
+
+export function tagPower(context: PowerContext): void {
+  sentry.tagPower(context);
 }
 
 const selectUsageData = (state: AppStateSnapshot) => selectAppSettingsView(state)?.usageData;

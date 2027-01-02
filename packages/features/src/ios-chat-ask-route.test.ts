@@ -1,3 +1,4 @@
+import { LATER_SUBJECT, type LaterRow } from "@repo/wire/later";
 import { describe, expect, it } from "vitest";
 import {
   agentMessageOfRoute,
@@ -11,7 +12,6 @@ import {
   inboxThreadHref,
   replyThreadRootOf,
 } from "./ios-chat-ask-route.js";
-import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 

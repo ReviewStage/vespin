@@ -1,3 +1,4 @@
+import type { WorkspaceVariable } from "@repo/wire/workspace-environment";
 import { Schema, type Types } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -12,7 +13,6 @@ import {
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
-import type { WorkspaceVariable } from "./workspace-environment-wire.js";
 
 export const WORKSPACE_ENVIRONMENT_READ = liveRead({
   name: LIVE_READ.WORKSPACE_ENVIRONMENT,

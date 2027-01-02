@@ -28,10 +28,11 @@ interface AskedSpend {
   readonly idempotencyKey: string;
 }
 
-export function useResetCreditSpend(): ResetCreditSpend {
+export function useResetCreditSpend(workspace?: string | undefined): ResetCreditSpend {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const chosen = useTasksWorkspace()?.id;
+  const workspaceId = workspace ?? chosen;
   const [asked, setAsked] = useState<AskedSpend | undefined>(undefined);
   const [spending, setSpending] = useState<ReadonlySet<string>>(new Set());
 

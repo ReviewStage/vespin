@@ -1,8 +1,8 @@
 import { labelFill } from "@repo/brand/label-fill";
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { countText } from "../../number-text.js";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
 export type BadgeProps = ComponentPropsWithRef<"span"> & {

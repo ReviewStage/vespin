@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { TASK_AGENTS_STATUS } from "@repo/features/task-agents-model";
 import { type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
@@ -51,7 +52,6 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const END_GAP = SPACE_OFF_GRID.S1_5;

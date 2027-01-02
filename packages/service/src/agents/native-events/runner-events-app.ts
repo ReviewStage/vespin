@@ -502,7 +502,10 @@ const paidThroughCustomEndpoint = (
           listWorkspaceProviderKeyRows(workspaceId),
         ]),
         (rows) => rows.flat().some((row) => row.id === subscriptionId && row.baseUrl !== null),
-      ).pipe(Effect.orElseSucceed(() => false));
+      ).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed(() => false),
+      );
 
 function sayTurnFailed(
   failed: FailedTurn,
