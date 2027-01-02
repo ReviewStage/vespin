@@ -54,7 +54,8 @@ tags: [settings, account, workspace]
     text: "Codex"
     below: "gateway.example.com"
 - takeScreenshot: settings-workspace-api-keys-added
-- longPressOn: "Grok Build rejected this key\\."
+- tapOn:
+    id: "more-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f06"
 - waitForAnimationToEnd
 - tapOn: "Delete key"
 - waitForAnimationToEnd
@@ -63,7 +64,8 @@ tags: [settings, account, workspace]
 - tapOn: "Delete key"
 - waitForAnimationToEnd
 - assertNotVisible: "Grok Build rejected this key\\."
-- longPressOn: "gateway.example.com"
+- tapOn:
+    id: "more-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f05"
 - waitForAnimationToEnd
 - assertVisible: "Delete key"
 - assertNotVisible: "Rename"

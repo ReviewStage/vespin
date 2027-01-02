@@ -1,5 +1,6 @@
 import {
   Capsule,
+  Divider,
   Form,
   HStack,
   Image,
@@ -38,12 +39,14 @@ import {
   listRowBackground,
   listRowInsets,
   listRowSeparator,
+  listRowSpacing,
   listSectionSpacing,
   menuIndicator,
   menuStyle,
   monospacedDigit,
   offset,
   onGeometryChange,
+  overlay,
   padding,
   progressViewStyle,
   resizable,
@@ -78,8 +81,6 @@ import {
   actionButton,
   choiceContent,
   RailWell,
-  ROW_ACTION_TONE,
-  type RowAction,
   rowPlacement,
   useKeptInsetSelection,
 } from "./list-row.js";
@@ -144,9 +145,12 @@ import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 export const FORM_SPACING = {
   REGULAR: "regular",
   COMPACT: "compact",
+  CARDS: "cards",
 } as const;
 
 export type FormSpacing = (typeof FORM_SPACING)[keyof typeof FORM_SPACING];
+
+const CARD_GAP = SPACE.S4;
 
 const ACCOUNT_FACE_SIZE = MARK_SIZE.ACCOUNT_FACE;
 
@@ -177,7 +181,13 @@ export function GoesMark({ goes }: { readonly goes: PushRowGoes }) {
   );
 }
 
-function RowMoreMenu({ acts }: { readonly acts: readonly MenuRowAct[] }) {
+function RowMoreMenu({
+  acts,
+  testId,
+}: {
+  readonly acts: readonly MenuRowAct[];
+  readonly testId: string | undefined;
+}) {
   return (
     <Menu
       label={
@@ -196,6 +206,7 @@ function RowMoreMenu({ acts }: { readonly acts: readonly MenuRowAct[] }) {
         menuIndicator("hidden"),
         padding({ vertical: -ROW_MORE_REACH, trailing: -ROW_MORE_REACH }),
         accessibilityLabel(ROW_MORE_LABEL),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
       <RowActs acts={acts} />
@@ -305,7 +316,8 @@ export function SettingsForm({
     <Form
       modifiers={[
         ...reading.modifiers,
-        ...(spacing === FORM_SPACING.COMPACT ? [listSectionSpacing("compact")] : []),
+        ...(spacing === FORM_SPACING.REGULAR ? [] : [listSectionSpacing("compact")]),
+        ...(spacing === FORM_SPACING.CARDS ? [listRowSpacing(CARD_GAP)] : []),
         ...(sheetFit === null ? [] : [sheetFit]),
         scrollContentBackground("hidden"),
         scrollDismissesKeyboard("immediately"),
@@ -1003,6 +1015,7 @@ type ActionRowProps = {
   readonly heard?: string | undefined;
   readonly detail?: string | undefined;
   readonly centered?: boolean | undefined;
+  readonly fills?: boolean | undefined;
   readonly onPress: () => void;
   readonly testId?: string | undefined;
 };
@@ -1042,6 +1055,19 @@ function ActionFace({
   );
 }
 
+function FilledFace({ children }: { readonly children: ReactElement }) {
+  return (
+    <HStack
+      modifiers={[
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+      ]}
+    >
+      {children}
+    </HStack>
+  );
+}
+
 export function ActionRow({
   label,
   symbol,
@@ -1050,6 +1076,7 @@ export function ActionRow({
   heard = label,
   detail,
   centered = false,
+  fills = false,
   ground = ROW_GROUND.RAISED,
   onPress,
   testId,
@@ -1071,6 +1098,16 @@ export function ActionRow({
         <Text modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "center" })]}>
           {label}
         </Text>
+      </SwiftUIButton>
+    );
+  }
+
+  if (fills) {
+    return (
+      <SwiftUIButton role={role} onPress={onPress} modifiers={modifiers}>
+        <FilledFace>
+          <ActionFace label={label} symbol={symbol} detail={detail} />
+        </FilledFace>
       </SwiftUIButton>
     );
   }
@@ -1601,14 +1638,9 @@ export function ActionMenuRow({
   return (
     <Menu
       label={
-        <HStack
-          modifiers={[
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-          ]}
-        >
+        <FilledFace>
           <ActionFace label={label} symbol={symbol} />
-        </HStack>
+        </FilledFace>
       }
       modifiers={[
         ...rowGround(ground, colors),
@@ -1779,6 +1811,30 @@ type ConnectionAct = {
   | { readonly groups: readonly (readonly MenuRowAct[])[]; readonly onPress?: undefined }
 );
 
+export function CardPart({
+  underWords = false,
+  children,
+}: {
+  readonly underWords?: boolean | undefined;
+  readonly children: ReactNode;
+}) {
+  const colors = useColors();
+  const lead = useScaledSize(MARK_SIZE.SETTINGS_LEAD) + SPACE_OFF_GRID.S2_5;
+
+  return (
+    <>
+      <Divider
+        modifiers={[
+          overlay({ color: colors.CHIP_EDGE }),
+          padding({ leading: underWords ? lead : 0 }),
+          accessibilityHidden(true),
+        ]}
+      />
+      {children}
+    </>
+  );
+}
+
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
@@ -1792,10 +1848,12 @@ type ConnectionRowProps = {
   readonly lines: readonly ConnectionLine[];
   readonly act?: ConnectionAct | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
+  readonly menuTestId?: string | undefined;
   readonly swipeSymbols?: boolean | undefined;
   readonly warning?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
   readonly goes?: PushRowGoes | undefined;
+  readonly children?: ReactNode;
 };
 
 function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }) {
@@ -1959,10 +2017,12 @@ export function ConnectionRow({
   lines,
   act,
   menu = [],
+  menuTestId,
   swipeSymbols = false,
   warning,
   onOpen,
   goes = PUSH_ROW_GOES.PAGE,
+  children,
 }: ConnectionRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
@@ -1974,7 +2034,7 @@ export function ConnectionRow({
     ...(warning === undefined ? [] : [warning]),
   ].join(", ");
 
-  const more = menu.length > 0 ? <RowMoreMenu acts={menu} /> : null;
+  const more = menu.length > 0 ? <RowMoreMenu acts={menu} testId={menuTestId} /> : null;
 
   const drawn = (
     <ConnectionBody
@@ -2039,25 +2099,28 @@ export function ConnectionRow({
     );
   }
 
-  const placed = [...rowGround(ground, colors), ...spokenValue(said)];
-
-  if (menu.length === 0) return <HStack modifiers={placed}>{drawn}</HStack>;
-
-  const acts: readonly RowAction[] = menu.map((each) => ({
-    label: each.label,
-    symbol: each.symbol,
-    tone: each.destructive === true ? ROW_ACTION_TONE.DESTRUCTIVE : ROW_ACTION_TONE.NEUTRAL,
-    onPress: each.onPress,
-  }));
-
   const swiped = menu.filter((each) => each.destructive === true);
-  const held = <LongPressMenu groups={[acts]}>{drawn}</LongPressMenu>;
 
-  if (swiped.length === 0) return <HStack modifiers={placed}>{held}</HStack>;
+  const card =
+    children === undefined ? (
+      drawn
+    ) : (
+      <VStack alignment="leading" spacing={SPACE.S3} modifiers={[buttonStyle("borderless")]}>
+        <HStack modifiers={spokenValue(said)}>{drawn}</HStack>
+        {children}
+      </VStack>
+    );
+
+  const placed = [
+    ...rowGround(ground, colors),
+    ...(children === undefined ? spokenValue(said) : []),
+  ];
+
+  if (swiped.length === 0) return <HStack modifiers={placed}>{card}</HStack>;
 
   return (
     <SwipeActions modifiers={placed}>
-      {held}
+      {card}
       <SwipeActions.Actions edge="trailing" allowsFullSwipe={false}>
         {swiped.map((each) => (
           <SwipeRemove

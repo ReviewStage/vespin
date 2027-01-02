@@ -61,7 +61,8 @@ env:
 - assertVisible: "Weekly"
 - assertVisible: "Updated \\d+m ago"
 - takeScreenshot: settings-provider-accounts-claude
-- longPressOn: "Claude plan 1"
+- tapOn:
+    id: "more-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03"
 - waitForAnimationToEnd
 - tapOn: "Refresh usage"
 - waitForAnimationToEnd
@@ -80,7 +81,8 @@ env:
 - waitForAnimationToEnd
 - assertVisible: "85%"
 - takeScreenshot: settings-provider-accounts-usage-capped
-- longPressOn: "Work plan"
+- tapOn:
+    id: "more-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f04"
 - waitForAnimationToEnd
 - assertVisible: "Rename"
 - assertVisible: "Move up"
@@ -89,7 +91,8 @@ env:
 - tapOn: "Move up"
 - waitForAnimationToEnd
 - takeScreenshot: settings-provider-accounts-reordered
-- longPressOn: "Work plan"
+- tapOn:
+    id: "more-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f04"
 - waitForAnimationToEnd
 - assertVisible: "Move down"
 - tapOn: "Rename"
@@ -109,7 +112,8 @@ env:
 - takeScreenshot: settings-provider-accounts-reconnect
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- longPressOn: "API key · …4d1a"
+- tapOn:
+    id: "more-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01"
 - waitForAnimationToEnd
 - tapOn: "Replace key"
 - waitForAnimationToEnd
@@ -162,7 +166,8 @@ env:
     element: "claude.example.com"
     direction: UP
 - takeScreenshot: settings-provider-accounts-endpoint-added
-- longPressOn: "claude.example.com"
+- tapOn:
+    id: "more-fixture-key-.*"
 - waitForAnimationToEnd
 - tapOn: "Replace key"
 - waitForAnimationToEnd
@@ -198,7 +203,8 @@ env:
     end: "50%, 65%"
     duration: 1200
 - waitForAnimationToEnd
-- longPressOn: "ChatGPT Pro"
+- tapOn:
+    id: "more-b7e2a9d4-1c3f-4a6e-8d50-9f2b7c4e1a36"
 - waitForAnimationToEnd
 - assertVisible: "Disconnect"
 - assertVisible: "Usage cap"
@@ -208,7 +214,8 @@ env:
 - assertVisible: "Cap this plan"
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- longPressOn: "ChatGPT Pro"
+- tapOn:
+    id: "more-b7e2a9d4-1c3f-4a6e-8d50-9f2b7c4e1a36"
 - waitForAnimationToEnd
 - runFlow: subflows/dismiss.yaml
 - assertNotVisible: "Disconnect"
