@@ -41,30 +41,33 @@ const MODE_FIELDS = {
   [LIVE_MODE.SNAPSHOT]: {
     [LIVE_POLL.QUERY]: Schema.optionalKey(Schema.Literal(LIVE_POLL.ON)),
     [LIVE_POLL.AFTER]: Schema.optionalKey(Schema.String),
+    [LIVE_POLL.HOLD]: Schema.optionalKey(Schema.Literal(LIVE_POLL.UNHELD)),
   },
   [LIVE_MODE.CURSOR]: {
     [LIVE_POLL.QUERY]: Schema.optionalKey(Schema.Literal(LIVE_POLL.ON)),
     [LIVE_POLL.AFTER]: Schema.optionalKey(Schema.String),
+    [LIVE_POLL.HOLD]: Schema.optionalKey(Schema.Literal(LIVE_POLL.UNHELD)),
     [LIVE_POLL.CURSOR]: Schema.optionalKey(Schema.String),
   },
   [LIVE_MODE.DELTA]: {
     [LIVE_POLL.QUERY]: Schema.optionalKey(Schema.Literal(LIVE_POLL.ON)),
     [LIVE_POLL.AFTER]: Schema.optionalKey(Schema.String),
+    [LIVE_POLL.HOLD]: Schema.optionalKey(Schema.Literal(LIVE_POLL.UNHELD)),
     [LIVE_POLL.SYNC]: Schema.optionalKey(Schema.String),
     [LIVE_POLL.PAGE]: Schema.optionalKey(Schema.String),
-    [LIVE_POLL.HOLD]: Schema.optionalKey(Schema.Literal(LIVE_POLL.UNHELD)),
   },
 } as const;
 
-type ModeAsked<Mode extends LiveMode> = Mode extends typeof LIVE_MODE.CURSOR
+type ModeAsked<Mode extends LiveMode> = {
+  readonly [LIVE_POLL.HOLD]?: typeof LIVE_POLL.UNHELD;
+} & (Mode extends typeof LIVE_MODE.CURSOR
   ? { readonly [LIVE_POLL.CURSOR]?: string }
   : Mode extends typeof LIVE_MODE.DELTA
     ? {
         readonly [LIVE_POLL.SYNC]?: string;
         readonly [LIVE_POLL.PAGE]?: string;
-        readonly [LIVE_POLL.HOLD]?: typeof LIVE_POLL.UNHELD;
       }
-    : unknown;
+    : unknown);
 
 type HostedServicePath = (typeof HOSTED_SERVICE_PATH)[keyof typeof HOSTED_SERVICE_PATH];
 

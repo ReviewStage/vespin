@@ -40,11 +40,10 @@ function boundParts<Read extends AnyLiveRead>(
   const sync = asked[LIVE_POLL.SYNC];
   const page = read.delta?.page === undefined ? undefined : asked[LIVE_POLL.PAGE];
 
+  const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
   const client = presentedClient(request.headers)?.platform ?? UNNAMED_CLIENT;
 
   if (read.delta !== undefined && (sync !== undefined || page !== undefined)) {
-    const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
-
     return liveDeltaParts(read, bound, { sync, page, unheld }, client);
   }
 
@@ -62,7 +61,7 @@ function boundParts<Read extends AnyLiveRead>(
       Effect.annotateSpans(parts, {
         [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
         [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-        [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
+        [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined && !unheld,
         ...Option.match(standing, {
           onNone: () => undefined,
           onSome: ({ behind }) => ({ [LIVE_ANSWER_ATTRIBUTE.SETTLED_BEHIND]: behind }),
