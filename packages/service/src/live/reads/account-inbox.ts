@@ -1,7 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { failedRunToldTo } from "@repo/database/models/automation-store";
 import { automation, automationRun } from "@repo/database/schemas/automation";
-import { TOPIC } from "@repo/database/sync/notification";
 import { laterItemSync, readStateSync } from "@repo/database/sync/tables";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_INBOX_READ } from "@repo/features/inbox-live";
@@ -11,6 +10,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { accountInboxLiveStatements, accountInboxTaskIds } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
+import { inboxMarkTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { inboxOutsideStatements, TASK_LIST_READS } from "./task-list-statements.js";
@@ -48,7 +48,7 @@ function failedRunsStatement(userId: string) {
 export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
   scope: { of: LIVE_SCOPE.ITEMS },
   reads: [readStateSync, laterItemSync, ...TASK_LIST_READS],
-  topics: ({ userId }) => [[TOPIC.ACCOUNT_INBOX, userId]],
+  topics: ({ userId }) => inboxMarkTopics(userId),
   serve: (_params, query) =>
     Effect.map(Clock.currentTimeMillis, (now) => ({
       liveSince: String(now - TASK_LIVE_WINDOW_MILLIS),

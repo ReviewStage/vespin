@@ -38,7 +38,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
-import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
+import { inboxMarkTopics, readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
@@ -103,7 +103,7 @@ function withheldItems(userId: string, moved: SyncMoved) {
 export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
   scope: { of: LIVE_SCOPE.ITEMS },
   reads: INBOX_THREAD_TABLES,
-  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
+  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId], ...inboxMarkTopics(userId)],
   statements: (params, reached) =>
     accountItemsLiveStatements(itemsReaderOf(params, reached), instantParam(params.since)),
   serve: (params, query) =>
@@ -141,7 +141,11 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
   ...answerMeasured(MEASURED_READ.INBOX_ITEMS),
   delta: {
     anyTopic: [inboxMessageSync, attachmentSync],
-    reach: ({ userId }) => readerAndWorkspaceTopics(userId),
+    reach: ({ userId }) =>
+      Effect.map(readerAndWorkspaceTopics(userId), (topics) => [
+        ...topics,
+        ...inboxMarkTopics(userId),
+      ]),
     own: { stamps: ITEM_MOVES, items: ITEM_MOVES },
     withheld: ({ userId }, moved) => {
       const items = withheldItems(userId, moved);
