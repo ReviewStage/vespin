@@ -26,6 +26,14 @@ export const CHAT_KEPT_READ = {
   MANAGER_THREADS: "managerThreads",
 } as const;
 
+export const TASK_KEPT_READ = {
+  PLANS: "taskList.plans",
+  AGENTS: "taskList.agents",
+  COLD_PLANS: "coldTasks.plans",
+  COLD_AGENTS: "coldTasks.agents",
+  REVISIONS: "revisions",
+} as const;
+
 export const DEVICE_KEPT_KINDS: ReadonlySet<StoredKind["name"]> = new Set(
   Object.values(DEVICE_STORED).map((kind) => kind.name),
 );

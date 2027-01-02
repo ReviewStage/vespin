@@ -4,8 +4,15 @@ import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { messageSaid } from "@repo/host/kept-words";
 import { OTHER_DATABASE } from "@repo/host/other-database";
 import { SQLITE_MIGRATION_NAME, type SqliteMigrationName } from "@repo/host/storage-telemetry";
+import { HELD_MARK } from "@repo/sync";
 import type { Migrating } from "./account-sqlite.js";
-import { CHAT_KINDS, INBOX_MESSAGES, INBOX_THREADS, type TableKind } from "./table-kinds.js";
+import {
+  CHAT_KINDS,
+  INBOX_MESSAGES,
+  INBOX_THREADS,
+  TASK_KINDS,
+  type TableKind,
+} from "./table-kinds.js";
 
 const CARRIED = "SELECT value FROM main.meta WHERE key = ?";
 
@@ -29,11 +36,11 @@ function keptCollection(
   { stored }: TableKind,
 ): Promise<readonly SqliteRow[]> {
   return sql.all(
-    `SELECT registry.collection_id AS id, registry.table_name AS rows
+    `SELECT registry.collection_id AS id, registry.table_name AS rows, registry.schema_version AS version
 FROM ${from}.cache_generation AS generation
 JOIN ${from}.collection_registry AS registry ON registry.collection_id = generation.physical_id
-WHERE generation.logical_id = ? AND generation.retired = 0 AND registry.schema_version = ?`,
-    [stored.name, stored.version],
+WHERE generation.logical_id = ? AND generation.retired = 0 AND registry.schema_version BETWEEN ? AND ?`,
+    [stored.name, stored.readsFrom ?? stored.version, stored.version],
     other,
   );
 }
@@ -46,7 +53,7 @@ async function kindCarried(
   kind: TableKind,
 ): Promise<readonly SqlStatement[]> {
   const { from } = carried;
-  const { read, table, columns } = kind;
+  const { stored, reads, table, columns } = kind;
   const [collection] = await keptCollection(carried, kind);
 
   if (collection === undefined) return [];
@@ -56,7 +63,10 @@ async function kindCarried(
 SELECT ${pathsOf(kind, "value").join(", ")}, value FROM ${from}."${collection.rows}"`,
   };
 
-  if (read === undefined) return [rows];
+  const marks =
+    collection.version === stored.version ? reads : reads.filter((read) => read === HELD_MARK);
+
+  if (marks.length === 0) return [rows];
 
   return [
     rows,
@@ -64,8 +74,8 @@ SELECT ${pathsOf(kind, "value").join(", ")}, value FROM ${from}."${collection.ro
       sql: `INSERT INTO main.sync_cursors (read, workspace, table_name, cursor)
 SELECT mark.key, moved.key, ?, moved.value
 FROM ${from}.collection_metadata AS mark, json_each(mark.value) AS moved
-WHERE mark.collection_id = ? AND mark.key = ?`,
-      params: [table, collection.id ?? null, read],
+WHERE mark.collection_id = ? AND mark.key IN (SELECT value FROM json_each(?))`,
+      params: [table, collection.id ?? null, JSON.stringify(marks)],
     },
   ];
 }
@@ -119,10 +129,9 @@ const CHAT_CARRY: Carry = {
   },
 };
 
-const INBOX_EMPTIED: readonly SqlStatement[] = [
-  { sql: `DELETE FROM main.${INBOX_MESSAGES.table}` },
-  { sql: `DELETE FROM main.${INBOX_THREADS.table}` },
-  { sql: "DELETE FROM main.sync_cursors WHERE table_name = ?", params: [INBOX_THREADS.table] },
+const emptied = ({ table }: TableKind): readonly SqlStatement[] => [
+  { sql: `DELETE FROM main.${table}` },
+  { sql: "DELETE FROM main.sync_cursors WHERE table_name = ?", params: [table] },
 ];
 
 const INBOX_CARRY: Carry = {
@@ -132,12 +141,25 @@ const INBOX_CARRY: Carry = {
 
     const threads = await kindCarried(
       carried,
-      messages.length === 0 ? { ...INBOX_THREADS, read: undefined } : INBOX_THREADS,
+      messages.length === 0 ? { ...INBOX_THREADS, reads: [] } : INBOX_THREADS,
     );
 
-    return threads.length === 0 ? [] : [...INBOX_EMPTIED, ...threads, ...messages];
+    return threads.length === 0
+      ? []
+      : [...emptied(INBOX_MESSAGES), ...emptied(INBOX_THREADS), ...threads, ...messages];
   },
 };
+
+const TASK_CARRIES = TASK_KINDS.map(
+  (kind): Carry => ({
+    mark: kind.mark,
+    statements: async (carried) => {
+      const rows = await kindCarried(carried, kind);
+
+      return rows.length === 0 ? [] : [...emptied(kind), ...rows];
+    },
+  }),
+);
 
 async function carriedOver(
   sql: AccountSql,
@@ -162,7 +184,7 @@ export async function tablesCarriedOver(
   migrating: Migrating,
   uncarried: (cause: unknown) => Promise<void>,
 ): Promise<void> {
-  for (const carry of [CHAT_CARRY, INBOX_CARRY]) {
+  for (const carry of [CHAT_CARRY, INBOX_CARRY, ...TASK_CARRIES]) {
     try {
       await migrating(carry.mark, async () => {
         if ((await sql.all(CARRIED, [carry.mark])).length > 0) return;

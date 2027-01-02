@@ -16,11 +16,17 @@ import {
   INBOX_SEARCH_SCOPE_ID,
   INBOX_THREAD_VIEWPORT,
 } from "@repo/sync/store-contract";
-import { Effect, Schema } from "effect";
+import { Array as Arr, Effect, Schema } from "effect";
 import type { SyncedTables } from "./account-sqlite.js";
 import { type StoredRow, storedRow, subsetRows, windowRead } from "./kept-reads.js";
 import { type SqliteRowStore, sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
-import { CHAT_KINDS, INBOX_MESSAGES, INBOX_THREADS, type TableKind } from "./table-kinds.js";
+import {
+  CHAT_KINDS,
+  INBOX_MESSAGES,
+  INBOX_THREADS,
+  TASK_KINDS,
+  type TableKind,
+} from "./table-kinds.js";
 
 type CommittedTx = Parameters<PersistenceAdapter["applyCommittedTx"]>[1];
 
@@ -35,7 +41,8 @@ const INBOX_WORDS = {};
 
 const NO_COLUMNS = () => ({});
 
-const CURSORS = "SELECT workspace, cursor FROM sync_cursors WHERE read = ?";
+const CURSORS =
+  "SELECT read, workspace, cursor FROM sync_cursors WHERE read IN (SELECT value FROM json_each(?)) AND table_name = ?";
 
 function tableStore(
   database: SyncedTables,
@@ -128,16 +135,17 @@ function tableAdapter(
     rows.map((value) => ({ key: String(value.id), value }));
 
   const marks = async () => {
-    if (kind.read === undefined) return [];
-    const cursors = await read(CURSORS, [kind.read]);
+    if (kind.reads.length === 0) return [];
+    const cursors = await read(CURSORS, [JSON.stringify(kind.reads), kind.table]);
 
-    if (cursors.length === 0) return [];
-
-    const value = Object.fromEntries(
-      cursors.map(({ workspace, cursor }) => [String(workspace), JSON.parse(String(cursor))]),
+    return Object.entries(Arr.groupBy(cursors, (cursor) => String(cursor.read))).map(
+      ([key, moved]) => ({
+        key,
+        value: Object.fromEntries(
+          moved.map(({ workspace, cursor }) => [String(workspace), JSON.parse(String(cursor))]),
+        ),
+      }),
     );
-
-    return [{ key: kind.read, value }];
   };
 
   const rowsAt = async (keys: readonly (string | number)[] | undefined) => {
@@ -200,7 +208,7 @@ export function keptInTables(tables: SyncedTables, readNow: KeptReadNow): KeptIn
   const engine = sqliteQueryEngine<TableRows>(tables);
 
   const kept = new Map<string, { readonly kind: TableKind; readonly keep: KeepCollection }>(
-    [...CHAT_KINDS, INBOX_THREADS, INBOX_MESSAGES].map((kind) => [
+    [...CHAT_KINDS, INBOX_THREADS, INBOX_MESSAGES, ...TASK_KINDS].map((kind) => [
       kind.stored.name,
       { kind, keep: collectionKeptOn(kind.stored, tableAdapter(kind, tables, store)) },
     ]),

@@ -3,7 +3,7 @@ import { DEVICE_STORED } from "@repo/host/device-stored";
 import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
 import { SQLITE_MIGRATION_NAME, type SqliteMigrationName } from "@repo/host/storage-telemetry";
-import type { StoredKind } from "@repo/sync";
+import { HELD_MARK, type StoredKind } from "@repo/sync";
 import { TASK_SETTLED } from "@repo/wire/tasks";
 
 interface CachedTable {
@@ -51,7 +51,9 @@ const CACHED_TABLES: readonly CachedTable[] = [
   CURSORS_TABLE,
   {
     name: "tasks",
-    version: 2,
+    version: 3,
+    rows: DEVICE_STORED.PLAN,
+    carriedBy: SQLITE_MIGRATION_NAME.TASKS_CARRIED,
     create: `
 CREATE TABLE tasks (
   id TEXT PRIMARY KEY,
@@ -74,6 +76,7 @@ CREATE TABLE tasks (
 CREATE INDEX idx_tasks_ws_open ON tasks (workspace_id, is_settled, created_at DESC, id DESC);
 CREATE INDEX idx_tasks_ws_pinned ON tasks (workspace_id, created_at DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_tasks_ws_updated ON tasks (workspace_id, updated_at DESC, id DESC);
+CREATE INDEX idx_tasks_updated ON tasks (updated_at DESC, id DESC);
 CREATE INDEX idx_tasks_parent ON tasks (parent_task_id, created_at DESC, id DESC) WHERE parent_task_id IS NOT NULL;
 CREATE INDEX idx_tasks_created ON tasks (created_at DESC, id DESC);
 CREATE INDEX idx_tasks_number ON tasks (number, created_at DESC, id DESC) WHERE number IS NOT NULL;
@@ -86,6 +89,8 @@ CREATE INDEX idx_tasks_from_mgr ON tasks (from_message_agent_id, created_at DESC
   {
     name: "agents",
     version: 2,
+    rows: DEVICE_STORED.AGENT,
+    carriedBy: SQLITE_MIGRATION_NAME.AGENTS_CARRIED,
     derived: ["agent_works_for"],
     create: `
 CREATE TABLE agents (
@@ -262,6 +267,8 @@ CREATE TABLE transcript_heads (
   {
     name: "task_records",
     version: 1,
+    rows: DEVICE_STORED.TASK_RECORD,
+    carriedBy: SQLITE_MIGRATION_NAME.TASK_RECORDS_CARRIED,
     create: `
 CREATE TABLE task_records (
   id TEXT PRIMARY KEY,
@@ -271,7 +278,9 @@ CREATE TABLE task_records (
   },
   {
     name: "comment_threads",
-    version: 2,
+    version: 3,
+    rows: DEVICE_STORED.COMMENT_THREAD,
+    carriedBy: SQLITE_MIGRATION_NAME.COMMENT_THREADS_CARRIED,
     create: `
 CREATE TABLE comment_threads (
   id TEXT PRIMARY KEY,
@@ -281,12 +290,14 @@ CREATE TABLE comment_threads (
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_comments_task ON comment_threads (task_id, created_at, id) WHERE page_id IS NULL;
+CREATE INDEX idx_comments_task ON comment_threads (task_id, created_at, id) WHERE task_id IS NOT NULL;
 CREATE INDEX idx_comments_page ON comment_threads (page_id, created_at, id) WHERE page_id IS NOT NULL;`,
   },
   {
     name: "pages",
     version: 2,
+    rows: DEVICE_STORED.PAGE,
+    carriedBy: SQLITE_MIGRATION_NAME.PAGES_CARRIED,
     create: `
 CREATE TABLE pages (
   id TEXT PRIMARY KEY,
@@ -302,6 +313,8 @@ CREATE INDEX idx_pages_agent ON pages (agent_id, at DESC, id DESC) WHERE agent_i
   {
     name: "revisions",
     version: 2,
+    rows: DEVICE_STORED.REVISION,
+    carriedBy: SQLITE_MIGRATION_NAME.REVISIONS_CARRIED,
     create: `
 CREATE TABLE revisions (
   id TEXT PRIMARY KEY,
@@ -315,6 +328,13 @@ function storedVersion({ version, rows }: CachedTable): string {
   return rows === undefined ? String(version) : `${version}.${rows.version}`;
 }
 
+function versionStored(table: CachedTable): SqlStatement {
+  return {
+    sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+    params: [`${VERSION_KEY_PREFIX}${table.name}`, storedVersion(table)],
+  };
+}
+
 function recreated(table: CachedTable): readonly SqlStatement[] {
   const { name, derived = [], cursorOn = name, carriedBy, create } = table;
 
@@ -325,21 +345,43 @@ function recreated(table: CachedTable): readonly SqlStatement[] {
     ...(carriedBy === undefined
       ? []
       : [{ sql: "DELETE FROM meta WHERE key = ?", params: [carriedBy] }]),
+    versionStored(table),
+  ];
+}
+
+function stillRead({ version, rows }: CachedTable, stored: string | undefined): boolean {
+  if (rows?.readsFrom === undefined || stored === undefined) return false;
+  const [tableVersion, rowsVersion] = stored.split(".").map(Number);
+
+  return (
+    tableVersion === version &&
+    rowsVersion !== undefined &&
+    rowsVersion >= rows.readsFrom &&
+    rowsVersion < rows.version
+  );
+}
+
+function readAgain(table: CachedTable): readonly SqlStatement[] {
+  return [
     {
-      sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-      params: [`${VERSION_KEY_PREFIX}${name}`, storedVersion(table)],
+      sql: "DELETE FROM sync_cursors WHERE table_name = ? AND read <> ?",
+      params: [table.name, HELD_MARK],
     },
+    versionStored(table),
   ];
 }
 
 export function schemaStatements(meta: readonly SqliteRow[]): readonly SqlStatement[] {
-  const stored = new Map(meta.map(({ key, value }) => [key, value]));
+  const stored = new Map(meta.map(({ key, value }) => [String(key), String(value)]));
+  const storedOf = ({ name }: CachedTable) => stored.get(`${VERSION_KEY_PREFIX}${name}`);
+  const stale = CACHED_TABLES.filter((table) => storedOf(table) !== storedVersion(table));
 
-  const stale = CACHED_TABLES.filter(
-    (table) => stored.get(`${VERSION_KEY_PREFIX}${table.name}`) !== storedVersion(table),
-  );
-
-  return [{ sql: HELD_READ_IN_ORDER }, ...stale.flatMap(recreated)];
+  return [
+    { sql: HELD_READ_IN_ORDER },
+    ...stale.flatMap((table) =>
+      stillRead(table, storedOf(table)) ? readAgain(table) : recreated(table),
+    ),
+  ];
 }
 
 const ROW_KEY = {

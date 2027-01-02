@@ -14,14 +14,14 @@ import {
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
-import { DEVICE_STORED } from "./device-stored.js";
+import { DEVICE_STORED, TASK_KEPT_READ } from "./device-stored.js";
 import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { ownedRows, pooledOrElse, preloadedRows, windowRows } from "./pooled-kept.js";
 
 const KEPT_HISTORY = { TASKS: 20, POOLED_TASKS: 40, PAGES: 3 } as const;
 
 const KEPT_MARKS = {
-  name: "revisions",
+  name: TASK_KEPT_READ.REVISIONS,
   kind: DEVICE_STORED.REVISION.name,
   row: ROWS_IN_COLLECTION,
 } as const;
