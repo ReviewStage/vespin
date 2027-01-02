@@ -553,6 +553,7 @@
     "./day-range": "./src/day-range.js",
     "./number-format": "./src/number-format.js",
     "./plan-usage-model": "./src/plan-usage-model.js",
+    "./usage-display": "./src/usage-display.js",
     "./agent-payer-model": "./src/agent-payer-model.js",
     "./agent-usage-model": "./src/agent-usage-model.js",
     "./length-count": "./src/length-count.js",
