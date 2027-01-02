@@ -29,6 +29,8 @@ const WEEK = 7 * 24 * 60;
 
 const ROW_HEIGHT = 20;
 
+const MINUTE_MS = 60 * 1000;
+
 const CLAUDE: SubscriptionKeySummary = {
   provider: MODEL_PROVIDER.ANTHROPIC,
   kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
@@ -287,4 +289,47 @@ test("the sidebar's strip opens Usage, whose switch takes the strip away and lea
   expect(writes(sent)).toEqual([{ field: "usageInSidebar", value: false }]);
   expect(strip.isConnected).toBe(false);
   expect(popover()).not.toBeNull();
+});
+
+test("a second press on the strip closes Usage", async () => {
+  await draw(foot(here));
+  const strip = await button("Usage: Claude 5-hour 38%, Codex 5-hour 38%");
+
+  const press = async () => {
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      await act(async () => {
+        strip.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+      });
+    }
+
+    await act(async () => strip.click());
+    await settle();
+  };
+
+  await press();
+  await vi.waitFor(() => expect(popover()).not.toBeNull());
+
+  await press();
+  await vi.waitFor(() => expect(popover()).toBeNull());
+  expect(strip.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("the strip rereads usage every five minutes while it is shown, and not once hidden", async () => {
+  const start = Date.parse("2027-01-01T12:00:00Z");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  const sent = await draw(foot(here));
+  const rereads = () => sent.filter(({ kind }) => kind === ACT_KIND.PROVIDER_KEYS_RETRY).length;
+  const first = rereads();
+
+  clock.mockReturnValue(start + 4 * MINUTE_MS);
+  await redraw(foot({ ...here }));
+  expect(rereads()).toBe(first);
+
+  clock.mockReturnValue(start + 5 * MINUTE_MS);
+  await redraw(foot({ ...here }));
+  expect(rereads()).toBe(first + 1);
+
+  clock.mockReturnValue(start + 10 * MINUTE_MS);
+  await redraw(foot({ ...here, shown: false }));
+  expect(rereads()).toBe(first + 1);
 });
