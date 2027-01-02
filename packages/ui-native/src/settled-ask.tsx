@@ -40,6 +40,7 @@ import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
+import { FOLD_HEARD } from "./row-look.js";
 import type { RowMedia } from "./thread-media-model.js";
 import type { ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
@@ -173,8 +174,6 @@ export function doSteps(ask: InboxDoAsk, title: string): readonly string[] {
   return ask.steps.length === 0 ? [title] : ask.steps;
 }
 
-const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
-
 function FoldedAskCard({
   label,
   children,
@@ -192,7 +191,7 @@ function FoldedAskCard({
         onPress={() => setOpen((was) => !was)}
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityValue={{ text: open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED }}
+        accessibilityValue={{ text: open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT }}
         style={styles.fold}
       >
         <NativeGlyph
