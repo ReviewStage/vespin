@@ -26,11 +26,10 @@ export function SettingsOrderedRows({
       className="ui-settings-ordered-rows"
       aria-label={label}
       data-movable={movable}
-      data-gutter={movable || gutter}
       onPointerDown={movable ? onPointerDown : undefined}
     >
       {rows.map(({ key, row }) => (
-        <li key={key} className="ui-settings-ordered-row">
+        <li key={key} className="ui-settings-ordered-row" data-gutter={movable || gutter}>
           {movable ? (
             <span className="ui-settings-ordered-grip" data-settings-order-handle="" aria-hidden>
               <GLYPH.DRAG_HANDLE />
