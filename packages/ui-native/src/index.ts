@@ -254,6 +254,8 @@ export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
+export { fabricQuickAddRows } from "./fabric-quick-add.js";
+
 export { type FaceLost, FaceLostProvider } from "./face-lost.js";
 
 export {
@@ -478,6 +480,8 @@ export { LOADING_ROW_LOOK } from "./native-form-rows.js";
 
 export { MarksInFront } from "./native-marks.js";
 
+export { NativeProblemLine } from "./native-row-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -502,7 +506,7 @@ export {
   type OriginMessageRead,
   OriginStripRow,
   OriginTrailStrip,
-  TaskOriginSection,
+  TaskOriginRow,
 } from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
@@ -829,6 +833,8 @@ export {
 
 export { takeDropped } from "./take-dropped.js";
 
+export { TaskHead } from "./task-head.js";
+
 export {
   AddRow,
   AgentRow,
@@ -842,7 +848,6 @@ export {
   PullRequestRow,
   RelationRow,
   SectionMoreRow,
-  TaskHead,
   ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,

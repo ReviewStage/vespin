@@ -79,12 +79,18 @@ export function HostedCard({ children }: { readonly children: ReactNode }) {
   );
 }
 
+const HostedPageContext = createContext(false);
+
+export function useHostedPage(): boolean {
+  return useContext(HostedPageContext);
+}
+
 export function HostedPage({ children }: { readonly children: ReactNode }) {
   return (
     <Group modifiers={[ignoreSafeArea({ edges: "bottom" })]}>
       <RNHostView>
         <View collapsable={false} style={styles.page}>
-          {children}
+          <HostedPageContext value>{children}</HostedPageContext>
         </View>
       </RNHostView>
     </Group>
