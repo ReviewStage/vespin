@@ -55,7 +55,6 @@ const DECLARED_TABLES = [
   "chief_of_staff_round",
   "claude_session_blob",
   "claude_session_segment",
-  "comment_thread_read",
   "conversation_usage",
   "conversation_usage_models",
   "conversation_usage_shares",
