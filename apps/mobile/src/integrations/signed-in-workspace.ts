@@ -1,7 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { integrationsQuery, useHeld } from "@repo/host/react";
+import { integrationsQuery, useRead } from "@repo/host/react";
 import { useAppState } from "../host/use-app-state.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
@@ -22,7 +22,7 @@ export function useSignedInWorkspaceId(): string | undefined {
 
 export function useIntegrationsRead(active = true) {
   const { accountId, workspaceId } = useSignedInWorkspace();
-  const read = useHeld(integrationsQuery(workspaceId, active ? undefined : { rests: true }));
+  const read = useRead(integrationsQuery(workspaceId, active ? undefined : { rests: true }));
 
   return {
     accountId,

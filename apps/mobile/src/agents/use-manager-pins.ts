@@ -2,7 +2,7 @@ import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
-import { poolRowsQuery, useAppState, useHeld, useLiveRead } from "@repo/host/react";
+import { poolRowsQuery, useAppState, useRead, useTransportLiveRead } from "@repo/host/react";
 import { pinnedThreadsOf } from "@repo/host/thread-view";
 
 import { useMemo } from "react";
@@ -22,11 +22,11 @@ export function useManagerPins(managerId: string | undefined): ManagerPinsHeld {
   const accountId = useAppState(selectAccountId);
   const readerId = managerId === undefined ? undefined : accountId;
 
-  const { held, retry } = useLiveRead(
+  const { held, retry } = useTransportLiveRead(
     poolRowsQuery(POOL_KIND.MESSAGE, POOL_INDEX.PINNED, managerId),
   );
 
-  const heldThreads = useHeld(poolRowsQuery(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId));
+  const heldThreads = useRead(poolRowsQuery(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId));
 
   // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice, which each query names.
   const messages = heldValue(held) as MessageRows | undefined;

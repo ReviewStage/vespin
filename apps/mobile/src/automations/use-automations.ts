@@ -23,9 +23,9 @@ import {
   type LiveReadHeld,
   liveReadQuery,
   useFollowHold,
-  useHeld,
   useHostActs,
-  useLiveRead,
+  useRead,
+  useTransportLiveRead,
   workspaceAutomationsQuery,
   workspaceIntegrationsQuery,
 } from "@repo/host/react";
@@ -50,13 +50,13 @@ function automationsRead<Rows>({ held, retry }: LiveReadHeld<Rows>): Automations
 export function useWorkspaceAutomations(
   workspaceId: string | undefined,
 ): AutomationsRead<readonly AutomationSummary[]> {
-  return automationsRead(useLiveRead(workspaceAutomationsQuery(workspaceId)));
+  return automationsRead(useTransportLiveRead(workspaceAutomationsQuery(workspaceId)));
 }
 
 export function useAutomationRuns(
   automationId: string | undefined,
 ): AutomationsRead<readonly AutomationRunSummary[]> {
-  return automationsRead(useLiveRead(automationRunsQuery(automationId)));
+  return automationsRead(useTransportLiveRead(automationRunsQuery(automationId)));
 }
 
 export interface OlderRuns {
@@ -141,7 +141,7 @@ export function useWorkspaceRuns(
   const hold = useFollowHold();
   useEffect(() => hold(workspaceAutomationsQuery(workspaceId)), [hold, workspaceId]);
 
-  return automationsRead(useLiveRead(automationWorkspaceRunsQuery(workspaceId)));
+  return automationsRead(useTransportLiveRead(automationWorkspaceRunsQuery(workspaceId)));
 }
 
 export interface WorkspaceIntegrations {
@@ -150,7 +150,7 @@ export interface WorkspaceIntegrations {
 }
 
 export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrations {
-  const rows = heldValue(useHeld(workspaceIntegrationsQuery(workspaceId)));
+  const rows = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)));
 
   return {
     slackBot: rows === undefined ? undefined : rows.slack.team !== undefined,
@@ -241,7 +241,7 @@ export function useAutomationMaker(
   workspaceId: string,
 ): AutomationMaker | undefined {
   const rows = heldValue(
-    useHeld(liveReadQuery(LIVE_READ.WORKSPACE_MEMBERS, { ids: [workspaceId] })),
+    useRead(liveReadQuery(LIVE_READ.WORKSPACE_MEMBERS, { ids: [workspaceId] })),
   );
 
   const creatorId = automation.creatorId;

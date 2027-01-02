@@ -6,8 +6,8 @@ import {
   liveReadQuery,
   pullRequestChangesQuery,
   useFollowHold,
-  useHeld,
-  useLiveRead,
+  useRead,
+  useTransportLiveRead,
 } from "@repo/host/react";
 import { useCallback, useMemo } from "react";
 import { useStandingEffect } from "../standing-effect.js";
@@ -51,7 +51,7 @@ function useChangesFollowed(
 
 export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
   useChangesFollowed(key, true);
-  const { held, retry } = useLiveRead(pullRequestChangesQuery(key, { rests: true }));
+  const { held, retry } = useTransportLiveRead(pullRequestChangesQuery(key, { rests: true }));
 
   return useMemo(() => {
     const read = heldAnswer(held);
@@ -80,7 +80,7 @@ export function usePullRequestChangesHeld(key: PullRequestKey): PullRequestChang
     ids: [key.workspaceId, key.repository, String(key.number)],
   });
 
-  const answer = heldValue(heldAnswer(useHeld(liveOnly)));
+  const answer = heldValue(heldAnswer(useRead(liveOnly)));
   useChangesFollowed(key, answer !== undefined);
 
   return answer === undefined ? undefined : landedOf(answer);

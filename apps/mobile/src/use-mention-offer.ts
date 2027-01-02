@@ -47,7 +47,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { integrationToolsQuery, pagesQuery, useHeld, useHeldList } from "@repo/host/react";
+import { integrationToolsQuery, pagesQuery, useRead, useReads } from "@repo/host/react";
 import {
   type BareMentionOffer,
   BUZZ,
@@ -336,7 +336,7 @@ function useMentionState(
     [readTask, readAgent],
   );
 
-  const ownRead = useHeld(pagesQuery(ownPages));
+  const ownRead = useRead(pagesQuery(ownPages));
   const ownRows = heldValue(ownRead);
   const pagesRead = ownPages === undefined || ownRead.standing !== HELD_STANDING.NEVER;
   const pagePool = useAppState(asking ? selectPagePool : selectNoPages);
@@ -387,7 +387,7 @@ function useMentionState(
 
   const toolsWorkspaceId = integrationsRead.workspaceId;
 
-  const toolsHeld = useHeldList(
+  const toolsHeld = useReads(
     connections.map((name) => integrationToolsQuery(toolsWorkspaceId, name)),
   );
 

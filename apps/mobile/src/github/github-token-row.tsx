@@ -7,7 +7,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppGitHubToken } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { githubTokenQuery, useHostActs, useLiveRead } from "@repo/host/react";
+import { githubTokenQuery, useHostActs, useTransportLiveRead } from "@repo/host/react";
 import {
   ConfirmAsk,
   type ConnectionLine,
@@ -42,7 +42,7 @@ export function GitHubTokenRow({
 }) {
   const router = useRouter();
   const now = useMinute();
-  const { held, retry } = useLiveRead(githubTokenQuery(accountId));
+  const { held, retry } = useTransportLiveRead(githubTokenQuery(accountId));
   const token = heldValue(held)?.token;
   const name = GITHUB_TOKEN_WORDS.LABEL;
 

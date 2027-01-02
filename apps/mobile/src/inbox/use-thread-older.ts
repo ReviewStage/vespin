@@ -8,7 +8,7 @@ import {
 import { OLDER_READ, olderReads } from "@repo/features/older-reads";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
-import { inboxThreadOlderQuery, useHeld } from "@repo/host/react";
+import { inboxThreadOlderQuery, useRead } from "@repo/host/react";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
@@ -32,7 +32,7 @@ export function useThreadOlder(
 
   const on = workspaceId !== undefined;
 
-  const pages = heldValue(useHeld(inboxThreadOlderQuery(workspaceId, itemId)));
+  const pages = heldValue(useRead(inboxThreadOlderQuery(workspaceId, itemId)));
   const [reads] = useState(() => olderReads<string>());
   useSyncExternalStore(reads.subscribe, reads.now);
   const [seen, setSeen] = useState<InboxThreadSeen>({ itemId, thread, slides: undefined });

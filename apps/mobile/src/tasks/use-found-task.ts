@@ -6,7 +6,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { HELD_STANDING, type HeldStanding, taskListStanding } from "@repo/host/held-read";
-import { heldTaskQuery, useHeldList, useReadAgain } from "@repo/host/react";
+import { heldTaskQuery, useReadAgain, useReads } from "@repo/host/react";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
@@ -153,7 +153,7 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
   const unlisted = listed === undefined && taskId !== undefined && (number === undefined || finds);
 
   const query = heldTaskQuery(unlisted ? taskId : undefined, { rests: true });
-  const [own] = useHeldList([query]);
+  const [own] = useReads([query]);
   const readAgain = useReadAgain();
 
   const list = useAppState(selectListStanding) ?? HELD_STANDING.NEVER;

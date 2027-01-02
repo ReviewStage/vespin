@@ -6,7 +6,7 @@ import { laterRowOn } from "@repo/features/later-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
-import { laterQuery, useAppState, useHostActs, useLiveRead } from "@repo/host/react";
+import { laterQuery, useAppState, useHostActs, useTransportLiveRead } from "@repo/host/react";
 import {
   type LongPressGroup,
   MESSAGE_MARK_LOOK,
@@ -75,7 +75,7 @@ export interface Later {
 }
 
 function useAccountLater() {
-  return useLiveRead(laterQuery(signedInAccountId(useAppState(selectAccount))));
+  return useTransportLiveRead(laterQuery(signedInAccountId(useAppState(selectAccount))));
 }
 
 export function useLater(): Later {

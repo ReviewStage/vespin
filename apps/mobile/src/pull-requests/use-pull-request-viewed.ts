@@ -7,9 +7,9 @@ import {
   liveReadQuery,
   pullRequestViewedQuery,
   useFollowHold,
-  useHeld,
   useHostActs,
-  useLiveRead,
+  useRead,
+  useTransportLiveRead,
 } from "@repo/host/react";
 import { useCallback, useMemo } from "react";
 import { useStandingEffect } from "../standing-effect.js";
@@ -32,7 +32,7 @@ interface Marks extends PullRequestViewed {
 }
 
 export function usePullRequestViewedRefresh(key: PullRequestKey): () => Promise<void> {
-  return useLiveRead(pullRequestViewedQuery(key, { rests: true })).retry;
+  return useTransportLiveRead(pullRequestViewedQuery(key, { rests: true })).retry;
 }
 
 function useMarks(key: PullRequestKey): Marks {
@@ -51,7 +51,7 @@ function useMarks(key: PullRequestKey): Marks {
     ids: [workspaceId, repository, String(number)],
   });
 
-  const rows = heldValue(useHeld(liveOnly));
+  const rows = heldValue(useRead(liveOnly));
 
   const files =
     rows !== undefined && !("failure" in rows) && "files" in rows ? rows.files : undefined;
