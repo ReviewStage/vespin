@@ -80,6 +80,7 @@ export interface HarnessSpec {
   readonly missingOnMac: LocalAgentRefusal;
   readonly planNeedsOrganization: boolean;
   readonly modelNotInPlan: string | undefined;
+  readonly keyRule: string | undefined;
 }
 
 const EVERY_MODE = [
@@ -125,6 +126,7 @@ export const HARNESS_SPEC = {
     missingOnMac: LOCAL_AGENT_REFUSAL.NO_HARNESS,
     planNeedsOrganization: true,
     modelNotInPlan: undefined,
+    keyRule: undefined,
   },
   [RUNNER_HARNESS.CODEX]: {
     name: "Codex",
@@ -160,6 +162,7 @@ export const HARNESS_SPEC = {
     missingOnMac: LOCAL_AGENT_REFUSAL.CODEX,
     planNeedsOrganization: false,
     modelNotInPlan: undefined,
+    keyRule: undefined,
   },
   [RUNNER_HARNESS.CURSOR]: {
     name: "Grok Build",
@@ -189,6 +192,7 @@ export const HARNESS_SPEC = {
     missingOnMac: LOCAL_AGENT_REFUSAL.CURSOR,
     planNeedsOrganization: false,
     modelNotInPlan: undefined,
+    keyRule: "Grok Build takes only a personal User API key on a paid plan",
   },
   [RUNNER_HARNESS.GEMINI]: {
     name: "Gemini",
@@ -219,6 +223,7 @@ export const HARNESS_SPEC = {
     planNeedsOrganization: false,
     modelNotInPlan:
       "the Google plan or key this agent runs on doesn't include its model; choose another model",
+    keyRule: undefined,
   },
 } as const satisfies Record<Harness, HarnessSpec>;
 

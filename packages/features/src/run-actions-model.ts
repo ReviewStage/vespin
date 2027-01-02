@@ -24,11 +24,8 @@ export const RUN_ACTION_WORDS = {
 
 export const SHELLS_LOOK_EVERY_MS = 5_000;
 
-export function offersRunActions(agent: {
-  readonly kind?: AgentKind | undefined;
-  readonly repository: string | null;
-}): boolean {
-  return agent.kind !== AGENT_KIND.MANAGER || agent.repository !== null;
+export function offersRunActions(agent: { readonly kind?: AgentKind | undefined }): boolean {
+  return agent.kind !== AGENT_KIND.MANAGER;
 }
 
 export function agentShellPlace(agent: {

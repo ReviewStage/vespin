@@ -758,7 +758,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
   const root = rootOf(agent, context.place, repositories);
 
   const coder = coderInstructions({
-    repository: agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
+    repository: agent.repository,
     brief: agentBriefOf(agent),
     ownTask,
     own: {

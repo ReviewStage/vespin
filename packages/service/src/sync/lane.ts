@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/effect";
 import { Clock, Context, Duration, Effect, Layer, Option } from "effect";
 
 const LANE = {
-  PERMITS: 3,
+  PERMITS: 6,
   OWN_KEEP: Duration.minutes(2),
   OWN_MOST: 10_000,
   LONG_WAIT_MILLIS: 250,

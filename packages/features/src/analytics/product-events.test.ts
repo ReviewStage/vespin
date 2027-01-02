@@ -1769,3 +1769,32 @@ test("a screen's transition travels as enums, a rung, and a route template, neve
     );
   }
 });
+
+test("the notification service's runs travel as counts on rungs, never a raw count or what a push said", () => {
+  const ran = {
+    name: PRODUCT_EVENT.PUSH_SERVICE_RUN,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.PUSHES_RECEIVED]: 30,
+      [PRODUCT_EVENT_PROPERTY.PUSHES_EXPIRED]: 1,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+    },
+  };
+
+  const leaks = { title: "Ship the payroll fix?", itemId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d" };
+
+  assert.deepEqual(
+    productEventFromWire({ ...ran, properties: { ...ran.properties, ...leaks } }),
+    ran,
+  );
+
+  for (const refused of [
+    { [PRODUCT_EVENT_PROPERTY.PUSHES_RECEIVED]: 31 },
+    { [PRODUCT_EVENT_PROPERTY.PUSHES_EXPIRED]: leaks.title },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...ran, properties: { ...ran.properties, ...refused } }),
+      undefined,
+    );
+  }
+});

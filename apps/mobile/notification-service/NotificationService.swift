@@ -1,4 +1,33 @@
+import Foundation
 import UserNotifications
+
+private struct NotificationServiceCounts: Codable {
+  var received = 0
+  var expired = 0
+
+  private static let fileName = "notification-service-counts.json"
+  private static let lock = NSLock()
+
+  private static var file: URL? {
+    guard let group = Bundle.main.object(forInfoDictionaryKey: "VespinAppGroup") as? String,
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: group)
+    else { return nil }
+    return container.appendingPathComponent(fileName)
+  }
+
+  static func add(to count: WritableKeyPath<Self, Int>) {
+    lock.withLock {
+      guard let file else { return }
+      let kept = (try? Data(contentsOf: file)).flatMap {
+        try? JSONDecoder().decode(Self.self, from: $0)
+      }
+      var counts = kept ?? Self()
+      counts[keyPath: count] += 1
+      try? JSONEncoder().encode(counts).write(to: file, options: .atomic)
+    }
+  }
+}
 
 final class NotificationService: UNNotificationServiceExtension {
   private static let askKind = "ask"
@@ -11,6 +40,7 @@ final class NotificationService: UNNotificationServiceExtension {
     _ request: UNNotificationRequest,
     withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
   ) {
+    NotificationServiceCounts.add(to: \.received)
     guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
       contentHandler(request.content)
       return
@@ -37,6 +67,7 @@ final class NotificationService: UNNotificationServiceExtension {
   }
 
   override func serviceExtensionTimeWillExpire() {
+    if contentHandler != nil { NotificationServiceCounts.add(to: \.expired) }
     deliver()
   }
 

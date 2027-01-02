@@ -229,6 +229,16 @@ export function providerUsage(
   };
 }
 
+export function planInUse(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+  provider: CredentialProvider,
+  now: number,
+): SubscriptionKeySummary | undefined {
+  const plans = plansOf(answer, provider).filter((plan) => PAYING_STATUSES.includes(plan.status));
+
+  return plans.find((plan) => hasRoom(plan, now)) ?? plans[0];
+}
+
 export interface PlanRing {
   readonly provider: CredentialProvider;
   readonly usedPercent: number;
@@ -239,8 +249,7 @@ export function planRings(
   now: number,
 ): readonly PlanRing[] {
   return HARNESSES_DRAWN.flatMap((provider) => {
-    const plans = plansOf(answer, provider).filter((plan) => PAYING_STATUSES.includes(plan.status));
-    const plan = plans.find((one) => hasRoom(one, now)) ?? plans[0];
+    const plan = planInUse(answer, provider, now);
     const usedPercent = plan === undefined ? undefined : fullestPercent(plan, now);
 
     return usedPercent === undefined ? [] : [{ provider, usedPercent }];

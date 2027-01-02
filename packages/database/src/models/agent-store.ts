@@ -3473,35 +3473,28 @@ export function updateManagerFaceCommitted(
 }
 
 export interface ManagerPhotoFile {
+  readonly db: MemberDatabase;
+  readonly agentId: string;
+  readonly contentType: InboxImageType;
   readonly stored: StoredAttachment;
   readonly width: number;
   readonly height: number;
 }
 
-export interface ManagerPhotoFiles {
-  readonly db: MemberDatabase;
-  readonly agentId: string;
-  readonly contentType: InboxImageType;
-  readonly dark: ManagerPhotoFile;
-  readonly light: ManagerPhotoFile;
-}
-
 const deleteBackgroundFiles = (agentId: string) =>
   Database.use((db) => db.delete(attachment).where(eq(attachment.backgroundManagerId, agentId)));
 
-const insertBackgroundFiles = (photo: ManagerPhotoFiles, now: Date) =>
+const insertBackgroundFile = (photo: ManagerPhotoFile, now: Date) =>
   Database.use((db) =>
-    db.insert(attachment).values(
-      [photo.dark, photo.light].map(({ stored, width, height }) => ({
-        ...storedAttachmentColumns(stored),
-        backgroundManagerId: photo.agentId,
-        userId: photo.db.userId,
-        contentType: photo.contentType,
-        width,
-        height,
-        createdAt: now,
-      })),
-    ),
+    db.insert(attachment).values({
+      ...storedAttachmentColumns(photo.stored),
+      backgroundManagerId: photo.agentId,
+      userId: photo.db.userId,
+      contentType: photo.contentType,
+      width: photo.width,
+      height: photo.height,
+      createdAt: now,
+    }),
   );
 
 export function updateManagerBackgroundCommitted(
@@ -3521,12 +3514,12 @@ export function updateManagerBackgroundCommitted(
 }
 
 export function keepManagerPhotoBackground(
-  photo: ManagerPhotoFiles,
+  photo: ManagerPhotoFile,
 ): AgentStoreEffect<Option.Option<ManagerPhotoBackground>> {
   const background: ManagerPhotoBackground = {
     kind: MANAGER_BACKGROUND_KIND.PHOTO,
-    dark: photo.dark.stored.id,
-    light: photo.light.stored.id,
+    dark: photo.stored.id,
+    light: photo.stored.id,
   };
 
   return deletingAttachments(
@@ -3538,7 +3531,7 @@ export function keepManagerPhotoBackground(
       });
 
       if (Option.isNone(written)) return Option.none();
-      yield* insertBackgroundFiles(photo, yield* DateTime.nowAsDate);
+      yield* insertBackgroundFile(photo, yield* DateTime.nowAsDate);
 
       return Option.some(background);
     }),
