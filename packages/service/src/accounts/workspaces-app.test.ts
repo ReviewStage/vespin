@@ -2307,3 +2307,49 @@ it.effect(
       }).pipe(Effect.provide(plugin.database));
     }),
 );
+
+it.effect("an address whose invitation expired is invited again, alone or in a batch", () =>
+  Effect.gen(function* () {
+    const plugin = yield* openWorkspacePlugin;
+    yield* Effect.gen(function* () {
+      const ada = yield* openGithubAccount("Ada Lovelace");
+      const acme = yield* openTeam(plugin.api, ada, []);
+      const alan = "alan@example.com";
+      const bea = "bea@example.com";
+      yield* invitingBatch(plugin, ada, acme, [alan, bea]);
+      const now = yield* Clock.currentTimeMillis;
+      yield* Database.use((db) =>
+        db
+          .update(invitation)
+          .set({ expiresAt: new Date(now) })
+          .where(eq(invitation.organizationId, acme)),
+      );
+
+      const alone = yield* inviting(plugin, ada, acme, alan);
+      expect(alone.status).toBe(HOSTED_HTTP_STATUS.CREATED);
+
+      const batch = readAs(
+        yield* invitingBatch(plugin, ada, acme, [bea]),
+        workspaceInviteBatchAnswerSchema,
+        HOSTED_HTTP_STATUS.CREATED,
+      );
+
+      expect(batch.invitations.map((one) => one.email)).toEqual([bea]);
+      expect(batch.refused).toEqual([]);
+
+      const rows = yield* Database.use((db) =>
+        db
+          .select({ email: invitation.email, status: invitation.status })
+          .from(invitation)
+          .orderBy(invitation.email, invitation.status),
+      );
+
+      expect(rows).toEqual([
+        { email: alan, status: "canceled" },
+        { email: alan, status: "pending" },
+        { email: bea, status: "canceled" },
+        { email: bea, status: "pending" },
+      ]);
+    }).pipe(Effect.provide(plugin.database));
+  }),
+);

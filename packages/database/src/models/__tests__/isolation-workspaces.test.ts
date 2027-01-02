@@ -101,6 +101,7 @@ import {
 import {
   cancelWorkspaceInvitation,
   createWorkspaceInvitation,
+  createWorkspaceInvitations,
   isWorkspaceMemberAddress,
   pendingWorkspaceInvitations,
 } from "../invitation-store.js";
@@ -913,12 +914,15 @@ it.layer(getTestDB())(
             const betaDb = yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER);
 
             const made = (db: OwnedWorkspaceDatabase, email: string) =>
-              createWorkspaceInvitation(db, {
-                email,
-                role: WORKSPACE_ROLE.MEMBER,
-                createdAt: NOW,
-                expiresAt: LATER,
-              });
+              Effect.map(
+                createWorkspaceInvitation(db, {
+                  email,
+                  role: WORKSPACE_ROLE.MEMBER,
+                  createdAt: NOW,
+                  expiresAt: LATER,
+                }),
+                Option.getOrThrow,
+              );
 
             const grace = yield* made(acmeDb, "grace@app.test");
             const alan = yield* made(acmeDb, "alan@app.test");
@@ -948,6 +952,51 @@ it.layer(getTestDB())(
               [alan.id],
             );
             assert.deepEqual(yield* pendingWorkspaceInvitations(acmeDb, LATER), []);
+          }),
+      );
+
+      it.effect(
+        "an address holds one pending invitation in a workspace, whatever its case, and inviting it leaves another owner's expired one alone",
+        () =>
+          Effect.gen(function* () {
+            const [ada, linus] = [yield* openAccount, yield* openAccount];
+            const acme = yield* workspaceDb(ada, yield* openWorkspace(ada), WORKSPACE_ROLE.OWNER);
+            const betaId = yield* openWorkspace(linus);
+            const beta = yield* workspaceDb(linus, betaId, WORKSPACE_ROLE.OWNER);
+
+            yield* createWorkspaceInvitation(beta, {
+              email: "grace@app.test",
+              role: WORKSPACE_ROLE.MEMBER,
+              createdAt: NOW,
+              expiresAt: NOW,
+            });
+
+            const made = (...emails: readonly string[]) =>
+              Effect.map(
+                createWorkspaceInvitations(
+                  acme,
+                  emails.map((email) => ({
+                    email,
+                    role: WORKSPACE_ROLE.MEMBER,
+                    createdAt: NOW,
+                    expiresAt: LATER,
+                  })),
+                  NOW,
+                ),
+                (rows) => rows.map((row) => row.email),
+              );
+
+            expect(yield* made("grace@app.test")).toEqual(["grace@app.test"]);
+            expect(yield* made("Grace@App.test", "alan@app.test")).toEqual(["alan@app.test"]);
+
+            const betaRows = yield* Database.use((db) =>
+              db
+                .select({ status: invitation.status })
+                .from(invitation)
+                .where(eq(invitation.organizationId, betaId)),
+            );
+
+            expect(betaRows).toEqual([{ status: "pending" }]);
           }),
       );
 
