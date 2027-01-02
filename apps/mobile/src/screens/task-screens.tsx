@@ -1,5 +1,5 @@
 import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
-import { AGENT_KIND, AGENT_MACHINE, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import {
   PRODUCT_PICTURE_KIND,
   PRODUCT_STANDING_FIELD,
@@ -193,7 +193,6 @@ import {
   type RowSubmenu,
   type RowSwipe,
   releaseFields,
-  runsOnGlyph,
   Screen,
   SECTION_LOOK,
   type StandingMenus,
@@ -318,7 +317,7 @@ import {
   useSubTaskAddAsks,
 } from "../tasks/use-quick-add.js";
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
-import { useDevicePlatform } from "../tasks/use-start.js";
+import { useRunsOnGlyph } from "../tasks/use-start.js";
 import {
   type AskingTaskOverview,
   type ReadListing,
@@ -2642,8 +2641,7 @@ function AgentLineRow({
   const step = useHeldAgentStep(agent.id, agent.status);
   const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
   const { link, acts } = useAgentRowParts(agent, name, asking);
-  const platform = useDevicePlatform(agent.mac?.deviceId);
-  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
+  const placeGlyph = useRunsOnGlyph(agent);
 
   const onDrop =
     agent.kind === AGENT_KIND.MANAGER ? (drop: RowDrop) => layDrop(agent.id, drop) : undefined;
@@ -2727,8 +2725,7 @@ export const TaskAgentRow = memo(function TaskAgentRow({
   const runsOn = agentRunsOnWords(agent);
   const { acts } = useAgentRowParts(agent, name, asking);
 
-  const platform = useDevicePlatform(agent.mac?.deviceId);
-  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
+  const placeGlyph = useRunsOnGlyph(agent);
 
   return (
     <AgentRow

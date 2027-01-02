@@ -147,7 +147,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { agentLabelOf } from "../agents/agent-label.js";
+import { type AgentLabel, agentLabelOf } from "../agents/agent-label.js";
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
@@ -347,7 +347,8 @@ function InboxRowView({
 }: InboxRowActs & InboxRowThread) {
   const unread = isUnread(item);
   const waitsOn = inboxWaitsOn(item);
-  const { name: agentName, harness } = useAgentLabel(item.agentId);
+  const agent = useAgentLabel(item.agentId);
+  const { name: agentName, harness } = agent;
   const links = useRowLinkNames(item);
   const title = storedTitle(item.title, links);
   const workspaces = useWorkspaces();
@@ -366,12 +367,11 @@ function InboxRowView({
       inboxRowPreview(item, {
         title,
         task: { name: taskName, status: taskStatus },
-        agentName,
-        harness,
+        agent,
         readerId,
         pictureOf,
       }),
-    [item, title, taskName, taskStatus, agentName, harness, readerId, pictureOf],
+    [item, title, taskName, taskStatus, agent, readerId, pictureOf],
   );
 
   const resolve =
@@ -536,8 +536,11 @@ function sameInboxRow(
 
 const InboxRow = memo(InboxRowView, sameInboxRow);
 
-export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
-  return agentLabelOf(useAgentRow(agentId), useManagerNames());
+export function useAgentLabel(agentId: string): AgentLabel {
+  const agent = useAgentRow(agentId);
+  const managerNames = useManagerNames();
+
+  return useMemo(() => agentLabelOf(agent, managerNames), [agent, managerNames]);
 }
 
 const THREAD_ROUTE = "inbox/[id]";

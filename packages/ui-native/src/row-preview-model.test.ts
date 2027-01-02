@@ -25,6 +25,7 @@ import {
   managerPreview,
   type PreviewLook,
   type PreviewNode,
+  previewMessages,
   previewTree,
   pullRequestChipPreview,
   type RowPreview,
@@ -393,6 +394,74 @@ describe("suggestion faces", () => {
       picture: expect.stringMatching(/^https:\/\/avatars\.slack-edge\.com\/ada_72\.png/),
     });
     expect(pictured("https://pictures.example.com/ada.png")).toMatchObject({ picture: undefined });
+  });
+});
+
+describe("card faces", () => {
+  const avatar = "https://avatars.githubusercontent.com/u/583231";
+
+  const manager = {
+    face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE, emoji: "📱" },
+    harness: MODEL_PROVIDER.ANTHROPIC,
+  };
+
+  const said = { at: 1, media: [], named: new Map(), drawn: [] };
+
+  const lettersIn = (preview: RowPreview) =>
+    facesIn(previewTree(preview, PREVIEW_LOOK).root).map(({ letter }) => letter);
+
+  it("draws the picture of whoever started a manager beside their name", () => {
+    const starter = (picture: string | undefined) =>
+      facesIn(
+        previewTree(
+          managerPreview({
+            name: "Release manager",
+            face: manager.face,
+            status: AGENT_STATUS.COMPLETED,
+            archived: false,
+            movedAt: 1,
+            startedBy: { name: "Ada", picture, you: true, at: 1 },
+            counts: [],
+          }),
+          PREVIEW_LOOK,
+        ).root,
+      )[1];
+
+    expect(starter(avatar)?.picture).toMatch(
+      /^https:\/\/avatars\.githubusercontent\.com\/u\/583231/u,
+    );
+    expect(starter(undefined)).toMatchObject({ letter: "A", picture: undefined });
+  });
+
+  it("draws a manager's own face on task and thread cards, and a Slack writer's picture", () => {
+    expect(
+      lettersIn(
+        taskPreview({
+          name: "Invites",
+          status: TASK_STATUS.IN_PROGRESS,
+          needsYou: 0,
+          agents: [{ id: "a", name: "Release", status: AGENT_STATUS.COMPLETED, ...manager }],
+        }),
+      ),
+    ).toEqual(["📱"]);
+
+    const slackPicture = "https://avatars.slack-edge.com/2026/ada_72.png";
+
+    const messages = previewMessages(
+      [
+        { ...said, id: "1", words: "Ready", writer: { name: "Release", agent: true } },
+        { ...said, id: "2", words: "Ship", writer: { name: "Ada", agent: false, slackPicture } },
+      ],
+      () => undefined,
+      manager,
+    );
+
+    const thread = facesIn(
+      previewTree(threadPreview({ title: "Ship", messages }), PREVIEW_LOOK).root,
+    );
+
+    expect(thread.map(({ letter }) => letter)).toEqual(["📱", "A"]);
+    expect(thread[1]?.picture).toMatch(/^https:\/\/avatars\.slack-edge\.com\//u);
   });
 });
 

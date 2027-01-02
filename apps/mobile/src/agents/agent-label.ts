@@ -6,14 +6,16 @@ import type { ManagerNames } from "./manager-names.js";
 
 const UNLISTED_AGENT = "Agent";
 
-export function agentLabelOf(
-  agent: ListedAgent | undefined,
-  managerNames: ManagerNames,
-): {
+export interface AgentLabel {
   readonly name: string;
   readonly harness: ModelProvider | undefined;
   readonly face: ManagerFace | undefined;
-} {
+}
+
+export function agentLabelOf(
+  agent: ListedAgent | undefined,
+  managerNames: ManagerNames,
+): AgentLabel {
   return agent === undefined
     ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }
     : { name: managerNames.nameOf(agent), harness: providerOf(agent.model), face: agent.face };

@@ -1,11 +1,11 @@
-import { AGENT_KIND, AGENT_MACHINE, type ListedAgent } from "@repo/features/agent-wire";
-import type { Entity } from "@repo/features/entity-kind";
+import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { storedTitle } from "@repo/features/plain-words";
 import { inAgentListOrder } from "@repo/features/task-agents-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
-import { type ChipNamed, type RowPreview, runsOnGlyph } from "@repo/ui-native";
+import type { ChipNamed, RowPreview } from "@repo/ui-native";
 import { useMemo } from "react";
 import { agentLabelOf } from "../agents/agent-label.js";
 import { useManagerNames } from "../agents/use-manager-names.js";
@@ -13,10 +13,9 @@ import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxRow } from "../inbox/inbox-rows.js";
 import { useRowLinkNames } from "../inbox/preview-link-names.js";
-import { useMemberFaces } from "../member-pictures.js";
+import { useMemberPictures } from "../member-pictures.js";
 import {
   agentRowPreview,
-  chipCardIds,
   inboxRowPreview,
   managerRowPreview,
   taskRowPreview,
@@ -29,6 +28,7 @@ import {
   useAgentsStartedBy,
   useTaskRow,
 } from "./task-windows.js";
+import { useRunsOnGlyph } from "./use-start.js";
 
 type PreviewNow = () => RowPreview;
 
@@ -48,6 +48,7 @@ export function useManagerRowPreview(agent: ListedAgent | undefined): PreviewNow
   const waiting = agentId === undefined ? 0 : (byAgent.get(agentId) ?? 0);
   const readerId = useAppState(selectInboxReader);
   const workspaces = useWorkspaces();
+  const pictureOf = useMemberPictures(workspaceId);
   const shared = (workspaces.find((each) => each.id === workspaceId)?.memberCount ?? 1) > 1;
 
   return useMemo(() => {
@@ -67,8 +68,8 @@ export function useManagerRowPreview(agent: ListedAgent | undefined): PreviewNow
 
     const name = managerNames.nameOf(agent);
 
-    return () => managerRowPreview(agent, face, { name, readerId, shared, counts });
-  }, [agent, managerNames, started, pullRequests, waiting, readerId, shared]);
+    return () => managerRowPreview(agent, face, { name, readerId, pictureOf, shared, counts });
+  }, [agent, managerNames, started, pullRequests, waiting, readerId, pictureOf, shared]);
 }
 
 function useTaskChipPreview(task: TaskSummary | undefined): PreviewNow | undefined {
@@ -100,6 +101,7 @@ function useAgentChipPreview(agent: ListedAgent | undefined): PreviewNow | undef
   const task = useTaskRow(agent?.taskId ?? undefined);
   const pullRequest = useAgentPullRequestRow(agent?.id)?.pullRequest;
   const { byAgent } = useInboxWaiting(agent?.workspaceId);
+  const runsOnGlyph = useRunsOnGlyph(agent);
 
   return useMemo(
     () =>
@@ -111,10 +113,9 @@ function useAgentChipPreview(agent: ListedAgent | undefined): PreviewNow | undef
               task,
               waiting: byAgent.get(agent.id) ?? 0,
               pullRequest,
-              runsOnGlyph:
-                agent.machine === AGENT_MACHINE.DEVICE ? undefined : runsOnGlyph({ cloud: true }),
+              runsOnGlyph,
             }),
-    [agent, managerNames, task, byAgent, pullRequest],
+    [agent, managerNames, task, byAgent, pullRequest, runsOnGlyph],
   );
 }
 
@@ -124,36 +125,38 @@ function useThreadChipPreview(itemId: string | undefined): PreviewNow | undefine
   const managerNames = useManagerNames();
   const agent = useAgentRow(item?.agentId);
   const task = useTaskRow(item?.taskId ?? undefined);
-  const member = useMemberFaces();
+  const pictureOf = useMemberPictures();
   const readerId = useAppState(selectInboxReader);
 
   return useMemo(() => {
     if (item === undefined || (item.taskId !== null && task === undefined)) return undefined;
-    const { name: agentName, harness } = agentLabelOf(agent, managerNames);
+    const label = agentLabelOf(agent, managerNames);
 
     return () =>
       inboxRowPreview(item, {
         title: storedTitle(item.title, links),
-        task: task ?? { name: agentName },
-        agentName,
-        harness,
+        task: task ?? { name: label.name },
+        agent: label,
         readerId,
-        pictureOf: (userId) => (userId === undefined ? undefined : member(userId)?.picture),
+        pictureOf,
       });
-  }, [item, links, managerNames, agent, task, member, readerId]);
+  }, [item, links, managerNames, agent, task, pictureOf, readerId]);
 }
 
 export function useChipCard(
   entity: Entity | undefined,
   rows: { readonly task: TaskSummary | undefined; readonly agent: ListedAgent | undefined },
 ): ChipNamed["card"] {
-  const { taskId, agentId, itemId } = chipCardIds(entity);
-  const agent = agentId === undefined ? undefined : rows.agent;
+  const agent = entity?.kind === ENTITY_KIND.AGENT ? rows.agent : undefined;
   const manager = agent?.kind === AGENT_KIND.MANAGER && agent.face !== undefined;
-  const ofTask = useTaskChipPreview(taskId === undefined ? undefined : rows.task);
+  const ofTask = useTaskChipPreview(entity?.kind === ENTITY_KIND.PLAN ? rows.task : undefined);
   const ofManager = useManagerRowPreview(manager ? agent : undefined);
   const ofAgent = useAgentChipPreview(manager ? undefined : agent);
-  const ofThread = useThreadChipPreview(itemId);
+
+  const ofThread = useThreadChipPreview(
+    entity?.kind === ENTITY_KIND.INBOX_ITEM ? entity.itemId : undefined,
+  );
+
   const preview = ofTask ?? ofManager ?? ofAgent ?? ofThread;
 
   return useMemo(() => (preview === undefined ? undefined : { preview }), [preview]);

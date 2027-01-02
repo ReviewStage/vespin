@@ -1,12 +1,10 @@
 import { usageHoldOf } from "@repo/features/agent-status";
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
-import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerCardCount } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
-import type { ModelProvider } from "@repo/features/models-wire";
 import { agentLastMovedAt, agentRunsOnWords } from "@repo/features/task-agents-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { usageHoldWords } from "@repo/features/usage-limit-words";
@@ -20,39 +18,22 @@ import {
   taskPreview,
   threadPreview,
 } from "@repo/ui-native/row-preview-model";
+import type { AgentLabel } from "../agents/agent-label.js";
+import type { PictureOf } from "../member-pictures.js";
 
 type AgentPreviewFacts = Parameters<typeof agentPreview>[0];
 
-interface PreviewTask {
-  readonly name: string;
-  readonly status?: TaskSummary["status"] | undefined;
-}
+type AgentStanding = Pick<AgentPreviewFacts, "harness" | "face" | "status" | "held">;
 
-interface ChipCardIds {
-  readonly taskId?: string | undefined;
-  readonly agentId?: string | undefined;
-  readonly itemId?: string | undefined;
-}
-
-const NO_CARD: ChipCardIds = {};
-
-export function chipCardIds(entity: Entity | undefined): ChipCardIds {
-  switch (entity?.kind) {
-    case ENTITY_KIND.PLAN:
-      return { taskId: entity.taskId };
-    case ENTITY_KIND.AGENT:
-      return { agentId: entity.agentId };
-    case ENTITY_KIND.INBOX_ITEM:
-      return { itemId: entity.itemId };
-    default:
-      return NO_CARD;
-  }
-}
-
-function heldWords(agent: Pick<ListedAgent, "turn">): string | undefined {
+function standingOf(agent: ListedAgent): AgentStanding {
   const hold = usageHoldOf(agent.turn);
 
-  return hold === undefined ? undefined : usageHoldWords(undefined, hold, Date.now());
+  return {
+    harness: providerOf(agent.model),
+    face: agent.face,
+    status: agent.status,
+    held: hold === undefined ? undefined : usageHoldWords(undefined, hold, Date.now()),
+  };
 }
 
 export function keyOf(task: TaskSummary, workspace: Workspace | undefined): string | undefined {
@@ -75,29 +56,18 @@ export function taskRowPreview(
     agents: glance.agents.map((agent) => ({
       id: agent.id,
       name: agentName(agent),
-      harness: providerOf(agent.model),
-      status: agent.status,
-      held: heldWords(agent),
+      ...standingOf(agent),
     })),
   });
 }
 
 export function agentRowPreview(
   agent: ListedAgent,
-  facts: Pick<AgentPreviewFacts, "name" | "runsOnGlyph" | "step" | "waiting"> & {
-    readonly task: PreviewTask | undefined;
-    readonly pullRequest: AgentPullRequest | undefined;
-  },
+  facts: Omit<AgentPreviewFacts, keyof AgentStanding | "model" | "runsOn">,
 ): RowPreview {
-  const { task } = facts;
-
   return agentPreview({
     ...facts,
-    harness: providerOf(agent.model),
-    face: agent.face,
-    status: agent.status,
-    held: heldWords(agent),
-    task: task === undefined ? undefined : { name: task.name, status: task.status },
+    ...standingOf(agent),
     model: modelLabel(agent.model),
     runsOn: agentRunsOnWords(agent),
   });
@@ -109,6 +79,7 @@ export function managerRowPreview(
   facts: {
     readonly name: string;
     readonly readerId: string | undefined;
+    readonly pictureOf: PictureOf;
     readonly shared: boolean;
     readonly counts: readonly ManagerCardCount[];
   },
@@ -118,9 +89,8 @@ export function managerRowPreview(
 
   return managerPreview({
     name: facts.name,
+    ...standingOf(agent),
     face,
-    status: agent.status,
-    held: heldWords(agent),
     archived: agent.archivedAt !== undefined,
     runStartedAt: agent.runStartedAt,
     movedAt: agentLastMovedAt(agent),
@@ -128,31 +98,30 @@ export function managerRowPreview(
     startedBy:
       by === undefined || (you && !facts.shared)
         ? undefined
-        : { name: by.name, you, at: agent.createdAt },
+        : { name: by.name, picture: facts.pictureOf(by.userId), you, at: agent.createdAt },
     counts: facts.counts,
   });
 }
 
 export function inboxRowPreview(
   item: InboxRow,
-  facts: {
-    readonly title: string;
-    readonly task: PreviewTask | undefined;
-    readonly agentName: string;
-    readonly harness: ModelProvider | undefined;
+  {
+    agent,
+    readerId,
+    pictureOf,
+    ...facts
+  }: Omit<Parameters<typeof threadPreview>[0], "messages"> & {
+    readonly agent: AgentLabel;
     readonly readerId: string | undefined;
-    readonly pictureOf: (userId: string | undefined) => string | undefined;
+    readonly pictureOf: PictureOf;
   },
 ): RowPreview {
-  const { title, task, harness, readerId, pictureOf } = facts;
-
   return threadPreview({
-    title,
-    task,
+    ...facts,
     messages: previewMessages(
-      inboxThreadMessages({ ...item, thread: item.digest.tail }, facts.agentName, readerId),
+      inboxThreadMessages({ ...item, thread: item.digest.tail }, agent.name, readerId),
       pictureOf,
-      harness,
+      agent,
     ),
   });
 }

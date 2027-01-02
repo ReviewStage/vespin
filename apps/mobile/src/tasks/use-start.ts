@@ -8,6 +8,7 @@ import {
   type AgentAttachment,
   type AgentRunsOnRequest,
   CONTEXT_WINDOW,
+  type ListedAgent,
 } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
@@ -61,8 +62,10 @@ import {
 import {
   CHOICE_MARK,
   type ContextChoice,
+  type Glyph,
   type ModelOption,
   type PickOption,
+  runsOnGlyph,
   type SpeedRowChoice,
   useServiceReached,
 } from "@repo/ui-native";
@@ -163,6 +166,12 @@ export function useDevicePlatform(deviceId: string | undefined): DevicePlatform 
   const held = useHeld(modelsQuery(deviceId === undefined ? undefined : accountId, workspaceId));
 
   return heldValue(held)?.macs?.find((device) => device.deviceId === deviceId)?.platform;
+}
+
+export function useRunsOnGlyph(agent: ListedAgent | undefined): Glyph {
+  const platform = useDevicePlatform(agent?.mac?.deviceId);
+
+  return runsOnGlyph({ cloud: agent?.machine !== AGENT_MACHINE.DEVICE, platform });
 }
 
 export function useModelsRead(): HeldRead<ModelsAnswer> {

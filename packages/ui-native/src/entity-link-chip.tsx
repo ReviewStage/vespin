@@ -7,9 +7,15 @@ import {
 } from "@repo/features/entity-kind";
 import { type LinkDestination, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { heldChipName } from "@repo/features/place-chip-model";
-import { StyleSheet, View } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, View, type ViewProps } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
-import { useHoldPreview, useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
+import {
+  type ChipPreview,
+  useHoldPreview,
+  useLinkHoldMenu,
+  usePullRequestHoldPreview,
+} from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol } from "./chip-mark.js";
 import { CHIP_MARK, entityFound } from "./chip-mark-model.js";
 import { useChipMark } from "./chip-marks-held.js";
@@ -23,8 +29,9 @@ import { useLinkStanding } from "./link-standings.js";
 import { NativeText as Text } from "./native-text.js";
 import { pullRequestChipLook } from "./pull-request-chip-model.js";
 import { ReplayPrivate } from "./replay-private.js";
+import type { LongPressGroup } from "./row-menu-model.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
@@ -50,13 +57,74 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: "100%",
   },
-  guest: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.S1,
-    flexShrink: 1,
-  },
 });
+
+function LinkChip({
+  menu,
+  preview,
+  onPress,
+  heard,
+  mark,
+  label,
+  muted = false,
+}: {
+  readonly menu: readonly LongPressGroup[];
+  readonly preview: ChipPreview | undefined;
+  readonly onPress: (() => void) | undefined;
+  readonly heard: string;
+  readonly mark: ReactNode;
+  readonly label: string;
+  readonly muted?: boolean | undefined;
+}) {
+  return (
+    <ContextMenu
+      groups={menu}
+      title={preview === undefined ? label : undefined}
+      preview={preview}
+      corner={RADIUS.S}
+      style={styles.held}
+      onPress={onPress}
+    >
+      <ChipBody
+        mark={mark}
+        label={label}
+        muted={muted}
+        accessible
+        accessibilityRole={onPress === undefined ? "text" : "link"}
+        accessibilityLabel={heard}
+        onAccessibilityTap={onPress}
+      />
+    </ContextMenu>
+  );
+}
+
+function ChipBody({
+  mark,
+  label,
+  muted = false,
+  ...heard
+}: {
+  readonly mark: ReactNode;
+  readonly label: string;
+  readonly muted?: boolean | undefined;
+} & Omit<ViewProps, "style" | "children">) {
+  const colors = useColors();
+  const stacked = useAccessibilitySize();
+
+  return (
+    <View {...heard} style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}>
+      {mark}
+      <ReplayPrivate style={styles.masked}>
+        <Text
+          numberOfLines={stacked ? undefined : 1}
+          style={[styles.label, { color: muted ? colors.TEXT_MUTED : colors.TEXT }]}
+        >
+          {label}
+        </Text>
+      </ReplayPrivate>
+    </View>
+  );
+}
 
 export function PlaceLinkChip({
   place,
@@ -70,7 +138,6 @@ export function PlaceLinkChip({
   readonly onOpenLink: (href: string) => void;
 }) {
   const colors = useColors();
-  const stacked = useAccessibilitySize();
   const href = linkOf(place, workspace);
   const entity: Entity = entityOfDestination(place);
   const named = useChipNames(entity, workspace);
@@ -92,26 +159,18 @@ export function PlaceLinkChip({
   const onPress = closed ? undefined : onOpen;
   const menu = useLinkHoldMenu(href, onPress);
   const card = useHoldPreview(named.card?.preview(label), onOpen);
-  const preview = closed ? undefined : card;
 
   return (
-    <ContextMenu
+    <LinkChip
       key={href}
-      groups={closed ? closedChipMenu(entity.kind) : menu}
-      title={preview === undefined ? label : undefined}
-      preview={preview}
-      corner={RADIUS.S}
-      style={styles.held}
+      menu={closed ? closedChipMenu(entity.kind) : menu}
+      preview={closed ? undefined : card}
       onPress={onPress}
-    >
-      <View
-        accessible
-        accessibilityRole={closed ? "text" : "link"}
-        accessibilityLabel={heard}
-        onAccessibilityTap={onPress}
-        style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
-      >
-        {mark === undefined ? (
+      heard={heard}
+      label={label}
+      muted={closed}
+      mark={
+        mark === undefined ? (
           <ChipSymbol
             glyph={closed ? GLYPH.CLOSED_CHIP : ENTITY_GLYPH[entity.kind]}
             size={MARK_SIZE.INLINE_GLYPH}
@@ -119,17 +178,9 @@ export function PlaceLinkChip({
           />
         ) : (
           <ChipMarkView mark={mark} size={MARK_SIZE.INLINE_GLYPH} colors={colors} />
-        )}
-        <ReplayPrivate style={styles.masked}>
-          <Text
-            numberOfLines={stacked ? undefined : 1}
-            style={[styles.label, { color: closed ? colors.TEXT_MUTED : colors.TEXT }]}
-          >
-            {label}
-          </Text>
-        </ReplayPrivate>
-      </View>
-    </ContextMenu>
+        )
+      }
+    />
   );
 }
 
@@ -141,7 +192,6 @@ export function PullRequestLinkChip({
   readonly onOpenLink: (href: string) => void;
 }) {
   const colors = useColors();
-  const stacked = useAccessibilitySize();
   const address = pullRequestAddressOf(url);
   const synced = useChipPullRequest(url);
   const standing = useLinkStanding(url);
@@ -159,31 +209,15 @@ export function PullRequestLinkChip({
   const heard = look?.heard ?? `Pull request #${address.number}`;
 
   return (
-    <ContextMenu
+    <LinkChip
       key={url}
-      groups={menu}
-      title={preview === undefined ? label : undefined}
+      menu={menu}
       preview={preview}
-      corner={RADIUS.S}
-      style={styles.held}
       onPress={onOpen}
-    >
-      <View
-        accessible
-        accessibilityRole="link"
-        accessibilityLabel={heard}
-        onAccessibilityTap={onOpen}
-        style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
-      >
-        <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />
-        <Text
-          numberOfLines={stacked ? undefined : 1}
-          style={[styles.label, { color: colors.TEXT }]}
-        >
-          {label}
-        </Text>
-      </View>
-    </ContextMenu>
+      heard={heard}
+      label={label}
+      mark={<ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />}
+    />
   );
 }
 
@@ -195,18 +229,17 @@ export function SlackGuestChip({
   readonly picture?: string | undefined;
 }) {
   const colors = useColors();
-  const stacked = useAccessibilitySize();
 
   return (
-    <View style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}>
-      <ChipMarkView
-        mark={{ kind: CHIP_MARK.FACE, name, picture }}
-        size={MARK_SIZE.INLINE_GLYPH}
-        colors={colors}
-      />
-      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
-        {name}
-      </Text>
-    </View>
+    <ChipBody
+      label={name}
+      mark={
+        <ChipMarkView
+          mark={{ kind: CHIP_MARK.FACE, name, picture }}
+          size={MARK_SIZE.INLINE_GLYPH}
+          colors={colors}
+        />
+      }
+    />
   );
 }

@@ -1,11 +1,18 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { TURN_STATUS } from "@repo/wire";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chipCardIds, managerRowPreview } from "./row-preview-facts.js";
+import { managerRowPreview } from "./row-preview-facts.js";
 
-const MANAGER_FACTS = { name: "Release", readerId: "ada", shared: false, counts: [] } as const;
+const PICTURE = "https://avatars.githubusercontent.com/u/1";
+
+const MANAGER_FACTS = {
+  name: "Release",
+  readerId: "ada",
+  pictureOf: (userId: string | undefined) => (userId === "ada" ? PICTURE : undefined),
+  shared: false,
+  counts: [],
+};
 
 const FACE = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
 
@@ -23,26 +30,6 @@ const MANAGER: ListedAgent = {
   repository: null,
   startedBy: { userId: "ada", name: "Ada" },
 };
-
-describe("chipCardIds", () => {
-  it("names the row behind a task, agent, or inbox thread chip", () => {
-    expect(chipCardIds({ kind: ENTITY_KIND.PLAN, taskId: "task" })).toEqual({ taskId: "task" });
-    expect(chipCardIds({ kind: ENTITY_KIND.AGENT, agentId: "agent" })).toEqual({
-      agentId: "agent",
-    });
-    expect(chipCardIds({ kind: ENTITY_KIND.INBOX_ITEM, taskId: "task", itemId: "item" })).toEqual({
-      itemId: "item",
-    });
-  });
-
-  it("names none for a chip that only sits in a task or an agent", () => {
-    expect(chipCardIds({ kind: ENTITY_KIND.SECTION, taskId: "task", anchor: "goal" })).toEqual({});
-    expect(
-      chipCardIds({ kind: ENTITY_KIND.MESSAGE, agentId: "agent", messageId: "message" }),
-    ).toEqual({});
-    expect(chipCardIds(undefined)).toEqual({});
-  });
-});
 
 describe("managerRowPreview", () => {
   afterEach(() => {
@@ -69,10 +56,10 @@ describe("managerRowPreview", () => {
     });
   });
 
-  it("names who started it only where others share the workspace", () => {
+  it("names and pictures who started it only where others share the workspace", () => {
     expect(managerRowPreview(MANAGER, FACE, MANAGER_FACTS)).toMatchObject({ startedBy: undefined });
     expect(managerRowPreview(MANAGER, FACE, { ...MANAGER_FACTS, shared: true })).toMatchObject({
-      startedBy: { name: "Ada", you: true, at: 1 },
+      startedBy: { name: "Ada", picture: PICTURE, you: true, at: 1 },
     });
   });
 });
