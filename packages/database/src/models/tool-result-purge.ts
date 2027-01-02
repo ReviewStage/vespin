@@ -180,56 +180,6 @@ const deleteSessions = SqlSchema.findAll({
     ),
 });
 
-const formerEntriesStand = Effect.flatMap(SqlClient.SqlClient, (client) =>
-  Effect.map(
-    client<{ readonly standing: boolean }>`
-      select to_regclass('claude_session_entries') is not null as standing`,
-    (rows) => rows[0]?.standing === true,
-  ),
-);
-
-const findFormerConversations = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    workspaceId: Schema.UndefinedOr(Schema.String),
-    marks: Schema.Array(Schema.String),
-    conversationIds: Schema.Array(Schema.String),
-  }),
-  Result: Schema.Struct({ conversationId: Schema.String }),
-  execute: ({ userId, workspaceId, marks, conversationIds }) =>
-    Database.use((db) =>
-      db
-        .selectDistinct({ conversationId: conversations.id })
-        .from(conversations)
-        .innerJoin(
-          sql`claude_session_entries former`,
-          sql`former.conversation_id = ${conversations.id}`,
-        )
-        .where(
-          and(
-            eq(conversations.userId, userId),
-            or(
-              inArray(conversations.id, conversationIds),
-              and(
-                outsideOtherWorkspaces(workspaceId),
-                or(
-                  sql`false`,
-                  ...marks.map((mark) => sql`strpos(former.entry::text, ${mark}) > 0`),
-                ),
-              ),
-            ),
-          ),
-        ),
-    ),
-});
-
-const deleteFormerEntries = (conversationIds: readonly string[]) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (client) => client`
-      delete from claude_session_entries where conversation_id in ${client.in(conversationIds)}`,
-  );
-
 const deletePictures = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -377,20 +327,7 @@ export function purgeToolResults(
 
     const dropped = touched.size === 0 ? [] : yield* deleteSessions({ userId, conversationIds });
 
-    const former = (yield* formerEntriesStand)
-      ? yield* findFormerConversations({
-          userId,
-          workspaceId: purge.workspaceId,
-          marks: purge.sessionMarks,
-          conversationIds,
-        })
-      : [];
-
-    if (former.length > 0) {
-      yield* deleteFormerEntries(former.map((row) => row.conversationId));
-    }
-
-    const sessions = new Set([...dropped, ...former].map((row) => row.conversationId)).size;
+    const sessions = new Set(dropped.map((row) => row.conversationId)).size;
 
     return { parts, pictures, sessions };
   });
