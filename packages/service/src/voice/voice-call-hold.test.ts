@@ -3,17 +3,22 @@ import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { readAgentQueue } from "@repo/database/models/agent-queue-store";
+import { readAgent } from "@repo/database/models/agent-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openRunningTurn } from "@repo/database/testing";
+import { AssistantMessageBuilder, RUN_EVENT } from "@repo/features/turn-run";
+import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Fiber, Layer, Option, Queue, Redacted, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment } from "../environment.js";
 import {
   recordingProductAnalytics,
@@ -21,6 +26,7 @@ import {
   SERVER_VOICE_CALL_DURATION,
 } from "../events/server-events.js";
 import { githubReaching } from "../testing/github-app-fake.js";
+import { recordingHarness } from "../testing/native-harness-fake.js";
 import {
   fakeLiveSession,
   openVoiceCall,
@@ -69,7 +75,12 @@ const metered = (callerId: string) =>
 const storedOf = (userId: string) =>
   Effect.flatMap(Database, (db) =>
     db
-      .select({ role: messages.role, parts: messages.parts, metadata: messages.metadata })
+      .select({
+        clientId: messages.clientId,
+        role: messages.role,
+        parts: messages.parts,
+        metadata: messages.metadata,
+      })
       .from(messages)
       .where(eq(messages.userId, userId)),
   );
@@ -403,6 +414,72 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             onSome: (queue) => queue.messages,
           }),
         ).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "a request made while the agent works is steered into its turn, and that turn's result answers it",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId, agentId } = yield* openVoiceCall;
+        const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+        const target = { userId: agent.userId, conversationId: agent.conversationId };
+        const turnId = yield* openRunningTurn(target, [{ member: callerId }]);
+        const told = yield* Queue.unbounded<{ readonly type: string }>();
+        const session = fakeLiveSession(30, told);
+        const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+        const harness = recordingHarness();
+
+        yield* Effect.gen(function* () {
+          const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+
+          yield* session.say(SPOKEN, { delta: "Thursday instead.", start_ms: 0, end_ms: 900 });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_mid_work", target: "client", type: "delegation" },
+            offset_ms: 1_000,
+          });
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+            until: (rows) => JSON.stringify(rows).includes("item_mid_work"),
+            times: 30,
+          });
+
+          expect(
+            Option.match(yield* readAgentQueue(callerId, agentId), {
+              onNone: () => [],
+              onSome: (queue) => queue.messages,
+            }),
+          ).toEqual([]);
+
+          const [line] = (yield* storedOf(callerId)).filter((row) =>
+            JSON.stringify(row.metadata).includes("item_mid_work"),
+          );
+
+          assert.ok(line);
+          const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+          yield* writer.takeAwaitingLine(target, { clientId: line.clientId, turnId });
+          const answer = new AssistantMessageBuilder();
+          answer.stepStart();
+          answer.text("Thursday is free.");
+          yield* writer.consume(target, {
+            conversationId: sessionKey(agent.conversationId),
+            turnId,
+            kind: RUN_EVENT.MESSAGE_COMPLETED,
+            sequence: 1,
+            message: answer.finish(turnId),
+          });
+          yield* TestClock.adjust("30 seconds");
+
+          expect(yield* Queue.take(told)).toEqual({
+            type: "session.commentary.append",
+            delegation_id: "item_mid_work",
+            content: "Thursday is free.",
+          });
+          yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
+
+          yield* Fiber.join(holding);
+        }).pipe(Effect.provide(Layer.mergeAll(world(session), titles.layer, harness.layer)));
+
+        expect(harness.heard).toHaveLength(1);
       }),
   );
 
