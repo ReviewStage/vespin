@@ -32,7 +32,7 @@ tags: [settings, account, workspace]
     text: "Shared with everyone in Stage\\. Fallback for coding agents.*"
 - assertVisible: "(?i)Workspace API keys"
 - assertVisible: "gateway.example.com"
-- assertVisible: "Grok Build rejected this key\\."
+- assertVisible: "Grok Build rejected this key\\. Replace it with a personal User API key from Grok Build's dashboard\\."
 - takeScreenshot: settings-workspace-api-keys
 - tapOn:
     id: "add-workspace-api-key"
@@ -54,7 +54,7 @@ tags: [settings, account, workspace]
     text: "Codex"
     below: "gateway.example.com"
 - takeScreenshot: settings-workspace-api-keys-added
-- longPressOn: "Grok Build rejected this key\\."
+- longPressOn: "Grok Build rejected this key\\. Replace it with a personal User API key from Grok Build's dashboard\\."
 - waitForAnimationToEnd
 - tapOn: "Delete key"
 - waitForAnimationToEnd
@@ -62,7 +62,7 @@ tags: [settings, account, workspace]
 - takeScreenshot: settings-workspace-api-keys-delete
 - tapOn: "Delete key"
 - waitForAnimationToEnd
-- assertNotVisible: "Grok Build rejected this key\\."
+- assertNotVisible: "Grok Build rejected this key\\. Replace it with a personal User API key from Grok Build's dashboard\\."
 - longPressOn: "gateway.example.com"
 - waitForAnimationToEnd
 - assertVisible: "Delete key"
