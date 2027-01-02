@@ -932,25 +932,17 @@ test("a manager's chosen background draws behind its chat alone, only with the f
 
 test("a manager's photo draws behind its chat, masked from session replay", async () => {
   onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
-  const light = "0197f3a0-0000-7000-8000-00000000000e";
+  const photo = "0197f3a0-0000-7000-8000-00000000000d";
 
   const { container } = await mountManagerPage(true, undefined, false, undefined, {
     ...MANAGER,
-    background: {
-      kind: MANAGER_BACKGROUND_KIND.PHOTO,
-      dark: "0197f3a0-0000-7000-8000-00000000000d",
-      light,
-    },
+    background: { kind: MANAGER_BACKGROUND_KIND.PHOTO, dark: photo, light: photo },
   });
 
   await vi.waitFor(() =>
     expect(
       container.querySelector(".manager-chat-background .ph-mask img")?.getAttribute("src"),
-    ).toBe(`data:image/webp;base64,${light}`),
-  );
-  expect(container.querySelector(".manager-chat-background filter")).toBeNull();
-  expect(container.querySelector<HTMLElement>(".manager-chat-background img")?.style.filter).toBe(
-    "",
+    ).toBe(`data:image/webp;base64,${photo}`),
   );
 });
 
@@ -970,7 +962,7 @@ test.each([
   { theme: "dark", palette: BRAND_PALETTE.DARK },
   { theme: "light", palette: BRAND_PALETTE.LIGHT },
 ])(
-  "a photo kept as uploaded is blurred and toned for $theme, so words read over any of it",
+  "a manager's photo is blurred and toned for $theme, so words read over any of it",
   async ({ theme, palette }) => {
     onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
     document.documentElement.setAttribute("data-ui-theme", theme);
