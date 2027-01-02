@@ -2,6 +2,7 @@ import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
 import { hasConnectedProvider } from "@repo/features/provider-key-wire";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { heldValue } from "@repo/host/held-read";
+import { SETUP_WORDS } from "@repo/settings";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -86,7 +87,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
-        title="Connect agents"
+        title={SETUP_WORDS.AGENT}
         foot={
           <AuthStepFoot
             at={STEP.AGENTS + 1}

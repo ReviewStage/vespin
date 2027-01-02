@@ -94,6 +94,7 @@ env:
 - assertNotVisible: "Thanks, reviewing it now."
 - assertNotVisible: "4 replies.*, Unread"
 - tapOn: "Left before it ships.*"
+- tapOn: "Reply in thread"
 - runFlow:
     file: subflows/thread-stands.yaml
 - assertVisible: "Left before it ships.*"
@@ -150,7 +151,7 @@ env:
     centerElement: true
     timeout: 5000
     optional: true
-- longPressOn: "Next, someone should write the weekly digest email.*"
+- tapOn: "Next, someone should write the weekly digest email.*"
 - tapOn: "Reply in thread"
 - runFlow:
     file: subflows/thread-stands.yaml

@@ -1,4 +1,5 @@
 import type { QueuedEntry, ReplicaOutbox } from "@repo/sync";
+import { type SendTrace, SentSendTrace } from "@repo/sync/send-trace";
 import { Clock, Data, Effect, Schema } from "effect";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import type { SqliteValue } from "./kept-sqlite.js";
@@ -42,23 +43,24 @@ function draftWritten(write: () => void): Effect.Effect<boolean> {
 }
 
 const OUTBOX_ADDED =
-  "INSERT OR IGNORE INTO outbox (name, idempotency_key, input, kept_at) VALUES (?, ?, ?, ?)";
+  "INSERT OR IGNORE INTO outbox (name, idempotency_key, input, kept_at, trace_parent, baggage) VALUES (?, ?, ?, ?, ?, ?)";
 
 const OUTBOX_REMOVED = "DELETE FROM outbox WHERE idempotency_key = ?";
 
 const OUTBOX_REPLACED = "UPDATE outbox SET input = ? WHERE idempotency_key = ?";
 
-const OUTBOX_DATED = "UPDATE outbox SET kept_at = ? WHERE kept_at IS NULL";
+const OUTBOX_DATED = "UPDATE outbox SET kept_at = ? WHERE seq > 0 AND kept_at IS NULL";
 
-const OUTBOX_ROWS = "SELECT name, idempotency_key, input, kept_at FROM outbox ORDER BY seq";
+const OUTBOX_ROWS =
+  "SELECT name, idempotency_key, input, kept_at, trace_parent, baggage FROM outbox WHERE seq > 0 ORDER BY seq";
 
-const REFUSED_ROWS = "SELECT entry FROM refused ORDER BY seq";
+const REFUSED_ROWS = "SELECT seq, entry FROM refused WHERE seq > 0 ORDER BY seq";
 
 const DRAFT_KEPT = "INSERT OR REPLACE INTO draft (task, draft) VALUES (?, ?)";
 
 const DRAFT_SETTLED = "DELETE FROM draft WHERE task = ?";
 
-const DRAFT_ROWS = "SELECT draft FROM draft";
+const DRAFT_ROWS = "SELECT draft FROM draft WHERE task >= ''";
 
 const writeTo =
   (sql: AccountSql, queue: LocalQueue) =>
@@ -75,11 +77,13 @@ const outboxRowSchema = Schema.Struct({
   idempotency_key: Schema.String,
   input: Schema.fromJsonString(Schema.Unknown),
   kept_at: Schema.Number,
+  trace_parent: Schema.NullOr(Schema.String),
+  baggage: Schema.NullOr(Schema.String),
 });
 
 const refusedRowSchema = Schema.Struct({ entry: Schema.fromJsonString(Schema.Unknown) });
 
-const refusedTextSchema = Schema.Struct({ entry: Schema.String });
+const refusedTextSchema = Schema.Struct({ seq: Schema.Number, entry: Schema.String });
 
 const draftRowSchema = Schema.Struct({ draft: Schema.fromJsonString(Schema.Unknown) });
 
@@ -90,12 +94,48 @@ const decodeRefusedRows = Schema.decodeUnknownSync(Schema.Array(refusedRowSchema
 const decodeRefusedTexts = Schema.decodeUnknownSync(Schema.Array(refusedTextSchema));
 
 function queuedEntries(rows: readonly unknown[]): readonly QueuedEntry[] {
-  return decodeOutboxRows(rows).map(({ name, idempotency_key, input, kept_at }) => ({
+  return decodeOutboxRows(rows).map(
+    ({ name, idempotency_key, input, kept_at, trace_parent, baggage }) => ({
+      name,
+      key: idempotency_key,
+      input,
+      laidAt: kept_at,
+      ...(trace_parent === null
+        ? undefined
+        : {
+            trace: { sentryTrace: trace_parent, ...(baggage === null ? undefined : { baggage }) },
+          }),
+    }),
+  );
+}
+
+const KEPT_BAGGAGE: ReadonlySet<string> = new Set([
+  "sentry-trace_id",
+  "sentry-sample_rate",
+  "sentry-release",
+]);
+
+function keptBaggage(baggage: string | undefined): string | null {
+  const kept = (baggage ?? "")
+    .split(",")
+    .map((member) => member.trim())
+    .filter((member) => KEPT_BAGGAGE.has(member.slice(0, member.indexOf("="))));
+
+  return kept.length === 0 ? null : kept.join(",");
+}
+
+function addedParams(
+  { name, key, input, laidAt }: QueuedEntry,
+  trace: SendTrace | undefined,
+): readonly SqliteValue[] {
+  return [
     name,
-    key: idempotency_key,
-    input,
-    laidAt: kept_at,
-  }));
+    key,
+    JSON.stringify(input),
+    laidAt,
+    trace?.sentryTrace ?? null,
+    keptBaggage(trace?.baggage),
+  ];
 }
 
 export type LocalOutbox = ReplicaOutbox<LocalQueueReadFailed>;
@@ -120,10 +160,10 @@ export interface LocalQueues {
 export function localOutbox(connection: LocalDatabaseConnection): LocalOutbox {
   return {
     added: (entry) =>
-      committed(LOCAL_QUEUE.OUTBOX, () =>
-        connection
-          .prepare(OUTBOX_ADDED)
-          .run(entry.name, entry.key, JSON.stringify(entry.input), entry.laidAt),
+      Effect.flatMap(SentSendTrace, (trace) =>
+        committed(LOCAL_QUEUE.OUTBOX, () =>
+          connection.prepare(OUTBOX_ADDED).run(...addedParams(entry, trace)),
+        ),
       ),
     removed: (entry) =>
       committed(LOCAL_QUEUE.OUTBOX, () => connection.prepare(OUTBOX_REMOVED).run(entry.key)),
@@ -152,9 +192,7 @@ export function localRefused(connection: LocalDatabaseConnection): LocalRefused 
           const now = new Set(entries.map((entry) => JSON.stringify(entry)));
 
           const stored = new Set(
-            decodeRefusedTexts(connection.prepare("SELECT entry FROM refused").all()).map(
-              (row) => row.entry,
-            ),
+            decodeRefusedTexts(connection.prepare(REFUSED_ROWS).all()).map((row) => row.entry),
           );
 
           const deleted = connection.prepare("DELETE FROM refused WHERE entry = ?");
@@ -183,10 +221,9 @@ export function localDrafts(connection: LocalDatabaseConnection): LocalDrafts {
   };
 }
 
-const REFUSED_LET_GO = "DELETE FROM refused WHERE entry NOT IN (SELECT value FROM json_each(?))";
+const REFUSED_LET_GO = "DELETE FROM refused WHERE seq = ?";
 
-const REFUSED_KEPT = `INSERT INTO refused (entry) SELECT value FROM json_each(?)
-WHERE value NOT IN (SELECT entry FROM refused) ORDER BY key`;
+const REFUSED_KEPT = "INSERT INTO refused (entry) VALUES (?)";
 
 const readFrom =
   (sql: AccountSql, queue: LocalQueue) =>
@@ -203,8 +240,8 @@ function accountOutbox(sql: AccountSql): LocalOutbox {
     Effect.asVoid(write([{ sql: text, params }]));
 
   return {
-    added: ({ name, key, input, laidAt }) =>
-      written(OUTBOX_ADDED, [name, key, JSON.stringify(input), laidAt]),
+    added: (entry) =>
+      Effect.flatMap(SentSendTrace, (trace) => written(OUTBOX_ADDED, addedParams(entry, trace))),
     removed: ({ key }) => written(OUTBOX_REMOVED, [key]),
     replaced: ({ key, input }) => written(OUTBOX_REPLACED, [JSON.stringify(input), key]),
     restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -220,16 +257,26 @@ function accountRefused(sql: AccountSql): LocalRefused {
   const write = writeTo(sql, LOCAL_QUEUE.REFUSED);
 
   return {
-    keep: (entries) => {
-      const now = JSON.stringify([...new Set(entries.map((entry) => JSON.stringify(entry)))]);
+    keep: (entries) =>
+      readFrom(sql, LOCAL_QUEUE.REFUSED)(REFUSED_ROWS, decodeRefusedTexts).pipe(
+        Effect.flatMap((stored) => {
+          const now = new Set(entries.map((entry) => JSON.stringify(entry)));
+          const there = new Set(stored.map(({ entry }) => entry));
 
-      return Effect.asVoid(
-        write([
-          { sql: REFUSED_LET_GO, params: [now] },
-          { sql: REFUSED_KEPT, params: [now] },
-        ]),
-      );
-    },
+          return write([
+            ...stored.flatMap(({ seq, entry }) =>
+              now.has(entry) ? [] : [{ sql: REFUSED_LET_GO, params: [seq] }],
+            ),
+            ...[...now].flatMap((entry) =>
+              there.has(entry) ? [] : [{ sql: REFUSED_KEPT, params: [entry] }],
+            ),
+          ]);
+        }),
+        Effect.catch((failure) =>
+          Effect.logWarning(`the local ${LOCAL_QUEUE.REFUSED} was not written: ${failure._tag}`),
+        ),
+        Effect.asVoid,
+      ),
     kept: readFrom(sql, LOCAL_QUEUE.REFUSED)(REFUSED_ROWS, (rows) =>
       decodeRefusedRows(rows).map(({ entry }) => entry),
     ),

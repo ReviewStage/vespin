@@ -165,6 +165,8 @@ import {
 } from "@repo/features/voice-call-lines";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { replyFromWords } from "@repo/features/words";
+import { heldValue } from "@repo/host/held-read";
+import { agentOriginQuery, useRead } from "@repo/host/react";
 import {
   ANNOUNCE,
   CodeBlock,
@@ -219,7 +221,6 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { type AgentMovedMark, TOOL_PART_STATE } from "@repo/wire/ui-messages";
-import { useQuery } from "@tanstack/react-query";
 import { WebhookIcon, ZapIcon } from "lucide-react";
 import {
   createContext,
@@ -259,10 +260,10 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { TaskStatusMark } from "../entities/task-marks.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
-import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
@@ -2847,7 +2848,7 @@ function AgentTranscriptView({
               {olderFailed && onOlder !== undefined ? (
                 <OlderReadFailed failedWith={olderFailedWith} agentId={agentId} onRetry={onOlder} />
               ) : null}
-              <ConversationContent streams>
+              <ConversationContent streams scrollSurface={SCROLL_SURFACE.TRANSCRIPT}>
                 <ConversationRows
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
@@ -3659,9 +3660,9 @@ function AgentTabBody({
   const drawsShown = useShownWhileKept(shown);
   const { messages } = transcript;
 
-  const run = useQuery(
-    agentOriginQuery(agent.automationName === undefined ? undefined : agent.id),
-  ).data;
+  const run = heldValue(
+    useRead(agentOriginQuery(agent.automationName === undefined ? undefined : agent.id)),
+  );
 
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });

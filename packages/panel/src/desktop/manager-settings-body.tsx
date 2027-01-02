@@ -70,6 +70,7 @@ import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-pl
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
+import { ManagerBackgroundRow } from "./manager-background-row.js";
 import { ManagerConnectionsSection } from "./manager-connections-section.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import type {
@@ -80,6 +81,7 @@ import type {
 } from "./manager-settings-dialog.js";
 import { MANAGER_SETTINGS, MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { ManagerSharingSection } from "./manager-sharing-section.js";
+import { ManagerUsageSection } from "./manager-usage-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
@@ -580,12 +582,14 @@ function GeneralSection({
   const box = useAgentBox({ agentId: agent.id, agent, agents });
   const { archive, deletion } = acts;
   const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
+  const backgrounds = useFeatureFlag(FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS) === true;
 
   return (
     <>
       <ManagerProfile agent={agent} agents={agents} personalNames={personalNames} />
       <SettingsSection>
         {personalNames ? <TitleRow agent={agent} agents={agents} /> : null}
+        {backgrounds ? <ManagerBackgroundRow agent={agent} /> : null}
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />
@@ -724,6 +728,21 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
   );
 }
 
+function UsageOfManager({
+  agent,
+  onClose,
+}: {
+  agent: SettingsManager;
+  onClose: () => void;
+}): React.JSX.Element {
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
+
+  if (workspace === undefined) return <Spinner delay label={loadingWords("usage")} />;
+
+  return <ManagerUsageSection workspace={workspace} manager={agent} onClose={onClose} />;
+}
+
 export function ManagerSettingsBody({
   agent,
   agents,
@@ -790,6 +809,9 @@ export function ManagerSettingsBody({
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT && !unread ? (
         <ManagerVariablesSection agentId={agent.id} workspaceId={workspaceId} />
+      ) : null}
+      {section === MANAGER_SETTINGS_SECTION.USAGE && !unread ? (
+        <UsageOfManager agent={manager} onClose={onClose} />
       ) : null}
     </>
   );

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { REDIS_ENVIRONMENT } from "@repo/database/core/redis";
 import { ADMIN_ERROR } from "@repo/features/admin-wire";
 import type { hostedContract } from "@repo/features/contract";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "@repo/service/http/http";
@@ -14,6 +15,8 @@ const PLACEHOLDER_DATABASE_URL = "postgresql://orpc:route@127.0.0.1:5432/app";
 
 beforeEach(() => {
   vi.stubEnv("DATABASE_URL", PLACEHOLDER_DATABASE_URL);
+  vi.stubEnv(REDIS_ENVIRONMENT.URL, "http://127.0.0.1:6379");
+  vi.stubEnv(REDIS_ENVIRONMENT.TOKEN, "redis-placeholder");
   vi.stubEnv(POSTHOG_ENVIRONMENT.PROJECT_API_KEY, "posthog-placeholder");
 });
 

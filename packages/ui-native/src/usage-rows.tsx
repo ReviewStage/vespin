@@ -8,7 +8,6 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
-  listRowBackground,
   monospacedDigit,
   onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
@@ -101,7 +100,6 @@ function PartRow({ row }: { readonly row: ContextRow }) {
     <HStack
       spacing={SPACE.S2}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(row.label),
         accessibilityValue(value),
@@ -227,7 +225,6 @@ export function ModelCostRow({
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(model),
         accessibilityValue(heard),

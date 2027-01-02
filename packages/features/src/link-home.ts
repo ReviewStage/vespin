@@ -17,6 +17,8 @@ export const LINK_PAGE = {
   PRIVACY: `${LINK_ORIGIN}/privacy`,
 } as const;
 
+export const REPOSITORY_PAGE = "https://github.com/stageinc/vespin";
+
 const APP_LINK_PROTOCOL = `${LINK_HOME.APP_SCHEME}:`;
 
 export const APP_HOME_LINK = `${APP_LINK_PROTOCOL}//${LINK_HOME.HOST}/`;

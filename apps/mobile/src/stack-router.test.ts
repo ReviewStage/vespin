@@ -4,7 +4,10 @@ import type {
   Router,
   RouterConfigOptions,
 } from "expo-router";
-import { describe, expect, it } from "vitest";
+import { StackRouter } from "expo-router/build/react-navigation/routers/StackRouter";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { countDroppedPushesWith } from "./dropped-pushes.js";
+import { keepPick } from "./split-picks.js";
 import { deduplicatePushRouter, isDuplicatePush } from "./stack-router.js";
 
 type StackRouterOverride = NonNullable<NativeStackNavigatorProps["UNSTABLE_router"]>;
@@ -328,6 +331,68 @@ describe("deduplicatePushRouter", () => {
     ).toMatchObject({ state: { index: 2 } });
   });
 
+  it("takes an open agent page to each message pushed on it, the same one again included, and pushes any other", () => {
+    const router = deduplicatePushRouter(baseRouter());
+    const name = "agents/[id]/index";
+
+    const state = stackState([
+      { key: "agents-0", name: "agents/index" },
+      { key: "agent-1", name, params: { id: "manager", brief: "blank" } },
+    ]);
+
+    const landed = (message: string, landing: string) =>
+      stackState([
+        { key: "agents-0", name: "agents/index" },
+        { key: "agent-1", name, params: { id: "manager", brief: "blank", message, landing } },
+      ]);
+
+    const pushed = (from: StackState, params: Record<string, string>) =>
+      router.getStateForAction?.(from, pushAction(name, params), configOptions);
+
+    expect(pushed(state, { id: "manager", message: "one" })).toEqual({
+      state: landed("one", "1"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(landed("one", "1"), { id: "manager", message: "one" })).toEqual({
+      state: landed("one", "2"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(landed("one", "2"), { id: "manager", message: "two" })).toEqual({
+      state: landed("two", "3"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(state, { id: "other", message: "one" })).toMatchObject({ state: { index: 2 } });
+  });
+
+  it("takes the agent picked beside the sidebar to a message pushed on it, and pushes another agent's or one with none picked", () => {
+    const router = deduplicatePushRouter(baseRouter());
+    const root = stackState([{ key: "agents-0", name: "agents/index", params: { selected: "a" } }]);
+
+    const pushed = (id: string) =>
+      router.getStateForAction?.(
+        root,
+        pushAction("agents/[id]/index", { id, message: "one" }),
+        configOptions,
+      );
+
+    keepPick("/agents", "a");
+
+    expect(pushed("a")).toEqual({
+      state: stackState([
+        {
+          key: "agents-0",
+          name: "agents/index",
+          params: { selected: "a", id: "a", message: "one", landing: "1" },
+        },
+      ]),
+      affectedRouteKey: "agents-0",
+    });
+    expect(pushed("b")).toMatchObject({ state: { index: 1 } });
+
+    keepPick("/agents", undefined);
+    expect(pushed("a")).toMatchObject({ state: { index: 1 } });
+  });
+
   it("lets a push into a route that holds a navigator through before its nested state is resolved", () => {
     const tabs = stackState([{ key: "agents-index-0", name: "agents/index" }], {
       key: "tabs-stack-1",
@@ -340,6 +405,36 @@ describe("deduplicatePushRouter", () => {
 
     expect(isDuplicatePush(state, pushAction("(tabs)", {}))).toBe(false);
   });
+
+  it.each(["PUSH", "NAVIGATE", "REPLACE"])(
+    "returns to the tabs under open sheets when %s names them or the index",
+    (type) => {
+      const routeNames = ["index", "(tabs)", "settings", "invite-people"];
+      const options = { routeNames, routeGetIdList: {} };
+      // SAFETY: the test sends the stack only the navigation actions it types.
+      const stack = StackRouter({}) as Router<StackState, NavigationAction>;
+      const router = deduplicatePushRouter(stack);
+
+      const home = { key: "tabs-0", name: "(tabs)", params: { screen: "home" } };
+
+      const state = stackState(
+        [home, { key: "settings-1", name: "settings" }, { key: "invite-2", name: "invite-people" }],
+        { routeNames },
+      );
+
+      const opened = (name: string, params?: Record<string, string>) =>
+        router.getStateForAction?.(state, { type, payload: { name, params } }, options);
+
+      const returned = (params: Record<string, string>) =>
+        expect.objectContaining({
+          state: { ...state, index: 0, routes: [{ ...home, params }] },
+          affectedRouteKey: "tabs-0",
+        });
+
+      expect(opened("(tabs)", { screen: "chat" })).toEqual(returned({ screen: "chat" }));
+      expect(opened("index")).toEqual(returned(home.params));
+    },
+  );
 
   it("ignores non-PUSH actions, preloaded routes past index, and actions for other stacks", () => {
     const state = stackState(
@@ -365,5 +460,109 @@ describe("deduplicatePushRouter", () => {
     expect(
       isDuplicatePush(state, pushAction("tasks/index", undefined, { target: "other-stack" })),
     ).toBe(false);
+  });
+});
+
+describe("a dropped push", () => {
+  const ID = "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d";
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function telling() {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    vi.advanceTimersByTime(60_000);
+    const count = vi.fn();
+    const keepCrumb = vi.fn();
+    const stop = countDroppedPushesWith({ count, keepCrumb, build: { app_build: "80" } });
+    const router = deduplicatePushRouter(baseRouter());
+
+    const push = async (state: StackState, action: NavigationAction) => {
+      const before = count.mock.calls.length;
+      router.getStateForAction?.(state, action, configOptions);
+      expect(count).toHaveBeenCalledTimes(before);
+      await Promise.resolve();
+    };
+
+    return { count, keepCrumb, stop, push };
+  }
+
+  it("is counted and left as a breadcrumb by its surface alone, after the router returns", async () => {
+    const { count, keepCrumb, stop, push } = telling();
+    const params = { id: ID, title: "Secret plan", url: `https://vespin.dev/stage/task/${ID}` };
+    const state = stackState([{ key: `task-${ID}`, name: "tasks/[id]", params }]);
+
+    await push(state, pushAction("tasks/[id]", params));
+    stop();
+
+    expect(count.mock.calls).toEqual([
+      ["navigation:push_dropped", { surface: "task", app_build: "80" }],
+    ]);
+    expect(keepCrumb.mock.calls).toEqual([
+      [
+        {
+          category: "navigation",
+          level: "info",
+          message: "Dropped a duplicate push",
+          data: { surface: "task" },
+        },
+      ],
+    ]);
+  });
+
+  it.each([
+    { name: "tasks/index", surface: "tasks" },
+    { name: "agents/[id]/index", surface: "agent" },
+    { name: "tasks/pull/[workspace]/[owner]/[name]/[number]/index", surface: "pull_request" },
+    { name: "tasks/pull/[workspace]/[owner]/[name]/[number]/files", surface: "files" },
+    { name: "task-comment", surface: "comments" },
+  ])("on $name is counted as $surface", async ({ name, surface }) => {
+    const { count, stop, push } = telling();
+
+    await push(stackState([{ key: name, name }]), pushAction(name));
+    stop();
+
+    expect(count.mock.calls).toEqual([["navigation:push_dropped", { surface, app_build: "80" }]]);
+  });
+
+  it("names no surface for a route it does not know", async () => {
+    const { count, stop, push } = telling();
+    const state = stackState([{ key: "share-1", name: "share", params: { id: ID } }]);
+
+    await push(state, pushAction("share", { id: ID }));
+    stop();
+
+    expect(count.mock.calls).toEqual([["navigation:push_dropped", { app_build: "80" }]]);
+  });
+
+  it("is told once however often React reduces it, and again for a later press", async () => {
+    const { count, stop, push } = telling();
+    const state = stackState([{ key: "task-1", name: "tasks/[id]", params: { id: ID } }]);
+
+    await push(state, pushAction("tasks/[id]", { id: ID }));
+    await push(state, pushAction("tasks/[id]", { id: ID }));
+    expect(count).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1000);
+    await push(state, pushAction("tasks/[id]", { id: ID }));
+    stop();
+    expect(count).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not told for a push that lands", async () => {
+    const { count, keepCrumb, stop, push } = telling();
+    const name = "agents/[id]/thread/[root]";
+    const thread = { id: ID, root: "root-a" };
+
+    await push(
+      stackState([{ key: "task-1", name: "tasks/[id]", params: { id: ID } }]),
+      pushAction("tasks/[id]", { id: "task-b" }),
+    );
+    await push(stackState([{ key: "thread-1", name, params: thread }]), pushAction(name, thread));
+    stop();
+
+    expect(count).not.toHaveBeenCalled();
+    expect(keepCrumb).not.toHaveBeenCalled();
   });
 });

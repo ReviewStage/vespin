@@ -4,6 +4,7 @@ import { emojiPresentation } from "@repo/features/emoji-wire";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { FACE_KIND_LOST, pictureFailureOf } from "@repo/features/picture-failure";
 import type { WriteVia } from "@repo/features/write-via";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
@@ -19,6 +20,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
+import { useFaceLost } from "./face-lost.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
 import { MessageWashProvider } from "./held-menu.js";
@@ -32,7 +34,7 @@ import {
 import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE, TILE_ROUNDING } from "./mark-look.js";
 import { FACE_KIND, type FaceKind } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press, RowPress } from "./press.js";
+import { Press } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
@@ -105,6 +107,7 @@ export function NativeAvatar({
   readonly size: number;
 }) {
   const dark = useColorScheme() === "dark";
+  const lost = useFaceLost();
   const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
 
@@ -121,7 +124,10 @@ export function NativeAvatar({
         cachePolicy="memory-disk"
         recyclingKey={address}
         contentFit="cover"
-        onError={() => setFailed(address)}
+        onError={({ error }) => {
+          lost(address, pictureFailureOf(error), FACE_KIND_LOST.AVATAR);
+          setFailed(address);
+        }}
         style={round}
         accessible={false}
       />
@@ -356,6 +362,10 @@ function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   );
 }
 
+export function messageGap(opens: boolean): number {
+  return opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP;
+}
+
 export function MessageRow({
   name,
   heard,
@@ -373,21 +383,19 @@ export function MessageRow({
   reminded,
   settled,
   waiting,
-  onOpen,
   children,
 }: {
   readonly name: string;
   readonly heard?: string | undefined;
   readonly face: ReactNode;
   readonly opens: boolean;
-  readonly onOpen?: (() => void) | undefined;
   readonly settled?: SettledSaid | undefined;
   readonly waiting?: boolean | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly onOpenSender?: (() => void) | undefined;
   readonly senderTestId?: string | undefined;
-  readonly gap?: number | undefined;
+  readonly gap: number;
   readonly stamp?: string | undefined;
   readonly mark?: ReactNode | undefined;
   readonly via?: WriteVia | undefined;
@@ -398,7 +406,7 @@ export function MessageRow({
   const colors = useColors();
   const stacked = useAccessibilitySize();
 
-  const seated = (
+  const said = (
     <View style={styles.seated}>
       <View style={styles.seat}>
         {opens ? (
@@ -470,10 +478,8 @@ export function MessageRow({
   const due = reminded !== undefined && messageMarkDue(reminded);
 
   const above = {
-    paddingTop: gap ?? (opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP),
+    paddingTop: gap,
   } as const;
-
-  const said = onOpen === undefined ? seated : <RowPress onPress={onOpen}>{seated}</RowPress>;
 
   return (
     <View style={above}>

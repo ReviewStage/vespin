@@ -1,5 +1,6 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
-import { LINK_PAGE } from "@repo/features/link-home";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { LINK_PAGE, REPOSITORY_PAGE } from "@repo/features/link-home";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { SETTING_SECTION, SETTINGS_PAGE } from "@repo/settings";
 import { TOUCH_ABOUT_FIELDS } from "@repo/settings/settings-views";
@@ -22,6 +23,7 @@ const ABOUT_WORDS = {
   WHATS_NEW: "What's new",
   HELP: "Help",
   EMAIL: "Email us",
+  STAR: "Star on GitHub",
 } as const;
 
 const ABOUT_SECTIONS: readonly SchemaScreenSection[] = [
@@ -77,6 +79,12 @@ export default function AboutScreen() {
               label={ABOUT_WORDS.EMAIL}
               goes={PUSH_ROW_GOES.OUT}
               onPress={() => openInSafari(CONTACT_MAILTO)}
+            />
+            <PushRow
+              provider={INTEGRATION_PROVIDER.GITHUB}
+              label={ABOUT_WORDS.STAR}
+              goes={PUSH_ROW_GOES.STAR}
+              onPress={() => openInSafari(REPOSITORY_PAGE)}
             />
           </ListSection>
         </>

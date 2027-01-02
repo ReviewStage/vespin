@@ -1,14 +1,14 @@
 import { Database, queryBuilder } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { InstantColumnSchema } from "@repo/database/models/columns";
-import { markThreadRead } from "@repo/database/models/thread-reads";
+import { markTargetRead } from "@repo/database/models/read-state";
+import { threadMark, threadMarkIs } from "@repo/database/models/thread-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
-import { threadRead } from "@repo/database/schemas/thread-read";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
@@ -16,6 +16,7 @@ import {
   and,
   eq,
   exists,
+  getTableName,
   isNotNull,
   isNull,
   or,
@@ -79,7 +80,7 @@ const PINNED_MESSAGE_TABLE = alias(inboxMessage, "pinned_message");
 
 const PINNED_MESSAGE = chatColumnsOf(PINNED_MESSAGE_TABLE);
 
-export const THREAD_READ_THROUGH = outerJoined(threadRead.readThrough);
+export const THREAD_READ_THROUGH = outerJoined(threadMark.readThrough);
 
 function askKeyedBy(messageId: SQLWrapper, also?: SQL): SQL {
   return exists(
@@ -108,6 +109,10 @@ const CLOSED_BY_AGENT = and(
 
 const IS_THREAD = sql`(coalesce(${repliesField(REPLIES_FIELD.COUNT)}, 0) > 0 or ${askKeyedBy(THREAD_ROOT.id)})`;
 
+function replyAskIs(where: SQL | undefined): SQL {
+  return sql`coalesce(${inboxItem.id} is not null and (${where}), false)`;
+}
+
 function mentionOf(userId: string): string {
   return `/person/${userId})`;
 }
@@ -115,11 +120,18 @@ function mentionOf(userId: string): string {
 function repliesOf(userId: string) {
   const mention = mentionOf(userId);
   const past = sql`coalesce(${THREAD_READ_THROUGH}, '-infinity'::timestamptz)`;
-  const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${askKeyedBy(THREAD_REPLY.id, CLOSED_BY_AGENT)}`;
+  const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${replyAskIs(CLOSED_BY_AGENT)}`;
   const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
   const speaksUp = sql`(${THREAD_REPLY.intent} is distinct from ${MANAGER_CHAT_INTENT.QUIET} or ${mentioned})`;
   const lastMention = sql`max(${THREAD_REPLY.createdAt}) filter (where ${fromOthers} and ${mentioned})`;
   const lastReplied = sql`max(${THREAD_REPLY.createdAt}) filter (where ${THREAD_REPLY.authorUserId} = ${userId})`;
+
+  const replyItem = queryBuilder
+    .select()
+    .from(inboxItem)
+    .where(and(eq(inboxItem.agentId, THREAD_REPLY.agentId), eq(inboxItem.key, THREAD_REPLY.id)))
+    .limit(1)
+    .as(getTableName(inboxItem));
 
   return queryBuilder
     .select({
@@ -129,18 +141,19 @@ function repliesOf(userId: string) {
       memberIn: sql<boolean>`bool_or(
         ${THREAD_REPLY.authorUserId} = ${userId}
         or ${mentioned}
-        or ${askOf(userId, THREAD_REPLY.id)}
+        or ${replyAskIs(askedOrAnsweredBy(userId))}
       )`.as(REPLIES_FIELD.MEMBER_IN),
       unread: sql<boolean>`bool_or(${fromOthers} and ${speaksUp})`.as(REPLIES_FIELD.UNREAD),
       mentionedAt:
         sql<Date | null>`case when ${lastMention} > coalesce(${lastReplied}, '-infinity'::timestamptz) then ${lastMention} end`.as(
           REPLIES_FIELD.MENTIONED_AT,
         ),
-      asksReader: sql<boolean>`bool_or(${openAskOn(userId, THREAD_REPLY.id)})`.as(
+      asksReader: sql<boolean>`bool_or(${replyAskIs(waitingOnReader(userId))})`.as(
         REPLIES_FIELD.ASKS_READER,
       ),
     })
     .from(THREAD_REPLY_TABLE)
+    .leftJoinLateral(replyItem, sql`true`)
     .where(
       and(
         eq(THREAD_REPLY.agentId, THREAD_ROOT.agentId),
@@ -161,7 +174,7 @@ function memberIsIn(userId: string): SQL {
 }
 
 export const THREAD_UNREAD = sql<boolean>`(
-  coalesce(${threadRead.markedUnread}, false)
+  coalesce(${threadMark.markedUnread}, false)
   or coalesce(${repliesField(REPLIES_FIELD.UNREAD)}, false)
 )`;
 
@@ -212,13 +225,12 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
     .from(THREAD_ROOT_TABLE)
     .innerJoin(agentTable, eq(agentTable.id, THREAD_ROOT.agentId))
     .leftJoin(
-      threadRead,
-      and(
-        eq(threadRead.userId, userId),
-        eq(threadRead.agentId, THREAD_ROOT.agentId),
-        eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
-        eq(threadRead.threadId, THREAD_ROOT.id),
-      ),
+      threadMark,
+      threadMarkIs(threadMark, {
+        userId,
+        agentId: THREAD_ROOT.agentId,
+        threadId: THREAD_ROOT.id,
+      }),
     )
     .leftJoinLateral(repliesOf(userId), sql`true`)
     .where(
@@ -321,10 +333,13 @@ export function markInboxAndThreadsRead(
     });
 
     const txids = yield* Effect.forEach(threads, ({ agentId, threadId, lastActiveAt }) =>
-      markThreadRead(
-        db.userId,
-        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId },
-        lastActiveAt,
+      Effect.map(
+        markTargetRead(
+          db,
+          { kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, agentId, threadId },
+          lastActiveAt,
+        ),
+        ({ txid }) => txid,
       ),
     );
 

@@ -20,7 +20,9 @@ import { Press } from "./press.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { THREAD_ITEM, THREAD_NEW_KEY, threadItems } from "./thread-items-model.js";
 import { THREAD_OPENS, ThreadList, type ThreadOpens, type ThreadRow } from "./thread-list.js";
+import type { RowMedia } from "./thread-media-model.js";
 import {
+  messageMedia,
   type ThreadDrawing,
   type ThreadEvent,
   ThreadEventRow,
@@ -78,6 +80,7 @@ export interface ThreadAsking {
   readonly messageId: string;
   readonly head: { readonly glyph: Glyph; readonly words: string };
   readonly card: ReactNode;
+  readonly media?: readonly RowMedia[] | undefined;
 }
 
 interface ThreadHeadLook {
@@ -224,6 +227,18 @@ function ThreadRowView({
   }
 }
 
+const NO_MEDIA: readonly RowMedia[] = [];
+
+function threadRowMedia(
+  row: ThreadRow,
+  drawing: ThreadDrawing,
+  asking: ThreadAsking | undefined,
+): readonly RowMedia[] {
+  if (row.kind === THREAD_ITEM.MESSAGE) return messageMedia(row.message, drawing);
+
+  return row.kind === THREAD_ITEM.ASK ? (asking?.media ?? NO_MEDIA) : NO_MEDIA;
+}
+
 function useThreadDrawing({
   repository,
   githubWords,
@@ -319,10 +334,16 @@ export function ThreadPage(props: ThreadPageProps) {
     [drawing, asking, replies, older],
   );
 
+  const mediaOf = useCallback(
+    (row: ThreadRow) => threadRowMedia(row, drawing, asking),
+    [drawing, asking],
+  );
+
   return (
     <ThreadList
       rows={rows}
       draw={draw}
+      mediaOf={mediaOf}
       head={
         <>
           <ThreadHead title={title} quoted={quoted} standing={standing} gone={gone} />
@@ -417,11 +438,17 @@ export function CatchUpCard(props: CatchUpCardProps) {
     [drawing, asking, older],
   );
 
+  const mediaOf = useCallback(
+    (row: ThreadRow) => threadRowMedia(row, drawing, asking),
+    [drawing, asking],
+  );
+
   return (
     <View style={styles.fill}>
       <ThreadList
         rows={rows}
         draw={draw}
+        mediaOf={mediaOf}
         head={
           <View style={{ paddingTop: SPACE.S2, gap: PAGE_GAP }}>
             {title === undefined ? null : <ThreadHead title={title} />}

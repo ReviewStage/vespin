@@ -1,9 +1,12 @@
 import { LOOP_TICK_MS, LoopStalls } from "@repo/host";
 import type { LoopStallsSeam } from "@repo/host/effect";
+import { MainSleeps } from "@repo/host/main-stall";
 
 let heard: LoopStalls | undefined;
 
 export const mainTicks = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+
+export const mainSleeps = new MainSleeps();
 
 export function mainLoopTick(): void {
   heard?.heard(Date.now());

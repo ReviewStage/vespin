@@ -29,9 +29,9 @@ import {
   toldWord,
 } from "./caret-at-word.js";
 import type { TakenWords } from "./composer-press.js";
-import { FieldRowContext } from "./field-row.js";
 import type { DroppedPictures } from "./interactions.js";
-import { type KeyField, KeyHeardContext } from "./key-heard.js";
+import { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
+import { lentFocus } from "./lent-focus.js";
 import {
   type BareMentionOffer,
   type FieldOffer,
@@ -109,6 +109,7 @@ export interface PillFieldHandle {
   readonly rewrite: (words: string) => void;
   readonly place: (pills: readonly Pill[]) => void;
   readonly take: () => Promise<TakenWords>;
+  readonly lendFocus: () => () => void;
   readonly focus: () => void;
   readonly blur: () => void;
 }
@@ -167,6 +168,7 @@ export function PillField({
   const colors = useColors();
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
+  const [focus] = useState(lentFocus);
   const laidOut = useRef(false);
   const newest = useRef(0);
   const told = useRef<{ markdown: string | undefined }>({ markdown: value });
@@ -182,20 +184,9 @@ export function PillField({
   const drawnPill = useDrawnPill(pills, repository);
   const keyHeard = useContext(KeyHeardContext);
   const keyField = useMemo((): KeyField => ({ surface: keySurface }), [keySurface]);
-  const fieldRow = useContext(FieldRowContext);
-  const heldRow = useRef(fieldRow);
+  const focusHeard = useContext(FocusHeardContext);
 
-  useLayoutEffect(() => {
-    heldRow.current = fieldRow;
-  });
-
-  useEffect(() => () => heldRow.current?.heard(false), []);
-
-  const letGo = fieldRow?.letGo === true;
-
-  useEffect(() => {
-    if (letGo) void native.current?.blur();
-  }, [letGo]);
+  useEffect(() => () => focusHeard?.(false, performance.now(), keyField), [focusHeard, keyField]);
 
   const focusFirst = useCallback(() => {
     if (autoFocus !== true || !laidOut.current || focusedFirst.current) return;
@@ -306,10 +297,15 @@ export function PillField({
           },
         };
       },
+      lendFocus: () =>
+        focus.lend({
+          blur: () => void native.current?.blur(),
+          focus: () => void native.current?.focus(),
+        }),
       focus: () => void native.current?.focus(),
       blur: () => void native.current?.blur(),
     }),
-    [thumbnails, videos, drawnPill, runsOf, heard],
+    [thumbnails, videos, drawnPill, runsOf, heard, focus],
   );
 
   const onPillPress = ({ nativeEvent }: NativeSyntheticEvent<{ readonly markdown: string }>) => {
@@ -349,8 +345,10 @@ export function PillField({
         laidOut.current = true;
         focusFirst();
       }}
-      onFocusChange={({ nativeEvent }) => {
-        fieldRow?.heard(nativeEvent.focused);
+      onFocusChange={({ nativeEvent, timeStamp }) => {
+        focusHeard?.(nativeEvent.focused, timeStamp, keyField);
+
+        if (!focus.tells(nativeEvent.focused)) return;
         onFocusChange?.(nativeEvent.focused);
       }}
       onPillPress={onPillPress}

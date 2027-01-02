@@ -1,8 +1,6 @@
 import type { HostCapability } from "@repo/settings";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
-  CHAPTERS_KEYS,
-  CHAPTERS_SHORTCUTS,
   commandKeys,
   FILES_CHANGED_KEYS_LISTED,
   FILES_CHANGED_SHORTCUTS,
@@ -83,15 +81,6 @@ export function WindowShortcutSections({
               {() => (
                 <Shortcut value keys={shortcutKeys(FILES_CHANGED_SHORTCUTS[key].chord)} spoken />
               )}
-            </SettingsRow>
-          </div>
-        ))}
-      </SettingsSection>
-      <SettingsSection {...settingsSectionHead(SECTION.SHORTCUTS_CHAPTERS)}>
-        {CHAPTERS_KEYS.map((key) => (
-          <div key={key} {...searchAnchorProps(key)}>
-            <SettingsRow density={SETTINGS_ROW_DENSITY.LIST} label={CHAPTERS_SHORTCUTS[key].label}>
-              {() => <Shortcut value keys={shortcutKeys(CHAPTERS_SHORTCUTS[key].chord)} spoken />}
             </SettingsRow>
           </div>
         ))}

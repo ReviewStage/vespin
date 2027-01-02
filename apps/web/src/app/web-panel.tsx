@@ -2,6 +2,12 @@ import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
+import {
+  BOOT_STAGE,
+  hiddenSinceNavigation,
+  installBootFunnel,
+  noteBootStage,
+} from "@repo/panel/boot-funnel";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import {
@@ -21,6 +27,7 @@ import {
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
+import { installSyncTelemetry } from "@repo/panel/sync-telemetry";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrameOnFirstDraw } from "@repo/ui/boot-frame";
 import type { RouterHistory } from "@tanstack/react-router";
@@ -41,13 +48,6 @@ function reportCaught(cause: unknown): void {
   leaveWindowSpans();
   console.error("The tab's panel failed to render.", cause);
   reportError(cause);
-}
-
-function hiddenSinceNavigation(): boolean {
-  return (
-    document.visibilityState !== "visible" ||
-    performance.getEntriesByType("visibility-state").some((entry) => entry.name === "hidden")
-  );
 }
 
 function timeTabFromNavigation(hiddenBeforePanel: boolean): () => void {
@@ -82,6 +82,7 @@ export function startWebPanel(
   sentry: WebSentryReports,
   hiddenBeforePanel: boolean,
 ): WebPanel {
+  const evaluatedAt = performance.now();
   const router = createPanelRouter(history, queryClient);
   let chunksIn = false;
   void loadRouteChunksAt(router, history.location.pathname).then(() => {
@@ -98,12 +99,18 @@ export function startWebPanel(
     const bridge = await web.bridge(actPort());
     installed.push(installAppBridge(withLoadLink(bridge, history)));
     installed.push(installAppPlatform(web.platform));
+    installed.push(
+      installBootFunnel({ client: queryClient, evaluatedAt, hiddenBefore: hiddenBeforePanel }),
+    );
+    noteBootStage(BOOT_STAGE.STARTED);
     installed.push(installShownFailureReporter(sentry.reportShownFailure, queryClient));
     installed.push(installSendTracer(sentry.traceSend));
+    installed.push(installSyncTelemetry(sentry.metrics));
     installed.push(installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.WEB));
     const following = followAppState(queryClient);
     installed.push(following.stop);
     await following.written;
+    noteBootStage(BOOT_STAGE.STANDING);
 
     return following.taskList;
   };
@@ -112,6 +119,7 @@ export function startWebPanel(
     liftBootFrameOnFirstDraw(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     const root = createRoot(rootElement, { onCaughtError: reportCaught });
+    installed.push(() => root.unmount());
     const landing = chunksIn ? landRoute(router) : undefined;
 
     const render = (landed: LandingRoute | undefined) => {

@@ -6,6 +6,7 @@ export const REFUSAL = {
   SNAPSHOT_GONE: "snapshot-gone",
   NAME_TAKEN: "name-taken",
   ENDING: "ending",
+  LOCKED: "locked",
   CREDENTIAL: "credential",
   PLAN_LIMIT: "plan-limit",
   UNAVAILABLE: "unavailable",
@@ -21,6 +22,7 @@ export type ProviderRefusal =
       readonly code: AnsweredCode;
       readonly retryable: boolean;
       readonly limit?: string;
+      readonly rateLimited?: true;
       readonly retryAfterSeconds?: number;
     }
   | {
@@ -37,6 +39,7 @@ const ANSWERED = {
   CONFLICT: 409,
   GONE: 410,
   UNPROCESSABLE: 422,
+  LOCKED: 423,
   TOO_MANY_REQUESTS: 429,
   SERVER_ERROR: 500,
 } as const;
@@ -57,6 +60,8 @@ const SNAPSHOT_NOT_FOUND = "snapshot_not_found";
 const GONE_SAID = /\bmachine is stopped\b|\bmachine_not_running\b/iu;
 
 const ENDING_SAID = /stopping|snapshotting|\bactive stop operation\b/iu;
+
+const LOCKED_SAID = /\bmachine is locked\b/iu;
 
 const QUOTA_SAID = /quota|credit|spend|subscription|payment|billing/iu;
 
@@ -118,6 +123,10 @@ function statusOf(cause: unknown, words: string): number | undefined {
   return written === undefined ? undefined : Number(written);
 }
 
+export function isLocked(status: number | undefined, said: string): boolean {
+  return status === ANSWERED.LOCKED || LOCKED_SAID.test(said);
+}
+
 function codesOf(cause: unknown): readonly string[] {
   const sent = Option.orElse(
     Option.map(bodyOf(cause), (each) => each.body),
@@ -149,7 +158,7 @@ function planLimitOf(
 function rateLimitRefusal(cause: unknown): ProviderRefusal {
   const told = Option.getOrUndefined(retryAfterOf(cause));
 
-  return { ...refused(REFUSAL.UNAVAILABLE, true), ...told };
+  return { code: REFUSAL.UNAVAILABLE, retryable: true, rateLimited: true, ...told };
 }
 
 function statusRefusal(status: number, said: string, retryable: boolean): ProviderRefusal {
@@ -171,6 +180,9 @@ export function sandboxRefusal(cause: unknown): ProviderRefusal {
   const words = errorWords(cause);
   const status = statusOf(cause, words);
   const retryable = Option.getOrUndefined(retryableOf(cause))?.retryable ?? false;
+
+  if (isLocked(status, words)) return refused(REFUSAL.LOCKED);
+
   const limited = planLimitOf(status, codes);
 
   if (limited !== undefined) return limited;

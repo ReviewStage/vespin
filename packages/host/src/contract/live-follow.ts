@@ -1,7 +1,7 @@
 import { type AnyContractProcedure, eventIterator, type } from "@orpc/contract";
 import type { LiveRead } from "@repo/features/live-wire";
 import { Schema as EffectSchema } from "effect";
-import type { HostReadSlice } from "../app-state.js";
+import type { AppHostRead, HostReadSlice } from "../app-state.js";
 import { actProcedure, exactInput } from "./base.js";
 import { panelOnlyMeta } from "./declared-act.js";
 import { type ACT_USE, PORT_ACT_KIND, type PORT_ACT_USE } from "./kinds.js";
@@ -17,6 +17,11 @@ type ReadActName = {
 }[keyof typeof PORT_ACT_USE];
 
 type FollowedSlice = LiveRead & HostReadSlice;
+
+export interface LiveReadEvent {
+  readonly slice: FollowedSlice;
+  readonly read: AppHostRead<unknown> | undefined;
+}
 
 interface LiveFollowSpecBase<Slice extends FollowedSlice, Also extends FollowedSlice> {
   readonly slice: Slice;
@@ -56,7 +61,9 @@ function followProcedureOf<Key, KeyEncoded>(
   panelOnly: boolean,
   key: EffectSchema.Codec<Key, KeyEncoded>,
 ) {
-  return refusing(refusal, panelOnly).input(exactInput(key)).output(eventIterator(type<never>()));
+  return refusing(refusal, panelOnly)
+    .input(exactInput(key))
+    .output(eventIterator(type<LiveReadEvent>()));
 }
 
 function retryProcedureOf<Key, KeyEncoded>(

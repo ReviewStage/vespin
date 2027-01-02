@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { task } from "@repo/database/schemas/task";
 import {
   createTask,
@@ -20,7 +21,10 @@ import { expect } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
+import { cronRunOf, sentCronRun } from "../testing/sent-cron-runs.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import {
+  CRON_JOB,
   MAINTENANCE_RED_PULL_REQUESTS_PATH,
   RED_PULL_REQUEST_SWEEP,
 } from "./maintenance-bounds.js";
@@ -38,6 +42,7 @@ const fullWarningsOfOneSweep = Effect.gen(function* () {
 
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     Layer.succeed(HostedEnvironment, ENVIRONMENT),
     NO_GITHUB,
@@ -100,7 +105,14 @@ it.layer(getTestDB())("the red pull request sweep", (it) => {
 
       yield* openRed(RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN);
 
-      expect(yield* fullWarningsOfOneSweep).toHaveLength(1);
+      const sentry = recordingSentry();
+
+      expect(
+        yield* Effect.provide(Effect.scoped(fullWarningsOfOneSweep), sentry.layer),
+      ).toHaveLength(1);
+      expect(sentCronRun(sentry)).toEqual(
+        cronRunOf(CRON_JOB.RED_PULL_REQUESTS, RED_PULL_REQUEST_SWEEP.CRONTAB, "ok"),
+      );
     }),
   );
 });

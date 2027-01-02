@@ -1,14 +1,13 @@
 # Privacy
 
-Effective date: December 28, 2026
+Effective date: January 1, 2027
 
 ## 1\. Introduction
 
 Stage Inc., a Delaware corporation ("we," "us," or "our"), operates the
 vespin.dev website, the Vespin Mac, web, and iOS apps, and the hosted service
 behind them (collectively, the "Service"). Vespin is a shared workspace for
-your team and its coding agents. This Privacy Policy explains how we collect,
-use, disclose, and safeguard your information when you use the Service.
+your team and its coding agents.
 
 By using the Service, you agree to the collection and use of information in
 accordance with this policy.
@@ -86,8 +85,9 @@ act with everything that sign-in can reach.
 
 ### Usage data and session replays
 
-The apps send counts of the features you use, under your account, never what
-you type, titles, file paths, or prompts. Session replays record app UI and
+The apps send counts of the features you use and basic device and network
+details (such as OS and connection type), under your account, never what you
+type, titles, file paths, or prompts. Session replays record app UI and
 navigation to diagnose bugs. Text you type, secrets, and your workspace content
 (tasks, messages, transcripts, code, terminal output, and connected tool data)
 are masked before a recording leaves your device. Replays go to PostHog under
@@ -103,8 +103,8 @@ device details, and your IP address, and name your account by its id only.
 
 ### Feedback and setup answers
 
-If you send feedback or answer the optional setup questions, we keep what you
-write. Setup answers are shared with our team without your name or email.
+We keep what you write in feedback and optional setup answers. Both reach our
+team through PostHog and Slack; only feedback may carry your name and email.
 
 ### Notifications
 
@@ -161,8 +161,8 @@ data with:
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
-  and Instabox (sandboxes), Neon (database), PostHog (usage data and session
-  replays), Sentry (error monitoring), Resend (email), Stripe (billing),
+  and Instabox (sandboxes), Neon and Upstash (databases), PostHog (usage data
+  and session replays), Sentry (error monitoring), Resend (email), Stripe (billing),
   and Slack.
 - **Integrations you connect:** they receive what your agents send them.
 - **Legal requirements:** where required by law, regulation, or legal process.

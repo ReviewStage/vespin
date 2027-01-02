@@ -47,6 +47,10 @@ export const managerPhotoRequestSchema = EffectSchema.Struct({
   mediaType: managerPhotoTypeSchema,
 });
 
+export type ManagerPhotoRequest = typeof managerPhotoRequestSchema.Type;
+
 export const managerPhotoAnswerSchema = EffectSchema.Struct({
   background: managerPhotoBackgroundSchema,
 });
+
+export type ManagerPhotoAnswer = typeof managerPhotoAnswerSchema.Type;

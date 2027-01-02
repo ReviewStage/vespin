@@ -6,18 +6,27 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRow, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { InstantColumnSchema } from "./columns.js";
+import { deletingCommentThreads, threadsInConversations } from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { deleteFollowers } from "./follower-rows.js";
+import { deletingInboxItems } from "./inbox-item-delete.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
+import { deleteReadStateForAgents, deleteReadStateForTargets } from "./read-state.js";
+import { deleteSectionEntries } from "./section-entry-rows.js";
+import { deletePinsOn } from "./user-pin-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -198,60 +207,64 @@ const deleteAgentById = SqlSchema.void({
     Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId))),
 });
 
-const deleteEmptyTask = SqlSchema.void({
+const deleteEmptyTask = SqlSchema.findAll({
   Request: Schema.Struct({ callerId: Schema.String, taskId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ callerId, taskId }) =>
     Database.use((db) => {
       const child = db.select({ id: task.id }).from(task).where(eq(task.parentTaskId, taskId));
 
-      return db.delete(task).where(
-        and(
-          eq(task.id, taskId),
-          eq(task.userId, callerId),
-          eq(task.name, UNTITLED_TASK_NAME),
-          eq(task.status, TASK_STATUS.TODO),
-          eq(task.priority, TASK_PRIORITY.NONE),
-          or(isNull(task.assigneeId), eq(task.assigneeId, callerId)),
-          eq(task.description, ""),
-          isNull(task.brief),
-          isNull(task.parentTaskId),
-          not(
-            exists(
-              db
-                .select({ id: agentTable.id })
-                .from(agentTable)
-                .where(eq(agentTable.taskId, taskId)),
+      return db
+        .delete(task)
+        .where(
+          and(
+            eq(task.id, taskId),
+            eq(task.userId, callerId),
+            eq(task.name, UNTITLED_TASK_NAME),
+            eq(task.status, TASK_STATUS.TODO),
+            eq(task.priority, TASK_PRIORITY.NONE),
+            or(isNull(task.assigneeId), eq(task.assigneeId, callerId)),
+            eq(task.description, ""),
+            isNull(task.brief),
+            isNull(task.parentTaskId),
+            not(
+              exists(
+                db
+                  .select({ id: agentTable.id })
+                  .from(agentTable)
+                  .where(eq(agentTable.taskId, taskId)),
+              ),
+            ),
+            not(exists(child)),
+            not(
+              exists(
+                db
+                  .select({ id: descriptionCommentThread.id })
+                  .from(descriptionCommentThread)
+                  .where(eq(descriptionCommentThread.taskId, taskId)),
+              ),
+            ),
+            not(
+              exists(
+                db
+                  .select({ id: taskPageVersion.id })
+                  .from(taskPageVersion)
+                  .where(eq(taskPageVersion.taskId, taskId)),
+              ),
+            ),
+            not(
+              exists(
+                db
+                  .select({ id: taskBlock.blockerTaskId })
+                  .from(taskBlock)
+                  .where(
+                    or(eq(taskBlock.blockerTaskId, taskId), eq(taskBlock.blockedTaskId, taskId)),
+                  ),
+              ),
             ),
           ),
-          not(exists(child)),
-          not(
-            exists(
-              db
-                .select({ id: descriptionCommentThread.id })
-                .from(descriptionCommentThread)
-                .where(eq(descriptionCommentThread.taskId, taskId)),
-            ),
-          ),
-          not(
-            exists(
-              db
-                .select({ id: taskPageVersion.id })
-                .from(taskPageVersion)
-                .where(eq(taskPageVersion.taskId, taskId)),
-            ),
-          ),
-          not(
-            exists(
-              db
-                .select({ id: taskBlock.blockerTaskId })
-                .from(taskBlock)
-                .where(
-                  or(eq(taskBlock.blockerTaskId, taskId), eq(taskBlock.blockedTaskId, taskId)),
-                ),
-            ),
-          ),
-        ),
-      );
+        )
+        .returning({ id: task.id });
     }),
 });
 
@@ -297,11 +310,30 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
       const [said] = yield* findSpokenTo({ agentId, conversationId, now });
 
       if (said?.spoken !== false) return true;
-      yield* deletingAttachments(deleteAgentById(agentId));
+      yield* deletingAttachments(
+        deletingCommentThreads(
+          threadsInConversations([conversationId]),
+          deletingInboxItems(eq(inboxItem.agentId, agentId), deleteAgentById(agentId)),
+        ),
+      );
+      yield* deleteSectionEntries({ agentIds: [agentId] });
+      yield* deleteFollowers({ agentIds: [agentId] });
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
+      yield* deleteReadStateForAgents([agentId]);
       yield* deleteConversations([conversationId]);
       const locked = yield* lockCallerTask({ callerId, taskId });
 
-      if (Option.isSome(locked)) yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
+      if (Option.isSome(locked)) {
+        const emptied = yield* deletingAttachments(
+          deletingInboxItems(eq(inboxItem.taskId, taskId), deleteEmptyTask({ callerId, taskId })),
+        );
+
+        const taskIds = emptied.map(({ id }) => id);
+        yield* deleteSectionEntries({ taskIds });
+        yield* deleteFollowers({ taskIds });
+        yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
+        yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, taskIds);
+      }
 
       return true;
     }),

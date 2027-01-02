@@ -111,7 +111,7 @@ import { messagesPool } from "./messages-pool.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
-import { AGENT as AGENT_KIND } from "./task-list-collections.js";
+import { AGENT as AGENT_KIND, PLAN } from "./task-list-collections.js";
 import {
   AGENT,
   AGENT_ID,
@@ -3892,6 +3892,28 @@ it.effect(
 );
 
 it.effect(
+  "a read mark says it waits only when the outbox keeps it, not when the service took it and wrote nothing new",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-mark-waits-");
+      const unread = { ...DEMO_ITEM, unread: true };
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      deliverItems(launch.live, [stampOf(unread, TASK_ID)], [unread]);
+      yield* launch.open;
+      yield* settled;
+
+      const read = { itemId: unread.id, unread: false };
+      const took = yield* launch.acts.AGENTS_INBOX_READ_STATE(read);
+      launch.answerMarks(false);
+      const kept = yield* launch.acts.AGENTS_INBOX_READ_STATE(read);
+
+      assert.deepEqual(took, { id: unread.id, unread: false });
+      assert.deepEqual(kept, { id: unread.id, unread: false, waiting: true });
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
   "an item of a whole answer's first page marked read while its later pages are read stays read on disk once the last lands",
   () =>
     Effect.gen(function* () {
@@ -4343,6 +4365,138 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a chat send and an Inbox reply queued before a relaunch name the workspace they were sent in, with no agent or item held after it",
+  () =>
+    Effect.gen(function* () {
+      let minted = 0;
+
+      const before = yield* entityPool({
+        mintKey: () => {
+          minted += 1;
+
+          return `workspace-write-${minted}`;
+        },
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const first = yield* subject({ pool: before });
+
+      const agents = yield* before.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* agents.answer([
+        { ...agentListRow(TASK_ID, 1_000), id: AGENT_ID, workspaceId: WORKSPACE_ID },
+      ]);
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+      deliverCatchUpItem(first.live);
+      yield* toldTimes(first.accountItems, 1);
+
+      first.leaveWritesUnanswered(true);
+      vi.spyOn(first.client, "chatSend").mockReturnValue(
+        Effect.succeed({
+          failure: AGENT_CALL_FAILURE.UNANSWERED,
+          cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+        }),
+      );
+
+      yield* Effect.forkChild(
+        first.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Status update?",
+          clientKey: DELIVERED_KEY,
+        }),
+      );
+      yield* Effect.forkChild(
+        first.acts.AGENTS_INBOX_MESSAGE({
+          itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      const kept = before.queued();
+      expect(kept).toHaveLength(2);
+
+      const after = yield* entityPool({
+        mintKey: () => "workspace-write-after",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const relaunched = yield* subject({ pool: after });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      yield* settled;
+      relaunched.leaveWritesUnanswered(true);
+      yield* after.requeue(kept, relaunched.queueable);
+      yield* settled;
+
+      expect(relaunched.messageSends().at(-1)).toMatchObject({
+        queued: [
+          { kind: "chat-send", key: DELIVERED_KEY, workspaceId: WORKSPACE_ID },
+          { kind: "inbox-message", key: SENT_KEY, workspaceId: WORKSPACE_ID },
+        ],
+        refused: [],
+      });
+    }),
+);
+
+it.effect(
+  "an Inbox reply names its task's workspace over its agent's, which lags a task's move",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool({
+        mintKey: () => "task-workspace-write",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const harness = yield* subject({ pool });
+
+      const plans = yield* pool.stand(PLAN, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      const agents = yield* pool.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* plans.answer([{ ...planListRow(TASK_ID, "Invite flow"), workspaceId: WORKSPACE_ID }]);
+      yield* agents.answer([
+        { ...agentListRow(TASK_ID, 1_000), id: AGENT_ID, workspaceId: "workspace-moved-from" },
+      ]);
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      deliverCatchUpItem(harness.live);
+      yield* toldTimes(harness.accountItems, 1);
+
+      harness.leaveWritesUnanswered(true);
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      expect(pool.queued()).toMatchObject([{ input: { workspaceId: WORKSPACE_ID } }]);
+    }),
+);
+
 const DELIVERED_KEY = "b4a2d3e5-6f70-4b8c-9d0e-1f2a3b4c5d6e";
 
 it.effect(
@@ -4482,4 +4636,74 @@ it.effect(
       yield* nextPoll;
       expect(told()).toEqual([1, 1, 2]);
     }),
+);
+
+it.effect.each([
+  { root: "in flight", unanswered: false },
+  { root: "queued after the service never answered it", unanswered: true },
+])("a reply in the thread of a send still $root reaches the service after it", ({ unanswered }) =>
+  Effect.gen(function* () {
+    let minted = 0;
+
+    const pool = yield* entityPool({
+      mintKey: () => {
+        minted += 1;
+
+        return `thread-write-${minted}`;
+      },
+      replayedForMs: Number.POSITIVE_INFINITY,
+      replayRefused: Effect.void,
+    });
+
+    const harness = yield* subject({ pool });
+    yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
+    yield* settled;
+
+    const chatSend = vi.spyOn(harness.client, "chatSend");
+    const delivered = { agent: AGENT, messageId: SENT_KEY };
+    const landing = yield* Deferred.make<typeof delivered>();
+
+    chatSend.mockReturnValueOnce(
+      unanswered
+        ? Effect.succeed({
+            failure: AGENT_CALL_FAILURE.UNANSWERED,
+            cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+          })
+        : Deferred.await(landing),
+    );
+    chatSend.mockReturnValue(Deferred.await(landing));
+
+    const root = yield* Effect.forkChild(
+      harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        text: "Status update?",
+        clientKey: SENT_KEY,
+      }),
+    );
+
+    yield* settled;
+
+    const reply = yield* Effect.forkChild(
+      harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        text: "For the release",
+        clientKey: DELIVERED_KEY,
+        threadRoot: SENT_KEY,
+      }),
+    );
+
+    yield* settled;
+
+    const asked = () => chatSend.mock.calls.map(([, { clientKey }]) => clientKey);
+    expect(new Set(asked())).toEqual(new Set([SENT_KEY]));
+
+    yield* Deferred.succeed(landing, delivered);
+    yield* pool.resend;
+    yield* Fiber.join(root);
+    yield* Fiber.join(reply);
+
+    expect(asked().at(-1)).toBe(DELIVERED_KEY);
+    expect(asked().filter((key) => key === DELIVERED_KEY)).toHaveLength(1);
+    expect(chatSend.mock.lastCall?.[1]).toMatchObject({ threadRoot: SENT_KEY });
+  }),
 );

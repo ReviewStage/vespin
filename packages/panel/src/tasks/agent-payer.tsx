@@ -12,16 +12,16 @@ import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planUsageMeters } from "@repo/features/plan-usage-model";
 import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
+import { heldValue } from "@repo/host/held-read";
+import { providerKeysQuery, useRead } from "@repo/host/react";
 import { type MenuLastLine, OutsideLink } from "@repo/ui";
 import { KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import type { Actor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { HarnessMark } from "../harness-mark.js";
-import { providerKeysQuery } from "../live-reads.js";
 import { USAGE_METERS_WIDTH, UsageMeters } from "../usage-meters.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useOpenLink } from "./use-open-link.js";
@@ -86,7 +86,7 @@ export function usePayerPlan(
   owner: Actor | undefined,
 ): PayerPlan | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace())).data;
+  const keys = heldValue(useRead(providerKeysQuery(accountId, usePreferencesWorkspace())));
 
   const subscriptions = keys?.subscriptions ?? [];
   const plan = payerPlanOf(payer, subscriptions, subscriptionId, next, owner !== undefined);

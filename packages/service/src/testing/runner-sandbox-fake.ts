@@ -143,6 +143,7 @@ export function runnerSandboxApi(
 ) {
   const hooks: Hooks = {};
   const failCreate: FailedCreates = { remaining: 0 };
+  const failResume = { remaining: 0, retryAfterSeconds: 1 };
   const failWrite = { remaining: 0, status: 409, message: "machine is stopped; start it first" };
   const unreadable = new Set<string>();
   const wedged = new Set<string>();
@@ -165,6 +166,16 @@ export function runnerSandboxApi(
         }
 
         return { status: NOT_FOUND, message: "the create was refused" };
+      }
+
+      if (call === MEMORY_CALL.RESUME && failResume.remaining > 0) {
+        failResume.remaining -= 1;
+
+        return {
+          status: TOO_MANY_REQUESTS,
+          message: "the start limit is reached",
+          retryAfterSeconds: failResume.retryAfterSeconds,
+        };
       }
 
       if (call === MEMORY_CALL.WRITE && failWrite.remaining > 0) {
@@ -271,6 +282,7 @@ export function runnerSandboxApi(
     goneSnapshots: state.goneSnapshots,
     failStart,
     failCreate,
+    failResume,
     failWrite,
     unreadable,
     wedged,

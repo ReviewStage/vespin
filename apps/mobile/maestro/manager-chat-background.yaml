@@ -1,0 +1,64 @@
+appId: dev.vespin.ios
+tags: [manager-chat]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-asked
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      flag: "manager-chat-backgrounds"
+      managerPhoto: "true"
+- extendedWaitUntil:
+    visible: "Ship without it"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 62%"
+    duration: 800
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background-scrolled
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-top
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      flag: "manager-chat-backgrounds"
+      managerPhoto: "true"
+      refuseWrites: "true"
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 30000
+- tapOn:
+    id: "composer-field"
+- inputText: "Hold the release for the audit log."
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background-not-delivered
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-asked
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      flag: "manager-chat-backgrounds"
+      managerPhotoOriginal: "true"
+- extendedWaitUntil:
+    visible: "Ship without it"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background-original
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 62%"
+    duration: 800
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background-original-scrolled

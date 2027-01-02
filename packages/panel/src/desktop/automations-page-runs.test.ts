@@ -16,6 +16,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
+import { SURFACE_KIND, SURFACE_PLATFORM, SURFACE_SOURCE } from "@repo/features/surface-open";
 import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
@@ -40,6 +41,7 @@ import {
   writePrompt,
 } from "../testing/automations-page.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { openedSpans, recordedSpans } from "../testing/recorded-spans.js";
 import { appStateIn } from "../use-app-state.js";
 
 function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefined {
@@ -171,7 +173,7 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
-test("an automation whose runs land on the Chief of Staff names it in the Manager column", async () => {
+test("an automation whose runs land on the Chief of Staff names it in the Manager column, and its next run without repeating the head", async () => {
   const chief: ListedAgent = {
     id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
     taskId: null,
@@ -187,17 +189,22 @@ test("an automation whose runs land on the Chief of Staff names it in the Manage
     managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
   };
 
+  vi.useFakeTimers({ now: new Date(2026, 10, 19, 12), toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
   world.liveAgents = [chief];
   world.standing = [
     automation(4, {
       name: "Weekday check-in",
+      nextRunAt: new Date(2026, 10, 20, 9).getTime(),
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: chief.id },
     }),
   ];
   const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
   await settle();
 
-  assert.match(rowOf(page, "Weekday check-in").textContent ?? "", /Chief of Staff/);
+  const row = rowOf(page, "Weekday check-in");
+  assert.match(row.textContent ?? "", /Chief of Staff/);
+  assert.equal(row.querySelector(".automation-row-when")?.textContent, "Tomorrow 9:00 AM");
 });
 
 test("a refused Run now says why", async () => {
@@ -785,4 +792,70 @@ test("saving in a window narrowed over its editor lands on the read-only page", 
   expect(world.windowPath()).toBe(`/${WORKSPACE.id}/automation/${SWEEP.id}`);
   expect(nameField(page)).toBeNull();
   expect(button("Edit")).toBeTruthy();
+});
+
+test("the automations list, its runs, and one automation each time their own open, with only how many rows they drew", async () => {
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+  act(() => rowOf(page, SWEEP.name).querySelector<HTMLButtonElement>("button")?.click());
+  await settle();
+  act(() => button("Automations").click());
+  await settle();
+
+  const runs = [...page.querySelectorAll<HTMLElement>('[role="radio"]')].find((each) =>
+    each.textContent?.startsWith("Runs"),
+  );
+
+  act(() => runs?.click());
+  await settle();
+
+  const open = { kind: SURFACE_KIND.AUTOMATIONS, switched: true };
+  const rows = openedSpans(recorded).map(({ source: _source, ...each }) => each);
+  assert.deepEqual(rows, [
+    { ...open, rows: world.standing.length },
+    { ...open, rows: 1 },
+    { ...open, rows: world.standing.length },
+    { ...open, rows: world.workspaceRuns.length },
+  ]);
+  expect(openedSpans(recorded)[2]?.source).toBe(SURFACE_SOURCE.LOCAL);
+  expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toContain(SWEEP.name);
+});
+
+test("runs come back to on only the failed ones count just those in their open", async () => {
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
+
+  const run = {
+    firing: { kind: AUTOMATION_FIRING.MANUAL },
+    reason: null,
+    agent: null,
+    firedAt: 1,
+    settledAt: 2,
+    automation: { id: SWEEP.id, name: SWEEP.name },
+  } as const;
+
+  world.workspaceRuns = [
+    {
+      ...run,
+      id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      status: AUTOMATION_RUN_STATUS.SKIPPED,
+    },
+    { ...run, id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a", status: AUTOMATION_RUN_STATUS.FAILED },
+  ];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.RUNS });
+  await settle();
+
+  act(() =>
+    [...page.querySelectorAll<HTMLElement>("[aria-label='Runs shown'] [role=radio]")]
+      .find((each) => each.textContent?.startsWith("Failed"))
+      ?.click(),
+  );
+  await settle();
+  act(() => page.querySelector<HTMLElement>("[aria-label='Runs'] .ui-list-row button")?.click());
+  await settle();
+  act(() => world.back());
+  await settle();
+
+  const opens = openedSpans(recorded);
+  assert.deepEqual([opens.at(0)?.rows, opens.at(-1)?.rows], [2, 1]);
 });

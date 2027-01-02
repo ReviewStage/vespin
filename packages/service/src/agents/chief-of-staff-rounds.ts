@@ -1,12 +1,13 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   advanceBookedRound,
-  memberActiveSince,
   type RoundState,
   roundChangedSince,
   roundOfAgent,
   roundsDueBy,
 } from "@repo/database/models/chief-of-staff-rounds";
+import { memberActiveSince } from "@repo/database/models/presence-store";
 import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { isMorningRoundAt, ROUNDS_MODE, roundsDayOf } from "@repo/features/chief-of-staff-rounds";
@@ -32,6 +33,7 @@ import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 
 const ROUND_LINES = [
   `It's your round. Look across the member's tasks, agents, open PRs and Inbox (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`, \`${AGENT_TOOL.LIST_OPEN_ASKS}\`), plus upcoming dates, deadlines, and replies they're waiting on, against what they've said they want.`,
+  `Groom their open asks across managers. Look for any that events have overtaken (the task or PR moved on or was resolved), that wait on information or work still in progress under another manager, or that overlap an ask from another manager. Message the owning managers (\`${AGENT_TOOL.MESSAGE_AGENT}\`) to withdraw a stale or premature ask (\`${AGENT_TOOL.WITHDRAW_ASK}\`), hold it until what it depends on is ready, and agree on one manager to send one clean ask where several overlap.`,
   "Do the next useful thing yourself (nudge a stuck agent, relay a decision, start work that's now unblocked) or offer it as one short ask.",
   "Hold back while your last proactive offer is still unanswered; don't stack proactive messages.",
   "Don't repeat what's already in their Inbox and don't send play-by-play. Message them only for a plan, finished usable work, or something that went wrong.",
@@ -91,7 +93,9 @@ const memberIdle = (round: RoundState, chief: Agent, now: number) => {
 
   return chief.createdAt > activeSince
     ? Effect.succeed(false)
-    : Effect.map(memberActiveSince(round.userId, activeSince), (active) => !active);
+    : Effect.flatMap(memberDb(round.userId), (db) =>
+        Effect.map(memberActiveSince(db, activeSince), (active) => !active),
+      );
 };
 
 const workMoved = (round: RoundState, chief: Agent) => {

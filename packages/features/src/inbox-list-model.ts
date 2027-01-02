@@ -16,6 +16,7 @@ import {
   INBOX_PICTURE_IN_WORDS,
   inboxAttachmentOf,
   inboxPictureDestination,
+  pictureCaptions,
 } from "./inbox-attachment-link.js";
 import {
   type InboxDigest,
@@ -1042,52 +1043,15 @@ export function threadsWords(count: number): string {
   return countWords(count, TERM.THREAD);
 }
 
-export const AGENT_THREADS_WAITING_WORDS = "Inbox";
-
-export interface AgentThreadsLine {
-  readonly words: string;
-  readonly waiting: number;
-}
-
-function postedBy(agentId: string): (item: Pick<InboxFields, "agentId">) => boolean {
-  return (item) => item.agentId === agentId;
-}
-
 export function agentInboxGroups<Holder extends InboxAnyHolder, Item extends InboxFields>(
   groups: readonly InboxGroup<Holder, Item>[],
   agentId: string,
 ): InboxGroup<Holder, Item>[] {
-  const posts = postedBy(agentId);
-
   return groups.flatMap((group) => {
-    const items = group.items.filter(posts);
+    const items = group.items.filter((item) => item.agentId === agentId);
 
     return items.length === 0 ? [] : [{ holder: group.holder, items }];
   });
-}
-
-export interface AgentThreadsRead {
-  readonly attending: readonly InboxRow[];
-  readonly posted: readonly InboxRow[] | undefined;
-}
-
-export function agentThreadsLine(
-  read: AgentThreadsRead,
-  agentId: string,
-  readerId: string | undefined,
-  now: number,
-): AgentThreadsLine | undefined {
-  const posts = postedBy(agentId);
-
-  const waiting = read.attending
-    .filter(posts)
-    .filter((item) => waitsOnReaderNow(item, readerId, now)).length;
-
-  if (waiting > 0) return { words: AGENT_THREADS_WAITING_WORDS, waiting };
-
-  const posted = read.posted?.filter(posts).length ?? 0;
-
-  return posted === 0 ? undefined : { words: threadsWords(posted), waiting: 0 };
 }
 
 export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined): boolean {
@@ -1319,15 +1283,33 @@ export function inboxCommentFiles(
   };
 }
 
-function picturesDrawn(
+export function picturesDrawn(
   text: string,
   itemId: string,
-): readonly { readonly at: number; readonly attachmentId: string }[] {
+): readonly {
+  readonly at: number;
+  readonly attachmentId: string;
+  readonly alt: string;
+  readonly caption: string;
+}[] {
+  const captions = pictureCaptions(text);
+
   return [...text.matchAll(INBOX_PICTURE_IN_WORDS)].flatMap((match) => {
     if (insideCode(text, match.index)) return [];
-    const named = inboxAttachmentOf(inboxPictureDestination(match[2] ?? ""));
+    const destination = inboxPictureDestination(match[2] ?? "");
+    const named = inboxAttachmentOf(destination);
 
-    return named?.itemId === itemId ? [{ at: match.index, attachmentId: named.attachmentId }] : [];
+    if (named?.itemId !== itemId) return [];
+    const alt = (match[1] ?? "").replace(/\\(.)/gu, "$1").trim();
+
+    return [
+      {
+        at: match.index,
+        attachmentId: named.attachmentId,
+        alt,
+        caption: captions.get(destination) ?? alt,
+      },
+    ];
   });
 }
 

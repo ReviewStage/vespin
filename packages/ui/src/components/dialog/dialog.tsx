@@ -138,21 +138,14 @@ export function isDialogVeil(target: EventTarget | null): boolean {
   );
 }
 
-export function DialogCard({
-  hug = false,
-  children,
-}: {
-  hug?: boolean | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
+export function DialogCard({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <Card
       look={FRAME_LOOK.RAISED}
       corner={CARD_CORNER.DIALOG}
       shadow={CARD_SHADOW.DIALOG}
       padding={CARD_PADDING.FLUSH}
-      className={`ui-dialog-card flex min-h-0 min-w-0 flex-col text-popover-foreground ${hug ? "max-h-full max-w-full min-w-dialog-media-min" : "size-full"}`}
-      data-hug={hug}
+      className="ui-dialog-card flex size-full min-h-0 min-w-0 flex-col text-popover-foreground"
     >
       <EdgeClip>{children}</EdgeClip>
     </Card>

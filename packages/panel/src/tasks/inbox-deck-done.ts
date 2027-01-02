@@ -1,9 +1,11 @@
 import {
   DECK_DONE,
   type DeckCard,
+  type DeckDone,
   deckCardSent,
   deckDone,
   deckHandled,
+  deckRead,
   deckSendFinishes,
   deckUnhandled,
   type InboxDeck,
@@ -31,23 +33,32 @@ export interface DeckDoneDoors {
   readonly onDeck: (change: (held: InboxDeck) => InboxDeck) => void;
 }
 
+export type DeckDoneWords = (items: readonly InboxRow[]) => string;
+
 export function finishDeckCard(
   card: DeckCard<InboxAnyHolder, InboxRow>,
   doors: DeckDoneDoors,
+  words?: DeckDoneWords,
 ): void {
   doors.onDeck((held) => deckHandled(held, card));
-  settleDeckCard(card, doors);
+  settleDeckCard(card, doors, words);
+}
+
+export function readDeckCard(card: DeckCard<InboxAnyHolder, InboxRow>, doors: DeckDoneDoors): void {
+  doors.onDeck((held) => deckHandled(held, card));
+  settleDeckCard(card, doors, undefined, deckRead(card));
 }
 
 function settleDeckCard(
   card: DeckCard<InboxAnyHolder, InboxRow>,
   { resolve, marks, acts, onDeck }: DeckDoneDoors,
+  words?: DeckDoneWords,
+  act: DeckDone<InboxRow> = deckDone(card),
 ): void {
-  const act = deckDone(card);
   const unhandled = () => onDeck((held) => deckUnhandled(held, card));
 
   if (act.kind === DECK_DONE.RESOLVE) {
-    resolve(act.items, undefined, unhandled);
+    resolve(act.items, words?.(act.items), unhandled);
 
     return;
   }

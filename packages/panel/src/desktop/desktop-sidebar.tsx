@@ -54,6 +54,7 @@ import { LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
+import { useBootRows } from "../boot-funnel.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { inviteFromDemo } from "../demo-invite.js";
 import { selectDemoRun } from "../demo-run.js";
@@ -95,6 +96,7 @@ import {
   sameHistoryPage,
   useStepRouting,
 } from "../places/window-steps.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
@@ -597,6 +599,7 @@ function SidebarColumn({
   const [carrying, setCarrying] = useState(false);
   const overlay = useFloatingSidebar(sidebar);
   useFirstUsableSpan(tasks);
+  useBootRows(tasks.listStanding);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const scrollPlace = useCallback(() => sidebar.scroll, [sidebar.scroll]);
@@ -723,7 +726,6 @@ function SidebarColumn({
   useEffect(() => {
     settled.current = { folds, inSight: overlay.inSight, workspaceId };
   });
-  const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
   const marking = onTasks && !standingIn && placeStands;
   useSidebarMarking(marking);
@@ -819,7 +821,7 @@ function SidebarColumn({
     [sectionsShown, dropOut],
   );
 
-  const askNewSection = useSteadyDoor(() => {
+  const askNewSection = useSteadyDoor((from: HTMLElement | null) => {
     const { workspace } = tasks;
 
     if (demo) {
@@ -828,13 +830,8 @@ function SidebarColumn({
       return;
     }
 
-    if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, newSectionButton.current);
+    if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, from);
   });
-
-  const newSection = useMemo(
-    () => (sectionsShown ? { ref: newSectionButton, onAsk: askNewSection } : undefined),
-    [sectionsShown, askNewSection],
-  );
 
   const onOpenManager = useSteadyDoor(chosen(openManager));
 
@@ -965,7 +962,7 @@ function SidebarColumn({
       )}
 
       <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset shell-narrow:-ms-column-inset">
-        <ScrollArea ref={scroller}>
+        <ScrollArea ref={scroller} data-scroll-surface={SCROLL_SURFACE.SIDEBAR}>
           <SidebarAgentContexts groups={groups}>
             <LazyMotion features={loadDomMax}>
               <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
@@ -1006,7 +1003,7 @@ function SidebarColumn({
                       folds={folds}
                       inSight={overlay.inSight}
                       runs={runsPlace}
-                      newSection={newSection}
+                      onNewSection={sectionsShown ? askNewSection : undefined}
                       foldered={lists.sections.length > 0}
                       onOpen={onOpenManager}
                     />

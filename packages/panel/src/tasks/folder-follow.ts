@@ -1,10 +1,10 @@
 import type { TasksTreeAnswer } from "@repo/features/tasks-view";
-import type { QueryClient } from "@tanstack/react-query";
+import type { LiveReadSource } from "@repo/host/read-transport";
 import type { FolderListing, ReadFolder } from "../file-tree/contract.js";
-import { followFolder, readFolderDrawn, type repositoryFolderQuery } from "../live-reads.js";
+import { followRows, readDrawn } from "../source-reads.js";
 import { listingOf } from "./folder-listings.js";
 
-type FolderQuery = (path: string) => ReturnType<typeof repositoryFolderQuery>;
+type FolderSource = (path: string) => LiveReadSource<TasksTreeAnswer>;
 
 export interface FolderFollow {
   readonly read: ReadFolder;
@@ -16,24 +16,23 @@ export type FollowFolders = (
 ) => FolderFollow;
 
 export function followFolders(
-  client: QueryClient,
-  queryOf: FolderQuery,
+  sourceOf: FolderSource,
   unlisted: TasksTreeAnswer,
   onListing: (path: string, listing: FolderListing) => void,
 ): FolderFollow {
   const held = new Map<string, () => void>();
 
   const read: ReadFolder = (path) => {
-    const query = queryOf(path);
+    const source = sourceOf(path);
 
     if (!held.has(path)) {
       held.set(
         path,
-        followFolder(client, query, (listed) => onListing(path, listingOf(listed))),
+        followRows(source, (listed) => onListing(path, listingOf(listed))),
       );
     }
 
-    return readFolderDrawn(client, query).then(listingOf, () => listingOf(unlisted));
+    return readDrawn(source).then(listingOf, () => listingOf(unlisted));
   };
 
   const release = () => {

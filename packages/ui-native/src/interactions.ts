@@ -18,6 +18,7 @@ const MODIFIER = {
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
   KEEPS_PLACE: "vespinKeepsPlace",
+  OPENS_ON_ROW: "vespinOpensOnRow",
   FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
@@ -169,6 +170,15 @@ export function holdsPlace(): ModifierConfig {
 
 export function keepsPlace(): ModifierConfig {
   return createModifier(MODIFIER.KEEPS_PLACE, {});
+}
+
+export type OpensOn = {
+  readonly row: string;
+  readonly ready: boolean;
+};
+
+export function opensOnRow({ row, ready }: OpensOn): ModifierConfig {
+  return createModifier(MODIFIER.OPENS_ON_ROW, { row, ready });
 }
 
 export function floatingFieldRoom(): ModifierConfig {

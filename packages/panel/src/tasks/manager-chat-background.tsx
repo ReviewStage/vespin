@@ -1,9 +1,25 @@
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { ManagerFaceColor } from "@repo/features/manager-face";
-import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
+import { PICTURE_STATE } from "@repo/ui/picture-read";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import {
+  MANAGER_BACKGROUND_KIND,
+  type ManagerBackground,
+  type ManagerPhotoBackground,
+} from "@repo/wire/agents";
 import { useId } from "react";
+import { useDrawnDark } from "../drawn-dark.js";
 import { useFeatureFlag } from "../feature-flags.js";
 import { MANAGER_FACE_TEXT_CLASS } from "../manager-face/manager-face.js";
+import { useManagerPhoto } from "../manager-photo.js";
+
+const PHOTO_BLUR = 8;
+const PHOTO_SATURATION = 1.6;
+
+const PHOTO_TONES = {
+  DARK: { offset: 0.04, amplitude: 0.166, exponent: 0.6 },
+  LIGHT: { offset: 0.785, amplitude: 0.215, exponent: 0.8 },
+} as const;
 
 const ROOM = { WIDTH: 948, HEIGHT: 784 } as const;
 
@@ -59,10 +75,68 @@ function Aurora(): React.JSX.Element {
   );
 }
 
+export function ManagerPhoto({
+  agentId,
+  background,
+  className,
+  filter,
+}: {
+  agentId: string;
+  background: ManagerPhotoBackground;
+  className: string;
+  filter?: string | undefined;
+}): React.JSX.Element | null {
+  const photo = useManagerPhoto(agentId, background);
+
+  if (photo.kind !== PICTURE_STATE.READY) return null;
+
+  return (
+    <ReplayPrivate>
+      <img className={className} style={{ filter }} src={photo.url} alt="" />
+    </ReplayPrivate>
+  );
+}
+
+function ChatPhoto({
+  agentId,
+  background,
+}: {
+  agentId: string;
+  background: ManagerPhotoBackground;
+}): React.JSX.Element {
+  const id = useId();
+  const tone = useDrawnDark() ? PHOTO_TONES.DARK : PHOTO_TONES.LIGHT;
+
+  return (
+    <>
+      <svg className="absolute size-0" aria-hidden="true" focusable="false">
+        <filter id={id} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+          <feGaussianBlur stdDeviation={PHOTO_BLUR} />
+          <feColorMatrix type="saturate" values={String(PHOTO_SATURATION)} />
+          <feComponentTransfer>
+            <feFuncR type="gamma" {...tone} />
+            <feFuncG type="gamma" {...tone} />
+            <feFuncB type="gamma" {...tone} />
+            <feFuncA type="linear" slope="0" intercept="1" />
+          </feComponentTransfer>
+        </filter>
+      </svg>
+      <ManagerPhoto
+        agentId={agentId}
+        background={background}
+        className="block size-full object-cover"
+        filter={`url(#${id})`}
+      />
+    </>
+  );
+}
+
 export function ManagerChatBackground({
+  agentId,
   background,
   color,
 }: {
+  agentId: string;
   background: ManagerBackground;
   color: ManagerFaceColor;
 }): React.JSX.Element {
@@ -73,6 +147,9 @@ export function ManagerChatBackground({
       aria-hidden="true"
     >
       {background.kind === MANAGER_BACKGROUND_KIND.AURORA ? <Aurora /> : null}
+      {background.kind === MANAGER_BACKGROUND_KIND.PHOTO ? (
+        <ChatPhoto agentId={agentId} background={background} />
+      ) : null}
     </div>
   );
 }

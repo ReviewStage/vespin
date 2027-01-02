@@ -46,6 +46,7 @@ export const device = pgTable(
     commandsAwayAt: timestamptz("commands_away_at"),
     allowedAppLooks: jsonb("allowed_app_looks").$type<readonly AllowedAppLook[]>(),
     secretHash: text("secret_hash"),
+    pairingExpiresAt: timestamptz("pairing_expires_at"),
     version: text("version"),
     removedAt: timestamptz("removed_at"),
     createdAt: createdAt(),

@@ -1,3 +1,9 @@
+import {
+  PICTURE_MEDIA,
+  type PictureFailure,
+  type PictureMedia,
+  pictureFailureOf,
+} from "@repo/features/picture-failure";
 import { Predicate } from "effect";
 import { Image, type ImageSource } from "expo-image";
 import {
@@ -10,13 +16,22 @@ import {
   useRef,
 } from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  isById,
+  type PictureRef,
+  type PictureSource,
+  pictureUri,
+  type RemotePicture,
+} from "./picture-ref-model.js";
 
-export type RemotePicture = {
-  readonly uri: string;
-  readonly headers?: Readonly<Record<string, string>> | undefined;
-};
-
-export type PictureSource = string | RemotePicture;
+export {
+  type PictureById,
+  type PictureRef,
+  type PictureSource,
+  peekPicture,
+  pictureUri,
+  type RemotePicture,
+} from "./picture-ref-model.js";
 
 export const PICTURE_CACHE = {
   NONE: "none",
@@ -29,15 +44,12 @@ export type PictureCache = (typeof PICTURE_CACHE)[keyof typeof PICTURE_CACHE];
 export interface PictureEvents {
   readonly shown: (uri: string, cache: PictureCache, loadedAt?: number) => void;
   readonly failed: (uri: string) => void;
+  readonly lost: (uri: string, media: PictureMedia, failure: PictureFailure) => void;
 }
 
 const PictureEventsDoor = createContext<PictureEvents | undefined>(undefined);
 
 const DATA_ADDRESS = "data:";
-
-export function pictureUri(source: PictureSource): string {
-  return Predicate.isString(source) ? source : source.uri;
-}
 
 function loaderSource(uri: string, headers: RemotePicture["headers"]): ImageSource {
   return headers === undefined ? { uri } : { uri, headers: { ...headers } };
@@ -107,27 +119,19 @@ export function LoaderImage({
 
           if (read !== undefined) events?.shown(uri, read.cache, read.at);
         }}
-        onError={() => events?.failed(uri)}
+        onError={({ error }) => {
+          events?.lost(uri, PICTURE_MEDIA.IMAGE, pictureFailureOf(error));
+          events?.failed(uri);
+        }}
         accessible={false}
       />
     </View>
   );
 }
 
-export type PictureById = {
-  readonly pictureId: string;
-  readonly peek: () => PictureSource | null | undefined;
-};
-
-export type PictureRef = PictureSource | PictureById;
-
 export type UsePictureById = (pictureId: string | undefined) => PictureSource | null | undefined;
 
 const PictureByIdDoor = createContext<UsePictureById>(() => undefined);
-
-function isById(ref: PictureRef | null | undefined): ref is PictureById {
-  return ref != null && !Predicate.isString(ref) && "pictureId" in ref;
-}
 
 export function PictureByIdProvider({
   use,
@@ -146,8 +150,4 @@ export function usePictureRef(
   const read = useById(isById(ref) ? ref.pictureId : undefined);
 
   return isById(ref) ? read : ref;
-}
-
-export function peekPicture(ref: PictureRef | null | undefined): PictureSource | null | undefined {
-  return isById(ref) ? ref.peek() : ref;
 }

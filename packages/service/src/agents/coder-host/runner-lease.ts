@@ -1,8 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-  claimAgentRunnerLease,
-  releaseAgentRunnerLease,
-} from "@repo/database/models/agent-runner-lease";
+import { Redis } from "@repo/database/core/redis";
 import { failureKind } from "@repo/runtime/effect";
 import { Clock, Data, Duration, Effect, Option } from "effect";
 import { agentLogIds } from "./agent-log.js";
@@ -11,22 +7,27 @@ import { CODER } from "./bounds.js";
 /** @public */
 export class RunnerLeaseBusy extends Data.TaggedError("RunnerLeaseBusy") {}
 
-const claimRunnerLease = (
-  agentId: string,
+export const agentRunnerLease = (agentId: string, hold: Duration.Duration) =>
+  Effect.map(Redis, (redis) =>
+    redis.lock({
+      id: `agent-runner-lease:${agentId}`,
+      lease: Duration.toMillis(hold),
+      retry: { attempts: 1, delay: 0 },
+    }),
+  );
+
+type RunnerLease = Effect.Success<ReturnType<typeof agentRunnerLease>>;
+
+const acquiredWithin = (
+  lease: RunnerLease,
   wait: Duration.Duration,
   restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
-    const holder = randomUUID();
-    const hold = Duration.toMillis(CODER.RUNNER_LEASE.HOLD);
     const startedAt = yield* Clock.currentTimeMillis;
 
-    while (true) {
+    while (!(yield* lease.acquire())) {
       const now = yield* Clock.currentTimeMillis;
-
-      if (yield* claimAgentRunnerLease(agentId, holder, new Date(now), new Date(now + hold))) {
-        return holder;
-      }
 
       if (now - startedAt >= Duration.toMillis(wait)) {
         return yield* new RunnerLeaseBusy();
@@ -36,8 +37,8 @@ const claimRunnerLease = (
     }
   });
 
-const released = (agentId: string, holder: string) =>
-  releaseAgentRunnerLease(agentId, holder).pipe(
+const released = (agentId: string, lease: RunnerLease) =>
+  lease.release.pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a runner lease was not let go: ${failureKind(failure)}`).pipe(
         Effect.annotateLogs(agentLogIds({ id: agentId })),
@@ -52,33 +53,21 @@ export const holdingRunner = <A, E, R>(
 ) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const holder = yield* claimRunnerLease(agentId, wait, restore).pipe(
-        Effect.withSpan("web/claimRunnerLease"),
-      );
+      const lease = yield* agentRunnerLease(agentId, CODER.RUNNER_LEASE.HOLD);
 
-      return yield* restore(body).pipe(Effect.ensuring(released(agentId, holder)));
+      yield* acquiredWithin(lease, wait, restore).pipe(Effect.withSpan("web/claimRunnerLease"));
+
+      return yield* restore(body).pipe(Effect.ensuring(released(agentId, lease)));
     }),
   );
-
-const runnerLeaseIfFree = (agentId: string) =>
-  Effect.gen(function* () {
-    const holder = randomUUID();
-    const now = yield* Clock.currentTimeMillis;
-    const until = now + Duration.toMillis(CODER.RUNNER_LEASE.HOLD);
-    const claimed = yield* claimAgentRunnerLease(agentId, holder, new Date(now), new Date(until));
-
-    return claimed ? Option.some(holder) : Option.none<string>();
-  });
 
 export const holdingRunnerIfFree = <A, E, R>(agentId: string, body: Effect.Effect<A, E, R>) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const claimed = yield* runnerLeaseIfFree(agentId);
+      const lease = yield* agentRunnerLease(agentId, CODER.RUNNER_LEASE.HOLD);
 
-      if (Option.isNone(claimed)) return Option.none<A>();
+      if (!(yield* lease.acquire())) return Option.none<A>();
 
-      return Option.some(
-        yield* restore(body).pipe(Effect.ensuring(released(agentId, claimed.value))),
-      );
+      return Option.some(yield* restore(body).pipe(Effect.ensuring(released(agentId, lease))));
     }),
   );

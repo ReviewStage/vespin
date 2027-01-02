@@ -91,6 +91,7 @@ import {
   mentionTokens,
   pastedMention,
 } from "./mention-node.js";
+import { plainPaste } from "./plain-paste.js";
 import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
 import { withoutTipTapChords, writingKeys } from "./writing-keys.js";
@@ -994,6 +995,7 @@ function pasted(
   view: EditorView,
   event: ClipboardEvent,
   slice: Slice,
+  asPlain: boolean,
   state: ComposerState,
   props: ComposerEditorProps,
 ): boolean {
@@ -1005,7 +1007,7 @@ function pasted(
   const { doc, selection, schema } = view.state;
   const inCode = caretInCode(textOf(doc), offsetAt(doc, selection.from));
   const carried = withNewlines(event.clipboardData?.getData(CLIPBOARD_FLAVOR.MARKDOWN) ?? "");
-  const rich = carried !== "";
+  const rich = !asPlain && carried !== "";
   const plain = withNewlines(event.clipboardData?.getData(CLIPBOARD_FLAVOR.PLAIN) ?? "");
   const literal = rich && inCode;
 
@@ -1023,7 +1025,13 @@ function pasted(
     sentText(view.state.tr.replaceSelection(sliceOf(schema, pasting, state)).doc, state.escapes)
       .length - props.maxLength;
 
-  const mention = !rich ? props.mentions?.pasted(words) : literal ? undefined : loneMention(given);
+  const mention = asPlain
+    ? undefined
+    : !rich
+      ? props.mentions?.pasted(words)
+      : literal
+        ? undefined
+        : loneMention(given);
 
   if (mention !== undefined && over(`${mentionLink(mention)}${SPACE}`) <= 0 && !inCode) {
     return pastedMention(view, event, () => mention);
@@ -1068,6 +1076,8 @@ function copiedAlone(view: EditorView, props: ComposerEditorProps): void {
 }
 
 function composerProps(state: ComposerState, props: ComposerEditorProps): EditorProps {
+  const plain = plainPaste();
+
   return {
     attributes: () => ({
       class: `${props.className} ${EDITOR_CLASS}`,
@@ -1135,10 +1145,11 @@ function composerProps(state: ComposerState, props: ComposerEditorProps): Editor
       },
     },
     transformPasted: (slice) => adoptedSlice(slice, state, props),
-    handlePaste: (view, event, slice) => pasted(view, event, slice, state, props),
+    handlePaste: (view, event, slice) => pasted(view, event, slice, plain.taken(), state, props),
     handleDrop: (_view, event) => event.dataTransfer?.types.includes("Files") === true,
-    transformPastedHTML: pastedMessage,
-    transformPastedText: withNewlines,
+    transformPastedHTML: (html, view) => pastedMessage(plain.heardHtml(html, view)),
+    transformPastedText: (text, asPlain, view) =>
+      withNewlines(plain.heardText(text, asPlain, view)),
     clipboardTextParser: (text, _context, _plain, view) => sliceOf(view.state.schema, text, state),
     clipboardTextSerializer: copiedText,
   };

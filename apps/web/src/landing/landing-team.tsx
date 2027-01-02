@@ -1,5 +1,4 @@
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
-import { CATCH_UP_WORDS, catchUpLeftWords } from "@repo/features/catch-up-model";
 import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
@@ -22,7 +21,6 @@ import { Time } from "@repo/panel/time";
 import {
   AVATAR_SIZE,
   Avatar,
-  BackButton,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -45,12 +43,10 @@ import {
   MoreButton,
   PlusIcon,
   PrivateMark,
-  SUBMIT_STATE,
   TEXT_AREA_LOOK,
   Text,
   TextArea,
   TOOLBAR_INSET,
-  TOOLBAR_LOOK,
   Toolbar,
   ToolbarBadge,
 } from "@repo/ui";
@@ -66,8 +62,6 @@ import {
   useLandingMember,
 } from "./landing-desktop";
 import { MINUTE, STORY_NOW, still } from "./landing-story";
-
-const HOME_WORDS = "Home";
 
 const SPEAKER = {
   MEMBER: "member",
@@ -283,34 +277,6 @@ export function ChatComposer({
 
 const ADD_A_NOTE = "Add a note";
 
-function PhoneNote({ children }: { children: ReactNode }): React.JSX.Element {
-  return (
-    <ComposerFrame>
-      <div className="ui-landing-ask-choices">{children}</div>
-      <div className="ui-landing-phone-note">
-        <IconButton icon={<PlusIcon />} label="Add files and more" onClick={still} />
-        <TextArea
-          label={ADD_A_NOTE}
-          value=""
-          placeholder={ADD_A_NOTE}
-          look={TEXT_AREA_LOOK.BARE}
-          rows={1}
-          onChange={still}
-        />
-        <span className="ui-landing-phone-note-end">
-          <IconButton icon={<MicrophoneIcon />} label="Dictate" onClick={still} />
-          <IconButton
-            submit={SUBMIT_STATE.READY}
-            variant={BUTTON_VARIANT.INK}
-            label="Send"
-            onClick={still}
-          />
-        </span>
-      </div>
-    </ComposerFrame>
-  );
-}
-
 export function ManagerComposer({
   manager,
   words,
@@ -346,19 +312,14 @@ export type LandingAskState = {
 
 const THREAD_OPEN = { open: true, onToggle: still } as const;
 
-export function ManagerAskCard({
-  ask,
-  picked,
-  answered,
-  alone = false,
-}: LandingAskState & { alone?: boolean | undefined }): React.JSX.Element {
+function ManagerAskCard({ ask, picked, answered }: LandingAskState): React.JSX.Element {
   return (
     <FeedCard
       place={TEAM[ask.manager].name}
       title={ask.title}
       glyph={<ManagerMark manager={ask.manager} size={MANAGER_FACE_SIZE.WORDS} />}
       onOpenPlace={still}
-      fold={alone ? undefined : THREAD_OPEN}
+      fold={THREAD_OPEN}
       unread={!answered}
       need={answered ? undefined : FEED_NEED_WORDS[FEED_NEED.ASK]}
     >
@@ -372,15 +333,9 @@ export function ManagerAskCard({
         </TeamMessage>
       ) : (
         <div className="ui-landing-ask-reply">
-          {alone ? (
-            <PhoneNote>
-              <AskPresses options={ask.options} picked={picked} />
-            </PhoneNote>
-          ) : (
-            <ChatComposer label={ADD_A_NOTE} tools={false} ready={picked !== null}>
-              <AskPresses options={ask.options} picked={picked} />
-            </ChatComposer>
-          )}
+          <ChatComposer label={ADD_A_NOTE} tools={false} ready={picked !== null}>
+            <AskPresses options={ask.options} picked={picked} />
+          </ChatComposer>
         </div>
       )}
     </FeedCard>
@@ -464,19 +419,6 @@ export function LandingInboxHead(): React.JSX.Element {
         }
       />
     </div>
-  );
-}
-
-export function LandingCatchUpHead({ left }: { left: number }): React.JSX.Element {
-  return (
-    <Toolbar
-      look={TOOLBAR_LOOK.PHONE}
-      start={TOOLBAR_INSET.COLUMN}
-      end={TOOLBAR_INSET.COLUMN}
-      lead={<BackButton label={HOME_WORDS} place={HOME_WORDS} keys={undefined} onBack={still} />}
-      title={catchUpLeftWords(left)}
-      actions={<MoreButton thing={CATCH_UP_WORDS.TITLE} onClick={still} />}
-    />
   );
 }
 

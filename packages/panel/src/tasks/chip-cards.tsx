@@ -30,6 +30,7 @@ import { countWords, TERM } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { heldChatThreads, selectAccountId, selectReaderThreads } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import { heldTaskQuery, pagesQuery, transcriptQuery, useRead } from "@repo/host/react";
 import {
   DocumentIcon,
   HOVER_CARD_ROW_LOOK,
@@ -42,7 +43,7 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import {
@@ -59,7 +60,6 @@ import {
   useAutomationsLanded,
 } from "../automation-directory.js";
 import { WorkspaceRef } from "../desktop/workspace-ref.js";
-import { heldTaskQuery, pagesQuery, transcriptQuery, useHeld } from "../live-reads.js";
 import {
   chatPersonSender,
   type Directory,
@@ -118,7 +118,7 @@ export function UnreadMessageCard({ glyph, name }: { glyph: ReactNode; name: str
 
 export function useSectionHeading(taskId: string | undefined, anchor: string): string | undefined {
   const page = useTaskMentions();
-  const held = useQuery({ ...heldTaskQuery(taskId), enabled: false }).data;
+  const held = heldValue(useRead(heldTaskQuery(taskId, { rests: true })));
 
   const text =
     taskId === undefined
@@ -211,7 +211,7 @@ export function PageChipCard({
   reading?: ReactNode;
   fallback: ReactNode;
 }): ReactNode {
-  const read = useHeld(pagesQuery(place));
+  const read = useRead(pagesQuery(place));
 
   if (read.standing === HELD_STANDING.NEVER) return reading ?? fallback;
   const page = heldValue(read)?.find((each) => each.id === pageId);
@@ -499,7 +499,7 @@ function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat |
 
   const chat = useChatRead(seat !== undefined && manager ? agentId : undefined);
 
-  const transcript = useHeld(
+  const transcript = useRead(
     transcriptQuery(
       seat !== undefined && !manager ? { kind: TRANSCRIPT_KIND.AGENT, agentId } : undefined,
     ),

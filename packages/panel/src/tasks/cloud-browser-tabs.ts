@@ -3,11 +3,11 @@ import {
   type BrowserTabsPlace,
   browserTabsPlaceId,
 } from "@repo/features/agent-browser-tab-wire";
-import { useQuery } from "@tanstack/react-query";
+import { heldValue } from "@repo/host/held-read";
+import { browserTabsQuery, useRead } from "@repo/host/react";
 import { Store, useSelector } from "@tanstack/react-store";
 import { Duration } from "effect";
 import { useEffect } from "react";
-import { browserTabsQuery } from "../live-reads.js";
 import { useWindowAccount } from "./window-account.js";
 
 export const CLOUD_BROWSER_AGENT_RECENT = Duration.seconds(15);
@@ -176,7 +176,7 @@ export function useCloudBrowserTabs(
   place: BrowserTabsPlace | undefined,
   listing: boolean,
 ): readonly AgentBrowserTab[] | undefined {
-  const listed = useQuery(browserTabsQuery(listing ? place : undefined)).data;
+  const listed = heldValue(useRead(browserTabsQuery(listing ? place : undefined)));
   const account = useWindowAccount();
   const key = place === undefined ? undefined : browserTabsPlaceId(place);
 

@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { Schema } from "effect";
 
 export const CONVERSATION_KIND = {
   MAIN: "main",
@@ -15,6 +16,14 @@ export const CONVERSATION_RUNTIME = {
 } as const;
 
 export type ConversationRuntime = (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
+
+export const ConversationDelegationSchema = Schema.Struct({
+  callId: Schema.NullOr(Schema.String),
+  model: Schema.String,
+  effort: Schema.String,
+});
+
+export type ConversationDelegation = typeof ConversationDelegationSchema.Type;
 
 export const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
   (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
@@ -72,3 +81,18 @@ export const INBOX_ATTACHMENT_KIND = {
 
 export type InboxAttachmentKind =
   (typeof INBOX_ATTACHMENT_KIND)[keyof typeof INBOX_ATTACHMENT_KIND];
+
+export const SECTION_ENTRY_TARGET = {
+  TASK: "task",
+  AGENT: "agent",
+} as const;
+
+export type SectionEntryTargetKind =
+  (typeof SECTION_ENTRY_TARGET)[keyof typeof SECTION_ENTRY_TARGET];
+
+export const FOLLOWER_TARGET = {
+  TASK: "task",
+  AGENT: "agent",
+} as const;
+
+export type FollowerTargetKind = (typeof FOLLOWER_TARGET)[keyof typeof FOLLOWER_TARGET];

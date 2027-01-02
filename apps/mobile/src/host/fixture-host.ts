@@ -43,7 +43,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, type TaskSummary, taskStatusColumns } from "@repo/features/task-wire";
 import {
   COMMENT_SUBJECT,
   FOLLOWER_CALL_FAILURE,
@@ -53,6 +53,7 @@ import {
   TASK_CALL_FAILURE,
   TASKS_READ,
   type TaskListParts,
+  type TasksSetStandingParams,
   type TasksView,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -87,6 +88,7 @@ import {
   automationSwitchOf,
   changedMachinesAppState,
   chosenTasksView,
+  cleanSidebarTasksView,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
@@ -124,6 +126,7 @@ import {
   managerThreadGapAnswer,
   managerThreadGapAppState,
   NEW_MEMORY_ID,
+  OPENED_MANAGERS_VIEW_CHOICES,
   olderPageAnswer,
   olderPageAppState,
   type PostedComments,
@@ -159,10 +162,15 @@ import {
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
+import {
+  FIXTURE_MANAGER_PHOTO,
+  FIXTURE_MANAGER_PHOTO_ORIGINAL,
+} from "@repo/host/fixture-manager-photo";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
+import type { ManagerPhotoBackground } from "@repo/wire/agents";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
 import type { FixtureScenario } from "./launch-arguments.js";
@@ -196,15 +204,77 @@ function markedTasksView(list: ListedTasksView, marks: KeptReadMarks): ListedTas
   return tasks.every((task, place) => task === list.tasks[place]) ? list : { ...list, tasks };
 }
 
+const ARRANGED_SIDEBAR = new WeakSet<object>();
+
+function sidebarTasksView(
+  state: FixtureState,
+  held: AppStateSnapshot,
+  view: ListedTasksView,
+): ListedTasksView {
+  const staged = inboxTasksView(held.run.profile, view);
+
+  return ARRANGED_SIDEBAR.has(state) ? staged : cleanSidebarTasksView(staged);
+}
+
+type StandingField = "status" | "completedAt" | "priority" | "assignee" | "manager";
+
+type KeptStanding = { readonly [Field in StandingField]?: NonNullable<TaskSummary[Field]> | null };
+
+type KeptStandings = ReadonlyMap<string, KeptStanding>;
+
+function standingAfter(press: TasksSetStandingParams, at: number): KeptStanding {
+  const { status, priority, assigneeId, assigneeName, managerAgentId, manager } = press;
+
+  return {
+    ...(status === undefined ? undefined : taskStatusColumns(status, at)),
+    ...(priority === undefined ? undefined : { priority }),
+    ...(assigneeId === undefined
+      ? undefined
+      : {
+          assignee: assigneeId === null ? null : { userId: assigneeId, name: assigneeName ?? "" },
+        }),
+    ...(managerAgentId === undefined ? undefined : { manager: manager ?? null }),
+  };
+}
+
+function stoodTask(task: TaskSummary, kept: KeptStanding): TaskSummary {
+  if (Struct.keys(kept).every((field) => (task[field] ?? null) === kept[field])) return task;
+  const { status, completedAt, priority, assignee, manager, ...rest } = { ...task, ...kept };
+
+  return {
+    ...rest,
+    ...(Predicate.isNotNullish(status) ? { status } : undefined),
+    ...(Predicate.isNotNullish(completedAt) ? { completedAt } : undefined),
+    ...(Predicate.isNotNullish(priority) ? { priority } : undefined),
+    ...(Predicate.isNotNullish(assignee) ? { assignee } : undefined),
+    ...(Predicate.isNotNullish(manager) ? { manager } : undefined),
+  };
+}
+
+function stoodTasksView(list: ListedTasksView, standings: KeptStandings): ListedTasksView {
+  if (standings.size === 0) return list;
+
+  const tasks = list.tasks.map((task) => {
+    const kept = standings.get(task.id);
+
+    return kept === undefined ? task : stoodTask(task, kept);
+  });
+
+  return tasks.every((task, place) => task === list.tasks[place]) ? list : { ...list, tasks };
+}
+
 function stagedTasks(
+  state: FixtureState,
   held: AppStateSnapshot,
   lists: TaskListParts,
   choices: AgentChoices,
   marks: KeptReadMarks,
+  standings: KeptStandings,
 ): ListedApart {
   const view = { ...held.tasks, ...lists };
-  const listed = stagedLists.has(lists) ? view : inboxTasksView(held.run.profile, view);
-  const apart = listedApart(markedTasksView(chosenTasksView(listed, choices), marks));
+  const listed = stagedLists.has(lists) ? view : sidebarTasksView(state, held, view);
+  const marked = markedTasksView(chosenTasksView(listed, choices), marks);
+  const apart = listedApart(stoodTasksView(marked, standings));
   stagedLists.add(apart.lists);
 
   return apart;
@@ -366,6 +436,13 @@ const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
 const NO_VIEW_CHOICES: KeptViewChoices = [];
 
+function keptViewChoices(state: FixtureState): KeptViewChoices {
+  return (
+    VIEW_CHOICES.get(state) ??
+    (ARRANGED_SIDEBAR.has(state) ? NO_VIEW_CHOICES : OPENED_MANAGERS_VIEW_CHOICES)
+  );
+}
+
 const LATER = new WeakMap<object, KeptLater>();
 
 const LATER_PUTS = new WeakMap<object, number>();
@@ -373,6 +450,10 @@ const LATER_PUTS = new WeakMap<object, number>();
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
 
 const NO_READ_MARKS: KeptReadMarks = new Map();
+
+const STANDINGS = new WeakMap<object, KeptStandings>();
+
+const NO_STANDINGS: KeptStandings = new Map();
 
 type StorePatch = Parameters<AppStateStore["update"]>[0];
 
@@ -432,6 +513,20 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
+function withManagerPhoto(lists: TaskListParts, photo: ManagerPhotoBackground): TaskListParts {
+  const agents = lists.taskAgents;
+
+  const plain = (agent: ListedAgent) =>
+    agent.kind === AGENT_KIND.MANAGER && agent.background !== photo;
+
+  if (agents === undefined || !agents.some(plain)) return lists;
+
+  return {
+    ...lists,
+    taskAgents: agents.map((agent) => (plain(agent) ? { ...agent, background: photo } : agent)),
+  };
+}
+
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
   const automations = held[LIVE_READ.AUTOMATIONS];
   const listed = automations?.[FIXTURE_IDS.WORKSPACE];
@@ -453,6 +548,8 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
+
+const MANAGER_PHOTOS = new WeakMap<object, ManagerPhotoBackground>();
 
 const INBOX_STORED = new WeakSet<object>();
 
@@ -1153,6 +1250,12 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
+  if (scenario.arrangedSidebar) ARRANGED_SIDEBAR.add(state);
+
+  if (scenario.managerPhoto) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO);
+
+  if (scenario.managerPhotoOriginal) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO_ORIGINAL);
+
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
   if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
@@ -1256,16 +1359,18 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   const reading = TASKS_READ_HELD.get(state);
 
   const listed = stagedTasks(
+    state,
     held,
     reading?.lists ?? state.taskList(),
     CHOICES.get(state) ?? NO_CHOICES,
     READ_MARKS.get(state) ?? NO_READ_MARKS,
+    STANDINGS.get(state) ?? NO_STANDINGS,
   );
 
   const chosen = laterAppState(
     viewChoicesAppState(
       agentDefaultAppState(reminded, AGENT_DEFAULTS.get(state)),
-      VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES,
+      keptViewChoices(state),
     ),
     LATER.get(state) ?? FIXTURE_LATER,
   );
@@ -1304,7 +1409,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
-  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const chiefed = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const photo = MANAGER_PHOTOS.get(state);
+  const lists = photo === undefined ? chiefed : withManagerPhoto(chiefed, photo);
 
   stagedLists.add(lists);
   state.update(
@@ -1701,9 +1808,18 @@ function keepReadMark(state: FixtureState, act: PortActCall): boolean {
   return true;
 }
 
+function keepStanding(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.TASKS_SET_STANDING) return;
+  const { taskId } = act.payload;
+  const held = STANDINGS.get(state) ?? NO_STANDINGS;
+  const standing = { ...held.get(taskId), ...standingAfter(act.payload, Date.now()) };
+  STANDINGS.set(state, new Map(held).set(taskId, standing));
+  stageFixture(state);
+}
+
 function keepViewChoice(state: FixtureState, act: PortActCall): boolean {
   if (act.kind !== ACT_KIND.VIEW_CHOICE_WRITE) return false;
-  VIEW_CHOICES.set(state, viewChoicesKept(VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES, act.payload));
+  VIEW_CHOICES.set(state, viewChoicesKept(keptViewChoices(state), act.payload));
   stageFixture(state);
 
   return true;
@@ -2149,6 +2265,7 @@ export function fixtureActs(
         }
 
         keepMove(state, act);
+        keepStanding(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);
         keepThreadMark(state, act);

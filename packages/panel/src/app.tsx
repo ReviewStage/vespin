@@ -95,7 +95,12 @@ import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
 import { usePlaceArrivals, usePlaceBinding } from "./places/place-binding.js";
-import { type PlaceLeave, type ShellLeaveAsk, usePlaceLeave } from "./places/place-leave.js";
+import {
+  type PlaceLeave,
+  PlaceLeaveProvider,
+  type ShellLeaveAsk,
+  usePlaceLeave,
+} from "./places/place-leave.js";
 import { useAdminDoor, useAutomationsDoor, usePersonDoor } from "./places/routed-doors.js";
 import { RoutedExitsProvider, useRoutedExits } from "./places/routed-exits.js";
 import { ROUTED_PLACE } from "./places/routed-places.js";
@@ -112,6 +117,7 @@ import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
+import { useSwitchCount } from "./switch-count.js";
 import { useTaskRoute } from "./task-route.js";
 import { AgentHoverCard } from "./tasks/agent-ref.js";
 import { ForwardProvider } from "./tasks/forward-message.js";
@@ -433,6 +439,7 @@ function DrawnTask({
     useAppStateSlice(selectSharesUsageData),
     tasks.workspace?.id,
   );
+  useSwitchCount(tasks.workspace?.id);
 
   const settingsPlace = useSettingsRoute({
     workspaces: tasks.workspaces,
@@ -703,16 +710,18 @@ function DrawnTask({
                                             >
                                               <SidebarPinnedContext value={!sidebar.collapsed}>
                                                 <ForwardProvider readerId={tasks.me}>
-                                                  <SettingsShell
-                                                    gates={gates}
-                                                    tab={tab}
-                                                    onTabChange={changeTab}
-                                                    tasks={tasks}
-                                                    sidebar={sidebar}
-                                                    room={room}
-                                                    settingsStep={settingsStep}
-                                                    doors={settingsDoors}
-                                                  />
+                                                  <PlaceLeaveProvider value={placeLeave}>
+                                                    <SettingsShell
+                                                      gates={gates}
+                                                      tab={tab}
+                                                      onTabChange={changeTab}
+                                                      tasks={tasks}
+                                                      sidebar={sidebar}
+                                                      room={room}
+                                                      settingsStep={settingsStep}
+                                                      doors={settingsDoors}
+                                                    />
+                                                  </PlaceLeaveProvider>
                                                 </ForwardProvider>
                                               </SidebarPinnedContext>
                                             </StandingCallProvider>

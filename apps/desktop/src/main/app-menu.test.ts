@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect";
 import type { MenuItemConstructorOptions } from "electron";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { menuBarDrawer } from "./app-menu";
@@ -46,4 +47,22 @@ test("canceling drops a menu change not yet drawn", () => {
   cancel();
   vi.runAllTimers();
   expect(setMenu).not.toHaveBeenCalled();
+});
+
+test("Edit pastes without formatting from both of its standard keys, showing one item", () => {
+  const { setMenu, show } = menuBar();
+  show();
+  vi.runAllTimers();
+
+  const edit = setMenu.mock.lastCall?.[0].find((menu) => menu.label === "Edit")?.submenu;
+  const items = Arr.isArray(edit) ? edit : [];
+
+  expect(
+    items
+      .filter((item) => item.role === "pasteAndMatchStyle")
+      .map((item) => [item.accelerator, item.visible !== false]),
+  ).toEqual([
+    ["CommandOrControl+Alt+Shift+V", true],
+    ["CommandOrControl+Shift+V", false],
+  ]);
 });

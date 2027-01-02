@@ -6,22 +6,24 @@ import {
   PICTURE_COMMENTS_CONVERSATION,
   PICTURE_COMMENTS_OVERVIEW,
 } from "@repo/demo/picture-comments-review";
-import { CHANGED_FILE_STATUS } from "@repo/features/agent-wire";
+import { CHANGED_FILE_STATUS, type ConversationEntry } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { SURFACE_KIND, SURFACE_PLATFORM, SURFACE_SOURCE } from "@repo/features/surface-open";
 import { Effect } from "effect";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { DiffListProps, DiffViewModule } from "../diff-view/contract.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { openedSpans, recordedInWindow, recordedSpans } from "../testing/recorded-spans.js";
 import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { PullRequestTab } from "./agent-pull-request-tab.js";
-import { PULL_REQUEST_VIEW } from "./task-tab-model.js";
+import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 
 const WORKSPACE_ID = "workspace-stage";
 const TASK_REPOSITORY = "acme/web";
@@ -182,15 +184,40 @@ function heldRows<Rows>(rows: Rows) {
   return { [WORKSPACE_ID]: { [TASK_REPOSITORY]: { [PULL_REQUEST_NUMBER]: { rows } } } };
 }
 
-async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
+const ONE_FILE_CHANGED = {
+  pullRequest: {
+    repository: TASK_REPOSITORY,
+    url: `https://github.com/${TASK_REPOSITORY}/pull/${PULL_REQUEST_NUMBER}`,
+    headSha: HEAD_SHA,
+    files: [
+      {
+        path: PATH,
+        previousPath: null,
+        status: CHANGED_FILE_STATUS.MODIFIED,
+        additions: 1,
+        deletions: 1,
+        patch: "@@ -4 +4 @@\n-four\n+4",
+        omitted: null,
+      },
+    ],
+    truncated: false,
+  },
+};
+
+async function drawnIn(
+  room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM],
+  conversation: readonly ConversationEntry[] = [],
+  changes: typeof ONE_FILE_CHANGED | { readonly pullRequest: null } = ONE_FILE_CHANGED,
+) {
   fakeActPort({});
   handState(
     {},
     {
       [LIVE_READ.REPOSITORY_PULL_REQUEST]: heldRows(PICTURE_COMMENTS_OVERVIEW),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: heldRows(PICTURE_COMMENTS_CHECKS),
+      [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: heldRows(changes),
       [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: heldRows({
-        pullRequest: { ...PICTURE_COMMENTS_CONVERSATION.pullRequest, conversation: [] },
+        pullRequest: { ...PICTURE_COMMENTS_CONVERSATION.pullRequest, conversation },
       }),
     },
   );
@@ -201,7 +228,11 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
   const root = createRoot(host);
   roots.push(root);
 
-  const show = async (shown: boolean, workspaceId = WORKSPACE_ID) => {
+  const show = async (
+    shown: boolean,
+    workspaceId = WORKSPACE_ID,
+    view: PullRequestView = PULL_REQUEST_VIEW.CONVERSATION,
+  ) => {
     act(() =>
       root.render(
         withQueryClient(
@@ -219,7 +250,7 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
               shown,
               repository: TASK_REPOSITORY,
               tree: { open: false, onToggle: () => undefined },
-              view: PULL_REQUEST_VIEW.CONVERSATION,
+              view,
               onView,
             }),
           ),
@@ -234,25 +265,18 @@ async function drawnIn(room: (typeof SHELL_ROOM)[keyof typeof SHELL_ROOM]) {
   const page = host.querySelector('[aria-label="Pull request conversation"]');
 
   const rows = [
-    ...(page?.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Checks, chapters, and files"] button',
-    ) ?? []),
+    ...(page?.querySelectorAll<HTMLButtonElement>('[aria-label="Checks and files"] button') ?? []),
   ];
 
   return { host, page, rows, onView, show };
 }
 
-test("a phone's pull request is one page whose rows push Checks, Chapters, and Files", async () => {
+test("a phone's pull request is one page whose rows push Checks and Files", async () => {
   const { host, page, rows, onView } = await drawnIn(SHELL_ROOM.NARROW);
 
   expect(host.querySelector('[role="tablist"]')).toBeNull();
 
-  const landmarks = new Set([
-    "HEADER",
-    "Description",
-    "Checks, chapters, and files",
-    "Conversation",
-  ]);
+  const landmarks = new Set(["HEADER", "Description", "Checks and files", "Conversation"]);
 
   const order = [...(page?.querySelectorAll("header, section") ?? [])].flatMap((part) => {
     const name = part.getAttribute("aria-label") ?? part.tagName;
@@ -262,21 +286,17 @@ test("a phone's pull request is one page whose rows push Checks, Chapters, and F
 
   expect(order).toEqual([...landmarks]);
   expect(page?.querySelector("header .merge-control")).not.toBeNull();
-  expect(rows).toHaveLength(3);
+  expect(rows).toHaveLength(2);
 
   for (const row of rows) act(() => row.click());
 
-  expect(onView.mock.calls).toEqual([
-    [PULL_REQUEST_VIEW.CHECKS],
-    [PULL_REQUEST_VIEW.CHAPTERS],
-    [PULL_REQUEST_VIEW.FILES],
-  ]);
+  expect(onView.mock.calls).toEqual([[PULL_REQUEST_VIEW.CHECKS], [PULL_REQUEST_VIEW.FILES]]);
 });
 
-test("a wide room keeps the pull request's four tabs under its header", async () => {
+test("a wide room keeps the pull request's three tabs under its header", async () => {
   const { host, page, rows } = await drawnIn(SHELL_ROOM.WIDE);
 
-  expect(host.querySelectorAll('[role="tab"]')).toHaveLength(4);
+  expect(host.querySelectorAll('[role="tab"]')).toHaveLength(3);
   expect(page?.querySelector("header")).toBeNull();
   expect(rows).toHaveLength(0);
 });
@@ -400,4 +420,48 @@ test("a phone's changed files are a searchable list that opens one file with its
   step("Previous file");
   step("Previous file");
   await drawn("docs/seats.md");
+});
+
+test("a pull request's conversation and its changed files each time their own open, and again when its tab is switched back to", async () => {
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
+  const { show } = await drawnIn(SHELL_ROOM.WIDE);
+  await show(true, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+  await show(false, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+  await show(true, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+
+  const opens = openedSpans(recorded);
+  expect(opens.map(({ source: _source, ...each }) => each)).toEqual([
+    { kind: SURFACE_KIND.PULL_REQUEST, switched: true, rows: 0 },
+    { kind: SURFACE_KIND.CHANGES, switched: true, rows: 1 },
+    { kind: SURFACE_KIND.CHANGES, switched: true, rows: 1 },
+  ]);
+  expect(opens.at(-1)?.source).toBe(SURFACE_SOURCE.LOCAL);
+  expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toMatch(
+    new RegExp([TASK_REPOSITORY, PATH, WORKSPACE_ID].join("|"), "u"),
+  );
+});
+
+test("a conversation opened with bots hidden counts only the entries it draws", async () => {
+  localStorage.setItem("app.conversation-filters", JSON.stringify({ hideBots: true }));
+  onTestFinished(() => localStorage.removeItem("app.conversation-filters"));
+
+  const recorded = recordedInWindow(SURFACE_PLATFORM.DESKTOP);
+  const { conversation } = PICTURE_COMMENTS_CONVERSATION.pullRequest;
+  const written = conversation.filter((entry) => !entry.by.bot).length;
+  await drawnIn(SHELL_ROOM.WIDE, conversation);
+
+  expect(written).toBeLessThan(conversation.length);
+  expect(openedSpans(recorded).map(({ rows }) => rows)).toEqual([written]);
+});
+
+test("changes answered with no pull request time their open with no rows", async () => {
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
+  const { show } = await drawnIn(SHELL_ROOM.WIDE, [], { pullRequest: null });
+  await show(true, WORKSPACE_ID, PULL_REQUEST_VIEW.FILES);
+
+  expect(
+    openedSpans(recorded)
+      .filter(({ kind }) => kind === SURFACE_KIND.CHANGES)
+      .map(({ rows }) => rows),
+  ).toEqual([0]);
 });

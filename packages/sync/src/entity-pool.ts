@@ -6,7 +6,6 @@ import {
   type VirtualRowProps,
 } from "@tanstack/db";
 import {
-  Clock,
   Data,
   Deferred,
   Duration,
@@ -16,17 +15,47 @@ import {
   FiberSet,
   Option,
   Predicate,
-  PubSub,
-  Result,
   Schema,
   Scope,
-  Semaphore,
   Stream,
   Struct,
 } from "effect";
-import { v7 as uuidv7 } from "uuid";
+import { DELIVERY_PHASE, deliveryTimed, deliveryTimedEffect } from "./delivery-phase.js";
+import {
+  EVERY_SCOPE,
+  INVALIDATION_SOURCE,
+  type InvalidationBus,
+  type InvalidationSource,
+  type Invalidations,
+  invalidationBus,
+} from "./invalidation-bus.js";
+import {
+  drawnOver,
+  type Holder,
+  letGoQueued,
+  type MovedRow,
+  madeQueue,
+  movedBy,
+  type OptimisticRows,
+  pendingOf,
+  ROW_GONE,
+  requeued,
+  resent,
+  standingOver,
+  written,
+} from "./optimistic-outbox.js";
+import {
+  diskLookedUp,
+  EVICTION_OUTCOME,
+  EVICTION_REASON,
+  type EvictionReason,
+  kindEvicted,
+  POOL_SNAPSHOT,
+  rowsHeld,
+} from "./pool-metrics.js";
 import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
-import { QUEUED_WRITE_REPLAYED_FOR_MS } from "./replay-age.js";
+import { countedRowKind } from "./row-kind-name.js";
+import type { SendTrace } from "./send-trace.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -36,10 +65,9 @@ import {
   type SyncedCollection,
   syncedCollection,
 } from "./synced-collection.js";
+import type { SyncTelemetrySink } from "./telemetry.js";
 
-export const ROW_GONE: unique symbol = Symbol("the row is gone");
-
-export const QUEUE_BOUND = 200;
+export { QUEUE_BOUND, ROW_GONE } from "./optimistic-outbox.js";
 
 const INDEXED_LATER = Duration.seconds(5);
 
@@ -48,6 +76,7 @@ const INDEXED_UNDRAWN = Duration.minutes(1);
 export interface StoredKind {
   readonly name: string;
   readonly version: number;
+  readonly readsFrom?: number;
 }
 
 type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["createIndex"]>[0];
@@ -79,6 +108,7 @@ export interface RowKind<Row extends object, Change, Window extends HeldWindow =
   readonly indexed?: readonly Indexed<Row>[];
   readonly first?: (rows: RowCollection<Row, string>) => Window;
   readonly byKeys?: (keys: readonly string[]) => LoadSubsetOptions;
+  readonly scopesOf?: (row: Row) => readonly string[];
   readonly drawn: (change: Change, row: Row | undefined) => Row | typeof ROW_GONE | undefined;
 }
 
@@ -260,6 +290,7 @@ export interface QueuedWrite<Input, Answer> {
 export interface Sent {
   readonly key: string;
   readonly waited: boolean;
+  readonly resending: Effect.Effect<void>;
 }
 
 export interface QueuedEntry {
@@ -267,6 +298,7 @@ export interface QueuedEntry {
   readonly key: string;
   readonly input: unknown;
   readonly laidAt: number;
+  readonly trace?: SendTrace | undefined;
 }
 
 export interface BesideChange<Row extends object, Change, Input, Answer> {
@@ -387,10 +419,12 @@ export interface EntityPool {
     kind: RowKind<Row, Change, Window>,
   ) => Effect.Effect<Window | undefined>;
   readonly relieve: Effect.Effect<void>;
+  readonly measure: Effect.Effect<void>;
   readonly standing: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
   ) => StandingRows<Row> | undefined;
   readonly watch: (heard: () => void) => () => void;
+  readonly invalidations: Invalidations;
   readonly moves: () => number;
   readonly row: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
@@ -421,77 +455,6 @@ interface Holding<Row, Change = unknown> {
   readonly showsAll: boolean;
 }
 
-interface Standing<Change> {
-  readonly keys: readonly string[];
-  change: Change;
-  readonly laidBack: boolean;
-  readonly early?: { now: boolean };
-}
-
-interface Turn {
-  readonly answered: Deferred.Deferred<void>;
-  readonly reached: Deferred.Deferred<void>;
-  readonly dropped: Deferred.Deferred<void>;
-  before: readonly Turn[];
-}
-
-const RETRIED = {
-  KEPT: "kept",
-  REFUSED: "refused",
-  TOLD: "told",
-  UNANSWERED: "unanswered",
-  LET_GO: "let-go",
-  LAPSED: "lapsed",
-  BEHIND: "behind",
-} as const;
-
-type Retried = (typeof RETRIED)[keyof typeof RETRIED];
-
-interface Waiting {
-  entry: QueuedEntry;
-  readonly keys: readonly string[];
-  readonly turn: Turn;
-  readonly retried: Effect.Effect<Retried>;
-  readonly letGo: Effect.Effect<void>;
-  readonly joined: (next: Pick<QueuedEntry, "input">) => Joined | undefined;
-}
-
-interface Joined {
-  readonly redrawn: Effect.Effect<void>;
-  readonly answered: Effect.Effect<unknown>;
-}
-
-function joinedBy<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  queue: Queue,
-  name: string,
-  keys: readonly string[],
-): Waiting | undefined {
-  return queue.waiting.findLast(
-    (each) =>
-      each.entry.name === name &&
-      each.keys.length === keys.length &&
-      keys.every((key) => each.keys.includes(key) && rows.lastWrites.get(key) === each.turn),
-  );
-}
-
-interface Queue {
-  readonly options: PoolOptions | undefined;
-  readonly confirming: FiberSet.FiberSet<void>;
-  readonly lock: Semaphore.Semaphore;
-  readonly moves: PubSub.PubSub<void>;
-  waiting: readonly Waiting[];
-  reset: Deferred.Deferred<void>;
-}
-
-function movedTo(queue: Queue, waiting: readonly Waiting[]): Effect.Effect<void> {
-  return Effect.suspend(() => {
-    queue.waiting = waiting;
-
-    return Effect.asVoid(PubSub.publish(queue.moves, undefined));
-  });
-}
-
 interface KindPlace {
   readonly kinds: Map<object, unknown>;
   readonly scope: Scope.Scope;
@@ -500,16 +463,13 @@ interface KindPlace {
   readonly heldRows?: number | undefined;
 }
 
-interface KindRows<Row extends object, Change> {
+interface KindRows<Row extends object, Change> extends OptimisticRows<Row, Change> {
   readonly kind: RowKind<Row, Change>;
   synced: SyncedCollection<Row, string>;
   readonly reads: Set<Holding<Row, Change>>;
-  standing: readonly Standing<Change>[];
-  readonly lastWrites: Map<string, Turn>;
   readonly takenAt: Map<string, bigint>;
   drawn: SyncedCollection<Row, string>;
   readonly heard: () => void;
-  readonly eased: () => void;
   scope: Scope.Closeable;
   used: number;
   own: number;
@@ -520,36 +480,8 @@ interface KindRows<Row extends object, Change> {
 function drawnRow<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   key: string,
-  before?: Standing<Change>,
 ): Row | undefined {
-  let row = rows.synced.row(key);
-
-  for (const write of rows.standing) {
-    if (write === before) break;
-
-    if (!write.keys.includes(key)) continue;
-    const drawn = rows.kind.drawn(write.change, row);
-
-    if (drawn === ROW_GONE) row = undefined;
-    else if (drawn !== undefined) row = drawn;
-  }
-
-  return row;
-}
-
-function pendingOf<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-): ReadonlyMap<string, Row | typeof ROW_GONE> {
-  const pending = new Map<string, Row | typeof ROW_GONE>();
-
-  for (const key of new Set(rows.standing.flatMap((write) => write.keys))) {
-    const drawn = drawnRow(rows, key);
-
-    if (drawn !== undefined) pending.set(key, drawn);
-    else if (rows.synced.row(key) !== undefined) pending.set(key, ROW_GONE);
-  }
-
-  return pending;
+  return drawnOver(rows, key, rows.synced.row(key));
 }
 
 function drawnTaken<Row extends object, Change>(rows: KindRows<Row, Change>): void {
@@ -558,6 +490,10 @@ function drawnTaken<Row extends object, Change>(rows: KindRows<Row, Change>): vo
   for (const [key, row] of pendingOf(rows)) if (row !== ROW_GONE) drawn.set(key, row);
 
   rows.drawn.take(drawn);
+}
+
+function laidUnder<Row extends object, Change>(rows: KindRows<Row, Change>): void {
+  if (rows.standing.length > 0) drawnTaken(rows);
 }
 
 function windowOver<Row extends object>(
@@ -650,6 +586,7 @@ function holdersOf<Row, Change>(
 function unreadFromDisk<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
+  telemetry: SyncTelemetrySink,
 ): Effect.Effect<ReadonlySet<string>> {
   return Effect.suspend(() => {
     const unloaded = keys.filter((key) => rows.synced.row(key) === undefined);
@@ -660,6 +597,13 @@ function unreadFromDisk<Row extends object, Change>(
     if (byKeys === undefined) return Effect.succeed(new Set(unloaded));
 
     return Effect.map(rows.synced.read(byKeys(unloaded)), (loaded) => {
+      diskLookedUp(
+        telemetry,
+        countedRowKind(rows.kind.stored),
+        unloaded.length,
+        loaded === undefined ? undefined : unloaded.filter((key) => loaded.has(key)).length,
+      );
+
       if (loaded === undefined) {
         return new Set(unloaded.filter((key) => rows.synced.row(key) === undefined));
       }
@@ -704,6 +648,7 @@ function confirmersOf<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
   earlier: Effect.Effect<void>,
+  telemetry: SyncTelemetrySink,
 ): Effect.Effect<readonly Holding<Row, Change>[]> {
   return Effect.andThen(
     earlier,
@@ -715,7 +660,7 @@ function confirmersOf<Row extends object, Change>(
         return Effect.succeed(holders);
       }
 
-      return Effect.map(unreadFromDisk(rows, untaken), (unread) => {
+      return Effect.map(unreadFromDisk(rows, untaken, telemetry), (unread) => {
         const since = holdersOf(rows.reads, keys);
         const left = untakenBy(since, keys).filter((key) => !unread.has(key));
 
@@ -736,40 +681,31 @@ function redrawn<Row, Change>(
   return Effect.forEach(holdings, (holding) => holding.read.redraw(keys), { discard: true });
 }
 
-function standingOver<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  key: string,
-): boolean {
-  return rows.standing.some((write) => write.keys.includes(key));
-}
-
-function movedBy<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  keys: readonly string[],
-  step: () => void,
-): Effect.Effect<void> {
-  const before = keys.map((key) => [drawnRow(rows, key), standingOver(rows, key)] as const);
-  const showing = holdersOf(rows.reads, keys);
-  step();
-
-  const moved = keys.filter(
-    (key, at) => !Equal.equals(before[at], [drawnRow(rows, key), standingOver(rows, key)] as const),
-  );
-
-  if (moved.length === 0) return Effect.void;
-  rows.heard();
-
-  return redrawn([...new Set([...showing, ...holdersOf(rows.reads, moved)])], moved);
-}
-
 function loadsHeard<Row extends object, Change>(
   rows: KindRows<Row, Change>,
+  bus: InvalidationBus,
   scope: Scope.Scope,
 ): Effect.Effect<void> {
   return Effect.suspend(() => {
     const subscription = rows.synced.collection.subscribeChanges(
       (changes) => {
-        if (changes.some((change) => standingOver(rows, String(change.key)))) rows.heard();
+        const under = changes.filter((change) => standingOver(rows, String(change.key)));
+
+        if (under.length > 0) {
+          rows.heard();
+          invalidated(
+            bus,
+            rows.kind,
+            INVALIDATION_SOURCE.SYNC,
+            under.map(({ key, previousValue, value }) => ({
+              key: String(key),
+              was: previousValue,
+              now: value,
+            })),
+            (key, base) => drawnOver(rows, key, base),
+          );
+        }
+
         rows.eased();
       },
       { includeInitialState: false },
@@ -833,28 +769,6 @@ function patchedAndDrawn<Row extends object, Change>(
 
     return Effect.as(redrawn(holdersOf(rows.reads, written), written), written);
   });
-}
-
-function dependsOn(turn: Turn, on: Turn): boolean {
-  const seen = new Set<Turn>();
-  const left = [...turn.before];
-
-  for (let each = left.pop(); each !== undefined; each = left.pop()) {
-    if (each === on) return true;
-
-    if (seen.has(each)) continue;
-    seen.add(each);
-    left.push(...each.before);
-  }
-
-  return false;
-}
-
-function awaitEach(
-  turns: readonly Turn[],
-  of: (turn: Turn) => Deferred.Deferred<void>,
-): Effect.Effect<void> {
-  return Effect.forEach(turns, (turn) => Deferred.await(of(turn)), { discard: true });
 }
 
 function newer<Row extends object, Change>(
@@ -1049,7 +963,7 @@ type KeptCursors = typeof keptCursorsSchema.Type;
 
 const decodeKeptCursors = Schema.decodeUnknownOption(keptCursorsSchema);
 
-const HELD_MARK = "held";
+export const HELD_MARK = "held";
 
 const heldKeysSchema = Schema.Record(
   Schema.String,
@@ -1628,6 +1542,7 @@ function stood<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   read: PoolRead<Row, Change>,
   store: RowsStore | undefined,
+  telemetry: SyncTelemetrySink,
 ): Effect.Effect<HeldRows<Row, Change>, never, Scope.Scope> {
   const release = (holding: Holding<Row, Change>) =>
     Effect.sync(() => {
@@ -1704,10 +1619,10 @@ function stood<Row extends object, Change>(
           ? undefined
           : keptCursors(rows.synced, keptRead)[keptRead.workspace ?? NO_WORKSPACE];
 
-      const unrestorable =
-        rows.synced.kept &&
-        restoring !== undefined &&
-        heldKeys(rows.synced, restoring) === undefined;
+      const restorable =
+        rows.synced.kept && restoring !== undefined ? heldKeys(rows.synced, restoring) : undefined;
+
+      const unrestorable = rows.synced.kept && restoring !== undefined && restorable === undefined;
 
       const stored = unrestorable ? undefined : rows.synced.kept ? marked : load?.cursor;
 
@@ -1743,25 +1658,31 @@ function stood<Row extends object, Change>(
 
           return Effect.andThen(
             restored,
-            Effect.uninterruptibleMask((restore) =>
-              Effect.suspend(() => {
-                const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
-                const taken = gone === undefined ? newer(rows, keyed, at) : keyed;
-                const laying = gone === undefined ? laidAhead(rows, taken, at) : Effect.succeed([]);
+            deliveryTimedEffect(
+              telemetry,
+              DELIVERY_PHASE.POOL_LAND,
+              Effect.uninterruptibleMask((restore) =>
+                Effect.suspend(() => {
+                  const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
+                  const taken = gone === undefined ? newer(rows, keyed, at) : keyed;
 
-                return Effect.flatMap(laying, (laid) =>
-                  Effect.suspend(() => {
-                    const settled = laid.length === 0 ? taken : stillTaken(rows, taken, at);
-                    const drawn = committed(keyed, settled, laid);
+                  const laying =
+                    gone === undefined ? laidAhead(rows, taken, at) : Effect.succeed([]);
 
-                    if (rowsStore === undefined || keptRead === undefined || rows.synced.kept)
-                      return restore(drawn);
-                    const answer = reported(rows, holding, keptRead, how);
+                  return Effect.flatMap(laying, (laid) =>
+                    Effect.suspend(() => {
+                      const settled = laid.length === 0 ? taken : stillTaken(rows, taken, at);
+                      const drawn = committed(keyed, settled, laid);
 
-                    return Effect.andThen(rowsStore.answered(answer), drawn);
-                  }),
-                );
-              }),
+                      if (rowsStore === undefined || keptRead === undefined || rows.synced.kept)
+                        return restore(drawn);
+                      const answer = reported(rows, holding, keptRead, how);
+
+                      return Effect.andThen(rowsStore.answered(answer), drawn);
+                    }),
+                  );
+                }),
+              ),
             ),
           );
         },
@@ -1777,7 +1698,9 @@ function stood<Row extends object, Change>(
         },
         standing: () => rows.standing.map((write) => write.change),
         stored,
-        loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
+        loaded: rows.synced.kept
+          ? stored !== undefined || (restorable !== undefined && restorable.length > 0)
+          : load !== undefined,
         onDisk: rows.synced.kept,
         restored,
         accepted: Effect.suspend(rows.synced.accepted),
@@ -1833,6 +1756,98 @@ function takenInPlace<Row extends object, Change>(
   });
 }
 
+function holderOf<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+): Holder<Change> {
+  return {
+    shows: (key) => shows(holding, key),
+    confirmation: () => holding.read.confirmation(),
+    take: (keys, change) => takenInPlace(rows, [holding], keys, change),
+  };
+}
+
+function redrawing<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  keys: readonly string[],
+): (moved: readonly string[]) => Effect.Effect<void> {
+  const showing = holdersOf(rows.reads, keys);
+
+  return (moved) => redrawn([...new Set([...showing, ...holdersOf(rows.reads, moved)])], moved);
+}
+
+function invalidated<Row extends object, Change>(
+  bus: InvalidationBus,
+  kind: RowKind<Row, Change>,
+  source: InvalidationSource,
+  moved: readonly MovedRow<Row>[],
+  drawn?: (key: string, base: Row | undefined) => Row | undefined,
+): void {
+  const { scopesOf } = kind;
+
+  if (scopesOf === undefined || moved.length === 0) return;
+  const unplaced = moved.some(({ was, now }) => was === undefined && now === undefined);
+
+  const rows = moved
+    .flatMap(({ key, was, now }) => [was, now, drawn?.(key, was), drawn?.(key, now)])
+    .filter(Predicate.isNotUndefined);
+
+  bus.emit({
+    kind,
+    scopes: unplaced ? EVERY_SCOPE : new Set(rows.flatMap((row) => scopesOf(row))),
+    keys: moved.map(({ key }) => key),
+    source,
+  });
+}
+
+function invalidatedWhole<Row extends object, Change>(
+  bus: InvalidationBus,
+  kind: RowKind<Row, Change>,
+  keys: readonly string[] = [],
+): void {
+  if (kind.scopesOf === undefined) return;
+  bus.emit({ kind, scopes: EVERY_SCOPE, keys, source: INVALIDATION_SOURCE.SYNC });
+}
+
+function invalidating<Row extends object, Change>(
+  bus: InvalidationBus,
+  kind: RowKind<Row, Change>,
+  synced: SyncedCollection<Row, string>,
+  rowsOver: () => KindRows<Row, Change>,
+): SyncedCollection<Row, string> {
+  if (kind.scopesOf === undefined) return synced;
+
+  const compared = (keys: Iterable<string>, write: () => readonly string[]) => {
+    const was = new Map([...keys].map((key) => [key, synced.row(key)]));
+    const written = write();
+    laidUnder(rowsOver());
+    invalidated(
+      bus,
+      kind,
+      INVALIDATION_SOURCE.SYNC,
+      written.map((key) => ({ key, was: was.get(key), now: synced.row(key) })),
+      (key, base) => drawnOver(rowsOver(), key, base),
+    );
+
+    return written;
+  };
+
+  return {
+    ...synced,
+    take: (next, marks) =>
+      compared([...synced.held().keys(), ...next.keys()], () => synced.take(next, marks)),
+    patch: (upserted, deleted, marks) =>
+      compared([...upserted.keys(), ...deleted], () => synced.patch(upserted, deleted, marks)),
+    replace: (rows, marks) => {
+      const written = synced.replace(rows, marks);
+      laidUnder(rowsOver());
+      invalidatedWhole(bus, kind, written);
+
+      return written;
+    },
+  };
+}
+
 function answeredAnywhere<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   key: string,
@@ -1842,719 +1857,13 @@ function answeredAnywhere<Row extends object, Change>(
   );
 }
 
-function movesShown<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  holding: Holding<Row, Change>,
-  write: Standing<Change>,
-): boolean {
-  return write.keys.some((key) => {
-    if (!shows(holding, key)) return false;
-    const synced = rows.synced.row(key);
-
-    if (synced === undefined) return true;
-
-    return (
-      rows.kind.drawn(write.change, synced) !== undefined ||
-      rows.kind.drawn(write.change, drawnRow(rows, key, write)) !== undefined
-    );
-  });
-}
-
-function confirmedOn<Row extends object, Change, Answer>(
-  rows: KindRows<Row, Change>,
-  holding: Holding<Row, Change>,
-  write: Standing<Change>,
-  written: Written<Change, Answer>,
-  earlier: Effect.Effect<void>,
-): Effect.Effect<void> {
-  const wait = holding.read.confirmation();
-
-  if (wait !== undefined && written.txid !== undefined && movesShown(rows, holding, write)) {
-    return wait(written.txid);
-  }
-
-  const taken = takenInPlace(rows, [holding], write.keys, written.taken ?? write.change);
-
-  if (written.carried === undefined) return taken;
-
-  return Effect.andThen(written.carried, Effect.andThen(earlier, taken));
-}
-
-function lapsed(queue: Queue, entry: QueuedEntry): Effect.Effect<boolean> {
-  const replayedForMs = queue.options?.replayedForMs ?? QUEUED_WRITE_REPLAYED_FOR_MS;
-
-  return Effect.map(Clock.currentTimeMillis, (now) => now - entry.laidAt >= replayedForMs);
-}
-
-function lapsedAtRestore(queue: Queue, entry: QueuedEntry): Effect.Effect<void> {
-  const outbox = queue.options?.store?.outbox;
-  const removed = outbox === undefined ? Effect.void : outbox.removed(entry);
-
-  return Effect.andThen(removed, queue.options?.replayRefused ?? Effect.void);
-}
-
-function resent(queue: Queue): Effect.Effect<void> {
-  return queue.lock.withPermits(1)(
-    Effect.gen(function* () {
-      for (;;) {
-        const next = queue.waiting[0];
-
-        if (next === undefined) return;
-        const retried = yield* next.retried;
-
-        if (retried === RETRIED.UNANSWERED) return;
-
-        if (retried === RETRIED.BEHIND) {
-          if (queue.waiting[0] === next) return;
-          continue;
-        }
-
-        yield* movedTo(
-          queue,
-          queue.waiting.filter((each) => each !== next),
-        );
-
-        if (retried === RETRIED.REFUSED || retried === RETRIED.LAPSED) {
-          yield* queue.options?.replayRefused ?? Effect.void;
-        }
-      }
-    }),
-  );
-}
-
-type RowsOf = <Row extends object, Change>(
-  kind: RowKind<Row, Change>,
-) => Effect.Effect<KindRows<Row, Change>>;
-
-interface LaidBeside<Input, Answer> {
-  readonly keys: readonly string[];
-  readonly lastWrites: Map<string, Turn>;
-  readonly lay: Effect.Effect<void>;
-  readonly unlay: Effect.Effect<void>;
-  readonly redrawn: (input: Input) => Effect.Effect<void>;
-  readonly confirmed: (answer: Answer) => Effect.Effect<void>;
-}
-
-function withStanding<Change>(
-  standing: readonly Standing<Change>[],
-  write: Standing<Change>,
-): Standing<Change>[] {
-  const fresh = write.laidBack ? standing.findIndex((each) => each.early?.now === true) : -1;
-
-  return fresh === -1
-    ? [...standing, write]
-    : [...standing.slice(0, fresh), write, ...standing.slice(fresh)];
-}
-
-function laidBeside<Row extends object, Change, Input, Answer>(
-  rows: KindRows<Row, Change>,
-  beside: BesideChange<Row, Change, Input, Answer>,
-  input: Input,
-  laidBack: boolean,
-  early: { now: boolean },
-): LaidBeside<Input, Answer> {
-  const keys = [...new Set(beside.keys(input))];
-  const write: Standing<Change> = { keys, change: beside.change(input), laidBack, early };
-  const laid = { now: false };
-
-  return {
-    keys,
-    lastWrites: rows.lastWrites,
-    lay: Effect.suspend(() => {
-      if (laid.now) return Effect.void;
-      laid.now = true;
-
-      return movedBy(rows, keys, () => {
-        rows.standing = withStanding(rows.standing, write);
-        adopted(rows, keys);
-      });
-    }),
-    unlay: Effect.suspend(() => {
-      if (!laid.now) return Effect.void;
-      laid.now = false;
-
-      return movedBy(rows, keys, () => {
-        rows.standing = rows.standing.filter((each) => each !== write);
-        unadopted(rows, keys);
-      });
-    }),
-    redrawn: (next) =>
-      movedBy(rows, keys, () => {
-        write.change = beside.change(next);
-      }),
-    confirmed: (answer) =>
-      Effect.gen(function* () {
-        if (beside.settled === true) return;
-
-        yield* Effect.forEach(
-          holdersOf(rows.reads, keys),
-          (holding) =>
-            confirmedOn(
-              rows,
-              holding,
-              write,
-              { answer, txid: beside.confirmedBy(answer) },
-              Effect.void,
-            ),
-          { concurrency: "unbounded", discard: true },
-        );
-        yield* rows.synced.accepted();
-      }),
-  };
-}
-
-function written<Row extends object, Change, Input, Answer>(
-  rows: KindRows<Row, Change>,
-  queue: Queue,
-  declaration: WriteDeclaration<Row, Change, Input, Answer>,
-  input: Input,
-  rowsOf: RowsOf,
-  restored?: QueuedEntry,
-): Effect.Effect<Answer> {
-  const interrupted = { undo: Effect.void };
-
-  return Effect.gen(function* () {
-    const { reset } = queue;
-    const key = restored?.key ?? (queue.options?.mintKey ?? uuidv7)();
-    const departed = () => Deferred.isDoneUnsafe(reset);
-
-    const untilReset = (step: Effect.Effect<void>) =>
-      Effect.suspend(() =>
-        departed() ? Effect.void : Effect.raceFirst(step, Deferred.await(reset)),
-      );
-
-    const keys = [...new Set(declaration.keys(input))];
-    const plan = declaration.queue;
-
-    const asked =
-      restored === undefined && plan?.coalesced !== undefined
-        ? Result.getOrUndefined(Schema.encodeResult(plan.input)(input))
-        : undefined;
-
-    const current = { input };
-    const stood = restored === undefined ? queue.options?.store?.stood : undefined;
-    const early = { now: stood !== undefined };
-
-    const besides = yield* Effect.forEach(declaration.beside?.(input) ?? [], (each) =>
-      each((beside) =>
-        Effect.map(rowsOf(beside.kind), (besideRows) =>
-          laidBeside(besideRows, beside, input, restored !== undefined, early),
-        ),
-      ),
-    );
-
-    const write: Standing<Change> = {
-      keys,
-      change: declaration.change(input),
-      laidBack: restored !== undefined,
-      early,
-    };
-
-    const shown = { now: false };
-
-    const drawnOn = Effect.suspend(() => {
-      if (shown.now) return Effect.void;
-      shown.now = true;
-
-      return Effect.andThen(
-        movedBy(rows, keys, () => {
-          rows.standing = withStanding(rows.standing, write);
-          adopted(rows, keys);
-        }),
-        Effect.forEach(besides, (beside) => beside.lay, { discard: true }),
-      );
-    });
-
-    const undrawn = Effect.suspend(() => {
-      if (!shown.now) return Effect.void;
-      shown.now = false;
-
-      return Effect.andThen(
-        movedBy(rows, keys, () => {
-          rows.standing = rows.standing.filter((each) => each !== write);
-          unadopted(rows, keys);
-        }),
-        Effect.forEach(besides, (beside) => beside.unlay, { discard: true }),
-      );
-    });
-
-    if (stood !== undefined) {
-      interrupted.undo = undrawn;
-      yield* drawnOn;
-      yield* stood;
-      early.now = false;
-    }
-
-    const joined = yield* Effect.uninterruptible(
-      Effect.suspend(() => {
-        const joining =
-          plan === undefined || asked === undefined
-            ? undefined
-            : joinedBy(rows, queue, plan.name, keys)?.joined({ input: asked });
-
-        if (joining === undefined) return Effect.undefined;
-        interrupted.undo = Effect.void;
-
-        return Effect.as(Effect.andThen(joining.redrawn, undrawn), joining);
-      }),
-    );
-
-    if (joined !== undefined) {
-      // SAFETY: a waiting write is joined only by a write of its own declaration, named alike, so it answers that declaration's answer.
-      return yield* joined.answered as Effect.Effect<Answer>;
-    }
-
-    const askedAs = queue.options?.holder?.();
-    const stillAsked = () => !departed() && queue.options?.holder?.() === askedAs;
-
-    const laidAt = restored?.laidAt ?? (yield* Clock.currentTimeMillis);
-
-    const entry =
-      plan === undefined || queue.options === undefined
-        ? undefined
-        : Result.getOrUndefined(
-            Result.map(Schema.encodeResult(plan.input)(input), (kept) => ({
-              name: plan.name,
-              key,
-              input: kept,
-              laidAt,
-            })),
-          );
-
-    const outbox = queue.options?.store?.outbox;
-    const out = { kept: false };
-
-    const keep = Effect.suspend(() => {
-      if (outbox === undefined || entry === undefined) return Effect.void;
-      out.kept = true;
-
-      return restored === undefined ? outbox.added(entry) : Effect.void;
-    });
-
-    const unkeep = Effect.suspend(() => {
-      if (outbox === undefined || entry === undefined || !out.kept) return Effect.void;
-
-      return Effect.andThen(
-        outbox.removed(entry),
-        Effect.sync(() => {
-          out.kept = false;
-        }),
-      );
-    });
-
-    if (stood !== undefined) interrupted.undo = Effect.andThen(undrawn, unkeep);
-    yield* keep;
-
-    const turnsOn = [
-      { keys, lastWrites: rows.lastWrites },
-      ...besides.map((beside) => ({ keys: beside.keys, lastWrites: beside.lastWrites })),
-    ];
-
-    const before = [
-      ...new Set(
-        turnsOn.flatMap(({ keys, lastWrites }) => keys.flatMap((key) => lastWrites.get(key) ?? [])),
-      ),
-    ];
-
-    const heard = yield* Deferred.make<Answer>();
-
-    const turn: Turn = {
-      answered: yield* Deferred.make<void>(),
-      reached: yield* Deferred.make<void>(),
-      dropped: yield* Deferred.make<void>(),
-      before,
-    };
-
-    for (const { keys, lastWrites } of turnsOn) for (const key of keys) lastWrites.set(key, turn);
-
-    const settlingBefore = Effect.suspend(() =>
-      awaitEach(
-        before.filter((each) => Deferred.isDoneUnsafe(each.reached)),
-        (each) => each.dropped,
-      ),
-    );
-
-    const drop = Effect.suspend(() => {
-      for (const { keys, lastWrites } of turnsOn) {
-        for (const key of keys) if (lastWrites.get(key) === turn) lastWrites.delete(key);
-      }
-
-      turn.before = [];
-
-      const moved = Effect.andThen(
-        movedBy(rows, keys, () => {
-          rows.standing = rows.standing.filter((each) => each !== write);
-          unadopted(rows, keys);
-        }),
-        Effect.forEach(besides, (beside) => beside.unlay, { discard: true }),
-      );
-
-      return Effect.andThen(moved, Effect.sync(rows.eased));
-    }).pipe(
-      Effect.ensuring(
-        Effect.andThen(
-          Deferred.succeed(turn.reached, undefined),
-          Deferred.succeed(turn.dropped, undefined),
-        ),
-      ),
-    );
-
-    if (restored === undefined) {
-      interrupted.undo = Effect.andThen(drop, unkeep).pipe(
-        Effect.ensuring(Deferred.succeed(turn.answered, undefined)),
-      );
-    }
-
-    const joinable = { now: false, letGo: false, sent: restored !== undefined };
-
-    const attempt = (waited: boolean) =>
-      Effect.suspend(() => {
-        joinable.now = false;
-        joinable.sent = true;
-
-        return declaration.send(current.input, { key, waited });
-      });
-
-    const sent = Effect.gen(function* () {
-      yield* drawnOn;
-      yield* awaitEach(before, (each) => (entry === undefined ? each.reached : each.answered));
-
-      if (!stillAsked()) return yield* Effect.interrupt;
-
-      if (plan !== undefined && entry !== undefined && behindWaiting()) {
-        return { behind: { plan, entry } } as const;
-      }
-
-      return yield* attempt(false);
-    });
-
-    const answeredNow = Deferred.succeed(turn.answered, undefined);
-    const reachedNow = Deferred.succeed(turn.reached, undefined);
-
-    const settled = (kept: Written<Change, Answer>) =>
-      untilReset(
-        Effect.gen(function* () {
-          const { standsAs } = kept;
-
-          if (kept.settled !== true && standsAs !== undefined) {
-            yield* movedBy(rows, keys, () => {
-              write.change = standsAs;
-            });
-          }
-
-          const besideSettled = Effect.forEach(
-            besides,
-            (beside) => Effect.andThen(beside.confirmed(kept.answer), beside.unlay),
-            { concurrency: "unbounded", discard: true },
-          );
-
-          const ownSettled = Effect.gen(function* () {
-            if (kept.settled === true) return Effect.void;
-
-            yield* Effect.forEach(
-              yield* confirmersOf(rows, keys, settlingBefore),
-              (holding) =>
-                confirmedOn(
-                  rows,
-                  holding,
-                  write,
-                  kept,
-                  awaitEach(before, (each) => each.dropped),
-                ),
-              { concurrency: "unbounded", discard: true },
-            );
-
-            return rows.synced.accepted();
-          });
-
-          const [accepted] = yield* Effect.all([ownSettled, besideSettled], {
-            concurrency: "unbounded",
-          });
-
-          yield* awaitEach(before, (each) => each.dropped);
-          yield* accepted;
-        }),
-      ).pipe(Effect.ensuring(drop));
-
-    const takenBack = (refused: Refused<Answer, Change>) =>
-      untilReset(
-        Effect.gen(function* () {
-          const { taken } = refused;
-
-          if (taken !== undefined) {
-            yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
-            yield* rows.synced.accepted();
-          }
-        }),
-      ).pipe(Effect.ensuring(drop));
-
-    const answeredAhead = Effect.scoped(
-      Effect.gen(function* () {
-        const moved = yield* PubSub.subscribe(queue.moves);
-
-        for (;;) {
-          if (behindWaiting()) return false;
-
-          const answered = yield* Effect.raceFirst(
-            Effect.as(
-              awaitEach(before, (each) => each.answered),
-              true,
-            ),
-            Effect.as(PubSub.take(moved), false),
-          );
-
-          if (answered) return !behindWaiting();
-        }
-      }),
-    );
-
-    const waits = (kept: QueuedEntry, meanwhile: Answer) =>
-      Effect.suspend(() => {
-        const letGo = Effect.andThen(
-          Effect.andThen(
-            Effect.sync(() => {
-              joinable.now = false;
-              joinable.letGo = true;
-            }),
-            Effect.andThen(drop, unkeep),
-          ),
-          Deferred.succeed(heard, meanwhile),
-        );
-
-        joinable.now = true;
-
-        const waiting: Waiting = {
-          entry: kept,
-          keys,
-          turn,
-          retried: Effect.gen(function* () {
-            if (!(yield* answeredAhead)) return RETRIED.BEHIND;
-
-            if (!stillAsked()) {
-              yield* letGo;
-
-              return RETRIED.LET_GO;
-            }
-
-            if (yield* lapsed(queue, kept)) {
-              yield* letGo;
-
-              return RETRIED.LAPSED;
-            }
-
-            const answered = yield* attempt(true);
-
-            if ("refused" in answered) {
-              if (answered.unanswered === true) {
-                joinable.now = true;
-
-                return RETRIED.UNANSWERED;
-              }
-
-              yield* takenBack(answered);
-              yield* unkeep;
-              yield* Deferred.succeed(heard, answered.refused);
-
-              return plan?.holds?.(input) === true && restored === undefined
-                ? RETRIED.TOLD
-                : RETRIED.REFUSED;
-            }
-
-            yield* reachedNow;
-            yield* unkeep;
-            yield* FiberSet.run(queue.confirming, settled(answered));
-            yield* Deferred.succeed(heard, answered.answer);
-
-            return RETRIED.KEPT;
-          }),
-          letGo,
-          joined: (next) => {
-            const coalesced = plan?.coalesced;
-
-            if (plan === undefined || coalesced === undefined || !joinable.now || !stillAsked()) {
-              return undefined;
-            }
-
-            const asked = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(next.input));
-
-            if (asked === undefined) return undefined;
-            const merged = coalesced(current.input, asked, { sent: joinable.sent });
-
-            if (merged === undefined) return undefined;
-            const encoded = Result.getOrUndefined(Schema.encodeResult(plan.input)(merged));
-
-            if (encoded === undefined) return undefined;
-            current.input = merged;
-            waiting.entry = { ...kept, input: encoded };
-
-            return {
-              redrawn: Effect.gen(function* () {
-                yield* Effect.uninterruptible(
-                  Effect.suspend(() =>
-                    outbox !== undefined && out.kept ? outbox.replaced(waiting.entry) : Effect.void,
-                  ),
-                );
-                yield* movedBy(rows, keys, () => {
-                  write.change = declaration.change(current.input);
-                });
-                yield* Effect.forEach(besides, (beside) => beside.redrawn(current.input), {
-                  discard: true,
-                });
-                yield* movedTo(queue, queue.waiting);
-              }),
-              answered: Effect.gen(function* () {
-                if (plan.holds?.(asked) !== true) return plan.queued(asked);
-                const answer = yield* Deferred.await(heard);
-
-                return joinable.letGo ? plan.queued(asked) : answer;
-              }),
-            };
-          },
-        };
-
-        const ahead = queue.waiting.findIndex((each) => dependsOn(each.turn, turn));
-
-        return movedTo(
-          queue,
-          ahead === -1 ? [...queue.waiting, waiting] : queue.waiting.toSpliced(ahead, 0, waiting),
-        );
-      });
-
-    const room = () => queue.waiting.length < QUEUE_BOUND;
-    const behindWaiting = () => queue.waiting.some((each) => dependsOn(turn, each.turn));
-
-    return yield* Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        interrupted.undo = Effect.void;
-
-        const heardAs = (waiting: QueuedWrite<Input, Answer>) =>
-          waiting.holds?.(input) === true && restored === undefined
-            ? restore(Deferred.await(heard))
-            : Effect.succeed(waiting.queued(input));
-
-        if (
-          plan !== undefined &&
-          entry !== undefined &&
-          (restored !== undefined || behindWaiting() || room())
-        ) {
-          if (restored !== undefined || queue.waiting.length > 0) {
-            yield* drawnOn;
-            yield* answeredNow;
-            yield* waits(entry, plan.queued(input));
-
-            if (restored === undefined) yield* FiberSet.run(queue.confirming, resent(queue));
-
-            return yield* heardAs(plan);
-          }
-        }
-
-        const laid = { now: false };
-
-        return yield* Effect.gen(function* () {
-          const answered = yield* Effect.onExit(restore(sent), (exit) =>
-            Exit.isSuccess(exit) ? Effect.void : Effect.andThen(drop, unkeep),
-          );
-
-          if ("behind" in answered) {
-            const { plan: waiting, entry: kept } = answered.behind;
-            yield* waits(kept, waiting.queued(input));
-            laid.now = true;
-            yield* answeredNow;
-            yield* FiberSet.run(queue.confirming, resent(queue));
-
-            return yield* heardAs(waiting);
-          }
-
-          if ("refused" in answered) {
-            if (
-              answered.unanswered === true &&
-              plan !== undefined &&
-              entry !== undefined &&
-              stillAsked() &&
-              room()
-            ) {
-              yield* waits(entry, plan.queued(input));
-              laid.now = true;
-              yield* answeredNow;
-
-              return yield* heardAs(plan);
-            }
-
-            yield* takenBack(answered);
-            yield* unkeep;
-
-            return answered.refused;
-          }
-
-          yield* unkeep;
-          yield* FiberSet.run(queue.confirming, settled(answered));
-
-          return answered.answer;
-        }).pipe(
-          Effect.ensuring(
-            Effect.andThen(
-              answeredNow,
-              Effect.suspend(() => (laid.now ? Effect.void : reachedNow)),
-            ),
-          ),
-        );
-      }),
-    );
-  }).pipe(Effect.onInterrupt(() => Effect.suspend(() => interrupted.undo)));
-}
-
-function requeued(
-  entries: readonly QueuedEntry[],
-  writes: readonly AnyWrite[],
-  outbox: OutboxStore | undefined,
-  rewritten: <Row extends object, Change, Input, Answer>(
-    declaration: WriteDeclaration<Row, Change, Input, Answer>,
-    input: Input,
-    entry: QueuedEntry,
-  ) => Effect.Effect<void>,
-): Effect.Effect<void> {
-  const byName = new Map(
-    writes.flatMap((each) =>
-      each((declaration) =>
-        declaration.queue === undefined ? [] : [[declaration.queue.name, each] as const],
-      ),
-    ),
-  );
-
-  return Effect.forEach(
-    entries,
-    (entry) => {
-      const named = byName.get(entry.name);
-      const dropped = outbox === undefined ? Effect.void : outbox.removed(entry);
-
-      if (named === undefined) return dropped;
-
-      return named((declaration) => {
-        const plan = declaration.queue;
-
-        if (plan === undefined) return dropped;
-        const input = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(entry.input));
-
-        return input === undefined ? dropped : rewritten(declaration, input, entry);
-      });
-    },
-    { discard: true },
-  );
-}
-
 export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, never, Scope.Scope> {
   return Effect.gen(function* () {
     const scope = yield* Effect.scope;
 
-    const queue: Queue = {
-      options,
-      confirming: yield* FiberSet.make<void>(),
-      lock: yield* Semaphore.make(1),
-      moves: yield* PubSub.unbounded<void>(),
-      waiting: [],
-      reset: Deferred.makeUnsafe<void>(),
-    };
-
+    const queue = yield* madeQueue(options);
+    const { telemetry } = queue;
+    const invalidations = invalidationBus();
     const watchers = new Set<() => void>();
 
     let moves = 0;
@@ -2563,6 +1872,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       moves += 1;
 
       for (const watcher of watchers) watcher();
+    };
+
+    const heardWhole = <Row extends object, Change>(kind: RowKind<Row, Change>) => {
+      heard();
+      invalidatedWhole(invalidations, kind);
     };
 
     const making = new WeakMap<Map<object, unknown>, Map<object, Effect.Effect<unknown>>>();
@@ -2631,7 +1945,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         const closed = Deferred.makeUnsafe<void>();
         closes.set(rows.kind, Deferred.await(closed));
         kinds.delete(rows.kind);
-        heard();
+        heardWhole(rows.kind);
 
         return Scope.close(rows.scope, Exit.void).pipe(
           Effect.ensuring(
@@ -2643,28 +1957,61 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         );
       });
 
-    const released = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
-      Effect.suspend(() =>
-        kinds.get(rows.kind) === rows && idle(rows) ? dropped(kinds, rows) : Effect.void,
-      );
+    const released = (
+      kinds: Map<object, unknown>,
+      rows: KindRows<object, unknown>,
+      reason: EvictionReason,
+    ) =>
+      Effect.suspend(() => {
+        if (kinds.get(rows.kind) !== rows || !idle(rows)) return Effect.void;
+        const kind = countedRowKind(rows.kind.stored);
+        kindEvicted(telemetry, kind, reason, EVICTION_OUTCOME.EVICTED);
 
-    const relieved = (kinds: Map<object, unknown>, fits: (held: number) => boolean) =>
+        return dropped(kinds, rows);
+      });
+
+    const stuckOverBudget = new WeakSet<Map<object, unknown>>();
+
+    const skipped = (kinds: Map<object, unknown>, reason: EvictionReason) => {
+      if (reason === EVICTION_REASON.BUDGET) {
+        if (stuckOverBudget.has(kinds)) return;
+        stuckOverBudget.add(kinds);
+      }
+
+      for (const { kind } of kindsIn(kinds))
+        kindEvicted(telemetry, countedRowKind(kind.stored), reason, EVICTION_OUTCOME.NOT_IDLE);
+    };
+
+    const relieved = (
+      kinds: Map<object, unknown>,
+      reason: EvictionReason,
+      fits: (held: number) => boolean,
+    ) =>
       Effect.gen(function* () {
         while (!fits(heldIn(kinds))) {
           const [oldest] = kindsIn(kinds)
             .filter(idle)
             .toSorted((one, other) => one.used - other.used);
 
-          if (oldest === undefined) return;
-          yield* released(kinds, oldest);
+          if (oldest === undefined) return skipped(kinds, reason);
+          yield* released(kinds, oldest, reason);
         }
+
+        stuckOverBudget.delete(kinds);
       });
 
     const easedIn = (place: KindPlace) => () => {
       const budget = place.heldRows;
 
-      if (budget === undefined || heldIn(place.kinds) <= budget) return;
-      fork(relieved(place.kinds, (held) => held <= budget));
+      if (budget === undefined) return;
+
+      if (heldIn(place.kinds) <= budget) {
+        stuckOverBudget.delete(place.kinds);
+
+        return;
+      }
+
+      fork(relieved(place.kinds, EVICTION_REASON.BUDGET, (held) => held <= budget));
     };
 
     const settledFor = (stored: StoredKind | undefined) =>
@@ -2745,7 +2092,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
             const fresh: KindRows<Row, Change> = {
               kind,
-              synced,
+              synced: invalidating(invalidations, kind, synced, () => fresh),
               drawn,
               reads: new Set(),
               standing: [],
@@ -2756,6 +2103,25 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
                 heard();
               },
               eased,
+              getByKeys: (keys) => pickedOf({ get: (key) => fresh.synced.row(key) }, keys),
+              moved: (moved) => {
+                fresh.heard();
+                invalidated(invalidations, kind, INVALIDATION_SOURCE.OPTIMISTIC, moved);
+              },
+              redrawing: (keys) => redrawing(fresh, keys),
+              adopted: (keys) => adopted(fresh, keys),
+              unadopted: (keys) => unadopted(fresh, keys),
+              holders: (keys) =>
+                holdersOf(fresh.reads, keys).map((holding) => holderOf(fresh, holding)),
+              confirmers: (keys, earlier) =>
+                Effect.map(confirmersOf(fresh, keys, earlier, telemetry), (holdings) =>
+                  holdings.map((holding) => holderOf(fresh, holding)),
+                ),
+              take: (keys, change) =>
+                Effect.flatMap(confirmersOf(fresh, keys, Effect.void, telemetry), (holdings) =>
+                  takenInPlace(fresh, holdings, keys, change),
+                ),
+              accepted: () => fresh.synced.accepted(),
               scope: kindScope,
               used: 0,
               own: 0,
@@ -2765,7 +2131,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
             kinds.set(kind, fresh);
             used(fresh);
-            heard();
+            heardWhole(kind);
 
             if (!synced.kept) return Effect.succeed(fresh);
 
@@ -2777,7 +2143,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
             );
 
             return Effect.gen(function* () {
-              yield* loadsHeard(fresh, kindScope);
+              yield* loadsHeard(fresh, invalidations, kindScope);
               fresh.own = synced.collection.subscriberCount;
 
               yield* Scope.addFinalizer(
@@ -2853,22 +2219,25 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         return yield* heldFirst(kind, first, place);
       });
 
-    const letGoQueued = Effect.suspend(() => {
-      const waiting = queue.waiting;
-
-      if (waiting.length === 0) return Effect.void;
-
-      return Effect.andThen(
-        movedTo(queue, []),
-        Effect.forEach(waiting, (each) => each.letGo, { discard: true }),
-      );
-    });
-
     const openKinds = () => {
       const collections = options?.store?.collections?.();
 
       return collections === undefined ? undefined : storedKinds.get(collections);
     };
+
+    const measured = (snapshot: Parameters<typeof rowsHeld>[2]) =>
+      Effect.sync(() => {
+        const held = [memoryKinds, openKinds() ?? new Map<object, unknown>()].flatMap(kindsIn);
+
+        rowsHeld(
+          telemetry,
+          held.map(({ kind, synced }) => ({
+            kind: countedRowKind(kind.stored),
+            rows: synced.collection.size,
+          })),
+          snapshot,
+        );
+      });
 
     const emptied = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
       Effect.gen(function* () {
@@ -2896,10 +2265,10 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         if (kinds !== memoryKinds || rows.reads.size === 0) return yield* dropped(kinds, rows);
         const closed = rows.scope;
         const { kindScope, synced, drawn } = yield* collectionsMade(rows.kind, { kinds, scope });
-        rows.synced = synced;
+        rows.synced = invalidating(invalidations, rows.kind, synced, () => rows);
         rows.drawn = drawn;
         rows.scope = kindScope;
-        heard();
+        heardWhole(rows.kind);
         yield* Scope.close(closed, Exit.void);
       });
 
@@ -2921,7 +2290,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const emptiedAll = Effect.gen(function* () {
       const stored = openKinds();
-      yield* letGoQueued;
+      yield* letGoQueued(queue);
       yield* options?.store?.forget ?? Effect.void;
 
       for (const kinds of stored === undefined ? [memoryKinds] : [stored, memoryKinds]) {
@@ -2931,7 +2300,9 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     return {
       stand: (kind, read) =>
-        Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
+        Effect.flatMap(rowsOf(kind), (rows) =>
+          stood(rows, read, options?.store?.rows, queue.telemetry),
+        ),
       write: (declaration, input) =>
         Effect.flatMap(rowsOf(declaration.kind), (rows) =>
           Effect.suspend(() => {
@@ -2950,11 +2321,17 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       collection: (kind) => Effect.map(rowsOf(kind), (rows) => rows.synced.collection),
       warm: (kind) => Effect.asVoid(firstOf(kind, true)),
       first: (kind) => firstOf(kind, false),
-      relieve: Effect.suspend(() => {
-        const kinds = openKinds();
+      measure: measured(POOL_SNAPSHOT.PERIODIC),
+      relieve: Effect.andThen(
+        measured(POOL_SNAPSHOT.MEMORY_WARNING),
+        Effect.suspend(() => {
+          const kinds = openKinds();
 
-        return kinds === undefined ? Effect.void : relieved(kinds, () => false);
-      }),
+          return kinds === undefined
+            ? Effect.void
+            : relieved(kinds, EVICTION_REASON.MEMORY_WARNING, () => false);
+        }),
+      ),
       standing: <Row extends object, Change>(kind: RowKind<Row, Change>) => {
         // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
         const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;
@@ -2975,6 +2352,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           watchers.delete(watcher);
         };
       },
+      invalidations: { subscribe: invalidations.subscribe },
       moves: () => moves,
       row: <Row extends object, Change>(kind: RowKind<Row, Change>, key: string) => {
         // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
@@ -2995,24 +2373,14 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
         if (rows === undefined || rowsNow === undefined) return undefined;
         // SAFETY: a kind's table holds the rows its own collection wrote, at the version the read names.
-        const found = rowsNow(stored, window) as readonly Row[] | undefined;
+        const read = () => rowsNow(stored, window) as readonly Row[] | undefined;
+        const found = deliveryTimed(queue.telemetry, DELIVERY_PHASE.READ_NOW, read);
 
         return found === undefined ? undefined : windowOver(rows.synced, found, window);
       },
       queued: () => queue.waiting.map((each) => each.entry),
       queueMoves: Stream.fromPubSub(queue.moves),
-      requeue: (entries, writes) =>
-        requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, entry) =>
-          Effect.flatMap(lapsed(queue, entry), (gone) =>
-            gone
-              ? lapsedAtRestore(queue, entry)
-              : Effect.asVoid(
-                  Effect.flatMap(rowsOf(declaration.kind), (rows) =>
-                    written(rows, queue, declaration, input, rowsOf, entry),
-                  ),
-                ),
-          ),
-        ),
+      requeue: (entries, writes) => requeued(queue, entries, writes, rowsOf),
       resend: Effect.suspend(() => resent(queue)),
       resetReplica: (queued) =>
         queued === QUEUED_ON_RESET.DISCARDED

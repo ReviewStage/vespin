@@ -3,10 +3,7 @@ import { type Baseline, readBaseline } from "./baseline.ts";
 import { isUiSurface, TYPESCRIPT_SOURCE } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
-const READ_FILES: ReadonlySet<string> = new Set([
-  "packages/panel/src/host-data.tsx",
-  "packages/panel/src/live-reads.ts",
-]);
+const READ_FILE = "packages/panel/src/host-data.tsx";
 
 const DOOR_FILE = "packages/panel/src/act-stream.ts";
 
@@ -17,7 +14,7 @@ export function isWatchedSource(file: string): boolean {
     isUiSurface(file) &&
     TYPESCRIPT_SOURCE.test(file) &&
     !isTestOrSupportFile(file) &&
-    !READ_FILES.has(file)
+    file !== READ_FILE
   );
 }
 

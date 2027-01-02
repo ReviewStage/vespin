@@ -9,15 +9,14 @@ import { BUTTON_CORNERS, BUTTON_VARIANT, ICON_BUTTON_SIZE, IconButton } from "..
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import {
   MEDIA_PILL,
-  MEDIA_SPEEDS,
   mediaKey,
   NORMAL_SPEED,
-  nextSpeed,
-  SpeedButton,
+  SpeedMenu,
   setSpeed,
   toggleOf,
 } from "../media-controls/media-controls.js";
 import { playheadText } from "../media-controls/playhead-text.js";
+import { useMenu } from "../menu/menu.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider } from "../slider/slider.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { dataUrlBytes, useBlobUrl } from "../video-player/video-player.js";
@@ -244,6 +243,7 @@ export function AudioPlayer({
     speed: NORMAL_SPEED,
   });
 
+  const speedMenu = useMenu(true);
   const [hover, setHover] = useState<number>();
   const viewer = place === AUDIO_PLAYER_PLACE.VIEWER;
   const [starts] = useState(() => viewer && !motionHeld());
@@ -298,10 +298,11 @@ export function AudioPlayer({
   const play = <PlayButton playing={playback.playing} onPress={() => toggleOf(audio.current)} />;
 
   const speed = (
-    <SpeedButton
+    <SpeedMenu
+      menu={speedMenu}
       speed={playback.speed}
       variant={BUTTON_VARIANT.SUBTLE}
-      onPress={() => setSpeed(audio.current, nextSpeed(MEDIA_SPEEDS.CLIP, playback.speed))}
+      onChoose={(next) => setSpeed(audio.current, next)}
     />
   );
 
@@ -345,7 +346,7 @@ export function AudioPlayer({
       tabIndex={-1}
       role="group"
       aria-label={label === "" ? AUDIO_LABEL.PLAYER : `${AUDIO_LABEL.CLIP}: ${label}`}
-      onKeyDownCapture={(event) => mediaKey(event, audio.current, MEDIA_SPEEDS.CLIP)}
+      onKeyDownCapture={(event) => mediaKey(event, audio.current)}
     >
       {/* biome-ignore lint/a11y/useMediaCaption: an agent's sound clip has no captions to carry. */}
       <audio

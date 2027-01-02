@@ -22,11 +22,7 @@ import {
   AGENT_TRANSCRIPT_READ,
   TRANSCRIPT_HEAD as HEAD_QUERY,
 } from "@repo/features/agent-transcript-live";
-import {
-  PRODUCT_EVENT,
-  productKeptMegabytes,
-  productSessionCountBucket,
-} from "@repo/features/analytics";
+import { PRODUCT_EVENT } from "@repo/features/analytics";
 import {
   CLIENT_PLATFORM,
   type ClientIdentity,
@@ -58,6 +54,7 @@ import { entityPool, QUEUED_ON_RESET } from "@repo/sync";
 import {
   Cause,
   Clock,
+  Context,
   Deferred,
   Duration,
   Effect,
@@ -74,6 +71,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
+import { CatchupFallbacks, catchupFallbackCount } from "./catchup-fallbacks.js";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
 import { composeAgents, type KeptModels } from "./compose-agents.js";
@@ -129,8 +127,11 @@ import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import { inboxRowsSource } from "./inbox-rows.js";
 import { type KeepingSession, keepingSessions } from "./keeping-sessions.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
+import { type CountKeptOpening, KeptOpenings, keptOpeningCount } from "./kept-openings.js";
+import { keptSizeProperties } from "./kept-size-event.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
+import { LiveReadGathering, type LiveReadHub, liveReadHub } from "./live-read-hub.js";
 import { liveSocketClient } from "./live-socket.js";
 import {
   inboxKeepingOf,
@@ -318,6 +319,7 @@ const RETIRED_ENTITY_FILE = "entities.sealed";
 
 const LIST_LAID_WAIT = Duration.seconds(10);
 const OUTBOX_STOOD_WAIT = Duration.seconds(10);
+const POOL_MEASURED_EVERY = Duration.minutes(5);
 
 const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(function* (
   directory: string,
@@ -328,6 +330,11 @@ const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(functi
   yield* Effect.ignore(fileSystem.remove(file, { force: true }));
   yield* Effect.ignore(fileSystem.remove(`${file}.tmp`, { force: true }));
 });
+
+const KEPT_OPENS_COUNTED_BY_HOST_ON: ReadonlySet<ClientIdentity["platform"]> = new Set([
+  CLIENT_PLATFORM.DESKTOP,
+  CLIENT_PLATFORM.WEB,
+]);
 
 const BADGE_DRAWN_ON: ReadonlySet<string> = new Set([CLIENT_PLATFORM.DESKTOP, CLIENT_PLATFORM.WEB]);
 
@@ -340,7 +347,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 > {
   const platform = new Set<HostPlatformConcern>(chosen);
 
-  const build = Effect.gen(function* () {
+  const composed = Effect.fnUntraced(function* (liveReads: LiveReadHub) {
     const kernel = yield* HostKernelTag;
     const identity = yield* AppIdentity;
     const hostService = yield* HostService;
@@ -379,6 +386,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             serviceBaseUrl: kernel.hostedServiceBaseUrl,
             client,
             stale: yield* focus.socketsStale.heard,
+            recordProductEvent: settings.recordProductEvent,
           });
 
     if (Option.isSome(suspends)) {
@@ -394,8 +402,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const http = (yield* ServiceCallWatch)(socketAware);
 
+    const countFallback = catchupFallbackCount(settings.recordProductEvent);
+
+    const countKeptOpening: CountKeptOpening = KEPT_OPENS_COUNTED_BY_HOST_ON.has(identity.platform)
+      ? keptOpeningCount(settings.recordProductEvent)
+      : () => undefined;
+
     const served = <A, E, R>(composing: Effect.Effect<A, E, R>) =>
-      Effect.provideService(composing, HttpClient.HttpClient, http);
+      composing.pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.provideService(CatchupFallbacks, countFallback),
+      );
 
     const workspaceClient = new HostedWorkspaceClient({
       serviceBaseUrl: kernel.hostedServiceBaseUrl,
@@ -526,6 +543,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           }
         : undefined,
     );
+
+    yield* Effect.forkScoped(Effect.forever(Effect.delay(pool.measure, POOL_MEASURED_EVERY)));
 
     if (Option.isSome(memoryWarnings)) {
       yield* Effect.forkScoped(Stream.runForEach(memoryWarnings.value, () => pool.relieve));
@@ -794,7 +813,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kept,
         focus,
         keptModels: keptModelsOf(settings),
-        modelsWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
         reader: () => {
           const signedIn = account.session.snapshot();
@@ -865,7 +883,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
         preferenceRows: settings.preferenceRows,
-        keysWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
         member,
       }),
@@ -1089,17 +1106,19 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         if (signedInId === undefined || local === undefined) return false;
         inboxKeeping = inboxKeepingOf(local.keepsInbox, onDisk);
 
-        const waiting = yield* local.open(signedInId, agents.refused, {
-          drawn: listDrawn,
-          sized: ({ fileBytes, evictedKinds }) =>
-            Effect.sync(() =>
-              settings.recordProductEvent(PRODUCT_EVENT.KEPT_SIZE, {
-                kept_mb: productKeptMegabytes(fileBytes),
-                evicted_kinds: productSessionCountBucket(evictedKinds),
-              }),
-            ),
-          warm: warmFirstOpened,
-        });
+        const waiting = yield* local
+          .open(signedInId, agents.refused, {
+            drawn: listDrawn,
+            sized: (size) =>
+              Effect.sync(() =>
+                settings.recordProductEvent(
+                  PRODUCT_EVENT.KEPT_SIZE,
+                  keptSizeProperties(size, identity.appBuild),
+                ),
+              ),
+            warm: warmFirstOpened,
+          })
+          .pipe(Effect.provideService(KeptOpenings, countKeptOpening));
 
         if (waiting === undefined || !stillSignedIn()) return false;
         yield* tasks.draftsOpened;
@@ -1389,6 +1408,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
+      liveReads,
       ...(kernel.runMode.requiresAccount
         ? undefined
         : { fixtureInbox: fixtureInboxStore(pool, keptWords) }),
@@ -1424,14 +1444,22 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       commandPids: machineCommands.commandPids,
     };
 
-    return assembly;
+    return Context.make(HostAssemblyTag, assembly).pipe(
+      Context.add(CatchupFallbacks, countFallback),
+    );
+  });
+
+  const build = Effect.suspend(() => {
+    const { hub, gather } = liveReadHub();
+
+    return Effect.provideService(composed(hub), LiveReadGathering, gather);
   });
 
   const checked: Layer.Layer<
     HostAssemblyTag,
     DuplicateGatewayMethod | DuplicateHostAct,
     HostAssemblyRequirements | PlatformConcernRequirements[HostPlatformConcern]
-  > = Layer.effect(HostAssemblyTag, build);
+  > = Layer.effectContext(build);
 
   // SAFETY: the build asks for a platform concern's own seam only on the
   // branch that composes that concern, so a concern left out of `chosen`

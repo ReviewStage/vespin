@@ -10,6 +10,7 @@ import { linkSlackInstallation } from "@repo/database/models/slack-installation-
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Option, Redacted, Result } from "effect";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import {
   SLACK_CONFIG_TOKEN_UNUSABLE,
   SlackConfigTokenUnusable,
@@ -106,12 +107,27 @@ it.layer(getTestDB())("a member's usable Slack config token", (it) => {
     Effect.gen(function* () {
       const { organizationId, userId } = yield* memberWithToken(new Date(60_000));
 
-      const failure = yield* usableConfigToken(ring, yield* memberDb(userId), organizationId).pipe(
-        Effect.provide(slackApi(refusal).layer),
-        Effect.flip,
+      const db = yield* memberDb(userId);
+      let failure: unknown;
+
+      const seen = yield* sentTelemetry(
+        usableConfigToken(ring, db, organizationId).pipe(
+          Effect.provide(slackApi(refusal).layer),
+          Effect.flip,
+          Effect.flatMap((failed) =>
+            Effect.sync(() => {
+              failure = failed;
+            }),
+          ),
+        ),
       );
 
       assert.deepEqual(failure, new SlackConfigTokenUnusable({ reason }));
+      assert.deepEqual(
+        seen.metrics("app.rate_limit.rejected"),
+        refusal === "ratelimited" ? [{ value: 1, attributes: { scope: "slack" } }] : [],
+      );
+      assert.ok(!seen.text.includes(STORED_REFRESH));
     }),
   );
 });

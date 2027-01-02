@@ -78,6 +78,7 @@ import {
   removedPicture,
   settledPicture,
 } from "./picture-node.js";
+import { pastedPlain, plainPaste } from "./plain-paste.js";
 import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { SoftBreak } from "./soft-break.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
@@ -639,6 +640,7 @@ export function mountDescriptionEditor(
   let laying = false;
   let breaking = false;
   let aria: EditorAria = {};
+  const plain = plainPaste();
 
   const editor: Editor = new Editor({
     element: host,
@@ -658,8 +660,14 @@ export function mountDescriptionEditor(
         ...rootAria(aria),
         "aria-label": label,
       }),
-      handlePaste: (view, event) => {
+      transformPastedText: plain.heardText,
+      transformPastedHTML: plain.heardHtml,
+      handlePaste: (view, event, slice) => {
+        const asPlain = plain.taken();
+
         if (pictures !== undefined && pastedPictures(view, event, pictures)) return true;
+
+        if (asPlain) return pastedPlain(view, slice);
 
         return mentions === undefined ? false : pastedMention(view, event, mentions.pasted);
       },

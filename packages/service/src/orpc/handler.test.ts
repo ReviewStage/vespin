@@ -20,7 +20,6 @@ import {
   isNavigable,
   navigable,
 } from "@repo/features/contract";
-import { HOST_WIRE } from "@repo/features/host-wire";
 import { HTTP_METHOD } from "@repo/wire";
 import { mutation, OPERATION_SCOPE, toProcedure } from "@repo/wire/operation";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -48,8 +47,9 @@ import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { type HostedContext, heldReadMiddleware } from "./base.js";
-import { hostedFetch } from "./handler.js";
+import { type HostedRouter, hostedFetch } from "./handler.js";
 
 const ORIGIN = "https://app.test";
 const WHEN_PATH = "/api/test/{id}/when";
@@ -131,19 +131,12 @@ const queuedContract = {
       .input(Schema.Struct({ id: Schema.String }))
       .output(Schema.flip(itemSchema)),
   },
-  deviceAgents: {
-    poll: oc
-      .meta(openapi({ method: HTTP_METHOD.POST, path: "/api/hosts/{id}/poll" }))
-      .input(Schema.Struct({ id: Schema.String }))
-      .output(Schema.flip(itemSchema)),
-  },
 };
 
 const queued = implement(queuedContract).$context<HostedContext>();
 
 const queuedRouter = queued.router({
   agents: { start: queued.agents.start.handler(({ input }) => ({ name: input.id })) },
-  deviceAgents: { poll: queued.deviceAgents.poll.handler(({ input }) => ({ name: input.id })) },
 });
 
 it.effect(
@@ -153,12 +146,7 @@ it.effect(
       const analytics = recordingProductAnalytics();
 
       // SAFETY: the test procedures yield no service, so the recorder stands in for the web runtime's.
-      const services = Context.add(
-        yield* Layer.build(analytics.layer),
-        HostedEnvironment,
-        noHostedEnvironment,
-      ) as Context.Context<WebServices>;
-
+      const services = (yield* Layer.build(analytics.layer)) as Context.Context<WebServices>;
       const handle = hostedFetch(queuedRouter, () => Effect.succeedSome("user-1"));
 
       const asked = (
@@ -242,79 +230,6 @@ it.effect(
       );
 
       assert.equal(unnamed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-    }),
-);
-
-it.effect(
-  "an iOS build below the set iOS version is refused as needing an update, and one at or above it, every other client, and every build while none is set is not",
-  () =>
-    Effect.gen(function* () {
-      const analytics = recordingProductAnalytics();
-      const recorder = yield* Layer.build(analytics.layer);
-      const handle = hostedFetch(queuedRouter, () => Effect.succeedSome("user-1"));
-
-      const asked = (
-        minimumIosVersion: string | undefined,
-        headers: Record<string, string>,
-        path = "/api/tasks/ABC/agents",
-      ) =>
-        Effect.promise(async () => {
-          // SAFETY: the test procedures yield no service, so the recorder and the environment stand in for the web runtime's.
-          const services = Context.add(recorder, HostedEnvironment, {
-            ...noHostedEnvironment,
-            minimumIosVersion,
-          }) as Context.Context<WebServices>;
-
-          const answer = await handle(
-            new Request(new URL(path, ORIGIN), { method: HTTP_METHOD.POST, headers }),
-            services,
-          );
-
-          return [answer.status, await answer.json()];
-        });
-
-      const named = (client: string) => ({
-        [CLIENT_HEADER.CLIENT]: client,
-        [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
-      });
-
-      const refused = [
-        HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-        { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "0.1.10" },
-      ];
-
-      const served = [HOSTED_HTTP_STATUS.OK, { name: "ABC" }];
-
-      assert.deepEqual(yield* asked("0.1.10", named("ios/0.1.9")), refused);
-      assert.deepEqual(
-        yield* asked("0.1.10", { ...named("ios/0.1.9"), [IDEMPOTENCY_KEY.HEADER]: "write-1" }),
-        refused,
-      );
-
-      assert.deepEqual(analytics.recorded, [
-        {
-          name: SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
-          userId: "user-1",
-          properties: {
-            client: "ios",
-            api_version: HOSTED_API_VERSION,
-            minimum_api_version: 36,
-            minimum_version: "0.1.10",
-          },
-          oncePerDay: "ios",
-        },
-      ]);
-
-      for (const client of ["ios/0.1.10", "ios/0.2.0", "desktop/0.1.9", "web/0.1.9", "cli/0.1.9"]) {
-        assert.deepEqual(yield* asked("0.1.10", named(client)), served, client);
-      }
-
-      assert.deepEqual(yield* asked(undefined, named("ios/0.0.1")), served);
-
-      assert.deepEqual(
-        yield* asked("0.1.10", { [HOST_WIRE.VERSION_HEADER]: "0.1.9" }, "/api/hosts/ABC/poll"),
-        served,
-      );
     }),
 );
 
@@ -415,11 +330,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so the test's own context stands in for the web runtime's.
-      const services = Context.add(
-        yield* Effect.context<never>(),
-        HostedEnvironment,
-        noHostedEnvironment,
-      ) as Context.Context<WebServices>;
+      const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
 
       const handle = hostedFetchAsClient(
         notes.router({ rename: notes.rename.handler(({ input }) => input) }),
@@ -526,6 +437,93 @@ it.effect(
         text: "",
       });
       expect(reported).toEqual([DEFECT]);
+    }),
+);
+
+it.effect(
+  "a request refused before its procedure is counted and logged by status, reason, and route template alone, and one that reaches it is not",
+  () =>
+    Effect.gen(function* () {
+      const statuses: number[] = [];
+
+      const sent = yield* sentTelemetry(
+        Effect.gen(function* () {
+          // SAFETY: the test procedures yield no service, so the test's own context stands in for the web runtime's.
+          const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
+
+          const ask = (router: HostedRouter, path: string, init: RequestInit = {}, api?: string) =>
+            Effect.promise(async () => {
+              const headers = new Headers(init.headers);
+              headers.set("cookie", "session=cookie-secret");
+              headers.set("origin", "https://origin-secret.test");
+              headers.set("content-type", "application/json");
+
+              if (api !== undefined) {
+                headers.set(CLIENT_HEADER.CLIENT, "ios/0.1.0");
+                headers.set(CLIENT_HEADER.API_VERSION, api);
+              }
+
+              const request = new Request(new URL(`${path}?token=query-secret`, ORIGIN), {
+                ...init,
+                headers,
+              });
+
+              const answer = await hostedFetch(router, () => Effect.succeedNone)(request, services);
+              statuses.push(answer.status);
+            });
+
+          const current = String(HOSTED_API_VERSION);
+          const post = (body: string) => ({ method: HTTP_METHOD.POST, body });
+          const chunks = new Blob(["x".repeat(CAP * 2)]).stream();
+
+          // SAFETY: a streamed request body is sent half-duplex, which the DOM's RequestInit does not name.
+          const streamed = {
+            method: HTTP_METHOD.POST,
+            body: chunks,
+            duplex: "half",
+          } as RequestInit;
+
+          yield* ask(testRouter, "/api/test/id-secret/when");
+          yield* ask(testRouter, "/api/test/id-secret/when", {}, "30");
+          yield* ask(testRouter, "/api/path-secret", {}, "30");
+          yield* ask(queuedRouter, "/api/tasks/id-secret/agents", post("{}"), "26");
+          yield* ask(testRouter, "/api/test/id-secret/when", post("{}"), current);
+          yield* ask(testRouter, "/api/path-secret", {}, current);
+          yield* ask(
+            testRouter,
+            CAPPED_PATH,
+            { ...post("{}"), headers: { "content-length": String(CAP + 1) } },
+            current,
+          );
+          yield* ask(testRouter, CAPPED_PATH, streamed, current);
+          yield* ask(testRouter, CAPPED_PATH, post("{body-secret"), current);
+          yield* ask(testRouter, CAPPED_PATH, post('{"name":1}'), current);
+          yield* ask(testRouter, CAPPED_PATH, post('{"name":"kept"}'), current);
+        }),
+      );
+
+      const refusals = [
+        { status: 426, reason: "upgrade_required", path: WHEN_PATH },
+        { status: 426, reason: "upgrade_required", path: WHEN_PATH },
+        { status: 426, reason: "upgrade_required", path: "other" },
+        { status: 503, reason: "queued_write", path: "/api/tasks/{id}/agents" },
+        { status: 405, reason: "method_not_allowed", path: WHEN_PATH },
+        { status: 404, reason: "not_found", path: "other" },
+        { status: 413, reason: "body_too_large", path: CAPPED_PATH },
+        { status: 413, reason: "body_too_large", path: CAPPED_PATH },
+        { status: 400, reason: "undecodable_body", path: CAPPED_PATH },
+      ];
+
+      assert.deepEqual(statuses, [...refusals.map(({ status }) => status), 400, 200]);
+      assert.deepEqual(
+        sent.warnings,
+        refusals.map((refusal) => ({ message: "a request was refused early", ...refusal })),
+      );
+      assert.deepEqual(
+        sent.metrics("app.http.early_refusals").map(({ attributes }) => attributes),
+        refusals.map(({ status, reason }) => ({ status, reason })),
+      );
+      assert.doesNotMatch(JSON.stringify(sent), /secret/);
     }),
 );
 

@@ -4,7 +4,6 @@ export const ADMIN_ROUTE_PATH = {
   BILLING: "/api/admin/billing",
   USERS: "/api/admin/users",
   USER: "/api/admin/user",
-  FAVORITE: "/api/admin/favorite",
   DAY: "/api/admin/day",
   WORKSPACES: "/api/admin/workspaces",
   WORKSPACE: "/api/admin/workspace",

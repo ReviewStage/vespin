@@ -184,3 +184,31 @@ test.each([
     [...document.body.querySelectorAll('[role="switch"]')].map((each) => each.textContent),
   ).toEqual(switches);
 });
+
+test("closing the menu returns focus to its chip, and focus leaving for elsewhere closes it and stays there", () => {
+  openedOn("openai/gpt-5.6", AGENT_PAYER.API_KEY);
+  const chip = document.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]');
+  const elsewhere = document.body.appendChild(document.createElement("button"));
+  const expanded = () => chip?.getAttribute("aria-expanded");
+
+  expect(expanded()).toBe("true");
+  act(() => chip?.focus());
+  expect(expanded()).toBe("true");
+  act(() => chip?.click());
+  expect(expanded()).toBe("false");
+
+  act(() => chip?.click());
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(expanded()).toBe("false");
+  expect(document.activeElement).toBe(chip);
+
+  act(() => chip?.click());
+  expect(document.activeElement).not.toBe(chip);
+  act(() => elsewhere.focus());
+  expect(expanded()).toBe("false");
+  expect(document.activeElement).toBe(elsewhere);
+});

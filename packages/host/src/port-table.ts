@@ -3,6 +3,7 @@ import { RPCLink } from "@orpc/client/message-port";
 import { onError, os } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/message-port";
 import type { ActPortCallContext, ActPortClient } from "./contract/index.js";
+import { callTimedLink, type IpcTimed, workTimedHandling } from "./ipc-timing.js";
 
 type Answered = object | string | number | boolean | null | undefined | void;
 
@@ -32,13 +33,21 @@ export function servePortTable<Table extends Answers<Table>>(port: TablePort, ta
   );
 
   new RPCHandler(router, {
+    ...workTimedHandling(),
     interceptors: [onError((error) => console.error("A call over a port failed.", error))],
   }).upgrade(port);
   port.start();
 }
 
-export function portTable<Table extends Answers<Table>>(port: TablePort): PortTable<Table> {
-  const link = new RPCLink<Readonly<Record<never, never>>>({ port });
+export function portTable<Table extends Answers<Table>>(
+  port: TablePort,
+  timed?: IpcTimed<keyof Table & string>,
+): PortTable<Table> {
+  const link = new RPCLink<Readonly<Record<never, never>>>({
+    port,
+    ...(timed === undefined ? undefined : callTimedLink(timed)),
+  });
+
   port.start();
 
   return createORPCClient(link);

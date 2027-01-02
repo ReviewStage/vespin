@@ -34,7 +34,8 @@ import {
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
 import { loadingWords } from "@repo/features/words";
-import { HELD_STANDING } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pagesQuery, pullRequestPublishedQuery, useRead, useReads } from "@repo/host/react";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
@@ -102,7 +103,6 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { runHolding } from "@repo/ui/virtual-rows";
-import { useQueries } from "@tanstack/react-query";
 import { createStore, useCreateStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
@@ -129,7 +129,6 @@ import { useLinkItems } from "../copy-link-item.js";
 import { type FindHeld, FindScope, NO_FIND } from "../find-in-tab.js";
 import { drawnVisibly, focusSeek } from "../focus-seek.js";
 import { panelTabPlace } from "../links-at-hand.js";
-import { pagesQuery, repositoryPullRequestPublishedQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import { LINK_ROUTED_PLACE } from "../places/link-places.js";
@@ -272,6 +271,8 @@ import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
 import { TaskHeadPath } from "./task-pane-switcher.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
+
+const PULL_REQUEST_TAB_SURFACES = [SURFACE_KIND.PULL_REQUEST, SURFACE_KIND.CHANGES] as const;
 
 const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
 
@@ -659,20 +660,15 @@ function usePullRequestNames(
         ),
   );
 
-  const read = useQueries({
-    queries: unnamed.map((key) => repositoryPullRequestPublishedQuery(key)),
-    combine: (reads) =>
-      reads.flatMap((each, at) => {
-        const key = unnamed[at];
-        const answer = each.data;
+  const helds = useReads(unnamed.map((key) => pullRequestPublishedQuery(key)));
 
-        return key === undefined ||
-          answer === undefined ||
-          "failure" in answer ||
-          answer.pullRequest === null
-          ? []
-          : [{ address: key, pullRequest: answer.pullRequest }];
-      }),
+  const read = unnamed.flatMap((address, at) => {
+    const held = helds[at];
+    const answer = held === undefined ? undefined : heldValue(held);
+
+    return answer === undefined || "failure" in answer || answer.pullRequest === null
+      ? []
+      : [{ address, pullRequest: answer.pullRequest }];
   });
 
   return (address) =>
@@ -2110,7 +2106,7 @@ function UnlistedPageTab({
   place: PagePlace;
   onFailed: () => void;
 }): React.JSX.Element {
-  const read = useHeld(pagesQuery(place));
+  const read = useRead(pagesQuery(place));
 
   const failed = read.standing === HELD_STANDING.NEVER_FAILED;
 
@@ -2308,7 +2304,11 @@ function TabContent({
               }
             >
               <LazyBoundary
-                fallback={<SpinnerRegion delay label={loadingWords("the pull request")} />}
+                fallback={
+                  <PlaceholderScope surfaces={PULL_REQUEST_TAB_SURFACES}>
+                    <SpinnerRegion delay label={loadingWords("the pull request")} />
+                  </PlaceholderScope>
+                }
                 loaded={pullRequestTabLoaded}
               >
                 <PULL_REQUEST_TAB
@@ -2765,11 +2765,19 @@ function SidePanelBody({
     [pagesElsewhere, pagePlace],
   );
 
-  const besidePages = useQueries({
-    queries: besidePlaces.map((place) => pagesQuery(place)),
-    combine: (reads) =>
-      new Map(besidePlaces.map((place, at) => [pagePlaceId(place), reads[at]?.data])),
-  });
+  const besideReads = useReads(besidePlaces.map((place) => pagesQuery(place)));
+
+  const besidePages = useMemo(
+    () =>
+      new Map(
+        besideReads.flatMap((read, at) => {
+          const place = besidePlaces[at];
+
+          return place === undefined ? [] : [[pagePlaceId(place), heldValue(read)] as const];
+        }),
+      ),
+    [besidePlaces, besideReads],
+  );
 
   const pageTabs = panel.pages.flatMap((tab): DrawnPage[] => {
     const place = tab.place ?? pagePlace;

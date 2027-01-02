@@ -16,6 +16,12 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  pullRequestChangesQuery,
+  repositoryFileQuery,
+  useLiveReadSource,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { shortcutKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -75,13 +81,10 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
-import {
-  readHeld,
-  repositoryFileQuery,
-  repositoryPullRequestChangesQuery,
-  useLiveRead,
-} from "../live-reads.js";
+import { readServed } from "../source-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
+import type { FirstDraw } from "../surface-open-span.js";
+import { firstDrawOf } from "../use-surface-open-span.js";
 import { pullRequestChangesQueryOptions } from "./agent-reads.js";
 import {
   type ChangesList,
@@ -1212,7 +1215,7 @@ function useFileTexts(
   } | null,
   files: readonly AgentChangedFile[],
 ): FileTexts {
-  const queryClient = useQueryClient();
+  const sourceOf = useLiveReadSource();
 
   const [refusals, setRefusals] = useState<{
     readonly of: unknown;
@@ -1246,7 +1249,7 @@ function useFileTexts(
       }));
 
     const rawAt = (ref: string, path: string): Promise<RawRead> =>
-      readHeld(queryClient, repositoryFileQuery({ workspaceId, repository }, path, ref)).then(
+      readServed(sourceOf(repositoryFileQuery({ workspaceId, repository }, path, ref))).then(
         (answer) =>
           "text" in answer
             ? { text: answer.text.text }
@@ -1305,7 +1308,7 @@ function useFileTexts(
 
       return reading;
     };
-  }, [queryClient, workspaceId, pullRequest, files, baseSha, drawable]);
+  }, [sourceOf, workspaceId, pullRequest, files, baseSha, drawable]);
 
   const own = useMemo(() => new Set(pullRequest?.files), [pullRequest]);
   const whole = useCallback((file: AgentChangedFile) => own.has(file), [own]);
@@ -1463,13 +1466,14 @@ export interface ChangesReads {
   readonly answer: RepositoryChangesAnswerView | undefined;
   readonly refreshFailed: boolean;
   readonly out: boolean;
+  readonly first: FirstDraw | undefined;
   readonly ask: () => void;
   readonly count: number;
   readonly pullRequest: ChangesPullRequest;
   readonly viewedFiles: ViewedFiles;
 }
 
-type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "ask">;
+type ChangesRead = Pick<ChangesReads, "answer" | "refreshFailed" | "out" | "first" | "ask">;
 
 function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead {
   const [asked, setAsked] = useState(false);
@@ -1480,7 +1484,7 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
     held,
     retry: ask,
     retrying: out,
-  } = useLiveRead(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
+  } = useTransportLiveRead(pullRequestChangesQuery(asked ? source.pullRequest : undefined));
 
   const value = heldValue(held);
   const client = useQueryClient();
@@ -1496,11 +1500,11 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
 
   const answer = value ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, refreshFailed: false, out, ask };
+  return { answer, refreshFailed: false, out, first: firstDrawOf(held.standing), ask };
 }
 
 export function useChangesReads(source: PullRequestSource, shown: boolean): ChangesReads {
-  const { answer, refreshFailed, out, ask } = useHeldChanges(source, shown);
+  const { answer, refreshFailed, out, first, ask } = useHeldChanges(source, shown);
 
   const reads = useRef<{ readonly of: unknown; readonly count: number }>({
     of: undefined,
@@ -1519,6 +1523,7 @@ export function useChangesReads(source: PullRequestSource, shown: boolean): Chan
     answer,
     refreshFailed,
     out,
+    first,
     ask,
     count: reads.current.count,
     pullRequest,
@@ -1556,22 +1561,6 @@ function cycled<Item>(items: readonly Item[], count: number): readonly Item[] {
 
 function changesSkeletonCount(known: number | undefined): number {
   return Math.min(Math.max(known ?? CHANGES_SKELETON.UNKNOWN, 1), CHANGES_SKELETON.MOST);
-}
-
-export function ChangesSkeleton({ label }: { label?: string | undefined }): React.JSX.Element {
-  const files = <ChangedFilesSkeleton count={CHANGES_SKELETON.UNKNOWN} />;
-
-  return (
-    <Fill className="file-view">
-      {label === undefined ? (
-        files
-      ) : (
-        <SkeletonRegion label={label} delay>
-          {files}
-        </SkeletonRegion>
-      )}
-    </Fill>
-  );
 }
 
 function ChangedFilesSkeleton({

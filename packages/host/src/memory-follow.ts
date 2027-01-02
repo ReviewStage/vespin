@@ -6,7 +6,7 @@ import {
   type MemorySaveParams,
 } from "@repo/features/agent-view";
 import { orderedLiveRows } from "@repo/features/live-read";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type MemoryLiveRow,
   memorySummaryOf,
@@ -99,6 +99,7 @@ export function heldMemories(
   dependencies: MemoriesFollowDependencies,
 ): Effect.Effect<HeldSlice<MemoriesKey>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.MEMORIES, MemoriesKey>({
+    slice: LIVE_READ.MEMORIES,
     empty: NO_KEYS_HELD,
     path: (key) => [key.workspaceId, memoriesHolder(key.managerId)],
     gate: dependencies.gate,

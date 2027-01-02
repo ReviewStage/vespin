@@ -10,6 +10,7 @@ import {
   getTestDB,
   joinWorkspace,
   openAgentOnOwnTask,
+  openPrivateManager,
   openWorkspace,
 } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -39,23 +40,30 @@ const SUITE = Layer.mergeAll(
 
 it.layer(SUITE)("the tunnel's reach", (it) => {
   it.effect(
-    "a teammate reaches an agent and an outsider does not, an agent on its starter's own token included",
+    "a teammate reaches an agent and an outsider does not, an agent on its starter's own token only where they read its repository",
     () =>
       Effect.gen(function* () {
         const starter = yield* openGithubUser();
         const reader = yield* openTokenMember({ token: "fixture-reader-token" });
+        const unread = yield* openTokenMember({ token: "fixture-unread-token" });
         const outsider = yield* openGithubUser();
         const workspace = yield* openWorkspace(starter);
         yield* openWorkspace(outsider);
-        yield* joinWorkspace(workspace, reader);
-        const sealed = (yield* readGitHubTokenRow(yield* memberDb(reader)))?.sealedToken ?? "";
 
-        yield* recordRepositoryReads(
-          yield* memberDb(reader),
-          sealed,
-          [{ repository: REPOSITORY, readable: true }],
-          yield* DateTime.nowAsDate,
-        );
+        for (const { member, readable } of [
+          { member: reader, readable: true },
+          { member: unread, readable: false },
+        ]) {
+          yield* joinWorkspace(workspace, member);
+          const db = yield* memberDb(member);
+
+          yield* recordRepositoryReads(
+            db,
+            (yield* readGitHubTokenRow(db))?.sealedToken ?? "",
+            [{ repository: REPOSITORY, readable }],
+            yield* DateTime.nowAsDate,
+          );
+        }
 
         const shared = yield* openAgentOnOwnTask(starter, workspace);
         const own = yield* openAgentOnOwnTask(starter, workspace);
@@ -69,11 +77,55 @@ it.layer(SUITE)("the tunnel's reach", (it) => {
         const { reach } = yield* tunnelDependencies;
 
         assert.ok(Option.isSome(yield* reach(reader, shared)));
+        assert.ok(Option.isSome(yield* reach(unread, shared)));
         assert.ok(Option.isNone(yield* reach(outsider, shared)));
         assert.ok(Option.isSome(yield* reach(starter, own)));
         assert.ok(Option.isSome(yield* readVisibleAgent(reader, own)));
         assert.ok(Option.isSome(yield* reach(reader, own)));
+        assert.ok(Option.isNone(yield* reach(unread, own)));
       }),
+  );
+
+  it.effect("a private Manager's starter reaches it and a teammate does not", () =>
+    Effect.gen(function* () {
+      const starter = yield* openGithubUser();
+      const teammate = yield* openGithubUser();
+      const workspace = yield* openWorkspace(starter);
+      yield* joinWorkspace(workspace, teammate);
+      const { id } = yield* openPrivateManager(starter, workspace);
+      yield* Database.use((db) =>
+        db.update(agentTable).set({ repository: REPOSITORY }).where(eq(agentTable.id, id)),
+      );
+
+      const { reach } = yield* tunnelDependencies;
+
+      assert.ok(Option.isSome(yield* reach(starter, id)));
+      assert.ok(Option.isNone(yield* reach(teammate, id)));
+    }),
+  );
+
+  it.effect("nobody reaches an archived agent, its starter included", () =>
+    Effect.gen(function* () {
+      const starter = yield* openGithubUser();
+      const teammate = yield* openGithubUser();
+      const workspace = yield* openWorkspace(starter);
+      yield* joinWorkspace(workspace, teammate);
+      const id = yield* openAgentOnOwnTask(starter, workspace);
+      const { reach } = yield* tunnelDependencies;
+
+      assert.ok(Option.isSome(yield* reach(starter, id)));
+      assert.ok(Option.isSome(yield* reach(teammate, id)));
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ archivedAt: new Date(0) })
+          .where(eq(agentTable.id, id)),
+      );
+
+      assert.ok(Option.isNone(yield* reach(starter, id)));
+      assert.ok(Option.isNone(yield* reach(teammate, id)));
+    }),
   );
 });
 

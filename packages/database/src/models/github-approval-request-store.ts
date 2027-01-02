@@ -1,69 +1,90 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
-import type { MemberDatabase } from "../core/scoped-db.js";
-import { member } from "../schemas/auth.js";
-import { githubApprovalRequest } from "../schemas/github-approval-request.js";
+import { Database, queryBuilder } from "../core/query.js";
+import type { AccountDatabase, MemberDatabase } from "../core/scoped-db.js";
+import { GithubApprovalRequestSchema } from "../github-approval-request-json.js";
+import { member, organization } from "../schemas/auth.js";
 import { managingRole, type WorkspaceStoreEffect } from "./workspace-store.js";
 
-const upsertRequest = SqlSchema.findOneOption({
+const setRequest = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     organizationId: Schema.String,
-    now: Schema.Date,
+    request: GithubApprovalRequestSchema,
   }),
   Result: Schema.Struct({ organizationId: Schema.String }),
-  execute: ({ userId, organizationId, now }) =>
+  execute: ({ userId, organizationId, request }) =>
     Database.use((db) =>
       db
-        .insert(githubApprovalRequest)
-        .select((qb) =>
-          qb
-            .select({
-              organizationId: member.organizationId,
-              requestedByUserId: member.userId,
-              requestedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("requested_at"),
-            })
-            .from(member)
-            .where(
-              and(
-                eq(member.organizationId, organizationId),
-                eq(member.userId, userId),
-                managingRole(),
-              ),
-            )
-            .limit(1),
+        .update(organization)
+        .set({ githubApprovalRequest: request })
+        .where(
+          and(
+            eq(organization.id, organizationId),
+            exists(
+              queryBuilder
+                .select({ one: member.id })
+                .from(member)
+                .where(
+                  and(
+                    eq(member.organizationId, organization.id),
+                    eq(member.userId, userId),
+                    managingRole(),
+                  ),
+                ),
+            ),
+          ),
         )
-        .onConflictDoUpdate({
-          target: githubApprovalRequest.organizationId,
-          set: { requestedByUserId: userId, requestedAt: now },
-        })
-        .returning({ organizationId: githubApprovalRequest.organizationId }),
+        .returning({ organizationId: organization.id }),
     ),
 });
 
-const deleteRequest = SqlSchema.void({
+const clearRequest = SqlSchema.void({
   Request: Schema.String,
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .delete(githubApprovalRequest)
-        .where(eq(githubApprovalRequest.organizationId, organizationId)),
+        .update(organization)
+        .set({ githubApprovalRequest: null })
+        .where(eq(organization.id, organizationId)),
+    ),
+});
+
+const clearRequester = SqlSchema.void({
+  Request: Schema.String,
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .update(organization)
+        .set({
+          githubApprovalRequest: sql`${organization.githubApprovalRequest} || '{"requestedByUserId": null}'::jsonb`,
+        })
+        .where(sql`${organization.githubApprovalRequest} ->> 'requestedByUserId' = ${userId}`),
     ),
 });
 
 export function recordGitHubApprovalRequest(
-  db: MemberDatabase,
+  { userId }: MemberDatabase,
   workspaceId: string,
   now: Date,
 ): WorkspaceStoreEffect<boolean> {
   return Effect.map(
-    upsertRequest({ userId: db.userId, organizationId: workspaceId, now }),
+    setRequest({
+      userId,
+      organizationId: workspaceId,
+      request: { requestedByUserId: userId, requestedAt: now },
+    }),
     Option.isSome,
   );
 }
 
 export function clearGitHubApprovalRequest(organizationId: string): WorkspaceStoreEffect<void> {
-  return deleteRequest(organizationId);
+  return clearRequest(organizationId);
+}
+
+export function forgetGitHubApprovalRequester({
+  userId,
+}: AccountDatabase): WorkspaceStoreEffect<void> {
+  return clearRequester(userId);
 }

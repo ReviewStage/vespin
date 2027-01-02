@@ -11,8 +11,6 @@ import {
 } from "@repo/features/account-preferences-live";
 import type {
   AgentDefaultAnswer,
-  ChaptersProviderAnswer,
-  ChaptersProviderWriteParams,
   SoundAddAnswerView,
   SoundAddParams,
   SoundChoiceAnswerView,
@@ -21,13 +19,8 @@ import type {
   SoundStateView,
 } from "@repo/features/agent-view";
 import { agentRunsOnRequestSchema } from "@repo/features/agent-wire";
-import {
-  CHAPTERS_MODEL,
-  CHAPTERS_PICK_LIST,
-  chaptersModelOn,
-} from "@repo/features/chapters-model-choice";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SOUND_CLIP_SLOT, type Sound, UNSAVED_SOUND_SHA256 } from "@repo/features/sound-clip-wire";
 import {
@@ -210,7 +203,6 @@ function followPreferences(
 
 const keptPreferencesSchema = Schema.Struct({
   agent: Schema.optionalKey(modelChoiceSchema),
-  chaptersModel: Schema.Literals(CHAPTERS_PICK_LIST),
   sounds: Schema.Struct({
     list: Schema.Array(
       Schema.Struct({ id: Schema.String, name: Schema.String, sha256: Schema.String }),
@@ -228,7 +220,6 @@ function keptPreferencesOf(held: AccountPreferencesLive): KeptPreferences {
 
   return {
     ...(held.agent === undefined ? undefined : { agent: held.agent }),
-    chaptersModel: held.chaptersModel,
     sounds: {
       list: held.sounds.list,
       ...(finish === undefined ? undefined : { finish }),
@@ -241,7 +232,6 @@ function keptPreferencesOf(held: AccountPreferencesLive): KeptPreferences {
 function preferencesOfKept(kept: KeptPreferences): AccountPreferencesLive {
   return {
     agent: kept.agent,
-    chaptersModel: kept.chaptersModel,
     sounds: {
       list: kept.sounds.list,
       choices: {
@@ -274,6 +264,7 @@ export function heldAccountPreferences(
   const kept = dependencies.kept;
 
   return heldSlice<typeof LIVE_READ.ACCOUNT_PREFERENCES, AccountPreferencesKey>({
+    slice: LIVE_READ.ACCOUNT_PREFERENCES,
     empty: NO_KEYS_HELD,
     path: (key) => [key.userId, key.workspaceId],
     gate: dependencies.gate,
@@ -373,30 +364,6 @@ export function agentDefaultWrite(
   return declaredWrite(pool, agentDefaultWritten(send), {
     read: (choice: ModelChoice) => Effect.map(shown(), (workspaceId) => ({ choice, workspaceId })),
   });
-}
-
-export function chaptersProviderWritten(
-  send: (
-    provider: ChaptersProviderWriteParams["provider"],
-  ) => Effect.Effect<ChaptersProviderAnswer>,
-  rows: PreferenceRows,
-): WriteDeclaration<
-  AccountPreferencesPoolRow,
-  PreferencesChange,
-  ChaptersProviderWriteParams,
-  ChaptersProviderAnswer
-> {
-  return {
-    kind: ACCOUNT_PREFERENCES,
-    keys: rows.held,
-    change: (write) => () => ({
-      chaptersModel: chaptersModelOn(write.provider, CHAPTERS_MODEL.HAIKU),
-    }),
-    send: (write) =>
-      Effect.map(send(write.provider), (answer) =>
-        "provider" in answer ? { answer, txid: answer.txid } : { refused: answer },
-      ),
-  };
 }
 
 export function soundRenamed(

@@ -1266,7 +1266,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     userId,
     where.asked,
     runtime.runtime,
-    landing.repository !== null || ask.kind !== AGENT_KIND.MANAGER,
+    ask.kind !== AGENT_KIND.MANAGER,
   );
 
   if (!runsInSandbox(placed)) {

@@ -15,6 +15,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { commandLine } from "../command-line.js";
+import { isLocked } from "../refusal.js";
 import { redactedDetail, scrubbedOutput } from "../scrubbed-output.js";
 import {
   type CommandAsk,
@@ -268,6 +269,10 @@ const isBrieflyDown = ({ status, code }: InstaboxRefused) =>
 function errorOf(call: SandboxCall, refusal: InstaboxRefused): SandboxError {
   const { status, code, retryable, retryAfterSeconds, detail } = refusal;
 
+  if (isLocked(status, detail)) {
+    return new SandboxUnavailable({ call, retryable: false, locked: true, detail });
+  }
+
   if (isGone(refusal)) return new SandboxGone({ call });
 
   if (
@@ -284,6 +289,7 @@ function errorOf(call: SandboxCall, refusal: InstaboxRefused): SandboxError {
   return new SandboxUnavailable({
     call,
     ...(retryable ? { retryable } : undefined),
+    ...(retryable && status === HTTP.TOO_MANY_REQUESTS ? { rateLimited: true } : undefined),
     ...(retryAfterSeconds === undefined ? undefined : { retryAfterSeconds }),
     detail,
   });

@@ -1,8 +1,18 @@
 import { Array as Arr, Predicate } from "effect";
 import type { NativeStackNavigatorProps, NavigationAction, NavigationState } from "expo-router";
+import { noteDroppedPush } from "./dropped-pushes.js";
+import { pickOf } from "./split-picks.js";
 
 const PUSH_ACTION = "PUSH";
+const POP_TO_ACTION = "POP_TO";
+const TABS_ROUTE = "(tabs)";
+const INDEX_ROUTE = "index";
+
+const OPENING_ACTIONS: ReadonlySet<string> = new Set([PUSH_ACTION, "NAVIGATE", "REPLACE"]);
+
 const INTERNAL_PARAM_PREFIX = "__internal_";
+const AGENTS_ROOT = "agents/index";
+const AGENT_ROUTE = "agents/[id]/index";
 const THREAD_ROUTE = "agents/[id]/thread/[root]";
 export const LANDING_PARAM = "landing";
 
@@ -77,6 +87,10 @@ function focusedChild(state: ShallowState | undefined): ShallowRoute | undefined
   return state.routes[state.index ?? state.routes.length - 1];
 }
 
+function routeNamesOf(route: ShallowRoute | undefined): readonly string[] {
+  return route === undefined ? [] : [route.name, ...routeNamesOf(focusedChild(route.state))];
+}
+
 function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
   if (current.name !== target.name) return false;
 
@@ -120,6 +134,10 @@ export function isDuplicatePush(state: NavigationState, action: NavigationAction
   return push !== undefined && sameRouteTarget(push.current, push.target);
 }
 
+function nextLanding(current: ShallowRoute): string {
+  return `${Number(current.params?.[LANDING_PARAM] ?? 0) + 1}`;
+}
+
 function openThreadParams(state: NavigationState, action: NavigationAction): ParamMap | undefined {
   const push = standingPushOf(state, action);
 
@@ -130,15 +148,53 @@ function openThreadParams(state: NavigationState, action: NavigationAction): Par
     target.name === THREAD_ROUTE &&
     current.params?.["id"] === target.params?.["id"] &&
     current.params?.["root"] === target.params?.["root"]
-    ? { ...target.params, [LANDING_PARAM]: `${Number(current.params?.[LANDING_PARAM] ?? 0) + 1}` }
+    ? { ...target.params, [LANDING_PARAM]: nextLanding(current) }
     : undefined;
+}
+
+function shownAgentOf(route: ShallowRoute): ParamValue {
+  if (route.name === AGENTS_ROOT) return pickOf("/agents");
+
+  return route.name === AGENT_ROUTE ? route.params?.["id"] : undefined;
+}
+
+function openAgentParams(state: NavigationState, action: NavigationAction): ParamMap | undefined {
+  const push = standingPushOf(state, action);
+
+  if (push === undefined) return undefined;
+  const { current, target } = push;
+
+  return target.name === AGENT_ROUTE &&
+    shownAgentOf(current) === target.params?.["id"] &&
+    target.params?.["message"] !== undefined
+    ? { ...current.params, ...target.params, [LANDING_PARAM]: nextLanding(current) }
+    : undefined;
+}
+
+function returnToTabs<Action extends NavigationAction>(
+  state: NavigationState,
+  action: Action,
+): Action {
+  if (!OPENING_ACTIONS.has(action.type)) return action;
+
+  const name = shallowRouteOf(action.payload)?.name;
+
+  if (name !== TABS_ROUTE && name !== INDEX_ROUTE) return action;
+
+  const tabs = state.routes.slice(0, state.index + 1).find((route) => route.name === TABS_ROUTE);
+
+  if (tabs === undefined) return action;
+
+  const payload = name === TABS_ROUTE ? action.payload : { name: TABS_ROUTE, params: tabs.params };
+
+  return { ...action, type: POP_TO_ACTION, payload };
 }
 
 export const deduplicatePushRouter: StackRouterOverride = (original) => ({
   getStateForAction(state, action, options) {
     const top = state.routes[state.index];
 
-    const params = openThreadParams(state, action);
+    const params = openThreadParams(state, action) ?? openAgentParams(state, action);
 
     if (top !== undefined && params !== undefined) {
       const routes = state.routes.map((route) => (route === top ? { ...top, params } : route));
@@ -147,9 +203,11 @@ export const deduplicatePushRouter: StackRouterOverride = (original) => ({
     }
 
     if (top !== undefined && isDuplicatePush(state, action)) {
+      noteDroppedPush(top.key, routeNamesOf(shallowRouteOf(top)));
+
       return { state, affectedRouteKey: top.key };
     }
 
-    return original.getStateForAction(state, action, options);
+    return original.getStateForAction(state, returnToTabs(state, action), options);
   },
 });

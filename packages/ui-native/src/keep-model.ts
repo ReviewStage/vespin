@@ -73,6 +73,8 @@ export const PICTURE_FILE_EXTENSIONS: readonly string[] = [
 
 const FILE_SCHEME = "file://";
 
+const WEB_ADDRESS = /^https?:\/\//iu;
+
 const FILE_EXTENSION = /^[a-z0-9]+$/iu;
 
 const PICTURE_DATA = /^data:(image\/[a-z0-9.+-]+);base64,([^#]+)/iu;
@@ -121,24 +123,27 @@ function fileExtension(source: string): string | undefined {
   return FILE_EXTENSION.test(extension) ? extension : undefined;
 }
 
+const DECODED_PICTURE_ACTS = [KEEP_ACT.COPY, KEEP_ACT.SAVE_TO_PHOTOS, KEEP_ACT.SHARE] as const;
+
 function decodedExtension(extension: string): boolean {
   return [...DECODED_PICTURE_EXTENSION.values()].includes(extension.toLowerCase());
 }
 
+function sharedExtension(extension: string): boolean {
+  return [...SHARED_PICTURE_EXTENSION.values()].includes(extension.toLowerCase());
+}
+
 function pictureActs(source: string): readonly KeepAct[] {
-  const extension = source.startsWith(FILE_SCHEME)
-    ? fileExtension(source)
-    : heldPicture(source)?.extension;
+  const web = WEB_ADDRESS.test(source);
 
-  if (extension === undefined) return [];
+  const extension =
+    web || source.startsWith(FILE_SCHEME) ? fileExtension(source) : heldPicture(source)?.extension;
 
-  if (!decodedExtension(extension)) {
-    return [...SHARED_PICTURE_EXTENSION.values()].includes(extension.toLowerCase())
-      ? [KEEP_ACT.SHARE]
-      : [];
-  }
+  if (extension !== undefined && sharedExtension(extension)) return [KEEP_ACT.SHARE];
 
-  return [KEEP_ACT.COPY, KEEP_ACT.SAVE_TO_PHOTOS, KEEP_ACT.SHARE];
+  return web || (extension !== undefined && decodedExtension(extension))
+    ? DECODED_PICTURE_ACTS
+    : [];
 }
 
 export function keepActs(kept: Kept): readonly KeepAct[] {

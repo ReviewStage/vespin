@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import { expect, test } from "vitest";
@@ -159,6 +160,17 @@ test("every path the web app is served at sends its own Content Security Policy 
   }
 });
 
+test("the app's page, and nothing else, lets Sentry profile its scripts", () => {
+  for (const path of ["/app", "/connect/github", "/acme/plan/p1", "/acme"]) {
+    expect(servedFile(path), path).toBe("/app.html");
+    expect(answeredHeaders(path).headers.get("document-policy"), path).toBe("js-profiling");
+  }
+
+  for (const path of ["/", "/demo", "/admin", "/sign-in", "/api/live/socket", "/assets/app.js"]) {
+    expect(answeredHeaders(path).headers.has("document-policy"), path).toBe(false);
+  }
+});
+
 test("a workspace's Drafts & sent, Search, and Machines open the web app on a full page load, not the landing page", () => {
   for (const path of ["/acme/drafts", "/acme/search", "/acme/machines"]) {
     expect(servedFile(path), path).toBe("/app.html");
@@ -245,6 +257,12 @@ test("a changelog or email image URL redirects to the same path on the public Ve
 test("/llm-info serves its own page rather than opening as a workspace", () => {
   expect(servedFile("/llm-info")).toBe("/llm-info.html");
   expect(servedBy("/llm-info/")).toEqual({ status: 308, location: "/llm-info" });
+});
+
+test("/download/thanks serves its own page, while /download still answers with the Mac app", () => {
+  expect(servedFile("/download/thanks")).toBe("/download/thanks.html");
+  expect(servedBy("/download/thanks/")).toEqual({ status: 308, location: "/download/thanks" });
+  expect(servedBy("/download")).toMatchObject({ status: 302, location: DESKTOP_DOWNLOAD_URL });
 });
 
 test("/discord redirects to the Discord invite rather than opening as a workspace", () => {

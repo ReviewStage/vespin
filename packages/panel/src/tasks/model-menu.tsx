@@ -40,6 +40,7 @@ import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { useRead } from "@repo/host/react";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
@@ -51,10 +52,11 @@ import {
   Spinner,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
+import { useDisclosure } from "@repo/ui/use-disclosure";
+import { useId, useRef, useState } from "react";
 import { useOfferedModelsQuery } from "../account-choices.js";
 import { readFailedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
-import { useLiveRead } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import {
   type AgentModeControl,
@@ -150,8 +152,11 @@ export function ModelsUnread({
   children: React.ReactNode;
   onRetry: (() => void) | undefined;
 }): React.JSX.Element {
-  const { held } = useLiveRead(useOfferedModelsQuery());
-  const cause = held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined;
+  const held = useRead(useOfferedModelsQuery());
+  const [lastFailed, setLastFailed] = useState(held);
+
+  if (held.standing === HELD_STANDING.NEVER_FAILED && held !== lastFailed) setLastFailed(held);
+  const cause = lastFailed.standing === HELD_STANDING.NEVER_FAILED ? lastFailed.cause : undefined;
 
   return (
     <ErrorState failure={readFailedShown(FAILURE_SURFACE.MODELS_READ, cause)} onRetry={onRetry}>
@@ -183,6 +188,46 @@ export function settledChoice(
   if (models === undefined || choice === undefined) return undefined;
 
   return choiceAtModel(models, choice.model, choice);
+}
+
+interface DrawnModelMenu {
+  readonly id: string;
+  readonly leaving: boolean;
+  readonly ref: (element: HTMLElement | null) => void;
+  readonly onClose: () => void;
+  readonly onLeave: (left: EventTarget | null) => void;
+}
+
+export function useModelMenu<Root extends HTMLElement>() {
+  const [open, setOpen] = useState(false);
+  const { mounted, leaving, ref } = useDisclosure(open);
+  const id = useId();
+  const root = useRef<Root>(null);
+  const focusOnClose = useRef<HTMLButtonElement>(null);
+
+  const drawn: DrawnModelMenu | undefined = mounted
+    ? {
+        id,
+        leaving,
+        ref,
+        onClose: () => {
+          setOpen(false);
+          focusOnClose.current?.focus();
+        },
+        onLeave: (left) => {
+          if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
+        },
+      }
+    : undefined;
+
+  const trigger = {
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": open,
+    "aria-controls": open ? id : undefined,
+    onClick: () => setOpen(!open),
+  };
+
+  return { open, setOpen, root, focusOnClose, trigger, drawn };
 }
 
 export function ModelMenu(props: {

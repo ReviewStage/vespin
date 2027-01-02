@@ -2,10 +2,10 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "../acts.js";
 import { liveReadQuery } from "./live-read-query.js";
 
-export function linkStandingQuery(workspaceId: string | undefined, address: string) {
+export function linkStandingQuery(workspaceId: string | undefined, address: string | undefined) {
   return liveReadQuery(
     LIVE_READ.LINK_STANDINGS,
-    workspaceId === undefined
+    workspaceId === undefined || address === undefined
       ? undefined
       : {
           ids: [workspaceId, address],

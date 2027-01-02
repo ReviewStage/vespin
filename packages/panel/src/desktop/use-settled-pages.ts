@@ -5,9 +5,9 @@ import {
   tasksSettledReach,
 } from "@repo/features/settled-paging";
 import { ACT_KIND } from "@repo/host/acts";
+import { settledRunQuery, useRead } from "@repo/host/react";
 import { useEffect, useRef, useState } from "react";
 import { askAct } from "../act.js";
-import { settledRunQuery, useHeld } from "../live-reads.js";
 
 export interface UseSettledPages {
   readonly pages: SettledPages;
@@ -40,7 +40,7 @@ export function useSettledPages(
   }, [paging, millis]);
 
   useEffect(() => () => paging.show(undefined), [paging]);
-  const run = useHeld(settledRunQuery(shown ? workspaceId : undefined));
+  const run = useRead(settledRunQuery(shown ? workspaceId : undefined));
   const more = "value" in run ? run.value.next : undefined;
 
   useEffect(() => {

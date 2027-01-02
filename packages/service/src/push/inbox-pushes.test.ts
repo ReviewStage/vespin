@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { CONNECTION_LOST_DETAIL, connectionLostFailure } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
@@ -9,6 +9,7 @@ import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
+import { holdPush } from "@repo/database/models/held-push-store";
 import {
   completeLaterItem,
   putLaterItem,
@@ -26,15 +27,18 @@ import {
   registerPushDevice,
   setPushDeviceNotify,
 } from "@repo/database/models/push-device-store";
-import { markThreadRead } from "@repo/database/models/thread-reads";
+import { markTargetRead } from "@repo/database/models/read-state";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
   storeWriter,
 } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { laterItem } from "@repo/database/schemas/later-item";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -45,7 +49,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -71,9 +74,10 @@ import {
   TURN_STATUS,
 } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
+import { eq, inArray } from "drizzle-orm";
+import { Clock, ConfigProvider, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import {
   HOST_VM_AWAY_DETAIL,
   hostAwayDetail,
@@ -87,6 +91,17 @@ import {
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { endedAt } from "../testing/agent-turns.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
+import { sentMetrics } from "../testing/sent-metrics.js";
+import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
+import {
+  APNS_DELIVERY,
+  APNS_PUSH_TYPE,
+  type ApnsAnswer,
+  ApnsSender,
+  ApnsTransport,
+  ApnsTransportFailure,
+  apnsSenderFromEnvironment,
+} from "./apns.js";
 import {
   heldPushDueCheck,
   laterReminderDueCheck,
@@ -324,11 +339,17 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       yield* TestClock.adjust(Duration.minutes(1));
       yield* stampPresence(userId);
 
+      const stampedAt = yield* Clock.currentTimeMillis;
+
       yield* TestClock.adjust(Duration.minutes(1));
+      assert.deepEqual(
+        yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis),
+        dueCheckMoved(stampedAt + PRESENCE.WINDOW_MS),
+      );
       assert.equal(sender.sent.length, 0);
 
       yield* TestClock.adjust(Duration.minutes(1));
-      assert.equal(sender.sent.length, 1);
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(sender.sent.length, 1)));
     }).pipe(
       Effect.provide(dueCheckListener),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
@@ -359,12 +380,16 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       const unread = yield* said;
       const read = yield* said;
       const now = yield* DateTime.nowAsDate;
-      yield* markAgentRead(userId, read.agentId, now);
+      yield* markAgentRead(yield* memberDb(userId), read.agentId, now);
       const teammate = yield* memberAwayPhone;
-      yield* markAgentRead(teammate, unread.agentId, now);
-      yield* markThreadRead(
-        teammate,
-        { agentId: unread.agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: unread.chatId },
+      yield* markAgentRead(yield* memberDb(teammate), unread.agentId, now);
+      yield* markTargetRead(
+        yield* memberDb(teammate),
+        {
+          agentId: unread.agentId,
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+          threadId: unread.chatId,
+        },
         now,
       );
       expect(sender.sent).toEqual([]);
@@ -375,6 +400,93 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       expect(sender.sent.map(({ payload }) => [payload.agentId, payload.chatId])).toEqual([
         [unread.agentId, unread.chatId],
       ]);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect("is not sent once its thread, reminder, message, or agent is deleted", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+      const db = yield* memberDb(userId);
+      const manager = yield* openManagerAgent(userId, workspaceId);
+      yield* stampPresence(userId);
+
+      const heldOfEach = Effect.gen(function* () {
+        const { id: taskId } = yield* createTask(userId, {
+          name: "Relay",
+          organizationId: workspaceId,
+        });
+
+        const itemId = yield* openInboxItem(userId, workspaceId, taskId, manager.id, true);
+        const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+        const now = yield* DateTime.nowAsDate;
+        const later = yield* putLaterItem(db, messageSubject(messageId), now);
+        yield* Database.use((rows) =>
+          rows.update(laterItem).set({ notifiedAt: now }).where(eq(laterItem.id, later.id)),
+        );
+        const teller = yield* openManagerAgent(userId, workspaceId);
+        const { chatId } = yield* chatMessageOf(userId, teller.id);
+        const failed = yield* failedTurnOf(userId);
+        const failedAgent = yield* readAgentOfConversation(userId, failed.conversationId);
+        const agentId = Option.getOrThrow(failedAgent).id;
+
+        for (const subject of [
+          { itemId },
+          { laterItemId: later.id },
+          { agentId: teller.id, turnId: chatId },
+          { agentId, turnId: failed.turnId },
+        ]) {
+          yield* holdPush(db, subject);
+        }
+
+        return { itemId, laterItemId: later.id, chatId, tellerId: teller.id, agentId };
+      });
+
+      const standing = yield* heldOfEach;
+      const deleted = yield* heldOfEach;
+
+      yield* Database.use((rows) => rows.delete(inboxItem).where(eq(inboxItem.id, deleted.itemId)));
+      yield* Database.use((rows) =>
+        rows.delete(laterItem).where(eq(laterItem.id, deleted.laterItemId)),
+      );
+      yield* Database.use((rows) =>
+        rows.delete(agentTable).where(inArray(agentTable.id, [deleted.tellerId, deleted.agentId])),
+      );
+
+      yield* TestClock.adjust(Duration.minutes(3));
+      yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis);
+
+      expect(new Set(sender.sent.map(({ collapseId }) => collapseId))).toEqual(
+        new Set([standing.itemId, standing.laterItemId, standing.chatId, standing.agentId]),
+      );
+      expect(sender.sent).toHaveLength(4);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect("is neither sent nor cleared by another member's check", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const other = yield* memberAwayPhone;
+      yield* stampPresence(userId);
+      yield* pushedFor(yield* failedTurnOf(userId));
+      yield* TestClock.adjust(Duration.minutes(3));
+      const now = yield* Clock.currentTimeMillis;
+
+      assert.deepEqual(yield* heldPushDueCheck.handle(other, now), DUE_CHECK_SETTLED);
+      expect(sender.sent).toEqual([]);
+
+      assert.deepEqual(yield* heldPushDueCheck.handle(userId, now), DUE_CHECK_ACTED);
+      expect(sender.sent).toHaveLength(1);
     }).pipe(
       Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
@@ -1584,6 +1696,129 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
       }).pipe(
         Effect.provide(dueCheckListener),
         Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+});
+
+const APNS_ANSWER_TIME = Duration.millis(120);
+
+const apnsAnswering = (answer: Effect.Effect<ApnsAnswer, ApnsTransportFailure>) => {
+  const bodies: string[] = [];
+
+  const transport = Layer.succeed(ApnsTransport, {
+    send: ({ body }) =>
+      Effect.suspend(() => {
+        bodies.push(body);
+
+        return Effect.andThen(TestClock.adjust(APNS_ANSWER_TIME), answer);
+      }),
+  });
+
+  return { bodies, transport };
+};
+
+const apnsEnvironment = () => ({
+  APNS_KEY_ID: "KEY1234567",
+  APNS_TEAM_ID: "TEAM123456",
+  APNS_BUNDLE_ID: "dev.vespin.ios",
+  APNS_PRIVATE_KEY: generateKeyPairSync("ec", { namedCurve: "P-256" })
+    .privateKey.export({ type: "pkcs8", format: "pem" })
+    .toString(),
+});
+
+it.layer(getTestDB())("a push's delivery metrics", (it) => {
+  const answered = (status: number, reason?: string) =>
+    Effect.succeed({ status, body: reason === undefined ? "" : JSON.stringify({ reason }) });
+
+  it.effect.each([
+    { outcome: APNS_DELIVERY.DELIVERED, answer: answered(200) },
+    { outcome: APNS_DELIVERY.TOKEN_GONE, answer: answered(410, "Unregistered") },
+    { outcome: APNS_DELIVERY.REFUSED, answer: answered(400, "BadTopic") },
+    { outcome: APNS_DELIVERY.FAILED, answer: answered(503, "ServiceUnavailable") },
+    {
+      outcome: APNS_DELIVERY.FAILED,
+      answer: Effect.fail(new ApnsTransportFailure({ errorName: "Timeout" })),
+    },
+    { outcome: APNS_DELIVERY.UNAVAILABLE, answer: answered(200), environment: {} },
+  ])(
+    "count an outcome of $outcome by kind, and carry no token or payload",
+    ({ outcome, answer, environment }) => {
+      const sentry = recordingSentry();
+      const { bodies, transport } = apnsAnswering(answer);
+      const tokens: string[] = [];
+      const secretBody = "Cut the secret release at noon.";
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const turn = yield* failedTurnOf(userId);
+        const [device] = yield* listPushDevices(userId);
+        assert.ok(device);
+        tokens.push(device.token);
+
+        yield* Effect.gen(function* () {
+          const sender = yield* ApnsSender;
+          yield* pushedFor(turn);
+          yield* sender.send({
+            device,
+            pushType: APNS_PUSH_TYPE.LIVE_ACTIVITY,
+            payload: { aps: { alert: { title: secretBody } } },
+          });
+        }).pipe(
+          Effect.provide(apnsSenderFromEnvironment.pipe(Layer.provide(transport))),
+          Effect.provide(
+            ConfigProvider.layer(ConfigProvider.fromUnknown(environment ?? apnsEnvironment())),
+          ),
+          Effect.provide(sentry.layer),
+        );
+
+        const metrics = sentMetrics(sentry);
+
+        const named = (name: string) =>
+          metrics
+            .filter((metric) => metric.name === name)
+            .map(({ value, unit, attributes }) => [
+              value,
+              unit,
+              attributes.kind?.value,
+              attributes.outcome?.value,
+            ]);
+
+        const kinds = [APNS_PUSH_TYPE.ALERT, APNS_PUSH_TYPE.LIVE_ACTIVITY];
+        const reached = outcome === APNS_DELIVERY.UNAVAILABLE ? [] : kinds;
+        const gone = outcome === APNS_DELIVERY.TOKEN_GONE ? kinds : [];
+        const answerMs = Duration.toMillis(APNS_ANSWER_TIME);
+
+        assert.deepEqual(
+          named("app.push.sent"),
+          kinds.map((kind) => [1, undefined, kind, outcome]),
+        );
+        assert.deepEqual(
+          named("app.push.latency_ms"),
+          reached.map((kind) => [answerMs, "millisecond", kind, undefined]),
+        );
+        assert.deepEqual(
+          named("app.push.token_gone"),
+          gone.map((kind) => [1, undefined, kind, undefined]),
+        );
+
+        const everything = sentry.sent.map(({ text }) => text).join("\n");
+        const spans = sentOfType(sentry.sent, "span").flatMap(({ text }) => JSON.parse(text).items);
+        assert.equal(spans.filter(({ name }) => name === "web/apnsRequest").length, reached.length);
+        assert.equal(bodies.length, reached.length);
+
+        const titles = bodies.flatMap((body) => {
+          const { alert } = JSON.parse(body).aps;
+
+          return [alert.title, alert.subtitle, alert.body].filter((words) => words !== undefined);
+        });
+
+        for (const secret of [...tokens, ...titles, secretBody]) {
+          assert.ok(!everything.includes(secret), "telemetry carried a token or payload");
+        }
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(noNetwork, memorySandbox().layer)),
       );
     },
   );

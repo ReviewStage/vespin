@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { listRepositoryPins, setRepositoryPin } from "@repo/database/models/repository-pin-store";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -24,7 +23,12 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { PARTS_READ, readParts } from "../live-parts.js";
+import { NO_ROWS_DIGEST } from "../poll-sealer.js";
 import { sidebarRead } from "./sidebar.js";
+import { tasksRead } from "./tasks.js";
+
+type PartRead = Parameters<typeof readParts>[1];
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -79,7 +83,6 @@ function byKey(rows: SidebarRows): SidebarRows {
     sections: sorted(rows.sections, (row) => row.id),
     entries: sorted(rows.entries, (row) => row.taskId),
     agentEntries: sorted(rows.agentEntries, (row) => row.agentId),
-    pins: sorted(rows.pins, (row) => row.repository),
   };
 }
 
@@ -100,7 +103,7 @@ const liveSidebarOf = (userId: string) =>
 
 it.layer(getTestDB())("the account's sidebar's live read", (it) => {
   it.effect(
-    "the live statements deliver the sections, their tasks and agents, and the pins the held reads answer, to their maker, and none of them to a teammate or an outsider",
+    "the live statements deliver the sections, their tasks and agents the held reads answer, to their maker, and none of them to a teammate or an outsider",
     () =>
       Effect.gen(function* () {
         const { dean, charles, workspace, first, second } = yield* openSharedWorkspace;
@@ -125,16 +128,10 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
           sectionId: later,
           position: "a2",
         });
-        yield* setRepositoryPin(yield* memberDb(dean), "acme/relay", true);
-        yield* TestClock.adjust("1 minute");
-        yield* setRepositoryPin(yield* memberDb(dean), "acme/web", true);
 
         for (const reader of [dean, charles, outsider]) {
           const held = yield* listTaskSections(yield* memberDb(reader));
-          assert.deepEqual(
-            yield* liveSidebarOf(reader),
-            byKey({ ...held, pins: yield* listRepositoryPins(yield* memberDb(reader)) }),
-          );
+          assert.deepEqual(yield* liveSidebarOf(reader), byKey(held));
         }
 
         const deans = yield* liveSidebarOf(dean);
@@ -144,16 +141,61 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
           [deans.sections.length, deans.entries.length, deans.agentEntries.length],
           [2, 2, 1],
         );
-        assert.deepEqual(
-          deans.pins.map((pin) => pin.repository),
-          ["acme/relay", "acme/web"],
-        );
         assert.deepEqual(yield* liveSidebarOf(outsider), {
           sections: [],
           entries: [],
           agentEntries: [],
-          pins: [],
         });
       }),
+  );
+
+  it.effect("a retired part is answered with no rows, without a statement of its own", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const sidebar = Option.getOrThrow(sidebarRead.statements({ userId }));
+      const tasks = Option.getOrThrow(tasksRead.statements({ userId, liveSince: "0" }));
+      const ran: string[] = [];
+
+      const counted =
+        (how: PartRead): PartRead =>
+        (sealer) =>
+        (statement) => {
+          ran.push(statement.sql);
+
+          return how(sealer)(statement);
+        };
+
+      const sealed = yield* readParts(
+        sidebar,
+        counted((sealer) => sealer.seal),
+        PARTS_READ.SIDE_BY_SIDE,
+      );
+
+      const rows = yield* readParts(
+        tasks,
+        counted((sealer) => sealer.rows),
+        PARTS_READ.ONE_CONNECTION,
+      );
+
+      assert.deepEqual(
+        ran.toSorted(),
+        [
+          sidebar.sections.sql,
+          sidebar.entries.sql,
+          sidebar.agentEntries.sql,
+          tasks.tasks.sql,
+          tasks.agents.sql,
+        ].toSorted(),
+      );
+
+      assert.deepEqual(
+        [sealed.queries.pins.rows, sealed.queries.pins.digest, sealed.queries.pins.snapshot],
+        [[], NO_ROWS_DIGEST, sealed.queries.sections.snapshot],
+      );
+      assert.deepEqual(
+        [rows.queries.issues.rows, rows.queries.issues.digest, rows.queries.issues.snapshot],
+        [[], undefined, rows.queries.tasks.snapshot],
+      );
+    }),
   );
 });

@@ -30,7 +30,6 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
-  listRowBackground,
   monospacedDigit,
   navigationBarTitleDisplayMode,
   navigationTitle,
@@ -44,7 +43,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
-import { FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
+import { CONTEXT_WORD, FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
 import {
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
@@ -56,13 +55,16 @@ import {
   type SearchableModel,
 } from "@repo/features/model-search";
 import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features/models-wire";
+import { loadingWords } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useComposerHold } from "./composer-hold.js";
+import { EmptyState } from "./empty-state.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import { SectionFooter } from "./row-list.js";
 import { FOOTER_TONE } from "./section-look.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
@@ -78,6 +80,7 @@ const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 const MORE_PAGE = "more-models";
 
 const CHOICE_WORDS = {
+  LOADING: loadingWords("the models"),
   MODEL: "Model",
   EFFORT: "Effort",
   OPTIONS: "Options",
@@ -122,6 +125,13 @@ type FastResting = {
 
 export type SpeedRowChoice = SpeedChoice | FastResting;
 
+export type ContextChoice = {
+  readonly options: readonly PickOption[];
+  readonly picked: string;
+  readonly onPick: (window: string) => void;
+  readonly note: string;
+};
+
 export const STANDING_TONE = {
   NOTE: "note",
   ATTENTION: "attention",
@@ -136,6 +146,7 @@ export type ProviderStanding = {
 };
 
 export type ModelChoices = {
+  readonly loading?: boolean | undefined;
   readonly models: readonly ModelOption[];
   readonly model: string | undefined;
   readonly onModel: (model: string) => void;
@@ -143,6 +154,7 @@ export type ModelChoices = {
   readonly effort: string | undefined;
   readonly onEffort: (effort: string) => void;
   readonly speed?: SpeedRowChoice | undefined;
+  readonly context?: ContextChoice | undefined;
   readonly standingOf?: ((provider: ModelProvider) => ProviderStanding | undefined) | undefined;
   readonly mode?: ModeChoice | undefined;
   readonly note?: string | undefined;
@@ -246,36 +258,28 @@ function UsageBar({ share, attention }: { readonly share: number; readonly atten
   );
 }
 
-function HarnessHead({
-  title,
-  standing,
-  testId,
+function StandingWords({
+  standing: { words, tone, usedPercent },
+  ink,
+  stacked,
 }: {
-  readonly title: string;
   readonly standing: ProviderStanding;
-  readonly testId: string;
+  readonly ink: string;
+  readonly stacked: boolean;
 }) {
-  const colors = useColors();
-  const stacked = useAccessibilitySize();
-  const { words, tone, usedPercent, onPress } = standing;
-
-  const ink = {
-    [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
-    [STANDING_TONE.ATTENTION]: colors.ATTENTION,
-    [STANDING_TONE.LINK]: colors.WORKING,
-  }[tone];
-
-  const type = [
-    font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
-    monospacedDigit(),
-    ...(stacked ? [] : [lineLimit(1), fixedSize()]),
-  ];
-
-  const name = <Text modifiers={stacked ? [] : [lineLimit(1)]}>{title}</Text>;
-
-  const usage = (
+  return (
     <>
-      <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
+          monospacedDigit(),
+          ...(stacked ? [] : [lineLimit(1), fixedSize()]),
+          foregroundStyle(ink),
+          replayPrivate(),
+        ]}
+      >
+        {words}
+      </Text>
       {usedPercent === undefined ? null : (
         <UsageBar
           share={Math.min(usedPercent / 100, 1)}
@@ -284,6 +288,34 @@ function HarnessHead({
       )}
     </>
   );
+}
+
+function HarnessHead({
+  title,
+  standing,
+  testId,
+}: {
+  readonly title: string;
+  readonly standing: ProviderStanding | undefined;
+  readonly testId: string;
+}) {
+  const colors = useColors();
+  const stacked = useAccessibilitySize();
+  const onPress = standing?.onPress;
+  const tone = standing?.tone ?? STANDING_TONE.NOTE;
+
+  const ink = {
+    [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
+    [STANDING_TONE.ATTENTION]: colors.ATTENTION,
+    [STANDING_TONE.LINK]: colors.WORKING,
+  }[tone];
+
+  const name = <Text modifiers={stacked ? [] : [lineLimit(1)]}>{title}</Text>;
+
+  const usage =
+    standing === undefined ? null : (
+      <StandingWords standing={standing} ink={ink} stacked={stacked} />
+    );
 
   const row = (
     <HStack
@@ -315,14 +347,14 @@ function HarnessHead({
     </HStack>
   );
 
-  if (onPress === undefined) return row;
+  if (standing === undefined || onPress === undefined) return row;
 
   return (
     <SwiftUIButton
       onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
-        accessibilityLabel(`${title}, ${words}`),
+        accessibilityLabel(`${title}, ${standing.words}`),
         accessibilityIdentifier(testId),
       ]}
     >
@@ -340,14 +372,14 @@ function HarnessSection({
   readonly standing: ProviderStanding | undefined;
   readonly children: ReactNode;
 }) {
-  const title = harnessNameOf(provider);
-
-  if (standing === undefined) return <Section title={title}>{children}</Section>;
-
   return (
     <Section
       header={
-        <HarnessHead title={title} standing={standing} testId={`model-provider-${provider}`} />
+        <HarnessHead
+          title={harnessNameOf(provider)}
+          standing={standing}
+          testId={`model-provider-${provider}`}
+        />
       }
     >
       {children}
@@ -401,10 +433,7 @@ function MoreLink() {
   const size = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
-    <NavigationLink
-      value={MORE_PAGE}
-      modifiers={[accessibilityLabel(MORE_MODELS_LABEL), listRowBackground(colors.RAISED)]}
-    >
+    <NavigationLink value={MORE_PAGE} modifiers={[accessibilityLabel(MORE_MODELS_LABEL)]}>
       <HStack spacing={SPACE_OFF_GRID.S2_5}>
         <Image
           {...glyphImage(GLYPH.ADD)}
@@ -446,10 +475,12 @@ type ModelSearch = ReturnType<typeof useModelSearch>;
 function ModelPage({
   title,
   search,
+  loading = false,
   children,
 }: {
   readonly title: string;
   readonly search: ModelSearch;
+  readonly loading?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -463,16 +494,20 @@ function ModelPage({
         search.field,
       ]}
     >
-      <Form
-        key={search.query.trim() === "" ? "all" : "found"}
-        modifiers={[
-          scrollContentBackground("hidden"),
-          scrollDismissesKeyboard("interactively"),
-          softTopEdge(),
-        ]}
-      >
-        {children}
-      </Form>
+      {loading ? (
+        <EmptyState title={CHOICE_WORDS.LOADING} symbol={GLYPH.MODELS} loading />
+      ) : (
+        <Form
+          key={search.query.trim() === "" ? "all" : "found"}
+          modifiers={[
+            scrollContentBackground("hidden"),
+            scrollDismissesKeyboard("interactively"),
+            softTopEdge(),
+          ]}
+        >
+          {children}
+        </Form>
+      )}
     </ZStack>
   );
 }
@@ -510,7 +545,18 @@ function ModelSections({
 }
 
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
-  const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
+  const {
+    loading = false,
+    models,
+    model,
+    onModel,
+    efforts,
+    effort,
+    onEffort,
+    context,
+    onDone,
+  } = props;
+
   const colors = useColors();
   const search = useModelSearch();
   const moreSearch = useModelSearch();
@@ -537,7 +583,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   return (
     <NavigationStack path={path} onPathChange={turnTo} modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
-        <ModelPage title={CHOICE_WORDS.MODEL} search={search}>
+        <ModelPage title={CHOICE_WORDS.MODEL} search={search} loading={loading}>
           {props.note === undefined ? null : (
             <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
               {null}
@@ -556,8 +602,15 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               <MoreLink />
             </Section>
           )}
-          {!choosesEffort && props.speed === undefined ? null : (
-            <Section title={CHOICE_WORDS.OPTIONS}>
+          {!choosesEffort && props.speed === undefined && context === undefined ? null : (
+            <Section
+              title={CHOICE_WORDS.OPTIONS}
+              footer={
+                context === undefined ? undefined : (
+                  <SectionFooter words={context.note} tone={FOOTER_TONE.NOTE} />
+                )
+              }
+            >
               {choosesEffort ? (
                 <MenuPickRow
                   label={CHOICE_WORDS.EFFORT}
@@ -567,6 +620,14 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
                 />
               ) : null}
               {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
+              {context === undefined ? null : (
+                <MenuPickRow
+                  label={CONTEXT_WORD}
+                  options={context.options}
+                  picked={context.picked}
+                  onPick={context.onPick}
+                />
+              )}
             </Section>
           )}
           {props.mode === undefined ? null : (
@@ -588,7 +649,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
         )}
       </Toolbar>
       <NavigationDestination value={MORE_PAGE}>
-        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch}>
+        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch} loading={loading}>
           <ModelSections
             groups={moreSearch.query.trim() === "" ? more : found(moreSearch.query)}
             model={model}

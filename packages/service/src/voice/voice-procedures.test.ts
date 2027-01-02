@@ -323,6 +323,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
         );
         expect(router.logged).toEqual([
           expect.stringContaining("failed with status 400: invalid_value session.input"),
+          expect.stringContaining("request finished"),
         ]);
 
         for (const secret of [VESPIN_VOICE_KEY, VOICE_CALLER_KEY, OFFER]) {

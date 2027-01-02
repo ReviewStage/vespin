@@ -6,9 +6,15 @@ tags: [integrations]
     element: "Integrations"
 - tapOn: "Integrations"
 - waitForAnimationToEnd
-- assertVisible: "Connected"
+- assertVisible: "You"
+- assertVisible: "Workspace"
+- assertVisible: "Not connected"
+- assertNotVisible: "Connected"
 - assertVisible: "Relay and Personal, Personal: Couldn't load the tools."
 - assertNotVisible: "Your Slack"
+- assertVisible:
+    text: "Stage"
+    below: "Workspace"
 - takeScreenshot: settings-integrations
 - tapOn: "Sentry"
 - waitForAnimationToEnd
@@ -65,6 +71,15 @@ tags: [integrations]
 - assertVisible: "No account connected"
 - assertVisible: "Connect"
 - takeScreenshot: settings-integration-connect
+- runFlow: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Search apps"
+- inputText: "stage"
+- waitForAnimationToEnd
+- assertVisible: "Workspace"
+- assertVisible: "Slack"
+- assertNotVisible: "Not connected"
+- takeScreenshot: settings-integrations-search
 - launchApp:
     stopApp: true
     arguments:

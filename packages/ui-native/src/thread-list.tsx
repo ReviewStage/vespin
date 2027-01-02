@@ -1,3 +1,4 @@
+import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   type ReactElement,
@@ -32,10 +33,11 @@ import {
   useOfferLatest,
 } from "./dock-latest.js";
 import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
-import { PictureSetProvider } from "./held-menu.js";
+import { ThreadPicturesProvider, usePictureOrigin } from "./held-menu.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
 import { readingSides } from "./reading-width.js";
 import { RecycledRow } from "./recycled-row.js";
+import { scrollBegan } from "./scroll-watch.js";
 import { useStackSideInset } from "./stack-side-inset.js";
 import {
   THREAD_ASK_KEY,
@@ -43,7 +45,8 @@ import {
   THREAD_OLDER_KEY,
   type ThreadItem,
 } from "./thread-items-model.js";
-import type { ThreadEvent, ThreadMessage } from "./thread-message.js";
+import { listedPictures, type RowMedia } from "./thread-media-model.js";
+import { messageOrigin, type ThreadEvent, type ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { PAST_END, scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
@@ -190,6 +193,7 @@ function useTypedFieldHeld({
 export function ThreadList({
   rows,
   draw,
+  mediaOf,
   head,
   foot,
   footRoom,
@@ -204,6 +208,7 @@ export function ThreadList({
 }: {
   readonly rows: readonly ThreadRow[];
   readonly draw: (row: ThreadRow, column: number) => ReactElement;
+  readonly mediaOf: (row: ThreadRow) => readonly RowMedia[];
   readonly head: ReactElement;
   readonly foot?: ReactElement | undefined;
   readonly footRoom: number;
@@ -518,6 +523,21 @@ export function ThreadList({
     [draw, column],
   );
 
+  const origin = usePictureOrigin();
+
+  const pictureRows = useCallback(
+    () =>
+      rows.map((row) => ({
+        key: row.key,
+        media: () =>
+          listedPictures(
+            mediaOf(row),
+            row.kind === THREAD_ITEM.MESSAGE ? messageOrigin(row.message) : origin,
+          ),
+      })),
+    [rows, mediaOf, origin],
+  );
+
   const drawn = ready ? (
     <FlashList
       ref={list}
@@ -556,7 +576,10 @@ export function ThreadList({
       keyboardShouldPersistTaps="handled"
       scrollEventThrottle={64}
       onScroll={onScroll}
-      onScrollBeginDrag={() => intend({ kind: SCROLL_EVENT.READER_DRAGGED })}
+      onScrollBeginDrag={(event) => {
+        scrollBegan(PRODUCT_SCROLL_LIST.THREAD, event);
+        intend({ kind: SCROLL_EVENT.READER_DRAGGED });
+      }}
       onScrollEndDrag={onDragEnd}
       onMomentumScrollEnd={onSettled}
       onContentSizeChange={() => {
@@ -568,7 +591,7 @@ export function ThreadList({
   ) : null;
 
   return (
-    <PictureSetProvider>
+    <ThreadPicturesProvider rows={pictureRows}>
       <TypedFieldContext value={typed.holder}>
         <SafeAreaView
           edges={docked && !sidesInset ? SIDE_EDGES : NO_EDGES}
@@ -593,6 +616,6 @@ export function ThreadList({
           </View>
         </SafeAreaView>
       </TypedFieldContext>
-    </PictureSetProvider>
+    </ThreadPicturesProvider>
   );
 }

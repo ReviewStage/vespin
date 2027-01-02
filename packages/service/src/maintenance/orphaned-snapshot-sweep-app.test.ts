@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
 import { deferSnapshotRelease } from "@repo/database/models/sandbox-release-tombstones";
 import { recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
@@ -103,6 +104,7 @@ const sweepOver = (
     const services = Layer.mergeAll(
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(HostedEnvironment, ENVIRONMENT),
       ConfigProvider.layer(ConfigProvider.fromUnknown(deployment)),

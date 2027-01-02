@@ -12,10 +12,16 @@ import {
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
-import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
+import { follower } from "../schemas/follower.js";
+import { FOLLOWER_TARGET } from "../storage-vocabulary.js";
+import {
+  deleteFollower,
+  followerOf,
+  insertFollower,
+  updateFollowerMachines,
+} from "./follower-rows.js";
 import { agentReadableBy } from "./workspace-store.js";
 
 export type AgentFollowerEffect<A, E = never> = Effect.Effect<
@@ -42,7 +48,7 @@ const KeySchema = Schema.Struct({ agentId: Schema.String, userId: Schema.String 
 type ReachedAgent = RowOf<typeof findReachableAgent>;
 
 function memberOfAgentWorkspace(
-  userId: string | typeof agentFollower.userId | typeof agentTable.userId,
+  userId: string | typeof follower.userId | typeof agentTable.userId,
 ) {
   return exists(
     queryBuilder
@@ -77,7 +83,8 @@ const findFollowerMembership = SqlSchema.findOneOption({
         .select({ id: agentTable.id })
         .from(agentTable)
         .where(and(eq(agentTable.id, agentId), memberOfAgentWorkspace(userId)))
-        .limit(1),
+        .limit(1)
+        .for("key share"),
     ),
 });
 
@@ -87,66 +94,26 @@ const findFollowers = findRows({
     Database.use((db) =>
       db
         .select({
-          userId: agentFollower.userId,
-          machines: agentFollower.machines,
+          userId: follower.userId,
+          machines: follower.machines,
         })
-        .from(agentFollower)
-        .innerJoin(agentTable, eq(agentTable.id, agentFollower.agentId))
+        .from(follower)
+        .innerJoin(agentTable, followerOf(FOLLOWER_TARGET.AGENT, agentTable.id))
         .where(
           and(
-            eq(agentFollower.agentId, agentId),
-            sql`${agentFollower.userId} is distinct from ${agentTable.userId}`,
-            memberOfAgentWorkspace(agentFollower.userId),
-            agentReadableBy(agentFollower.userId),
+            eq(agentTable.id, agentId),
+            sql`${follower.userId} is distinct from ${agentTable.userId}`,
+            memberOfAgentWorkspace(follower.userId),
+            agentReadableBy(follower.userId),
           ),
         )
-        .orderBy(asc(agentFollower.createdAt), asc(agentFollower.userId)),
+        .orderBy(asc(follower.createdAt), asc(follower.userId)),
     ),
 });
 
-const insertFollower = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...KeySchema.fields, machines: Schema.Boolean, now: Schema.Date }),
-  Result: TxidRowSchema,
-  execute: ({ agentId, userId, machines, now }) =>
-    Database.use((db) =>
-      db
-        .insert(agentFollower)
-        .values({ agentId, userId, machines, createdAt: now })
-        .onConflictDoNothing()
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const updateMachines = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...KeySchema.fields, machines: Schema.Boolean }),
-  Result: TxidRowSchema,
-  execute: ({ agentId, userId, machines }) =>
-    Database.use((db) =>
-      db
-        .update(agentFollower)
-        .set({ machines })
-        .where(
-          and(
-            eq(agentFollower.agentId, agentId),
-            eq(agentFollower.userId, userId),
-            sql`${agentFollower.machines} is distinct from ${machines}`,
-          ),
-        )
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const deleteFollower = SqlSchema.findOneOption({
-  Request: KeySchema,
-  Result: TxidRowSchema,
-  execute: ({ agentId, userId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentFollower)
-        .where(and(eq(agentFollower.agentId, agentId), eq(agentFollower.userId, userId)))
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
+function agentKey(agentId: string, userId: string) {
+  return { targetKind: FOLLOWER_TARGET.AGENT, targetId: agentId, userId };
+}
 
 function followersOf(agent: ReachedAgent): AgentFollowerEffect<readonly AgentFollower[]> {
   return Effect.map(findFollowers(agent.id), (rows) => {
@@ -203,7 +170,12 @@ export function followAgent(
       }
 
       const now = yield* DateTime.nowAsDate;
-      const written = yield* insertFollower({ agentId, userId: followerId, machines, now });
+
+      const written = yield* insertFollower({
+        ...agentKey(agentId, followerId),
+        machines,
+        now,
+      });
 
       return Option.some(yield* writtenOf(reached.value, written));
     }),
@@ -222,7 +194,7 @@ export function unfollowAgent(
       if (Option.isNone(reached)) return Option.none();
 
       if (reached.value.ownerId === followerId) return yield* new AgentFollowerIsOwner();
-      const written = yield* deleteFollower({ agentId, userId: followerId });
+      const written = yield* deleteFollower(agentKey(agentId, followerId));
 
       return Option.some(yield* writtenOf(reached.value, written));
     }),
@@ -241,7 +213,12 @@ export function setAgentFollowerMachines(
       if (Option.isNone(reached)) return Option.none();
 
       if (reached.value.ownerId === db.userId) return yield* new AgentFollowerIsOwner();
-      const written = yield* updateMachines({ agentId, userId: db.userId, machines });
+
+      const written = yield* updateFollowerMachines({
+        ...agentKey(agentId, db.userId),
+        machines,
+      });
+
       const after = yield* writtenOf(reached.value, written);
 
       if (!after.followers.some((follower) => follower.userId === db.userId)) return Option.none();

@@ -84,7 +84,7 @@ const PAGES: readonly Page[] = [
     file: "pull-requests",
     title: "Pull requests",
     description: "vespin pr",
-    intro: "Read pull requests, their checks, conversation, and chapters, and mark files viewed.",
+    intro: "Read pull requests, their checks, and conversation, and mark files viewed.",
     commands: ["pr"],
   },
   {

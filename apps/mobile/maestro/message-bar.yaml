@@ -1,0 +1,147 @@
+appId: dev.vespin.ios
+tags: [inbox, messages, manager-chat]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-top
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- tapOn: "On it. The invitations agent has its pull request open.*"
+- assertVisible: "Reply in thread"
+- assertVisible: "Copy message"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: message-bar-manager
+- tapOn:
+    id: "message-bar-more"
+- assertVisible: "Mark as unread"
+- assertNotVisible: "Select text"
+- assertVisible: "Share"
+- assertVisible: "Later"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: message-bar-manager-more
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-top
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- tapOn: "On it. The invitations agent has its pull request open.*"
+- tapOn: "Reply in thread"
+- runFlow:
+    file: subflows/thread-stands.yaml
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    text: "Merge it, the dialog looks right."
+    index: 0
+- assertVisible:
+    id: "message-bar-more"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: message-bar-manager-thread
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "And the whole flow, sent to accepted:"
+- tapOn: "And the whole flow, sent to accepted:"
+- assertVisible: "Copy message"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: message-bar-inbox-thread
+- tapOn:
+    id: "message-bar-more"
+- assertVisible: "Share"
+- assertNotVisible: "Select text"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: message-bar-inbox-thread-more
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- runFlow:
+    file: subflows/dock-queue.yaml
+- tapOn:
+    id: "composer-field"
+- inputText: "Hold the release until the changelog is in. It should name every change a member can see, in the order they will meet it.\n\nStart with the invite flow. An expired link now opens a page that says who to ask, and a resend keeps the pending membership.\n\nThen the member list. It sorts by name, shows who is still pending, and an admin can withdraw an invite from the row.\n\nLeave out the migration. Nobody outside the team sees it, and it already ran on preview without a problem.\n\nSay what happens to a link that was already sent. It keeps working until the new one goes out, and then it opens the page for an expired link.\n\nName the email too. It now carries the name of the person who invited you, and the button says which workspace it joins.\n\nAdd one line on the audit log. Every resend is written there with who asked for it and when, and an owner can read it from Settings.\n\nCheck the screenshots before you attach them. The old ones still show the wrong count beside the pending section.\n\nKeep each entry to two sentences. If one needs more, link to the docs page and let the reader decide how far to go.\n\nOnce that reads well, post the draft in the thread and wait for a yes before you publish it anywhere.\n\nAfter it is out, watch the error rate for an hour and write down anything that moved. Changelog ends here."
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*Changelog ends here."
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- swipe:
+    start: "50%, 28%"
+    end: "50%, 92%"
+    duration: 1000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "return"
+- takeScreenshot: message-bar-pinned-rest
+- tapOn:
+    point: "60%, 40%"
+- assertVisible:
+    id: "message-bar-more"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: message-bar-pinned
+- swipe:
+    start: "50%, 50%"
+    end: "50%, 40%"
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible:
+    id: "message-bar-more"
+- takeScreenshot: message-bar-pinned-scrolled
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 60%"
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible:
+    id: "message-bar-more"
+- takeScreenshot: message-bar-long-top
+- repeat:
+    times: 7
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 70%"
+          duration: 600
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible:
+    id: "message-bar-more"
+- takeScreenshot: message-bar-gone

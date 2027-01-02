@@ -50,6 +50,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_FAILURE,
   AGENT_KIND,
+  AGENT_PAYER,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentCredentialSource,
@@ -256,6 +257,7 @@ import {
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
 } from "@repo/features/task-section-wire";
+import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionRevisionsAnswer,
@@ -278,7 +280,7 @@ import {
 import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
-import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
+import { VIEW_CHOICE_KEY, type ViewChoiceWrite } from "@repo/features/view-choice-wire";
 import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   INVITATION_ROLE,
@@ -368,6 +370,7 @@ import {
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
 } from "./fixture-long-manager.js";
+import { FIXTURE_MANAGER_PHOTO_WEBP } from "./fixture-manager-photo.js";
 import { fixtureTopChiefOfStaff, fixtureTopReleaseManager } from "./fixture-manager-top.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
@@ -380,7 +383,7 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
+import { fixtureChanges } from "./fixture-pull-requests.js";
 import {
   fixtureReleaseTranscript,
   RELEASE_FLAKE_CHECK,
@@ -1425,14 +1428,31 @@ const AGENT_INBOXES = {
 
 const DIGEST_SENDER = { ROOT: "5f1c8a3d", ASK: "5f1c8a44" } as const;
 
-const DIGEST_REVIEWS = { ROOT: "6a2d9b10", REPLACED: "6a2d9b11", ASK: "6a2d9b12" } as const;
+const DIGEST_REVIEWS = {
+  ROOT: "6a2d9b10",
+  RESOLVED: "6a2d9b13",
+  REPLACED: "6a2d9b11",
+  ASK: "6a2d9b12",
+} as const;
+
+const DIGEST_LAYOUT = {
+  ITEM: fixtureId(76),
+  NEW: "a9fa2cad-e516-4230-9af7-8192a3b4c5d6",
+  TODAY: "ba0b3dbe-f627-4341-8b08-92a3b4c5d6e7",
+} as const;
 
 const DIGEST_REVIEWS_WORDS = {
+  RESOLVED: "Two subject lines fit the digest. Which one?",
   REPLACED: "The digest's layout is ready. Merge it?",
   ASK: "The digest's schedule is ready too, so here are both. Which go out?",
 } as const;
 
-const DIGEST_REVIEWS_AGO = { ROOT: 12 * HOUR, REPLACED: 11.5 * HOUR, ASK: 11 * HOUR } as const;
+const DIGEST_REVIEWS_AGO = {
+  ROOT: 12 * HOUR,
+  RESOLVED: 11.8 * HOUR,
+  REPLACED: 11.5 * HOUR,
+  ASK: 11 * HOUR,
+} as const;
 
 const SETTLED_AFTER_REPLACING = 400;
 
@@ -1564,6 +1584,25 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     { chatThread: DIGEST_SENDER.ROOT },
   ),
   item(
+    78,
+    AGENT.MANAGER,
+    DIGEST_REVIEWS.RESOLVED,
+    "Which subject line for the digest?",
+    [
+      agentSaid(780, DIGEST_REVIEWS_AGO.RESOLVED, DIGEST_REVIEWS_WORDS.RESOLVED, {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Your week in Acme" }, { label: "What shipped this week" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+      }),
+    ],
+    {
+      status: INBOX_STATUS.CLOSED,
+      closedBy: DEAN,
+      settledAt: LANDED - 11.6 * HOUR,
+      chatThread: DIGEST_REVIEWS.ROOT,
+    },
+  ),
+  item(
     76,
     AGENT.MANAGER,
     DIGEST_REVIEWS.REPLACED,
@@ -1571,7 +1610,13 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     [
       agentSaid(760, DIGEST_REVIEWS_AGO.REPLACED, DIGEST_REVIEWS_WORDS.REPLACED, {
         type: INBOX_ASK.DECIDE,
-        options: [{ label: "Merge it" }, { label: "Request changes" }],
+        options: [
+          { label: "Merge it", media: [turnEndMedia(DIGEST_LAYOUT.NEW, "The new layout")] },
+          {
+            label: "Request changes",
+            media: [turnEndMedia(DIGEST_LAYOUT.TODAY, "The layout today")],
+          },
+        ],
         status: INBOX_ASK_STATUS.REPLACED,
       }),
     ],
@@ -1968,8 +2013,6 @@ const TODOS_AGENT_AGO = 30 * MINUTE;
 const TODOS_AGENT = fixtureTodosAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.RUNNING, TODOS_AGENT_AGO),
 );
-
-const MANAGER_REPOSITORIES = ["stageinc/vespin", "stageinc/ledger"] as const;
 
 const RELEASE_MANAGER_FACE = {
   character: MANAGER_FACE_CHARACTER.PLANET,
@@ -3143,7 +3186,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ? WORKING_MANAGER
       : { ...MANAGER, settledAt: MANAGER.createdAt }),
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: MANAGER_REPOSITORIES[0],
+    repository: null,
   };
 
   const chiefOfStaff = {
@@ -3249,6 +3292,24 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
             },
           ]),
     ],
+  };
+}
+
+const CLEAN_AGENT_STARTERS: ReadonlyMap<string, string> = new Map([
+  [AGENT.ROUNDING, AGENT.TRIAGE_MANAGER],
+  [AGENT.ALERTS, AGENT.ALERTS_MANAGER],
+]);
+
+export function cleanSidebarTasksView(list: ListedTasksView): ListedTasksView {
+  return {
+    ...list,
+    taskAgents: (list.taskAgents ?? []).map((agent) => {
+      const startedByAgentId = CLEAN_AGENT_STARTERS.get(agent.id);
+
+      return startedByAgentId === undefined ? agent : { ...agent, startedByAgentId };
+    }),
+    taskAgentPins: [],
+    taskSections: NO_TASK_SECTIONS,
   };
 }
 
@@ -3894,6 +3955,22 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const ALERTS_MANAGER_TRANSCRIPT: AppTranscript = {
+  messages: [],
+  cursor: "1:0",
+  word: {
+    status: AGENT_STATUS.COMPLETED,
+    runStartedAt: LANDED - 3 * DAY,
+    title: "Alerts manager",
+    caughtUp: true,
+    payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+    switchReach: {
+      paidProviders: [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI, MODEL_PROVIDER.GOOGLE],
+    },
+  },
+  pages: 1,
+};
+
 const DOCS_MANAGER_NAME = "Docs manager";
 
 const DOCS_PLAN_MESSAGE = "d0c5a1b2";
@@ -4493,6 +4570,11 @@ const DIGEST_REVIEWS_MESSAGES: readonly ManagerThreadMessage[] = [
     text: "Send me the digest's pull requests as they come ready.",
   },
   {
+    id: DIGEST_REVIEWS.RESOLVED,
+    ago: DIGEST_REVIEWS_AGO.RESOLVED,
+    text: DIGEST_REVIEWS_WORDS.RESOLVED,
+  },
+  {
     id: DIGEST_REVIEWS.REPLACED,
     ago: DIGEST_REVIEWS_AGO.REPLACED,
     text: DIGEST_REVIEWS_WORDS.REPLACED,
@@ -4643,6 +4725,7 @@ function stagedLaterSubject(subject: LaterSubject): LaterLiveRow["subject"] {
 function stagedLater(id: string, subject: LaterSubject, remindAt: number | null): LaterLiveRow {
   return {
     id,
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: stagedLaterSubject(subject),
     savedAt: LANDED - HOUR,
     remindAt,
@@ -4827,6 +4910,10 @@ function stagedTranscripts(
     [FIXTURE_USAGE_LIMIT_AGENT_ID]: {
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
+    },
+    [AGENT.ALERTS_MANAGER]: {
+      ...held[AGENT.ALERTS_MANAGER],
+      [OWN_TRANSCRIPT]: { rows: ALERTS_MANAGER_TRANSCRIPT },
     },
     [FIXTURE_LIMITED_MANAGER_ID]: {
       ...held[FIXTURE_LIMITED_MANAGER_ID],
@@ -5173,6 +5260,8 @@ const CODEX_WINDOWS: ContextWindows = {
   longOutputPriceFactor: 1.5,
 };
 
+const GROK_WINDOWS: ContextWindows = { standardTokens: 256_000, longTokens: 1_000_000 };
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -5231,11 +5320,11 @@ const MODELS: ModelsAnswer = {
     listedModel("openai/gpt-6-luna", "GPT-6 Luna"),
     listedModel("openai/gpt-6.1-terra", "GPT-6.1 Terra"),
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
-    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
-    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
+    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", { featured: true }),
+    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon", { featured: true }),
     listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
     listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
-    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true, contextWindows: GROK_WINDOWS }),
     listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
     listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
     listedModel("cursor/muse-wonder", "Muse Wonder"),
@@ -5905,6 +5994,15 @@ function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
 
 export type KeptViewChoices = readonly ViewChoiceLiveRow[];
 
+export const OPENED_MANAGERS_VIEW_CHOICES: KeptViewChoices = [
+  {
+    id: "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f",
+    key: VIEW_CHOICE_KEY.SIDEBAR_OPENED_MANAGERS,
+    workspaceId: null,
+    value: [AGENT.MANAGER, AGENT.TRIAGE_MANAGER, AGENT.ALERTS_MANAGER, FIXTURE_LIMITED_MANAGER_ID],
+  },
+];
+
 export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): KeptViewChoices {
   const { id, key, workspaceId, value } = write;
   const standing = kept.find((row) => row.key === key && row.workspaceId === workspaceId);
@@ -6072,6 +6170,7 @@ function laterSubjectRow(subject: LaterSubject, sent: KeptChatSends): LaterLiveR
 export const FIXTURE_LATER: KeptLater = [
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterChatSubject(MANAGER_THREAD_ROOT),
     savedAt: LANDED - 3 * HOUR,
     remindAt: LANDED - 20 * MINUTE,
@@ -6079,6 +6178,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterItemSubject(fixtureId(2), fixtureId(102)),
     savedAt: LANDED - 2 * HOUR,
     remindAt: LANDED + DAY,
@@ -6086,6 +6186,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterChatSubject("e0f5a612"),
     savedAt: LANDED - HOUR,
     remindAt: null,
@@ -6093,6 +6194,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterItemSubject(fixtureId(1), fixtureId(101)),
     savedAt: LANDED - DAY,
     remindAt: LANDED - 4 * HOUR,
@@ -6109,6 +6211,7 @@ export function dueLaterKept(kept: KeptLater): KeptLater {
     ...kept,
     {
       id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+      workspaceId: FIXTURE_WORKSPACE.id,
       subject: laterChatSubject(MANAGER_DUE_REPLY),
       savedAt: LANDED - 2 * HOUR,
       remindAt: LANDED - 10 * MINUTE,
@@ -6130,7 +6233,14 @@ export function laterPutKept(
     return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
 
   return [
-    { id, subject: laterSubjectRow(subject, sent), savedAt: now, remindAt, completedAt: null },
+    {
+      id,
+      workspaceId: FIXTURE_WORKSPACE.id,
+      subject: laterSubjectRow(subject, sent),
+      savedAt: now,
+      remindAt,
+      completedAt: null,
+    },
     ...kept,
   ];
 }
@@ -6468,7 +6578,9 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "instructions" in change ? undefined : { agentId, change: managerChangeOf(change) };
+      return "instructions" in change || "photo" in change
+        ? undefined
+        : { agentId, change: managerChangeOf(change) };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -6650,21 +6762,13 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
     (each) => each.id === held.taskId,
   );
 
-  const repositories: readonly string[] =
-    held.id === AGENT.MANAGER
-      ? MANAGER_REPOSITORIES
-      : task?.repository == null
-        ? []
-        : [task.repository];
-
   const { isPrivate: _, ...rest } = held;
 
   return {
     ...rest,
     automationId: null,
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: repositories[0] ?? null,
-    repositories,
+    repository: task?.repository ?? null,
     ...(privateManagers.has(held.id) ? { isPrivate: true } : undefined),
   };
 }
@@ -7116,10 +7220,18 @@ type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
 
 const DICTATED_WORDS = "Run the invite tests again.";
 
+function fixtureManagerPhoto(pictureId: string) {
+  const base64 = FIXTURE_MANAGER_PHOTO_WEBP.get(pictureId);
+
+  return base64 === undefined ? undefined : { contentType: AGENT_ATTACHMENT_TYPE.WEBP, base64 };
+}
+
 function fixturePictureRead(picture: PictureSourceParams) {
   switch (picture.owner) {
     case PICTURE_OWNER.AGENT:
       return fixtureAgentPicture(picture.pictureId, MP4_TYPE);
+    case PICTURE_OWNER.AGENT_BACKGROUND:
+      return fixtureManagerPhoto(picture.pictureId);
     case PICTURE_OWNER.INBOX:
       return ANSWERS[ACT_KIND.AGENTS_INBOX_ATTACHMENT]?.({
         itemId: picture.itemId,
@@ -7612,6 +7724,13 @@ const ANSWERS: StagedAnswers = {
       return { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_PICTURE_PNG };
     }
 
+    if (itemId === DIGEST_LAYOUT.ITEM) {
+      return {
+        contentType: AGENT_ATTACHMENT_TYPE.PNG,
+        base64: attachmentId === DIGEST_LAYOUT.NEW ? FIXTURE_PICTURE_PNG : FIXTURE_SCREENSHOT_PNG,
+      };
+    }
+
     if (itemId !== RECORDED.ITEM) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     if (attachmentId === RECORDED.PICTURE) {
@@ -7734,7 +7853,6 @@ const ANSWERS: StagedAnswers = {
     base64: FIXTURE_PICTURE_PNG,
   }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
-  [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
     ports: [3000, 5173],
@@ -7976,6 +8094,8 @@ const ANSWERS: StagedAnswers = {
     const held = stagedAgent(agentId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    if ("photo" in change) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
     if (!("instructions" in change)) return { agent: { ...held, ...managerChangeOf(change) } };
     managerInstructions.set(agentId, change.instructions);

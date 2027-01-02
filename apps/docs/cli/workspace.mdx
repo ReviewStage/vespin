@@ -524,53 +524,6 @@ vespin repo issue [flags] <repository> <number>
 vespin repo issue acme/app 42
 ```
 
-## vespin repo pins
-
-List the repositories you pinned in your sidebar, newest first
-
-```sh
-vespin repo pins [flags]
-```
-
-```sh
-# Your pinned repositories
-vespin repo pins
-```
-
-## vespin repo pin
-
-Pin a repository in your sidebar
-
-```sh
-vespin repo pin [flags] <repository>
-```
-
-| Argument or flag | What it does |
-| --- | --- |
-| `repository string` | The repository, as owner/name |
-
-```sh
-# Pin acme/app
-vespin repo pin acme/app
-```
-
-## vespin repo unpin
-
-Unpin a repository from your sidebar
-
-```sh
-vespin repo unpin [flags] <repository>
-```
-
-| Argument or flag | What it does |
-| --- | --- |
-| `repository string` | The repository, as owner/name |
-
-```sh
-# Unpin acme/app
-vespin repo unpin acme/app
-```
-
 ## vespin setup show
 
 Print the workspace's cloud sandbox install script, each repository's setup script, and its run actions

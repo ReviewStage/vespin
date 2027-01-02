@@ -278,6 +278,34 @@ it.layer(getTestDB())("the account's Later items", (it) => {
       }),
   );
 
+  it.effect("each name the workspace their message is in, for a member of two", () =>
+    Effect.gen(function* () {
+      const here = yield* openSubjects;
+      const there = yield* openSubjects;
+      yield* joinWorkspace(there.workspaceId, here.owner);
+
+      const saved = [
+        [written(yield* put(here.owner, here.item)), here.workspaceId],
+        [written(yield* put(here.owner, here.chat)), here.workspaceId],
+        [written(yield* put(here.owner, there.item)), there.workspaceId],
+        [written(yield* put(here.owner, there.chat)), there.workspaceId],
+      ] as const;
+
+      const { rows } = yield* past(here.owner, "");
+
+      assert.deepEqual(
+        new Map(rows.map((row) => [row.id, row.workspaceId])),
+        new Map(saved.map(([row, workspaceId]) => [row.id, workspaceId])),
+      );
+      assert.deepEqual(
+        saved.map(([row]) => row.workspaceId),
+        saved.map(([, workspaceId]) => workspaceId),
+        "a put answers its workspace too",
+      );
+      assert.deepEqual((yield* past(there.owner, "")).ids, []);
+    }),
+  );
+
   it.effect("are read and written only while their owner reaches the message they are on", () =>
     Effect.gen(function* () {
       const { teammate, workspaceId, item } = yield* openSubjects;

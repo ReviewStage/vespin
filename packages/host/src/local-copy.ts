@@ -14,7 +14,7 @@ import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { keptRowsNow } from "./kept-rows-now.js";
+import { keptInMemoryCounted, keptOpenedCounted, keptOpenFailureOf } from "./kept-openings.js";
 import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
   KEPT_KINDS,
@@ -138,12 +138,15 @@ const keptOpened = (
     const kept = yield* Effect.result(collections.pipe(Scope.provide(scope)));
 
     if (Result.isFailure(kept)) {
+      yield* keptInMemoryCounted(keptOpenFailureOf(kept.failure));
+
       return yield* reported(LOCAL_DATABASE_REPORT.COLLECTIONS_FAILED, kept.failure);
     }
 
     const keep = kept.success;
 
     if (keep === undefined) return;
+    yield* keptOpenedCounted;
 
     yield* Effect.forkIn(
       drawn.pipe(
@@ -173,7 +176,7 @@ const keptOpened = (
       {
         collections: {
           keep: keep.keep,
-          rowsNow: keep.readNow === undefined ? undefined : keptRowsNow(keep.readNow),
+          rowsNow: keep.rowsNow,
           scope,
           heldRows: keep.heldRows,
         },
@@ -319,6 +322,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
         if (Result.isFailure(store)) {
           yield* Scope.close(scope, Exit.void);
+          yield* keptInMemoryCounted(keptOpenFailureOf(store.failure));
           yield* reported(LOCAL_DATABASE_REPORT.OPEN_FAILED, store.failure);
 
           return [];

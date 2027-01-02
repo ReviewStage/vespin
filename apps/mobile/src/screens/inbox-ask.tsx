@@ -92,6 +92,7 @@ import {
   NativeUndeliveredReply,
   OpenAskCard,
   type OptionMediaDoors,
+  optionMedia,
   SettledAskCard,
   StepList,
   SteppedBack,
@@ -253,6 +254,7 @@ export function threadAsking(
     messageId: asking.message.id,
     head,
     card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
+    media: knownAsk(asking.ask) ? optionMedia(asking.ask, doors) : undefined,
   };
 }
 
@@ -400,6 +402,7 @@ export function answerEditHead(answering: AnswerEditing | undefined): ReactNode 
 
 interface AnsweredParts {
   readonly answered: ThreadMessage["answered"];
+  readonly answeredMedia: ThreadMessage["answeredMedia"];
   readonly stamp: ThreadMessage["stamp"];
   readonly values: ThreadMessage["values"];
 }
@@ -427,6 +430,10 @@ export function answeredParts(
           folded={answered.folded}
         />
       ),
+    answeredMedia:
+      answered === undefined || answered.folded || card.doors === undefined
+        ? undefined
+        : optionMedia(answered.ask, card.doors),
     values: answered === undefined ? message.values : undefined,
     stamp:
       stamp === undefined || answered !== undefined
@@ -503,6 +510,17 @@ export function rowMessageParts(
   });
 }
 
+export function heldAskShown(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+  readerId: string | undefined,
+  surface: ChatAskSurface,
+): InboxKnownAsk | undefined {
+  const ask = chatAskOf(rowItem(row), readerId);
+
+  return ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatSetAsideAsk(row, kept, surface);
+}
+
 export function heldChatAsk(
   row: InboxRow | undefined,
   kept: readonly InboxMessage[] | undefined,
@@ -514,7 +532,7 @@ export function heldChatAsk(
   if (row === undefined) return undefined;
   const ask = chatAskOf(rowItem(row), readerId);
   const forOther = ask?.kind === CHAT_ASK.OTHER;
-  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept, surface);
+  const shown = heldAskShown(row, kept, readerId, surface);
 
   if (shown === undefined) return undefined;
   const held = media?.(row.id);
@@ -580,7 +598,7 @@ export function undeliveredItemWords(line: UndeliveredReply, item: InboxItem): s
   });
 }
 
-export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
 
 export function InPlaceAsk({
   listed,
@@ -694,21 +712,6 @@ const CARD_TEST_IDS = {
 
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
-export function afterSent(
-  send: (typed: string) => boolean | Promise<boolean>,
-  onSent: (() => void) | undefined,
-): (typed: string) => boolean | Promise<boolean> {
-  if (onSent === undefined) return send;
-
-  return async (typed) => {
-    const sent = await send(typed);
-
-    if (sent) onSent();
-
-    return sent;
-  };
-}
-
 export function ThreadComposer({
   item,
   answer,
@@ -722,7 +725,6 @@ export function ThreadComposer({
   replies,
   sendable,
   onSend,
-  onSent,
   focusAsk,
   onFocusChange,
   onDictatingChange,
@@ -744,7 +746,6 @@ export function ThreadComposer({
   readonly replies?: ReactNode | undefined;
   readonly sendable?: boolean | undefined;
   readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
-  readonly onSent?: (() => void) | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onDictatingChange?: ((dictating: boolean) => void) | undefined;
@@ -855,7 +856,7 @@ export function ThreadComposer({
     },
   };
 
-  const sendWith = afterSent(onSend ?? sendTyped, onSent);
+  const sendWith = onSend ?? sendTyped;
 
   const props = {
     placeholder,

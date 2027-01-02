@@ -10,6 +10,7 @@ import {
   MANAGER_ROLE,
 } from "./agent-wire.js";
 import { GLYPH_STATE, shownGlyphState } from "./glyph-state.js";
+import { runningAgentsOf } from "./live-activity-state.js";
 import { managerCardCounts, managerOverview } from "./manager-overview-model.js";
 import { personPage } from "./person-page-model.js";
 import { agentTree } from "./task-agents-model.js";
@@ -115,6 +116,14 @@ describe("a listed agent whose turn waits out a usage limit", () => {
     expect(read(row(TURN_STATUS.RUNNING))).toEqual(held);
     expect(read(row(TURN_STATUS.PAUSED))).toEqual(held);
     expect(read(row(TURN_STATUS.QUEUED))).toEqual({ ...held, stops: false });
+  });
+
+  it("runs for the Live Activity once it started, even at the moment it was queued", () => {
+    const runs = (turn: TaskListLiveRows["agents"][number]) =>
+      runningAgentsOf([listedAgentOf(turn, false, undefined)], 2_000).length;
+
+    expect(runs(row(TURN_STATUS.PAUSED))).toBe(1);
+    expect(runs({ ...row(TURN_STATUS.PAUSED), startedAt: null })).toBe(0);
   });
 
   it("leaves a paused turn to its offline Mac, as it does a queued one", () => {

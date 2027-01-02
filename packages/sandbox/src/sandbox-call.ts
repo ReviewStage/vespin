@@ -88,6 +88,8 @@ export function neutralOf({ call, refusal, detail }: Refused, provider: string):
       return new SandboxNameTaken({ call });
     case REFUSAL.ENDING:
       return new SandboxEnding({ call });
+    case REFUSAL.LOCKED:
+      return new SandboxUnavailable({ call, retryable: false, locked: true, ...said });
     case REFUSAL.CREDENTIAL:
       return new SandboxCredentialRefused({ call, ...said });
     case REFUSAL.PLAN_LIMIT:
@@ -96,6 +98,7 @@ export function neutralOf({ call, refusal, detail }: Refused, provider: string):
       return new SandboxUnavailable({
         call,
         ...(refusal.retryable ? { retryable: true } : undefined),
+        ...(refusal.rateLimited === undefined ? undefined : { rateLimited: refusal.rateLimited }),
         ...(refusal.retryAfterSeconds === undefined
           ? undefined
           : { retryAfterSeconds: refusal.retryAfterSeconds }),

@@ -9,6 +9,7 @@ export const INTEGRATION_PROVIDER = {
   GOOGLE_DRIVE: "google-drive",
   GRANOLA: "granola",
   LINEAR: "linear",
+  LUMA: "luma",
   MERCURY: "mercury",
   NEON: "neon",
   NOTION: "notion",

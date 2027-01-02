@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAutomation,
@@ -34,6 +35,8 @@ import { sessionOfBearer } from "../testing/bearer-session.js";
 import { githubReaching, openGithubUser } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { Answer } from "../testing/hosted-route.js";
+import { countedWebhooks, timedWebhooks } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import { automationWebhookApp } from "./automation-webhook-app.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
@@ -42,6 +45,7 @@ const ORIGIN = "https://app.test";
 const standing = Effect.gen(function* () {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     Layer.succeed(Clock.Clock, yield* Clock.Clock),
     githubReaching([]).layer,
@@ -143,25 +147,34 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
         const path = automationWebhookPath(automation.id);
         const key = randomUUID();
 
-        const first = yield* ask(path, call(secret, { key }));
-        const retry = yield* ask(path, call(secret, { key }));
-        const second = yield* ask(path, call(secret, { body: "plain text" }));
+        const sentry = recordingSentry();
 
-        const byAddress = yield* ask(path, {
-          method: "POST",
-          body: "plain text",
-          query: `&token=${secret}`,
-        });
+        const answers = yield* Effect.all([
+          ask(path, call(secret, { key })),
+          ask(path, call(secret, { key })),
+          ask(path, call(secret, { body: "plain text" })),
+          ask(path, { method: "POST", body: "plain text", query: `&token=${secret}` }),
+        ]).pipe(Effect.provide(sentry.layer));
 
-        assert.deepEqual(
-          [first, retry, second, byAddress],
-          [
-            { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
-            { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
-            { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
-            INVALID,
-          ],
-        );
+        assert.deepEqual(countedWebhooks(sentry), [
+          ["automation", "ok"],
+          ["automation", "ok"],
+          ["automation", "ok"],
+          ["automation", "invalid_signature"],
+        ]);
+        assert.deepEqual(timedWebhooks(sentry), Array(4).fill("automation"));
+        const sent = JSON.stringify(sentry.sent);
+
+        for (const held of [secret, key, "TypeError in checkout", "plain text"]) {
+          assert.ok(!sent.includes(held), "nothing a call carries is sent");
+        }
+
+        assert.deepEqual(answers, [
+          { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
+          { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
+          { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
+          INVALID,
+        ]);
         const queued = yield* keptRuns(automation.id);
         assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 2);
         assert.deepEqual(

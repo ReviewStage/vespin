@@ -3,9 +3,13 @@ import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
 const LEAD_ROW = "flex items-start gap-ui-12";
 
-const QUIET_ROW = "flex items-center gap-icon-gap";
+const QUIET_ROW = "-ms-settings-row-waiting-outdent flex items-center gap-ui-12";
 
-const LEAD_SLOT = "flex h-lh w-ui-16 flex-none items-center justify-center text-label";
+const SLOT = "flex h-lh flex-none items-center justify-center text-label";
+
+const LEAD_SLOT = `${SLOT} w-ui-16`;
+
+const QUIET_SLOT = `${SLOT} w-settings-row-mark`;
 
 const LEAD_WORDS = "flex min-w-0 flex-1 flex-col gap-control-gap";
 
@@ -18,7 +22,7 @@ export function WaitingLine({
 }): React.JSX.Element {
   return (
     <div className={`ui-waiting-line ${quiet ? QUIET_ROW : LEAD_ROW}`}>
-      <span className={LEAD_SLOT}>
+      <span className={quiet ? QUIET_SLOT : LEAD_SLOT}>
         <Spinner
           label={children}
           size={SPINNER_SIZE.INLINE}

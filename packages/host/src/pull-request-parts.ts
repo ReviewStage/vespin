@@ -70,6 +70,7 @@ import {
 } from "./held-kept.js";
 import type { KeptNow } from "./host-acts.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
+import type { HeldKeyRead } from "./live-collection.js";
 import { accountSeal, pushLive } from "./live-push.js";
 import {
   conversationJoined,
@@ -127,6 +128,7 @@ export interface AgentPullRequestsDependencies {
 
 export interface PullRequestParts<Params> {
   readonly hold: (params: Params) => Effect.Effect<void, never, Scope.Scope>;
+  readonly live: (params: Params) => HeldKeyRead;
   readonly retry: (params: Params) => Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
   readonly end: Effect.Effect<void>;
@@ -209,7 +211,7 @@ function repositoryPathOf(key: RepositoryPullRequestKey): readonly [string, stri
   return [key.workspaceId, key.repository, String(key.number)];
 }
 
-export function repositoryKeyOf(params: RepositoryPullRequestParams): RepositoryPullRequestKey {
+function repositoryKeyOf(params: RepositoryPullRequestParams): RepositoryPullRequestKey {
   const { workspaceId, repository, number } = params;
 
   return new RepositoryPullRequestKey({ workspaceId, repository, number });
@@ -255,7 +257,7 @@ const DENIED = [
 
 const REFUSED = { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND } as const;
 
-export function deniedFailure<Answer extends object>(answer: Answer): string | undefined {
+function deniedFailure<Answer extends object>(answer: Answer): string | undefined {
   if (!("failure" in answer)) return undefined;
 
   return DENIED.find((failure) => failure === answer.failure);
@@ -339,11 +341,10 @@ const KEPT_ENTRIES_CHARACTERS = HELD_KEPT_CHARACTERS_EACH - 16 * 1024;
 
 type Answered<View> = Exclude<View, { readonly failure: unknown }>;
 
-export const KEPT_PULL_REQUEST_READ = {
+const KEPT_PULL_REQUEST_READ = {
   PULL_REQUEST: "pullRequest",
   CHECKS: "pullRequestChecks",
   CONVERSATION: "pullRequestConversation",
-  CHAPTERS: "pullRequestChapters",
   CHANGES: "pullRequestChanges",
   PUBLISHED: "pullRequestPublished",
   REVIEW_OPTIONS: "pullRequestReviewOptions",
@@ -354,7 +355,7 @@ const KEPT_AGENT_PUBLISHED_READ = "agentPullRequestPublished";
 
 const KEPT_AGENT_PUBLISHED = 50;
 
-export function keptKeyOf(key: RepositoryPullRequestKey): string {
+function keptKeyOf(key: RepositoryPullRequestKey): string {
   return JSON.stringify([key.workspaceId, key.repository, key.number]);
 }
 
@@ -679,6 +680,7 @@ export function agentPullRequests(
     const urls = new Map<string, string>();
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
+      slice: LIVE_READ.PULL_REQUEST_PUBLISHED,
       kept:
         dependencies.kept === undefined
           ? NOT_STORED
@@ -728,6 +730,7 @@ export function agentPullRequests(
 
     return {
       hold: ({ agentId }) => published.hold(agentId),
+      live: ({ agentId }) => published.live(agentId),
       retry: ({ agentId }) => published.retry(agentId),
       open: published.open,
       end: published.end,
@@ -870,6 +873,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -905,6 +909,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -924,6 +929,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -941,6 +947,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -968,6 +975,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -982,6 +990,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -994,6 +1003,7 @@ export function repositoryPullRequestParts(
 
     const viewed: HeldFetch<RepositoryPullRequestKey, RepositoryPullRequestViewedAnswerView> =
       yield* heldFetch<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, RepositoryPullRequestKey>({
+        slice: LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
         empty: NO_KEYS_HELD,
         path: repositoryPathOf,
         gate,
@@ -1204,6 +1214,7 @@ export function repositoryPullRequestParts(
           holdMoved(repositoryKeyOf(params)),
           fetches[params.part].hold(repositoryKeyOf(params)),
         ),
+      live: (params) => fetches[params.part].live(repositoryKeyOf(params)),
       now: (params) => ({
         ...fetches[params.part].now(repositoryKeyOf(params)),
         slice: PART_SLICE[params.part],

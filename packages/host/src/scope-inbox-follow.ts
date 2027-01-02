@@ -13,7 +13,7 @@ import {
   type InboxItem,
   inboxItemSchema,
 } from "@repo/features/inbox-wire";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Equal, RcMap, Schema, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppHolderInboxes, NO_HOLDER_INBOXES } from "./app-state.js";
@@ -394,6 +394,7 @@ export function holderInboxes(
   },
 ): Effect.Effect<HeldSlice<InboxScopeKey>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.HOLDER_INBOX, InboxScopeKey>({
+    slice: LIVE_READ.HOLDER_INBOX,
     kept: dependencies.kept,
     empty: NO_HOLDER_INBOXES,
     path: (scope) => [scope.kind, scope.id],

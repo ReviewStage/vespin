@@ -3,9 +3,14 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { session, user } from "@repo/database/schemas/auth";
+import { openWorkspace } from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
-import { repositoryPinsWrittenSchema } from "@repo/features/task-wire";
+import {
+  TASK_SECTION_WRITE,
+  type TaskSectionWrite,
+  taskSectionsWrittenSchema,
+} from "@repo/features/task-section-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { APIError } from "better-auth/api";
@@ -14,11 +19,12 @@ import { eq } from "drizzle-orm";
 import { type Context, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
-import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { UserIdResolver } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
+import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { auth } from "./auth.js";
 import { SESSION_COOKIE_CACHE, tokenClientClaim } from "./auth-policy.js";
@@ -30,6 +36,7 @@ import {
   resolveHostedUserId,
 } from "./bearer.js";
 import { BEARER_CALLER_TTL, bearerCallersLayer, type UserInfoEndpoint } from "./bearer-callers.js";
+import { browserSessionUserId } from "./browser-session.js";
 import { CallerConnection } from "./caller-connection.js";
 
 const ORIGIN = "https://app.test";
@@ -39,6 +46,12 @@ const ADA_BEARER = "Bearer oauth-token-of-ada";
 const FOREIGN_SECRET = "another-deployment-secret-with-enough-length";
 
 const GRACE_BEARER = "Bearer oauth-token-of-grace";
+
+const SESSION_TOKEN = "session-token-fixture";
+
+const noSession = {
+  getSession: () => Promise.resolve({ headers: new Headers(), response: null }),
+};
 
 const refusedToken = () => new APIError("UNAUTHORIZED", { error: "invalid_token" });
 
@@ -71,7 +84,7 @@ const bearerUserId = (authorization: string) =>
   resolveHostedBearerUserId(request({ authorization }));
 
 function read(headers: Record<string, string>): Request {
-  return new Request(new URL(HOSTED_SERVICE_PATH.REPOSITORY_PINS, ORIGIN), { headers });
+  return new Request(new URL(HOSTED_SERVICE_PATH.TASK_SECTIONS, ORIGIN), { headers });
 }
 
 const signedElsewhere = (cookie: string) =>
@@ -112,28 +125,28 @@ const openAccounts = Effect.gen(function* () {
 
 const answerTo = (resolveUserId: UserIdResolver, request: Request) =>
   Effect.gen(function* () {
-    // SAFETY: the pins procedures yield the database and the clock alone, which the test's own context holds.
+    // SAFETY: the sections procedures yield the database and the clock alone, which the test's own context holds.
     const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
 
     const handle = hostedFetchAsClient({
-      repositoryPins: repositoryPinsProcedures({ resolveUserId }),
+      taskSections: taskSectionsProcedures({ resolveUserId }),
     });
 
     return yield* Effect.promise(() => handle(request, services));
   });
 
-const pinnedBy = (resolveUserId: UserIdResolver, request: Request) =>
+const sectionsBy = (resolveUserId: UserIdResolver, request: Request) =>
   Effect.gen(function* () {
     const response = yield* answerTo(resolveUserId, request);
     // SAFETY: the route answers JSON; the test reads it as the wire value it is.
     const body = (yield* Effect.promise(() => response.json())) as WireBoundaryInput;
     assert.equal(response.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(body));
-    const answered = readEither(repositoryPinsWrittenSchema)(unparsedWire(body));
+    const answered = readEither(taskSectionsWrittenSchema)(unparsedWire(body));
 
     if (Result.isFailure(answered))
       return assert.fail(`not the wire's: ${answered.failure.refusal}`);
 
-    return answered.success.pins.map((pin) => pin.repository);
+    return answered.success.sections.map((section) => section.title);
   });
 
 it.effect("a request without a bearer header resolves nobody", () =>
@@ -162,6 +175,59 @@ it.effect("a rejected, malformed, or subjectless answer is one indistinguishable
     );
 
     assert.deepEqual(subjectless, Option.none());
+  }),
+);
+
+it.effect.each([
+  {
+    reason: "invalid_token",
+    read: hostedUserId(request({ authorization: ADA_BEARER }), () =>
+      Effect.tryPromise(() => Promise.reject(refusedToken())),
+    ),
+  },
+  {
+    reason: "unavailable",
+    read: hostedUserId(request({ authorization: ADA_BEARER }), () =>
+      Effect.tryPromise(() => Promise.reject(new Error(`no answer for ${ADA_BEARER}`))),
+    ),
+  },
+  {
+    reason: "invalid_session",
+    read: browserSessionUserId(noSession)({
+      headers: new Headers({ cookie: `better-auth.session_token=${SESSION_TOKEN}` }),
+    }),
+  },
+])("a caller refused as $reason is counted by that reason alone", ({ reason, read }) =>
+  Effect.gen(function* () {
+    const seen = yield* sentTelemetry(
+      read.pipe(
+        Effect.ignore,
+        Effect.annotateLogs({ userId: "user-private", sessionId: SESSION_TOKEN }),
+      ),
+    );
+
+    assert.deepEqual(seen.metrics("app.auth.failures"), [{ value: 1, attributes: { reason } }]);
+    assert.deepEqual(seen.warnings, [{ message: "authentication failed", reason }]);
+
+    for (const held of ["oauth-token-of-ada", SESSION_TOKEN, "user-private"]) {
+      assert.ok(!seen.text.includes(held), `${held} is not sent`);
+    }
+  }),
+);
+
+it.effect("a visitor who presents no credential is no failed sign-in", () =>
+  Effect.gen(function* () {
+    const seen = yield* sentTelemetry(
+      Effect.ignore(
+        Effect.andThen(
+          hostedUserId(request(), () => Effect.succeed(undefined)),
+          browserSessionUserId(noSession)({ headers: new Headers({ cookie: "theme=dark" }) }),
+        ),
+      ),
+    );
+
+    assert.deepEqual(seen.metrics("app.auth.failures"), []);
+    assert.deepEqual(seen.warnings, []);
   }),
 );
 
@@ -269,24 +335,26 @@ it.effect(
   "one account's session cookie reads none of another's rows on an account route, and changes only its own",
   () =>
     Effect.gen(function* () {
-      const { plugin, adaCookie, graceCookie, resolveUserId } = yield* openAccounts;
+      const { plugin, ada, adaCookie, graceCookie, resolveUserId } = yield* openAccounts;
+      const workspaceId = yield* openWorkspace(ada).pipe(Effect.provide(plugin.database));
+      const id = randomUUID();
 
-      const pins = (cookie: string, change?: { repository: string; pinned: boolean }) =>
-        pinnedBy(
+      const sections = (cookie: string, change?: TaskSectionWrite) =>
+        sectionsBy(
           resolveUserId,
-          new Request(new URL(HOSTED_SERVICE_PATH.REPOSITORY_PINS, ORIGIN), {
+          new Request(new URL(HOSTED_SERVICE_PATH.TASK_SECTIONS, ORIGIN), {
             method: change === undefined ? "GET" : "PUT",
             headers: { cookie, "content-type": "application/json" },
             ...(change === undefined ? undefined : { body: JSON.stringify(change) }),
           }),
         ).pipe(Effect.provide(plugin.database));
 
-      assert.deepEqual(yield* pins(adaCookie, { repository: "acme/relay", pinned: true }), [
-        "acme/relay",
-      ]);
-      assert.deepEqual(yield* pins(graceCookie), [], "another account's cookie reads none");
-      assert.deepEqual(yield* pins(graceCookie, { repository: "acme/relay", pinned: false }), []);
-      assert.deepEqual(yield* pins(adaCookie), ["acme/relay"], "and unpins none of them");
+      const launch = { kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: "Launch" } as const;
+
+      assert.deepEqual(yield* sections(adaCookie, launch), ["Launch"]);
+      assert.deepEqual(yield* sections(graceCookie), [], "another account's cookie reads none");
+      assert.deepEqual(yield* sections(graceCookie, { kind: TASK_SECTION_WRITE.DELETE, id }), []);
+      assert.deepEqual(yield* sections(adaCookie), ["Launch"], "and deletes none of them");
     }),
 );
 

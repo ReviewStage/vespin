@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentAsksWaiting,
   CATCH_UP_BACK,
   CATCH_UP_LEFT,
   CATCH_UP_SEND,
@@ -13,6 +14,7 @@ import {
   catchUpDraft,
   catchUpFold,
   catchUpLeave,
+  catchUpLines,
   catchUpOpenAsks,
   catchUpPressGate,
   catchUpRun,
@@ -20,7 +22,6 @@ import {
   catchUpSlots,
   catchUpTally,
   catchUpUndo,
-  managerInboxLine,
 } from "./catch-up-model.js";
 import { inboxRowOf } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
@@ -37,6 +38,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
+import { CHAT_THREAD_LINE, chatThreadAsk } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 import { UNSENT_SEND_KIND, unsentSendsOf } from "./unsent-sends.js";
@@ -222,12 +224,83 @@ describe("catchUpFold in a Manager's chat thread", () => {
       "read",
       "mine",
       "teammate",
+      "withdrew",
       "reply",
     ]);
 
     expect(
       catchUpChat(item, listed([read, next]), { root, messages: [next, mine, read], before: 2 }),
     ).toMatchObject({ gap: true, missing: 1 });
+  });
+
+  it("lays out how the thread's earlier asks ended as the thread does", () => {
+    const earlier = (
+      key: string,
+      at: number,
+      ended: Partial<InboxItem>,
+      status: InboxKnownAsk["status"],
+    ) => {
+      const thread: InboxMessage[] = [
+        {
+          ...said(`${key}-asked`, at),
+          ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Yes" }], status },
+        },
+      ];
+
+      const row: InboxItem = {
+        id: `${key}-item`,
+        agentId: AGENT_ID,
+        key,
+        revision: 1,
+        version: 1,
+        title: key,
+        needsReply: true,
+        status: INBOX_STATUS.CLOSED,
+        postedAt: at,
+        updatedAt: at,
+        ...ended,
+      };
+
+      return chatThreadAsk(row, thread);
+    };
+
+    const own = { id: "asked", at: 40 };
+
+    const lines = catchUpLines(
+      "aaaaaaa4",
+      [chatRow("aaaaaaa1", 1), chatRow("aaaaaaa2", 2), chatRow("aaaaaaa3", 3)],
+      [own],
+      [
+        earlier(
+          "aaaaaaa2",
+          20,
+          { closedBy: { userId: READER, name: READER }, settledAt: 25 },
+          INBOX_ASK_STATUS.WITHDRAWN,
+        ),
+        earlier(
+          "aaaaaaa3",
+          30,
+          {
+            settledAt: 41,
+            closedReason: "Asked again later in this thread.",
+            replacedBy: { id: "item", key: "aaaaaaa4", title: "ask" },
+          },
+          INBOX_ASK_STATUS.REPLACED,
+        ),
+      ],
+    );
+
+    expect(
+      lines.map((line) => (line.kind === CHAT_THREAD_LINE.CHAT ? line.message.id : line.kind)),
+    ).toEqual([
+      "aaaaaaa1",
+      "aaaaaaa2",
+      CHAT_THREAD_LINE.RESOLVED,
+      "aaaaaaa3",
+      CHAT_THREAD_LINE.QUIET,
+      "aaaaaaa4",
+    ]);
+    expect(lines.at(-1)).toMatchObject({ message: { own } });
   });
 
   it("leaves an ask read before a later message above the New line", () => {
@@ -1242,7 +1315,7 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
   });
 });
 
-describe("managerInboxLine", () => {
+describe("agentAsksWaiting", () => {
   const MANAGER = "manager-1";
   const NOW = 100;
 
@@ -1273,8 +1346,8 @@ describe("managerInboxLine", () => {
     ],
   });
 
-  const lineOf = (items: readonly InboxItem[]) =>
-    managerInboxLine(
+  const waitingOf = (items: readonly InboxItem[]) =>
+    agentAsksWaiting(
       inboxFeedEntries({
         groups: [{ holder: undefined, items: items.map(inboxRowOf) }],
         threads: [],
@@ -1295,16 +1368,13 @@ describe("managerInboxLine", () => {
     { ...asking("someone-else"), waitsOn: { userId: "reader-2", name: "Ada" } },
   ];
 
-  it("shows nothing for a Manager whose items none need the reader", () => {
-    expect(lineOf(quiet)).toBeUndefined();
+  it("counts nothing for an agent whose items none need the reader", () => {
+    expect(waitingOf(quiet)).toBe(0);
   });
 
-  it("counts only the Manager's own asks that wait on the reader", () => {
+  it("counts only the agent's own asks that wait on the reader", () => {
     const others = { ...asking("other-manager"), agentId: "manager-2" };
 
-    expect(lineOf([...quiet, asking("ask-1"), asking("ask-2"), others])).toEqual({
-      words: "Inbox",
-      waiting: 2,
-    });
+    expect(waitingOf([...quiet, asking("ask-1"), asking("ask-2"), others])).toBe(2);
   });
 });

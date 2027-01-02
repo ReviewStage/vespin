@@ -293,6 +293,64 @@ test("View options expands and collapses every Manager, each offered only where 
   expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "false", [FOLD_OF.SUPPORT]: "false" });
 });
 
+test("View options ends with New section, which names a section in place: Escape hands focus back, Enter creates it", async () => {
+  const sent: AnyAct[] = [];
+
+  const managers = await drawSidebar(undefined, undefined, undefined, undefined, (request) => {
+    sent.push(request);
+
+    return Promise.resolve(
+      request.kind === ACT_KIND.TASKS_WRITE_SECTION
+        ? { status: FAKE_ANSWER.DONE, value: true }
+        : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+    );
+  });
+
+  const nameField = () =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Section name"]');
+
+  const askSection = async (): Promise<HTMLInputElement> => {
+    await openViewOptions(managers);
+    expect(menuWords()).toEqual(["Sort by", "Expand all", "Collapse all", "New section"]);
+    await click(menuItem("New section"));
+    const field = nameField();
+
+    if (field === null) throw new Error("No Section name field.");
+    expect(document.activeElement).toBe(field);
+
+    return field;
+  };
+
+  const press = async (field: HTMLInputElement, key: string) => {
+    act(() => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    await settleWindow();
+  };
+
+  expect(buttonsOf(managers)).not.toContain("New section");
+
+  await press(await askSection(), "Escape");
+  expect(nameField()).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("View options");
+
+  const field = await askSection();
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "Launch week",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(field, "Enter");
+
+  expect(sent.filter((each) => each.kind === ACT_KIND.TASKS_WRITE_SECTION)).toMatchObject([
+    {
+      payload: { writes: [{ kind: "create", workspaceId: ACME.id, title: "Launch week" }] },
+    },
+  ]);
+});
+
 test("expanding and collapsing every Manager here leaves a Manager opened in another workspace open", async () => {
   localStorage.setItem(OPENED_MANAGERS, JSON.stringify([ELSEWHERE]));
   const managers = await drawSidebar();

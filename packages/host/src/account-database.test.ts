@@ -1,16 +1,26 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import type { QueuedEntry } from "@repo/sync";
-import { Effect, Layer, type Scope } from "effect";
+import {
+  anyWrite,
+  entityPool,
+  ephemeral,
+  type FieldChange,
+  fieldKind,
+  NOT_KEPT,
+  type QueuedEntry,
+  type WriteDeclaration,
+} from "@repo/sync";
+import { SentSendTrace } from "@repo/sync/send-trace";
+import { Effect, Layer, Schema, type Scope, Stream } from "effect";
 import { afterEach, vi } from "vitest";
 import { accountCollections } from "./account-database.js";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
 import { keptWordsInMemory } from "./kept-words.js";
-import type { LocalStoreBackendSeam } from "./local-copy.js";
+import { type LocalStoreBackendSeam, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { accountDatabaseAt } from "./node/node-sqlite-driver.js";
@@ -40,17 +50,24 @@ type Opened = Effect.Success<ReturnType<LocalStoreBackendSeam["open"]>>;
 const queuesOf = ({ queues }: Opened) =>
   queues === undefined ? Effect.die("the store keeps no queues") : Effect.succeed(queues);
 
-const launched = (root: string, accountDatabase: boolean) => {
-  const driver = Layer.effect(
+const driverOf = (accountDatabase: boolean, replacesLocal = false) =>
+  Layer.effect(
     LocalDatabaseDriver,
     Effect.map(LocalDatabaseDriver, (node) => ({
       ...node,
       ...(node.collections === undefined
         ? undefined
         : { collections: { ...node.collections, kept: DEVICE_KEPT_KINDS } }),
-      account: { chosen: () => Promise.resolve(accountDatabase), open: accountDatabaseAt },
+      account: {
+        chosen: () => Promise.resolve(accountDatabase),
+        ...(replacesLocal ? { replacesLocal } : undefined),
+        open: accountDatabaseAt,
+      },
     })),
   ).pipe(Layer.provideMerge(localPlatform));
+
+const launched = (root: string, accountDatabase: boolean) => {
+  const driver = driverOf(accountDatabase);
 
   return <A, Failure>(step: (opened: Opened) => Effect.Effect<A, Failure, Scope.Scope>) =>
     Effect.scoped(
@@ -274,6 +291,129 @@ it.live("sets a damaged database aside, losing no write queued in it or during a
     const back = yield* launched(root, false)(keptBy);
     assert.deepEqual(back.outbox, ["before", "rolledBack", "after"]);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
+);
+
+it.live("sets a damaged database made before the trace columns aside, losing no queued write", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    yield* launched(root, true)(added(["before"]));
+    const file = join(folderOf(root), "account.sqlite");
+    const older = new DatabaseSync(file);
+    older.exec("ALTER TABLE outbox DROP COLUMN trace_parent");
+    older.exec("ALTER TABLE outbox DROP COLUMN baggage");
+    older.exec("PRAGMA user_version = 1");
+    older.close();
+    pageOverwritten(file, "meta");
+
+    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, ["before"]);
+  }).pipe(Effect.scoped, Effect.provide(localPlatform)),
+);
+
+interface Named {
+  readonly id: string;
+  readonly name: string;
+}
+
+const NAMED = fieldKind((row: Named) => row.id);
+
+const TRACE = { sentryTrace: "0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-1" };
+
+const LATER_TRACE = { sentryTrace: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1" };
+
+const settled = Effect.sleep("50 millis");
+
+it.live(
+  "joined writes left by a killed app go out once at the next launch, under the first one's trace",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped();
+      const left = yield* temporaryDirectoryScoped();
+      const sent: unknown[] = [];
+
+      const rename = (
+        answers: boolean,
+      ): WriteDeclaration<Named, FieldChange<Named>, string, string> => ({
+        kind: NAMED,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: (name, { key }) =>
+          Effect.map(SentSendTrace, (trace) => {
+            sent.push({ key, name, trace });
+
+            return answers
+              ? { answer: "renamed", txid: undefined }
+              : { refused: "offline", unanswered: true as const };
+          }),
+        queue: {
+          name: "rename",
+          input: Schema.String,
+          queued: () => "waits",
+          holds: () => true,
+          coalesced: (first, next) => `${first}, ${next}`,
+        },
+      });
+
+      const opened = Effect.fnUntraced(function* (folder: string) {
+        const local = yield* localCopy(yield* sqliteBackend(folder));
+
+        const waiting = yield* local.open(ACCOUNT, {
+          kept: () => [],
+          moves: Stream.empty,
+          restored: () => Effect.void,
+        });
+
+        const pool = yield* entityPool({
+          mintKey: () => "key-1",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+          store: local.store,
+        });
+
+        const list = yield* pool.stand(NAMED, {
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+          kept: ephemeral(NOT_KEPT.HOLDER),
+        });
+
+        yield* list.answer([{ id: "1", name: "Triage" }]);
+
+        return { pool, waiting: waiting ?? [] };
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { pool } = yield* opened(root);
+
+          for (const [name, trace] of [
+            ["first", TRACE],
+            ["second", LATER_TRACE],
+          ] as const) {
+            yield* Effect.forkScoped(
+              pool.write(rename(false), name).pipe(Effect.provideService(SentSendTrace, trace)),
+            );
+            yield* settled;
+          }
+
+          cpSync(root, left, { recursive: true });
+        }),
+      );
+
+      sent.splice(0);
+
+      const relaunched = Effect.scoped(
+        Effect.gen(function* () {
+          const { pool, waiting } = yield* opened(left);
+          yield* pool.requeue(waiting, [anyWrite(rename(true))]);
+          yield* pool.resend;
+          yield* settled;
+        }),
+      );
+
+      yield* relaunched;
+      yield* relaunched;
+
+      assert.deepEqual(sent, [{ key: "key-1", name: "first, second", trace: TRACE }]);
+    }).pipe(Effect.scoped, Effect.provide(driverOf(false, true))),
 );
 
 it.live("copies the search words at a later launch when the first could not read them", () =>

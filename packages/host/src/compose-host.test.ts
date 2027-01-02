@@ -20,7 +20,19 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptName } from "@repo/sync";
 import { jsonRoundTrip, type WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Path, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Path,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import type { AccountSourceHost } from "./account-source.js";
@@ -31,6 +43,7 @@ import {
   hostStandingBesideOpeningLayer,
   hostStandingLayer,
 } from "./effect/host.js";
+import { PlatformMemoryWarnings } from "./effect/index.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { KEEPS_INBOX, LocalStoreBackend } from "./local-copy.js";
@@ -42,6 +55,7 @@ import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import type { SecretCipher } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 import { machineOver } from "./testing/host-machine.js";
+import { recordingTelemetry } from "./testing/recording-telemetry.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 const READY_LIST = Schema.Struct({ listStatus: Schema.Literal(TASKS_READ.READY) });
@@ -866,8 +880,15 @@ describe("the account's local database", () => {
 
           yield* Effect.scoped(
             Effect.gen(function* () {
+              const { liveReads } = Context.get(first.built, HostAssemblyTag);
+              const tools = liveReads.of(LIVE_READ.WORKSPACE_TOOLS);
+              const woken: unknown[] = [];
+              tools?.subscribeKey([ACME_AGENT.id], () =>
+                woken.push(tools.readKey([ACME_AGENT.id])?.rows),
+              );
               yield* first.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
-              yield* settled(() => toolsOf().some((tools) => tools.rows !== undefined));
+              yield* settled(() => toolsOf().some((told) => told.rows !== undefined));
+              assert.deepEqual(woken.at(-1), toolsOf().at(-1)?.rows);
             }),
           );
         }),
@@ -993,6 +1014,67 @@ describe("the account's local database", () => {
         { onDisk: true, refused: false },
       );
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "measures the pool's rows every five minutes, and lets go of its idle kinds at a memory warning, without naming what they hold",
+    () => {
+      const recording = recordingTelemetry();
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const warned = yield* Queue.unbounded<void>();
+        const listed = yield* Deferred.make<void>();
+
+        const built = yield* keptLaunch(
+          stateRoot,
+          listedService(() => true),
+          () => undefined,
+        ).pipe(Effect.provideService(PlatformMemoryWarnings, Stream.fromQueue(warned)));
+
+        Context.get(built, HostAssemblyTag).gateway.on(
+          GATEWAY_EVENT.TASKS_CHANGED,
+          ({ payload }) => {
+            if (JSON.stringify(payload).includes(ACME_TASK.id))
+              Deferred.doneUnsafe(listed, Effect.void);
+          },
+        );
+        const opening = Context.get(built, HostOpeningTag);
+        yield* opening.begin;
+        yield* opening.opened;
+        yield* Deferred.await(listed);
+
+        const rows = (snapshot: string) =>
+          recording.named("sync.pool.rows").filter((each) => each.attributes.snapshot === snapshot);
+
+        assert.deepEqual(rows("periodic"), []);
+        yield* TestClock.adjust("5 minutes");
+        yield* settled(() => rows("periodic").length > 0);
+
+        assert.deepEqual(
+          rows("periodic").find(({ attributes }) => attributes.kind === "plan"),
+          { name: "sync.pool.rows", value: 1, attributes: { kind: "plan", snapshot: "periodic" } },
+        );
+
+        yield* Queue.offer(warned, undefined);
+        yield* settled(() => recording.of("sync.pool.evictions").length > 0);
+
+        assert.ok(rows("memory_warning").length > 0);
+        assert.ok(
+          recording
+            .named("sync.pool.evictions")
+            .every(
+              ({ value, attributes }) => value === 1 && attributes.reason === "memory_warning",
+            ),
+        );
+
+        const pooled = recording.metrics.filter(({ name }) => name.startsWith("sync.pool."));
+        assert.ok(!JSON.stringify(pooled).includes(ACME_TASK.id));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, recording.layer)),
+      );
+    },
   );
 
   it.effect("tidies the kept store at a relaunch only once the kept task list stood", () =>

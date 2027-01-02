@@ -16,13 +16,16 @@ import {
   HELD_KEPT_CHARACTERS_A_SWEEP,
   HELD_KEPT_CHARACTERS_EACH,
 } from "@repo/host/held-kept";
+import { type KeptOpening, KeptOpenings } from "@repo/host/kept-openings";
 import {
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
 } from "@repo/host/kept-sqlite";
+import { localCopy } from "@repo/host/local-copy";
 import { KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
+import { recordingTelemetry } from "@repo/host/testing/recording-telemetry";
 import {
   type AccountMemory,
   type CollectionsDisk,
@@ -38,7 +41,17 @@ import {
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
-import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Fiber,
+  Layer,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { IDBDatabase, IDBFactory, IDBIndex, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -390,8 +403,8 @@ it.effect("closes the words store with the account when nothing was searched", (
 
     const disk: CollectionsDisk = {
       ...onDisk,
-      words: async (path) => {
-        const words = await onDisk.words?.(path);
+      words: async (path, telemetry) => {
+        const words = await onDisk.words?.(path, telemetry);
         assert.ok(words !== undefined);
         live += 1;
 
@@ -429,8 +442,8 @@ it.effect(
 
       const disk: CollectionsDisk = {
         ...onDisk,
-        open: (path) =>
-          onDisk.open(path).then(
+        open: (path, telemetry) =>
+          onDisk.open(path, telemetry).then(
             (database) => {
               setImmediate(() => Deferred.doneUnsafe(opened, Effect.void));
 
@@ -743,31 +756,47 @@ const heldRoom = (on: Browser) =>
       }),
   );
 
-it.effect("stays within the held reads' room without sizing every kept answer at each write", () =>
-  Effect.gen(function* () {
-    const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
-    const on = browser();
-    const { held } = yield* tabOpened(on);
-    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
-    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
-    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+it.effect(
+  "stays within the held reads' room without sizing every kept answer at each write, and measures each sweep by counts alone",
+  () => {
+    const recording = recordingTelemetry();
 
-    for (let key = 0; key < writes; key += 1) {
-      yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
-      const room = yield* heldRoom(on);
-      assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
-    }
+    return Effect.gen(function* () {
+      const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
+      const on = browser();
+      const { held } = yield* tabOpened(on);
+      const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+      const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+      const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
 
-    assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
-    assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
+      for (let key = 0; key < writes; key += 1) {
+        yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
+        const room = yield* heldRoom(on);
+        assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
+      }
 
-    const scans = cursors.mock.calls.filter(
-      ([range, direction]) => range === null && direction !== "prev",
-    ).length;
+      assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
+      assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
 
-    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
-    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
-  }),
+      const scans = cursors.mock.calls.filter(
+        ([range, direction]) => range === null && direction !== "prev",
+      ).length;
+
+      const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+      assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
+
+      const swept = recording.of("storage.held_read.sweep_characters");
+      const evicted = recording.of("storage.held_read.sweep_evicted");
+      assert.equal(recording.of("storage.held_read.sweep").length, scans);
+      assert.deepEqual(swept[0], { value: json.length, store: "tab" });
+      assert.deepEqual(evicted[0], { value: 0, store: "tab" });
+      assert.equal(
+        evicted.reduce((total, { value }) => total + value, 0),
+        writes - (yield* heldRoom(on)) / json.length,
+      );
+      assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+    }).pipe(Effect.provide(recording.layer));
+  },
 );
 
 it.effect(
@@ -775,18 +804,24 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const on = browser();
-      const pins = { read: "sidebar.pins", kind: "repositoryPin", workspace: undefined } as const;
-      const pin = { repository: "acme/widgets", pinnedAt: 1 };
+
+      const former = {
+        read: "workspaceFormer",
+        kind: "workspaceFormer",
+        workspace: undefined,
+      } as const;
+
+      const member = { userId: "user-1", name: "Dana", image: null };
 
       const older = yield* tabOpened(on);
       yield* older.answered({
-        ...pins,
+        ...former,
         upserted: [
-          { key: pin.repository, row: pin },
+          { key: member.userId, row: member },
           { key: "gone/shape", row: {} },
         ],
         deleted: [],
-        held: { every: [pin.repository, "gone/shape"] },
+        held: { every: [member.userId, "gone/shape"] },
         cursor: { syncId: "s1" },
       });
       yield* older.close;
@@ -796,7 +831,7 @@ it.effect(
       });
 
       const later = yield* tabOpened(on);
-      assert.deepEqual(yield* later.loadedOf(pins), { rows: [pin], cursor: undefined });
+      assert.deepEqual(yield* later.loadedOf(former), { rows: [member], cursor: undefined });
     }),
 );
 
@@ -844,6 +879,84 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+const openingsOf = (store: LocalStoreBackendSeam) =>
+  Effect.gen(function* () {
+    const openings: KeptOpening[] = [];
+    const local = yield* localCopy(store);
+
+    yield* local
+      .open(ACCOUNT, { kept: () => [], moves: Stream.empty, restored: () => Effect.void })
+      .pipe(Effect.provideService(KeptOpenings, (opening) => void openings.push(opening)));
+
+    yield* local.store.settled ?? Effect.void;
+
+    return openings;
+  });
+
+it.effect("counts how a tab's kept store opened, and what kept its rows when it did not", () =>
+  Effect.gen(function* () {
+    const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+    const on = browser();
+    const kept = KEPT_WITH_INBOX;
+    const failing = (cause: Error) => ({ ...disk, open: () => Promise.reject(cause) });
+
+    const inMemory = (failure_reason: string) => [
+      { kept_opened: "failed", failure_reason, fallback: "memory" },
+    ];
+
+    assert.deepEqual(yield* openingsOf(webLocalStore({ ...on, kept, disk })), [
+      { kept_opened: "opened" },
+    ]);
+
+    assert.deepEqual(
+      yield* openingsOf(webLocalStore({ ...on, kept, disk })),
+      inMemory("lock_held"),
+      "a second tab, while the first still holds the store",
+    );
+
+    for (const [cause, reason] of [
+      [new DOMException("timed out", "TimeoutError"), "timeout"],
+      [new DOMException("full", "QuotaExceededError"), "quota"],
+      [new Error("file is not a database"), "corrupt"],
+      [new Error("/vc/user-dana/c.sqlite"), "other"],
+    ] as const) {
+      const store = webLocalStore({ ...browser(), kept, disk: failing(cause) });
+      assert.deepEqual(yield* openingsOf(store), inMemory(reason));
+    }
+
+    assert.deepEqual(
+      yield* openingsOf(webLocalStore({ ...browser(), kept, disk: undefined })),
+      inMemory("other"),
+      "a browser that refuses OPFS",
+    );
+    assert.deepEqual(yield* openingsOf(webLocalStore({ ...browser(), disk })), []);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("counts the one database a tab could not open, then the tab's own stores", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+
+    const held = async (path: string) => {
+      if (path.endsWith("a.sqlite")) throw new Error("database is locked");
+    };
+
+    const openings = yield* openingsOf(
+      webLocalStore({
+        ...browser(),
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory, { held }), memoryOf().memory, FREE),
+        accountDatabase: true,
+      }),
+    );
+
+    assert.deepEqual(openings, [
+      { kept_opened: "failed", failure_reason: "lock_held" },
+      { kept_opened: "opened" },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("keeps the inbox whole in memory at once where the browser refuses OPFS", () =>
@@ -1218,3 +1331,132 @@ it.effect("reads the tab's own stores in a second tab, which cannot open the one
     assert.equal(yield* second.rows.loaded(TASK_LIST), undefined);
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect("times the tab's databases and its lock by store, never by account", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const on = browser();
+
+    const locks: TabLocks = {
+      request: (name, options, granted) => {
+        now += 30;
+
+        return on.locks.request(name, options, granted);
+      },
+    };
+
+    const tab = yield* tabOpened({ ...on, locks });
+    yield* tab.answered(wholeAnswer([FIRST], "1"));
+
+    assert.deepEqual(recording.named("storage.lock.wait"), [
+      { name: "storage.lock.wait", value: 30, attributes: { ask: "writer" } },
+    ]);
+    assert.deepEqual(
+      recording
+        .named("storage.idb.open")
+        .map(({ attributes }) => attributes)
+        .sort((one, other) => String(one.store).localeCompare(String(other.store))),
+      ["held", "queues", "rows"].map((store) => ({ store, outcome: "ok" })),
+    );
+    assert.deepEqual(recording.named("storage.idb.transaction").at(-1)?.attributes, {
+      store: "rows",
+      mode: "readwrite",
+      outcome: "ok",
+    });
+    assert.deepEqual(recording.named("storage.idb.error"), []);
+    assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+  }).pipe(Effect.provide(recording.layer));
+});
+
+it.effect("counts a failed open and a failed transaction by the exception's known name", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    const on = browser();
+    const tab = yield* tabOpened(on);
+
+    for (const name of ["QuotaExceededError", "user-dana's own error"]) {
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementationOnce(() => {
+        throw new DOMException("user-dana's row", name);
+      });
+      yield* tab.loaded;
+    }
+
+    vi.spyOn(IDBFactory.prototype, "open").mockImplementationOnce(() => {
+      throw new DOMException("user-dana's store", "VersionError");
+    });
+    yield* Effect.exit(Effect.scoped(webLocalStore(on).open(ACCOUNT)));
+
+    assert.deepEqual(
+      recording.named("storage.idb.error").map(({ value, attributes }) => [value, attributes]),
+      [
+        [1, { store: "rows", operation: "transaction", name: "QuotaExceededError" }],
+        [1, { store: "rows", operation: "transaction", name: "other" }],
+        [1, { store: "rows", operation: "open", name: "VersionError" }],
+      ],
+    );
+    assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+  }).pipe(Effect.provide(recording.layer));
+});
+
+it.effect(
+  "times the opens that look for an account's earlier stores, an absent one no error",
+  () => {
+    const recording = recordingTelemetry();
+
+    return Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+
+      yield* webLocalStore({
+        ...browser(),
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory), memoryOf().memory, FREE),
+        accountDatabase: true,
+      }).open(ACCOUNT);
+
+      const opens = recording.named("storage.idb.open");
+      assert.ok(opens.length > 0);
+      assert.ok(
+        opens.every(({ attributes }) => attributes.store === "rows" && attributes.outcome === "ok"),
+      );
+      assert.deepEqual(recording.named("storage.idb.error"), []);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeFileSystem.layer, recording.layer)));
+  },
+);
+
+it.effect("times the lock look an early open waits on before the store stands", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    const { databases, keyRange, locks } = browser();
+    const looked = Promise.withResolvers<void>();
+    const { memory } = memoryOf();
+    memory.setItem("app.kept.account", ACCOUNT);
+
+    const query = async () => {
+      looked.resolve();
+
+      return { held: [{ name: `vespin.local:${ACCOUNT}` }] };
+    };
+
+    vi.stubGlobal("indexedDB", databases);
+    vi.stubGlobal("IDBKeyRange", keyRange);
+    vi.stubGlobal("navigator", {
+      locks: { ...locks, query },
+      storage: { getDirectory: () => Promise.resolve({}) },
+    });
+
+    const built = yield* Layer.build(webStoreLayer(memory));
+    yield* Context.getUnsafe(built, LocalStoreBackend).keepsOnDisk;
+    yield* Effect.promise(() => looked.promise);
+    yield* Effect.promise(() => Promise.resolve());
+
+    assert.deepEqual(
+      recording.named("storage.lock.wait").map(({ attributes }) => attributes),
+      [{ ask: "early" }],
+    );
+  }).pipe(Effect.provide(recording.layer));
+});

@@ -48,6 +48,7 @@ import {
   Layer,
   Logger,
   Option,
+  Result,
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -60,8 +61,10 @@ import {
   deliveredOpen,
   idledAndReleased,
   newestFailureDetail,
+  newestTurn,
   onTwoProviders,
   openAgent,
+  openedIdleOn,
   openTurnsEnded,
   placedOn,
   RING,
@@ -82,7 +85,7 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { dueSandboxesChecked } from "../../testing/sandbox-due-checks.js";
-import { openAgentSandbox } from "../agent-sandbox-open.js";
+import { openAgentSandbox, putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import {
   MACHINE_UP,
   PLAN_REFUSAL,
@@ -93,7 +96,7 @@ import { CODER } from "./bounds.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import { holdingRunner } from "./runner-lease.js";
-import { runnerIdled } from "./runner-sessions.js";
+import { runnerIdled, sandboxStoppedIfUnheld } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
 
 const limitReached = (userId: string, resetsAt: number) =>
@@ -772,6 +775,82 @@ it.layer(SUITE)("a coding agent's paused sandbox on Claude Code", (it) => {
   );
 
   it.effect(
+    "a message whose paused sandbox is being snapshotted for a fork stays queued past one delivery's wait, and the next delivery hands it over",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdleOn({
+          pauses: true,
+          snapshotKeepsSource: true,
+          snapshotsPending: true,
+        });
+
+        const sessions = yield* sessionsFor(agent.userId, { next: 2 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const clockMovedUntil = (done: () => boolean) =>
+          Effect.gen(function* () {
+            while (!done()) {
+              yield* TestClock.adjust(Duration.seconds(1));
+              yield* TestClock.withLive(Effect.sleep(Duration.millis(5)));
+            }
+          });
+
+        yield* sandboxStoppedIfUnheld({
+          userId: agent.userId,
+          agentId: agent.id,
+          sessionId,
+        }).pipe(Effect.provide(services(api)));
+        const paused = api.sandboxes.map((each) => each.status);
+
+        const fork = yield* Effect.forkChild(
+          putAwaySnapshotOf(sessionId).pipe(Effect.provide(services(api))),
+        );
+
+        const { snapshots } = api.memory.state;
+        yield* clockMovedUntil(() => snapshots.length > 0);
+        yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+
+        const delivery = yield* Effect.forkChild(
+          Effect.result(sessions.deliverTurn(sessionId, agent.conversationId)),
+        );
+
+        yield* clockMovedUntil(() => delivery.pollUnsafe() !== undefined);
+        const whileTaking = yield* Fiber.join(delivery);
+        const turnWhileTaking = (yield* newestTurn(agent)).status;
+
+        const [taken] = snapshots;
+        assert.ok(taken !== undefined);
+        taken.status = MEMORY_SNAPSHOT_STATUS.READY;
+        yield* clockMovedUntil(() => fork.pollUnsafe() !== undefined);
+        const forkedFrom = (yield* Fiber.join(fork))?.snapshotId;
+        yield* sessions.deliverTurn(sessionId, agent.conversationId);
+        const relaunched = api.commands.at(-1);
+        assert.ok(relaunched !== undefined);
+        const { texts } = yield* sandboxLaunch(agent.userId, relaunched);
+
+        assert.deepEqual(
+          {
+            paused,
+            whileTaking: Result.isFailure(whileTaking)
+              ? whileTaking.failure._tag
+              : whileTaking.success,
+            turnWhileTaking,
+            forkedFrom,
+            handed: texts.some((text) => text.includes("Now the emails.")),
+          },
+          {
+            paused: [SANDBOX_STATUS.STOPPED],
+            whileTaking: "SandboxEnding",
+            turnWhileTaking: TURN_STATUS.QUEUED,
+            forkedFrom: taken.id,
+            handed: true,
+          },
+        );
+      }),
+  );
+
+  it.effect(
     "a sandbox made again from its save has no deadline, and the sweep still pauses it",
     () =>
       Effect.gen(function* () {
@@ -1382,6 +1461,43 @@ it.layer(SUITE)("a coding agent's paused sandbox on Claude Code", (it) => {
         assert.notEqual(taking, frozen);
         assert.equal(launched.texts.filter((text) => text.includes("Now the emails.")).length, 1);
       }),
+  );
+
+  it.effect("a frozen runner refused by a one-second start limit wakes in its own sandbox", () =>
+    Effect.gen(function* () {
+      const { placed, userId, agent, sessionId, sessionsOver, frozen } = yield* frozenIdle;
+      const sessions = yield* sessionsOver((api) => api);
+      placed.failResume.remaining = 1;
+
+      yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+
+      const clockMoving = TestClock.withLive(Effect.sleep(Duration.millis(20))).pipe(
+        Effect.andThen(
+          Effect.suspend(() =>
+            placed.failResume.remaining === 0
+              ? TestClock.adjust(Duration.millis(500))
+              : Effect.void,
+          ),
+        ),
+        Effect.forever,
+      );
+
+      const handover = yield* Effect.raceFirst(
+        sessions.deliverTurn(sessionId, agent.conversationId),
+        clockMoving,
+      );
+
+      const launched = yield* sandboxLaunch(userId, frozen);
+
+      assert.equal(placed.failResume.remaining, 0);
+      assert.equal(handover, TURN_HANDOVER.AWAITED);
+      assert.equal(placed.sandboxes.length, 1);
+      assert.deepEqual(
+        placed.commands.map((command) => command.exitCode),
+        [null],
+      );
+      assert.ok(launched.texts.some((text) => text.includes("Now the emails.")));
+    }),
   );
 
   it.effect.each([

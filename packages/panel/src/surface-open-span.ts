@@ -112,6 +112,10 @@ export function noteSurfaceNavigation(moved: { readonly hrefChanged: boolean }):
   if (moved.hrefChanged) navigatedAt = lastInputAt;
 }
 
+export function noteSurfaceOpenedInPlace(): void {
+  if (lastInputAt !== undefined) navigatedAt = lastInputAt;
+}
+
 export function installSurfaceOpenRecorder(
   record: PanelSpanRecorder,
   platform: SurfacePlatform,

@@ -7,6 +7,7 @@ import { formatBytes } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { failureLine, fencedSkillFile, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import { installedSkillContentQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   DIALOG_SIZE,
   Dialog,
@@ -24,7 +25,6 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { unreadShown } from "../failure-report.js";
-import { installedSkillContentQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 
 export const SKILL_CONTENT_READ = {
@@ -60,7 +60,7 @@ interface SkillContent {
 }
 
 export function useSkillContent(workspaceId: string, skillId: string): SkillContent {
-  const { held, retry } = useLiveRead(installedSkillContentQuery(workspaceId, skillId));
+  const { held, retry } = useTransportLiveRead(installedSkillContentQuery(workspaceId, skillId));
 
   return { read: heldContentRead(held), retry };
 }

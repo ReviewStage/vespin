@@ -1536,6 +1536,7 @@ export function composeMachineCommands(
       COMPUTER_USE_STATUS_FOLLOW: {
         hold: ({ userId }) => computerUse.hold(userId),
         retry: ({ userId }) => computerUse.retry(userId),
+        live: ({ userId }) => computerUse.live(userId),
       },
       COMPUTER_USE_APPS: () =>
         computer === undefined ? Effect.succeed({ apps: [] }) : appsOnThisMac(computer),

@@ -14,7 +14,6 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { task } from "@repo/database/schemas/task";
 import {
   ADMIN_METRICS_SCOPE,
@@ -62,7 +61,7 @@ const ScopeSchema = Schema.Literals([ADMIN_METRICS_SCOPE.NON_ADMINS, ADMIN_METRI
 
 const KindSchema = Schema.Literals([ADMIN_WORKSPACES_KIND.SHARED, ADMIN_WORKSPACES_KIND.ALL]);
 
-const PERSONAL = sql<boolean>`exists(select 1 from ${personalWorkspace} where ${personalWorkspace.organizationId} = ${organization.id})`;
+const PERSONAL = sql<boolean>`(${organization.personalUserId} is not null)`;
 
 const MEMBER_COUNT = sql<number>`(select count(*)::int from ${member} where ${member.organizationId} = ${organization.id})`;
 

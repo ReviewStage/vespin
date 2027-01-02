@@ -83,7 +83,6 @@ async function openPullRequest(account: string, write: PullRequestSource["write"
     pullRequest: { workspaceId: "workspace-1", repository: "daniel/relay", number: 128 },
     place: { taskId: null },
     published: undefined,
-    generateChapters: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     write,
   };
 

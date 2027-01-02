@@ -4,6 +4,175 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.78.0 — 2027-01-01
+
+### Usage for each manager
+
+Settings › Usage can now show one manager at a time, or compare them all. Each
+manager's settings also chart its last 30 days. Turn off Include agents to count
+only the manager's own chat, without the agents it started.
+
+[#17913](https://github.com/stageinc/vespin/pull/17913)
+[#17938](https://github.com/stageinc/vespin/pull/17938)
+[#18049](https://github.com/stageinc/vespin/pull/18049)
+
+### Add an MCP server from a manager's card
+
+When a manager suggests a custom MCP server, press Set up on its card. The name
+and address are filled in for you to check and save, and you can sign in from
+the same card.
+
+[#18047](https://github.com/stageinc/vespin/pull/18047)
+[#18056](https://github.com/stageinc/vespin/pull/18056)
+[#18057](https://github.com/stageinc/vespin/pull/18057)
+
+### Edit GitHub repositories in place
+
+Settings › Integrations › GitHub lists each repository once, grouped by account,
+with search at the top. Press Edit to tick the ones agents can use, then save
+them all together.
+
+[#17894](https://github.com/stageinc/vespin/pull/17894)
+[#17904](https://github.com/stageinc/vespin/pull/17904)
+[#17920](https://github.com/stageinc/vespin/pull/17920)
+
+### Improvements
+
+- Connect Luma in Settings › Integrations to let agents use your events
+  ([#17945](https://github.com/stageinc/vespin/pull/17945))
+- Focus has Dismiss ask for open asks and Mark read for other threads, in place
+  of Done
+  ([#18030](https://github.com/stageinc/vespin/pull/18030))
+- Step through every picture, video, and sound clip in a thread from the media
+  viewer
+  ([#17898](https://github.com/stageinc/vespin/pull/17898))
+- Choose a playback speed from a menu in video and sound players
+  ([#17902](https://github.com/stageinc/vespin/pull/17902))
+- The model menu lists Gemini 4 Hydrogen and Carbon without opening More models
+  ([#18107](https://github.com/stageinc/vespin/pull/18107))
+- Sign-in works with more custom MCP servers
+  ([#18005](https://github.com/stageinc/vespin/pull/18005))
+- New section is now in the sidebar's View options menu for managers
+  ([#17895](https://github.com/stageinc/vespin/pull/17895))
+- A manager's Slack messages show its Slack app's icon
+  ([#17925](https://github.com/stageinc/vespin/pull/17925))
+- Setup calls the same step Connect agents everywhere
+  ([#17908](https://github.com/stageinc/vespin/pull/17908),
+  [#17928](https://github.com/stageinc/vespin/pull/17928))
+- Settings › About has a Star on GitHub button
+  ([#17869](https://github.com/stageinc/vespin/pull/17869))
+- Tasks open faster the first time, loading as you point at them
+  ([#18077](https://github.com/stageinc/vespin/pull/18077))
+- Switching between open tasks and agents is faster
+  ([#18079](https://github.com/stageinc/vespin/pull/18079),
+  [#18081](https://github.com/stageinc/vespin/pull/18081))
+- Threads with managers load faster
+  ([#18101](https://github.com/stageinc/vespin/pull/18101))
+- Your task list shows right away on the first launch after an update
+  ([#18110](https://github.com/stageinc/vespin/pull/18110))
+- Cloud agents wake more reliably when many start at once
+  ([#18069](https://github.com/stageinc/vespin/pull/18069))
+
+### Fixes
+
+- Fixed pasting without formatting, with ⇧⌘V or ⌥⇧⌘V
+  ([#17896](https://github.com/stageinc/vespin/pull/17896))
+- Fixed Later showing items from your other workspaces
+  ([#17912](https://github.com/stageinc/vespin/pull/17912))
+- Fixed agents that were still starting refusing to stop or archive
+  ([#18099](https://github.com/stageinc/vespin/pull/18099))
+- Fixed agents failing after moving to a Claude plan in another organization
+  ([#18092](https://github.com/stageinc/vespin/pull/18092))
+- Fixed Claude and Codex plans staying blocked after their usage reset early
+  ([#18080](https://github.com/stageinc/vespin/pull/18080))
+- Fixed agents seeing teammates' Macs from your other workspaces
+  ([#17915](https://github.com/stageinc/vespin/pull/17915))
+- Fixed Enter after typing @mac opening a category instead of picking a machine
+  ([#18010](https://github.com/stageinc/vespin/pull/18010))
+- Fixed search results cutting short messages down to the matching word
+  ([#17839](https://github.com/stageinc/vespin/pull/17839))
+- Fixed a manager's Slack icon not changing when an agent changed its face
+  ([#17935](https://github.com/stageinc/vespin/pull/17935))
+- Fixed the media viewer changing size when you opened comments on a video
+  ([#17900](https://github.com/stageinc/vespin/pull/17900))
+- Fixed settings scrolling when you opened a menu
+  ([#17893](https://github.com/stageinc/vespin/pull/17893))
+- Fixed cut-off text in Settings › Git, Search, and the Automations list
+  ([#17873](https://github.com/stageinc/vespin/pull/17873),
+  [#17910](https://github.com/stageinc/vespin/pull/17910),
+  [#17909](https://github.com/stageinc/vespin/pull/17909))
+- Fixed a gap above the top bar of vespin.dev on phones
+  ([#18025](https://github.com/stageinc/vespin/pull/18025))
+
+### Misc
+
+- Removed AI chapters from pull requests
+  ([#18034](https://github.com/stageinc/vespin/pull/18034))
+- Removed starting an agent by mentioning Vespin in a GitHub comment
+  ([#17851](https://github.com/stageinc/vespin/pull/17851))
+- Updated the landing page's iPhone picture
+  ([#17727](https://github.com/stageinc/vespin/pull/17727))
+- Updated the README
+  ([#18045](https://github.com/stageinc/vespin/pull/18045),
+  [#18052](https://github.com/stageinc/vespin/pull/18052))
+
+## 0.77.0 — 2026-12-31
+
+### Comments go to the task's manager
+
+New comments on a task's description, pages, and pictures now go to the task's
+manager. You can still @-mention any other agent to include it.
+
+[#17634](https://github.com/stageinc/vespin/pull/17634)
+
+### Improvements
+
+- Threads in a manager's chat open faster
+  ([#17854](https://github.com/stageinc/vespin/pull/17854),
+  [#17855](https://github.com/stageinc/vespin/pull/17855),
+  [#17861](https://github.com/stageinc/vespin/pull/17861),
+  [#17885](https://github.com/stageinc/vespin/pull/17885))
+- Voice now sits above Providers in Settings › Agents
+  ([#17646](https://github.com/stageinc/vespin/pull/17646))
+- Slack's settings list You before Workspace once Slack is connected
+  ([#17874](https://github.com/stageinc/vespin/pull/17874))
+- Agents and Vespin's MCP server can list a task's sub-tasks
+  ([#17733](https://github.com/stageinc/vespin/pull/17733))
+- Task lists from Vespin's MCP server count open pull requests and working
+  agents
+  ([#17735](https://github.com/stageinc/vespin/pull/17735))
+
+### Fixes
+
+- Fixed questions staying open after you replied in a manager's chat
+  ([#17731](https://github.com/stageinc/vespin/pull/17731))
+- Fixed managers being unable to ask a new question while one was open
+  ([#17736](https://github.com/stageinc/vespin/pull/17736))
+- Fixed your reply to a manager's question staying below newer messages
+  ([#17863](https://github.com/stageinc/vespin/pull/17863))
+- Fixed some threads in a manager's chat failing to delete
+  ([#17837](https://github.com/stageinc/vespin/pull/17837))
+- Fixed messages failing to send after switching an agent's harness
+  ([#17781](https://github.com/stageinc/vespin/pull/17781))
+- Fixed a Chief of Staff being able to message people other than its owner in
+  Slack
+  ([#17700](https://github.com/stageinc/vespin/pull/17700))
+- Fixed Origin trails leaving out the automation that woke a manager
+  ([#17692](https://github.com/stageinc/vespin/pull/17692))
+- Fixed long memories being cut off in narrow Settings windows
+  ([#17872](https://github.com/stageinc/vespin/pull/17872))
+- Fixed memories showing "No recalls" beside the date of their last recall
+  ([#17870](https://github.com/stageinc/vespin/pull/17870))
+- Fixed chart labels being hard to read in dark mode
+  ([#17838](https://github.com/stageinc/vespin/pull/17838))
+- Fixed Vespin sometimes taking 10 seconds to open in Safari
+  ([#17683](https://github.com/stageinc/vespin/pull/17683))
+
+### Misc
+
+- Updated the landing page
+  ([#17663](https://github.com/stageinc/vespin/pull/17663))
+
 ## 0.76.1 — 2026-12-30
 
 ### Improvements

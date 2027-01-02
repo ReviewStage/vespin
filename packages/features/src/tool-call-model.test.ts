@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_TOOL } from "./agent-tools.js";
 import { LINK_ORIGIN } from "./link-home.js";
-import { macConnectOf, targetLink, toolTarget } from "./tool-call-model.js";
+import { macConnectOf, targetLink, toolCallView, toolTarget } from "./tool-call-model.js";
+import { CALL_KIND } from "./turn-rows.js";
 
 const OWNER = { userId: "user-1", name: "Krishn" };
 
@@ -39,6 +40,35 @@ describe("macConnectOf", () => {
     },
   ])("reads the owner from $name", ({ tool, output, owner }) => {
     expect(macConnectOf(tool, output)).toEqual(owner);
+  });
+});
+
+describe("a drafted MCP server's call", () => {
+  const input = { name: "tracker", url: "https://tracker.test/mcp" };
+
+  it.each([
+    {
+      name: "the draft and its id",
+      output: { status: "accepted", draft: { id: "server-1", ...input }, next: "Set it up." },
+      draft: { id: "server-1", ...input },
+    },
+    {
+      name: "no id from a call stored before drafts answered one",
+      output: { status: "accepted", draft: input, next: "Set it up." },
+      draft: { id: undefined, ...input },
+    },
+    {
+      name: "no draft from a refusal",
+      output: { status: "rejected", reason: "Not drafted" },
+      draft: undefined,
+    },
+    { name: "no draft while it runs", output: undefined, draft: undefined },
+  ])("reads $name", ({ output, draft }) => {
+    expect(toolCallView({ tool: AGENT_TOOL.DRAFT_MCP_SERVER, input, output })).toMatchObject({
+      kind: CALL_KIND.MCP_SERVER_DRAFT,
+      subject: "tracker",
+      draft,
+    });
   });
 });
 

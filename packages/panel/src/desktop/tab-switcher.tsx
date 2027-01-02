@@ -6,6 +6,7 @@ import type { PullRequestMarked } from "@repo/features/pull-request-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceAutomationsQuery } from "@repo/host/react";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandForKey } from "@repo/settings/shortcuts";
 import {
@@ -32,7 +33,6 @@ import {
   SETTINGS_WORDS,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
-import { automationsQuery, useHeld } from "../live-reads.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { MemberDirectory } from "../member-directory.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
@@ -229,7 +229,7 @@ function InboxCard(props: StepCardProps): React.JSX.Element {
 
 function AutomationsCard(props: StepCardProps): React.JSX.Element {
   const listed = heldValue(
-    useHeld({ ...automationsQuery(stepWorkspace(props)?.id), enabled: false }),
+    useRead(workspaceAutomationsQuery(stepWorkspace(props)?.id, { rests: true })),
   );
 
   const on = listed?.filter((automation) => automation.enabled).length;

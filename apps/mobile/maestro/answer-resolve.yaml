@@ -16,7 +16,7 @@ tags: [asks]
 - waitForAnimationToEnd
 - takeScreenshot: resolve-ask-open
 - runFlow:
-    file: subflows/hold-line.yaml
+    file: subflows/message-more.yaml
     env:
       LINE: ".*withdrawing one deletes it.*"
       MENU_ITEM: "Resolve"

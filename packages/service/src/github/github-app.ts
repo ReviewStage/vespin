@@ -90,6 +90,7 @@ import { SqlClient } from "effect/sql";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { type GitHubRepository, text } from "../core.js";
 import { HostedEnvironment, present, presentSecret } from "../environment.js";
+import { RATE_LIMIT_SCOPE, rateLimitRejected } from "../observability/rejections.js";
 import {
   installationsOfWorkspace,
   mendInstallationStatus,
@@ -130,8 +131,6 @@ const INSTALLATION_TOKEN_PERMISSIONS = {
     pull_requests: "write",
     ...CI_READ_PERMISSIONS,
   },
-  COMMENT: { issues: "write", pull_requests: "write" },
-  COMMENT_ON_PULL_REQUESTS: { pull_requests: "write" },
 } as const;
 
 type InstallationTokenPermissions = Readonly<Record<string, "read" | "write">>;
@@ -189,7 +188,6 @@ interface GitHubInstallation {
   readonly repositorySelection: GitHubRepositorySelection;
   readonly ciReadable: boolean;
   readonly issuesReadable: boolean;
-  readonly issuesWritable: boolean;
   readonly mergeQueuesWritable: boolean;
   readonly suspended: boolean;
 }
@@ -416,14 +414,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  readonly repositoryCommentToken: (
-    organizationId: string,
-    fullName: string,
-  ) => Effect.Effect<
-    Option.Option<GitHubRepositoryToken>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
   readonly workspaceWriteToken: (
     organizationId: string,
     owner?: string,
@@ -565,7 +555,6 @@ function installationOf(record: InstallationRecord): GitHubInstallation {
     repositorySelection: record.repository_selection,
     ciReadable: Object.keys(CI_READ_PERMISSIONS).every((permission) => permission in granted),
     issuesReadable: ISSUES_PERMISSION in granted,
-    issuesWritable: granted[ISSUES_PERMISSION] === "write",
     mergeQueuesWritable: granted[MERGE_QUEUES_PERMISSION] === "write",
     suspended: record.suspended_at !== undefined && record.suspended_at !== null,
   };
@@ -900,6 +889,7 @@ function githubAppService(
                 appId: settings.appId,
                 privateKey: settings.privateKey,
                 userAgent: GITHUB_USER_AGENT,
+                onRateLimited: rateLimitRejected(RATE_LIMIT_SCOPE.GITHUB),
                 ...(throttleGroups !== undefined && { throttleGroups }),
               }),
             ),
@@ -1584,12 +1574,6 @@ function githubAppServiceOver(
         ),
       repositoryWriteToken: (organizationId, fullName, member) =>
         repositoryToken(organizationId, fullName, member, writePermissionsOn, TOKEN_LIFE.SANDBOX),
-      repositoryCommentToken: (organizationId, fullName) =>
-        repositoryToken(organizationId, fullName, undefined, (on) =>
-          on.issuesWritable
-            ? INSTALLATION_TOKEN_PERMISSIONS.COMMENT
-            : INSTALLATION_TOKEN_PERMISSIONS.COMMENT_ON_PULL_REQUESTS,
-        ),
       workspaceWriteToken: (organizationId, owner) =>
         workspaceToken(organizationId, TOKEN_GRANT.WRITE, owner),
       workspaceReadToken: (organizationId, owner) =>

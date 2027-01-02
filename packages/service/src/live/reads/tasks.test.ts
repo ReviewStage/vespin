@@ -36,7 +36,7 @@ import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
-import { agentPinSync, agentSync, taskSync } from "@repo/database/sync/tables";
+import { agentSync, taskSync, userPinSync } from "@repo/database/sync/tables";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -76,6 +76,7 @@ import {
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { agentsOfTask } from "@repo/features/task-agents-model";
 import {
   agentPinOf,
@@ -121,6 +122,7 @@ import {
 } from "../../agents/coder-host/stop.js";
 import { TURN_FAILURE } from "../../core.js";
 import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
+import { taskListTopics } from "../../sync/reader-topics.js";
 import { personPageRead } from "./person-page.js";
 import { TASK_LIST_TABLES } from "./task-list-statements.js";
 import { taskPageRead } from "./task-page.js";
@@ -362,6 +364,7 @@ const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
   repositories: _repositories,
+  turnStartedAt: _turnStartedAt,
   settledAt: _settledAt,
   milestones: _milestones,
   worksFor: _worksFor,
@@ -1214,7 +1217,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             named: () => [],
           },
           pin: {
-            keys: (table) => (table === agentPinSync ? [working.id] : []),
+            keys: (table) => (table === userPinSync ? [working.id] : []),
             topics: () => [],
             named: () => [],
           },
@@ -1276,6 +1279,50 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           );
         }
       }),
+  );
+
+  it.effect("send a task again to the member who marked it unread, and to no one else", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const teammate = yield* openUser;
+      const marked = yield* startTask(owner, { name: "Release notes" });
+      yield* joinWorkspace(marked.workspaceId, teammate);
+      yield* startTask(owner, { name: "Billing export" });
+
+      const { settled: past } = yield* syncStanding();
+      yield* updateTask(teammate, marked.id, { readMark: READ_MARK.UNREAD });
+      const { settled } = yield* syncStanding();
+
+      const { delta } = tasksRead;
+      assert.ok(delta !== undefined, "the list answers deltas");
+
+      const sentTo = (userId: string) =>
+        Effect.gen(function* () {
+          const window = yield* readSyncWindow({
+            past,
+            settled,
+            tables: TASK_LIST_TABLES.map(({ name }) => name),
+            anyTopic: [],
+            topics: yield* taskListTopics(userId),
+          });
+
+          const statements = Option.getOrThrow(
+            delta.statements({ userId, liveSince: EVERY_TASK }, syncMovedOf(window.rows)),
+          );
+
+          const rows = yield* Schema.decodeUnknownEffect(
+            Schema.Array(TASK_LIST_READ.parts.tasks.row),
+          )(yield* runLive(statements.tasks));
+
+          return rows.map(({ id, markedUnread }) => ({ id, markedUnread }));
+        });
+
+      assert.deepEqual(yield* sentTo(teammate), [{ id: marked.id, markedUnread: true }]);
+      assert.deepEqual(yield* sentTo(owner), []);
+
+      const owners = (yield* liveRowsOf(owner)).tasks.find(({ id }) => id === marked.id);
+      assert.equal(owners?.markedUnread, false);
+    }),
   );
 
   it.effect("carry a Manager's notice only to the member it is for", () =>

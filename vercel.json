@@ -176,14 +176,6 @@
           "dest": "/api/default.js?route=agents/github-image&id=$1"
         },
         {
-          "src": "/api/agents/([^/]+)/chapters",
-          "dest": "/api/pull-request-chapters.js?route=agents/chapters&route-path=agents/$1/chapters"
-        },
-        {
-          "src": "/api/pull-requests/chapters",
-          "dest": "/api/pull-request-chapters.js?route=pull-requests/chapters&route-path=pull-requests/chapters"
-        },
-        {
           "src": "/api/voice/session",
           "dest": "/api/voice-call.js?route=voice/session&route-path=voice/session"
         },
@@ -234,6 +226,10 @@
         {
           "src": "/api/account/custom-mcp-servers/begin",
           "dest": "/api/default.js?route=account/custom-mcp-servers/begin"
+        },
+        {
+          "src": "/api/account/custom-mcp-servers/client-metadata",
+          "dest": "/api/default.js?route=account/custom-mcp-servers/client-metadata"
         },
         {
           "src": "/api/account/custom-mcp-servers/connected",
@@ -538,7 +534,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {
@@ -550,7 +547,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {
@@ -562,7 +560,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {
@@ -574,7 +573,8 @@
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
+            "Document-Policy": "js-profiling"
           }
         },
         {
@@ -652,7 +652,7 @@
           }
         },
         {
-          "src": "/(about|llm-info|privacy|changelog|changelog/page/\\d+|changelog/\\d+\\.\\d+\\.\\d+|guides|guides/[a-z0-9]+(?:-[a-z0-9]+)*)/",
+          "src": "/(about|download/thanks|llm-info|privacy|changelog|changelog/page/\\d+|changelog/\\d+\\.\\d+\\.\\d+|guides|guides/[a-z0-9]+(?:-[a-z0-9]+)*)/",
           "status": 308,
           "headers": {
             "Location": "/$1"
@@ -679,6 +679,10 @@
         {
           "src": "/about",
           "dest": "/about.html"
+        },
+        {
+          "src": "/download/thanks",
+          "dest": "/download/thanks.html"
         },
         {
           "src": "/llm-info",

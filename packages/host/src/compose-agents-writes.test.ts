@@ -24,6 +24,7 @@ import {
   REACTION,
 } from "@repo/features/pull-request-write-wire";
 import { taskSummaryOf } from "@repo/features/task-list-live";
+import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { TURN_STATUS } from "@repo/wire";
 import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
@@ -91,6 +92,7 @@ const listed = Effect.gen(function* () {
 
   const harness = yield* subject({
     pool,
+    agentListed: () => AGENT_SUMMARY,
   });
 
   return {
@@ -266,6 +268,28 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
     yield* acts.AGENTS_CREATE_MANAGER({ ...request, idempotencyKey: refusedKey });
     yield* settled;
     assert.equal(row(refusedKey), undefined);
+  }),
+);
+
+it.effect("a manager's photo is sent apart from its other changes and draws once kept", () =>
+  Effect.gen(function* () {
+    const { acts, client, row } = yield* listed;
+    const photo = { upload: "signed", mediaType: "image/jpeg" } as const;
+
+    const background = {
+      kind: MANAGER_BACKGROUND_KIND.PHOTO,
+      dark: "0197f3a0-0000-7000-8000-00000000000d",
+      light: "0197f3a0-0000-7000-8000-00000000000d",
+    };
+
+    const kept = vi.spyOn(client, "managerPhoto").mockReturnValue(Effect.succeed(REFUSED));
+    assert.deepEqual(yield* acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }), REFUSED);
+
+    kept.mockReturnValue(Effect.succeed({ background }));
+    yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }));
+    yield* settled;
+    assert.deepEqual(row()?.background, background);
+    assert.deepEqual(kept.mock.calls[1], [AGENT_ID, photo]);
   }),
 );
 
@@ -536,8 +560,15 @@ it.effect(
       });
 
       const part = { part: PULL_REQUEST_PART.VIEWED, ...PULL_REQUEST };
+      const live = harness.acts.PULL_REQUESTS_PART_FOLLOW.live?.(part);
+      assert.ok(live);
+      assert.equal(live.slice, LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED);
+      assert.equal(live.read, undefined);
+      const streamed: unknown[] = [];
+      live.subscribe(() => streamed.push(live.read));
       yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
       yield* settled;
+      assert.deepEqual(streamed, [{ rows: { ...DONE, files: [relay, wire] } }]);
 
       const drawn = () => {
         const rows = harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
@@ -545,6 +576,8 @@ it.effect(
         ]?.["acme/relay"]?.["42"]?.rows;
 
         assert.ok(rows !== undefined && "files" in rows);
+        assert.deepEqual(live.read, { rows });
+        assert.deepEqual(streamed.at(-1), { rows });
 
         return rows.files.map(({ state }) => state);
       };
@@ -738,5 +771,48 @@ it.effect(
 
       yield* Effect.forEach(pressed, ({ pressing }) => Fiber.join(pressing));
       assert.equal(row()?.pinnedAt ?? null, null, "a refused pin goes back");
+    }),
+);
+
+it.effect(
+  "a default machine picked is drawn and streamed on the press, and goes back where refused",
+  () =>
+    Effect.gen(function* () {
+      const answer = yield* held<typeof REFUSED>();
+      const owner = { userId: "user-dana", name: "Dana" };
+      const mini = { id: "machine-mini", name: "Mini" };
+      const studio = { id: "machine-studio", name: "Studio" };
+
+      const tools: WorkspaceToolsAnswer = {
+        machines: [mini, studio].map((machine) => ({ ...machine, owner, online: true })),
+        runOnMac: { on: true, owner, machine: mini },
+      };
+
+      const { acts } = yield* subject({
+        agentListed: () => AGENT_SUMMARY,
+        agentClient: {
+          workspaceTools: () => Effect.succeed(tools),
+          setDefaultMachine: () => Deferred.await(answer),
+        },
+      });
+
+      const live = acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.live?.({ agentId: AGENT_ID });
+      assert.ok(live);
+      const streamed: unknown[] = [];
+      live.subscribe(() => streamed.push(live.read));
+      yield* acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      const picking = yield* Effect.forkChild(
+        acts.AGENTS_SET_DEFAULT_MACHINE({ agentId: AGENT_ID, machineId: studio.id }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(answer, REFUSED);
+      yield* Fiber.join(picking);
+      yield* settled;
+
+      const picked = { ...tools, runOnMac: { ...tools.runOnMac, machine: studio } };
+      assert.deepEqual(streamed, [{ rows: tools }, { rows: picked }, { rows: tools }]);
     }),
 );

@@ -1,5 +1,12 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { isUuid, TURN_OPEN, TURN_UNFINISHED, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  isUuid,
+  TURN_OPEN,
+  TURN_STATUS,
+  TURN_UNFINISHED,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   and,
   asc,
@@ -26,12 +33,18 @@ import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { agentAtWork, startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const RUNNER_LINE_EXPIRY = Duration.days(1);
+
+const RUNNER_LINE_PRUNE = {
+  DONE_FOR: Duration.hours(1),
+  ROWS_PER_BATCH: 5_000,
+} as const;
 
 export const ANY_LAUNCH = 0;
 
@@ -140,6 +153,42 @@ function awaitsTurnIn(standing: SQL | undefined) {
       .where(and(eq(agentTable.id, runnerLine.agentId), messageOfLine(), standing)),
   );
 }
+
+const deletePrunable = SqlSchema.findAll({
+  Request: Schema.Struct({
+    createdBefore: Schema.Date,
+    doneBefore: Schema.Date,
+    rows: Schema.Int,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ createdBefore, doneBefore, rows }) =>
+    Database.use((db) => {
+      const prunable = db
+        .select({ id: runnerLine.id })
+        .from(runnerLine)
+        .where(
+          or(
+            and(lt(runnerLine.createdAt, createdBefore), not(awaitsOpenTurn())),
+            and(
+              isNotNull(runnerLine.acceptedAt),
+              awaitsTurnIn(
+                and(
+                  inArray(turns.status, [TURN_STATUS.SETTLED, TURN_STATUS.CANCELED]),
+                  lt(turns.settledAt, doneBefore),
+                ),
+              ),
+            ),
+          ),
+        )
+        .limit(rows)
+        .for("update", { skipLocked: true });
+
+      return db
+        .delete(runnerLine)
+        .where(sql`${runnerLine.id} = any(array(${prunable}))`)
+        .returning({ id: runnerLine.id });
+    }),
+});
 
 function standingRecordOf(launch: number, standing: SQL) {
   return exists(
@@ -367,6 +416,25 @@ const deleteLine = SqlSchema.void({
         ),
     ),
 });
+
+const deleteLineOutright = (db: ScopedDatabase) =>
+  SqlSchema.void({
+    Request: Schema.Struct({ agentId: Schema.String, lineId: Schema.String }),
+    execute: ({ agentId, lineId }) =>
+      Database.use((raw) =>
+        raw
+          .delete(runnerLine)
+          .where(
+            and(
+              inArray(
+                runnerLine.agentId,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(runnerLine.lineId, lineId),
+            ),
+          ),
+      ),
+  });
 
 const writeAccepted = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -686,6 +754,19 @@ export function queueRunnerLine(
   );
 }
 
+export function pruneRunnerLines(now: Date): RunnerLineEffect<number> {
+  return Effect.map(
+    deletingAttachments(
+      deletePrunable({
+        createdBefore: new Date(now.getTime() - Duration.toMillis(RUNNER_LINE_EXPIRY)),
+        doneBefore: new Date(now.getTime() - Duration.toMillis(RUNNER_LINE_PRUNE.DONE_FOR)),
+        rows: RUNNER_LINE_PRUNE.ROWS_PER_BATCH,
+      }),
+    ),
+    (deleted) => deleted.length,
+  );
+}
+
 export function runnerLinesPast(
   userId: string,
   agentId: string,
@@ -748,6 +829,16 @@ export function withdrawRunnerLine(
   lineId: string,
 ): RunnerLineEffect<void> {
   return deleteLine({ userId, agentId, lineId });
+}
+
+export function discardRunnerLine(
+  db: ScopedDatabase,
+  id: string,
+  lineId: string,
+): RunnerLineEffect<void> {
+  if (!isUuid(lineId)) return Effect.void;
+
+  return deleteLineOutright(db)({ agentId: id, lineId });
 }
 
 export function acceptRunnerLine(

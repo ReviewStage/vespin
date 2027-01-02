@@ -1,16 +1,15 @@
 import { LIVE_COUNT } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { AGENT_BOOT } from "@repo/database/models/agent-boot-columns";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { heldParts } from "@repo/database/models/message-parts";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
 import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
+import { agentTable } from "@repo/database/schemas/agent";
 import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
-import { agentQueue } from "@repo/database/schemas/agent-queue";
 import { oauthClient, user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { messagePart } from "@repo/database/schemas/message-part";
@@ -18,10 +17,8 @@ import { conversations, messages, standingLine, turns } from "@repo/database/sch
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
-  agentBootSync,
-  agentDelegationSync,
   agentMessageReactionSync,
-  agentQueueSync,
+  agentSync,
   conversationsSync,
   deviceAgentLineSync,
   messagesSync,
@@ -29,6 +26,7 @@ import {
   userSync,
   voiceCallSync,
 } from "@repo/database/sync/tables";
+import type { BootPhase } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import {
@@ -60,6 +58,7 @@ import {
 } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import {
   bindLiveRead,
   liveRowsStatement,
@@ -405,17 +404,13 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
       columns: {
         id: conversations.id,
         title: conversations.title,
-        callId: outerJoined(agentDelegationTable.callId),
+        callId: sql<string | null>`${conversations.delegation} ->> 'callId'`,
       },
     },
     (selection) =>
       queryBuilder
         .select(selection)
         .from(conversations)
-        .leftJoin(
-          agentDelegationTable,
-          eq(agentDelegationTable.childConversationId, conversations.id),
-        )
         .where(
           and(
             eq(conversations.parentConversationId, parentConversationId),
@@ -427,12 +422,11 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
 
   const queueRevision = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.queueRevision,
-    { ordered: false, columns: { revision: agentQueue.revision } },
-    () =>
+    { ordered: false, columns: { revision: agentTable.queueRevision } },
+    (selection) =>
       queryBuilder
-        .select({ revision: agentQueue.revision })
-        .from(agentQueue)
-        .innerJoin(agentTable, eq(agentTable.id, agentQueue.agentId))
+        .select(selection)
+        .from(agentTable)
         .where(
           and(
             eq(agentTable.conversationId, parentConversationId),
@@ -478,20 +472,20 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
     {
       ordered: false,
       columns: {
-        attempt: agentBootTable.attempt,
-        phase: agentBootTable.phase,
-        failure: agentBootTable.failure,
-        step: agentBootTable.step,
+        attempt: sql<number>`${AGENT_BOOT.ATTEMPT}`,
+        phase: sql<BootPhase>`${AGENT_BOOT.PHASE}`,
+        failure: AGENT_BOOT.FAILURE,
+        step: AGENT_BOOT.STEP,
       },
     },
     (selection) =>
       ownOrder(
         queryBuilder
           .select(selection)
-          .from(agentBootTable)
-          .innerJoin(agentTable, eq(agentTable.id, agentBootTable.agentId))
+          .from(agentTable)
           .where(
             and(
+              isNotNull(agentTable.bootState),
               eq(agentTable.conversationId, conversationId),
               ownedBy(agentTable.userId, userId),
               reached,
@@ -598,30 +592,25 @@ function workerMoving(
   );
 }
 
+const measured = answerMeasured(MEASURED_READ.AGENT_TRANSCRIPT);
+
 export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
   scope: { of: LIVE_SCOPE.AGENT, id: "agentId" },
   reads: [
     messagesSync,
     conversationsSync,
     turnsSync,
-    agentDelegationSync,
     userSync,
-    agentQueueSync,
     deviceAgentLineSync,
-    agentBootSync,
+    agentSync,
     voiceCallSync,
     agentMessageReactionSync,
   ],
-  topics: ({ conversationId, parentConversationId, agentId, userId }) => {
+  topics: ({ conversationId, parentConversationId, agentId }) => {
     const parent: readonly SyncTopic[] =
       parentConversationId === conversationId ? [] : [[TOPIC.CONVERSATION, parentConversationId]];
 
-    return [
-      [TOPIC.CONVERSATION, conversationId],
-      ...parent,
-      [TOPIC.AGENT, agentId],
-      [TOPIC.ACCOUNT, userId],
-    ];
+    return [[TOPIC.CONVERSATION, conversationId], ...parent, [TOPIC.AGENT, agentId]];
   },
   statements: (params, reached, past) =>
     transcriptStatements(params, reached, past === undefined ? undefined : cursorOfWire(past)),
@@ -711,6 +700,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
           );
         }),
   look: WATCHED_LOOK,
-  woken: countAnswerWait,
-  answered: countAnswerBytes,
+  woken: (heardAt) => Effect.andThen(countAnswerWait(heardAt), measured.woken(heardAt)),
+  answered: (queries) =>
+    Effect.flatMap(measured.answered(queries), ({ bytes }) => countAnswerBytes(bytes)),
 });

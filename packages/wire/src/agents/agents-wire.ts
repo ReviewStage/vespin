@@ -212,7 +212,6 @@ const agentPageSchema = EffectSchema.Struct({
   origin: EffectSchema.optionalKey(agentOriginSchema),
   workspaceId: EffectSchema.String,
   repository: nullWhereAbsent(EffectSchema.NullOr(EffectSchema.String)),
-  repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   repositoryBranches: EffectSchema.optionalKey(EffectSchema.Array(agentRepositorySchema)),
   instructions: EffectSchema.optionalKey(EffectSchema.String),
   branch: EffectSchema.optionalKey(EffectSchema.String),
@@ -272,6 +271,7 @@ export const listedAgentSchema = EffectSchema.Struct({
   repository: agentPageSchema.fields.repository,
   repositories: EffectSchema.optionalKey(EffectSchema.Array(agentRepositorySchema)),
   cwd: EffectSchema.optionalKey(EffectSchema.String),
+  turnStartedAt: EffectSchema.optionalKey(countedNumber),
   settledAt: EffectSchema.optionalKey(countedNumber),
   milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),
 });

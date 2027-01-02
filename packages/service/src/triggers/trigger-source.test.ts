@@ -9,14 +9,14 @@ const BODY = new TextEncoder().encode('{"action":"created"}');
 
 describe("an HMAC verifier", () => {
   const verify = hmacVerifier({
-    source: "test",
+    source: "sentry",
     header: "X-Signature",
     encoding: "hex",
     prefix: "sha256=",
   });
 
   const secret = Redacted.make("synthetic-secret");
-  const viewer = Viewer.cases.Webhook.make({ source: "test" });
+  const viewer = Viewer.cases.Webhook.make({ source: "sentry" });
   const digest = createHmac("sha256", "synthetic-secret").update(BODY).digest("hex");
 
   it("names the webhook's source, and nothing of its secret, where the signature holds", () => {
@@ -56,7 +56,7 @@ describe("an HMAC verifier", () => {
     const signedAt = 1_800_000_000_000;
 
     const timed = hmacVerifier({
-      source: "test",
+      source: "sentry",
       header: "X-Signature",
       encoding: "hex",
       timestamp: {

@@ -1,0 +1,66 @@
+appId: dev.vespin.ios
+tags: [managers, ipad]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      arrangedSidebar: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible:
+          text: "Docs manager"
+          below:
+            text: "Pinned(, 2)?"
+      - assertVisible:
+          text: "Alerts manager"
+          below:
+            text: "Docs manager"
+      - assertVisible:
+          text: "Chief of Staff"
+          below:
+            text: "Alerts manager"
+      - assertVisible:
+          text: "Managers(, 1)?"
+          below:
+            text: "Chief of Staff"
+      - assertVisible:
+          text: "Triage manager"
+          below:
+            text: "Managers(, 1)?"
+      - assertVisible: "Experiments(, 1)?"
+      - assertVisible: "Ideas"
+      - waitForAnimationToEnd
+      - takeScreenshot: managers-arranged
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Release manager"
+      - assertVisible: "Managers(, 1)?"
+      - assertNotVisible: "Send the weekly digest"
+      - waitForAnimationToEnd
+      - takeScreenshot: managers-arranged-folded
+      - tapOn: "Agents of Release manager"
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Send the weekly digest"
+      - assertVisible: "Send the weekly digest"
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Build teammate invitations"
+      - assertVisible: "Build teammate invitations"
+      - waitForAnimationToEnd
+      - takeScreenshot: managers-arranged-opened

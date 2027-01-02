@@ -1,6 +1,6 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { useSyncExternalStore } from "react";
 import type { AppStateSnapshot } from "../app-state.js";
+import { accountKeyOf } from "../app-state-reads.js";
 import { useHostData } from "./host-data.js";
 
 export function useAppState<Slice>(select: (state: AppStateSnapshot) => Slice): Slice | undefined {
@@ -11,9 +11,6 @@ export function useAppState<Slice>(select: (state: AppStateSnapshot) => Slice): 
 
 export { useAppState as useAppStateSlice };
 
-const selectAccountKey = ({ account }: AppStateSnapshot): string | undefined =>
-  account.status === ACCOUNT_STATUS.SIGNED_IN ? (account.id ?? account.email) : undefined;
-
 export function useAccountKey(): string | undefined {
-  return useAppState(selectAccountKey);
+  return useAppState(accountKeyOf);
 }

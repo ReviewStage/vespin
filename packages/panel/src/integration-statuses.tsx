@@ -15,6 +15,7 @@ import type {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { integrationsQuery, useTransportLiveRead } from "@repo/host/react";
 import { effectServices, useWait } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Clock, Context, Duration, Effect } from "effect";
@@ -30,7 +31,6 @@ import {
 } from "react";
 import { actMutation } from "./act-mutations.js";
 import { useCurrentWorkspaceId } from "./current-workspace.js";
-import { integrationsQuery, useLiveRead } from "./live-reads.js";
 import { useAppStateSlice } from "./use-app-state.js";
 
 export interface IntegrationStatuses {
@@ -72,7 +72,7 @@ function useHeldStatuses(): IntegrationStatuses {
   const owner = useAppStateSlice(selectOwner);
   const currentWorkspace = useCurrentWorkspaceId();
   const workspaceId = owner === undefined ? undefined : currentWorkspace;
-  const { held, retry } = useLiveRead(integrationsQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(integrationsQuery(workspaceId));
   const answer = heldValue(held);
   const [ledgerOf] = useState(() => signInLedgers(clockNow));
   const ledger = ledgerOf(owner, workspaceId);

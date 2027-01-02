@@ -381,7 +381,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             model: "anthropic/claude-opus-5.5",
             effort: "medium",
             runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-            repository: "acme/app",
+            repository: null,
             descriptionSnapshot: null,
             prompt: null,
           }),
@@ -418,7 +418,6 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).not.toContain(
           "where the developer works through a task with coding agents",
         );
-        expect(managerText).not.toContain("The GitHub repository `acme/app` is checked out");
         expect(managerText).toContain("You work in no repository.");
         expect(managerText).not.toContain("Work on a branch named");
         expect(managerText).not.toContain(AGENT_TOOL.OPEN_PULL_REQUEST);

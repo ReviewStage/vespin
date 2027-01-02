@@ -97,8 +97,10 @@ export function runDraftMcpServer(
 
       if (!(yield* resolvesPublicly(url))) return agentToolRejected(DRAFT_REFUSAL.PRIVATE);
 
+      const id = randomUUID();
+
       const kept = yield* addCustomMcpServer(owner, {
-        id: randomUUID(),
+        id,
         name,
         url,
         auth: CUSTOM_MCP_AUTH.NONE,
@@ -112,7 +114,7 @@ export function runDraftMcpServer(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        draft: { name, url },
+        draft: { id, name, url },
         next: "Tell the developer it waits for them in Settings › Integrations › Custom MCP servers, where they set up how it signs in and add it.",
       };
     }),

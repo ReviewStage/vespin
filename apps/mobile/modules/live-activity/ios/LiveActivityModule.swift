@@ -33,6 +33,8 @@ private func keptPhoneRequest(path: String, body: (KeptPhone) -> [String: String
   return request
 }
 
+private let endedActivityStays: TimeInterval = 10 * 60
+
 enum CallRelevance {
   static let score: Double = 100
 }
@@ -44,17 +46,17 @@ private struct CallPress {
 
 public final class LiveActivityModule: Module {
   private static let callPressed = Notification.Name("dev.vespin.live-activity.call-press")
-  private static let tokensKey = "dev.vespin.live-activity.tokens"
   private static let activityTokenPath = "/api/account/live-activities/activity-token"
 
   private var listening: Set<String> = []
   private var startToken: String?
-  private var activityTokens: [String: String] = [:]
+  private var activityTokens = ActivityTokens()
   private var superseded: Set<String> = []
   private var watchers: [Task<Void, Never>] = []
   private var followed: Set<String> = []
   private var callPressObserver: NSObjectProtocol?
   private var activeObserver: NSObjectProtocol?
+  private var backgroundObserver: NSObjectProtocol?
   private var callPressQueue: AsyncStream<CallPress>.Continuation?
   private var callPressTaker: Task<Void, Never>?
 
@@ -74,6 +76,11 @@ public final class LiveActivityModule: Module {
         forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
       ) { [weak self] _ in
         Task { @MainActor in self?.keepAgentsWidget() }
+      }
+      self.backgroundObserver = NotificationCenter.default.addObserver(
+        forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+      ) { [weak self = self] _ in
+        MainActor.assumeIsolated { self?.sendUnsentTokens() }
       }
       let (callPresses, nextCallPress) = AsyncStream.makeStream(of: CallPress.self)
       self.callPressQueue = nextCallPress
@@ -105,6 +112,9 @@ public final class LiveActivityModule: Module {
       if let activeObserver = self.activeObserver {
         NotificationCenter.default.removeObserver(activeObserver)
       }
+      if let backgroundObserver = self.backgroundObserver {
+        NotificationCenter.default.removeObserver(backgroundObserver)
+      }
     }
 
     OnStartObserving("onStartToken") {
@@ -117,7 +127,7 @@ public final class LiveActivityModule: Module {
     OnStartObserving("onActivityToken") {
       Task { @MainActor in
         self.listening.insert("onActivityToken")
-        for (_, token) in self.activityTokens { self.sendEvent("onActivityToken", ["token": token]) }
+        for (_, token) in self.activityTokens.held { self.sendEvent("onActivityToken", ["token": token]) }
       }
     }
 
@@ -177,6 +187,22 @@ public final class LiveActivityModule: Module {
         AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8))
       guard AgentsWidgetSnapshot.keep(state) else { throw AgentsWidgetNotKept() }
     }.runOnQueue(.main)
+
+    AsyncFunction("syncAgents") { (contentState: String) async throws -> Void in
+      let state = try JSONDecoder().decode(
+        AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8))
+      for activity in Activity<AgentsActivityAttributes>.activities where Self.stands(activity) {
+        let content = ActivityContent(
+          state: state, staleDate: activity.content.staleDate,
+          relevanceScore: activity.content.relevanceScore)
+        if state.running > 0 {
+          await activity.update(content)
+        } else {
+          await activity.end(
+            content, dismissalPolicy: .after(Date(timeIntervalSinceNow: endedActivityStays)))
+        }
+      }
+    }
 
     AsyncFunction("endAll") { () async -> Void in
       for activity in Activity<AgentsActivityAttributes>.activities {
@@ -269,11 +295,14 @@ public final class LiveActivityModule: Module {
 
   @MainActor private func keepAgentsWidget() {
     let shown = Activity<AgentsActivityAttributes>.activities.first { activity in
-      !superseded.contains(activity.id) && activity.activityState != .ended
-        && activity.activityState != .dismissed
+      !superseded.contains(activity.id) && Self.stands(activity)
     }
     guard let shown else { return }
     AgentsWidgetSnapshot.keep(shown.content.state)
+  }
+
+  private static func stands(_ activity: Activity<AgentsActivityAttributes>) -> Bool {
+    activity.activityState != .ended && activity.activityState != .dismissed
   }
 
   private static func standing(_ id: String) -> Activity<AgentsActivityAttributes>? {
@@ -308,10 +337,9 @@ public final class LiveActivityModule: Module {
     guard let kept else { return }
     for older in activities where older.id != kept.id {
       superseded.insert(older.id)
-      activityTokens[older.id] = nil
+      activityTokens.drop(older.id)
       Task { await older.end(nil, dismissalPolicy: .immediate) }
     }
-    keepTokens()
   }
 
   @MainActor private func took(startToken token: String) {
@@ -321,16 +349,13 @@ public final class LiveActivityModule: Module {
 
   @MainActor private func took(activity id: String, token: String) {
     guard !superseded.contains(id) else { return }
-    let fresh = activityTokens[id] != token
-    activityTokens[id] = token
-    keepTokens()
-    if fresh { send(activityToken: token) }
+    activityTokens.hold(token, for: id)
+    sendUnsentTokens()
     if listening.contains("onActivityToken") { sendEvent("onActivityToken", ["token": token]) }
   }
 
   @MainActor private func ended(activity id: String) {
-    let token = activityTokens.removeValue(forKey: id)
-    keepTokens()
+    let token = activityTokens.drop(id)
     if superseded.remove(id) != nil { return }
     if listening.contains("onActivityEnded") { sendEvent("onActivityEnded", ["token": token]) }
   }
@@ -354,14 +379,13 @@ public final class LiveActivityModule: Module {
   }
 
   @MainActor private func restoreTokens() {
-    let kept = UserDefaults.standard.dictionary(forKey: Self.tokensKey) as? [String: String] ?? [:]
-    let standing = Set(Activity<AgentsActivityAttributes>.activities.map(\.id))
-    activityTokens = kept.filter { standing.contains($0.key) }
-    keepTokens()
+    activityTokens.restore(standing: Set(Activity<AgentsActivityAttributes>.activities.map(\.id)))
   }
 
-  @MainActor private func keepTokens() {
-    UserDefaults.standard.set(activityTokens, forKey: Self.tokensKey)
+  @MainActor private func sendUnsentTokens() {
+    for token in activityTokens.unsent {
+      send(activityToken: token)
+    }
   }
 
   @MainActor private func send(activityToken token: String) {
@@ -375,9 +399,11 @@ public final class LiveActivityModule: Module {
     background = application.beginBackgroundTask(withName: "live-activity-token") {
       application.endBackgroundTask(background)
     }
-    URLSession.shared.dataTask(with: request) { _, _, _ in
-      DispatchQueue.main.async { application.endBackgroundTask(background) }
-    }.resume()
+    Task {
+      let answer = try? await URLSession.shared.data(for: request)
+      activityTokens.answered(token, status: (answer?.1 as? HTTPURLResponse)?.statusCode)
+      application.endBackgroundTask(background)
+    }
   }
 
   private static func hex(_ data: Data) -> String {
