@@ -6,7 +6,6 @@ import type {
   BrowserLivePortOutbound,
   BrowserLivePortTicket,
 } from "@repo/features/browser-live-acts";
-import { CLI_RELEASE } from "@repo/features/cli-release";
 import { deviceAgentCheckoutPaths } from "@repo/features/device-agent-wire";
 import type { FeedBadge } from "@repo/features/inbox-feed-model";
 import {
@@ -48,7 +47,6 @@ import { type PortTable, portTable, servePortTable, told } from "@repo/host/port
 import { startedEarly } from "@repo/host/process-asking";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { taskCodeProcessColoring } from "@repo/host/task-code-remote";
-import { HOST_CAPABILITY } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
 import {
   Context,
@@ -101,13 +99,6 @@ interface StandingDesktopHost {
 class DesktopHostTag extends Context.Service<DesktopHostTag, StandingDesktopHost>()(
   "@repo/desktop/DesktopHost",
 ) {}
-
-function clientCapabilities(fixtureMode: boolean) {
-  return ALL_CLIENT_CAPABILITIES.filter(
-    (capability) =>
-      capability !== HOST_CAPABILITY.CLI_INSTALL || fixtureMode || CLI_RELEASE !== undefined,
-  );
-}
 
 const followedByMain = Effect.fnUntraced(function* (
   now: Effect.Effect<FollowedState>,
@@ -194,7 +185,7 @@ const standingHost = Effect.fnUntraced(function* (opening: Opening) {
       ...initialAppState(
         facts,
         facts.installSupported,
-        hostCapabilities(host.concerns, clientCapabilities(facts.launch.fixtureMode)),
+        hostCapabilities(host.concerns, ALL_CLIENT_CAPABILITIES),
       ),
       ...shell,
     },
