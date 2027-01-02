@@ -442,7 +442,7 @@ it.effect("a bigint past a double's range binds whole on both paths", () =>
   }),
 );
 
-it.live("queues a write from the background, holding no file open once it is written", () =>
+it.live("keeps a draft from the background, holding no file open once it is written", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
     let connections = 0;
@@ -483,23 +483,23 @@ it.live("queues a write from the background, holding no file open once it is wri
       ),
     );
 
-    const { queues, collections: opening } = yield* backend.open(ACCOUNT);
+    const { drafts, collections: opening } = yield* backend.open(ACCOUNT);
 
     const kept = yield* opening;
 
-    if (queues === undefined || kept === undefined)
+    if (drafts === undefined || kept === undefined)
       return yield* Effect.die("the phone keeps none");
     yield* Effect.addFinalizer(() => kept.unparked ?? Effect.void);
     yield* Effect.promise(() => kept.words.threadsSaying(["ship"]));
     yield* Effect.promise(() => changed(true));
     expect(connections).toBe(0);
 
-    const reply = { name: "messages.send", key: "k1", input: { text: "On my way" }, laidAt: 5 };
-    yield* queues.outbox.added(reply);
+    const draft = { id: "task-1", draft: "On my way", base: "", current: "" };
+    yield* drafts.kept(draft.id, JSON.stringify(draft));
     expect(connections).toBe(0);
 
     yield* Effect.promise(() => changed(false));
-    expect(yield* queues.outbox.restored).toEqual([reply]);
+    expect(yield* drafts.restored).toEqual([draft]);
   }).pipe(Effect.scoped, Effect.provide(device)),
 );
 

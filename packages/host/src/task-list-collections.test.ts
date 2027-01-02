@@ -20,7 +20,6 @@ it.effect("a redraw that lands while the task list's reads stand draws without f
   Effect.gen(function* () {
     const pool = yield* entityPool({
       mintKey: () => "key",
-      replayRefused: Effect.void,
     });
 
     const stood = yield* Effect.exit(
@@ -101,7 +100,6 @@ it.effect(
     Effect.gen(function* () {
       const pool = yield* entityPool({
         mintKey: () => "key",
-        replayRefused: Effect.void,
       });
 
       const list = yield* taskListCollections({

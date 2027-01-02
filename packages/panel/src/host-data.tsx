@@ -20,6 +20,7 @@ const PANEL_ACTS: ActPortClient = new Proxy({} as ActPortClient, {
 
 const NO_INBOX_ROWS: InboxRowsSource = {
   standing: () => undefined,
+  whole: () => undefined,
   messages: () => undefined,
   watch: () => () => undefined,
   moves: () => 0,

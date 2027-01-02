@@ -30,7 +30,7 @@ const heldTrace = Effect.fnUntraced(function* (hold: Hold) {
 
   let looks = 0;
   let gated = 0;
-  let released = 0;
+  let mayMoveAsks = 0;
 
   const waiting = yield* heldOrStanding(
     Effect.sync(() => ++looks).pipe(Effect.withSpan(LOOK)),
@@ -41,7 +41,7 @@ const heldTrace = Effect.fnUntraced(function* (hold: Hold) {
     Effect.succeedSome({ unmoved: () => Effect.sync(() => ++gated <= unmovedWakes) }),
     {
       holds: () => heldBackWakes > 0,
-      released: () => Effect.sync(() => ++released > heldBackWakes),
+      mayMove: () => Effect.sync(() => ++mayMoveAsks > heldBackWakes),
     },
   ).pipe(
     Effect.withSpan("procedure", { sampled }),

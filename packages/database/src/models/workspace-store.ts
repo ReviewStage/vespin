@@ -24,6 +24,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  isSQLWrapper,
   ne,
   not,
   notExists,
@@ -35,6 +36,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { type Cause, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { livePageKeysIn } from "../core/live-statement.js";
 import {
   Database,
   type DatabaseClient,
@@ -44,7 +46,7 @@ import {
   violatesUnique,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
-import type { ScopedDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
+import type { MemberDatabase, ScopedDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
 import { GithubApprovalRequestSchema } from "../github-approval-request-json.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
@@ -204,10 +206,38 @@ export function managingRole(): SQL {
   )}]::text[]`;
 }
 
+export class ViewerReach extends Schema.Class<ViewerReach>("ViewerReach")({
+  userId: Schema.String,
+  organizationIds: Schema.Array(Schema.String),
+  managerIds: Schema.Array(Schema.String),
+  tokenRepositories: Schema.Array(Schema.String),
+  organizationIdsWithUnreadRepositories: Schema.Array(Schema.String),
+}) {}
+
+export type Reader = string | ViewerReach;
+
+function idOf(reader: Reader): string;
+function idOf(reader: Reader | SQLWrapper): string | SQLWrapper;
+function idOf(reader: Reader | SQLWrapper): string | SQLWrapper {
+  return reader instanceof ViewerReach ? reader.userId : reader;
+}
+
+function heldIn(value: SQLWrapper, held: readonly string[]): SQL {
+  return held.length === 0
+    ? sql`false`
+    : sql`(${isNotNull(value)} and ${livePageKeysIn(value, held)})`;
+}
+
 export function workspaceReachableBy(
-  userId: string | SQLWrapper,
+  userId: Reader | SQLWrapper,
   organizationId: string | SQLWrapper,
 ): SQL {
+  if (userId instanceof ViewerReach) {
+    return isSQLWrapper(organizationId)
+      ? heldIn(organizationId, userId.organizationIds)
+      : sql.raw(String(userId.organizationIds.includes(organizationId)));
+  }
+
   return exists(
     queryBuilder
       .select({ one: member.id })
@@ -661,13 +691,11 @@ function isOwnPersonalOrganization(
   return Effect.map(findOwnedPersonalOrganization({ userId, organizationId }), Option.isSome);
 }
 
-interface GitHubReachedColumns {
-  readonly access: SQLWrapper;
-  readonly owner: SQLWrapper;
-  readonly repository: SQLWrapper;
-}
+function readsOnToken(userId: Reader, repository: SQLWrapper): SQL {
+  if (userId instanceof ViewerReach) {
+    return heldIn(sql`lower(${repository})`, userId.tokenRepositories);
+  }
 
-function readsOnToken(userId: string, repository: SQLWrapper): SQL {
   return exists(
     queryBuilder
       .select({ one: githubRepositoryRead.userId })
@@ -684,11 +712,21 @@ function readsOnToken(userId: string, repository: SQLWrapper): SQL {
   );
 }
 
-function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
-  return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsOnToken(userId, row.repository)})`;
+function unreadTokenRepository(userId: string): SQL | undefined {
+  return and(
+    workspaceReachableBy(
+      workspaceTokenRepository.addedByUserId,
+      workspaceTokenRepository.organizationId,
+    ),
+    not(readsOnToken(userId, workspaceTokenRepository.repository)),
+  );
 }
 
-function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): SQL {
+function readsEveryTokenRepository(userId: Reader, organizationId: SQLWrapper): SQL {
+  if (userId instanceof ViewerReach) {
+    return not(heldIn(organizationId, userId.organizationIdsWithUnreadRepositories));
+  }
+
   return notExists(
     queryBuilder
       .select({ one: workspaceTokenRepository.id })
@@ -696,14 +734,64 @@ function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): 
       .where(
         and(
           eq(workspaceTokenRepository.organizationId, organizationId),
-          workspaceReachableBy(
-            workspaceTokenRepository.addedByUserId,
-            workspaceTokenRepository.organizationId,
-          ),
-          not(readsOnToken(userId, workspaceTokenRepository.repository)),
+          unreadTokenRepository(userId),
         ),
       ),
   );
+}
+
+const findViewerReach = SqlSchema.findOne({
+  Request: Schema.String,
+  Result: ViewerReach,
+  execute: (userId) => {
+    const organizations = queryBuilder
+      .select({ id: member.organizationId })
+      .from(member)
+      .where(eq(member.userId, userId));
+
+    const managers = queryBuilder
+      .select({ id: managerMember.agentId })
+      .from(managerMember)
+      .where(eq(managerMember.userId, userId));
+
+    const repositories = queryBuilder
+      .select({ repository: githubRepositoryRead.repository })
+      .from(githubRepositoryRead)
+      .innerJoin(githubPersonalToken, eq(githubPersonalToken.userId, githubRepositoryRead.userId))
+      .where(
+        and(
+          eq(githubRepositoryRead.userId, userId),
+          eq(githubRepositoryRead.readable, true),
+          eq(githubPersonalToken.status, GITHUB_TOKEN_STATUS.VERIFIED),
+        ),
+      );
+
+    const unread = queryBuilder
+      .selectDistinct({ id: workspaceTokenRepository.organizationId })
+      .from(workspaceTokenRepository)
+      .where(
+        and(
+          workspaceReachableBy(userId, workspaceTokenRepository.organizationId),
+          unreadTokenRepository(userId),
+        ),
+      );
+
+    return Database.use((db) =>
+      db
+        .select({
+          userId: sql<string>`${userId}::text`.as("user_id"),
+          organizationIds: sql`to_jsonb(array(${organizations}))`.as("organization_ids"),
+          managerIds: sql`to_jsonb(array(${managers}))`.as("manager_ids"),
+          tokenRepositories: sql`to_jsonb(array(${repositories}))`.as("token_repositories"),
+          organizationIdsWithUnreadRepositories: sql`to_jsonb(array(${unread}))`.as("unread"),
+        })
+        .from(sql`(select 1) as "one"`),
+    );
+  },
+});
+
+export function readViewerReach(db: MemberDatabase): WorkspaceStoreEffect<ViewerReach> {
+  return Effect.catchTag(findViewerReach(db.userId), "NoSuchElementError", Effect.die);
 }
 
 export interface AgentReachColumns {
@@ -717,19 +805,21 @@ export interface AgentReachColumns {
   readonly servesUserId: SQLWrapper;
 }
 
-function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+function agentSeenThroughGitHubBy(userId: Reader, agent: AgentReachColumns = agentTable): SQL {
   const repository = primaryRepositoryOf(agent);
+  const readsEvery = readsEveryTokenRepository(userId, agent.organizationId);
 
-  const onFirst = seenThroughGitHub(userId, {
-    access: agent.githubAccess,
-    owner: agent.userId,
-    repository,
-  });
+  const onApp =
+    userId instanceof ViewerReach && userId.organizationIdsWithUnreadRepositories.length === 0
+      ? sql`true`
+      : sql`(${eq(agent.kind, AGENT_KIND.MANAGER)} or ${isNotNull(repository)} or ${readsEvery})`;
 
-  return sql`(${onFirst} and (${eq(agent.userId, userId)} or ${eq(agent.kind, AGENT_KIND.MANAGER)} or ${isNotNull(repository)} or ${readsEveryTokenRepository(userId, agent.organizationId)}))`;
+  return sql`(${eq(agent.userId, idOf(userId))} or case when ${eq(agent.githubAccess, GITHUB_ACCESS.APP)} then ${onApp} else ${readsOnToken(userId, repository)} end)`;
 }
 
-export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapper): SQL {
+export function memberOfManager(userId: Reader | SQLWrapper, managerId: SQLWrapper): SQL {
+  if (userId instanceof ViewerReach) return heldIn(managerId, userId.managerIds);
+
   return exists(
     queryBuilder
       .select({ one: managerMember.userId })
@@ -763,7 +853,7 @@ const UNDER_CHIEF_OF_STAFF = exists(
 
 export const TASK_IS_PRIVATE = sql<boolean>`(case when ${task.managerAgentId} is null or ${everyoneOpens(task.managerAgentId)} then false else not ${UNDER_CHIEF_OF_STAFF} end)`;
 
-export function taskReadableBy(userId: string | SQLWrapper): SQL {
+export function taskReadableBy(userId: Reader | SQLWrapper): SQL {
   return sql`(not ${TASK_IS_PRIVATE} or ${memberOfManager(userId, task.managerAgentId)})`;
 }
 
@@ -808,12 +898,14 @@ export const AGENT_PRIVATE_MANAGER_ID = sql<
   string | null
 >`(case when ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} then null when ${AGENT_ITSELF_IS_PRIVATE} then ${agentTable.id} else (${AGENT_TASK_PRIVATE_MANAGER_ID}) end)`;
 
+function agentItselfReadableBy(userId: Reader | SQLWrapper, agent: AgentReachColumns): SQL {
+  return sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${idOf(userId)} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)})`;
+}
+
 export function agentReadableBy(
-  userId: string | SQLWrapper,
+  userId: Reader | SQLWrapper,
   agent: AgentReachColumns = agentTable,
 ): SQL {
-  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)})`;
-
   const taskReadable = exists(
     queryBuilder
       .select({ one: task.id })
@@ -821,26 +913,26 @@ export function agentReadableBy(
       .where(and(eq(task.id, agent.taskId), taskReadableBy(userId))),
   );
 
-  return sql`(${ownReadable} and (${agent.taskId} is null or ${taskReadable}))`;
+  return sql`(${agentItselfReadableBy(userId, agent)} and (${agent.taskId} is null or ${taskReadable}))`;
 }
 
 export function agentWithheldFrom(viewer: WorkspaceDatabase): SQL<boolean> {
   return sql<boolean>`(${agentTable.id} is not null and not coalesce(${agentReadableBy(viewer.userId)}, false))`;
 }
 
-function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+function agentSeenBy(userId: Reader, agent: AgentReachColumns = agentTable): SQL {
   return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${agentReadableBy(userId, agent)})`;
 }
 
-export function agentReachableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+export function agentReachableBy(userId: Reader, agent: AgentReachColumns = agentTable): SQL {
   return sql`(${workspaceReachableBy(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
 }
 
-export function agentVisibleTo(userId: string): SQL {
-  return sql`(${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
+export function agentVisibleTo(userId: Reader): SQL {
+  return sql`(${workspaceReachableBy(userId, agentTable.organizationId)} and ${agentSeenThroughGitHubBy(userId)} and ${agentItselfReadableBy(userId, agentTable)} and ${agentTaskReachedBy(userId)})`;
 }
 
-function agentTaskReachedBy(userId: string): SQL {
+function agentTaskReachedBy(userId: Reader): SQL {
   const taskReached = exists(
     queryBuilder
       .select({ one: task.id })
@@ -890,19 +982,15 @@ export function coderOpenToWorkspace(
   );
 }
 
-function taskSeenBy(userId: string): SQL {
-  return seenThroughGitHub(userId, {
-    access: task.githubAccess,
-    owner: task.userId,
-    repository: task.repository,
-  });
+function taskSeenBy(userId: Reader): SQL {
+  return sql`(${eq(task.githubAccess, GITHUB_ACCESS.APP)} or ${eq(task.userId, idOf(userId))} or ${readsOnToken(userId, task.repository)})`;
 }
 
-function taskReachedThrough(userId: string, membership: SQL): SQL {
+function taskReachedThrough(userId: Reader, membership: SQL): SQL {
   return sql`(${membership} and ${taskSeenBy(userId)} and ${taskReadableBy(userId)})`;
 }
 
-export function taskReachableBy(userId: string): SQL {
+export function taskReachableBy(userId: Reader): SQL {
   return taskReachedThrough(userId, workspaceReachableBy(userId, task.organizationId));
 }
 
@@ -912,7 +1000,7 @@ export function taskReachedByJoin(userId: string): SQL {
   return taskReachedThrough(userId, membership);
 }
 
-function pageHomeReadableBy(userId: string): SQL {
+function pageHomeReadableBy(userId: Reader): SQL {
   const agentReached = exists(
     queryBuilder
       .select({ one: agentTable.id })
@@ -930,7 +1018,7 @@ function pageHomeReadableBy(userId: string): SQL {
   return sql`case when ${isNotNull(taskPageVersion.taskId)} then ${taskReadable} else (${isNull(taskPageVersion.agentId)} or ${agentReached}) end`;
 }
 
-export function pageReadableBy(userId: string): SQL {
+export function pageReadableBy(userId: Reader): SQL {
   return sql`(${workspaceReachableBy(userId, taskPageVersion.workspaceId)} and ${pageHomeReadableBy(userId)})`;
 }
 
@@ -1169,22 +1257,24 @@ export function readAccountName(userId: string): WorkspaceStoreEffect<string | u
 
 const ITEM_WORKSPACE = sql<string>`${inboxItem.organizationId}`;
 
-function itemAgentSeenBy(userId: string): SQL {
+function itemAgentSeenBy(userId: Reader): SQL {
+  const agentSeen = userId instanceof ViewerReach ? agentReachableBy(userId) : agentSeenBy(userId);
+
   const seen = exists(
     queryBuilder
       .select({ one: agentTable.id })
       .from(agentTable)
-      .where(and(eq(agentTable.id, inboxItem.agentId), agentSeenBy(userId))),
+      .where(and(eq(agentTable.id, inboxItem.agentId), agentSeen)),
   );
 
   return sql`(${isNull(inboxItem.agentId)} or ${seen})`;
 }
 
-export function itemReachableBy(userId: string): SQL {
+export function itemReachableBy(userId: Reader): SQL {
   return sql`(${workspaceReachableBy(userId, ITEM_WORKSPACE)} and ${itemAgentSeenBy(userId)})`;
 }
 
-export function itemVisibleTo(userId: string): SQL {
+export function itemVisibleTo(userId: Reader): SQL {
   const taskReached = exists(
     queryBuilder
       .select({ one: task.id })

@@ -214,6 +214,7 @@ import {
   clearThreadReminders,
   finishSettledAsksLater,
   laterReminderOf,
+  laterReminderRow,
   messageInThread,
   remindThreadMessage,
   type ThreadMessages,
@@ -482,19 +483,26 @@ function ownMark(readerId: string): SQL {
       and ${READ.targetKind} = ${READ_STATE_TARGET.INBOX_ITEM}
       and ${READ.targetId} = ${ITEM_ID}::text
       and ${READ.scopeId} = ''
+    ${KEPT_FROM_FLATTENING_TO_A_JOIN}
   ) as own_mark`;
 }
 
+const MARKED_UNREAD = sql<boolean>`${OWN.markedUnread}`;
+
+const UNREAD = sql<boolean>`(${OWN.markedUnread} or ${OWN.newAt} > coalesce(greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz))`;
+
+const READ_THROUGH = sql<Date | null>`(case when ${OWN.markedUnread} then ${OWN.readThrough} else greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}) end)`;
+
 function unreadFor(readerId: string): SQL<boolean> {
-  return sql<boolean>`(select ${OWN.markedUnread} or ${OWN.newAt} > coalesce(greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${ownMark(readerId)})`;
+  return sql<boolean>`(select ${UNREAD} from ${ownMark(readerId)})`;
 }
 
 function markedUnreadFor(readerId: string): SQL<boolean> {
-  return sql<boolean>`(select ${OWN.markedUnread} from ${ownMark(readerId)})`;
+  return sql<boolean>`(select ${MARKED_UNREAD} from ${ownMark(readerId)})`;
 }
 
 function readThroughFor(readerId: string): SQL<Date | null> {
-  return sql<Date | null>`(select case when ${OWN.markedUnread} then ${OWN.readThrough} else greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}) end from ${ownMark(readerId)})`;
+  return sql<Date | null>`(select ${READ_THROUGH} from ${ownMark(readerId)})`;
 }
 
 function readThroughMillisFor(readerId: string): SQL<number | null> {
@@ -523,6 +531,16 @@ type LiveReminderForResult = { remindAt: SQL; snoozedUntil: SQL };
 
 function liveReminderFor(readerId: string): LiveReminderForResult {
   return { remindAt: remindAtFor(readerId), snoozedUntil: remindAtFor(readerId) };
+}
+
+const OWN_REMINDER = {
+  remindAt: sql<Date | null>`own_reminder.remind_at`,
+  messageId: sql<string | null>`own_reminder.message_id`,
+  setAside: sql<boolean>`own_reminder.set_aside`,
+};
+
+function ownReminder(readerId: string): SQL {
+  return sql`(${laterReminderRow(readerId, OF_ITEM)}) as own_reminder`;
 }
 
 function opensItem(person: SQL): SQL {
@@ -2095,24 +2113,31 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     chatThread: CHAT_THREAD,
     fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
     touched: inboxItem.touched,
-    unread: unreadFor(readerId),
-    markedUnread: markedUnreadFor(readerId),
-    remindMessageId: remindMessageIdFor(readerId),
-    setAside: setAsideFor(readerId),
+    unread: UNREAD,
+    markedUnread: MARKED_UNREAD,
+    remindMessageId: OWN_REMINDER.messageId,
+    setAside: OWN_REMINDER.setAside,
   };
 
   const instants = {
     postedAt: inboxItem.postedAt,
     updatedAt: inboxItem.updatedAt,
-    readThrough: readThroughFor(readerId),
-    ...liveReminderFor(readerId),
+    readThrough: READ_THROUGH,
+    remindAt: OWN_REMINDER.remindAt,
+    snoozedUntil: OWN_REMINDER.remindAt,
     settledAt: sql`coalesce(${inboxItem.settledAt}, case when ${SETTLED} then ${inboxItem.updatedAt} end)`,
   };
 
   const items = liveRowsStatement(
     SCOPE_INBOX_PARTS.items,
     { ordered: false, columns, instants },
-    (selection) => queryBuilder.select(selection).from(inboxItem).where(read),
+    (selection) =>
+      queryBuilder
+        .select(selection)
+        .from(inboxItem)
+        .leftJoinLateral(ownMark(readerId), sql`true`)
+        .leftJoinLateral(ownReminder(readerId), sql`true`)
+        .where(read),
   );
 
   const messages = liveRowsStatement(
@@ -2319,16 +2344,26 @@ function stampsAndItemsOf(
         version: inboxItem.version,
         status: inboxItem.status,
         touched: inboxItem.touched,
-        unread: unreadFor(userId),
+        unread: UNREAD,
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
         messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, messageShown(inboxMessage))})`,
-        remindMessageId: remindMessageIdFor(userId),
-        setAside: setAsideFor(userId),
+        remindMessageId: OWN_REMINDER.messageId,
+        setAside: OWN_REMINDER.setAside,
       },
-      instants: { updatedAt: inboxItem.updatedAt, ...liveReminderFor(userId) },
+      instants: {
+        updatedAt: inboxItem.updatedAt,
+        remindAt: OWN_REMINDER.remindAt,
+        snoozedUntil: OWN_REMINDER.remindAt,
+      },
     },
-    (selection) => queryBuilder.select(selection).from(inboxItem).where(stamped),
+    (selection) =>
+      queryBuilder
+        .select(selection)
+        .from(inboxItem)
+        .leftJoinLateral(ownMark(userId), sql`true`)
+        .leftJoinLateral(ownReminder(userId), sql`true`)
+        .where(stamped),
   );
 
   return { stamps, ...itemsLiveStatements(reader, whole) };

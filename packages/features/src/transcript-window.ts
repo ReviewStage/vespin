@@ -211,7 +211,6 @@ function windowMessageOf(
       usage: row.turnUsage,
       failure: row.turnFailure,
       fastRefused: row.turnFastRefused === true,
-      files: row.turnFiles,
     }),
   };
 }

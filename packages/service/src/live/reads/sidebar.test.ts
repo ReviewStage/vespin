@@ -23,7 +23,12 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { PARTS_READ, readParts } from "../live-parts.js";
+import { NO_ROWS_DIGEST } from "../poll-sealer.js";
 import { sidebarRead } from "./sidebar.js";
+import { tasksRead } from "./tasks.js";
+
+type PartRead = Parameters<typeof readParts>[1];
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -142,5 +147,55 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
           agentEntries: [],
         });
       }),
+  );
+
+  it.effect("a retired part is answered with no rows, without a statement of its own", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const sidebar = Option.getOrThrow(sidebarRead.statements({ userId }));
+      const tasks = Option.getOrThrow(tasksRead.statements({ userId, liveSince: "0" }));
+      const ran: string[] = [];
+
+      const counted =
+        (how: PartRead): PartRead =>
+        (sealer) =>
+        (statement) => {
+          ran.push(statement.sql);
+
+          return how(sealer)(statement);
+        };
+
+      const sealed = yield* readParts(
+        sidebar,
+        counted((sealer) => sealer.seal),
+        PARTS_READ.SIDE_BY_SIDE,
+      );
+
+      const rows = yield* readParts(
+        tasks,
+        counted((sealer) => sealer.rows),
+        PARTS_READ.ONE_CONNECTION,
+      );
+
+      assert.deepEqual(
+        ran.toSorted(),
+        [
+          sidebar.sections.sql,
+          sidebar.entries.sql,
+          sidebar.agentEntries.sql,
+          tasks.tasks.sql,
+          tasks.agents.sql,
+        ].toSorted(),
+      );
+
+      assert.deepEqual(
+        [sealed.queries.pins.rows, sealed.queries.pins.digest, sealed.queries.pins.snapshot],
+        [[], NO_ROWS_DIGEST, sealed.queries.sections.snapshot],
+      );
+      assert.deepEqual(
+        [rows.queries.issues.rows, rows.queries.issues.digest, rows.queries.issues.snapshot],
+        [[], undefined, rows.queries.tasks.snapshot],
+      );
+    }),
   );
 });

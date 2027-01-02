@@ -249,7 +249,7 @@ it.effect(
     }),
 );
 
-it.effect("a table whose version moved is made again alone, and unsent work stays", () =>
+it.effect("a table whose version moved is made again alone, and the drafts stay", () =>
   Effect.gen(function* () {
     const { file, opening } = yield* device;
 
@@ -267,11 +267,7 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
       task("a", 1, "{}"),
       message("m1", "ship the build", 1),
       cursor("taskList.plans", "tasks"),
-      cursor("inbox.messages", "inbox_messages"),
-      {
-        sql: "INSERT INTO outbox (name, idempotency_key, input, trace_parent, baggage) VALUES ('send', 'k1', '{}', 'trace', 'bag')",
-      },
-      { sql: "INSERT INTO refused (entry) VALUES ('{}')" },
+      cursor("inbox", "inbox_threads"),
       { sql: "INSERT INTO draft (task, draft) VALUES ('a', '{}')" },
     ]);
 
@@ -283,8 +279,6 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
           (SELECT COUNT(*) FROM tasks) AS tasks,
           (SELECT COUNT(*) FROM inbox_messages) AS messages,
           (SELECT group_concat(read) FROM sync_cursors) AS cursors,
-          (SELECT group_concat(trace_parent || baggage) FROM outbox) AS outbox,
-          (SELECT COUNT(*) FROM refused) AS refused,
           (SELECT COUNT(*) FROM draft) AS drafts`),
       );
 
@@ -302,15 +296,13 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
     const whole = {
       tasks: 1,
       messages: 1,
-      cursors: "inbox.messages,taskList.plans",
-      outbox: "tracebag",
-      refused: 1,
+      cursors: "inbox,taskList.plans",
       drafts: 1,
     };
 
     expect(yield* counts).toEqual(whole);
     bumped("tasks");
-    expect(yield* counts).toEqual({ ...whole, tasks: 0, cursors: "inbox.messages" });
+    expect(yield* counts).toEqual({ ...whole, tasks: 0, cursors: "inbox" });
     bumped("inbox_messages");
     expect(yield* counts).toEqual({ ...whole, tasks: 0, messages: 0, cursors: null });
   }),
@@ -537,10 +529,13 @@ const storeQueries = Effect.gen(function* () {
   return ran;
 });
 
+const LISTED_KEYS = /^SCAN json_each VIRTUAL TABLE INDEX \d+:$/;
+
 const MATCHED_BY_WORDS = /^SCAN inbox_messages_fts VIRTUAL TABLE INDEX \d+:M\d+$/;
 
 const isSlow = (step: string) =>
-  (step.includes("SCAN") && !MATCHED_BY_WORDS.test(step)) || step.includes("USE TEMP B-TREE");
+  (step.includes("SCAN") && !MATCHED_BY_WORDS.test(step) && !LISTED_KEYS.test(step)) ||
+  step.includes("USE TEMP B-TREE");
 
 describe("query plans", () => {
   const plansOf = (read: SyncedTables["read"]) =>

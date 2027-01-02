@@ -25,8 +25,6 @@ export function poolOn(file: string, readsNow?: ReadsNow, stepMs?: number) {
     const pool = yield* Scope.provide(scope)(
       entityPool({
         mintKey: () => "key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
         store: { collections: () => collections },
       }),
     );

@@ -8,6 +8,7 @@ import { bootStartingWords } from "@repo/features/agent-boot-words";
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import {
   AGENT_CALL_FAILURE,
+  type AgentChatSendParams,
   type AgentInboxMessageParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
@@ -73,7 +74,7 @@ import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
-import { installEditorLayout, pressInComposer } from "../testing/composer.js";
+import { installEditorLayout, pressInComposer, typeInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { liveStreams } from "../testing/live-streams.js";
 import { threadRow } from "../testing/manager-threads.js";
@@ -2305,6 +2306,131 @@ test("under sync-messages, a pending thread reply shows 1 reply on both the pare
   await renderWith([refused, root]);
   expect(container.querySelector(".ui-thread-replies")).toBeNull();
   expect(container.querySelector(".ui-thread-rule")).toBeNull();
+});
+
+test("a message still sending opens its thread, which takes a reply at once and stays open as the message lands, and closes only where the send is refused", async () => {
+  installScrollIntoView();
+  installEditorLayout();
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const key = "5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31";
+  const opened = vi.fn<(thread: { readonly root: string }) => void>();
+  const gone = vi.fn();
+  const sent: AgentChatSendParams[] = [];
+
+  const pending = kept(key, key, UNSEQUENCED, {
+    clientKey: key,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    text: "Cut the release tonight?",
+    createdAt: 1_800_000_000_000,
+  });
+
+  const landed: Message = { ...pending, id: "0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", seq: 2 };
+  const refused: Message = { ...pending, refused: { failure: AGENT_CALL_FAILURE.NOT_PERMITTED } };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.AGENTS_CHAT_SEND]: (params: AgentChatSendParams) => {
+      sent.push(params);
+
+      return Promise.resolve({ agent: manager, messageId: "reply" });
+    },
+  });
+
+  const chat = document.body.appendChild(document.createElement("div"));
+  const thread = document.body.appendChild(document.createElement("div"));
+  const chatRoot = createRoot(chat);
+  const threadRoot = createRoot(thread);
+  roots.push(chatRoot, threadRoot);
+
+  const write = (row: Message, threads: DeviceThreads) => {
+    const patch = {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [row] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: threads },
+    };
+
+    handState({}, patch);
+    writeExperiments({}, patch);
+  };
+
+  write(pending, {});
+  await act(async () =>
+    chatRoot.render(
+      withQueryClient(
+        createElement(
+          ThreadDoorsProvider,
+          { value: { open: undefined, onOpen: opened } },
+          createElement(ManagerChatTab, { agent: manager, control, shown: true }),
+        ),
+      ),
+    ),
+  );
+  await settle();
+
+  const reply = () =>
+    chat.querySelector<HTMLButtonElement>(
+      `[data-message-id="${key}"] button[aria-label="${CHAT_THREAD_WORDS.REPLY}"]`,
+    );
+
+  const hover = () =>
+    act(async () => {
+      chat
+        .querySelector(`[data-message-id="${key}"] .ui-channel-message`)
+        ?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    });
+
+  await hover();
+  await act(async () => reply()?.click());
+  expect(opened).toHaveBeenCalledWith({ agentId: MANAGER, root: key });
+
+  await act(async () =>
+    threadRoot.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, {
+          chatBeside: true,
+          agent: manager,
+          control,
+          shown: true,
+          root: key,
+          onGone: gone,
+        }),
+      ),
+    ),
+  );
+  await settle();
+  expect(thread.textContent).toContain(pending.text);
+
+  await act(async () => write(pending, { [key]: { rows: [pending] } }));
+  await settle();
+  expect(thread.textContent).toContain(pending.text);
+
+  typeInComposer(thread, "Yes, tonight.");
+  pressInComposer(thread, "Enter");
+  await settle();
+  expect(sent).toEqual([expect.objectContaining({ text: "Yes, tonight.", threadRoot: key })]);
+
+  for (const rows of [[pending], [landed]]) {
+    await act(async () => write(landed, { [key]: { rows } }));
+    await settle();
+    expect(thread.textContent?.split(pending.text)).toHaveLength(2);
+  }
+
+  expect(gone).not.toHaveBeenCalled();
+
+  await act(async () => write(refused, { [key]: { rows: [refused] } }));
+  await settle();
+  await hover();
+  expect(gone).toHaveBeenCalled();
+  expect(reply()).toBeNull();
+  expect(chat.textContent).toContain(VERB.TRY_AGAIN);
 });
 
 test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(

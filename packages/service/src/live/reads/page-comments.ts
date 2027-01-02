@@ -40,6 +40,7 @@ function pageCommentsTopics({ userId, id }: PageCommentsParams) {
     (page): readonly SyncTopic[] => [
       [TOPIC.PAGE, id],
       [TOPIC.ACCOUNT, userId],
+      [TOPIC.ACCOUNT_COMMENT_READ, userId],
       ...Option.match(page, {
         onNone: (): readonly SyncTopic[] => [],
         onSome: ({ home }): readonly SyncTopic[] => {

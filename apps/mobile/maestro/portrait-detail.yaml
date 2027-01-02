@@ -43,7 +43,7 @@ onFlowComplete:
           file: subflows/open-row.yaml
           env:
             ROW: "Teammate invitations"
-      - assertVisible: "Agents"
+      - assertVisible: "Agents(, [0-9]+)?"
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: portrait-task
@@ -60,7 +60,7 @@ onFlowComplete:
           id: "BackButton"
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Agents"
+      - assertVisible: "Agents(, [0-9]+)?"
       - takeScreenshot: portrait-agent-back
       - tapOn:
           text: "Build teammate invitations"
@@ -73,7 +73,7 @@ onFlowComplete:
           id: "BackButton"
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Agents"
+      - assertVisible: "Agents(, [0-9]+)?"
       - runFlow:
           file: subflows/row-menu.yaml
           env:
@@ -90,12 +90,12 @@ onFlowComplete:
           id: "BackButton"
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Agents"
+      - assertVisible: "Agents(, [0-9]+)?"
       - takeScreenshot: portrait-pull-request-back
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Agents"
+      - assertVisible: "Agents(, [0-9]+)?"
       - assertVisible: "Chief of Staff|Pinned(, [0-9]+)?"
       - assertVisible: "New agent"
       - takeScreenshot: landscape-task-turned

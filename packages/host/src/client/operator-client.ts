@@ -66,9 +66,6 @@ export function createOperatorClient(dependencies: OperatorClientDependencies): 
       if (deviceId === was) return;
       state.update({ machineCommands: deviceId === undefined ? { asks } : { asks, deviceId } });
     }),
-    host.onOfflineRefusedChanged((offlineRefused) => {
-      state.update({ network: { ...state.snapshot().network, offlineRefused } });
-    }),
     host.on(GATEWAY_EVENT.LIVE_READ_CHANGED, ({ read, held }) => {
       if (FOLLOWED_SLICES.has(read)) {
         // SAFETY: a followed slice is told whole as the host holds it (`liveTold`), so `held` is that slice's own.

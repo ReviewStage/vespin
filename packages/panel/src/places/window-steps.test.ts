@@ -119,9 +119,9 @@ async function drawnReach(
   return () => reach;
 }
 
-test("a step back to an archived agent's page stands while its row is still paging in", async () => {
+test("a step back to an archived agent's page stands while the list is still loading", async () => {
   const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
+  following.write(1, { tasks: [], taskAgents: [] }, false);
   const reach = await drawnReach(tasksControl({ agentsCarried: true }), following);
 
   const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
@@ -134,7 +134,7 @@ test("a step back to an archived agent's page stands while its row is still pagi
 
 test("an agent's page in another workspace is a step back that lands in its workspace", async () => {
   const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
+  following.write(1, { tasks: [], taskAgents: [] }, false);
 
   const tasks = tasksControl({
     agentsCarried: true,

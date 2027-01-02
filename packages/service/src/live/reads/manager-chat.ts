@@ -157,6 +157,7 @@ export function managerChatTopics(
       onSome: ({ workspaceId }): readonly SyncTopic[] => [[TOPIC.WORKSPACE_PEOPLE, workspaceId]],
     }),
     [TOPIC.ACCOUNT, userId],
+    [TOPIC.ACCOUNT_THREAD_READ, userId],
   ];
 }
 

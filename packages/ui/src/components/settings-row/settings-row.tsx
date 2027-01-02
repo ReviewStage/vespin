@@ -158,6 +158,7 @@ export function SettingsRow({
   reach = SETTINGS_ROW_REACH.NONE,
   landed = false,
   editing = false,
+  headsGutter = false,
   children,
   end,
   below,
@@ -177,6 +178,7 @@ export function SettingsRow({
   reach?: SettingsRowReach | undefined;
   landed?: boolean | undefined;
   editing?: boolean | undefined;
+  headsGutter?: boolean | undefined;
   children?: ((control: SettingsRowControl) => ReactNode) | undefined;
   end?: ((control: SettingsRowControl) => ReactNode) | undefined;
   below?: ((control: SettingsRowControl) => ReactNode) | undefined;
@@ -257,6 +259,7 @@ export function SettingsRow({
       data-align={align}
       data-reach={reaching}
       data-led={led}
+      data-heads-gutter={headsGutter || undefined}
       data-pressed-whole={press === undefined ? undefined : "true"}
       {...landedMark(landed, LANDED.WITHIN)}
     >

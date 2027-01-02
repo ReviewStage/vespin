@@ -430,7 +430,6 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     automationId,
     origin: _origin,
     branch: _branch,
-    repositories: _repositories,
     repositoryBranches: repositories,
     instructions: _instructions,
     ...rest

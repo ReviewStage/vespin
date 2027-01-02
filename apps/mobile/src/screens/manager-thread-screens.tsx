@@ -43,7 +43,6 @@ import {
   BUTTON_LOOK,
   ChipPullRequestsProvider,
   Composer,
-  ComposerInCard,
   composerHead,
   DockChips,
   GAP_STANDING,
@@ -64,7 +63,6 @@ import {
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
-  UndeliveredReply,
   useColors,
   useKept,
   useWindowSizeClass,
@@ -73,22 +71,11 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import {
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keptTranscript } from "../agents/kept-transcript.js";
 import { useMessageLink } from "../agents/message-link.js";
-import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentTranscript,
-  useCardManagerChat,
-  useHeldTranscript,
   useManagerChat,
   useManagerChatThread,
   useManagerChatThreadRetry,
@@ -148,7 +135,7 @@ import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
-import { afterSent, answerEditHead, threadAskHead } from "./inbox-ask.js";
+import { answerEditHead, threadAskHead } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
 const NO_CHAT: AppManagerChat = { messages: [] };
@@ -159,31 +146,19 @@ const NO_CALLS: ReadonlySet<string> = new Set();
 
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
 
-const CARD_TEST_IDS = {
-  field: "feed-card-composer-field",
-  add: "feed-card-composer-attach",
-} as const;
-
 function ChatThreadComposer({
   composer,
   note,
-  inCard = false,
-  replies,
   onUnarchive,
-  onSent,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
   readonly onUnarchive?: (() => Promise<boolean>) | undefined;
-  readonly onSent?: (() => void) | undefined;
   readonly note: string | undefined;
-  readonly replies?: ReactNode | undefined;
-  readonly inCard?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
 
   const head = composerHead({
-    lead: replies,
     controls: answerEditHead(composer.answering),
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
@@ -196,12 +171,10 @@ function ChatThreadComposer({
     onWords: composer.onWords,
     sendable: composer.sendable,
     sendHeld: composer.sendHeld,
-    onSend: afterSent(
+    onSend:
       onUnarchive === undefined
         ? composer.send
         : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
-      onSent,
-    ),
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     addMenu: attachMenu(composer.attach),
     dictation: dictated.dictation,
@@ -214,56 +187,7 @@ function ChatThreadComposer({
     pills: composer.pills,
   };
 
-  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
-
   return <Composer {...props} testIds={{ field: TEST_IDS.FIELD, add: TEST_IDS.ATTACH }} />;
-}
-
-export function ChatThreadBox({
-  agentId,
-  root,
-  onSent,
-}: {
-  readonly agentId: string;
-  readonly root: string;
-  readonly onSent?: (() => void) | undefined;
-}) {
-  const agent = useAgentRow(agentId);
-  const readerId = useAppState(selectInboxReader);
-  const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
-  const transcript = useHeldTranscript(agentId)?.rows;
-  const status = agent?.status ?? transcript?.word?.status;
-  const composer = useAgentComposer(agentId, agent, transcript, status, undefined, root);
-  const sending = useCardManagerChat(agentId)?.rows?.sending;
-
-  const refused = (sending ?? []).flatMap((sent) =>
-    sent.threadRoot !== root || sent.refused === undefined
-      ? []
-      : [
-          <UndeliveredReply
-            key={sent.clientKey}
-            words={sent.text}
-            line={{
-              why: messageRefusalWords(sent.refused, agent, readerId),
-              newThread: false,
-              onRetry: () => composer.undelivered.retry(sent.clientKey),
-              onEdit: () => composer.undelivered.edit(sent.clientKey),
-              onDelete: () => composer.undelivered.drop(sent.clientKey),
-            }}
-          />,
-        ],
-  );
-
-  return (
-    <ChatThreadComposer
-      composer={composer}
-      note={undefined}
-      inCard
-      replies={refused.length === 0 ? undefined : refused}
-      onUnarchive={onUnarchive}
-      onSent={onSent}
-    />
-  );
 }
 
 function ManagerThreadComposerArea({
@@ -438,7 +362,6 @@ export function ManagerThread({
     (each) => each.id === root && each.threadRoot === null,
   );
 
-  useClaimThreadBox(id, root);
   useAgentSendDrawnCount(id, root, chatPage);
   const held = useAgentTranscript(id);
   const transcript = held?.rows;

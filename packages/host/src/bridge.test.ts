@@ -24,8 +24,6 @@ describe("checkedBridge", () => {
     const bridge = checkedBridge({
       requestAppState: () => Promise.resolve({ version: "not a snapshot" }),
       notifyReady: () => undefined,
-      pageTaskList: () => undefined,
-      wantTaskListRows: () => undefined,
     });
 
     await expect(bridge.requestAppState()).rejects.toThrow("Invalid bridge response");

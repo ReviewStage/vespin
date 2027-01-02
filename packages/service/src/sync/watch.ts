@@ -14,10 +14,15 @@ export interface SyncWatch {
   readonly heardAt: Effect.Effect<Option.Option<bigint>>;
 }
 
+interface WatchOptions {
+  readonly awaitListener?: boolean;
+}
+
 export interface SyncService {
   readonly watch: (
     topics: readonly SyncTopic[],
     fallback: Duration.Duration,
+    options?: WatchOptions,
   ) => Effect.Effect<SyncWatch, never, Scope.Scope>;
 }
 

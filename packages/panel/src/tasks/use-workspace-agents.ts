@@ -21,7 +21,7 @@ import {
 import { useMemo } from "react";
 import {
   useTaskListCollections,
-  useTaskListComplete,
+  useTaskListLoaded,
   useTaskListRow,
 } from "../task-list-collections.js";
 import {
@@ -138,7 +138,7 @@ export type AgentsOf = { readonly workingFor: string } | { readonly startedByAge
 
 export function useAgentsOf(carried: boolean, by: AgentsOf): readonly ListedAgent[] | undefined {
   const { agents } = useTaskListCollections();
-  const reads = useTaskListComplete() && carried;
+  const reads = useTaskListLoaded() && carried;
   const userId = "workingFor" in by ? by.workingFor : undefined;
   const agentId = "startedByAgent" in by ? by.startedByAgent : undefined;
 
@@ -193,7 +193,7 @@ export function useListedAgentPullRequests(
   carried: boolean,
 ): readonly ListedPullRequest[] | undefined {
   const { agentPullRequests } = useTaskListCollections();
-  const reads = useTaskListComplete() && carried;
+  const reads = useTaskListLoaded() && carried;
 
   const { data } = useLiveQuery((q) => (reads ? q.from({ listed: agentPullRequests }) : undefined));
 

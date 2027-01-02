@@ -140,14 +140,6 @@
       "family": "transcripts",
       "state": "fetched"
     },
-    "workspaceBilling": {
-      "family": "workspace",
-      "state": "fetched"
-    },
-    "workspaceBillingUsage": {
-      "family": "workspace",
-      "state": "fetched"
-    },
     "workspaceEnvironment": {
       "family": "workspace",
       "state": "snapshot"
