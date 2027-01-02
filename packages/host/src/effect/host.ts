@@ -77,7 +77,6 @@ export interface HostAssembly {
   readonly drain: HostDrain;
   readonly accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
-  readonly queuedWrites: Effect.Effect<number | undefined>;
   readonly shownWorkspace: () => Effect.Effect<string | undefined>;
   readonly workspaceShown: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;

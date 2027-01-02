@@ -45,34 +45,12 @@ export function answeredOutcome<Answer>(answer: Answer): ProductSendOutcome {
       return untakenOutcome(answer.cause);
     }
 
-    const heldByOutbox = answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
-
-    return heldByOutbox ? PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED : PRODUCT_SEND_OUTCOME.REFUSED;
-  }
-
-  if (!Predicate.hasProperty(answer, "taken")) return PRODUCT_SEND_OUTCOME.OK;
-
-  if (answer.taken !== true) return PRODUCT_SEND_OUTCOME.REFUSED;
-
-  const answeredByOutbox = !Predicate.hasProperty(answer, "txid") || answer.txid === undefined;
-
-  return answeredByOutbox ? PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED : PRODUCT_SEND_OUTCOME.OK;
-}
-
-export function rowWriteOutcome<Answer>(answer: Answer): ProductSendOutcome {
-  if (Predicate.hasProperty(answer, "failure")) {
-    if (Predicate.hasProperty(answer, "cause") && isFailureFacts(answer.cause)) {
-      return untakenOutcome(answer.cause);
-    }
-
     return answer.failure === AGENT_CALL_FAILURE.UNANSWERED
       ? PRODUCT_SEND_OUTCOME.NETWORK
       : PRODUCT_SEND_OUTCOME.REFUSED;
   }
 
-  if (Predicate.hasProperty(answer, "waiting") && answer.waiting === true) {
-    return PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED;
-  }
-
-  return answeredOutcome(answer);
+  return Predicate.hasProperty(answer, "taken") && answer.taken !== true
+    ? PRODUCT_SEND_OUTCOME.REFUSED
+    : PRODUCT_SEND_OUTCOME.OK;
 }

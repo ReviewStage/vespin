@@ -6,7 +6,6 @@ import {
 } from "@repo/features/analytics";
 import type { PortActKind } from "@repo/host/contract";
 import { answeredOutcome, sendKindOf, untakenOutcome } from "@repo/host/send-outcome";
-import type { QueryClient } from "@tanstack/react-query";
 import {
   type ActResult,
   type ActVariables,
@@ -15,8 +14,6 @@ import {
   isDemoRefusal,
 } from "./act.js";
 import { appPlatform } from "./app-platform.js";
-import { selectConnected } from "./connection.js";
-import { appStateIn } from "./use-app-state.js";
 
 function thrownOutcome(cause: unknown): ProductSendOutcome {
   const facts = actFailureFacts(cause);
@@ -29,7 +26,6 @@ function thrownOutcome(cause: unknown): ProductSendOutcome {
 export function countedSend<Kind extends PortActKind>(
   kind: Kind,
   variables: ActVariables<Kind>,
-  client: QueryClient,
   send: () => Promise<ActResult<Kind>>,
 ): Promise<ActResult<Kind>> {
   const sendKind = sendKindOf(kind, variables);
@@ -43,15 +39,6 @@ export function countedSend<Kind extends PortActKind>(
       send_outcome: outcome,
       send_ms: productLoadMilliseconds(performance.now() - startedAt),
     });
-
-  const state = appStateIn(client);
-
-  if (state !== undefined && !selectConnected(state)) {
-    const sending = send();
-    count(PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED);
-
-    return sending;
-  }
 
   return send().then(
     (answer) => {

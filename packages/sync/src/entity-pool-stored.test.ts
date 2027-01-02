@@ -85,8 +85,6 @@ function opened(file: string, reads?: ReadsThrough) {
 function poolOver(store: PoolStore) {
   return entityPool({
     mintKey: () => "key",
-    replayedForMs: Number.POSITIVE_INFINITY,
-    replayRefused: Effect.void,
     store,
   });
 }

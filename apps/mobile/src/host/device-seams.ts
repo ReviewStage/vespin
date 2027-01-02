@@ -29,7 +29,7 @@ import { sinceLaunch } from "../launch-phases.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
-import { noteNetwork, onNetworkContextChanged } from "../network-context.js";
+import { onNetworkContextChanged } from "../network-context.js";
 import { networkTransitions } from "../network-transitions.js";
 import { sessionContext } from "../session-context.js";
 import { captureAppEvent, flagOnAtLaunch, showNetwork } from "../session-replay.js";
@@ -106,7 +106,6 @@ export function followNetworkContext(): () => void {
   const stopContext = onNetworkContextChanged(
     (listener) => NetInfo.addEventListener(listener),
     (context) => {
-      noteNetwork(context);
       tagNetwork(context);
       showNetwork(context);
       transitions.moved(context);

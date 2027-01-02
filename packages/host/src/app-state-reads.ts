@@ -280,7 +280,6 @@ export const selectMachineCommandDevice = (state: AppStateSnapshot) =>
   state.machineCommands.deviceId;
 
 export const selectNotifications = (state: AppStateSnapshot) => state.notifications;
-export const selectNetwork = (state: AppStateSnapshot) => state.network;
 export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionReplay;
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;

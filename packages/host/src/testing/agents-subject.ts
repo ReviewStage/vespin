@@ -1506,7 +1506,6 @@ export function subject(
       ...service,
       accountInboxFollow: composer.accountInboxFollow,
       acts,
-      queueable: composer.queueable(),
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>
         transcripts(transcript).map((each) => each.rows),

@@ -11,7 +11,7 @@ import {
 } from "@repo/sync";
 import { Effect, Result, Schema, Scope, Semaphore } from "effect";
 
-const descriptionDraftSchema = Schema.Struct({
+export const descriptionDraftSchema = Schema.Struct({
   id: Schema.NonEmptyString,
   draft: Schema.String,
   base: Schema.String,
@@ -82,7 +82,10 @@ function laterOver(earlier: DescriptionDraft | undefined, later: DescriptionDraf
   return earlier.anchors === undefined ? over : { ...over, anchors: earlier.anchors };
 }
 
-function waitingOver(earlier: DescriptionDraft | undefined, draft: WaitingDraft): DescriptionDraft {
+export function waitingOver(
+  earlier: DescriptionDraft | undefined,
+  draft: WaitingDraft,
+): DescriptionDraft {
   const later = { ...draft, current: draft.base };
 
   if (earlier === undefined || !waitsOnSave(earlier)) return later;
@@ -95,7 +98,7 @@ function waitingOver(earlier: DescriptionDraft | undefined, draft: WaitingDraft)
 }
 
 interface EditOnItsWay {
-  readonly sent: DescriptionDraft;
+  sent: DescriptionDraft;
   typedSince: WaitingDraft | undefined;
 }
 
@@ -238,15 +241,35 @@ export function descriptionDrafts(
           }),
         ),
       opened: turns.withPermits(1)(
-        Effect.flatMap(store.restored, (stored) =>
-          laidAs(
-            stored.flatMap((each) => {
+        Effect.gen(function* () {
+          const drafts = new Map(
+            (yield* store.restored).flatMap((each) => {
               const decoded = decodeDraft(each);
 
-              return Result.isSuccess(decoded) ? [decoded.success] : [];
+              return Result.isSuccess(decoded)
+                ? [[decoded.success.id, decoded.success] as const]
+                : [];
             }),
-          ),
-        ),
+          );
+
+          for (const id of laid) {
+            const row = rowOf(id);
+
+            if (row === undefined) continue;
+            const draft = waitsOnSave(row) ? waitingOver(drafts.get(id), row) : row;
+            drafts.set(id, draft);
+            yield* store.kept(draft);
+          }
+
+          for (const [id, onItsWay] of onTheirWay) {
+            if (onItsWay.typedSince !== undefined) continue;
+            onItsWay.sent = waitingOver(drafts.get(id), onItsWay.sent);
+            drafts.delete(id);
+            yield* store.kept(onItsWay.sent);
+          }
+
+          yield* laidAs([...drafts.values()]);
+        }),
       ),
       forgotten: turns.withPermits(1)(
         Effect.suspend(() => {

@@ -72,7 +72,6 @@ const REFUSED = { failure: AGENT_CALL_FAILURE.NOT_PERMITTED } as const;
 const listed = Effect.gen(function* () {
   const pool = yield* entityPool({
     mintKey: () => "write-key",
-    replayRefused: Effect.void,
   });
 
   const list = yield* taskListCollections({

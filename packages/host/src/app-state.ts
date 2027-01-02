@@ -783,7 +783,6 @@ export interface AppNotificationsSlice {
 export interface AppNetworkSlice {
   online: boolean;
   reachable: boolean;
-  offlineRefused?: number;
   updateNeeded?: true;
 }
 

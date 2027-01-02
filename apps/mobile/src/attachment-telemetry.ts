@@ -20,7 +20,6 @@ import {
   type AttachmentRefusalReason,
 } from "@repo/features/attachment-bounds";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { ACT_KIND } from "@repo/host/acts";
 import { answeredOutcome } from "@repo/host/send-outcome";
 import { defineMetric, METRIC_KIND, METRIC_UNIT, type SyncTelemetrySink } from "@repo/sync";
 import { Array as Arr, Predicate } from "effect";
@@ -50,15 +49,9 @@ const ATTACHMENT_METRIC = {
   }),
 };
 
-const ACTS_WITHOUT_OUTBOX: ReadonlySet<string | undefined> = new Set([
-  ACT_KIND.TASKS_COMMENT_START,
-  ACT_KIND.TASKS_COMMENT_ACT,
-]);
-
 interface AttachmentTelemetrySeams {
   readonly capture: (event: ProductEvent) => void;
   readonly metrics: SyncTelemetrySink;
-  readonly connected: () => boolean;
   readonly build: { readonly app_build: string } | undefined;
 }
 
@@ -126,12 +119,7 @@ function uploadOf<Input>(input: Input): Upload | undefined {
   return undefined;
 }
 
-export function attachmentTelemetryOver({
-  capture,
-  metrics,
-  connected,
-  build,
-}: AttachmentTelemetrySeams) {
+export function attachmentTelemetryOver({ capture, metrics, build }: AttachmentTelemetrySeams) {
   const unsentTries = new Map<string, number>();
 
   const captured = <Name extends ProductEventName>(
@@ -207,7 +195,7 @@ export function attachmentTelemetryOver({
     };
   };
 
-  const watchUploads = watchedActs(connected, (kind, input) => {
+  const watchUploads = watchedActs((_, input) => {
     const upload = uploadOf(input);
 
     if (upload === undefined) return undefined;
@@ -215,7 +203,6 @@ export function attachmentTelemetryOver({
     return {
       ended: uploadEnd(upload),
       outcomeOf: answeredOutcome,
-      keptOffline: !ACTS_WITHOUT_OUTBOX.has(kind),
     };
   });
 

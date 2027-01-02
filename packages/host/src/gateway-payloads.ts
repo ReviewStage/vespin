@@ -177,7 +177,6 @@ export const GATEWAY_PAYLOAD = {
   ),
   [GATEWAY_EVENT.PORT_FORWARDS_CHANGED]: portForwardingSchema,
   [GATEWAY_EVENT.MIRRORS_CHANGED]: mirrorStandingsSchema,
-  [GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED]: Schema.Struct({ count: Schema.Number }),
   [GATEWAY_EVENT.SYNC_APPLIED_CHANGED]: Schema.Struct({ families: syncFamiliesSchema }),
   [GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED]: machineCommandAsksSchema,
   [GATEWAY_EVENT.MACHINE_COMMAND_DEVICE_CHANGED]: machineCommandDeviceSchema,

@@ -367,7 +367,6 @@ export const tasksStartAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     taskId: EffectSchema.String,
     agentStart: EffectSchema.optionalKey(agentAgentAnswerSchema),
-    waiting: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   }),
   EffectSchema.Struct({
     failure: EffectSchema.Literals(START_CALL_FAILURES),

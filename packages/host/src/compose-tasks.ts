@@ -93,7 +93,6 @@ import {
   type TaskCreateRelationKind,
   type TaskRelationKind,
   type TaskSkillsAnswer,
-  taskCreateRequestSchema,
   taskStartDefaults,
   taskStatusColumns,
 } from "@repo/features/task-wire";
@@ -132,24 +131,16 @@ import {
   type TasksSetStandingParams,
   type TasksStartAnswer,
   type TasksStartRequest,
-  tasksEditParamsSchema,
-  tasksMarkReadParamsSchema,
   tasksPageParamsSchema,
-  tasksPinParamsSchema,
-  tasksRenameParamsSchema,
-  tasksSetStandingParamsSchema,
   type tasksSettledPageAnswerSchema,
 } from "@repo/features/tasks-view";
 import { GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
 import {
-  type AnyWrite,
-  anyWrite,
   declaredWrite,
   type EntityPool,
   ephemeral,
   type FieldChange,
   NOT_KEPT,
-  type QueuedEntry,
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
@@ -256,7 +247,6 @@ import {
   type PullRequestListing,
   pullRequestListing,
 } from "./pull-request-parts.js";
-import { type OfflineRefused, TASK_QUEUED_WRITE, untaken } from "./queued-writes.js";
 import {
   repositoryFileKey,
   repositoryFileReads,
@@ -279,6 +269,7 @@ import type { PlanRow } from "./task-list-rows.js";
 import { TASK_RECORD } from "./task-record-kept.js";
 import type { WindowFocus } from "./window-focus.js";
 import { followSidebarRows } from "./workspaces-follow.js";
+import { untaken } from "./write-untaken.js";
 
 type TaskMarkStamps = Pick<Task, "pinnedAt" | "pinPosition">;
 
@@ -399,18 +390,6 @@ interface StartOpened {
   readonly before: string | undefined;
 }
 
-function startMayWait(start: Start): boolean {
-  return start.row !== undefined;
-}
-
-const startKeptSchema = Schema.Struct({
-  request: Schema.Struct({ ...taskCreateRequestSchema.fields, id: Schema.String }),
-  quiet: Schema.Boolean,
-  row: Schema.UndefinedOr(TASK_LIST_READ.parts.tasks.row),
-}).check(Schema.makeFilter(startMayWait));
-
-const OPENED_EARLIER: StartOpened = { asked: -1, drawn: true, before: undefined };
-
 interface LiveUnsealed {
   readonly failure: string;
   readonly gone: boolean;
@@ -499,7 +478,6 @@ export interface TasksDependencies {
   kept: KeptContent;
   focus: WindowFocus;
   pool: EntityPool;
-  offlineRefused: Pick<OfflineRefused, "clear">;
   member: () => { readonly userId: string; readonly name: string } | undefined;
   recordProductEvent: RecordProductEvent;
   held?: HeldKeptStore | undefined;
@@ -528,8 +506,7 @@ export interface TasksComposer extends Composer {
   open: Effect.Effect<void>;
   listed: (txid: string | undefined) => Effect.Effect<void>;
   listLaid: Effect.Effect<void>;
-  queueable: readonly AnyWrite[];
-  draftsOpened: (queued: readonly QueuedEntry[]) => Effect.Effect<void>;
+  draftsOpened: Effect.Effect<void>;
   draftsResent: Effect.Effect<void>;
   draftsForgotten: Effect.Effect<void>;
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -841,10 +818,6 @@ function personHeld(holds: ColdHolds, key: PersonPageKey, collections: TaskListC
 
   return hold;
 }
-
-const EARLIER_DESCRIPTION_EDIT = "tasks.editDescription";
-
-const decodeEarlierEdit = Schema.decodeUnknownOption(tasksEditParamsSchema);
 
 export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(function* (
   dependencies: TasksDependencies,
@@ -2403,30 +2376,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let listAt: string | undefined;
 
-  const resending = yield* FiberHandle.make<void>();
-
-  let resendAgain = false;
-
-  const runResend: Effect.Effect<void> = Effect.gen(function* () {
-    if (!gate() || dependencies.pool.queued().length === 0) return;
-    resendAgain = false;
-    yield* dependencies.pool.resend;
-
-    if (resendAgain && gate() && dependencies.pool.queued().length > 0) {
-      resendAgain = false;
-      yield* dependencies.pool.resend;
-    }
-  });
-
-  const resendQueued = Effect.suspend(() => {
-    if (!gate() || dependencies.pool.queued().length === 0) return Effect.void;
-    resendAgain = true;
-
-    return Effect.asVoid(FiberHandle.run(resending, runResend, { onlyIfMissing: true }));
-  });
-
-  yield* Effect.forkScoped(Stream.runForEach(yield* dependencies.focus.heard, () => resendQueued));
-
   const followList: Effect.Effect<void> = Effect.suspend(() => {
     const userId = dependencies.accountId();
 
@@ -2506,7 +2455,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           publish();
 
           if (!stoodBefore) yield* setsWoken;
-          yield* resendQueued;
         }),
       failed: (cause) => {
         if (view.listStatus === TASKS_READ.FAILED && sameFailureFacts(view.listFailure, cause)) {
@@ -2936,11 +2884,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             }),
           )
         : Effect.succeed({ refused: false }),
-    queue: {
-      name: TASK_QUEUED_WRITE.RENAME,
-      input: tasksRenameParamsSchema,
-      queued: () => true,
-    },
   };
 
   const stood: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksSetStandingParams, boolean> = {
@@ -3006,11 +2949,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             }),
           )
         : Effect.succeed({ refused: false }),
-    queue: {
-      name: TASK_QUEUED_WRITE.SET_STANDING,
-      input: tasksSetStandingParamsSchema,
-      queued: () => true,
-    },
   };
 
   const pinned: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksPinParams, boolean> = {
@@ -3050,11 +2988,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             }),
           )
         : Effect.succeed({ refused: false }),
-    queue: {
-      name: TASK_QUEUED_WRITE.PIN,
-      input: tasksPinParamsSchema,
-      queued: () => true,
-    },
   };
 
   const markedRead: WriteDeclaration<
@@ -3092,27 +3025,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             }),
           )
         : Effect.succeed({ refused: false }),
-    queue: {
-      name: TASK_QUEUED_WRITE.MARK_READ,
-      input: tasksMarkReadParamsSchema,
-      queued: () => true,
-    },
   };
 
   const started: WriteDeclaration<PlanRow, FieldChange<PlanRow>, Start, TasksStartAnswer> = {
     kind: PLAN,
     keys: ({ request, row }) => (row === undefined ? [] : [request.id]),
     change: ({ row }) => (row === undefined ? () => ({}) : { made: row }),
-    send: (start, { key, waited }) =>
+    send: (start, { key }) =>
       gate()
         ? Effect.gen(function* () {
             const { id } = start.request;
 
-            const opened = start.quiet
-              ? undefined
-              : waited
-                ? OPENED_EARLIER
-                : yield* startOpened(id);
+            const opened = start.quiet ? undefined : yield* startOpened(id);
 
             return yield* serial(
               Effect.gen(function* () {
@@ -3124,14 +3048,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   const { failure, localAgentRefusal, cause } = created;
                   const went = created.untaken ?? WRITE_UNTAKEN.REFUSED;
 
-                  const waits =
-                    went === WRITE_UNTAKEN.UNANSWERED && key !== undefined && startMayWait(start);
-
                   if (went === WRITE_UNTAKEN.ALREADY_WRITTEN) {
                     if (opened?.drawn === true && view.activeTaskId === id) {
                       yield* documents.retry(id);
                     }
-                  } else if (opened !== undefined && !waits) yield* startedBack(opened, id);
+                  } else if (opened !== undefined) yield* startedBack(opened, id);
 
                   return untaken<FieldChange<PlanRow>, TasksStartAnswer>(went, {
                     kept: { taskId: id },
@@ -3162,12 +3083,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : Effect.succeed({
             refused: { failure: TASK_CALL_FAILURE.UNANSWERED },
           }),
-    queue: {
-      name: TASK_QUEUED_WRITE.START,
-      input: startKeptSchema,
-      queued: ({ request }) => ({ taskId: request.id, waiting: true }),
-      holds: ({ request }) => request.agent !== undefined,
-    },
   };
 
   const deleted: WriteDeclaration<
@@ -3503,7 +3418,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         yield* followAccount;
         yield* Effect.flatMap(late.value, (links) => links.workspacesRefreshed);
       }),
-    TASKS_OFFLINE_REFUSED_CLEAR: () => Effect.sync(() => dependencies.offlineRefused.clear()),
     TASKS_DESCRIPTION_DRAFT_SETTLE: ({ taskId, draft }) => drafts.settled(taskId, draft),
     TASKS_DESCRIPTION_DRAFT_KEEP: ({ taskId, edit }) =>
       drafts.waiting(waitingDraftOf({ taskId, edit })),
@@ -3779,7 +3693,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.TASKS_RESYNC]: () =>
       Effect.gen(function* () {
-        yield* resendQueued;
         const at = yield* Clock.currentTimeMillis;
 
         if (resyncedAt !== undefined && at - resyncedAt < Duration.toMillis(RESYNC_SETTLE)) {
@@ -3794,7 +3707,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       Effect.gen(function* () {
         yield* dependencies.focus.socketsStale.raise;
         yield* dependencies.focus.raise;
-        yield* resendQueued;
         yield* resealList;
 
         return {};
@@ -3913,30 +3825,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     }),
     listed,
     listLaid: Effect.suspend(() => Deferred.await(listLaid)),
-    draftsOpened: (queued) =>
-      Effect.andThen(
-        drafts.opened,
-        Effect.forEach(
-          queued.flatMap(({ name, input }) =>
-            name === EARLIER_DESCRIPTION_EDIT ? Option.toArray(decodeEarlierEdit(input)) : [],
-          ),
-          (edit) => drafts.waiting(waitingDraftOf(edit)),
-          { discard: true },
-        ),
-      ),
+    draftsOpened: drafts.opened,
     draftsResent: Effect.flatMap(drafts.waited, (waiting) =>
       Effect.forEach(waiting, (draft) => FiberSet.run(resends, resentDraft(draft)), {
         discard: true,
       }),
     ),
     draftsForgotten: Effect.andThen(FiberSet.clear(resends), drafts.forgotten),
-    queueable: [
-      anyWrite(started),
-      anyWrite(renamed),
-      anyWrite(stood),
-      anyWrite(pinned),
-      anyWrite(sidebarWritten.sectionsWritten),
-    ],
     pullRequestListings: Effect.map(PubSub.subscribe(listings), Stream.fromSubscription),
     agentsListed: () => listedBefore?.taskAgents,
     reaches,

@@ -55,7 +55,6 @@ export {
   selectManagerChatAsks,
   selectMessageSlice,
   selectMirrors,
-  selectNetwork,
   selectNotifications,
   selectPendingTasks,
   selectPermissionCoach,

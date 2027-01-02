@@ -1,5 +1,8 @@
+import { tasksEditParamsSchema } from "@repo/features/tasks-view";
 import { Option, Schema } from "effect";
 import type { SqlStatement } from "./account-sql.js";
+import { descriptionDraftSchema, waitingOver } from "./description-drafts.js";
+import { waitingDraftOf } from "./description-writes.js";
 import type { SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
 import { metaIn } from "./local-tables.js";
 import { OTHER_DATABASE } from "./other-database.js";
@@ -9,12 +12,8 @@ const COUNT_KEY = { OPENS: "handoverOpens", SEEN: "handoverSeen" } as const;
 const NEVER_SEEN = -1;
 
 const outboxRowSchema = Schema.Struct({
-  name: Schema.String,
-  idempotency_key: Schema.String,
-  input: Schema.String,
-  kept_at: Schema.NullOr(Schema.Number),
-  trace_parent: Schema.optional(Schema.NullOr(Schema.String)),
-  baggage: Schema.optional(Schema.NullOr(Schema.String)),
+  name: Schema.Literal("tasks.editDescription"),
+  input: Schema.fromJsonString(tasksEditParamsSchema),
 });
 
 const draftRowSchema = Schema.Struct({ task: Schema.String, draft: Schema.String });
@@ -25,7 +24,6 @@ export interface OpenCounts {
 }
 
 export interface QueuesLeft {
-  readonly outbox: readonly (typeof outboxRowSchema.Type)[];
   readonly drafts: readonly (typeof draftRowSchema.Type)[];
   readonly counts: OpenCounts;
 }
@@ -87,22 +85,18 @@ export function columnsByTable(rows: readonly unknown[]): TableColumns {
   return columns;
 }
 
+const OUTBOX_TABLE = "outbox";
+
 const QUEUE_READS = [
-  {
-    table: "outbox",
-    columns: ["name", "idempotency_key", "input", "kept_at", "trace_parent", "baggage"],
-    order: " ORDER BY seq",
-  },
+  { table: OUTBOX_TABLE, columns: ["name", "input"], order: " ORDER BY seq" },
   { table: "draft", columns: ["task", "draft"], order: "" },
   { table: "meta", columns: ["key", "value"], order: "" },
 ] as const;
 
 const NO_ROWS = "SELECT 1 WHERE 0";
 
-export function queueReads(database: string, there?: TableColumns): readonly string[] {
+export function queueReads(database: string, there: TableColumns): readonly string[] {
   return QUEUE_READS.map(({ table, columns, order }) => {
-    if (there === undefined)
-      return `SELECT ${columns.join(", ")} FROM ${database}.${table}${order}`;
     const kept = there.get(table);
 
     if (kept === undefined) return NO_ROWS;
@@ -126,33 +120,61 @@ export async function queueRowsIn(
 const decodeOutboxRow = Schema.decodeUnknownOption(outboxRowSchema);
 const decodeDraftRow = Schema.decodeUnknownOption(draftRowSchema);
 
+const decodeKeptDraft = Schema.decodeUnknownOption(Schema.fromJsonString(descriptionDraftSchema));
+
+function draftsWithEdits(
+  drafts: QueuesLeft["drafts"],
+  outbox: readonly unknown[],
+): QueuesLeft["drafts"] {
+  const kept = new Map(drafts.map(({ task, draft }) => [task, draft]));
+
+  for (const row of outbox) {
+    const edit = decodeOutboxRow(row);
+
+    if (Option.isNone(edit)) continue;
+    const { taskId } = edit.value.input;
+    const earlier = Option.getOrUndefined(decodeKeptDraft(kept.get(taskId)));
+    kept.set(taskId, JSON.stringify(waitingOver(earlier, waitingDraftOf(edit.value.input))));
+  }
+
+  return [...kept].map(([task, draft]) => ({ task, draft }));
+}
+
 export function queuesOf(answers: readonly (readonly unknown[])[]): QueuesLeft {
   const [outbox = [], drafts = [], meta = []] = answers;
 
   return {
-    outbox: outbox.flatMap((row) => Option.toArray(decodeOutboxRow(row))),
-    drafts: drafts.flatMap((row) => Option.toArray(decodeDraftRow(row))),
+    drafts: draftsWithEdits(
+      drafts.flatMap((row) => Option.toArray(decodeDraftRow(row))),
+      outbox,
+    ),
     counts: countsIn(metaIn(meta)),
   };
 }
 
-const QUEUES_CLEARED: readonly SqlStatement[] = [
-  { sql: "DELETE FROM main.outbox" },
-  { sql: "DELETE FROM main.draft" },
-];
+export function outboxDropped(
+  { drafts }: Pick<QueuesLeft, "drafts">,
+  columns: TableColumns,
+): readonly SqlStatement[] {
+  if (!columns.has(OUTBOX_TABLE)) return [];
+
+  return [
+    ...drafts.map(({ task, draft }) => ({
+      sql: "INSERT OR REPLACE INTO main.draft (task, draft) VALUES (?, ?)",
+      params: [task, draft],
+    })),
+    { sql: "DROP TABLE main.outbox" },
+  ];
+}
 
 export function queueStatements(
-  { outbox, drafts }: Omit<QueuesLeft, "counts">,
+  { drafts }: Pick<QueuesLeft, "drafts">,
   handover: Handover,
 ): readonly SqlStatement[] {
   if (handover === HANDOVER.NONE) return [];
 
   return [
-    ...(handover === HANDOVER.REPLACED ? QUEUES_CLEARED : []),
-    ...outbox.map(({ name, idempotency_key, input, kept_at, trace_parent, baggage }) => ({
-      sql: "INSERT OR IGNORE INTO main.outbox (name, idempotency_key, input, kept_at, trace_parent, baggage) VALUES (?, ?, ?, ?, ?, ?)",
-      params: [name, idempotency_key, input, kept_at, trace_parent ?? null, baggage ?? null],
-    })),
+    ...(handover === HANDOVER.REPLACED ? [{ sql: "DELETE FROM main.draft" }] : []),
     ...drafts.map(({ task, draft }) => ({
       sql: "INSERT OR IGNORE INTO main.draft (task, draft) VALUES (?, ?)",
       params: [task, draft],

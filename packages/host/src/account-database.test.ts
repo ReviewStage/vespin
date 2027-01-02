@@ -1,29 +1,19 @@
 import assert from "node:assert/strict";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import {
-  anyWrite,
-  entityPool,
-  ephemeral,
-  type FieldChange,
-  fieldKind,
-  NOT_KEPT,
-  type QueuedEntry,
-  type WriteDeclaration,
-} from "@repo/sync";
-import { SentSendTrace } from "@repo/sync/send-trace";
-import { Effect, Layer, Schema, type Scope } from "effect";
+import { Effect, Layer, Predicate, type Scope } from "effect";
 import { afterEach, vi } from "vitest";
 import { accountCollections } from "./account-database.js";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
 import { keptWordsInMemory } from "./kept-words.js";
-import { type LocalStoreBackendSeam, localCopy } from "./local-copy.js";
+import type { LocalStoreBackendSeam } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { accountDatabaseAt } from "./node/node-sqlite-driver.js";
+import { earlierOutboxLaid } from "./testing/earlier-outbox.js";
 import { localPlatform } from "./testing/local-store.js";
 
 const ACCOUNT = "account-1";
@@ -36,19 +26,12 @@ const TASK = { id: "t1", name: "First" };
 
 const SAID = { messageId: "message-1", threadId: "thread-1", words: "ship it" };
 
-const queued = (key: string): QueuedEntry => ({
-  name: "tasks.rename",
-  key,
-  input: { taskId: key },
-  laidAt: 5,
-});
-
 const draftOf = (task: string, draft: string) => ({ id: task, draft, base: "", current: "" });
 
 type Opened = Effect.Success<ReturnType<LocalStoreBackendSeam["open"]>>;
 
-const queuesOf = ({ queues }: Opened) =>
-  queues === undefined ? Effect.die("the store keeps no queues") : Effect.succeed(queues);
+const draftsOf = ({ drafts }: Opened) =>
+  drafts === undefined ? Effect.die("the store keeps no drafts") : Effect.succeed(drafts);
 
 const driverOf = (accountDatabase: boolean, replacesLocal = false) =>
   Layer.effect(
@@ -81,27 +64,32 @@ const wordsOf = ({ collections }: Opened) =>
   );
 
 const added = (keys: readonly string[]) => (opened: Opened) =>
-  Effect.flatMap(queuesOf(opened), ({ outbox }) =>
-    Effect.forEach(keys, (key) => outbox.added(queued(key))),
+  Effect.flatMap(draftsOf(opened), (drafts) =>
+    Effect.forEach(keys, (key) => drafts.kept(key, JSON.stringify(draftOf(key, "Mine.")))),
   );
+
+const draftedIn = (opened: Opened) =>
+  Effect.gen(function* () {
+    const restored = yield* (yield* draftsOf(opened)).restored;
+
+    return restored.map((draft) =>
+      Predicate.hasProperty(draft, "id") ? draft.id : assert.fail("a draft names no task"),
+    );
+  });
 
 const keptBy = (opened: Opened) =>
   Effect.gen(function* () {
-    const { outbox, drafts } = yield* queuesOf(opened);
     const words = yield* wordsOf(opened);
 
     return {
       tasks: yield* opened.rows.loaded(TASK_LIST),
-      outbox: (yield* outbox.restored).map(({ key }) => key),
-      drafts: yield* drafts.restored,
+      drafts: yield* draftedIn(opened),
       said: yield* Effect.promise(async () => [...(await words.threadsSaying(["ship"])).keys()]),
     };
   });
 
 const filled = (opened: Opened) =>
   Effect.gen(function* () {
-    const { drafts } = yield* queuesOf(opened);
-
     yield* opened.rows.answered({
       ...TASK_LIST,
       upserted: [{ key: TASK.id, row: TASK }],
@@ -111,15 +99,13 @@ const filled = (opened: Opened) =>
     });
 
     yield* added(["k1", "k2"])(opened);
-    yield* drafts.kept("task-1", JSON.stringify(draftOf("task-1", "Mine.")));
     const words = yield* wordsOf(opened);
     yield* Effect.promise(() => words.replaced([SAID]));
   });
 
 const FILLED = {
   tasks: { rows: [TASK], cursor: { syncId: "7" } },
-  outbox: ["k1", "k2"],
-  drafts: [draftOf("task-1", "Mine.")],
+  drafts: ["k1", "k2"],
   said: [SAID.threadId],
 };
 
@@ -139,45 +125,28 @@ it.live("opens on everything the three files kept, and leaves them on disk uncha
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 
-it.live("rolls back and forward again with no queued write or draft lost, or sent twice", () =>
+it.live("rolls back and forward again with no draft lost, or brought back once settled", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
     yield* launched(root, false)(filled);
 
-    yield* launched(
-      root,
-      true,
-    )((opened) =>
+    const swapped = (settled: string, kept: string) => (opened: Opened) =>
       Effect.gen(function* () {
-        const { outbox, drafts } = yield* queuesOf(opened);
-        yield* outbox.removed(queued("k1"));
-        yield* outbox.added(queued("k3"));
-        yield* drafts.settled("task-1");
-        yield* drafts.kept("task-2", JSON.stringify(draftOf("task-2", "Later.")));
-      }),
-    );
+        yield* (yield* draftsOf(opened)).settled(settled);
+        yield* added([kept])(opened);
+      });
 
-    const later = { drafts: [draftOf("task-2", "Later.")] };
+    yield* launched(root, true)(swapped("k1", "k3"));
     const back = yield* launched(root, false)(keptBy);
-    assert.deepEqual(back, { ...FILLED, ...later, outbox: ["k2", "k3"] });
+    assert.deepEqual(back, { ...FILLED, drafts: ["k2", "k3"] });
 
-    yield* launched(
-      root,
-      false,
-    )((opened) =>
-      Effect.gen(function* () {
-        const { outbox } = yield* queuesOf(opened);
-        yield* outbox.removed(queued("k2"));
-        yield* outbox.added(queued("k4"));
-      }),
-    );
-
+    yield* launched(root, false)(swapped("k2", "k4"));
     const forward = yield* launched(root, true)(keptBy);
-    assert.deepEqual(forward, { ...FILLED, ...later, outbox: ["k3", "k4"] });
+    assert.deepEqual(forward, { ...FILLED, drafts: ["k3", "k4"] });
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 
-it.live("reads the earlier queues under one attach, and only once they were used again", () =>
+it.live("reads the earlier drafts under one attach, and only once they were used again", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
     yield* launched(root, false)(added(["k1"]));
@@ -189,10 +158,7 @@ it.live("reads the earlier queues under one attach, and only once they were used
     const opened = Effect.gen(function* () {
       for (const spy of [prepare, exec, all, run]) spy.mockClear();
 
-      const outbox = yield* launched(
-        root,
-        true,
-      )((store) => Effect.flatMap(queuesOf(store), (queues) => queues.outbox.restored));
+      const drafts = yield* launched(root, true)(draftedIn);
 
       const textOf = new Map(
         prepare.mock.calls.map(([sql], at) => [prepare.mock.results[at]?.value, sql]),
@@ -206,42 +172,42 @@ it.live("reads the earlier queues under one attach, and only once they were used
       ];
 
       return {
-        outbox: outbox.map(({ key }) => key),
-        queueReads: ran.filter((sql) => sql.includes("FROM other.outbox")).length,
+        drafts,
+        draftReads: ran.filter((sql) => sql.includes("FROM other.draft")).length,
         attaches: ran.filter((sql) => sql.startsWith("ATTACH")).length,
         cleanups: ran.filter((sql) => sql.startsWith("DELETE FROM held_read")).length,
       };
     });
 
     const CACHED_ATTACHES = 2;
-    const skipped = { queueReads: 0, attaches: 0, cleanups: 0 };
+    const skipped = { draftReads: 0, attaches: 0, cleanups: 0 };
 
     assert.deepEqual(yield* opened, {
-      outbox: ["k1"],
-      queueReads: 1,
+      drafts: ["k1"],
+      draftReads: 1,
       attaches: CACHED_ATTACHES + 1,
       cleanups: 1,
     });
-    assert.deepEqual(yield* opened, { outbox: ["k1"], ...skipped });
+    assert.deepEqual(yield* opened, { drafts: ["k1"], ...skipped });
 
     yield* launched(root, false)(added(["k2"]));
     const again = yield* opened;
-    assert.deepEqual([again.outbox, again.queueReads, again.attaches], [["k1", "k2"], 1, 1]);
-    assert.deepEqual(yield* opened, { outbox: ["k1", "k2"], ...skipped });
+    assert.deepEqual([again.drafts, again.draftReads, again.attaches], [["k1", "k2"], 1, 1]);
+    assert.deepEqual(yield* opened, { drafts: ["k1", "k2"], ...skipped });
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 
-it.live("reads the earlier queues at a later launch when the first could not", () =>
+it.live("reads the earlier drafts at a later launch when the first could not", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
     yield* launched(root, false)(added(["k1"]));
     const file = join(folderOf(root), "local.sqlite");
     const earlier = readFileSync(file);
     writeFileSync(file, "no database ".repeat(1_000));
-    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, []);
+    assert.deepEqual((yield* launched(root, true)(keptBy)).drafts, []);
 
     writeFileSync(file, earlier);
-    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, ["k1"]);
+    assert.deepEqual((yield* launched(root, true)(keptBy)).drafts, ["k1"]);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 
@@ -272,7 +238,7 @@ function pageOverwritten(file: string, table: string): void {
   writeFileSync(file, bytes);
 }
 
-it.live("sets a damaged database aside, losing no write queued in it or during a rollback", () =>
+it.live("sets a damaged database aside, losing no draft kept in it or during a rollback", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
     yield* launched(root, true)(added(["before"]));
@@ -280,132 +246,46 @@ it.live("sets a damaged database aside, losing no write queued in it or during a
     pageOverwritten(join(folderOf(root), "account.sqlite"), "meta");
 
     const recovered = yield* launched(root, true)(keptBy);
-    assert.deepEqual(recovered.outbox, ["before", "rolledBack"]);
+    assert.deepEqual(recovered.drafts, ["before", "rolledBack"]);
     assert.ok(readdirSync(folderOf(root)).includes("account.sqlite.damaged"));
 
     yield* launched(root, true)(added(["after"]));
     const back = yield* launched(root, false)(keptBy);
-    assert.deepEqual(back.outbox, ["before", "rolledBack", "after"]);
+    assert.deepEqual(back.drafts, ["after", "before", "rolledBack"]);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 
-it.live("sets a damaged database made before the trace columns aside, losing no queued write", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    yield* launched(root, true)(added(["before"]));
-    const file = join(folderOf(root), "account.sqlite");
-    const older = new DatabaseSync(file);
-    older.exec("ALTER TABLE outbox DROP COLUMN trace_parent");
-    older.exec("ALTER TABLE outbox DROP COLUMN baggage");
-    older.exec("PRAGMA user_version = 1");
-    older.close();
-    pageOverwritten(file, "meta");
+const LEFT_UNSENT = [
+  { name: "tasks.rename", input: { taskId: "t2", name: "Renamed" } },
+  {
+    name: "tasks.editDescription",
+    input: { taskId: "t1", edit: { description: { base: "Invites.", value: "Invites expire." } } },
+  },
+];
 
-    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, ["before"]);
-  }).pipe(Effect.scoped, Effect.provide(localPlatform)),
-);
-
-interface Named {
-  readonly id: string;
-  readonly name: string;
-}
-
-const NAMED = fieldKind((row: Named) => row.id);
-
-const TRACE = { sentryTrace: "0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-1" };
-
-const LATER_TRACE = { sentryTrace: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1" };
-
-const settled = Effect.sleep("50 millis");
-
-it.live(
-  "joined writes left by a killed app go out once at the next launch, under the first one's trace",
-  () =>
+it.live.each([
+  ["account.sqlite", true, "its own file"],
+  ["account.sqlite", true, "its own file, damaged"],
+  ["local.sqlite", false, "the files before it"],
+] as const)(
+  "a description edit an earlier build left unsent becomes a draft: %j",
+  ([name, accountDatabase, where]) =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped();
-      const left = yield* temporaryDirectoryScoped();
-      const sent: unknown[] = [];
+      yield* launched(root, accountDatabase)(added(["k1"]));
+      const file = join(folderOf(root), name);
+      earlierOutboxLaid(file, LEFT_UNSENT);
 
-      const rename = (
-        answers: boolean,
-      ): WriteDeclaration<Named, FieldChange<Named>, string, string> => ({
-        kind: NAMED,
-        keys: () => ["1"],
-        change: (name) => () => ({ name }),
-        send: (name, { key }) =>
-          Effect.map(SentSendTrace, (trace) => {
-            sent.push({ key, name, trace });
+      if (where.endsWith("damaged")) pageOverwritten(file, "meta");
 
-            return answers
-              ? { answer: "renamed", txid: undefined }
-              : { refused: "offline", unanswered: true as const };
-          }),
-        queue: {
-          name: "rename",
-          input: Schema.String,
-          queued: () => "waits",
-          holds: () => true,
-          coalesced: (first, next) => `${first}, ${next}`,
-        },
-      });
+      assert.deepEqual((yield* launched(root, true)(keptBy)).drafts, ["k1", "t1"]);
+      assert.deepEqual((yield* launched(root, true)(keptBy)).drafts, ["k1", "t1"]);
 
-      const opened = Effect.fnUntraced(function* (folder: string) {
-        const local = yield* localCopy(yield* sqliteBackend(folder));
-
-        const waiting = yield* local.open(ACCOUNT);
-
-        const pool = yield* entityPool({
-          mintKey: () => "key-1",
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-          store: local.store,
-        });
-
-        const list = yield* pool.stand(NAMED, {
-          redraw: () => Effect.void,
-          confirmation: () => undefined,
-          kept: ephemeral(NOT_KEPT.HOLDER),
-        });
-
-        yield* list.answer([{ id: "1", name: "Triage" }]);
-
-        return { pool, waiting: waiting ?? [] };
-      });
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const { pool } = yield* opened(root);
-
-          for (const [name, trace] of [
-            ["first", TRACE],
-            ["second", LATER_TRACE],
-          ] as const) {
-            yield* Effect.forkScoped(
-              pool.write(rename(false), name).pipe(Effect.provideService(SentSendTrace, trace)),
-            );
-            yield* settled;
-          }
-
-          cpSync(root, left, { recursive: true });
-        }),
-      );
-
-      sent.splice(0);
-
-      const relaunched = Effect.scoped(
-        Effect.gen(function* () {
-          const { pool, waiting } = yield* opened(left);
-          yield* pool.requeue(waiting, [anyWrite(rename(true))]);
-          yield* pool.resend;
-          yield* settled;
-        }),
-      );
-
-      yield* relaunched;
-      yield* relaunched;
-
-      assert.deepEqual(sent, [{ key: "key-1", name: "first, second", trace: TRACE }]);
-    }).pipe(Effect.scoped, Effect.provide(driverOf(false, true))),
+      const database = new DatabaseSync(join(folderOf(root), "account.sqlite"));
+      const left = database.prepare("SELECT name FROM sqlite_master WHERE name = 'outbox'").all();
+      database.close();
+      assert.deepEqual(left, []);
+    }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 
 it.live("copies the search words at a later launch when the first could not read them", () =>
@@ -459,6 +339,6 @@ it.live("opens afresh over a file that is no database", () =>
     writeFileSync(join(folderOf(root), "account.sqlite"), "no database ".repeat(1_000));
 
     yield* launched(root, true)(added(["k5"]));
-    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, ["k5"]);
+    assert.deepEqual((yield* launched(root, true)(keptBy)).drafts, ["k5"]);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
