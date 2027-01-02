@@ -150,7 +150,7 @@ interface StandingSocket {
   readonly scope: Scope.Closeable;
   readonly openedAt: number;
   readonly waiting: Map<number, Deferred.Deferred<LiveSocketAnswer, SocketEnded>>;
-  heardAt: number;
+  heardAt: bigint;
   ended: boolean;
 }
 
@@ -310,7 +310,7 @@ export function liveSocketClient(
             return yield* lost(standing);
           }
 
-          standing.heardAt = yield* Clock.currentTimeMillis;
+          standing.heardAt = yield* Clock.monotonicTimeNanos;
 
           if (!("text" in arrival)) return;
           const answer = readAnswer(unparsedWire(arrival.text));
@@ -353,14 +353,12 @@ export function liveSocketClient(
         return { credentialRefused: "refused" in opened && opened.refused === UNAUTHORIZED };
       }
 
-      const openedAt = yield* Clock.currentTimeMillis;
-
       const standing: StandingSocket = {
         socket: opened.socket,
         scope: socketScope,
-        openedAt,
+        openedAt: yield* Clock.currentTimeMillis,
         waiting: new Map(),
-        heardAt: openedAt,
+        heardAt: yield* Clock.monotonicTimeNanos,
         ended: false,
       };
 
@@ -501,7 +499,7 @@ export function liveSocketClient(
             orElse: () =>
               Effect.gen(function* () {
                 telemetry.count(LIVE_SOCKET_METRIC.STALLS, 1, { held });
-                const silentFor = (yield* Clock.currentTimeMillis) - standing.heardAt;
+                const silentFor = yield* millisSince(standing.heardAt);
 
                 if (silentFor >= Duration.toMillis(LIVE_SOCKET_BOUNDS.DEAD_AFTER_SILENT)) {
                   yield* lost(standing);
