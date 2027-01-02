@@ -2108,7 +2108,7 @@ it.effect.each([
 );
 
 it.effect(
-  "a send the service never answered is drawn refused at once, waits nowhere, and sent again under its key lands as one row",
+  "a send the service never answered is drawn refused at once, and sent again under its key lands as one row",
   () =>
     Effect.gen(function* () {
       const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
@@ -2119,7 +2119,6 @@ it.effect(
       yield* Queue.offer(chat.answers, UNANSWERED);
       assert.deepEqual(yield* chat.writes.sent(SENT), UNANSWERED);
       yield* chat.until((rows) => rows[0]?.id === SENT_KEY && rows[0].refused !== undefined);
-      assert.equal(follow.pool.queued().length, 0);
 
       const answer = { agent: AGENT_SUMMARY, messageId: SENT_KEY };
       yield* Queue.offer(chat.answers, answer);
@@ -2176,27 +2175,27 @@ it.effect(
 );
 
 it.effect(
-  "an edit and a reaction the service never answered wait in the outbox drawn, and after a relaunch each is sent once, in order, still drawn where the service already held the edit",
+  "an edit the service never answered is refused and undrawn, while a reaction pressed behind it still goes out",
   () =>
     Effect.gen(function* () {
-      const before = yield* scripted(join(yield* folder, "before.sqlite"));
-      const first = yield* chatDrawn(before);
-      yield* before.answered({ rows: OLD, next: "10" });
-      yield* first.until((rows) => rows.length === 3);
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      const opened = yield* chat.until((rows) => rows.length === 3);
 
-      yield* Queue.offer(first.edits, UNANSWERED);
-      yield* Effect.forkChild(
-        first.writes.edited({
+      const editing = yield* Effect.forkChild(
+        chat.writes.edited({
           agentId: AGENT,
           messageId: "chat-two",
           text: "Ship it today",
           clientKey: "edit-1",
         }),
       );
-      yield* first.until((rows) => rows.some(({ text }) => text === "Ship it today"));
 
-      yield* Effect.forkChild(
-        first.writes.reacted({
+      yield* chat.until((rows) => rows.some(({ text }) => text === "Ship it today"));
+
+      const reacting = yield* Effect.forkChild(
+        chat.writes.reacted({
           agentId: AGENT,
           messageId: "chat-two",
           kind: "thumbsup",
@@ -2205,104 +2204,27 @@ it.effect(
         }),
       );
 
-      const pressed = yield* first.until((rows) =>
-        rows.some(({ id, reactionKinds }) => id === "two" && reactionKinds.includes("thumbsup")),
-      );
-
-      assert.equal(pressed.find(({ id }) => id === "two")?.text, "Ship it today");
-      yield* Effect.yieldNow;
-      const queued = before.pool.queued();
-      assert.equal(queued.length, 2);
-
-      const after = yield* scripted(join(yield* folder, "after.sqlite"));
-      const relaunched = yield* chatDrawn(after);
-      yield* after.answered({ rows: OLD, next: "10" });
-      yield* relaunched.until((rows) => rows.length === 3);
-      yield* after.pool.requeue(queued, relaunched.writes.queueable);
-
-      const restored = yield* relaunched.until((rows) =>
-        rows.some(
-          ({ id, text, reactionKinds }) =>
-            id === "two" && text === "Ship it today" && reactionKinds.includes("thumbsup"),
-        ),
-      );
-
-      assert.ok(restored.length === 3);
-
-      yield* Queue.offer(relaunched.edits, { changed: false });
-      yield* Queue.offer(relaunched.reacts, { changed: true });
-      yield* after.pool.resend;
-      yield* Effect.yieldNow;
-
-      assert.deepEqual(relaunched.pressed, [
-        "edit:chat-two:Ship it today",
-        "react:chat-two:thumbsup:true",
-      ]);
-      assert.equal(after.pool.queued().length, 0);
-      assert.equal(relaunched.frames.at(-1)?.find(({ id }) => id === "two")?.text, "Ship it today");
-      yield* after.close;
-      yield* before.close;
-    }),
-);
-
-it.effect(
-  "edits queued for one message go out as the last, a reaction taken back while queued goes out once as its last state, and a reaction of another kind goes out on its own",
-  () =>
-    Effect.gen(function* () {
-      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
-      const chat = yield* chatDrawn(follow);
-      yield* follow.answered({ rows: OLD, next: "10" });
-      yield* chat.until((rows) => rows.length === 3);
-
-      const edit = (text: string, clientKey: string) =>
-        Effect.forkChild(
-          chat.writes.edited({ agentId: AGENT, messageId: "chat-two", text, clientKey }),
-        );
-
-      const react = (kind: string, reacted: boolean) =>
-        Effect.forkChild(
-          chat.writes.reacted({ agentId: AGENT, messageId: "chat-two", kind, reacted }),
-        );
-
-      yield* Queue.offer(chat.edits, UNANSWERED);
-      yield* edit("Ship it today", "edit-1");
-      yield* chat.until((rows) => rows.some(({ text }) => text === "Ship it today"));
-      yield* edit("Ship it tomorrow", "edit-2");
-      yield* chat.until((rows) => rows.some(({ text }) => text === "Ship it tomorrow"));
-      yield* react("thumbsup", true);
       yield* chat.until((rows) =>
         rows.some(({ reactionKinds }) => reactionKinds.includes("thumbsup")),
       );
-      yield* react("thumbsup", false);
 
-      const drawn = yield* chat.until((rows) =>
-        rows.some(({ id, reactionKinds }) => id === "two" && !reactionKinds.includes("thumbsup")),
-      );
-
-      assert.equal(drawn.find(({ id }) => id === "two")?.text, "Ship it tomorrow");
-      yield* react("heart", true);
-      yield* chat.until((rows) =>
-        rows.some(({ reactionKinds }) => reactionKinds.includes("heart")),
-      );
-      assert.equal(follow.pool.queued().length, 3);
-
-      yield* Queue.offer(chat.edits, { changed: true });
-      yield* Queue.offer(chat.reacts, { changed: false });
+      yield* Queue.offer(chat.edits, UNANSWERED);
       yield* Queue.offer(chat.reacts, { changed: true });
-      yield* follow.pool.resend;
+      assert.deepEqual(yield* Fiber.join(editing), UNANSWERED);
+      yield* Fiber.join(reacting);
 
+      const two = chat.frames.at(-1)?.find(({ id }) => id === "two");
+      assert.equal(two?.text, opened.find(({ id }) => id === "two")?.text);
+      assert.deepEqual(two?.reactionKinds, ["thumbsup"]);
       assert.deepEqual(chat.pressed, [
         "edit:chat-two:Ship it today",
-        "edit:chat-two:Ship it tomorrow",
-        "react:chat-two:thumbsup:false",
-        "react:chat-two:heart:true",
+        "react:chat-two:thumbsup:true",
       ]);
-      assert.equal(follow.pool.queued().length, 0);
       yield* follow.close;
     }),
 );
 
-it.effect("a press on a message the pool does not hold yet still waits in the outbox", () =>
+it.effect("a press on a message the pool does not hold yet still reaches the service", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
     const chat = yield* chatDrawn(follow);
@@ -2311,16 +2233,14 @@ it.effect("a press on a message the pool does not hold yet still waits in the ou
 
     yield* Queue.offer(chat.pins, UNANSWERED);
 
-    yield* Effect.forkChild(
-      chat.writes.pinned({ agentId: AGENT, messageId: "chat-elsewhere", pinned: true }),
-    );
-
-    yield* Effect.repeat(Effect.yieldNow, {
-      until: () => follow.pool.queued().length > 0,
-      times: 50,
+    const answered = yield* chat.writes.pinned({
+      agentId: AGENT,
+      messageId: "chat-elsewhere",
+      pinned: true,
     });
 
-    assert.equal(follow.pool.queued().length, 1);
+    assert.deepEqual(answered, UNANSWERED);
+    assert.equal(chat.pressed.length, 1);
     yield* follow.close;
   }),
 );

@@ -249,7 +249,7 @@ it.effect(
     }),
 );
 
-it.effect("a table whose version moved is made again alone, and unsent work stays", () =>
+it.effect("a table whose version moved is made again alone, and the drafts stay", () =>
   Effect.gen(function* () {
     const { file, opening } = yield* device;
 
@@ -268,9 +268,6 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
       message("m1", "ship the build", 1),
       cursor("taskList.plans", "tasks"),
       cursor("inbox", "inbox_threads"),
-      {
-        sql: "INSERT INTO outbox (name, idempotency_key, input, trace_parent, baggage) VALUES ('send', 'k1', '{}', 'trace', 'bag')",
-      },
       { sql: "INSERT INTO draft (task, draft) VALUES ('a', '{}')" },
     ]);
 
@@ -282,7 +279,6 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
           (SELECT COUNT(*) FROM tasks) AS tasks,
           (SELECT COUNT(*) FROM inbox_messages) AS messages,
           (SELECT group_concat(read) FROM sync_cursors) AS cursors,
-          (SELECT group_concat(trace_parent || baggage) FROM outbox) AS outbox,
           (SELECT COUNT(*) FROM draft) AS drafts`),
       );
 
@@ -301,7 +297,6 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
       tasks: 1,
       messages: 1,
       cursors: "inbox,taskList.plans",
-      outbox: "tracebag",
       drafts: 1,
     };
 

@@ -45,13 +45,6 @@ import {
   type AgentRenameParams,
   type AgentServersParams,
   type AgentTranscriptKey,
-  agentInboxAnswerParamsSchema,
-  agentInboxCloseParamsSchema,
-  agentInboxReadAllParamsSchema,
-  agentInboxReadStateParamsSchema,
-  agentInboxRemindParamsSchema,
-  agentPinParamsSchema,
-  agentRenameParamsSchema,
   type ManagerChangeParams,
   type ManagerChatEditParams,
   type ManagerChatPinParams,
@@ -134,16 +127,13 @@ import {
 } from "@repo/features/workspace-tools-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import {
-  type AnyWrite,
   anyBeside,
-  anyWrite,
   type DeclaredHandler,
   declaredAfter,
   declaredEither,
   declaredWrite,
   type EntityPool,
   type FieldChange,
-  type QueuedWriteName,
   type Refused,
   ROW_GONE,
   type RowKind,
@@ -310,7 +300,6 @@ import {
   repositoryPullRequestParts,
   type ViewedMark,
 } from "./pull-request-parts.js";
-import { untaken } from "./queued-writes.js";
 import {
   holderInboxes,
   InboxScopeKey,
@@ -341,6 +330,7 @@ import {
 import { followKeptTranscript, transcriptOfKept } from "./transcript-kept-follow.js";
 import type { TurnsPool } from "./turns-pool.js";
 import type { WindowFocus } from "./window-focus.js";
+import { untaken } from "./write-untaken.js";
 
 function actionDone(answer: AgentPullRequestWriteAnswerView): boolean {
   return "outcome" in answer && answer.outcome === PULL_REQUEST_WRITE_OUTCOME.DONE;
@@ -356,12 +346,6 @@ function viewedMarkOf(request: PullRequestActionRequest): ViewedMark | undefined
       return undefined;
   }
 }
-
-const AGENT_QUEUED_WRITE = {
-  START: "agents.start",
-  RENAME: "agents.rename",
-  PIN: "agents.pin",
-} as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 export type AgentClient = Pick<
   HostedAgentClient,
@@ -549,17 +533,8 @@ export interface AgentsComposer extends Composer {
   readonly open: Effect.Effect<void>;
   readonly openInbox: Effect.Effect<void>;
   readonly reset: Effect.Effect<void>;
-  readonly queueable: () => readonly AnyWrite[];
   readonly refusedForgotten: Effect.Effect<void>;
 }
-
-const INBOX_QUEUED_WRITE = {
-  ANSWER: "agents.inboxAnswer",
-  CLOSE: "agents.inboxClose",
-  READ_STATE: "agents.inboxReadState",
-  REMIND: "agents.inboxSnooze",
-  READ_ALL: "agents.inboxReadAll",
-} as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 function reminderBody(
   until: number | null,
@@ -1502,7 +1477,6 @@ function composed(
   const agentWrite = <Input extends { readonly agentId: string }>(
     change: (input: Input) => FieldChange<AgentRow>,
     send: (input: Input, key: string | undefined) => Effect.Effect<AgentAgentAnswer>,
-    queue?: { readonly name: string; readonly input: Schema.Codec<Input, unknown> },
   ): WriteDeclaration<AgentRow, FieldChange<AgentRow>, Input, AgentAgentAnswer> => {
     const keptAs = ({ agentId }: Input): AgentAgentAnswer => {
       const agent = dependencies.agentListed(agentId);
@@ -1517,13 +1491,12 @@ function composed(
       send: (input, { key }) =>
         Effect.map(send(input, key), (answered) => {
           if ("agent" in answered) return { answer: answered, txid: answered.txid };
-          const refused = answered;
 
-          if (queue === undefined) return { refused };
-
-          return untaken(writeUntakenOf(answered.cause), { kept: keptAs(input), refused });
+          return untaken(writeUntakenOf(answered.cause), {
+            kept: keptAs(input),
+            refused: answered,
+          });
         }),
-      ...(queue === undefined ? undefined : { queue: { ...queue, queued: keptAs } }),
     };
   };
 
@@ -1545,7 +1518,6 @@ function composed(
   const renamed = agentWrite<AgentRenameParams>(
     (request) => () => ({ title: request.title.length === 0 ? null : request.title }),
     ({ agentId, ...request }, key) => asked(client.rename(agentId, request, key)),
-    { name: AGENT_QUEUED_WRITE.RENAME, input: agentRenameParamsSchema },
   );
 
   const switched = agentWrite<AgentServersParams>(
@@ -1692,7 +1664,6 @@ function composed(
   const pinned = agentWrite<AgentPinParams>(
     (request) => (row) => pinStampsAfter(row, request, kernel.now()),
     ({ agentId, ...request }, key) => asked(client.pin(agentId, request, key)),
-    { name: AGENT_QUEUED_WRITE.PIN, input: agentPinParamsSchema },
   );
 
   const markedRead = agentWrite<AgentMarkReadParams>(
@@ -1783,7 +1754,7 @@ function composed(
     now: () => kernel.now(),
   };
 
-  const started = agentStarted(starts, AGENT_QUEUED_WRITE.START, ({ taskId, ...request }) =>
+  const started = agentStarted(starts, ({ taskId, ...request }) =>
     asked(taskId === undefined ? client.startFrom(request) : client.start(taskId, request)),
   );
 
@@ -1864,28 +1835,21 @@ function composed(
     const inboxWrite = <Input, Answer extends Parameters<typeof writtenOf>[0]>(
       keys: (input: Input) => readonly string[],
       change: (input: Input) => InboxChange,
-      send: (input: Input, key: string | undefined, waited: boolean) => Effect.Effect<Answer>,
-      queue?: {
-        readonly name: string;
-        readonly input: Schema.Codec<Input, unknown>;
-        readonly queued: (input: Input) => Answer;
-        readonly written?: (input: Input) => Answer;
-        readonly holds?: (input: Input) => boolean;
-      },
+      send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
+      kept?: (input: Input) => Answer,
     ): WriteDeclaration<Row, InboxChange, Input, Answer> => ({
       kind,
       keys,
       change,
-      send: (input, { key, waited }) =>
-        Effect.map(send(input, key, waited), (answer) =>
-          queue === undefined || !("failure" in answer)
+      send: (input, { key }) =>
+        Effect.map(send(input, key), (answer) =>
+          kept === undefined || !("failure" in answer)
             ? inboxSent(answer, writtenOf(answer))
             : untaken(writeUntakenOf(answer.cause), {
-                kept: (queue.written ?? queue.queued)(input),
+                kept: kept(input),
                 refused: answer,
               }),
         ),
-      ...(queue === undefined ? undefined : { queue }),
     });
 
     const settledAs = ({ itemId }: { readonly itemId: string }): AgentInboxAnsweredView => {
@@ -1911,11 +1875,7 @@ function composed(
         };
       },
       ({ itemId, ...request }, key) => asked(client.answerInbox(itemId, request, key)),
-      {
-        name: INBOX_QUEUED_WRITE.ANSWER,
-        input: agentInboxAnswerParamsSchema,
-        queued: settledAs,
-      },
+      settledAs,
     );
 
     const closed = inboxWrite<AgentInboxCloseParams, AgentInboxAnsweredView>(
@@ -1930,11 +1890,7 @@ function composed(
         };
       },
       ({ itemId, held: _held, ...request }, key) => asked(client.closeInbox(itemId, request, key)),
-      {
-        name: INBOX_QUEUED_WRITE.CLOSE,
-        input: agentInboxCloseParamsSchema,
-        queued: settledAs,
-      },
+      settledAs,
     );
 
     const handedOff = inboxWrite<AgentInboxHandOffParams, AgentInboxAnsweredView>(
@@ -2020,12 +1976,7 @@ function composed(
       }),
       ({ itemId, unread, unreadFrom }, key) =>
         asked(readStateSent(itemId, unread, unreadFrom, key)),
-      {
-        name: INBOX_QUEUED_WRITE.READ_STATE,
-        input: agentInboxReadStateParamsSchema,
-        queued: ({ itemId, unread }) => ({ id: itemId, unread, waiting: true }),
-        written: ({ itemId, unread }) => ({ id: itemId, unread }),
-      },
+      ({ itemId, unread }) => ({ id: itemId, unread }),
     );
 
     const reminded = inboxWrite<AgentInboxRemindParams, AgentInboxReadStateView>(
@@ -2039,27 +1990,19 @@ function composed(
       }),
       ({ itemId, until, messageId, dueAt }, key) =>
         asked(client.remindInboxItem(itemId, reminderBody(until, messageId, dueAt), key)),
-      {
-        name: INBOX_QUEUED_WRITE.REMIND,
-        input: agentInboxRemindParamsSchema,
-        queued: ({ itemId }) => ({
-          id: itemId,
-          unread:
-            (dependencies.pool.row(kind, itemId) ?? dependencies.pool.row(INBOX_ITEM, itemId))
-              ?.unread === true,
-        }),
-      },
+      ({ itemId }) => ({
+        id: itemId,
+        unread:
+          (dependencies.pool.row(kind, itemId) ?? dependencies.pool.row(INBOX_ITEM, itemId))
+            ?.unread === true,
+      }),
     );
 
     const markedAll = inboxWrite<AgentInboxReadAllParams, AgentInboxReadAllView>(
       ({ itemIds }) => itemIds,
       ({ itemIds }) => ({ kind: INBOX_CHANGE.MARKED, itemIds: new Set(itemIds), unread: false }),
       ({ itemIds: _listed, ...request }, key) => asked(client.markInboxRead(request, key)),
-      {
-        name: INBOX_QUEUED_WRITE.READ_ALL,
-        input: agentInboxReadAllParamsSchema,
-        queued: ({ itemIds }) => ({ marked: itemIds.length }),
-      },
+      ({ itemIds }) => ({ marked: itemIds.length }),
     );
 
     return {
@@ -2073,13 +2016,6 @@ function composed(
       readState: declaredWrite(dependencies.pool, marked),
       remind: declaredWrite(dependencies.pool, reminded),
       readAll: declaredWrite(dependencies.pool, markedAll),
-      queueable: [
-        anyWrite(nodded),
-        anyWrite(closed),
-        anyWrite(marked),
-        anyWrite(reminded),
-        anyWrite(markedAll),
-      ],
     };
   };
 
@@ -2585,12 +2521,5 @@ function composed(
     openInbox,
     reset,
     refusedForgotten: queues.refusedForgotten,
-    queueable: () => [
-      anyWrite(started),
-      anyWrite(renamed),
-      anyWrite(pinned),
-      ...(keptLean() ? leanWrites : wholeWrites).queueable,
-      ...messageWritten.queueable,
-    ],
   };
 }

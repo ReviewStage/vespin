@@ -1,4 +1,3 @@
-import { Option, Schema } from "effect";
 import {
   COLLECTIONS_TABLE,
   cachedStatements,
@@ -26,8 +25,6 @@ import {
   heldStoreName,
   heldUpgraded,
   inTransaction,
-  OUTBOX_KEY_INDEX,
-  type OutboxRecord,
   QUEUE_STORE,
   QUEUE_STORES,
   QUEUES_DATABASE_VERSION,
@@ -97,24 +94,6 @@ async function generationsIn(database: TabDatabase, store: string): Promise<read
   return generation === undefined ? [] : [generation];
 }
 
-const decodeOutboxRecord = Schema.decodeUnknownOption(
-  Schema.Struct({
-    name: Schema.String,
-    key: Schema.String,
-    input: Schema.String,
-    at: Schema.Number,
-  }),
-);
-
-function outboxRecord(row: QueuesLeft["outbox"][number], now: number): OutboxRecord {
-  return {
-    name: row.name,
-    key: row.idempotency_key,
-    input: row.input,
-    at: row.kept_at ?? now,
-  };
-}
-
 async function queuesLeft(
   databases: IDBFactory,
   accountId: string,
@@ -143,13 +122,8 @@ async function queuesLeft(
       const [ofQueues] = await generationsIn(database, QUEUE_STORE.META);
 
       if (ofQueues !== generation) return undefined;
-      const [outbox = [], ...rest] = await everyIn(database, QUEUE_STORES);
 
-      const waiting = outbox
-        .flatMap((record) => Option.toArray(decodeOutboxRecord(record)))
-        .map(({ name, key, input, at }) => ({ name, idempotency_key: key, input, kept_at: at }));
-
-      return queuesOf([waiting, ...rest]);
+      return queuesOf(await everyIn(database, QUEUE_STORES));
     },
   );
 }
@@ -217,42 +191,46 @@ export function tabStoresLeft(
   };
 }
 
-async function laidUnlessThere<Record>(
-  store: IDBObjectStore,
-  records: readonly Record[],
-  there: (record: Record) => Promise<boolean>,
-): Promise<void> {
-  for (const record of records) if (!(await there(record))) store.put(record);
+export async function outboxEmptied(database: TabDatabase): Promise<void> {
+  const waiting = await inTransaction(database, [QUEUE_STORE.OUTBOX], "readonly", (transaction) =>
+    requested(transaction.objectStore(QUEUE_STORE.OUTBOX).count()),
+  );
+
+  if (waiting === 0) return;
+
+  await inTransaction(
+    database,
+    [QUEUE_STORE.OUTBOX, QUEUE_STORE.DRAFT],
+    "readwrite",
+    async (transaction) => {
+      const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+      const drafts = transaction.objectStore(QUEUE_STORE.DRAFT);
+
+      const left = queuesOf(
+        await Promise.all([requested(outbox.getAll()), requested(drafts.getAll())]),
+      );
+
+      for (const draft of left.drafts) drafts.put(draft);
+      outbox.clear();
+    },
+  );
 }
 
-export function queuesTaken(
-  database: TabDatabase,
-  left: QueuesLeft | undefined,
-  now: number,
-): Promise<void> {
-  return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
-    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+export function queuesTaken(database: TabDatabase, left: QueuesLeft | undefined): Promise<void> {
+  const stores = [QUEUE_STORE.DRAFT, QUEUE_STORE.META];
+
+  return inTransaction(database, stores, "readwrite", async (transaction) => {
     const drafts = transaction.objectStore(QUEUE_STORE.DRAFT);
     const meta = transaction.objectStore(QUEUE_STORE.META);
     const own = countsIn(metaIn(await requested(meta.getAll())));
     const handover = left === undefined ? HANDOVER.NONE : handoverOf(own, left.counts);
 
-    if (handover === HANDOVER.REPLACED) for (const store of [outbox, drafts]) store.clear();
+    if (handover === HANDOVER.REPLACED) drafts.clear();
 
     if (left !== undefined && handover !== HANDOVER.NONE) {
-      const keys = outbox.index(OUTBOX_KEY_INDEX);
-
-      await laidUnlessThere(
-        outbox,
-        left.outbox.map((row) => outboxRecord(row, now)),
-        async ({ key }) => {
-          return (await requested(keys.count(key))) > 0;
-        },
-      );
-
-      await laidUnlessThere(drafts, left.drafts, async ({ task }) => {
-        return (await requested(drafts.count(task))) > 0;
-      });
+      for (const draft of left.drafts) {
+        if ((await requested(drafts.count(draft.task))) === 0) drafts.put(draft);
+      }
     }
 
     for (const record of countRecords(countsOnceOpened(own, left?.counts))) meta.put(record);

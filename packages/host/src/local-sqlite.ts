@@ -14,7 +14,7 @@ import {
   openKeptCollections,
   openLocalDatabase,
 } from "./local-database.js";
-import { localDrafts, localOutbox } from "./local-queues.js";
+import { localDrafts } from "./local-drafts.js";
 import { localRows } from "./local-rows.js";
 import { storageTelemetry } from "./storage-telemetry.js";
 
@@ -61,9 +61,9 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
   const localReplacedOpened = (files: NonNullable<typeof accountFiles>, accountId: string) =>
     Effect.map(
       RcMap.get(files, accountId),
-      ({ rows, queues, held, tables: openTables, collectionsLeft, parking }) => ({
+      ({ rows, drafts, held, tables: openTables, collectionsLeft, parking }) => ({
         rows,
-        queues,
+        drafts,
         held,
         collections: Effect.gen(function* () {
           const left = yield* Effect.promise(collectionsLeft);
@@ -78,10 +78,7 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
   const separateFilesOpened = (accountId: string) =>
     Effect.map(openLocalDatabase(stateRoot, accountId), (connection) => ({
       rows: localRows(connection),
-      queues: {
-        outbox: localOutbox(connection),
-        drafts: localDrafts(connection),
-      },
+      drafts: localDrafts(connection),
       held: localHeldKept(connection, telemetry),
       collections: openKeptCollections(stateRoot, accountId).pipe(Effect.provideContext(context)),
     }));

@@ -279,7 +279,6 @@ function deviceOpened(root: string, rows: readonly PlacedInboxRow[], now: () => 
 
     const pool = yield* entityPool({
       mintKey: () => "key",
-      replayRefused: Effect.void,
       store: local.store,
     });
 

@@ -105,8 +105,6 @@ const opened = Effect.fnUntraced(function* (
 
   const pool = yield* entityPool({
     mintKey: () => "key",
-    replayedForMs: Number.POSITIVE_INFINITY,
-    replayRefused: Effect.void,
     store: { collections: () => collections },
   });
 

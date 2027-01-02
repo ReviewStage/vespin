@@ -1369,10 +1369,7 @@ const [, readStateFailed] = answerView(inboxContract.markItemRead, {
 }).members;
 
 export const agentInboxReadStateViewSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    ...inboxReadStateSchema.fields,
-    waiting: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  }),
+  inboxReadStateSchema,
   readStateFailed,
 ]);
 

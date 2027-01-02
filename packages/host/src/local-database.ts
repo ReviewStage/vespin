@@ -5,13 +5,16 @@ import { Context, Data, Effect, Option, Path, Schema, type Scope } from "effect"
 import * as FileSystem from "effect/FileSystem";
 import {
   columnsByTable,
+  countsIn,
   handoverStatements,
   OTHER_COLUMNS,
+  OWN_COLUMNS,
+  outboxDropped,
   type QueuesLeft,
   queueReads,
   queuesOf,
 } from "./account-queues.js";
-import type { AccountSql } from "./account-sql.js";
+import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import { DEVICE_STORED } from "./device-stored.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
@@ -33,8 +36,7 @@ import {
   keptRowsStatements,
   META_ROWS,
   MIGRATED,
-  OUTBOX_COLUMNS,
-  outboxColumnsAdded,
+  metaIn,
   ROWS_OF_OTHER_KINDS,
   UNSIZED_HELD_READS_GONE,
   USER_VERSION,
@@ -297,9 +299,14 @@ function keptRowsReconciled(connection: LocalDatabaseConnection, hashes: KeptHas
       ? connection.prepare(ROWS_OF_OTHER_KINDS).all(JSON.stringify(plan.unchanged))
       : [];
 
-  for (const { sql, params = [] } of keptRowsStatements(plan, others, hashes)) {
-    connection.prepare(sql).run(...params);
-  }
+  ran(connection, keptRowsStatements(plan, others, hashes));
+}
+
+const queuesIn = (connection: LocalDatabaseConnection, reads: readonly string[]) =>
+  queuesOf(reads.map((sql) => connection.prepare(sql).all()));
+
+function ran(connection: LocalDatabaseConnection, statements: readonly SqlStatement[]): void {
+  for (const { sql, params = [] } of statements) connection.prepare(sql).run(...params);
 }
 
 function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void {
@@ -314,20 +321,16 @@ function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void
 
     if (!migrated) {
       connection.exec(UNSIZED_HELD_READS_GONE);
-
-      for (const { sql } of outboxColumnsAdded(connection.prepare(OUTBOX_COLUMNS).all()))
-        connection.exec(sql);
       connection.exec(MIGRATED);
     }
 
     keptRowsReconciled(connection, hashes);
+    const columns = columnsByTable(connection.prepare(OWN_COLUMNS).all());
+    ran(connection, outboxDropped(queuesIn(connection, queueReads("main", columns)), columns));
   });
 }
 
 const ACCOUNT_READS_QUEUES_AGAIN = `PRAGMA ${OTHER_DATABASE}.user_version = 0`;
-
-const queuesIn = (connection: LocalDatabaseConnection, reads: readonly string[]) =>
-  queuesOf(reads.map((sql) => connection.prepare(sql).all()));
 
 function queuesLeftAt(connection: LocalDatabaseConnection, file: string): QueuesLeft {
   connection.prepare(ATTACHED).run(file);
@@ -343,13 +346,9 @@ function queuesLeftAt(connection: LocalDatabaseConnection, file: string): Queues
 }
 
 function queuesTaken(connection: LocalDatabaseConnection, left: QueuesLeft | undefined): void {
-  const { counts } = queuesIn(connection, queueReads("main"));
+  const counts = countsIn(metaIn(connection.prepare(META_ROWS).all()));
 
-  inTransaction(connection, () => {
-    for (const { sql, params = [] } of handoverStatements(counts, left)) {
-      connection.prepare(sql).run(...params);
-    }
-  });
+  inTransaction(connection, () => ran(connection, handoverStatements(counts, left)));
 }
 
 export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (

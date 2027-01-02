@@ -74,7 +74,7 @@ const ids = (rows: readonly PlacedInboxRow[]) => rows.map(({ id }) => id).sort()
 
 it.effect("an Inbox kept in no table draws whole at once, and follows each thread that moves", () =>
   Effect.gen(function* () {
-    const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+    const pool = yield* entityPool({ mintKey: () => "key" });
     const [first, second] = [row(1, {}), row(2, {})];
     assert.ok(first !== undefined && second !== undefined);
 

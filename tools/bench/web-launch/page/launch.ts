@@ -124,7 +124,6 @@ const pooled = (backend: LocalStoreBackendSeam, drawn: Effect.Effect<void>) =>
 
     const pool = yield* entityPool({
       mintKey: () => crypto.randomUUID(),
-      replayRefused: Effect.void,
       holder: () => ACCOUNT,
       store: copy.store,
       drawn,
@@ -242,7 +241,6 @@ export const relaunched = (
       kept,
       focus,
       pool,
-      offlineRefused: { clear: () => undefined },
       held: copy.held,
       drafts: copy.drafts,
       syncs: () => true,

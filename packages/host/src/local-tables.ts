@@ -40,15 +40,6 @@ CREATE TABLE IF NOT EXISTS cursor (
   cursor TEXT,
   PRIMARY KEY (read, workspace)
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS outbox (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL,
-  kept_at INTEGER,
-  trace_parent TEXT,
-  baggage TEXT
-);
 DROP TABLE IF EXISTS refused;
 CREATE TABLE IF NOT EXISTS draft (
   task TEXT PRIMARY KEY,
@@ -59,26 +50,6 @@ ${heldReadTable("IF NOT EXISTS held_read")}CREATE TABLE IF NOT EXISTS meta (
   value TEXT NOT NULL
 ) WITHOUT ROWID;
 `;
-
-const OUTBOX_COLUMNS_ADDED = {
-  kept_at: "INTEGER",
-  trace_parent: "TEXT",
-  baggage: "TEXT",
-} as const;
-
-export const OUTBOX_COLUMNS = "PRAGMA table_info(outbox)";
-
-const decodeColumnNames = Schema.decodeUnknownSync(
-  Schema.Array(Schema.Struct({ name: Schema.String })),
-);
-
-export function outboxColumnsAdded(columns: readonly unknown[]): readonly SqlStatement[] {
-  const there = new Set(decodeColumnNames(columns).map(({ name }) => name));
-
-  return Object.entries(OUTBOX_COLUMNS_ADDED).flatMap(([name, type]) =>
-    there.has(name) ? [] : [{ sql: `ALTER TABLE outbox ADD COLUMN ${name} ${type}` }],
-  );
-}
 
 export const HELD_IN_ORDER =
   "CREATE INDEX IF NOT EXISTS held_order ON held (read, workspace, position)";

@@ -11,7 +11,7 @@ import {
 } from "@repo/sync";
 import { Effect, Result, Schema, Scope, Semaphore } from "effect";
 
-const descriptionDraftSchema = Schema.Struct({
+export const descriptionDraftSchema = Schema.Struct({
   id: Schema.NonEmptyString,
   draft: Schema.String,
   base: Schema.String,
@@ -82,7 +82,10 @@ function laterOver(earlier: DescriptionDraft | undefined, later: DescriptionDraf
   return earlier.anchors === undefined ? over : { ...over, anchors: earlier.anchors };
 }
 
-function waitingOver(earlier: DescriptionDraft | undefined, draft: WaitingDraft): DescriptionDraft {
+export function waitingOver(
+  earlier: DescriptionDraft | undefined,
+  draft: WaitingDraft,
+): DescriptionDraft {
   const later = { ...draft, current: draft.base };
 
   if (earlier === undefined || !waitsOnSave(earlier)) return later;

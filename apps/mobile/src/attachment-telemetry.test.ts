@@ -28,13 +28,11 @@ const UNANSWERED = {
 
 let captured: ProductEvent[] = [];
 let measured: unknown[][] = [];
-let online = true;
 
 function telemetry() {
   return attachmentTelemetryOver({
     capture: (event) => captured.push(event),
     metrics: sentryTelemetry(sentryMetricsOver((...metric) => measured.push(metric))),
-    connected: () => online,
     build: { app_build: "412" },
   });
 }
@@ -42,7 +40,6 @@ function telemetry() {
 beforeEach(() => {
   captured = [];
   measured = [];
-  online = true;
   vi.spyOn(performance, "now").mockReturnValue(0);
 });
 
@@ -148,19 +145,6 @@ it("passes a thrown error through and tells a refusal from a lost answer", async
     PRODUCT_SEND_OUTCOME.REFUSED,
     PRODUCT_SEND_OUTCOME.NETWORK,
   ]);
-});
-
-it("counts a send kept offline at once, and a comment by its answer", async () => {
-  online = false;
-  const send = sender([() => new Promise(() => undefined), async () => UNANSWERED]);
-
-  void send({ change: { id: "message-key", attachments: [PICTURE] } }, ACT_KIND.AGENTS_QUEUE);
-  expect(uploads().map((each) => each.upload_outcome)).toEqual([
-    PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED,
-  ]);
-
-  await send({ start: { attachments: [PICTURE] } }, ACT_KIND.TASKS_COMMENT_START);
-  expect(uploads()[1]?.upload_outcome).toBe(PRODUCT_SEND_OUTCOME.NETWORK);
 });
 
 it("names no kind for a mixed send, and counts nothing for one with no files", async () => {

@@ -20,8 +20,6 @@ export const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.DRAFT, QUEUE_STORE.
 
 export const GENERATION_KEY = "generation";
 
-export const OUTBOX_KEY_INDEX = "key";
-
 export const STORE = {
   ROW: "row",
   HELD: "held",
@@ -46,13 +44,6 @@ export const HELD_READ_INDEX = {
   READ_AGE: "readAge",
   AGE: "age",
 } as const;
-
-export interface OutboxRecord {
-  readonly name: string;
-  readonly key: string;
-  readonly input: string;
-  readonly at: number;
-}
 
 export interface DraftRecord {
   readonly task: string;
@@ -166,7 +157,7 @@ export function queuesUpgraded(database: IDBDatabase): void {
       autoIncrement: true,
     });
 
-    outbox.createIndex(OUTBOX_KEY_INDEX, "key", { unique: true });
+    outbox.createIndex("key", "key", { unique: true });
   }
 
   if (!stands(UNUSED_REFUSED_STORE)) {
