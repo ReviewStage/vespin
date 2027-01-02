@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 337,
+    "count": 335,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],
@@ -23,7 +23,7 @@
   },
   "app-state-slices": {
     "counts": "server-state slices, the rows of HOST_READ_SLICE",
-    "count": 67,
+    "count": 65,
     "direction": "fall",
     "files": ["packages/host/src/app-state.ts"],
     "pattern": "^ {2}\\[LIVE_READ\\.[A-Z_]+\\]: \\{(?: keys:|$)"
