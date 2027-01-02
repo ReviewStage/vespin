@@ -17,7 +17,7 @@ import { useEffect } from "react";
 import type { Actor } from "../actor-model.js";
 import { HarnessMark } from "../harness-mark.js";
 import { type AgentModeControl, MODE_GLYPH, modeShown } from "./agent-approvals.js";
-import { choiceLabel, planFallbackNote, providerOf } from "./agent-model.js";
+import { choiceLabel, planFallbackMenuNote, planFallbackNote, providerOf } from "./agent-model.js";
 import { payerLastLine, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 import { FallbackDot, ModelLabel } from "./model-label.js";
 import { ModelMenu, settledChoice, useModelMenu } from "./model-menu.js";
@@ -73,13 +73,13 @@ export function AgentModelChip({
     activeModel === undefined
       ? undefined
       : {
-          activeModel,
-          note: planFallbackNote(
+          hint: planFallbackNote(
             activeModel,
             model.choice.model,
             models ?? [],
             owner === undefined,
           ),
+          menuNote: planFallbackMenuNote(activeModel, models ?? [], owner === undefined),
         };
 
   const modelWords = choiceLabel(running, models ?? []).trim();
@@ -117,7 +117,7 @@ export function AgentModelChip({
 
   return (
     <div className="agent-model-chip relative flex min-w-0" ref={menu.root}>
-      <Tooltip label={fallback?.note ?? label}>
+      <Tooltip label={fallback?.hint ?? label}>
         <Chip
           ref={menu.focusOnClose}
           look={look}
@@ -152,7 +152,7 @@ export function AgentModelChip({
           grouped={reach !== undefined}
           onChoose={model.choose}
           lastLine={payerLastLine(paying.payer, provider, owner, plan)}
-          fallback={fallback}
+          fallbackNote={fallback?.menuNote}
         />
       )}
     </div>

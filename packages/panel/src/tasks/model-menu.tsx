@@ -91,21 +91,24 @@ const FOOT_ROW = {
   PERMISSIONS: "permissions",
 } as const;
 
-export interface ModelMenuFallback {
-  readonly activeModel: string;
-  readonly note: string;
+function FallbackNote({ words }: { words: string }): React.JSX.Element {
+  return (
+    <span className="flex gap-ui-6">
+      <span className="flex h-lh flex-none items-center">
+        <FallbackDot />
+      </span>
+      <span>{words}</span>
+    </span>
+  );
 }
 
 export function modelRows(
   models: readonly CatalogModel[],
   chosen: ModelChoice | undefined,
   grouped: boolean,
-  fallback?: ModelMenuFallback | undefined,
+  fallbackNote?: string | undefined,
 ): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
-
-  const running =
-    fallback === undefined ? undefined : readModelChoice(models, fallback.activeModel).base;
 
   const rows = modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => {
     const detail =
@@ -114,19 +117,22 @@ export function modelRows(
         : undefined;
 
     const connect = modelConnectWords(model);
-    const noted = fallback !== undefined && model.id === read?.base;
+    const noted = fallbackNote !== undefined && model.id === read?.base;
 
     return {
       id: model.id,
       provider: model.provider,
       label,
       icon: <HarnessMark provider={model.provider} />,
-      before: model.id === running ? <FallbackDot /> : undefined,
       section: grouped ? harnessNameOf(model.provider) : undefined,
       terms,
       searchOnly,
       ...(noted
-        ? { detail: fallback.note, detailUnder: true, end: connect ?? detail }
+        ? {
+            detail: <FallbackNote words={fallbackNote} />,
+            detailUnder: true,
+            end: connect ?? detail,
+          }
         : { detail, end: connect }),
     };
   });
@@ -262,7 +268,7 @@ export function ModelMenu(props: {
   grouped?: boolean | undefined;
   offersFast?: boolean | undefined;
   lastLine?: MenuLastLine | undefined;
-  fallback?: ModelMenuFallback | undefined;
+  fallbackNote?: string | undefined;
   startsNew?: boolean | undefined;
   permissions?: AgentModeControl | undefined;
   leaving?: boolean | undefined;
@@ -480,7 +486,7 @@ export function ModelMenu(props: {
       rows={
         models === undefined
           ? []
-          : modelRows(models, chosen, props.grouped === true, props.fallback)
+          : modelRows(models, chosen, props.grouped === true, props.fallbackNote)
       }
       value={read?.base}
       note={modelsNote(models, props.failed === true, props.onRetry)}

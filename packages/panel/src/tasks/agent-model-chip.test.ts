@@ -225,7 +225,9 @@ test.each([
 ])(
   "the chip names the model it runs on, and the menu keeps the chosen one checked: $chip",
   ({ activeModel, chip, noted }) => {
-    const note =
+    const menuNote = "Not in your plan. Running on GPT-6 Luna for now.";
+
+    const hint =
       "Running on GPT-6 Luna while your plan excludes GPT-6.3 Astra. Switches back automatically.";
 
     const listed = (id: string, name: string): CatalogModel => ({
@@ -249,18 +251,18 @@ test.each([
     expect(trigger?.textContent).toBe(chip);
     expect(trigger?.querySelectorAll(".bg-attention")).toHaveLength(noted ? 1 : 0);
     const checked = document.body.querySelector('[role="option"][aria-current="true"]');
-    expect(checked?.textContent).toBe(`GPT-6.3 Astra${noted ? note : ""}High`);
+    expect(checked?.textContent).toBe(`GPT-6.3 Astra${noted ? menuNote : ""}High`);
 
     const dotted = [...document.body.querySelectorAll('[role="option"]')].filter(
       (row) => row.querySelector(".bg-attention") !== null,
     );
 
-    expect(dotted.map((row) => row.textContent)).toEqual(noted ? ["GPT-6 Luna"] : []);
+    expect(dotted.map((row) => row.textContent)).toEqual(noted ? [checked?.textContent] : []);
     expect(menu.words).toContain("Your Codex plan (ChatGPT Pro)");
     expect(menu.words).toContain("73%");
 
     const described = trigger?.getAttribute("aria-describedby") ?? "";
-    expect(document.getElementById(described)?.textContent).toBe(noted ? note : undefined);
+    expect(document.getElementById(described)?.textContent).toBe(noted ? hint : undefined);
   },
 );
 

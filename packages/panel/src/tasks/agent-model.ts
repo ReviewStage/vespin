@@ -372,6 +372,14 @@ export function planFallbackNote(
   return `Running on ${active} while ${ownPlan ? "your" : "the"} plan excludes ${preferred}. Switches back automatically.`;
 }
 
+export function planFallbackMenuNote(
+  activeModel: string,
+  models: readonly CatalogModel[],
+  ownPlan: boolean,
+): string {
+  return `Not in ${ownPlan ? "your" : "the"} plan. Running on ${modelLabel(activeModel, models)} for now.`;
+}
+
 export type AgentRun = Pick<AgentSummary, "status" | "runStartedAt">;
 
 export const WORKING_PHASE = {
