@@ -6,7 +6,9 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
+  TURN_STATUS,
   TURN_UNFINISHED,
+  type TurnStatus,
   unparsedWire,
   type WireBoundaryInput,
   WireValueSchema,
@@ -28,6 +30,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   lte,
   max,
@@ -74,6 +77,8 @@ import { ownedBy } from "./owned-by.js";
 import type { ConversationTarget } from "./writer.js";
 
 const MessageRoleSchema = Schema.Literals(Object.values(MESSAGE_ROLE));
+
+const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 
 const MAXIMUM_READ_PAGE = 200;
 
@@ -955,6 +960,82 @@ export function openTurnIdsOf(
   target: ConversationTarget,
 ): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
   return Effect.map(findOpenTurns(target), (rows) => rows.map((row) => row.id));
+}
+
+const findTurnsFollowed = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    since: Schema.Date,
+    open: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ id: Schema.String, status: TurnStatusSchema }),
+  execute: ({ userId, conversationId, since, open }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id, status: turns.status })
+        .from(turns)
+        .where(
+          and(
+            ownedBy(turns.userId, userId),
+            eq(turns.conversationId, conversationId),
+            or(gte(turns.queuedAt, since), inArray(turns.id, [...open])),
+          ),
+        )
+        .orderBy(asc(turns.queuedAt), asc(turns.id)),
+    ),
+});
+
+export function turnsFollowedFrom(
+  target: ConversationTarget,
+  from: { readonly since: Date; readonly open: readonly string[] },
+): Effect.Effect<
+  readonly { readonly id: string; readonly status: TurnStatus }[],
+  StoreFailure,
+  DatabaseServices
+> {
+  return findTurnsFollowed({ ...target, ...from });
+}
+
+const findTurnDelegation = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    turnId: Schema.String,
+    callId: Schema.String,
+  }),
+  Result: Schema.Struct({ delegationId: Schema.String }),
+  execute: ({ userId, conversationId, turnId, callId }) =>
+    Database.use((db) =>
+      db
+        .select({ delegationId: sql<string>`${messages.metadata} ->> 'delegation_id'` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            ownedBy(messages.userId, userId),
+            or(
+              eq(messages.turnId, turnId),
+              and(isNull(messages.turnId), eq(messages.awaitsTurnId, turnId)),
+            ),
+            sql`${messages.metadata} ->> 'voice_session_id' = ${callId}`,
+            sql`${messages.metadata} ->> 'delegation_id' is not null`,
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(1),
+    ),
+});
+
+export function turnDelegationOf(
+  target: ConversationTarget,
+  turnId: string,
+  callId: string,
+): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findTurnDelegation({ ...target, turnId, callId }),
+    Option.map((row) => row.delegationId),
+  );
 }
 
 export function turnPeopleOf(

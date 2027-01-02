@@ -192,3 +192,29 @@ it.effect("what the voice model saw goes labeled with the caller's next words", 
     );
   }),
 );
+
+it.effect.each([
+  { kind: AGENT_TURN.FAILED, words: "failed before it finished" },
+  { kind: AGENT_TURN.STOPPED, words: "was stopped before it finished" },
+  { kind: AGENT_TURN.EMPTY, words: "without writing a reply" },
+] as const)(
+  "a turn that ends $kind is told on its delegation unless a newer one replaced it",
+  (turn) =>
+    Effect.gen(function* () {
+      const ended = (delegationId: string): VoiceInput => ({
+        from: VOICE_INPUT.AGENT,
+        event: { kind: turn.kind, delegationId },
+      });
+
+      const outputs = yield* outputsOf([
+        spoken("input", "Look up Friday.", 0),
+        delegated("item_1"),
+        spoken("input", "Thursday instead.", 2_000),
+        delegated("item_2"),
+        ended("item_1"),
+        ended("item_2"),
+      ]);
+
+      expect(outputs.slice(2)).toEqual([commentary("item_2", expect.stringContaining(turn.words))]);
+    }),
+);

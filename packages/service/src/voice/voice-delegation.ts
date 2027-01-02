@@ -40,6 +40,18 @@ export const VOICE_INPUT = {
 export const AGENT_TURN = {
   REPLY: "reply",
   REFUSED: "refused",
+  FAILED: "failed",
+  STOPPED: "stopped",
+  EMPTY: "empty",
+} as const;
+
+const UNANSWERED = {
+  [AGENT_TURN.FAILED]:
+    "The agent's turn on this request failed before it finished, so there is no result. Tell the developer.",
+  [AGENT_TURN.STOPPED]:
+    "The agent's turn on this request was stopped before it finished, so there is no result. Tell the developer.",
+  [AGENT_TURN.EMPTY]:
+    "The agent finished its turn on this request without writing a reply. Tell the developer.",
 } as const;
 
 export type AgentTurnEvent =
@@ -48,7 +60,8 @@ export type AgentTurnEvent =
       readonly text: string;
       readonly delegationId: string | undefined;
     }
-  | { readonly kind: typeof AGENT_TURN.REFUSED; readonly delegationId: string };
+  | { readonly kind: typeof AGENT_TURN.REFUSED; readonly delegationId: string }
+  | { readonly kind: keyof typeof UNANSWERED; readonly delegationId: string };
 
 export type VoiceInput =
   | { readonly from: typeof VOICE_INPUT.LIVE; readonly body: WireValue }
@@ -337,6 +350,15 @@ function followedAgent(state: VoiceState, event: AgentTurnEvent): Step {
       return [
         state.answering === event.delegationId ? { ...state, answering: null } : state,
         [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, event.delegationId, REFUSED)],
+      ];
+    case AGENT_TURN.FAILED:
+    case AGENT_TURN.STOPPED:
+    case AGENT_TURN.EMPTY:
+      return [
+        state,
+        superseded(state, event.delegationId)
+          ? []
+          : [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, event.delegationId, UNANSWERED[event.kind])],
       ];
   }
 }

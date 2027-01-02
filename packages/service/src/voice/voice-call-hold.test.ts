@@ -10,12 +10,12 @@ import { messages } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { getTestDB, openRunningTurn } from "@repo/database/testing";
-import { AssistantMessageBuilder, RUN_EVENT } from "@repo/features/turn-run";
+import { AssistantMessageBuilder, RUN_EVENT, RUN_STATUS } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Fiber, Layer, Option, Queue, Redacted, Stream } from "effect";
+import { Clock, Duration, Effect, Fiber, Layer, Option, Queue, Redacted, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -417,9 +417,29 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
       }),
   );
 
-  it.effect(
-    "a request made while the agent works is steered into its turn, and that turn's result answers it",
-    () =>
+  it.effect.each([
+    { ends: "succeeded", status: RUN_STATUS.SUCCEEDED, says: true, told: "Thursday is free." },
+    {
+      ends: "failed after some words",
+      status: RUN_STATUS.FAILED,
+      says: true,
+      told: expect.stringContaining("failed before it finished"),
+    },
+    {
+      ends: "stopped after some words",
+      status: RUN_STATUS.CANCELED,
+      says: true,
+      told: expect.stringContaining("was stopped before it finished"),
+    },
+    {
+      ends: "succeeded without a word",
+      status: RUN_STATUS.SUCCEEDED,
+      says: false,
+      told: expect.stringContaining("without writing a reply"),
+    },
+  ])(
+    "a request made while the agent works is steered into its turn, and is answered once that turn $ends",
+    ({ status, says, told: content }) =>
       Effect.gen(function* () {
         const { call, callerId, agentId } = yield* openVoiceCall;
         const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
@@ -459,7 +479,8 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           yield* writer.takeAwaitingLine(target, { clientId: line.clientId, turnId });
           const answer = new AssistantMessageBuilder();
           answer.stepStart();
-          answer.text("Thursday is free.");
+
+          if (says) answer.text("Thursday is free.");
           yield* writer.consume(target, {
             conversationId: sessionKey(agent.conversationId),
             turnId,
@@ -468,11 +489,23 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             message: answer.finish(turnId),
           });
           yield* TestClock.adjust("30 seconds");
+          expect(session.sent).toEqual([]);
+
+          yield* writer.consume(target, {
+            conversationId: sessionKey(agent.conversationId),
+            turnId,
+            kind: RUN_EVENT.TURN_ENDED,
+            sequence: 2,
+            status,
+            responseIds: [],
+            at: yield* Clock.currentTimeMillis,
+          });
+          yield* TestClock.adjust("30 seconds");
 
           expect(yield* Queue.take(told)).toEqual({
             type: "session.commentary.append",
             delegation_id: "item_mid_work",
-            content: "Thursday is free.",
+            content,
           });
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
