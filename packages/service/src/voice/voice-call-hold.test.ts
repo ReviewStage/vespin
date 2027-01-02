@@ -4,6 +4,7 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { readAgentQueue } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
+import { latestTurnOf } from "@repo/database/models/message-reads";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { messages, turns } from "@repo/database/schemas/storage";
@@ -13,9 +14,22 @@ import { getTestDB, openRunningTurn } from "@repo/database/testing";
 import { AssistantMessageBuilder, RUN_EVENT, RUN_STATUS } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { TURN_STATUS } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Layer, Option, Queue, Redacted, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Result,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -25,8 +39,9 @@ import {
   SERVER_EVENT,
   SERVER_VOICE_CALL_DURATION,
 } from "../events/server-events.js";
+import { fakeAgentSessions } from "../testing/agents-app-support.js";
 import { githubReaching } from "../testing/github-app-fake.js";
-import { recordingHarness } from "../testing/native-harness-fake.js";
+import { recordingHarness, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
 import {
   fakeLiveSession,
   openVoiceCall,
@@ -316,6 +331,164 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
   );
 
   it.effect(
+    "a quiet call stays open while the agent works on what it was handed, and closes five minutes after the turn ends",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId, agentId } = yield* openVoiceCall;
+        const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+        const target = { userId: agent.userId, conversationId: agent.conversationId };
+        const session = fakeLiveSession(900);
+        const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+        const harness = scriptedHarnessLayer(fakeAgentSessions().agentSessions);
+
+        yield* Effect.gen(function* () {
+          const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+
+          yield* session.say(SPOKEN, { delta: "Run the tests.", start_ms: 0, end_ms: 900 });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_long", target: "client", type: "delegation" },
+            offset_ms: 1_000,
+          });
+
+          const latest = latestTurnOf(target.userId, target.conversationId);
+
+          const turn = yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), latest), {
+            until: (read) => read !== undefined,
+            times: 30,
+          });
+
+          assert.ok(turn);
+          yield* Effect.replicateEffect(Effect.andThen(TestClock.adjust("1 second"), latest), 5);
+          yield* TestClock.adjust(Duration.times(VOICE_CALL_LIMIT.IDLE, 2));
+          assert.deepEqual(session.sent, []);
+
+          const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+          const line = (yield* storedOf(callerId)).find((row) =>
+            JSON.stringify(row.metadata).includes("item_long"),
+          );
+
+          assert.ok(line);
+          yield* writer.takeAwaitingLine(target, { clientId: line.clientId, turnId: turn.id });
+          const endedAt = yield* Clock.currentTimeMillis;
+
+          const ended = yield* writer.consume(target, {
+            conversationId: sessionKey(agent.conversationId),
+            turnId: turn.id,
+            kind: RUN_EVENT.TURN_ENDED,
+            sequence: 1,
+            status: RUN_STATUS.SUCCEEDED,
+            responseIds: [],
+            at: endedAt,
+          });
+
+          assert.ok(Result.isSuccess(ended));
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), latest), {
+            until: () => session.sent.includes(LIVE_SIDEBAND_EVENT.CLOSE),
+            times: 330,
+          });
+
+          const quietFor = (yield* Clock.currentTimeMillis) - endedAt;
+          expect(quietFor).toBeGreaterThanOrEqual(Duration.toMillis(VOICE_CALL_LIMIT.IDLE));
+          assert.deepEqual(session.sent, [
+            LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+            LIVE_SIDEBAND_EVENT.CLOSE,
+          ]);
+          yield* Fiber.join(holding);
+        }).pipe(Effect.provide(Layer.mergeAll(world(session), titles.layer, harness)));
+
+        assert.deepEqual(session.sent, [
+          LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+          LIVE_SIDEBAND_EVENT.CLOSE,
+        ]);
+      }),
+  );
+
+  it.effect("a quiet call whose agent's turn is paused closes after five minutes", () =>
+    Effect.gen(function* () {
+      const { call, callerId, agentId } = yield* openVoiceCall;
+      const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const turnId = yield* openRunningTurn(target, [{ member: callerId }]);
+      const db = yield* Database;
+      yield* db.update(turns).set({ status: TURN_STATUS.PAUSED }).where(eq(turns.id, turnId));
+      const session = fakeLiveSession(300);
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+        const latest = latestTurnOf(target.userId, target.conversationId);
+
+        yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), latest), {
+          until: () => session.sent.length > 0,
+          times: 330,
+        });
+        assert.deepEqual(session.sent, [LIVE_SIDEBAND_EVENT.CLOSE]);
+        yield* Fiber.join(holding);
+      }).pipe(Effect.provide(world(session)));
+    }),
+  );
+
+  it.effect("a quiet call stays open while an older turn runs past a newer one that settled", () =>
+    Effect.gen(function* () {
+      const { call, callerId, agentId } = yield* openVoiceCall;
+      const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const older = yield* openRunningTurn(target, [{ member: callerId }]);
+      const newer = yield* openRunningTurn(target, [{ member: callerId }]);
+      const db = yield* Database;
+      yield* db.update(turns).set({ status: TURN_STATUS.SETTLED }).where(eq(turns.id, newer));
+      const session = fakeLiveSession(600);
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+        const latest = latestTurnOf(target.userId, target.conversationId);
+
+        yield* Effect.replicateEffect(Effect.andThen(TestClock.adjust("1 second"), latest), 330);
+        assert.deepEqual(session.sent, []);
+
+        yield* db.update(turns).set({ status: TURN_STATUS.SETTLED }).where(eq(turns.id, older));
+        yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), latest), {
+          until: () => session.sent.length > 0,
+          times: 330,
+        });
+        assert.deepEqual(session.sent, [LIVE_SIDEBAND_EVENT.CLOSE]);
+        yield* Fiber.join(holding);
+      }).pipe(Effect.provide(world(session)));
+    }),
+  );
+
+  it.effect("a call whose agent never ends still closes at its longest", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openVoiceCall;
+      const session = fakeLiveSession(1_750);
+      const working = yield* Deferred.make<void>();
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(
+          holdVoiceCall(call, KEY, (holder, events) =>
+            holder
+              .agentWorking(true)
+              .pipe(
+                Effect.andThen(Deferred.succeed(working, undefined)),
+                Effect.andThen(Stream.runDrain(events)),
+              ),
+          ),
+        );
+
+        yield* Deferred.await(working);
+
+        yield* TestClock.adjust(VOICE_CALL_LIMIT.LONGEST);
+        yield* Fiber.join(holding);
+      }).pipe(Effect.provide(world(session)));
+
+      assert.deepEqual(session.sent, [
+        LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+        LIVE_SIDEBAND_EVENT.CLOSE,
+      ]);
+    }),
+  );
+
+  it.effect(
     "a call is told once, two minutes ahead, that it ends, and closes in time for its function to finish",
     () =>
       Effect.gen(function* () {
@@ -423,13 +596,13 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
       ends: "failed after some words",
       status: RUN_STATUS.FAILED,
       says: true,
-      told: expect.stringContaining("failed before it finished"),
+      told: expect.stringContaining("failed before it answered"),
     },
     {
       ends: "stopped after some words",
       status: RUN_STATUS.CANCELED,
       says: true,
-      told: expect.stringContaining("was stopped before it finished"),
+      told: expect.stringContaining("was stopped before it answered"),
     },
     {
       ends: "succeeded without a word",

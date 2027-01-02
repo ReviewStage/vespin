@@ -7,6 +7,7 @@ import {
   turnDelegationOf,
   turnsFollowedFrom,
 } from "@repo/database/models/message-reads";
+import { hasTurnAtWork } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -135,6 +136,7 @@ const followed = Effect.fnUntraced(function* (
   callId: string,
   from: Followed,
   offer: (event: AgentTurnEvent) => Effect.Effect<void>,
+  working: VoiceCallHolder["agentWorking"],
 ) {
   const watch = yield* (yield* Sync).watch(
     [[TOPIC.CONVERSATION, target.conversationId]],
@@ -151,6 +153,8 @@ const followed = Effect.fnUntraced(function* (
 
       if (event !== undefined) yield* offer(event);
     }
+
+    yield* working(yield* hasTurnAtWork(target.conversationId));
 
     yield* watch.next;
   }
@@ -370,5 +374,8 @@ export const voiceCallDelegations: VoiceCallObserver<
         ),
     ).pipe(Effect.ensuring(records.end));
 
-    return yield* Effect.raceFirst(followed(target, call.id, from, offer), carried);
+    return yield* Effect.raceFirst(
+      followed(target, call.id, from, offer, holder.agentWorking),
+      carried,
+    );
   });

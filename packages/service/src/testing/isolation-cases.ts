@@ -72,6 +72,13 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
     }),
   ],
   [
+    "agents.doneThread",
+    ({ managerId, chatId }) => ({
+      params: { id: managerId, thread: chatId },
+      body: { done: true },
+    }),
+  ],
+  [
     "automations.create",
     ({ workspaceId, repository }) => ({
       workspaceId,

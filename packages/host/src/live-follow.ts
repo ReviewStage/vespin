@@ -681,6 +681,7 @@ export function liveAnswers<Part extends string>(
 
         const behind = behindAt !== undefined && foregroundPassed(foreground, behindAt);
         const askedAt = yield* Clock.monotonicTimeNanos;
+        const asked = { after: seen, cursor };
         const read = yield* dependencies.poll(seen, cursor, stalled ? undefined : sync);
 
         if ("failure" in read) {
@@ -714,11 +715,17 @@ export function liveAnswers<Part extends string>(
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
         }
 
-        const after = yield* answered(read);
+        const next = yield* answered(read);
         yield* caughtUp(read, false);
         yield* pagesFollowed(read);
 
-        return after;
+        const moved =
+          asked.after !== undefined &&
+          stood === undefined &&
+          rowsOf(parts, read) !== undefined &&
+          (seen !== asked.after || cursor !== asked.cursor);
+
+        return moved ? POLL_AFTER.WOKEN : next;
       });
 
       yield* Effect.forkScoped(

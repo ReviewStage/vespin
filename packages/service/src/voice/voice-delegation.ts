@@ -47,9 +47,9 @@ export const AGENT_TURN = {
 
 const UNANSWERED = {
   [AGENT_TURN.FAILED]:
-    "The agent's turn on this request failed before it finished, so there is no result. Tell the developer.",
+    "The agent's turn failed before it answered this request, so there is no result yet. Tell the developer.",
   [AGENT_TURN.STOPPED]:
-    "The agent's turn on this request was stopped before it finished, so there is no result. Tell the developer.",
+    "The agent's turn was stopped before it answered this request, so there is no result. Tell the developer.",
   [AGENT_TURN.EMPTY]:
     "The agent finished its turn on this request, but there is no reply to read out. Tell the developer.",
 } as const;
