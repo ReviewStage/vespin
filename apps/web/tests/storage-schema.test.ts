@@ -35,7 +35,6 @@ const DECLARED_TABLES = [
   "agent_approval",
   "agent_boot",
   "agent_browser_tab",
-  "agent_delegation",
   "agent_desktop_driver",
   "agent_environment_variable",
   "agent_follower",
