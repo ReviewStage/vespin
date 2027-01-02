@@ -118,7 +118,6 @@ const DECLARED_TABLES = [
   "manager_everyone",
   "manager_member",
   "memory",
-  "memory_recall",
   "member",
   "member_presence",
   "message_part",
