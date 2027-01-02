@@ -110,65 +110,45 @@ function bytesOfBase64(base64: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
 }
 
+interface ReadImage {
+  readonly name: string;
+  readonly mediaType: UploadedAttachmentType;
+  readonly data: string;
+  readonly source?: File;
+}
+
 async function uploadedImageOf<Uploaded extends UploadedAttachment>(
-  image: {
-    readonly name: string;
-    readonly mediaType: UploadedAttachmentType;
-    readonly data: string;
-  },
-  upload: FileUploader<Uploaded> | undefined,
-  inlineBytes: number,
-  source?: File,
+  { name, mediaType, data, source }: ReadImage,
+  upload: FileUploader<Uploaded>,
 ): Promise<FileRead<Uploaded>> {
-  const byteCount = base64Bytes(image.data);
+  const body = source ?? new File([bytesOfBase64(data)], name, { type: mediaType });
+  const uploaded = await upload(body, name, mediaType);
 
-  if (upload === undefined || byteCount <= inlineBytes) {
-    return { attachment: { name: image.name, mediaType: image.mediaType, data: image.data } };
-  }
-
-  const body =
-    source ?? new File([bytesOfBase64(image.data)], image.name, { type: image.mediaType });
-
-  const uploaded = await upload(body, image.name, image.mediaType);
-
-  if (uploaded === undefined) return { refusal: REFUSAL.NOT_UPLOADED(image.name) };
-  keepUploadPreview(uploaded.upload, `data:${image.mediaType};base64,${image.data}`);
+  if (uploaded === undefined) return { refusal: REFUSAL.NOT_UPLOADED(name) };
+  keepUploadPreview(uploaded.upload, `data:${mediaType};base64,${data}`);
 
   return { attachment: uploaded };
 }
 
-async function attachmentOf<Uploaded extends UploadedAttachment>(
+async function readImageOf(
   file: File,
-  upload: FileUploader<Uploaded> | undefined,
-  inlineBytes: number,
-): Promise<FileRead<Uploaded>> {
-  const start = await uploadStartOf(file, upload, inlineBytes);
-
-  if (start !== undefined) return start();
+): Promise<{ readonly image: ReadImage } | { readonly refusal: string }> {
   const { name } = file;
   const gif = await stillGifOf(file);
 
   if (gif !== undefined) {
-    return uploadedImageOf(
-      { name, mediaType: AGENT_ATTACHMENT_TYPE.GIF, data: gif },
-      upload,
-      inlineBytes,
-      file,
-    );
+    return { image: { name, mediaType: AGENT_ATTACHMENT_TYPE.GIF, data: gif, source: file } };
   }
 
-  if (isPictureFile(file)) {
-    const read = await encodeImage(file, AGENT_BOUNDS.MAX_IMAGE_BYTES);
+  const read = await encodeImage(file, AGENT_BOUNDS.MAX_IMAGE_BYTES);
 
-    if ("unreadable" in read) return { refusal: read.unreadable ?? REFUSAL.UNREADABLE(name) };
+  if ("unreadable" in read) return { refusal: read.unreadable ?? REFUSAL.UNREADABLE(name) };
 
-    return uploadedImageOf(
-      { name, mediaType: read.image.mediaType, data: read.image.base64 },
-      upload,
-      inlineBytes,
-    );
-  }
+  return { image: { name, mediaType: read.image.mediaType, data: read.image.base64 } };
+}
 
+async function inlineFileOf(file: File): Promise<FileRead<never>> {
+  const { name } = file;
   const pdf = file.type === AGENT_ATTACHMENT_TYPE.PDF || name.toLowerCase().endsWith(".pdf");
 
   const bound = pdf
@@ -221,6 +201,39 @@ async function fromDisk(file: File): Promise<File> {
   return (await read(file).catch(() => undefined)) ?? file;
 }
 
+type OpenedFile =
+  | { readonly file: File }
+  | { readonly image: ReadImage }
+  | { readonly refusal: string };
+
+async function openedFileOf(file: File): Promise<OpenedFile> {
+  const local = await fromDisk(file);
+
+  return isPictureFile(local) ? readImageOf(local) : { file: local };
+}
+
+async function readOrUploadOf<Uploaded extends UploadedAttachment>(
+  opened: OpenedFile,
+  upload: FileUploader<Uploaded> | undefined,
+  inlineBytes: number,
+): Promise<FileRead<Uploaded> | { readonly start: UploadStart<Uploaded> }> {
+  if ("refusal" in opened) return opened;
+
+  if ("file" in opened) {
+    const start = await uploadStartOf(opened.file, upload, inlineBytes);
+
+    return start === undefined ? inlineFileOf(opened.file) : { start };
+  }
+
+  const { image } = opened;
+
+  if (upload !== undefined && base64Bytes(image.data) > inlineBytes) {
+    return { start: () => uploadedImageOf(image, upload) };
+  }
+
+  return { attachment: { name: image.name, mediaType: image.mediaType, data: image.data } };
+}
+
 interface FilesRead<Uploaded> {
   readonly attachments: readonly Held<Uploaded>[];
   readonly refusal: string | undefined;
@@ -232,28 +245,30 @@ async function readFiles<Uploaded extends UploadedAttachment>(
   upload: FileUploader<Uploaded> | undefined,
   room: Room,
 ): Promise<FilesRead<Uploaded>> {
-  const attachments: Held<Uploaded>[] = [];
-  let refusal: string | undefined;
+  const fitting = files.slice(0, Math.max(0, room.most - room.held));
+  const opened = await Promise.all(fitting.map(openedFileOf));
+  const starts: UploadStart<Uploaded>[] = [];
   let inlineBytes = room.inlineBytes;
 
-  for (const [at, file] of files.entries()) {
-    if (room.held + attachments.length >= room.most) {
-      refusal ??= REFUSAL.FULL(room.most);
-      break;
-    }
+  for (const each of opened) {
+    const read = await readOrUploadOf(each, upload, inlineBytes);
 
-    const read = await attachmentOf(await fromDisk(file), upload, inlineBytes);
-
-    if ("refusal" in read) {
-      refusal ??= read.refusal;
-      continue;
-    }
-
-    attachments.push({ ...read.attachment, name: names?.[at] ?? read.attachment.name });
-    inlineBytes -= inlineBytesOf(read.attachment);
+    if ("attachment" in read) inlineBytes -= inlineBytesOf(read.attachment);
+    starts.push("start" in read ? read.start : async () => read);
   }
 
-  return { attachments, refusal };
+  const reads = await Promise.all(starts.map((start) => start()));
+
+  return {
+    attachments: reads.flatMap((read, at) =>
+      "attachment" in read
+        ? [{ ...read.attachment, name: names?.[at] ?? read.attachment.name }]
+        : [],
+    ),
+    refusal:
+      reads.find((read) => "refusal" in read)?.refusal ??
+      (fitting.length < files.length ? REFUSAL.FULL(room.most) : undefined),
+  };
 }
 
 async function fittingUploadOf<Uploaded extends UploadedAttachment>(
@@ -273,7 +288,7 @@ async function fittingUploadOf<Uploaded extends UploadedAttachment>(
   if (isUploadedImageType(mediaType) && base64Bytes(data) <= AGENT_BOUNDS.MAX_IMAGE_BYTES) {
     return base64Bytes(data) <= inlineBytes
       ? undefined
-      : () => uploadedImageOf({ name, mediaType, data }, upload, inlineBytes);
+      : () => uploadedImageOf({ name, mediaType, data }, upload);
   }
 
   return uploadStartOf(

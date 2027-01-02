@@ -11,7 +11,7 @@ import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-
 import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { installShownFailureReporter } from "./failure-report.js";
 import { attachmentChips } from "./tasks/attached-file-chips.js";
 import { fakeAppBridge } from "./testing/app-bridge.js";
@@ -246,6 +246,90 @@ it("uploads screenshots past the inline budget so four screenshots attach with p
   const chips = attachmentChips(held);
 
   expect(chips.every((chip) => chip.url.startsWith("data:image/png;base64,"))).toBe(true);
+});
+
+it("reads dropped files at once, uploads the overflow at once, keeps their order, and answers the first refusal in it", async () => {
+  fakeAppBridge({});
+  const names = ["shot-1.png", "shot-2.png", "shot-3.png", "notes.txt", "shot-4.png", "shot-5.png"];
+
+  const attachRefusing = async (refused: readonly string[]) => {
+    const lastRead = Promise.withResolvers<void>();
+    const lastUpload = Promise.withResolvers<void>();
+    const landed: string[] = [];
+    const refusals: (string | undefined)[] = [];
+    let attached: AttachedFiles<UploadedAttachment> | undefined;
+
+    const files = names.map((name) => {
+      if (name === "notes.txt") return new File(["words"], name, { type: "text/plain" });
+      const shot = pngFile(name, 1_300_000);
+      const read = shot.arrayBuffer.bind(shot);
+
+      return Object.assign(shot, {
+        arrayBuffer: async () => {
+          if (name === "shot-5.png") lastRead.resolve();
+          else await lastRead.promise;
+
+          return read();
+        },
+      });
+    });
+
+    function Probe() {
+      attached = useAttachedFiles<UploadedAttachment>({
+        onRefusal: (words) => refusals.push(words),
+        upload: async (file, name, mediaType) => {
+          if (name === "shot-5.png") lastUpload.resolve();
+          else await lastUpload.promise;
+          landed.push(name);
+
+          return refused.includes(name)
+            ? undefined
+            : { name, mediaType, upload: `dropped-${name}`, byteCount: file.size };
+        },
+      });
+
+      return null;
+    }
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(createElement(Probe)));
+    await act(async () => attached?.attach(files));
+    await vi.waitFor(() => expect(attached?.reading).toBe(false));
+    const held = attached?.now() ?? [];
+    act(() => root.unmount());
+
+    return {
+      landed,
+      refusal: refusals.at(-1),
+      held: held.map((file) => [file.name, "upload" in file ? "upload" : "inline"]),
+    };
+  };
+
+  const all = await attachRefusing([]);
+
+  expect(all.landed[0]).toBe("shot-5.png");
+  expect(all.landed.toSorted()).toStrictEqual(["shot-3.png", "shot-4.png", "shot-5.png"]);
+  expect(all.refusal).toBeUndefined();
+  expect(all.held).toStrictEqual([
+    ["shot-1.png", "inline"],
+    ["shot-2.png", "inline"],
+    ["shot-3.png", "upload"],
+    ["notes.txt", "inline"],
+    ["shot-4.png", "upload"],
+    ["shot-5.png", "upload"],
+  ]);
+
+  const some = await attachRefusing(["shot-5.png", "shot-4.png"]);
+
+  expect(some.refusal).toBe(ATTACHMENT_REFUSAL.NOT_UPLOADED("shot-4.png"));
+  expect(some.held).toStrictEqual([
+    ["shot-1.png", "inline"],
+    ["shot-2.png", "inline"],
+    ["shot-3.png", "upload"],
+    ["notes.txt", "inline"],
+  ]);
 });
 
 it("serializes rapid screenshot pastes against an async React-state holder without racing inline room", async () => {
