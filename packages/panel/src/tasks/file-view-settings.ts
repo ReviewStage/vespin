@@ -1,9 +1,10 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { APP_SETTING_DEFAULTS, type AppSettingField, type AppSettingValue } from "@repo/settings";
-import type { AppSettingsView, SettingsUpdateResult } from "@repo/settings/wire";
-import { type Mutation, useMutation, useMutationState } from "@tanstack/react-query";
+import type { AppSettingsView } from "@repo/settings/wire";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
+import { usePendingSettingWrites } from "../settings/pending-settings.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 
 type FileViewField = Extract<
@@ -76,13 +77,7 @@ export function useFileViewSettings(): FileViewSettingsControl {
 
   const { mutate } = useMutation(settingMutation());
 
-  const out = useMutationState<
-    SettingWrite | undefined,
-    Mutation<SettingsUpdateResult, Error, SettingWrite>
-  >({
-    filters: { mutationKey: settingMutation().mutationKey, status: "pending" },
-    select: (mutation) => mutation.state.variables,
-  });
+  const out = usePendingSettingWrites();
 
   const settings = useMemo(() => withWrites(stored, out), [stored, out]);
 

@@ -238,7 +238,7 @@ body,
 [data-carried="true"] {
   --carried-ground: var(--ui-color-sidebar);
   position: fixed;
-  z-index: calc(var(--ui-z-menu) - 1);
+  z-index: calc(var(--ui-z-menu) + 1);
   margin: 0;
   pointer-events: none;
 }
