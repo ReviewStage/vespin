@@ -71,6 +71,7 @@ import {
   CHOICE_MARK,
   ConfirmAsk,
   ConnectionRow,
+  type ConnectionToggle,
   EmptyState,
   FORM_SPACING,
   footerToneOf,
@@ -216,6 +217,7 @@ type HeldCredential = Credential<
 interface CredentialWrites {
   readonly rename: (credential: HeldCredential, name: string) => void;
   readonly move: (from: number, to: number) => void;
+  readonly setForAgents: (credential: HeldCredential, forAgents: boolean) => void;
 }
 
 function useCredentialWrites(
@@ -251,6 +253,24 @@ function useCredentialWrites(
         refused: (answer) => ("failure" in answer ? CREDENTIAL_WORDS.REORDER_FAILED : undefined),
         unanswered: CREDENTIAL_WORDS.REORDER_FAILED,
       });
+    },
+    setForAgents: (credential, forAgents) => {
+      if (workspaceId === undefined) return;
+      const kind = "plan" in credential ? credential.plan.kind : PROVIDER_KEY_KIND.API_KEY;
+      void write(
+        () =>
+          acts[ACT_KIND.PROVIDER_KEY_FOR_AGENTS]({
+            workspaceId,
+            provider,
+            kind,
+            subscriptionId: credential.id,
+            forAgents,
+          }),
+        {
+          refused: (answer) => ("failure" in answer ? CREDENTIAL_WORDS.PAUSE_FAILED : undefined),
+          unanswered: CREDENTIAL_WORDS.PAUSE_FAILED,
+        },
+      );
     },
   };
 }
@@ -359,6 +379,7 @@ function PlanSection({
   provider,
   plan,
   name,
+  toggle,
   moves,
   reset,
   onRename,
@@ -369,6 +390,7 @@ function PlanSection({
   readonly provider: PlanProvider;
   readonly plan: AppSending<SubscriptionKeySummary>;
   readonly name: string;
+  readonly toggle: ConnectionToggle | undefined;
   readonly moves: readonly MenuRowAct[];
   readonly reset: UsageLimitReset | undefined;
   readonly onRename: (name: string) => void;
@@ -449,6 +471,7 @@ function PlanSection({
                 ...(heard === undefined ? [] : [{ text: heard }]),
               ]
         }
+        toggle={toggle}
         menu={settled ? menu : []}
       />
       {settled && fix !== undefined ? <ActionRow {...fix} /> : null}
@@ -492,6 +515,7 @@ function KeyRow({
   name = apiKeyName(held),
   scope,
   manages = true,
+  toggle,
   rename,
   moves = [],
   onRemove,
@@ -501,6 +525,7 @@ function KeyRow({
   readonly name?: string;
   readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
   readonly manages?: boolean;
+  readonly toggle?: ConnectionToggle | undefined;
   readonly rename?: MenuRowAct | undefined;
   readonly moves?: readonly MenuRowAct[];
   readonly onRemove: (removal: Removal) => void;
@@ -518,6 +543,7 @@ function KeyRow({
         harness={provider}
         name={name}
         lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
+        toggle={toggle}
         menu={
           changes
             ? [
@@ -620,6 +646,19 @@ function ProviderSections({
     onPress: () => writes.rename(credential, name),
   });
 
+  const agentsToggle = (credential: HeldCredential): ConnectionToggle | undefined => {
+    const row = "plan" in credential ? credential.plan : credential.key;
+
+    if (row.id === undefined) return undefined;
+
+    return {
+      on: row.forAgents !== false,
+      disabled: row.sending,
+      onChange: (on) => writes.setForAgents(credential, on),
+      testId: `credential-for-agents-${row.id}`,
+    };
+  };
+
   const moveActs = (at: number): readonly MenuRowAct[] =>
     sending
       ? []
@@ -652,6 +691,7 @@ function ProviderSections({
             <KeyRow
               provider={provider}
               held={credential.key}
+              toggle={agentsToggle(credential)}
               rename={
                 credential.key.id === undefined
                   ? undefined
@@ -668,6 +708,7 @@ function ProviderSections({
             provider={provider}
             plan={credential.plan}
             name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
+            toggle={agentsToggle(credential)}
             moves={moveActs(at)}
             reset={offerReset(credential.plan)}
             onRename={(name) => writes.rename(credential, name)}
