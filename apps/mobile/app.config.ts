@@ -453,6 +453,7 @@ const SENTRY_LAUNCH_OPTIONS = {
   environment: SENTRY_LAUNCH_ENVIRONMENT,
   release: `${BUNDLE_IDENTIFIER}@${VERSION}+${BUILD_NUMBER}`,
   dist: BUILD_NUMBER,
+  enableAutoBreadcrumbTracking: false,
   enableNetworkBreadcrumbs: false,
   enableMetricKit: true,
 } as const;
